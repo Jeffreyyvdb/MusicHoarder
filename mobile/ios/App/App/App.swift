@@ -1,5 +1,6 @@
 import SwiftUI
 import Capacitor
+import NativeAudioPlugin
 import UserNotifications
 import WidgetBridge
 
@@ -76,7 +77,7 @@ final class AppShell: ObservableObject {
     }
 
     /// `musichoarder://pair?url=…&token=…`, opened by scanning the pairing QR code from web
-    /// settings. Validates the server URL against `ServerBridgeViewController.isAllowedServerURL`
+    /// settings. Validates the server URL against `ShellServerPlugin.isAllowedServerURL`
     /// (rejecting public plain-HTTP and invalid URLs). When a server is already configured, rejects
     /// links targeting a different origin. On a fresh install, HTTPS links configure the server and
     /// load `/auth/pair`, while private-LAN HTTP links stash the pending pairing so
@@ -87,7 +88,7 @@ final class AppShell: ObservableObject {
               !token.isEmpty,
               let named = items.first(where: { $0.name == "url" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
               let rawOrigin = URL(string: named),
-              ServerBridgeViewController.isAllowedServerURL(rawOrigin),
+              ShellServerPlugin.isAllowedServerURL(rawOrigin),
               let origin = Self.normalizedOrigin(of: rawOrigin)
         else { return }
 
@@ -108,8 +109,8 @@ final class AppShell: ObservableObject {
         }
 
         if origin.scheme?.lowercased() == "http" {
-            UserDefaults.standard.set(origin.absoluteString, forKey: ServerBridgeViewController.pendingPairUrlKey)
-            UserDefaults.standard.set(token, forKey: ServerBridgeViewController.pendingPairTokenKey)
+            UserDefaults.standard.set(origin.absoluteString, forKey: ShellServerPlugin.pendingPairUrlKey)
+            UserDefaults.standard.set(token, forKey: ShellServerPlugin.pendingPairTokenKey)
             generation += 1
             return
         }
@@ -121,8 +122,8 @@ final class AppShell: ObservableObject {
             URLQueryItem(name: "source", value: "native")
         ]
         guard let startPath = pathComponents.string else { return }
-        UserDefaults.standard.set(origin.absoluteString, forKey: ServerBridgeViewController.storageKey)
-        UserDefaults.standard.set(startPath, forKey: ServerBridgeViewController.pendingStartPathKey)
+        UserDefaults.standard.set(origin.absoluteString, forKey: ShellServerPlugin.storageKey)
+        UserDefaults.standard.set(startPath, forKey: ShellServerPlugin.pendingStartPathKey)
         generation += 1
     }
 

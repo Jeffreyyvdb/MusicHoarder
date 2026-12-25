@@ -31,9 +31,9 @@
 #        `refs/heads/main` or `github.event_name != 'pull_request'`), set `cache-disabled: true`, or
 #        set `cache-read-only` to `true` or a non-PR/main-only expression (e.g.
 #        `${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}`).
-#      - `actions/cache` and `actions/cache/save` (not read-only `actions/cache/restore`) must not
-#        be ungated; on `push` + `pull_request` workflows they must gate out `pull_request` (e.g.
-#        `github.event_name == 'push' && github.ref == 'refs/heads/main'`).
+#      - `actions/cache` and `actions/cache/save` (not read-only `actions/cache/restore`) must
+#        gate out `pull_request` (e.g. `github.event_name == 'push' && github.ref == 'refs/heads/main'`),
+#        even in workflows without a `push` trigger.
 #      - `docker/build-push-action` `cache-to` must be omitted/empty or gated on `push` to
 #        `refs/heads/main` (or a non-`pull_request` `if:`) so `pull_request` workflows never
 #        write Buildx caches.
@@ -350,7 +350,6 @@ check_file() {
   local triggers_workflow_dispatch=0
   local triggers_pull_request_target=0
   local triggers_pull_request=0
-  local triggers_push=0
   local in_jobs=0
   local job_indent=-1
   local job_prop_indent=-1
@@ -383,7 +382,6 @@ check_file() {
   local job_findings=()
   local file_findings=()
   local pr_workflow_findings=()
-  local pr_push_only_cache_findings=()
   local line stripped indent no_comment rhs inner item key val after_dash step_label msg reasons
 
   record_trigger() {
@@ -396,9 +394,6 @@ check_file() {
         ;;
       pull_request)
         triggers_pull_request=1
-        ;;
-      push)
-        triggers_push=1
         ;;
     esac
   }
@@ -535,7 +530,7 @@ check_file() {
         if [ -z "$step_if" ]; then
           pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes ungated '${cache_action}' in a pull_request workflow. Gate writes with \"if: github.event_name == 'push' && github.ref == 'refs/heads/main'\" and pair with 'actions/cache/restore' for non-main runs.")
         else
-          pr_push_only_cache_findings+=("Job '${current_job}' (${step_label}) invokes '${cache_action}' with 'if: ${step_if}' in a push+pull_request workflow. Gate writes with \"if: github.event_name == 'push' && github.ref == 'refs/heads/main'\" and pair with 'actions/cache/restore' for non-main runs.")
+          pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes '${cache_action}' with 'if: ${step_if}' in a pull_request workflow. Gate writes with \"if: github.event_name == 'push' && github.ref == 'refs/heads/main'\" and pair with 'actions/cache/restore' for non-main runs.")
         fi
       fi
     elif [[ "$step_uses" == "actions/setup-node" || "$step_uses" == actions/setup-node@* || \
@@ -850,14 +845,6 @@ check_file() {
         echo "::error file=${rel}::Workflow triggers on pull_request: ${msg}"
       done
       file_fail=1
-    fi
-    if [ "$triggers_push" -eq 1 ]; then
-      if [ "${#pr_push_only_cache_findings[@]}" -gt 0 ]; then
-        for msg in "${pr_push_only_cache_findings[@]}"; do
-          echo "::error file=${rel}::Workflow triggers on pull_request: ${msg}"
-        done
-        file_fail=1
-      fi
     fi
   fi
 
