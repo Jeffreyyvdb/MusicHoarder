@@ -271,10 +271,14 @@ export type Revalidated<T> =
  * `304` and no body when that copy is current, which spares downloading and parsing the whole
  * library to learn that nothing changed.
  *
- * `cache: "no-store"` stays: the browser then hands the bare 304 to this code instead of
- * answering from an HTTP cache of its own, so the only copy of the rows is the one the caller
- * holds in memory and the validator can never outlive it. Pass `null` when no copy is held — the
- * request is then unconditional, and a 304 to it is an error rather than "keep what you have".
+ * With an `etag`, `cache: "no-store"`: the browser then hands the bare 304 to this code instead of
+ * answering from its HTTP cache, so the validator can never outlive the rows the caller holds.
+ *
+ * With `null` no copy is held, as on every app open, and `cache: "no-cache"` lets the browser offer
+ * the copy in its HTTP cache. It asks the server every time and turns the 304 into the stored rows
+ * itself, so an unchanged library is not downloaded again. The API's validator names the account,
+ * so another account's stored copy is never confirmed. A 304 that still gets here is an error
+ * rather than "keep what you have".
  */
 export async function requestJsonIfChanged<T>(
   path: string,
@@ -282,7 +286,7 @@ export async function requestJsonIfChanged<T>(
 ): Promise<Revalidated<T>> {
   const response = await fetch(`${API_PREFIX}${path}`, {
     headers: etag ? { 'if-none-match': etag } : undefined,
-    cache: 'no-store'
+    cache: etag ? 'no-store' : 'no-cache'
   });
 
   if (response.status === 304) {

@@ -519,10 +519,16 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertEqual(engine.sleepTimerModeName, "end_of_track")
         XCTAssertNil(engine.sleepTimerEndsAtMs)
 
-        // Duration timer fires pause when its deadline elapses.
+        // Duration timer fires pause when its deadline elapses. Ignore any earlier "paused"
+        // state emitted if AVPlayer fails the unreachable test URL before the timer fires.
         let pausedByTimer = expectation(description: "sleep timer paused playback")
+        var fulfilledPause = false
         delegate.onState = { data in
-            if (data["status"] as? String) == "paused" {
+            if !fulfilledPause,
+               (data["status"] as? String) == "paused",
+               engine.sleepTimerModeName == "off"
+            {
+                fulfilledPause = true
                 pausedByTimer.fulfill()
             }
         }
