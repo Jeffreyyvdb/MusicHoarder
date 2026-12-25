@@ -5,10 +5,13 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    ArrowDownToLine,
     ArrowUpDown,
     Check,
     CheckSquare,
     ExternalLink,
+    FileSpreadsheet,
+    FileText,
     FolderDown,
     ListVideo,
     Loader2,
@@ -48,7 +51,9 @@
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
   import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
   import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
-  import { toPlayerSong } from '#lib/media-urls.ts';
+  import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
+  import { getPlaylistDownloadUrl, getPlaylistExportUrl, toPlayerSong } from '#lib/media-urls.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
   import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
@@ -592,6 +597,17 @@
       });
     }
   }
+  const browserDownloadsEnabled = $derived(canBrowserDownload(page.data.user, online));
+
+  function downloadPlaylistZip() {
+    if (!playlist) return;
+    triggerBrowserDownload(getPlaylistDownloadUrl(playlist.id));
+  }
+
+  function exportPlaylist(format: 'm3u8' | 'csv') {
+    if (!playlist) return;
+    triggerBrowserDownload(getPlaylistExportUrl(playlist.id, format));
+  }
 </script>
 
 <svelte:window onkeydown={(e) => void selection.handleKeydown(e)} />
@@ -609,6 +625,18 @@
       }}
       {songs}
     />
+    {#if !downloadsStore.available && browserDownloadsEnabled && songs.length > 0}
+      <Button
+        variant="gray"
+        size="icon-lg"
+        class="size-11 shrink-0 rounded-full"
+        aria-label="Download {playlist.name} as ZIP"
+        title="Download ZIP"
+        onclick={downloadPlaylistZip}
+      >
+        <ArrowDownToLine class="size-5" aria-hidden="true" />
+      </Button>
+    {/if}
   {/if}
 {/snippet}
 
@@ -638,6 +666,18 @@
         onSelect={() => window.open(playlist.source?.url ?? '', '_blank', 'noopener')}
       >
         <ExternalLink /> Open in {sourceLabel(playlist.source.type)}
+      </DropdownMenu.Item>
+    {/if}
+    {#if browserDownloadsEnabled && songs.length > 0}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item onSelect={downloadPlaylistZip}>
+        <ArrowDownToLine /> Download ZIP
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => exportPlaylist('m3u8')}>
+        <FileText /> Export M3U8
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => exportPlaylist('csv')}>
+        <FileSpreadsheet /> Export CSV
       </DropdownMenu.Item>
     {/if}
     {#if playlistsStore.canExport}

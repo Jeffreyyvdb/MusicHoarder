@@ -1,8 +1,10 @@
+using System.Text;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Downloads;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
@@ -72,6 +74,12 @@ public static class PlaylistsEndpoints
         group.MapGet("/{id:int}", GetPlaylist)
             .WithName("GetPlaylist")
             .WithSummary("One playlist with its playable song ids in order.");
+        group.MapGet("/{id:int}/download", DownloadPlaylistZip)
+            .WithName("DownloadPlaylistZip")
+            .WithSummary("Download a playlist's playable tracks as a streaming uncompressed ZIP archive.");
+        group.MapGet("/{id:int}/export", ExportPlaylistFile)
+            .WithName("ExportPlaylistFile")
+            .WithSummary("Export a playlist as a UTF-8 .m3u8 or .csv file.");
         group.MapPatch("/{id:int}", UpdatePlaylist)
             .WithName("UpdatePlaylist")
             .WithSummary("Rename a playlist, edit its description, or switch its export to the library's playlists folder.");
@@ -238,6 +246,255 @@ public static class PlaylistsEndpoints
         if (playlist is null)
             return NotFound(id);
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
+    }
+
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    private sealed record PlaylistExportSong(
+        int Id,
+        string? DestinationPath,
+        string SourcePath,
+        string FileName,
+        string Extension,
+        string? Title,
+        string? Artist,
+        string? Album,
+        string? AlbumArtist,
+        int? TrackNumber,
+        int? Year,
+        int? DurationSeconds,
+        string? Isrc,
+        bool IsSelf,
+        bool ShowsHostDetails);
+
+    internal static async Task<IResult> DownloadPlaylistZip(
+        int id,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct,
+        ZipDownloadConcurrencyGate? zipGate = null)
+    {
+        if (!options.Value.EnableDownloads)
+            return DownloadFilename.DownloadsDisabled();
+
+        var loaded = await LoadPlaylistForExportAsync(id, db, scopeResolver, ct);
+        if (loaded is null)
+            return NotFound(id);
+
+        var (playlistName, songIds, songsById) = loaded.Value;
+        var entries = new List<ZipTrackEntry>(songIds.Count);
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var position = 0;
+
+        foreach (var songId in songIds)
+        {
+            if (!songsById.TryGetValue(songId, out var song))
+                continue;
+
+            var filePath = SongsEndpoints.ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
+            if (filePath is null)
+                continue;
+
+            var fileInfo = new FileInfo(filePath);
+            if (!fileInfo.Exists)
+                continue;
+
+            position++;
+            var ext = Path.GetExtension(filePath);
+            if (string.IsNullOrWhiteSpace(ext))
+                ext = song.Extension;
+
+            var entryName = DownloadFilename.UniqueZipEntryName(
+                position,
+                trackNumber: null,
+                song.Artist ?? song.AlbumArtist,
+                song.Title,
+                song.FileName,
+                ext,
+                includeArtist: true,
+                usedNames);
+
+            entries.Add(new ZipTrackEntry(entryName, filePath, fileInfo.Length));
+        }
+
+        if (entries.Count == 0)
+            return Results.NotFound(new { message = "No downloadable audio files found for this playlist." });
+
+        var limitError = ZipArchiveStreamResult.ValidateLimits(entries, options.Value);
+        if (limitError is not null)
+            return limitError;
+
+        var archiveName = DownloadFilename.ForPlaylistExport(playlistName, ".zip");
+        return new ZipArchiveStreamResult(archiveName, entries, zipGate);
+    }
+
+    internal static async Task<IResult> ExportPlaylistFile(
+        int id,
+        string? format,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        if (!options.Value.EnableDownloads)
+            return DownloadFilename.DownloadsDisabled();
+
+        var normalizedFormat = string.IsNullOrWhiteSpace(format) ? "m3u8" : format.Trim().ToLowerInvariant();
+        if (normalizedFormat is not ("m3u8" or "csv"))
+            return Results.BadRequest(new { message = "Unsupported export format. Allowed values: m3u8, csv." });
+
+        var loaded = await LoadPlaylistForExportAsync(id, db, scopeResolver, ct);
+        if (loaded is null)
+            return NotFound(id);
+
+        var (playlistName, songIds, songsById) = loaded.Value;
+
+        if (normalizedFormat == "m3u8")
+        {
+            var playlistsDir = PlaylistFolder.Resolve(options.Value);
+            var m3uEntries = new List<M3uEntry>(songIds.Count);
+            foreach (var songId in songIds)
+            {
+                if (!songsById.TryGetValue(songId, out var song))
+                    continue;
+
+                // Never expose server host paths for non-owner members or granted slices.
+                string location;
+                if (song.ShowsHostDetails
+                    && song.IsSelf
+                    && playlistsDir is not null
+                    && !string.IsNullOrWhiteSpace(song.DestinationPath))
+                {
+                    location = M3uPlaylistWriter.BuildRelativePath(playlistsDir, song.DestinationPath);
+                }
+                else
+                {
+                    var ext = !string.IsNullOrWhiteSpace(song.Extension)
+                        ? song.Extension
+                        : Path.GetExtension(song.FileName);
+                    location = DownloadFilename.ForSong(
+                        song.TrackNumber,
+                        song.Artist ?? song.AlbumArtist,
+                        song.Title,
+                        song.FileName,
+                        ext);
+                }
+
+                m3uEntries.Add(new M3uEntry(
+                    location,
+                    song.Artist ?? song.AlbumArtist,
+                    string.IsNullOrWhiteSpace(song.Title) ? Path.GetFileNameWithoutExtension(song.FileName) : song.Title,
+                    song.DurationSeconds));
+            }
+
+            var content = M3uPlaylistWriter.BuildContentWithLocations(m3uEntries);
+            var bytes = Utf8NoBom.GetBytes(content);
+            var fileName = DownloadFilename.ForPlaylistExport(playlistName, ".m3u8");
+            return Results.File(bytes, contentType: "audio/x-mpegurl; charset=utf-8", fileDownloadName: fileName);
+        }
+
+        var csvRows = new List<CsvPlaylistTrack>(songIds.Count);
+        var pos = 0;
+        foreach (var songId in songIds)
+        {
+            if (!songsById.TryGetValue(songId, out var song))
+                continue;
+
+            pos++;
+            var ext = DownloadFilename.NormalizeExtension(
+                !string.IsNullOrWhiteSpace(song.Extension) ? song.Extension : Path.GetExtension(song.FileName));
+            var formatLabel = ext.Length > 1 ? ext[1..].ToUpperInvariant() : null;
+            var title = string.IsNullOrWhiteSpace(song.Title)
+                ? Path.GetFileNameWithoutExtension(song.FileName)
+                : song.Title.Trim();
+            var artist = (song.Artist ?? song.AlbumArtist ?? string.Empty).Trim();
+
+            csvRows.Add(new CsvPlaylistTrack(
+                Position: pos,
+                Title: title,
+                Artist: artist,
+                Album: song.Album?.Trim(),
+                AlbumArtist: song.AlbumArtist?.Trim(),
+                TrackNumber: song.TrackNumber,
+                Year: song.Year,
+                DurationSeconds: song.DurationSeconds,
+                Format: formatLabel,
+                Isrc: song.Isrc?.Trim()));
+        }
+
+        var csvContent = PlaylistCsvWriter.BuildContent(csvRows);
+        var csvBytes = Utf8NoBom.GetBytes(csvContent);
+        var csvFileName = DownloadFilename.ForPlaylistExport(playlistName, ".csv");
+        return Results.File(csvBytes, contentType: "text/csv; charset=utf-8", fileDownloadName: csvFileName);
+    }
+
+    private static async Task<(string Name, IReadOnlyList<int> SongIds, Dictionary<int, PlaylistExportSong> Songs)?> LoadPlaylistForExportAsync(
+        int id,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists.AsNoTracking().Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return null;
+
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        Dictionary<int, WishlistSource>? sources = null;
+        var effectiveName = playlist.Name;
+        if (playlist.WishlistSourceId is { } sourceId)
+        {
+            var source = await db.WishlistSources.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sourceId, ct);
+            if (source is not null)
+            {
+                sources = new Dictionary<int, WishlistSource> { [source.Id] = source };
+                if (!string.IsNullOrWhiteSpace(source.Name))
+                    effectiveName = source.Name;
+            }
+        }
+
+        var resolved = await PlaylistProjection.ResolveAsync(db, scope, [playlist], ct, sources);
+        var songIds = resolved[playlist.Id].SongIds;
+        var targetIds = songIds.Distinct().ToList();
+        var songsById = new Dictionary<int, PlaylistExportSong>(targetIds.Count);
+
+        if (targetIds.Count > 0)
+        {
+            foreach (var slice in scope.Slices)
+            {
+                var remaining = targetIds.Where(songId => !songsById.ContainsKey(songId)).ToList();
+                if (remaining.Count == 0)
+                    break;
+
+                var isSelf = slice.IsSelf;
+                var showsHostDetails = slice.ShowsHostDetails;
+                var sliceSongs = await scope.SongsFor(db, slice)
+                    .AsNoTracking()
+                    .Where(s => remaining.Contains(s.Id) && s.DeletedAtUtc == null)
+                    .Select(s => new PlaylistExportSong(
+                        s.Id,
+                        s.DestinationPath,
+                        s.SourcePath,
+                        s.FileName,
+                        s.Extension,
+                        s.Title,
+                        s.Artist,
+                        s.Album,
+                        s.AlbumArtist,
+                        s.TrackNumber,
+                        s.Year,
+                        s.DurationSeconds,
+                        s.Isrc,
+                        isSelf,
+                        showsHostDetails))
+                    .ToListAsync(ct);
+
+                foreach (var s in sliceSongs)
+                    songsById.TryAdd(s.Id, s);
+            }
+        }
+
+        return (effectiveName, songIds, songsById);
     }
 
     internal static async Task<IResult> CreatePlaylist(

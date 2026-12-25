@@ -9,6 +9,7 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Contracts;
+using MusicHoarder.Api.Downloads;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
@@ -66,6 +67,10 @@ public static class SongsEndpoints
             .WithSummary("Revert a previously-applied automatic metadata change to its old value.")
             .WithTags("Tracks");
         app.MapGet("/songs/{id:int}/stream", StreamSong).WithName("StreamSong");
+        app.MapGet("/songs/{id:int}/download", DownloadSong)
+            .WithName("DownloadSong")
+            .WithSummary("Download an authorized song file as an attachment, optionally transcoded.")
+            .WithTags("Tracks");
         app.MapGet("/songs/{id:int}/cover", GetSongCover)
             .WithName("GetSongCover")
             .WithSummary("Serve the track's album artwork (embedded picture or a cover/folder/front.* image in its directory).")
@@ -1154,6 +1159,123 @@ public static class SongsEndpoints
                 sourceBitrate: found.Value.Song.Bitrate,
                 skipSmaller: skipSmaller ?? true,
                 transcodeCache: transcodeCache);
+    }
+
+    internal static async Task<IResult> DownloadSong(
+        int id,
+        string? format,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct,
+        int? bitrate = null,
+        bool? skipSmaller = null,
+        ITranscodeCacheService? transcodeCache = null)
+    {
+        if (!options.Value.EnableDownloads)
+            return DownloadFilename.DownloadsDisabled();
+
+        if (!StreamFormats.TryParse(format, out var streamFormat) || streamFormat == StreamFormat.Wav)
+            return Results.BadRequest(new { message = "Unsupported download format. Omit for original or use aac, opus, or mp3." });
+
+        if (!StreamFormats.TryParseBitrate(bitrate, out var resolvedBitrate))
+            return Results.BadRequest(new { message = "Unsupported download bitrate. Allowed values: 128, 192, 256, 320." });
+
+        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
+        if (found is null)
+            return SongNotFound();
+
+        var song = found.Value.Song;
+        var resolvedPath = await RunMediaIoAsync(
+            () => ResolveAudioFilePath(song.DestinationPath, song.SourcePath),
+            ct);
+        if (resolvedPath is null)
+            return AudioFileNotFound(null, null, includePaths: false);
+
+        var sourceExt = !string.IsNullOrWhiteSpace(song.Extension)
+            ? song.Extension
+            : Path.GetExtension(resolvedPath);
+        var artist = song.Artist ?? song.AlbumArtist;
+
+        if (StreamFormats.IsTranscoded(streamFormat))
+        {
+            var shouldSkip = (skipSmaller ?? true)
+                && AudioQuality.TierFor(sourceExt) == AudioCodecTier.Lossy
+                && song.Bitrate is > 0
+                && song.Bitrate.Value <= resolvedBitrate;
+
+            if (!shouldSkip)
+            {
+                if (transcodeCache is null)
+                    return Results.Problem(
+                        detail: "Audio transcoding is not available on this server.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+
+                var transcoded = await transcodeCache.GetOrTranscodeAsync(
+                    resolvedPath, streamFormat, resolvedBitrate, DecodePool.Library, ct);
+
+                switch (transcoded.Outcome)
+                {
+                    case TranscodeOutcome.Busy:
+                        return new RetryAfterProblemResult(
+                            "The server is busy transcoding other streams. Try again shortly.",
+                            StatusCodes.Status503ServiceUnavailable,
+                            retryAfterSeconds: 2);
+                    case TranscodeOutcome.Unavailable:
+                        return Results.Problem(
+                            detail: "Audio transcoding is unavailable because ffmpeg is not installed.",
+                            statusCode: StatusCodes.Status503ServiceUnavailable);
+                    case TranscodeOutcome.Failed:
+                        return Results.Problem(
+                            detail: "The server could not transcode this track for download.",
+                            statusCode: StatusCodes.Status500InternalServerError);
+                }
+
+                var cachedStream = await RunMediaIoAsync(
+                    () => TryOpenMediaReadStream(transcoded.FilePath!, ct),
+                    ct,
+                    onCanceled: static s => s?.Dispose());
+                if (cachedStream is null)
+                    return Results.Problem(
+                        detail: "The transcoded track could not be opened for download.",
+                        statusCode: StatusCodes.Status500InternalServerError);
+
+                var transcodedExt = StreamFormats.FileExtensionFor(streamFormat);
+                var transcodedFileName = DownloadFilename.ForSong(
+                    song.TrackNumber, artist, song.Title, song.FileName, transcodedExt);
+                var entityTag = transcoded.ETag is not null
+                    ? Microsoft.Net.Http.Headers.EntityTagHeaderValue.Parse(transcoded.ETag)
+                    : null;
+
+                return Results.File(
+                    cachedStream,
+                    contentType: transcoded.ContentType ?? StreamFormats.ContentTypeFor(streamFormat),
+                    fileDownloadName: transcodedFileName,
+                    entityTag: entityTag,
+                    enableRangeProcessing: true);
+            }
+        }
+
+        var stream = await RunMediaIoAsync(
+            () => TryOpenMediaReadStream(resolvedPath, ct),
+            ct,
+            onCanceled: static s => s?.Dispose());
+        if (stream is null)
+            return AudioFileNotFound(null, null, includePaths: false);
+
+        var fileExt = Path.GetExtension(resolvedPath);
+        if (string.IsNullOrWhiteSpace(fileExt))
+            fileExt = sourceExt;
+
+        var downloadName = DownloadFilename.ForSong(
+            song.TrackNumber, artist, song.Title, song.FileName, fileExt);
+        var mimeType = DownloadFilename.MimeTypeForExtension(fileExt);
+
+        return Results.File(
+            stream,
+            contentType: mimeType,
+            fileDownloadName: downloadName,
+            enableRangeProcessing: true);
     }
 
     /// <summary>
