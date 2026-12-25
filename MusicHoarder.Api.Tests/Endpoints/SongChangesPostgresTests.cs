@@ -44,6 +44,7 @@ public class SongChangesPostgresTests
         // Two tabs per account that refresh at different times, so they name different lists.
         Client[] clients = [new(app, Owner), new(app, Owner), new(app, Friend), new(app, Friend)];
 
+        var (changes, whole) = (0, 0);
         for (var step = 0; step < 220; step++)
         {
             var wrote = await writes.NextAsync();
@@ -53,13 +54,16 @@ public class SongChangesPostgresTests
                     continue;
                 if (random.Next(25) == 0)
                     clients[i] = new Client(app, clients[i].User);
-                await clients[i].RefreshAsync();
+                if ((await clients[i].RefreshAsync()).TryGetProperty("at", out _))
+                    changes++;
+                else
+                    whole++;
                 await clients[i].AssertHoldsTheWholeListAsync($"seed {seed}, step {step}: {wrote}");
             }
         }
 
         // The point of it all: these really were changes, not whole lists every time.
-        Assert.True(clients.Sum(c => c.Changes) > 100, $"only {clients.Sum(c => c.Changes)} answers were changes");
+        Assert.True(changes > whole, $"{changes} answers were changes, {whole} were whole lists");
     }
 
     // Every column the list reads, one by one: the random run may not reach a given one.
