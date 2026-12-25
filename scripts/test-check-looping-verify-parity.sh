@@ -137,6 +137,17 @@ Path("$unfiltered_looping").write_text(text.replace(needle, ''))
 PY
 run_case "looping-unfiltered-dotnet" 1 "without .*FullyQualifiedName!~MusicHoarder\.Api\.Tests\.Invariants" "$unfiltered_looping" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
 
+ci_no_dotnet_exclusion="$tmp_dir/ci-no-dotnet-exclusion.yml"
+python3 - <<PY
+from pathlib import Path
+text = Path("$LIVE_CI").read_text()
+needle = 'bash scripts/dotnet-test-shard.sh'
+if needle not in text:
+    raise SystemExit('live ci.yml no longer calls scripts/dotnet-test-shard.sh')
+Path("$ci_no_dotnet_exclusion").write_text(text.replace(needle, 'dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release'))
+PY
+run_case "ci-missing-invariant-exclusion" 1 "no longer excludes MusicHoarder\.Api\.Tests\.Invariants" "$LIVE_LOOPING" "$ci_no_dotnet_exclusion" "$LIVE_APPLY" "$LIVE_RELEASE"
+
 echo
 echo "passed=${passed} failed=${failed}"
 if [ "$failed" -ne 0 ]; then

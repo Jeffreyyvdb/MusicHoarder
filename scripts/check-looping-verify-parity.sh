@@ -10,7 +10,7 @@
 # Looping .NET command with main CI; this check keeps both Looping and Release in sync.
 #
 # Usage:
-#   bash scripts/check-looping-verify-parity.sh [looping.yml] [ci.yml] [looping-apply-verification.sh] [release.yml]
+#   bash scripts/check-looping-verify-parity.sh [looping.yml] [ci.yml] [looping-apply-verification.sh] [release.yml] [dotnet-test-shard.sh]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,6 +18,7 @@ LOOPING_FILE="${1:-$ROOT/.github/workflows/looping.yml}"
 CI_FILE="${2:-$ROOT/.github/workflows/ci.yml}"
 APPLY_FILE="${3:-$ROOT/scripts/looping-apply-verification.sh}"
 RELEASE_FILE="${4:-$ROOT/.github/workflows/release.yml}"
+SHARD_FILE="${5:-$ROOT/scripts/dotnet-test-shard.sh}"
 
 FRONTEND_CI_CMD='bash frontend/scripts/ci-checks.sh'
 DOTNET_TEST_PROJ='MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj'
@@ -100,40 +101,61 @@ extract_workflow_dotnet_test_runs() {
   ' "$workflow_file"
 }
 
-if grep -Fq -- "$DOTNET_INVARIANT_FILTER" "$CI_FILE"; then
-  release_dotnet_runs="$(extract_workflow_dotnet_test_runs "$RELEASE_FILE")"
-  if [ -z "$release_dotnet_runs" ]; then
-    echo "::error::$RELEASE_FILE no longer runs \`dotnet test ${DOTNET_TEST_PROJ}\`; update this parity check."
-    exit 1
+ci_excludes_invariants() {
+  if grep -Fq -- "$DOTNET_INVARIANT_FILTER" "$CI_FILE"; then
+    return 0
   fi
-  while IFS= read -r cmd; do
-    [ -n "$cmd" ] || continue
-    if [[ "$cmd" != *"$DOTNET_INVARIANT_FILTER"* ]]; then
-      echo "::error::$RELEASE_FILE runs \`dotnet test\` without \`${DOTNET_INVARIANT_FILTER}\`, which executes advisory invariant tests during release verify."
-      exit 1
-    fi
-  done <<< "$release_dotnet_runs"
 
-  looping_dotnet_lines="$(awk -v proj="$DOTNET_TEST_PROJ" '
-    /^[[:space:]]*#/ { next }
-    /dotnet test/ && index($0, proj) > 0 { print }
-  ' "$LOOPING_FILE")"
-  if [ -z "$looping_dotnet_lines" ]; then
-    echo "::error::$LOOPING_FILE no longer runs \`dotnet test ${DOTNET_TEST_PROJ}\`; update this parity check."
-    exit 1
-  fi
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    if [[ "$line" != *"$DOTNET_INVARIANT_FILTER"* ]]; then
-      echo "::error::$LOOPING_FILE runs \`dotnet test\` without \`${DOTNET_INVARIANT_FILTER}\`, drifting from ci.yml."
-      exit 1
+  if grep -Fq 'bash scripts/dotnet-test-shard.sh' "$CI_FILE" && [ -f "$SHARD_FILE" ]; then
+    local shard1_filter shard2_filter
+    shard1_filter="$(bash "$SHARD_FILE" 1 --print-filter)"
+    shard2_filter="$(bash "$SHARD_FILE" 2 --print-filter)"
+    if [[ "$shard1_filter" != *"MusicHoarder.Api.Tests.Invariants."* ]] \
+      && [[ "$shard2_filter" == *"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants."* ]]; then
+      return 0
     fi
-  done <<< "$looping_dotnet_lines"
+  fi
 
-  if ! grep -Fq -- "$DOTNET_INVARIANT_FILTER_ESCAPED" "$APPLY_FILE"; then
-    echo "::error::$APPLY_FILE allowed_checks must include \`${DOTNET_INVARIANT_FILTER}\` on the dotnet test command."
+  return 1
+}
+
+if ! ci_excludes_invariants; then
+  echo "::error::$CI_FILE no longer excludes MusicHoarder.Api.Tests.Invariants (via ${DOTNET_INVARIANT_FILTER} or scripts/dotnet-test-shard.sh); update this parity check."
+  exit 1
+fi
+
+release_dotnet_runs="$(extract_workflow_dotnet_test_runs "$RELEASE_FILE")"
+if [ -z "$release_dotnet_runs" ]; then
+  echo "::error::$RELEASE_FILE no longer runs \`dotnet test ${DOTNET_TEST_PROJ}\`; update this parity check."
+  exit 1
+fi
+while IFS= read -r cmd; do
+  [ -n "$cmd" ] || continue
+  if [[ "$cmd" != *"$DOTNET_INVARIANT_FILTER"* ]]; then
+    echo "::error::$RELEASE_FILE runs \`dotnet test\` without \`${DOTNET_INVARIANT_FILTER}\`, which executes advisory invariant tests during release verify."
     exit 1
   fi
+done <<< "$release_dotnet_runs"
+
+looping_dotnet_lines="$(awk -v proj="$DOTNET_TEST_PROJ" '
+  /^[[:space:]]*#/ { next }
+  /dotnet test/ && index($0, proj) > 0 { print }
+' "$LOOPING_FILE")"
+if [ -z "$looping_dotnet_lines" ]; then
+  echo "::error::$LOOPING_FILE no longer runs \`dotnet test ${DOTNET_TEST_PROJ}\`; update this parity check."
+  exit 1
+fi
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  if [[ "$line" != *"$DOTNET_INVARIANT_FILTER"* ]]; then
+    echo "::error::$LOOPING_FILE runs \`dotnet test\` without \`${DOTNET_INVARIANT_FILTER}\`, drifting from ci.yml."
+    exit 1
+  fi
+done <<< "$looping_dotnet_lines"
+
+if ! grep -Fq -- "$DOTNET_INVARIANT_FILTER_ESCAPED" "$APPLY_FILE"; then
+  echo "::error::$APPLY_FILE allowed_checks must include \`${DOTNET_INVARIANT_FILTER}\` on the dotnet test command."
+  exit 1
 fi
 
 echo "Looping frontend verify matches ci.yml (${FRONTEND_CI_CMD})."
