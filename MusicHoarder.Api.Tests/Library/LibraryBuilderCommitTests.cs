@@ -27,6 +27,7 @@ public class LibraryBuilderCommitTests
 
         Assert.Equal(["off"], probe.WhenDoneIsSaved);
         Assert.Equal(["on"], probe.OutsideTransactions.Distinct());
+        Assert.Equal("on", probe.AfterBuild);
         await using var db = pg.NewContext();
         Assert.Equal(LibraryBuildStatus.Done, (await db.Songs.IgnoreQueryFilters().SingleAsync()).LibraryBuildStatus);
     }
@@ -35,6 +36,7 @@ public class LibraryBuilderCommitTests
     [InlineData("moved")]
     [InlineData("released")]
     [InlineData("failed before")]
+    [InlineData("duplicate holder")]
     public async Task ABuildThatCannotBeRepeatedWaitsForTheDisk(string why)
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
@@ -51,20 +53,35 @@ public class LibraryBuilderCommitTests
                 song.MarkSourceReleased();
                 files = new() { [Destination] = new("abcde") };
                 break;
+            case "duplicate holder":
+                files[Destination] = new("old");
+                break;
             default:
                 song.MarkBuildFailed("disk full");
                 break;
         }
         await AddAsync(pg, song);
+        if (why == "duplicate holder")
+        {
+            var loser = CreateMatchedSong("/source/loser.mp3", 4);
+            loser.MarkBuildDone(Destination);
+            loser.MarkAsDuplicate(song.Id, DuplicateFlagOwner.LibraryBuilder);
+            await AddAsync(pg, loser);
+        }
 
         var probe = new CommitProbe();
         await BuildAsync(pg, files, probe);
 
         Assert.Equal(["on"], probe.WhenDoneIsSaved);
         await using var db = pg.NewContext();
-        var built = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        var built = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.SourcePath == Source);
         Assert.Equal(LibraryBuildStatus.Done, built.LibraryBuildStatus);
         Assert.Null(built.LibraryBuildError);
+        if (why == "duplicate holder")
+        {
+            var retired = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.SourcePath == "/source/loser.mp3");
+            Assert.Null(retired.DestinationPath);
+        }
     }
 
     [PostgresFact]
@@ -121,7 +138,7 @@ public class LibraryBuilderCommitTests
     }
 
     [PostgresFact]
-    public async Task TheServerRunNamesTheCheckpointer_WhichACrashStartsAnew()
+    public async Task TheServerRunIncludesCrashRecoveryTimestamp()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
         await using var db = pg.NewContext();
@@ -148,8 +165,10 @@ public class LibraryBuilderCommitTests
     private static async Task BuildAsync(PostgresTestDatabase pg, Dictionary<string, MockFileData> files, CommitProbe probe)
     {
         await using var db = pg.NewContext();
-        // One connection, so a setting that outlived its transaction would show in the next command.
-        var connection = db.Database.GetConnectionString() + ";Maximum Pool Size=1";
+        // Force synchronous_commit=on even when the test server defaults to off (CI initdb), and keep
+        // one un-reset connection so any session-level leak out of SaveTrackAsync shows up afterwards.
+        var connection = db.Database.GetConnectionString()
+            + ";Maximum Pool Size=1;No Reset On Close=true;Options=-c synchronous_commit=on";
         await using var services = new ServiceCollection()
             .AddDbContext<MusicHoarderDbContext>(o => o
                 .UseNpgsql(connection, npgsql => npgsql.EnableRetryOnFailure(3, TimeSpan.FromMilliseconds(10), null))
@@ -159,6 +178,11 @@ public class LibraryBuilderCommitTests
             db, new MockFileSystem(files), new RecordingTagWriter(),
             scopeFactoryOverride: services.GetRequiredService<IServiceScopeFactory>()).ProcessNextBatchAsync(Guid.NewGuid());
         Assert.Equal(0, result.Failed);
+        await using var checkScope = services.CreateAsyncScope();
+        var checkDb = checkScope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        probe.AfterBuild = (await checkDb.Database
+            .SqlQueryRaw<string>("SELECT current_setting('synchronous_commit') AS \"Value\"")
+            .ToListAsync()).Single();
     }
 
     /// <summary>Asks the server, on the builder's own connection, how each statement will be committed.</summary>
@@ -167,6 +191,7 @@ public class LibraryBuilderCommitTests
         public bool FailFirstDone { get; init; }
         public List<string> WhenDoneIsSaved { get; } = [];
         public List<string> OutsideTransactions { get; } = [];
+        public string? AfterBuild { get; set; }
         public long? UntriedAtFirstSave { get; private set; }
 
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(

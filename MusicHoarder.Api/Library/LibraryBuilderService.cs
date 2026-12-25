@@ -1205,10 +1205,12 @@ public class LibraryBuilderService(
         }
 
         // What a crash may take back is only built again, from the same source to the same path. Not so
-        // when the source is gone, when a copy elsewhere is deleted after the save, or when an earlier
-        // error is cleared, which only the first save writes: those wait for the disk.
+        // when the source is gone, when a copy elsewhere is deleted after the save, when a retired
+        // duplicate still holds this path (yielding it must stick once its file is overwritten), or when
+        // an earlier error is cleared, which only the first save writes: those wait for the disk.
         var canBuildAgain = !song.IsSourceReleased
             && song.LibraryBuildError is null
+            && duplicateHolders.Count == 0
             && (song.PreviousDestinationPath is null || PathsEqual(song.PreviousDestinationPath, destinationPath));
 
         var tempPath = BuildTempPath(destinationPath, songId);
