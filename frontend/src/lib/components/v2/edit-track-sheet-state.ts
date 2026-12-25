@@ -33,6 +33,24 @@ export type TrackEditInitial = {
   fileName?: string;
 };
 
+export function buildTrackEditInitial(
+  song: ApiSong,
+  detail?: Pick<EnrichmentDetail, 'current'> | null
+): TrackEditInitial {
+  return {
+    title: song.title,
+    artist: song.artist,
+    albumArtist: song.albumArtist,
+    album: song.album,
+    year: song.year,
+    trackNumber: song.trackNumber,
+    discNumber: detail?.current?.discNumber,
+    genre: detail?.current?.genre ?? song.genre,
+    destinationPath: song.destinationPath,
+    fileName: song.fileName
+  };
+}
+
 export type TrackEditSnapshot = {
   songId: number;
   values: TagValues;

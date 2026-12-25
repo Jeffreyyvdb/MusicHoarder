@@ -19,6 +19,7 @@
   import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
+  import { createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { ChevronRight, ArrowUpDown, FolderSearch, FolderOpen } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -32,6 +33,7 @@
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
+  const emptyController = createEmptyLibraryController('directories');
 
   // Whether the phone's chip strip is pinned under the nav bar (see the markup): its sentinel has
   // scrolled out of the top of the page's scroller.
@@ -575,8 +577,10 @@
       {:else}
         <EmptyState
           icon={FolderOpen}
-          title="No tracks indexed yet"
-          hint="Folders appear here once a scan has read the source library."
+          title={emptyController.copy.title}
+          hint={emptyController.copy.hint}
+          action={emptyController.copy.action}
+          secondaryActions={emptyController.copy.secondaryActions}
         />
       {/if}
     </div>

@@ -128,6 +128,7 @@ import {
   removePushSubscription,
   savePushDevice,
   savePushSubscription,
+  type AppAlertCategory,
   type PushConfig,
   type PushDevice
 } from '#lib/api/push.ts';
@@ -319,6 +320,7 @@ export {
   type PlaylistSourceType,
   type PlaylistsResponse,
   type ProgressSnapshot,
+  type AppAlertCategory,
   type PushConfig,
   type PushDevice,
   type QualityProgress,
@@ -2357,6 +2359,60 @@ export async function uploadSongCover(
   return (await response.json()) as UploadSongCoverResponse;
 }
 
+export interface UpdateAlbumMetadataRequest {
+  songIds: number[];
+  artist?: string;
+  albumArtist?: string;
+  album?: string;
+  year?: number;
+  genre?: string;
+  clearYear?: boolean;
+}
+
+export interface UpdateAlbumMetadataResponse {
+  updatedCount: number;
+  songs: UpdateSongMetadataResponse[];
+}
+
+export async function updateAlbumMetadata(
+  request: UpdateAlbumMetadataRequest
+): Promise<UpdateAlbumMetadataResponse> {
+  return requestJson<UpdateAlbumMetadataResponse>('/api/albums/metadata', {
+    method: 'PATCH',
+    body: JSON.stringify(request)
+  });
+}
+
+export interface UploadAlbumCoverSongResult {
+  id: number;
+  hasCoverArt: boolean;
+  coverUpdatedAtUtc?: string | null;
+  coverVersion?: string | null;
+}
+
+export interface UploadAlbumCoverResponse {
+  foldersUpdated: number;
+  contentType: string;
+  songs: UploadAlbumCoverSongResult[];
+}
+
+export async function uploadAlbumCover(
+  songIds: readonly number[],
+  file: File
+): Promise<UploadAlbumCoverResponse> {
+  const form = new FormData();
+  form.append('songIds', songIds.join(','));
+  form.append('file', file);
+  const path = '/api/albums/cover';
+  const response = await apiFetch(path, {
+    method: 'PUT',
+    body: form,
+    cache: 'no-store'
+  });
+  await throwIfFailed(path, response, 'Could not upload album cover image');
+  return (await response.json()) as UploadAlbumCoverResponse;
+}
+
 export interface BulkApproveResponse {
   minConfidence: number;
   approvedCount: number;
@@ -3367,12 +3423,16 @@ export async function regenerateExportedPlaylists(): Promise<PlaylistExportQueue
 // Playlists API (MusicHoarder's own playlists, and one per collected Spotify/Deezer/YouTube playlist)
 // ---------------------------------------------------------------------------
 
-export async function previewPlaylistImport(file: File): Promise<PlaylistImportPreview> {
+export async function previewPlaylistImport(
+  file: File,
+  signal?: AbortSignal
+): Promise<PlaylistImportPreview> {
   const form = new FormData();
   form.append('file', file, file.name);
   return requestJson<PlaylistImportPreview>('/api/playlists/import/preview', {
     method: 'POST',
-    body: form
+    body: form,
+    signal
   });
 }
 

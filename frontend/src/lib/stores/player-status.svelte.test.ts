@@ -265,7 +265,7 @@ describe('playerStore playbackStatus transitions', () => {
     expect(playerStore.playbackStatus).toBe('playing');
   });
 
-  it('supports inline retry via togglePlay() and retry() from failed state', async () => {
+  it('supports inline retry via togglePlay() from failed state', async () => {
     const { playerStore } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1)]);
     audio.emitPlaying(32);

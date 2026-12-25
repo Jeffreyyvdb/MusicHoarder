@@ -25,7 +25,11 @@
 
 {#snippet bar(own: string)}
   <progress
-    class={cn('mh-progress', tone === 'warning' && 'mh-progress-warning', own)}
+    class={cn(
+      'mh-progress motion-reduce:transition-none',
+      tone === 'warning' && 'mh-progress-warning',
+      own
+    )}
     value={clamped}
     max={range}
     aria-label={label}
@@ -52,7 +56,7 @@
     display: block;
     inline-size: 100%;
     block-size: 0.375rem;
-    border: 1px solid var(--control-border);
+    border: 1px solid var(--slider-track);
     border-radius: 9999px;
     overflow: hidden;
     background-color: var(--muted);
@@ -70,5 +74,25 @@
   }
   .mh-progress::-moz-progress-bar {
     background-color: currentColor;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mh-progress::-webkit-progress-value {
+      transition: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .mh-progress {
+      border-color: CanvasText;
+      background-color: Canvas;
+    }
+    .mh-progress::-webkit-progress-bar {
+      background-color: Canvas;
+    }
+    .mh-progress::-webkit-progress-value {
+      background-color: Highlight;
+    }
+    .mh-progress::-moz-progress-bar {
+      background-color: Highlight;
+    }
   }
 </style>

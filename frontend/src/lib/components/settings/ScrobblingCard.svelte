@@ -40,12 +40,15 @@
     callback_failed: 'Could not complete Last.fm connection. Try again.'
   };
 
+  type Feedback = { tone: 'success' | 'error'; message: string };
+
   type Props = {
     admin: boolean;
     settingsState: SettingsState;
+    initialLbFeedback?: Feedback | null;
   };
 
-  const { admin, settingsState }: Props = $props();
+  const { admin, settingsState, initialLbFeedback = null }: Props = $props();
 
   let status = $state<ScrobblingStatusResponse | null>(
     untrack(() => settingsState.account.scrobblingStatus)
@@ -66,11 +69,13 @@
   let lastFmDisconnectOpen = $state(false);
   let lastFmFeedback = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
 
+  const LB_FEEDBACK_ERROR_ID = 'lb-feedback-error';
   let lbSaving = $state(false);
   let lbTesting = $state(false);
   let lbDisconnecting = $state(false);
   let lbDisconnectOpen = $state(false);
-  let lbFeedback = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
+  let lbFeedback = $state<Feedback | null>(untrack(() => initialLbFeedback));
+  const lbHasError = $derived(lbFeedback?.tone === 'error');
 
   let prefsBusy = $state(false);
 
@@ -644,6 +649,8 @@
                 placeholder={DEFAULT_LB_URL}
                 bind:value={lbBaseUrl}
                 oninput={() => (lbFeedback = null)}
+                aria-invalid={lbHasError ? true : undefined}
+                aria-describedby={lbHasError ? LB_FEEDBACK_ERROR_ID : undefined}
                 disabled={lbSaving || lbTesting}
               />
             </div>
@@ -662,6 +669,8 @@
                 : 'Paste ListenBrainz user token'}
               bind:value={lbToken}
               oninput={() => (lbFeedback = null)}
+              aria-invalid={lbHasError ? true : undefined}
+              aria-describedby={lbHasError ? LB_FEEDBACK_ERROR_ID : undefined}
               disabled={lbSaving || lbTesting}
             />
           </div>
@@ -669,7 +678,9 @@
       {/if}
 
       {#if lbFeedback}
-        <StatusLine tone={lbFeedback.tone}>{lbFeedback.message}</StatusLine>
+        <StatusLine id={lbHasError ? LB_FEEDBACK_ERROR_ID : undefined} tone={lbFeedback.tone}>
+          {lbFeedback.message}
+        </StatusLine>
       {/if}
 
       {#if !status.listenBrainzConnected || lbEditing}

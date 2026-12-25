@@ -1,14 +1,35 @@
+import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  FailedEnrichmentItem,
-  QuarantinedBuildItem,
-  StuckItemsResponse,
-  UpdateSongMetadataResponse
+import {
+  getSongCoverUrl,
+  type FailedEnrichmentItem,
+  type QuarantinedBuildItem,
+  type StuckItemsResponse,
+  type UpdateSongMetadataResponse
 } from '#lib/api-client.ts';
 import {
   createPipelineErrorsController,
   type PipelineErrorsState
 } from './pipeline-errors-controller.ts';
+
+vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/state', () => ({
+  page: {
+    url: new URL('http://localhost/pipeline/errors'),
+    data: {
+      user: {
+        id: 'u1',
+        email: 'owner@example.com',
+        role: 'Admin',
+        isAdmin: true,
+        capabilities: []
+      }
+    }
+  }
+}));
+
+import PipelineErrorsV2 from './PipelineErrorsV2.svelte';
 
 function makeFailedItem(overrides: Partial<FailedEnrichmentItem> = {}): FailedEnrichmentItem {
   return {
@@ -135,6 +156,58 @@ function createHarness(initial?: Partial<PipelineErrorsState>) {
     toast
   };
 }
+
+describe('PipelineErrorsV2 rendering', () => {
+  it('renders queue-specific data attributes, actions, and error messages for both queues', () => {
+    const failed = makeFailedItem({ id: 101, hasCoverArt: true });
+    const failedFallback = makeFailedItem({
+      id: 102,
+      title: 'Empty Error Track',
+      enrichmentError: null,
+      hasCoverArt: false
+    });
+    const quarantinedWithCover = makeQuarantinedItem({ id: 202, hasCoverArt: true });
+    const quarantinedWithoutCover = makeQuarantinedItem({
+      id: 203,
+      title: 'Sub-Zero Resonance',
+      artist: 'Alva Noto',
+      hasCoverArt: false,
+      libraryBuildError: null,
+      libraryBuildAttempts: 1
+    });
+
+    const { body } = render(PipelineErrorsV2, {
+      props: {
+        initialData: {
+          failedEnrichment: [failed, failedFallback],
+          quarantined: [quarantinedWithCover, quarantinedWithoutCover]
+        }
+      }
+    });
+
+    expect(body).toContain('data-failed-retry="101"');
+    expect(body).toContain('data-failed-retry="102"');
+    expect(body).not.toContain('data-quarantined-rebuild="101"');
+    expect(body).not.toContain('data-quarantined-rebuild="102"');
+
+    expect(body).toContain('data-quarantined-rebuild="202"');
+    expect(body).toContain('data-quarantined-rebuild="203"');
+    expect(body).not.toContain('data-failed-retry="202"');
+    expect(body).not.toContain('data-failed-retry="203"');
+
+    expect(body).toContain('No match found on MusicBrainz or Discogs');
+    expect(body).toContain('Enrichment failed');
+    expect(body).toContain('Tag write failed · after 3 attempts');
+    expect(body).toContain('Library build failed after 1 attempt');
+
+    expect(body).toContain(`src="${getSongCoverUrl(101)}"`);
+    expect(body).toContain(`src="${getSongCoverUrl(202)}"`);
+    expect(body).not.toContain(`src="${getSongCoverUrl(203)}"`);
+    expect(body.match(/Edit tags/g)?.length).toBe(4);
+    expect(body).toContain('Retry');
+    expect(body).toContain('Rebuild');
+  });
+});
 
 describe('createPipelineErrorsController', () => {
   it('removes a saved track from failedEnrichment and triggers a silent refresh', async () => {
