@@ -186,12 +186,18 @@ internal sealed class CleanEditSweep(
             row = new CleanEditCheck { SongId = songId, OwnerUserId = ownerUserId };
             db.CleanEditChecks.Add(row);
         }
+        var fileChanged = !string.Equals(row.FileStamp, stamp, StringComparison.Ordinal);
         row.Verdict = outcome.Verdict;
         row.Margin = outcome.Margin;
         row.EditedSeconds = outcome.EditedSeconds;
         row.EvidenceJson = outcome.Evidence?.ToJson();
         row.FileStamp = stamp;
         row.CheckedAtUtc = DateTime.UtcNow;
+        if (fileChanged || outcome.Verdict is not (CleanEditVerdict.CleanMaster or CleanEditVerdict.MutedWords))
+        {
+            row.KeptClean = false;
+            row.KeptAtUtc = null;
+        }
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
     }

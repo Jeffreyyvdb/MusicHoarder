@@ -98,7 +98,7 @@ export function evidenceLine(item: CleanEditItem): string {
   return parts.join(' · ');
 }
 
-/** What the app is doing about a found song. Null when automatic replacement is switched off. */
+/** What the app is doing about a found song. Null when automatic replacement is switched off and no active/kept state applies. */
 export function replacementLine(item: Pick<CleanEditItem, 'explicitVersion'>): string | null {
   const search = item.explicitVersion;
   if (!search) return null;
@@ -116,7 +116,40 @@ export function replacementLine(item: Pick<CleanEditItem, 'explicitVersion'>): s
       return `No explicit version yet${because}`;
     case 'ownFile':
       return 'Your own file, not replaced automatically';
+    case 'noProvider':
+      return 'No download provider configured';
+    case 'needsLosslessProvider':
+      return search.detail
+        ? `Needs a lossless download provider (${search.detail})`
+        : 'Needs a lossless download provider';
+    case 'kept':
+      return 'Kept as clean edit';
   }
+}
+
+/** Subtitle for the Automatic replacement toggle card, reflecting configured providers. */
+export function automaticReplacementDescription(
+  hasUpgradeProvider: boolean,
+  hasLosslessUpgradeProvider: boolean
+): string {
+  if (!hasUpgradeProvider) {
+    return 'No download provider is configured. Add one in Settings to replace clean edits automatically.';
+  }
+  if (!hasLosslessUpgradeProvider) {
+    return 'Replaces managed lossy clean edits automatically. Add a lossless provider for FLAC files.';
+  }
+  return 'Replaces managed clean edits automatically once an explicit copy passes the check.';
+}
+
+/** Whether a row should render an inline Retry button. */
+export function shouldShowRetry(
+  item: Pick<CleanEditItem, 'kept' | 'canRetry' | 'explicitVersion'>
+): boolean {
+  if (item.kept) return false;
+  const state = item.explicitVersion?.state;
+  if (state === 'notFound' || state === 'retrying') return true;
+  if (state == null && item.canRetry) return true;
+  return false;
 }
 
 /** The subtitle while a run is going, and after one that stopped short. */

@@ -320,8 +320,8 @@ prefer declarative management.
   to be the clean edit, or has muted words, it looks for the explicit original through your download
   chain and replaces the file once a copy passes the same comparison. A lossless file is only
   replaced by a lossless one, so yt-dlp serves lossy songs only. Songs from your own source library
-  are reported but never replaced. Set `MusicEnricher__EnableAutomaticExplicitUpgrades=false` on the
-  API to turn it off.
+  are reported but never replaced. Toggle **Automatic replacement** on the **Clean edits** page, or
+  set `MusicEnricher__EnableAutomaticExplicitUpgrades=false` on the API to change the default.
 - **Streaming-FLAC acquisition (`spotiflac`)** — *legally grey, off by default.* MusicHoarder can
   fetch true-lossless FLAC for wishlist downloads via an **acquisition sidecar** (a small FastAPI
   wrapper around the [`SpotiFLAC`](https://pypi.org/project/SpotiFLAC/) module, in

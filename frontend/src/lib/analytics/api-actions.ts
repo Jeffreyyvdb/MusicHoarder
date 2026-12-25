@@ -104,6 +104,8 @@ export const API_ACTIONS = {
   'POST /api/albums/quality/grade-all': 'album-quality-grade-all',
   'POST /api/clean-edits/check': 'clean-edits-check',
   'POST /api/clean-edits/stop': 'clean-edits-stop',
+  'PUT /api/clean-edits/:id/keep': 'clean-edits-keep',
+  'POST /api/clean-edits/:id/retry': 'clean-edits-retry',
   'PUT /api/quality/trial/labels': 'grader-trial-label',
   'POST /api/quality/trial/run': 'grader-trial-run',
   'POST /api/quality/trial/stability': 'grader-trial-stability',

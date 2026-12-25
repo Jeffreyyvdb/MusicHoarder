@@ -78,7 +78,8 @@ public static class SettingsEndpoints
                         AutoDownload: effective.AutoDownloadWishlist,
                         AlbumCompletion: effective.AlbumCompletionEnabled,
                         ReleaseStagedSources: effective.ReleaseStagedSourcesEnabled,
-                        AutoDownloadMusicVideos: effective.AutoDownloadMusicVideos),
+                        AutoDownloadMusicVideos: effective.AutoDownloadMusicVideos,
+                        AutomaticExplicitUpgrades: effective.AutomaticExplicitUpgradesEnabled),
                     UpdatedAtUtc: effective.UpdatedAtUtc));
             })
             .WithName("GetSettings")
@@ -105,6 +106,7 @@ public static class SettingsEndpoints
                     AlbumCompletionEnabled = request.Downloads?.AlbumCompletion,
                     ReleaseStagedSourcesEnabled = request.Downloads?.ReleaseStagedSources,
                     AutoDownloadMusicVideos = request.Downloads?.AutoDownloadMusicVideos,
+                    AutomaticExplicitUpgradesEnabled = request.Downloads?.AutomaticExplicitUpgrades,
                     LyricsAutoSyncEnabled = request.LyricsTranscription?.AutoSync,
                 };
 
@@ -125,6 +127,7 @@ public static class SettingsEndpoints
                         albumCompletion = effective.AlbumCompletionEnabled,
                         releaseStagedSources = effective.ReleaseStagedSourcesEnabled,
                         autoDownloadMusicVideos = effective.AutoDownloadMusicVideos,
+                        automaticExplicitUpgrades = effective.AutomaticExplicitUpgradesEnabled,
                     },
                     lyricsTranscription = new
                     {
@@ -266,7 +269,8 @@ public sealed record QualityGradingView(bool Enabled, bool Configured);
 public sealed record LyricsTranscriptionView(bool Enabled, bool AutoSync, bool AutoSyncChosen);
 public sealed record LyricsTranslationView(bool Enabled);
 public sealed record DownloadsView(
-    bool Enabled, bool AutoDownload, bool AlbumCompletion, bool ReleaseStagedSources, bool AutoDownloadMusicVideos);
+    bool Enabled, bool AutoDownload, bool AlbumCompletion, bool ReleaseStagedSources, bool AutoDownloadMusicVideos,
+    bool AutomaticExplicitUpgrades = true);
 
 public sealed record SettingsUpdateRequest(
     ProvidersUpdate? Providers,
@@ -276,7 +280,8 @@ public sealed record SettingsUpdateRequest(
 public sealed record LyricsTranscriptionUpdate(bool? AutoSync);
 public sealed record QualityGradingUpdate(bool? Enabled);
 public sealed record DownloadsUpdate(
-    bool? AutoDownload, bool? AlbumCompletion, bool? ReleaseStagedSources = null, bool? AutoDownloadMusicVideos = null);
+    bool? AutoDownload, bool? AlbumCompletion, bool? ReleaseStagedSources = null, bool? AutoDownloadMusicVideos = null,
+    bool? AutomaticExplicitUpgrades = null);
 public sealed record ProvidersUpdate(bool? AcoustId, bool? MusicBrainzWeb, bool? SpotifyApi, bool? Tracker, bool? Deezer, bool? AppleMusic);
 
 public sealed record ProviderCatalogResponse(IReadOnlyList<ProviderCategoryDto> Categories);

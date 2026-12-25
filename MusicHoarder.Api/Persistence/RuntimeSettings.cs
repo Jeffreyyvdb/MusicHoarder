@@ -61,5 +61,12 @@ public class RuntimeSettings
     /// </summary>
     public bool? AutoDownloadMusicVideos { get; set; }
 
+    /// <summary>
+    /// Overlays <see cref="Options.MusicEnricherOptions.EnableAutomaticExplicitUpgrades"/>: whether the
+    /// background sweep automatically replaces managed clean edits with their explicit original.
+    /// Null falls back to the configured option value.
+    /// </summary>
+    public bool? AutomaticExplicitUpgradesEnabled { get; set; }
+
     public DateTime? UpdatedAtUtc { get; set; }
 }
