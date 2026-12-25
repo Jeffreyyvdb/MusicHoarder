@@ -19,14 +19,43 @@ import {
   type NormalizationMode,
   type PlaybackNormalizationSettings
 } from '#lib/audio/replay-gain.ts';
+import {
+  clampCrossfadeSeconds,
+  CROSSFADE_STEP_SECONDS,
+  DEFAULT_TRANSITION_SETTINGS,
+  type PlaybackTransitionSettings
+} from '#lib/audio/transitions.ts';
 
 const STORAGE_KEY = 'musichoarder.playback.normalization.v1';
+const TRANSITIONS_STORAGE_KEY = 'musichoarder.playback.transitions.v1';
 const EQUALIZER_STORAGE_KEY = 'musichoarder.playback.equalizer.v1';
 
 const VALID_MODES = new Set<NormalizationMode>(['auto', 'track', 'album']);
 
 type ChangeListener = (settings: PlaybackNormalizationSettings) => void;
 type EqualizerChangeListener = (settings: EqualizerSettings) => void;
+
+function readStoredTransitions(storage: Storage | null): PlaybackTransitionSettings {
+  if (!storage) return { ...DEFAULT_TRANSITION_SETTINGS };
+  try {
+    const raw = storage.getItem(TRANSITIONS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_TRANSITION_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<PlaybackTransitionSettings> | null;
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_TRANSITION_SETTINGS };
+    return {
+      crossfadeSeconds:
+        typeof parsed.crossfadeSeconds === 'number'
+          ? clampCrossfadeSeconds(parsed.crossfadeSeconds)
+          : DEFAULT_TRANSITION_SETTINGS.crossfadeSeconds,
+      preserveAlbumGapless:
+        typeof parsed.preserveAlbumGapless === 'boolean'
+          ? parsed.preserveAlbumGapless
+          : DEFAULT_TRANSITION_SETTINGS.preserveAlbumGapless
+    };
+  } catch {
+    return { ...DEFAULT_TRANSITION_SETTINGS };
+  }
+}
 
 function readStoredSettings(storage: Storage | null): PlaybackNormalizationSettings {
   if (!storage) return { ...DEFAULT_NORMALIZATION_SETTINGS };
@@ -116,12 +145,15 @@ function getLocalStorage(): Storage | null {
 
 const initialStorage = getLocalStorage();
 const initial = readStoredSettings(initialStorage);
+const initialTransitions = readStoredTransitions(initialStorage);
 const initialEq = readStoredEqualizer(initialStorage);
 
 let enabled = $state(initial.enabled);
 let mode = $state<NormalizationMode>(initial.mode);
 let preventClipping = $state(initial.preventClipping);
 let untaggedPreampDb = $state(initial.untaggedPreampDb);
+let crossfadeSeconds = $state(initialTransitions.crossfadeSeconds);
+let preserveAlbumGapless = $state(initialTransitions.preserveAlbumGapless);
 
 let equalizerEnabled = $state(initialEq.enabled);
 let equalizerPreset = $state<EqualizerPresetId>(initialEq.preset);
@@ -134,6 +166,10 @@ function snapshot(): PlaybackNormalizationSettings {
   return { enabled, mode, preventClipping, untaggedPreampDb };
 }
 
+function transitionSnapshot(): PlaybackTransitionSettings {
+  return { crossfadeSeconds, preserveAlbumGapless };
+}
+
 function equalizerSnapshot(): EqualizerSettings {
   return {
     enabled: equalizerEnabled,
@@ -144,10 +180,12 @@ function equalizerSnapshot(): EqualizerSettings {
 
 function persistAndNotify() {
   const current = snapshot();
+  const transitions = transitionSnapshot();
   const storage = getLocalStorage();
   if (storage) {
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify(current));
+      storage.setItem(TRANSITIONS_STORAGE_KEY, JSON.stringify(transitions));
     } catch {
       // Storage full or blocked: keep in-memory state.
     }
@@ -185,8 +223,17 @@ export const playbackSettingsStore = {
   get untaggedPreampDb() {
     return untaggedPreampDb;
   },
+  get crossfadeSeconds() {
+    return crossfadeSeconds;
+  },
+  get preserveAlbumGapless() {
+    return preserveAlbumGapless;
+  },
   get current(): PlaybackNormalizationSettings {
     return snapshot();
+  },
+  get transitions(): PlaybackTransitionSettings {
+    return transitionSnapshot();
   },
   get equalizerEnabled() {
     return equalizerEnabled;
@@ -223,6 +270,20 @@ export const playbackSettingsStore = {
   },
   stepUntaggedPreamp(direction: -1 | 1) {
     this.setUntaggedPreampDb(untaggedPreampDb + direction * PREAMP_STEP_DB);
+  },
+  setCrossfadeSeconds(value: number) {
+    const clamped = clampCrossfadeSeconds(value);
+    if (crossfadeSeconds === clamped) return;
+    crossfadeSeconds = clamped;
+    persistAndNotify();
+  },
+  stepCrossfadeSeconds(direction: -1 | 1) {
+    this.setCrossfadeSeconds(crossfadeSeconds + direction * CROSSFADE_STEP_SECONDS);
+  },
+  setPreserveAlbumGapless(value: boolean) {
+    if (preserveAlbumGapless === value) return;
+    preserveAlbumGapless = value;
+    persistAndNotify();
   },
   setEqualizerEnabled(value: boolean) {
     if (equalizerEnabled === value) return;
@@ -276,10 +337,13 @@ export const playbackSettingsStore = {
   /** Reload from localStorage (used by tests). */
   reloadFromStorage(storage: Storage | null = getLocalStorage()) {
     const next = readStoredSettings(storage);
+    const nextTransitions = readStoredTransitions(storage);
     enabled = next.enabled;
     mode = next.mode;
     preventClipping = next.preventClipping;
     untaggedPreampDb = next.untaggedPreampDb;
+    crossfadeSeconds = nextTransitions.crossfadeSeconds;
+    preserveAlbumGapless = nextTransitions.preserveAlbumGapless;
 
     const nextEq = readStoredEqualizer(storage);
     equalizerEnabled = nextEq.enabled;
@@ -292,6 +356,8 @@ export const playbackSettingsStore = {
     mode = DEFAULT_NORMALIZATION_SETTINGS.mode;
     preventClipping = DEFAULT_NORMALIZATION_SETTINGS.preventClipping;
     untaggedPreampDb = DEFAULT_NORMALIZATION_SETTINGS.untaggedPreampDb;
+    crossfadeSeconds = DEFAULT_TRANSITION_SETTINGS.crossfadeSeconds;
+    preserveAlbumGapless = DEFAULT_TRANSITION_SETTINGS.preserveAlbumGapless;
 
     equalizerEnabled = DEFAULT_EQUALIZER_SETTINGS.enabled;
     equalizerPreset = DEFAULT_EQUALIZER_SETTINGS.preset;
@@ -300,6 +366,7 @@ export const playbackSettingsStore = {
     const storage = getLocalStorage();
     try {
       storage?.removeItem(STORAGE_KEY);
+      storage?.removeItem(TRANSITIONS_STORAGE_KEY);
       storage?.removeItem(EQUALIZER_STORAGE_KEY);
     } catch {
       // ignore

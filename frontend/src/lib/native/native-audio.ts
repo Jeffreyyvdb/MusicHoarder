@@ -1,4 +1,5 @@
 import { normalizeEqualizerBands } from '#lib/audio/equalizer.ts';
+import { isIosDevice } from '#lib/ios-safari.ts';
 import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import {
   hasMethod,
@@ -80,6 +81,14 @@ export type NativeSleepTimer =
   | { mode: 'end_of_track' }
   | { mode: 'duration'; endsAtMs: number };
 
+/** Track transition preferences forwarded to the native iOS/Android audio engines. */
+export interface NativeTransitionSettings {
+  /** Crossfade overlap duration in seconds (0 = gapless without overlap). */
+  crossfadeSeconds: number;
+  /** When true, consecutive tracks from the same album stay gapless even when crossfade > 0. */
+  preserveAlbumGapless: boolean;
+}
+
 interface NativeState {
   loadId: number;
   seq: number;
@@ -154,6 +163,11 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   private repeatDirty = false;
   private sleepTimer: NativeSleepTimer = { mode: 'off' };
   private sleepTimerDirty = false;
+  private transitions: NativeTransitionSettings = {
+    crossfadeSeconds: 0,
+    preserveAlbumGapless: true
+  };
+  private transitionsDirty = false;
   private equalizerEnabled = false;
   private equalizerBands: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   private equalizerDirty = false;
@@ -197,7 +211,12 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     );
     plugin.listen('remote', (data) =>
       this.onRemoteEvent(
-        data as { id: number; command: RemoteCommand; time?: number; source?: string }
+        data as {
+          id: number;
+          command: RemoteCommand;
+          time?: number;
+          source?: string;
+        }
       )
     );
     // A reload destroys a page's audio element, but the device's player outlives the page. The
@@ -405,6 +424,24 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.scheduleFlush();
   }
 
+  /** Crossfade and album-gapless preferences for native track transitions. */
+  setTransitions(settings: NativeTransitionSettings): void {
+    const crossfadeSeconds =
+      Number.isFinite(settings.crossfadeSeconds) && settings.crossfadeSeconds > 0
+        ? settings.crossfadeSeconds
+        : 0;
+    const preserveAlbumGapless = Boolean(settings.preserveAlbumGapless);
+    if (
+      this.transitions.crossfadeSeconds === crossfadeSeconds &&
+      this.transitions.preserveAlbumGapless === preserveAlbumGapless
+    ) {
+      return;
+    }
+    this.transitions = { crossfadeSeconds, preserveAlbumGapless };
+    this.transitionsDirty = true;
+    this.scheduleFlush();
+  }
+
   /** Real-time 10-band ISO equalizer state forwarded to iOS and Android audio engines. */
   setEqualizer(enabled: boolean, bands: readonly number[]): void {
     if (!equalizerAvailable()) return;
@@ -484,6 +521,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.commandsDirty = true;
       this.repeatDirty = true;
       this.sleepTimerDirty = true;
+      this.transitionsDirty = true;
     } else if (this.adoptedNow) {
       this.adoptedNow = false;
       if (this.adopted < this.trail.length) queueMicrotask(() => this.catchUp());
@@ -510,6 +548,13 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
           : { mode: this.sleepTimer.mode }
       );
     }
+    if (this.transitionsDirty) {
+      this.transitionsDirty = false;
+      this.send('setTransitionSettings', {
+        crossfadeSeconds: this.transitions.crossfadeSeconds,
+        preserveAlbumGapless: this.transitions.preserveAlbumGapless
+      });
+    }
     if (this.equalizerDirty) {
       this.equalizerDirty = false;
       this.equalizerSent = true;
@@ -529,7 +574,11 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       // already holds, and 20 tracks need not cross the bridge again to say so.
       if (sent !== this.upcomingSent) {
         this.upcomingSent = sent;
-        this.send('setUpcoming', { items: this.upcoming, loadId: this.loadId, at });
+        this.send('setUpcoming', {
+          items: this.upcoming,
+          loadId: this.loadId,
+          at
+        });
       }
     }
 
@@ -580,6 +629,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.commandsDirty = true;
     this.repeatDirty = true;
     this.sleepTimerDirty = true;
+    this.transitionsDirty = true;
     this.onState(state);
     this.scheduleFlush();
   }
@@ -657,7 +707,9 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   }
 
   private fail(kind: string): void {
-    this.failure = { code: kind === 'format' ? MEDIA_ERR_SRC_NOT_SUPPORTED : MEDIA_ERR_NETWORK };
+    this.failure = {
+      code: kind === 'format' ? MEDIA_ERR_SRC_NOT_SUPPORTED : MEDIA_ERR_NETWORK
+    };
     this.progressing = false;
     this.fire('error');
   }
@@ -794,7 +846,6 @@ function absolute(url: string): string {
   }
 }
 
-/** The shell's player, or null in a browser: the store then uses an audio element as ever. */
 /**
  * Whether what plays here can be equalized. An installed app older than the equalizer has a player
  * without the method, and the web audio graph is not in its path; a browser always can.
@@ -803,6 +854,17 @@ export function equalizerAvailable(): boolean {
   return !nativePlugin('NativeAudio') || hasMethod('NativeAudio', 'setEqualizer');
 }
 
+/**
+ * Whether songs can run into each other here (gapless and crossfade). Not in an iPhone or iPad
+ * browser: a second element nobody tapped may not start there, and emptying the one that plays can
+ * cost a hidden page its audio session. An installed app needs a player that knows the setting.
+ */
+export function transitionsAvailable(): boolean {
+  if (!nativePlugin('NativeAudio')) return !isIosDevice();
+  return hasMethod('NativeAudio', 'setTransitionSettings');
+}
+
+/** The shell's player, or null in a browser: the store then uses an audio element as ever. */
 export function createNativeAudio(): NativeAudio | null {
   const plugin = nativePlugin('NativeAudio');
   return plugin ? new NativeAudio(plugin, nativePlatform() ?? 'ios') : null;
