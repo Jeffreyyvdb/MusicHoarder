@@ -229,7 +229,8 @@
       {#snippet actions()}
         <Button
           onclick={() => act('run', () => runGraderTrial(kind, 50))}
-          disabled={!!busy || !status?.configured}
+          busy={!!busy}
+          disabled={!status?.configured}
           class="rounded-full"
         >
           {#if busy === 'run'}

@@ -69,11 +69,14 @@ export function createLibrarySearchQuery(view: LibrarySearchView) {
   };
 }
 
-/** Clears `year` and `artist` browse filter query parameters in place. */
+/** Clears `year`, `artist`, `genre`, `decade`, and `format` browse filter query parameters in place. */
 export function clearBrowseFilter(): void {
   const url = new URL(page.url.href);
   url.searchParams.delete('year');
   url.searchParams.delete('artist');
+  url.searchParams.delete('genre');
+  url.searchParams.delete('decade');
+  url.searchParams.delete('format');
   void replaceUrl(url.pathname + url.search);
 }
 
@@ -87,13 +90,13 @@ export function useSongsStoreLifecycle(): void {
 }
 
 /**
- * Empty-library scan controller + localized empty state copy for one library view.
+ * Lightweight scan-trigger controller shared by empty states that start an enrichment scan and
+ * open the live pipeline overlay inline.
  */
-export function createEmptyLibraryController(kind: EmptyLibrarySurface) {
+export function createLibraryScanController() {
   let scanning = $state(false);
-  const canAddFromLink = $derived(canRequestMusic(page.data.user));
 
-  async function handleScan() {
+  async function runScan() {
     if (scanning) return;
     const opener =
       typeof document !== 'undefined' &&
@@ -118,9 +121,24 @@ export function createEmptyLibraryController(kind: EmptyLibrarySurface) {
     }
   }
 
+  return {
+    scan: () => void runScan(),
+    get scanning() {
+      return scanning;
+    }
+  };
+}
+
+/**
+ * Empty-library scan controller + localized empty state copy for one library view.
+ */
+export function createEmptyLibraryController(kind: EmptyLibrarySurface) {
+  const scanController = createLibraryScanController();
+  const canAddFromLink = $derived(canRequestMusic(page.data.user));
+
   const handlers = $derived<EmptyLibraryHandlers>({
-    onScan: () => void handleScan(),
-    scanning,
+    onScan: scanController.scan,
+    scanning: scanController.scanning,
     onFindMusic: canAddFromLink ? () => commandPalette.setOpen(true) : undefined,
     onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined,
     onImportList: canAddFromLink ? () => importListDialog.open() : undefined
@@ -136,7 +154,7 @@ export function createEmptyLibraryController(kind: EmptyLibrarySurface) {
       return handlers;
     },
     get scanning() {
-      return scanning;
+      return scanController.scanning;
     }
   };
 }

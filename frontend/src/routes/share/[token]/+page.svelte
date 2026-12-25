@@ -10,7 +10,9 @@
     MessageCircle,
     MessageSquareQuote,
     MonitorPlay,
-    Music
+    Music,
+    Video,
+    VideoOff
   } from '@lucide/svelte';
   import { untrack, type Component, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -44,6 +46,7 @@
   import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
+  import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { offersChats } from '#lib/native/ios-limits.ts';
   import { trackEvent } from '#lib/analytics/umami.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
@@ -158,6 +161,8 @@
 
   // ── Display metadata ────────────────────────────────────────────────────────
   const wide = new MediaQuery('(min-width: 1024px)');
+  const reduceMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
+  const showVideoBackdropToggle = $derived(Boolean(activeTrack?.hasVideo) && !reduceMotion.current);
   const surface = $derived(skinLook('bg-black', 'bg-background', forcedHardware));
 
   const albumArtist = $derived(payload?.album.artist ?? activeTrack?.artist ?? 'Unknown artist');
@@ -1273,43 +1278,68 @@
         {modeContent}
       >
         {#snippet headerRight()}
-          {#if ShareMoreMenu}
-            <ShareMoreMenu
-              bind:open={moreMenuOpen}
-              {hasLyricsMenu}
-              viewerDoc={lyricsDoc}
-              showTranslation={hasShareTranslation}
-              {lyricsView}
-              onLyricsViewChange={(v) => (lyricsView = v)}
-              onShowLyrics={() => {
-                if (content !== 'lyrics' && content !== 'lyrics-video') mode = 'lyrics';
-              }}
-              hasVideo={Boolean(activeTrack?.hasVideo)}
-              playback={controller}
-            />
-          {:else}
-            <button
-              type="button"
-              class="group/more focus-visible:ring-ring relative z-10 inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-transparent transition-colors hover:bg-transparent focus-visible:ring-2 focus-visible:outline-hidden aria-expanded:bg-transparent"
-              aria-label="More"
-              aria-haspopup="menu"
-              aria-expanded={moreMenuOpen}
-              aria-busy={moreMenuLoading || undefined}
-              onclick={openMoreMenu}
-              onkeydown={(e) => {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  openMoreMenu();
-                }
-              }}
-            >
-              <span
-                class="bg-secondary group-hover/more:bg-secondary-hover flex size-8 items-center justify-center rounded-full transition-colors"
+          <div class="flex items-center gap-1">
+            {#if showVideoBackdropToggle}
+              <button
+                type="button"
+                class="group/backdrop focus-visible:ring-ring relative z-10 inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-transparent transition-colors hover:bg-transparent focus-visible:ring-2 focus-visible:outline-hidden"
+                aria-label="Background video"
+                title="Background video"
+                aria-pressed={videoBackdropPrefs.enabled}
+                onclick={() => videoBackdropPrefs.setEnabled(!videoBackdropPrefs.enabled)}
               >
-                <Ellipsis class="size-5" />
-              </span>
-            </button>
-          {/if}
+                <span
+                  class={[
+                    'bg-secondary group-hover/backdrop:bg-secondary-hover flex size-8 items-center justify-center rounded-full transition-colors',
+                    videoBackdropPrefs.enabled ? 'text-foreground' : 'text-muted-foreground'
+                  ]}
+                >
+                  {#if videoBackdropPrefs.enabled}
+                    <Video class="size-4" aria-hidden="true" />
+                  {:else}
+                    <VideoOff class="size-4" aria-hidden="true" />
+                  {/if}
+                </span>
+              </button>
+            {/if}
+            {#if ShareMoreMenu}
+              <ShareMoreMenu
+                bind:open={moreMenuOpen}
+                {hasLyricsMenu}
+                viewerDoc={lyricsDoc}
+                showTranslation={hasShareTranslation}
+                {lyricsView}
+                onLyricsViewChange={(v) => (lyricsView = v)}
+                onShowLyrics={() => {
+                  if (content !== 'lyrics' && content !== 'lyrics-video') mode = 'lyrics';
+                }}
+                hasVideo={Boolean(activeTrack?.hasVideo)}
+                playback={controller}
+              />
+            {:else}
+              <button
+                type="button"
+                class="group/more focus-visible:ring-ring relative z-10 inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-transparent transition-colors hover:bg-transparent focus-visible:ring-2 focus-visible:outline-hidden aria-expanded:bg-transparent"
+                aria-label="More"
+                aria-haspopup="menu"
+                aria-expanded={moreMenuOpen}
+                aria-busy={moreMenuLoading || undefined}
+                onclick={openMoreMenu}
+                onkeydown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    openMoreMenu();
+                  }
+                }}
+              >
+                <span
+                  class="bg-secondary group-hover/more:bg-secondary-hover flex size-8 items-center justify-center rounded-full transition-colors"
+                >
+                  <Ellipsis class="size-5" />
+                </span>
+              </button>
+            {/if}
+          </div>
         {/snippet}
       </ShareNowPlayingShell>
     </main>

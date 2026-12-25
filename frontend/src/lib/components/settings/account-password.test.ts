@@ -56,9 +56,11 @@ describe('AccountSection password controls and copy', () => {
     expect(body).not.toContain('there are no passwords');
     expect(body).toContain('You sign in with your password, an emailed link, or a passkey.');
     expect(body).toContain('Password');
+    expect(body).toContain('tabindex="-1"');
     expect(body).toContain('Local password');
     expect(body).toContain('Change password');
     expect(body).toContain('Remove password');
+    expect(body).toContain('data-alert-dialog-trigger');
   });
 
   it('offers Set a password for a passwordless member', () => {

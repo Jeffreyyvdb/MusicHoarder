@@ -337,7 +337,7 @@
     size="sm"
     class="h-8 gap-1.5 px-2.5"
     onclick={() => void onRefresh()}
-    disabled={loading || refreshing}
+    busy={loading || refreshing}
   >
     <RefreshCw class={cn('size-4', refreshing && 'animate-spin')} aria-hidden="true" />
     <span class="text-nav-sm">Refresh</span>
@@ -347,7 +347,8 @@
     size="sm"
     class="h-8 gap-1.5 px-2.5"
     onclick={onRegenerate}
-    disabled={regenerating || subscribedCount === 0}
+    busy={regenerating}
+    disabled={subscribedCount === 0}
   >
     {#if regenerating}<Loader2 class="size-4 animate-spin" />{:else}<FileAudio
         class="size-4"

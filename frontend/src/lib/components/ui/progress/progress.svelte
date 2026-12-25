@@ -16,7 +16,7 @@
   bind:ref
   data-slot="progress"
   class={cn(
-    'bg-muted border-control-border relative flex h-1.5 w-full items-center overflow-x-hidden rounded-full border',
+    'bg-muted border-slider-track relative flex h-1.5 w-full items-center overflow-x-hidden rounded-full border forced-colors:border-[CanvasText]',
     className
   )}
   {value}
@@ -26,7 +26,7 @@
 >
   <div
     data-slot="progress-indicator"
-    class="bg-primary size-full flex-1 transition-transform duration-300 ease-out"
+    class="bg-primary size-full flex-1 transition-transform duration-300 ease-out motion-reduce:transition-none forced-colors:bg-[Highlight]"
     style="transform: translateX(-{100 - (100 * (value ?? 0)) / (max ?? 1)}%)"
   ></div>
 </ProgressPrimitive.Root>

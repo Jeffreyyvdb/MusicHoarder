@@ -516,6 +516,26 @@
               >
                 <Download class="size-4" />
               </span>
+            {:else if item.kind === 'genre'}
+              <Cover
+                artist={item.genre.coverArtist}
+                title={item.genre.coverTitle}
+                coverUrl={item.genre.coverUrl}
+                size={40}
+                corner={5}
+                dprCap={2}
+                class="shrink-0"
+              />
+            {:else if item.kind === 'decade'}
+              <Cover
+                artist={item.decade.coverArtist}
+                title={item.decade.coverTitle}
+                coverUrl={item.decade.coverUrl}
+                size={40}
+                corner={5}
+                dprCap={2}
+                class="shrink-0"
+              />
             {:else}
               <Cover
                 artist={item.artist.coverArtist}

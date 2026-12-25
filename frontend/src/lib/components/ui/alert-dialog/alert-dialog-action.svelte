@@ -13,11 +13,19 @@
     class: className,
     variant = 'default',
     size = 'default',
+    disabled,
+    busy = false,
     onclick,
     ...restProps
   }: AlertDialogPrimitive.ActionProps & {
     variant?: ButtonVariant;
     size?: ButtonSize;
+    /**
+     * In-flight async action state: keeps the button focusable with `aria-disabled="true"` and
+     * `aria-busy="true"` instead of native `disabled`, so the browser does not drop focus to
+     * `document.body` while the request runs.
+     */
+    busy?: boolean;
   } = $props();
 
   // The action closes its dialog once its own onclick has run, as an alert's buttons do on
@@ -25,6 +33,11 @@
   // preventDefault(). See alert-dialog.svelte for why bits does not do this itself.
   const close = getAlertDialogClose();
   function handleClick(event: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) {
+    if (busy) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     onclick?.(event);
     if (!event.defaultPrevented) close?.();
   }
@@ -39,6 +52,9 @@
     'cn-alert-dialog-action',
     className
   )}
+  disabled={busy ? undefined : disabled}
+  aria-disabled={busy ? 'true' : undefined}
+  aria-busy={busy ? 'true' : undefined}
   onclick={handleClick}
   {...restProps}
 />

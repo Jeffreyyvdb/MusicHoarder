@@ -276,7 +276,7 @@
       aria-label="Drop a cookies file"
       class="text-footnote text-muted-foreground flex flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-5 text-center md:text-xs {dragging
         ? 'border-ring bg-secondary'
-        : 'border-separator'}"
+        : 'border-control-border'}"
       ondragover={(e) => {
         e.preventDefault();
         dragging = true;

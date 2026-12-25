@@ -432,6 +432,56 @@ export interface AlbumSummary extends AlbumSummaryDto {
   songs: ApiSong[];
 }
 
+/** Audio format filter values supported by `/api/albums`, `/api/genres`, `/api/decades`, and URL params. */
+export type AudioFormatFilter = 'lossless' | 'lossy';
+
+const LOSSLESS_EXTENSIONS = new Set(['flac', 'alac', 'wav', 'aiff', 'aif', 'ape', 'wv']);
+
+function normalizedExtension(song: Pick<ApiSong, 'extension'>): string {
+  const raw = (song.extension ?? '').trim().toLowerCase();
+  return raw.startsWith('.') ? raw.slice(1) : raw;
+}
+
+/** True when the track's file extension is a lossless codec (mirrors backend `LibraryAttributes.IsLossless`). */
+export function isLosslessSong(song: Pick<ApiSong, 'extension'>): boolean {
+  const ext = normalizedExtension(song);
+  return ext.length > 0 && LOSSLESS_EXTENSIONS.has(ext);
+}
+
+/** True when the track has a non-empty lossy file extension (mirrors backend `LibraryAttributes.IsLossy`). */
+export function isLossySong(song: Pick<ApiSong, 'extension'>): boolean {
+  const ext = normalizedExtension(song);
+  return ext.length > 0 && !LOSSLESS_EXTENSIONS.has(ext);
+}
+
+/**
+ * Splits a track's ';'-joined genre tag into distinct, trimmed, case-folded genres, preserving
+ * first-seen display casing (mirrors backend `LibraryAttributes.SplitGenres`).
+ */
+export function genresForSong(song: Pick<ApiSong, 'genre'>): string[] {
+  const raw = song.genre;
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const genres: string[] = [];
+  for (const part of raw.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const folded = trimmed.toLowerCase();
+    if (seen.has(folded)) continue;
+    seen.add(folded);
+    genres.push(trimmed);
+  }
+  return genres;
+}
+
+/** Maps a track year to its release decade key (`"1990s"`) or `"unknown"` when missing/non-positive. */
+export function decadeKeyForYear(year: number | null | undefined): string {
+  if (typeof year !== 'number' || !Number.isFinite(year) || year <= 0) {
+    return 'unknown';
+  }
+  return `${Math.floor(year / 10) * 10}s`;
+}
+
 /** Which albums to ask for. Every field narrows the SONGS before they are grouped. */
 export interface AlbumQuery {
   /** Only songs that reached the destination library. Default true — what the grid shows. */
@@ -442,6 +492,12 @@ export interface AlbumQuery {
   /** A year, or `"unknown"` for the no-year bucket. */
   year?: string | null;
   unreleased?: boolean;
+  /** Genre name matched case-insensitively across ';'-joined values. */
+  genre?: string | null;
+  /** Release decade (`"1990s"`, `"1990"`, or `"unknown"`). */
+  decade?: string | null;
+  /** Audio format (`"lossless"` or `"lossy"`). */
+  format?: AudioFormatFilter | null;
 }
 
 function albumsPath(query: AlbumQuery): string {
@@ -451,7 +507,59 @@ function albumsPath(query: AlbumQuery): string {
   if (query.artist) params.set('artist', query.artist);
   if (query.year) params.set('year', query.year);
   if (query.unreleased) params.set('unreleased', 'true');
+  if (query.genre) params.set('genre', query.genre);
+  if (query.decade) params.set('decade', query.decade);
+  if (query.format) params.set('format', query.format);
   return `${LIBRARY_ALBUMS_PATH}${params.size > 0 ? `?${params}` : ''}`;
+}
+
+export interface GenreIndexItem {
+  key: string;
+  label: string;
+  albumCount: number;
+  trackCount: number;
+  byteSize: number;
+  durationSeconds: number;
+  coverSongId: number | null;
+  coverArtist: string;
+  coverTitle: string;
+}
+
+export interface DecadeIndexItem {
+  key: string;
+  label: string;
+  startYear: number | null;
+  albumCount: number;
+  trackCount: number;
+  byteSize: number;
+  durationSeconds: number;
+  coverSongId: number | null;
+  coverArtist: string;
+  coverTitle: string;
+}
+
+export async function fetchGenres(opts?: {
+  builtOnly?: boolean;
+  format?: AudioFormatFilter | null;
+}): Promise<GenreIndexItem[]> {
+  const params = new URLSearchParams();
+  if (opts?.builtOnly === false) params.set('builtOnly', 'false');
+  if (opts?.format) params.set('format', opts.format);
+  const path = `/api/genres${params.size > 0 ? `?${params}` : ''}`;
+  const result = await requestJson<{ genres: GenreIndexItem[] }>(path);
+  return result.genres ?? [];
+}
+
+export async function fetchDecades(opts?: {
+  builtOnly?: boolean;
+  format?: AudioFormatFilter | null;
+}): Promise<DecadeIndexItem[]> {
+  const params = new URLSearchParams();
+  if (opts?.builtOnly === false) params.set('builtOnly', 'false');
+  if (opts?.format) params.set('format', opts.format);
+  const path = `/api/decades${params.size > 0 ? `?${params}` : ''}`;
+  const result = await requestJson<{ decades: DecadeIndexItem[] }>(path);
+  return result.decades ?? [];
 }
 
 export async function fetchAlbums(query: AlbumQuery = {}): Promise<AlbumSummaryDto[]> {
@@ -665,6 +773,102 @@ export function buildArtistGroups(
     }
   }
   return finalizeGroups(map).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/**
+ * Group songs by normalized multi-value genre ({@link genresForSong}), sorted alphabetically.
+ * A track tagged `"Hip Hop; Rap"` contributes to both genres, case-folded across the library.
+ */
+export function buildGenreGroups(songs: readonly ApiSong[]): GroupSummary[] {
+  const map = new Map<string, GroupAccumulator>();
+  for (const song of songs) {
+    for (const label of genresForSong(song)) {
+      const key = label.toLowerCase();
+      let entry = map.get(key);
+      if (!entry) {
+        entry = {
+          key: label,
+          label,
+          albumCount: 0,
+          trackCount: 0,
+          byteSize: 0,
+          durationSeconds: 0,
+          coverArtist: artistLabelForSong(song),
+          coverTitle: nonEmpty(song.album) ?? label,
+          coverUrl: null,
+          albumKeys: new Set()
+        };
+        map.set(key, entry);
+      }
+      entry.trackCount += 1;
+      entry.byteSize += song.fileSizeBytes ?? 0;
+      entry.durationSeconds += song.durationSeconds ?? 0;
+      entry.albumKeys.add(albumKeyForSong(song));
+      if (!entry.coverUrl) {
+        const url = coverUrlForSong(song);
+        if (url) {
+          entry.coverUrl = url;
+          entry.coverArtist = artistLabelForSong(song);
+          entry.coverTitle = nonEmpty(song.album) ?? label;
+        }
+      }
+    }
+  }
+  return finalizeGroups(map).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/**
+ * Group songs by release decade (e.g. `"1990s"`, `"2000s"`) plus `"unknown"` for songs with no
+ * year, sorted newest decade first with Unknown last.
+ */
+export function buildDecadeGroups(songs: readonly ApiSong[]): GroupSummary[] {
+  const map = new Map<string, GroupAccumulator & { startYear: number | null }>();
+  for (const song of songs) {
+    const key = decadeKeyForYear(song.year);
+    const isUnknown = key === 'unknown';
+    const label = isUnknown ? UNKNOWN_GROUP : key;
+    const startYear = isUnknown ? null : Math.floor((song.year as number) / 10) * 10;
+    let entry = map.get(key);
+    if (!entry) {
+      entry = {
+        key,
+        label,
+        startYear,
+        albumCount: 0,
+        trackCount: 0,
+        byteSize: 0,
+        durationSeconds: 0,
+        coverArtist: artistLabelForSong(song),
+        coverTitle: nonEmpty(song.album) ?? label,
+        coverUrl: null,
+        albumKeys: new Set()
+      };
+      map.set(key, entry);
+    }
+    entry.trackCount += 1;
+    entry.byteSize += song.fileSizeBytes ?? 0;
+    entry.durationSeconds += song.durationSeconds ?? 0;
+    entry.albumKeys.add(albumKeyForSong(song));
+    if (!entry.coverUrl) {
+      const url = coverUrlForSong(song);
+      if (url) {
+        entry.coverUrl = url;
+        entry.coverArtist = artistLabelForSong(song);
+        entry.coverTitle = nonEmpty(song.album) ?? label;
+      }
+    }
+  }
+  return Array.from(map.values())
+    .sort((a, b) => {
+      if (a.startYear === null && b.startYear === null) return 0;
+      if (a.startYear === null) return 1;
+      if (b.startYear === null) return -1;
+      return b.startYear - a.startYear;
+    })
+    .map(({ albumKeys, startYear: _startYear, ...rest }) => ({
+      ...rest,
+      albumCount: albumKeys.size
+    }));
 }
 
 // ── One cover per album folder, for track rows ───────────────────────────────

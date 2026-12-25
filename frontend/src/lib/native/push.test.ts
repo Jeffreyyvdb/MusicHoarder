@@ -15,6 +15,7 @@ import {
   enablePush,
   forgetPushOnSignOut,
   pushState,
+  pushStatus,
   setAppBadge,
   syncPush
 } from '#lib/push/web-push.ts';
@@ -172,6 +173,50 @@ describe('turning notifications on in the iPhone app', () => {
     expect(await enablePush(USER)).toBe('unavailable');
 
     expect(app.calls).not.toContain('register');
+    expect(api.savePushDevice).not.toHaveBeenCalled();
+  });
+
+  it('is unavailable, without spending the iOS prompt, when the account has no eligible app alert categories', async () => {
+    const app = iphoneApp();
+    api.fetchPushConfig.mockResolvedValue({
+      enabled: true,
+      apns: { bundleId: BUNDLE },
+      appAlertCategories: []
+    });
+
+    expect(await pushStatus(USER)).toEqual({ state: 'unavailable', appAlertCategories: [] });
+    expect(await pushState(USER)).toBe('unavailable');
+    expect(await enablePush(USER)).toBe('unavailable');
+
+    expect(app.calls).not.toContain('register');
+    expect(app.phone.permission).toBe('prompt');
+    expect(api.savePushDevice).not.toHaveBeenCalled();
+  });
+
+  it('surfaces eligible app alert categories alongside the push state', async () => {
+    iphoneApp({ permission: 'granted' }, ON);
+    api.fetchPushConfig.mockResolvedValue({
+      enabled: true,
+      apns: { bundleId: BUNDLE },
+      appAlertCategories: ['releases', 'admin']
+    });
+
+    expect(await pushStatus(USER)).toEqual({
+      state: 'on',
+      appAlertCategories: ['releases', 'admin']
+    });
+  });
+
+  it('does not save the device on start when the account has no eligible app alert categories', async () => {
+    iphoneApp({ permission: 'granted' }, ON);
+    api.fetchPushConfig.mockResolvedValue({
+      enabled: true,
+      apns: { bundleId: BUNDLE },
+      appAlertCategories: []
+    });
+
+    await syncPush(USER);
+
     expect(api.savePushDevice).not.toHaveBeenCalled();
   });
 
