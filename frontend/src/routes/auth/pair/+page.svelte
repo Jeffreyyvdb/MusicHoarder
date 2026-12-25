@@ -100,7 +100,7 @@
         </PublicButton>
         <a
           href="/login"
-          class="text-muted-foreground hover:text-foreground inline-block text-sm underline underline-offset-4"
+          class="mh-target-min text-muted-foreground hover:text-foreground inline-block text-sm underline underline-offset-4"
         >
           Cancel and go to sign in
         </a>
