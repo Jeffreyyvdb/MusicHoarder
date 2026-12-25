@@ -361,7 +361,8 @@
           <Button
             size="icon"
             onclick={handleReenrich}
-            disabled={reenriching || !song}
+            busy={reenriching}
+            disabled={!song}
             aria-label="Re-enrich"
           >
             {#if reenriching}<Loader2 class="animate-spin" />{:else}<RefreshCw />{/if}
@@ -380,7 +381,8 @@
             size="sm"
             class="h-8 rounded-full px-3"
             onclick={handleReenrich}
-            disabled={reenriching || !song}
+            busy={reenriching}
+            disabled={!song}
           >
             {#if reenriching}<Loader2 class="animate-spin" />{:else}<RefreshCw />{/if}
             Re-enrich

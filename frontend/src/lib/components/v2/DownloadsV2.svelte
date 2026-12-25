@@ -339,14 +339,14 @@
     title="failed songs"
     {plan}
     {freeBytes}
-    onDownload={() =>
+    onDownload={(_bytes, quality) =>
       void run(
         () =>
           executeLibraryRetry({
             goneSongIds,
             songsById: songsStore.songsById,
             removeSong: downloadsStore.removeSong,
-            retryFailed: (known) => downloadsStore.retryFailed(known)
+            retryFailed: (known) => downloadsStore.retryFailed(known, quality)
           }),
         'Couldn’t retry your downloads'
       )}

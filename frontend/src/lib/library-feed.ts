@@ -1,6 +1,8 @@
 import type { LibraryPlaylist } from '#lib/api/playlists.ts';
 import {
+  decadeKeyForYear,
   discreteArtistsForSong,
+  genresForSong,
   isLocalFile,
   isSpotifyLiked,
   mapEnrichmentStatus,
@@ -26,7 +28,15 @@ import {
  * desktop sidebar. Pure TypeScript with no store imports so it stays trivially unit-testable.
  */
 
-export type LibraryFilter = 'playlists' | 'albums' | 'artists' | 'downloaded' | 'local' | 'synced';
+export type LibraryFilter =
+  | 'playlists'
+  | 'albums'
+  | 'artists'
+  | 'genres'
+  | 'decades'
+  | 'downloaded'
+  | 'local'
+  | 'synced';
 export type LibrarySort = 'recents' | 'added' | 'alphabetical';
 export type LibraryViewMode = 'list' | 'grid';
 
@@ -34,6 +44,8 @@ export const LIBRARY_FILTER_LABELS: Record<LibraryFilter, string> = {
   playlists: 'Playlists',
   albums: 'Albums',
   artists: 'Artists',
+  genres: 'Genres',
+  decades: 'Decades',
   downloaded: 'Downloaded',
   local: 'Local',
   synced: 'Synced'
@@ -141,6 +153,32 @@ export type LibraryCollectionItem =
       lastPlayedAtMs: number;
       addedAtMs: number;
       searchTerms: string[];
+    }
+  | {
+      kind: 'genre';
+      id: string;
+      title: string;
+      subtitle: string;
+      href: string;
+      genre: GroupSummary;
+      isSynced: false;
+      hasLocal: boolean;
+      lastPlayedAtMs: number;
+      addedAtMs: number;
+      searchTerms: string[];
+    }
+  | {
+      kind: 'decade';
+      id: string;
+      title: string;
+      subtitle: string;
+      href: string;
+      decade: GroupSummary;
+      isSynced: false;
+      hasLocal: boolean;
+      lastPlayedAtMs: number;
+      addedAtMs: number;
+      searchTerms: string[];
     };
 
 export type PlayStatsOverlay = ReadonlyMap<
@@ -160,6 +198,10 @@ export type BuildLibraryFeedBaseInput = {
   albums: readonly AlbumSummary[];
   /** Built lead artist groups. */
   artists: readonly GroupSummary[];
+  /** Built normalized genre groups. */
+  genres?: readonly GroupSummary[];
+  /** Built release decade groups. */
+  decades?: readonly GroupSummary[];
   /** Own and synced playlists. */
   playlists: readonly LibraryPlaylist[];
   /** Lookup for resolving playlist song ids. */
@@ -235,7 +277,16 @@ export function summarizeScannedLocalFiles(songs: readonly ApiSong[]): {
  * so standard likes and track plays never trigger a full-library rebuild.
  */
 export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryFeedBase {
-  const { isAdmin, trackListSongs, albums, artists, playlists, songsById } = input;
+  const {
+    isAdmin,
+    trackListSongs,
+    albums,
+    artists,
+    genres = [],
+    decades = [],
+    playlists,
+    songsById
+  } = input;
 
   const songCollections = new Map<number, Set<string>>();
   function indexSong(songId: number, collectionId: string) {
@@ -319,6 +370,33 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
     if (local) prev.hasLocal = true;
   }
 
+  const genreMeta = new Map<
+    string,
+    { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
+  >();
+  const decadeMeta = new Map<
+    string,
+    { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
+  >();
+  function creditBucket(
+    map: Map<string, { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }>,
+    key: string,
+    played: number,
+    addedAtMs: number,
+    local: boolean
+  ) {
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, { lastPlayedAtMs: played, addedAtMs, hasLocal: local });
+      return;
+    }
+    if (played > prev.lastPlayedAtMs) prev.lastPlayedAtMs = played;
+    if (addedAtMs > prev.addedAtMs) prev.addedAtMs = addedAtMs;
+    if (local) prev.hasLocal = true;
+  }
+  const hasGenres = genres.length > 0;
+  const hasDecades = decades.length > 0;
+
   const albumItems: LibraryCollectionItem[] = albums.map((album) => {
     const albumId = `album:${album.key}`;
     const albumArtistKey = album.artist.trim().toLowerCase();
@@ -345,6 +423,14 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
           for (const artistId of artistIds) indexSong(song.id, artistId);
         }
         if (fallbackArtistKeys.has(normKey)) recordFallbackSong(normKey, song.id);
+      }
+      if (hasGenres) {
+        for (const g of genresForSong(song)) {
+          creditBucket(genreMeta, g.toLowerCase(), played, addedAtMs, local);
+        }
+      }
+      if (hasDecades) {
+        creditBucket(decadeMeta, decadeKeyForYear(song.year), played, addedAtMs, local);
       }
     }
     credit(albumArtistKey, lastPlayedAtMs, addedAtMs, hasLocal);
@@ -456,11 +542,57 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
     });
   }
 
+  const genreItems: LibraryCollectionItem[] = genres.map((genre) => {
+    const meta = genreMeta.get(genre.key.trim().toLowerCase()) ?? {
+      lastPlayedAtMs: 0,
+      addedAtMs: 0,
+      hasLocal: false
+    };
+    const albumCountLabel = `${genre.albumCount.toLocaleString()} ${genre.albumCount === 1 ? 'album' : 'albums'}`;
+    return {
+      kind: 'genre',
+      id: `genre:${genre.key}`,
+      title: genre.label,
+      subtitle: `Genre · ${albumCountLabel} · ${trackCountText(genre.trackCount)}`,
+      href: `/library?genre=${encodeURIComponent(genre.key)}`,
+      genre,
+      isSynced: false,
+      hasLocal: meta.hasLocal,
+      lastPlayedAtMs: meta.lastPlayedAtMs,
+      addedAtMs: meta.addedAtMs,
+      searchTerms: [genre.label, 'Genre']
+    };
+  });
+
+  const decadeItems: LibraryCollectionItem[] = decades.map((decade) => {
+    const meta = decadeMeta.get(decade.key.trim().toLowerCase()) ?? {
+      lastPlayedAtMs: 0,
+      addedAtMs: 0,
+      hasLocal: false
+    };
+    const albumCountLabel = `${decade.albumCount.toLocaleString()} ${decade.albumCount === 1 ? 'album' : 'albums'}`;
+    return {
+      kind: 'decade',
+      id: `decade:${decade.key}`,
+      title: decade.label,
+      subtitle: `Decade · ${albumCountLabel} · ${trackCountText(decade.trackCount)}`,
+      href: `/library?decade=${encodeURIComponent(decade.key)}`,
+      decade,
+      isSynced: false,
+      hasLocal: meta.hasLocal,
+      lastPlayedAtMs: meta.lastPlayedAtMs,
+      addedAtMs: meta.addedAtMs,
+      searchTerms: [decade.label, 'Decade']
+    };
+  });
+
   const items: LibraryCollectionItem[] = [
     ...playlistItems,
     ...extraVirtuals,
     ...albumItems,
-    ...artistItems
+    ...artistItems,
+    ...genreItems,
+    ...decadeItems
   ];
 
   const itemIndexById = new Map<string, number>();
@@ -602,7 +734,7 @@ export function availableLibraryFilters(opts: {
   hasSynced: boolean;
   hasDownloaded?: boolean;
 }): LibraryFilter[] {
-  const pills: LibraryFilter[] = ['playlists', 'albums', 'artists'];
+  const pills: LibraryFilter[] = ['playlists', 'albums', 'artists', 'genres', 'decades'];
   if (opts.hasDownloaded) pills.push('downloaded');
   if (opts.isAdmin) pills.push('local');
   if (opts.hasSynced) pills.push('synced');
@@ -639,7 +771,9 @@ function itemMatchesFilter(
   if (item.kind === 'downloaded-songs' && item.title === 'Offline Songs') {
     return filter === null || filter === 'playlists' || filter === 'downloaded';
   }
-  if (filter === null) return item.kind !== 'downloaded-songs';
+  if (filter === null) {
+    return item.kind !== 'downloaded-songs' && item.kind !== 'genre' && item.kind !== 'decade';
+  }
   switch (filter) {
     case 'playlists':
       return item.kind === 'playlist' || item.kind === 'spotify-liked';
@@ -647,6 +781,10 @@ function itemMatchesFilter(
       return item.kind === 'album';
     case 'artists':
       return item.kind === 'artist';
+    case 'genres':
+      return item.kind === 'genre';
+    case 'decades':
+      return item.kind === 'decade';
     case 'downloaded':
       if (item.kind === 'downloaded-songs') return true;
       if (item.kind === 'album' || item.kind === 'playlist') {
@@ -654,7 +792,7 @@ function itemMatchesFilter(
       }
       return false;
     case 'local':
-      return item.hasLocal;
+      return item.hasLocal && item.kind !== 'genre' && item.kind !== 'decade';
     case 'synced':
       return item.isSynced;
   }

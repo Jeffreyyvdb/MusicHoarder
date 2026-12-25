@@ -6,6 +6,8 @@
   import {
     ArrowDownToLine,
     ArrowUpDown,
+    AudioLines,
+    CheckSquare,
     ChevronRight,
     FileText,
     HardDrive,
@@ -26,6 +28,7 @@
   import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import TrackList from '#lib/components/file-browser/TrackList.svelte';
+  import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
   import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
   import LibrarySearchEmptyStateV2 from '#lib/components/v2/LibrarySearchEmptyStateV2.svelte';
@@ -67,6 +70,7 @@
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { createTrackSelection } from '#lib/track-selection.svelte.ts';
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
@@ -164,6 +168,7 @@
     chips: () => chips,
     onChipsChange: setChips,
     likedAtOf: (s) => songsStore.likedAtOf(s),
+    playCountOf: (s) => songsStore.playStatsOf(s).playCount ?? 0,
     isDownloaded: (s) => downloadsStore.downloadedSongIds.has(s.id)
   });
 
@@ -211,6 +216,21 @@
 
   const tracksSelectedId = $derived(songDetail.isOpen ? (songDetail.target?.songId ?? null) : null);
 
+  let bulkBar = $state<BulkTrackActionBar | undefined>(undefined);
+  const selection = createTrackSelection({
+    tracks: () => listView.sorted,
+    onBeforeEscapeClear: () => bulkBar?.handoffOnDismiss()
+  });
+
+  function toggleSelectionMode() {
+    if (selection.active) {
+      bulkBar?.handoffOnDismiss();
+      selection.clear();
+    } else {
+      selection.enterMode();
+    }
+  }
+
   function playListFrom(song: ApiSong) {
     const list = queueSongs(song);
     playQueue(
@@ -236,6 +256,7 @@
     downloaded: ArrowDownToLine,
     local: HardDrive,
     added: Link2,
+    lossless: AudioLines,
     video: Video,
     lyrics: FileText,
     unreleased: Sparkles
@@ -247,6 +268,7 @@
     local:
       'Files a scan found already sitting in your source library, rather than something MusicHoarder downloaded. Includes ones still waiting on review.',
     added: 'Tracks you imported yourself from a URL',
+    lossless: 'Lossless audio formats (FLAC, ALAC, WAV, AIFF, APE, WavPack)',
     video: 'Tracks with a music video downloaded',
     lyrics: 'Tracks with synced or plain lyrics',
     unreleased: `Unreleased tracks — ${unreleased.detail}`
@@ -255,7 +277,7 @@
   const visibleChipKeys = $derived.by((): readonly ChipKey[] => {
     if (isFriend) {
       return downloadsStore.available
-        ? ['mh-liked', 'downloaded', 'video', 'lyrics']
+        ? ['mh-liked', 'downloaded', ...FRIEND_CHIP_KEYS.filter((key) => key !== 'mh-liked')]
         : FRIEND_CHIP_KEYS;
     }
     return downloadsStore.available ? CHIP_KEYS : CHIP_KEYS.filter((key) => key !== 'downloaded');
@@ -295,6 +317,8 @@
     error: () => Boolean(loadError && songCount === 0)
   });
 </script>
+
+<svelte:window onkeydown={(e) => void selection.handleKeydown(e)} />
 
 {#snippet searchField()}
   <!-- Warm the search cache before typing starts, so the first keystroke only has to assemble
@@ -454,9 +478,48 @@
           trailing={downloadButton}
         />
       {/if}
+      {#if listView.sorted.length > 0}
+        {#if compact}
+          <Button
+            variant={selection.active ? 'secondary' : 'ghost'}
+            size="sm"
+            onclick={toggleSelectionMode}
+            class="h-9 rounded-full px-3 text-xs font-medium"
+          >
+            {selection.active ? 'Done' : 'Select'}
+          </Button>
+        {:else}
+          <Button
+            variant={selection.active ? 'secondary' : 'ghost'}
+            size="icon"
+            aria-pressed={selection.active}
+            aria-label="Select tracks"
+            title="Select tracks"
+            onclick={toggleSelectionMode}
+          >
+            <CheckSquare />
+          </Button>
+        {/if}
+      {/if}
       {@render tracksMenu()}
     {/snippet}
   </PageToolbarV2>
+  {#if browse}
+    <div
+      role="group"
+      aria-label="Active browse filters"
+      class="flex flex-wrap items-center gap-2 px-4 pt-1 pb-1 md:px-7"
+    >
+      <span
+        class="bg-primary/12 text-primary text-subheadline inline-flex h-7 items-center rounded-full px-3 font-medium"
+      >
+        {browseFilterLabel(browse)}
+      </span>
+      <Button variant="ghost" size="sm" class="text-primary h-7 px-2" onclick={clearBrowseFilter}>
+        Clear
+      </Button>
+    </div>
+  {/if}
   {#if compact && listView.hasFilters && !titledByFilter}
     <div
       data-scroll-x=""
@@ -478,7 +541,7 @@
       <button
         type="button"
         onclick={() => listView.clearFilters()}
-        class="text-primary text-subheadline relative flex h-8 shrink-0 items-center px-2 font-medium after:absolute after:inset-x-0 after:-inset-y-1.5 focus-visible:underline focus-visible:outline-hidden"
+        class="text-primary text-subheadline focus-ring relative flex h-8 shrink-0 items-center rounded-xs px-2 font-medium after:absolute after:inset-x-0 after:-inset-y-1.5"
       >
         Clear
       </button>
@@ -557,16 +620,12 @@
   {:else if browse && trackListBase.length > 0}
     <EmptyState
       icon={ListMusic}
-      title={browse.artist
-        ? `No tracks by ${browseFilterLabel(browse)}`
-        : browse.yearUnknown
-          ? 'No tracks without a year'
-          : `No tracks from ${browseFilterLabel(browse)}`}
-      hint={browse.artist
-        ? 'No tracks in your library match this artist filter.'
-        : 'No tracks in your library match this year filter.'}
+      title={browse.yearUnknown || browse.decadeUnknown
+        ? 'No tracks without a year'
+        : `No tracks matching ${browseFilterLabel(browse)}`}
+      hint="No tracks in your library match these filters."
       action={{
-        label: browse.artist ? 'Clear artist filter' : 'Clear year filter',
+        label: 'Clear filters',
         onclick: clearBrowseFilter
       }}
     />
@@ -597,10 +656,12 @@
       {playbackSource}
       {isLoading}
       selectedId={tracksSelectedId}
+      {selection}
       onSelect={selectTrack}
       onActivate={compact ? activateListTrack : undefined}
       header={tracksHeader}
       empty={tracksEmpty}
     />
+    <BulkTrackActionBar bind:this={bulkBar} {selection} totalCount={listView.sorted.length} />
   </div>
 {/if}

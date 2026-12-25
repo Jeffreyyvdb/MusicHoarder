@@ -3,6 +3,7 @@ import type { ListeningRecentStream } from '#lib/api-client.ts';
 import {
   activityBuckets,
   activityBucketUnit,
+  buildPlayableQueue,
   clockArcs,
   formatHours,
   groupRecentByDay,
@@ -55,6 +56,74 @@ describe('groupRecentByDay', () => {
     );
     expect(groups.map((g) => g.label)).toEqual(['Today']);
     expect(groups[0].key).toBe('2026-11-17');
+  });
+
+  it('preserves each stream’s original flat index across day groups', () => {
+    const groups = groupRecentByDay(
+      [
+        stream(10, '2026-11-17T10:00:00Z'),
+        stream(20, '2026-11-17T08:00:00Z'),
+        stream(10, '2026-11-16T21:00:00Z'),
+        stream(30, '2026-11-10T15:00:00Z')
+      ],
+      0,
+      now
+    );
+    expect(groups.map((g) => g.items.map((item) => [item.songId, item.index]))).toEqual([
+      [
+        [10, 0],
+        [20, 1]
+      ],
+      [[10, 2]],
+      [[30, 3]]
+    ]);
+  });
+
+  it('keeps original flat indices when an entry with an invalid timestamp is skipped', () => {
+    const groups = groupRecentByDay(
+      [
+        stream(10, '2026-11-17T10:00:00Z'),
+        stream(99, 'not-a-date'),
+        stream(10, '2026-11-16T21:00:00Z')
+      ],
+      0,
+      now
+    );
+    expect(groups.map((g) => g.items.map((item) => [item.songId, item.index]))).toEqual([
+      [[10, 0]],
+      [[10, 2]]
+    ]);
+  });
+});
+
+describe('buildPlayableQueue', () => {
+  const lookup = new Map([
+    [10, { id: 10, title: 'Midnight Drive' }],
+    [20, { id: 20, title: 'Sunset Boulevard' }],
+    [30, { id: 30, title: 'Nightcall' }]
+  ]);
+
+  it('preserves the exact startIndex when selecting a later occurrence of a repeated song', () => {
+    const queue = buildPlayableQueue([10, 20, 10, 30], 2, lookup);
+    expect(queue).toEqual({
+      items: [lookup.get(10), lookup.get(20), lookup.get(10), lookup.get(30)],
+      startIndex: 2
+    });
+  });
+
+  it('adjusts startIndex accurately when removed tracks appear before the clicked entry', () => {
+    const queue = buildPlayableQueue([999, 10, 888, 20, 777, 10, 30], 5, lookup);
+    expect(queue).toEqual({
+      items: [lookup.get(10), lookup.get(20), lookup.get(10), lookup.get(30)],
+      startIndex: 2
+    });
+  });
+
+  it('returns null when the clicked entry is not in the library or out of bounds', () => {
+    expect(buildPlayableQueue([10, 999, 20], 1, lookup)).toBeNull();
+    expect(buildPlayableQueue([10, 20], -1, lookup)).toBeNull();
+    expect(buildPlayableQueue([10, 20], 2, lookup)).toBeNull();
+    expect(buildPlayableQueue([], 0, lookup)).toBeNull();
   });
 });
 

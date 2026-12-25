@@ -36,7 +36,9 @@ internal sealed record AlbumTrackRow(
     DateTime? SpotifyAddedAtUtc,
     DateTime? AcquiredAtUtc,
     DateTime? LibraryBuiltAtUtc,
-    DateTime IndexedAtUtc);
+    DateTime IndexedAtUtc,
+    string Extension = "",
+    int? Bitrate = null);
 
 /// <summary>
 /// Groups tracks into album cards. This is the single definition of what an album <i>is</i> in this

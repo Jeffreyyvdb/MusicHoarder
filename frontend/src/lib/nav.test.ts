@@ -586,6 +586,10 @@ describe('backFor', () => {
       expect(back('/settings?tab=account', user)).toEqual({ label: 'Settings', href: '/settings' });
     }
     expect(back('/library?view=source', member)).toEqual({ label: 'Library', href: '/library' });
+    expect(isTabRoot(url('/library?genre=Rock'), member)).toBe(false);
+    expect(isTabRoot(url('/library?decade=1990s'), member)).toBe(false);
+    expect(isTabRoot(url('/library?format=lossless'), member)).toBe(false);
+    expect(back('/library?genre=Rock', member)).toEqual({ label: 'Library', href: '/library' });
   });
 });
 

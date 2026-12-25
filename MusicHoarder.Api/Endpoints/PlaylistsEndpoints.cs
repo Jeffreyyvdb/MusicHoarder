@@ -81,6 +81,9 @@ public static class PlaylistsEndpoints
         group.MapDelete("/{id:int}/songs/{songId:int}", RemoveSong)
             .WithName("RemovePlaylistSong")
             .WithSummary("Remove a song from a playlist made or imported here, or one added here from a synced playlist.");
+        group.MapPost("/{id:int}/songs/remove", RemoveSongs)
+            .WithName("RemovePlaylistSongs")
+            .WithSummary("Remove multiple songs from a playlist in one transaction; remote synced tracks are skipped.");
 
         return app;
     }
@@ -156,6 +159,8 @@ public static class PlaylistsEndpoints
     public sealed record PlaylistsResponse(IReadOnlyList<PlaylistDto> Playlists, bool CanExport);
 
     public sealed record PlaylistSongsResult(int Added, int AlreadyPresent, PlaylistDto Playlist);
+
+    public sealed record PlaylistRemoveSongsResult(int Removed, int Skipped, PlaylistDto Playlist);
 
     internal static async Task<IResult> ListPlaylists(
         MusicHoarderDbContext db,
@@ -848,6 +853,105 @@ public static class PlaylistsEndpoints
             exportQueue.Request();
 
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
+    }
+
+    internal static async Task<IResult> RemoveSongs(
+        int id,
+        PlaylistSongsRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        IOwnerLookupService ownerLookup,
+        LibraryPlaylistExportQueue exportQueue,
+        CancellationToken ct)
+    {
+        var requested = body.SongIds ?? [];
+        if (requested.Length == 0)
+            return Results.BadRequest(new { message = "No songs to remove." });
+        if (requested.Length > MaxSongsPerRequest)
+            return TooManySongs();
+
+        // An import rewrites the same rows by position, so one read here could be another song's by now.
+        using var turn = await ListImporter.LockAsync(currentUser.UserId, ct);
+        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+
+        // An imported list follows nothing, so its own tracks can go too. Synced remote tracks are skipped.
+        var source = await ImportedSourceAsync(db, playlist, ct);
+        var sources = source is null ? [] : new Dictionary<int, WishlistSource> { [source.Id] = source };
+        var refs = (await PlaylistTracks.LoadRefsAsync(db, [playlist], sources, ct))[playlist.Id];
+
+        // The client names the songs it plays, which for tracks pointing at since-merged duplicates
+        // are the keepers — so match on both.
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        var playable = await PlaylistTracks.PlayableForCallerAsync(
+            db, scope, refs.Select(r => r.SongId).OfType<int>().ToList(), ct);
+
+        int ResolvedId(int raw) => playable.TryGetValue(raw, out var target) ? target : raw;
+
+        var requestedSet = requested.ToHashSet();
+        var matchedRequested = new HashSet<int>();
+
+        var entriesToRemove = new List<PlaylistEntry>();
+        foreach (var entry in playlist.Entries)
+        {
+            var resolved = ResolvedId(entry.SongId);
+            if (requestedSet.Contains(entry.SongId))
+            {
+                entriesToRemove.Add(entry);
+                matchedRequested.Add(entry.SongId);
+            }
+            else if (requestedSet.Contains(resolved))
+            {
+                entriesToRemove.Add(entry);
+                matchedRequested.Add(resolved);
+            }
+        }
+
+        var itemIdsToRemove = new HashSet<int>();
+        if (source is not null)
+        {
+            foreach (var r in refs)
+            {
+                if (!r.FromSource || r.SongId is not { } raw || r.WishlistItemId is not { } wishlistItemId)
+                    continue;
+                var resolved = ResolvedId(raw);
+                if (requestedSet.Contains(raw))
+                {
+                    itemIdsToRemove.Add(wishlistItemId);
+                    matchedRequested.Add(raw);
+                }
+                else if (requestedSet.Contains(resolved))
+                {
+                    itemIdsToRemove.Add(wishlistItemId);
+                    matchedRequested.Add(resolved);
+                }
+            }
+        }
+
+        var removed = matchedRequested.Count;
+        var skipped = requestedSet.Count - removed;
+
+        if (entriesToRemove.Count > 0 || itemIdsToRemove.Count > 0)
+        {
+            foreach (var entry in entriesToRemove)
+                playlist.Entries.Remove(entry);
+            if (itemIdsToRemove.Count > 0)
+            {
+                var sourceTracks = await db.WishlistSourceTracks
+                    .Where(t => t.WishlistSourceId == source!.Id && itemIdsToRemove.Contains(t.WishlistItemId))
+                    .ToListAsync(ct);
+                db.WishlistSourceTracks.RemoveRange(sourceTracks);
+            }
+            playlist.UpdatedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            if (IsLibraryOwner(currentUser, ownerLookup))
+                exportQueue.Request();
+        }
+
+        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
+        return Results.Ok(new PlaylistRemoveSongsResult(removed, skipped, dto));
     }
 
     internal static async Task<IResult> ReorderSongs(

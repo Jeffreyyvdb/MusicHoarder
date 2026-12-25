@@ -454,7 +454,8 @@
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={uploadingCover || !hasDestination}
+                busy={uploadingCover}
+                disabled={!hasDestination}
                 onclick={() => fileInputEl?.click()}
                 class="h-8 gap-1.5 rounded-lg px-3 text-xs font-medium"
               >
@@ -502,7 +503,7 @@
                 type="text"
                 bind:value={values.title}
                 oninput={() => markDirty('title')}
-                disabled={saving}
+                busy={saving}
                 class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
@@ -519,7 +520,7 @@
                 type="text"
                 bind:value={values.artist}
                 oninput={() => markDirty('artist')}
-                disabled={saving}
+                busy={saving}
                 class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
@@ -536,7 +537,7 @@
                 type="text"
                 bind:value={values.albumArtist}
                 oninput={() => markDirty('albumArtist')}
-                disabled={saving}
+                busy={saving}
                 class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
@@ -550,7 +551,7 @@
                 type="text"
                 bind:value={values.album}
                 oninput={() => markDirty('album')}
-                disabled={saving}
+                busy={saving}
                 class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
@@ -574,7 +575,7 @@
                     markDirty('year');
                     clearFieldError('year');
                   }}
-                  disabled={saving}
+                  busy={saving}
                   aria-invalid={formError?.field === 'year' || undefined}
                   aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
                   class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
@@ -598,7 +599,7 @@
                     markDirty('trackNumber');
                     clearFieldError('trackNumber');
                   }}
-                  disabled={saving}
+                  busy={saving}
                   aria-invalid={formError?.field === 'trackNumber' || undefined}
                   aria-describedby={formError?.field === 'trackNumber'
                     ? `${uid}-form-error`
@@ -627,7 +628,7 @@
                     markDirty('discNumber');
                     clearFieldError('discNumber');
                   }}
-                  disabled={saving}
+                  busy={saving}
                   aria-invalid={formError?.field === 'discNumber' || undefined}
                   aria-describedby={formError?.field === 'discNumber'
                     ? `${uid}-form-error`
@@ -647,7 +648,7 @@
                   type="text"
                   bind:value={values.genre}
                   oninput={() => markDirty('genre')}
-                  disabled={saving}
+                  busy={saving}
                   class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
@@ -677,11 +678,7 @@
           >
             Cancel
           </Button>
-          <Button
-            type="submit"
-            disabled={saving || uploadingCover}
-            class="gap-1.5 rounded-full px-5"
-          >
+          <Button type="submit" busy={saving || uploadingCover} class="gap-1.5 rounded-full px-5">
             {#if saving}
               <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
             {/if}

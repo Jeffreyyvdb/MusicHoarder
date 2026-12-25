@@ -29,6 +29,8 @@ function createLibraryFeedSlice(isAdmin: boolean): {
       trackListSongs: songsStore.trackListSongs,
       albums: songsStore.albums,
       artists: songsStore.leadArtistGroups,
+      genres: songsStore.genreGroups,
+      decades: songsStore.decadeGroups,
       playlists: playlistsStore.playlists,
       songsById: songsStore.songsById
     })

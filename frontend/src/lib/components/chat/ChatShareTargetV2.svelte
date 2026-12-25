@@ -154,7 +154,8 @@
           <Button
             class="h-12 flex-1 rounded-full md:h-10"
             onclick={send}
-            disabled={selected.length === 0 || sending || (!url && !note.trim())}
+            busy={sending}
+            disabled={selected.length === 0 || (!url && !note.trim())}
           >
             {#if sending}<Loader2 class="animate-spin" aria-hidden="true" />{/if}
             {selected.length > 1 ? `Send to ${selected.length}` : 'Send'}

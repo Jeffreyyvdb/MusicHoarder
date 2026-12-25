@@ -1014,7 +1014,7 @@
             {/if}
           {/snippet}
         </GroupedList.Row>
-        <GroupedList.Row onclick={handleGradeNow} disabled={gradeBusy} icon={Sparkles}>
+        <GroupedList.Row onclick={handleGradeNow} busy={gradeBusy} icon={Sparkles}>
           <span class="text-body text-primary md:text-sm">
             {songQuality?.graded ? 'Re-grade' : 'Grade now'}
           </span>
@@ -1047,7 +1047,7 @@
       >
         <GroupedList.Row
           onclick={handleEnrichNow}
-          disabled={enrichState === 'loading'}
+          busy={enrichState === 'loading'}
           icon={LibraryBig}
         >
           <span
@@ -1080,7 +1080,7 @@
         {#if soulseekConfigured}
           <GroupedList.Row
             onclick={handleFindBetterQuality}
-            disabled={upgradeRequesting || songDetail?.upgrade?.active === true}
+            busy={upgradeRequesting || songDetail?.upgrade?.active === true}
             icon={Search}
           >
             <span class="text-body text-primary md:text-sm">
@@ -1100,7 +1100,7 @@
       >
         <GroupedList.Row
           onclick={() => (confirmResetOpen = true)}
-          disabled={resetState === 'loading'}
+          busy={resetState === 'loading'}
           label={resetState === 'loading'
             ? 'Resetting…'
             : resetState === 'success'

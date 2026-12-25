@@ -1,5 +1,8 @@
+using System.IO.Abstractions;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Contracts;
@@ -36,6 +39,18 @@ public static class AlbumsEndpoints
             .WithSummary("Download an authorized album as a streaming uncompressed ZIP archive.")
             .WithTags("Library");
 
+        app.MapGet("/api/genres", ListGenres)
+            .WithName("ListGenres")
+            .WithSummary("Normalized genre index across the caller's visible library (own + shared rows), splitting multi-value ';'-joined genre tags with album and track counts.")
+            .WithTags("Library")
+            .WithLibraryChangeEtag();
+
+        app.MapGet("/api/decades", ListDecades)
+            .WithName("ListDecades")
+            .WithSummary("Release decade index across the caller's visible library (own + shared rows), including an Unknown bucket for tracks without a year.")
+            .WithTags("Library")
+            .WithLibraryChangeEtag();
+
         app.MapGet("/api/albums/detail", GetAlbumDetail)
             .WithName("GetAlbumDetail")
             .WithSummary("Combined per-album payload: reconciled canonical tracklist (owned-annotated) plus the latest reconciliation grade, resolved in one request.")
@@ -59,6 +74,19 @@ public static class AlbumsEndpoints
             .WithSummary("Queue one missing canonical album track for download (the manual counterpart to the album-completion sweep).")
             .WithTags("Library")
             .RequireAdmin();
+
+        app.MapPatch("/api/albums/metadata", UpdateAlbumMetadata)
+            .WithName("UpdateAlbumMetadata")
+            .WithSummary("Batch-update shared metadata tags across all target album tracks and lock manual approval.")
+            .WithTags("Library")
+            .RequireAdmin();
+
+        app.MapPut("/api/albums/cover", UploadAlbumCover)
+            .WithName("UploadAlbumCover")
+            .WithSummary("Upload a custom cover image for all destination folders of an album's target tracks.")
+            .WithTags("Library")
+            .RequireAdmin()
+            .DisableAntiforgery();
 
         return app;
     }
@@ -104,6 +132,9 @@ public static class AlbumsEndpoints
     /// <param name="artist">Narrow to one artist first, matching the album/track credit or any discrete one.</param>
     /// <param name="year">A year, or "unknown" for the no-year bucket.</param>
     /// <param name="unreleased">Narrow to tracker-confirmed and likely-unreleased material.</param>
+    /// <param name="genre">Narrow to tracks carrying this genre (matched case-insensitively across ';'-joined values).</param>
+    /// <param name="decade">Narrow to a release decade (e.g. "1990s", "1990", or "unknown").</param>
+    /// <param name="format">Narrow to audio format ("lossless" or "lossy").</param>
     internal static async Task<IResult> ListAlbums(
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
@@ -113,11 +144,14 @@ public static class AlbumsEndpoints
         string? artist = null,
         string? year = null,
         bool unreleased = false,
+        string? genre = null,
+        string? decade = null,
+        string? format = null,
         HttpContext? http = null,
         OwnLibraryCache? ownLibraries = null)
     {
         var (_, albums) = await LoadAlbumsAsync(
-            db, scopeResolver, ct, builtOnly, merge, artist, year, unreleased, http, ownLibraries);
+            db, scopeResolver, ct, builtOnly, merge, artist, year, unreleased, genre, decade, format, http, ownLibraries);
 
         return Results.Ok(new { Count = albums.Count, Albums = albums });
     }
@@ -135,7 +169,10 @@ public static class AlbumsEndpoints
         bool unreleased = false,
         HttpContext? http = null,
         OwnLibraryCache? ownLibraries = null,
-        ZipDownloadConcurrencyGate? zipGate = null)
+        ZipDownloadConcurrencyGate? zipGate = null,
+        string? genre = null,
+        string? decade = null,
+        string? format = null)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -144,7 +181,7 @@ public static class AlbumsEndpoints
             return Results.BadRequest(new { message = "An album key is required." });
 
         var (scope, albums) = await LoadAlbumsAsync(
-            db, scopeResolver, ct, builtOnly, merge, artist, year, unreleased, http, ownLibraries);
+            db, scopeResolver, ct, builtOnly, merge, artist, year, unreleased, genre, decade, format, http, ownLibraries);
 
         var album = albums.FirstOrDefault(a =>
             string.Equals(a.Key, key, StringComparison.Ordinal)
@@ -239,6 +276,163 @@ public static class AlbumsEndpoints
         string? Title,
         int? TrackNumber);
 
+    internal static async Task<IResult> ListGenres(
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct,
+        bool builtOnly = true,
+        string? format = null,
+        HttpContext? http = null,
+        OwnLibraryCache? ownLibraries = null)
+    {
+        var (_, ownRows, sharedRows) = await LoadVisibleRowsAsync(
+            db, scopeResolver, builtOnly, unreleased: false, http, ownLibraries, ct);
+
+        var buckets = new Dictionary<string, (string Label, List<AlbumTrackRow> Rows)>(StringComparer.OrdinalIgnoreCase);
+        void Collect(List<AlbumTrackRow> source)
+        {
+            foreach (var row in source)
+            {
+                if (!string.IsNullOrWhiteSpace(format) && !LibraryAttributes.MatchesFormat(row.Extension, format))
+                    continue;
+
+                foreach (var genre in LibraryAttributes.SplitGenres(row.Genre))
+                {
+                    if (!buckets.TryGetValue(genre, out var bucket))
+                    {
+                        bucket = (genre, []);
+                        buckets[genre] = bucket;
+                    }
+                    bucket.Rows.Add(row);
+                }
+            }
+        }
+
+        Collect(ownRows);
+        Collect(sharedRows);
+
+        var genres = new List<GenreIndexItemDto>(buckets.Count);
+        foreach (var (_, (label, bucketRows)) in buckets)
+        {
+            var albums = AlbumProjection.Build(bucketRows, merge: true);
+            long byteSize = 0;
+            var durationSeconds = 0;
+            int? coverSongId = null;
+            var coverArtist = label;
+            var coverTitle = label;
+
+            foreach (var row in bucketRows)
+            {
+                byteSize += row.FileSizeBytes;
+                durationSeconds += row.DurationSeconds ?? 0;
+                if (coverSongId is null && row.HasCoverArt)
+                {
+                    coverSongId = row.Id;
+                    coverArtist = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
+                    coverTitle = row.Album.TrimToNull() ?? label;
+                }
+            }
+
+            genres.Add(new GenreIndexItemDto
+            {
+                Key = label,
+                Label = label,
+                AlbumCount = albums.Count,
+                TrackCount = bucketRows.Count,
+                ByteSize = byteSize,
+                DurationSeconds = durationSeconds,
+                CoverSongId = coverSongId,
+                CoverArtist = coverArtist,
+                CoverTitle = coverTitle,
+            });
+        }
+
+        genres.Sort((a, b) => StringComparer.InvariantCultureIgnoreCase.Compare(a.Label, b.Label));
+
+        return Results.Ok(new { Count = genres.Count, Genres = genres });
+    }
+
+    internal static async Task<IResult> ListDecades(
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct,
+        bool builtOnly = true,
+        string? format = null,
+        HttpContext? http = null,
+        OwnLibraryCache? ownLibraries = null)
+    {
+        var (_, ownRows, sharedRows) = await LoadVisibleRowsAsync(
+            db, scopeResolver, builtOnly, unreleased: false, http, ownLibraries, ct);
+
+        var buckets = new Dictionary<string, (string Label, int? StartYear, List<AlbumTrackRow> Rows)>(StringComparer.OrdinalIgnoreCase);
+        void Collect(List<AlbumTrackRow> source)
+        {
+            foreach (var row in source)
+            {
+                if (!string.IsNullOrWhiteSpace(format) && !LibraryAttributes.MatchesFormat(row.Extension, format))
+                    continue;
+
+                var (key, label, startYear) = LibraryAttributes.DecadeBucketFor(row.Year);
+                if (!buckets.TryGetValue(key, out var bucket))
+                {
+                    bucket = (label, startYear, []);
+                    buckets[key] = bucket;
+                }
+                bucket.Rows.Add(row);
+            }
+        }
+
+        Collect(ownRows);
+        Collect(sharedRows);
+
+        var decades = new List<DecadeIndexItemDto>(buckets.Count);
+        foreach (var (key, (label, startYear, bucketRows)) in buckets)
+        {
+            var albums = AlbumProjection.Build(bucketRows, merge: true);
+            long byteSize = 0;
+            var durationSeconds = 0;
+            int? coverSongId = null;
+            var coverArtist = label;
+            var coverTitle = label;
+
+            foreach (var row in bucketRows)
+            {
+                byteSize += row.FileSizeBytes;
+                durationSeconds += row.DurationSeconds ?? 0;
+                if (coverSongId is null && row.HasCoverArt)
+                {
+                    coverSongId = row.Id;
+                    coverArtist = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
+                    coverTitle = row.Album.TrimToNull() ?? label;
+                }
+            }
+
+            decades.Add(new DecadeIndexItemDto
+            {
+                Key = key,
+                Label = label,
+                StartYear = startYear,
+                AlbumCount = albums.Count,
+                TrackCount = bucketRows.Count,
+                ByteSize = byteSize,
+                DurationSeconds = durationSeconds,
+                CoverSongId = coverSongId,
+                CoverArtist = coverArtist,
+                CoverTitle = coverTitle,
+            });
+        }
+
+        decades.Sort((a, b) =>
+        {
+            if (a.StartYear is null && b.StartYear is null) return 0;
+            if (a.StartYear is null) return 1;
+            if (b.StartYear is null) return -1;
+            return b.StartYear.Value.CompareTo(a.StartYear.Value);
+        });
+
+        return Results.Ok(new { Count = decades.Count, Decades = decades });
+    }
+
     private static async Task<(ILibraryScope Scope, List<AlbumSummaryDto> Albums)> LoadAlbumsAsync(
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
@@ -248,8 +442,61 @@ public static class AlbumsEndpoints
         string? artist,
         string? year,
         bool unreleased,
+        string? genre,
+        string? decade,
+        string? format,
         HttpContext? http,
         OwnLibraryCache? ownLibraries)
+    {
+        var (scope, ownRows, sharedRows) = await LoadVisibleRowsAsync(
+            db, scopeResolver, builtOnly, unreleased, http, ownLibraries, ct);
+
+        var hasAttributeFilter = !string.IsNullOrWhiteSpace(artist)
+            || !string.IsNullOrWhiteSpace(year)
+            || !string.IsNullOrWhiteSpace(genre)
+            || !string.IsNullOrWhiteSpace(decade)
+            || !string.IsNullOrWhiteSpace(format)
+            || unreleased;
+
+        List<AlbumTrackRow> rows;
+        if (sharedRows.Count == 0 && !hasAttributeFilter)
+        {
+            // OwnRows already applied builtOnly, so no extra copy/filter pass is needed on the default call.
+            rows = ownRows;
+        }
+        else if (!hasAttributeFilter)
+        {
+            // Both OwnRows and BuildAlbumRowsAsync already applied builtOnly.
+            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
+            rows.AddRange(ownRows);
+            rows.AddRange(sharedRows);
+        }
+        else
+        {
+            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
+            foreach (var r in ownRows)
+            {
+                if (Matches(r, builtOnly, artist, year, unreleased, genre, decade, format))
+                    rows.Add(r);
+            }
+            foreach (var r in sharedRows)
+            {
+                if (Matches(r, builtOnly, artist, year, unreleased, genre, decade, format))
+                    rows.Add(r);
+            }
+        }
+
+        return (scope, AlbumProjection.Build(rows, merge));
+    }
+
+    private static async Task<(ILibraryScope Scope, List<AlbumTrackRow> OwnRows, List<AlbumTrackRow> SharedRows)> LoadVisibleRowsAsync(
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        bool builtOnly,
+        bool unreleased,
+        HttpContext? http,
+        OwnLibraryCache? ownLibraries,
+        CancellationToken ct)
     {
         var scope = await scopeResolver.ResolveAsync(db, ct);
         // Stamp: every Songs row of the caller, and whether they may see host paths.
@@ -262,35 +509,7 @@ public static class AlbumsEndpoints
             ? []
             : await SharedSongProjection.BuildAlbumRowsAsync(db, scope, scope.Slices[0].GrantorUserId, builtOnly, ct);
 
-        List<AlbumTrackRow> rows;
-        if (sharedRows.Count == 0 && string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
-        {
-            // OwnRows already applied builtOnly, so no extra copy/filter pass is needed on the default call.
-            rows = ownRows;
-        }
-        else if (string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
-        {
-            // Both OwnRows and BuildAlbumRowsAsync already applied builtOnly.
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
-            rows.AddRange(ownRows);
-            rows.AddRange(sharedRows);
-        }
-        else
-        {
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
-            foreach (var r in ownRows)
-            {
-                if (Matches(r, builtOnly, artist, year, unreleased))
-                    rows.Add(r);
-            }
-            foreach (var r in sharedRows)
-            {
-                if (Matches(r, builtOnly, artist, year, unreleased))
-                    rows.Add(r);
-            }
-        }
-
-        return (scope, AlbumProjection.Build(rows, merge));
+        return (scope, ownRows, sharedRows);
     }
 
     /// <summary>
@@ -326,7 +545,8 @@ public static class AlbumsEndpoints
                 IsUnreleased: isUnreleased,
                 SpotifyAddedAtUtc: library.SaveDates.SaveDateFor(
                     s.Id, s.SpotifyId, library.SaveDates.LinkFor(s.Id)?.SpotifyAddedAtUtc),
-                s.AcquiredAtUtc, s.LibraryBuiltAtUtc, s.IndexedAtUtc));
+                s.AcquiredAtUtc, s.LibraryBuiltAtUtc, s.IndexedAtUtc,
+                s.Extension, s.Bitrate));
         }
         return rows;
     }
@@ -337,7 +557,14 @@ public static class AlbumsEndpoints
     /// artist's tracks, which is how the library reads today.
     /// </summary>
     private static bool Matches(
-        AlbumTrackRow row, bool builtOnly, string? artist, string? year, bool unreleased)
+        AlbumTrackRow row,
+        bool builtOnly,
+        string? artist,
+        string? year,
+        bool unreleased,
+        string? genre,
+        string? decade,
+        string? format)
     {
         if (builtOnly && !row.IsBuilt) return false;
         if (unreleased && !row.IsUnreleased) return false;
@@ -355,6 +582,15 @@ public static class AlbumsEndpoints
                 return false;
             }
         }
+
+        if (!string.IsNullOrWhiteSpace(genre) && !LibraryAttributes.HasGenre(row.Genre, genre))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(decade) && !LibraryAttributes.MatchesDecade(row.Year, decade))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(format) && !LibraryAttributes.MatchesFormat(row.Extension, format))
+            return false;
 
         return true;
     }
@@ -980,6 +1216,360 @@ public static class AlbumsEndpoints
                 inWinningCluster = s.InWinningCluster,
             })
             .ToArray();
+
+    internal static async Task<IResult> UpdateAlbumMetadata(
+        UpdateAlbumMetadataRequest request,
+        MusicHoarderDbContext db,
+        CancellationToken ct = default)
+    {
+        if (request.SongIds is null || request.SongIds.Count == 0)
+            return Results.BadRequest(new { message = "At least one song id is required." });
+
+        if (request.SongIds.Any(id => id <= 0))
+            return Results.BadRequest(new { message = "Song ids must be positive integers." });
+
+        if (request.Year is <= 0)
+            return Results.BadRequest(new { message = "Year must be a positive integer." });
+
+        if (request.ClearYear && request.Year.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both year and clearYear." });
+
+        var distinctIds = request.SongIds.Distinct().ToList();
+
+        async Task<IResult> ExecuteAsync()
+        {
+            var songs = await db.Songs
+                .Where(s => distinctIds.Contains(s.Id))
+                .ToListAsync(ct);
+
+            if (songs.Count != distinctIds.Count)
+            {
+                var foundIds = songs.Select(s => s.Id).ToHashSet();
+                var missingIds = distinctIds.Where(id => !foundIds.Contains(id)).ToList();
+                return Results.NotFound(new
+                {
+                    message = $"Song(s) not found: {string.Join(", ", missingIds)}.",
+                });
+            }
+
+            if (songs.Any(s => !LibraryOwner.Owns(s.OwnerUserId)))
+            {
+                return Results.Json(
+                    new { error = RouteHandlerBuilderExtensions.AdminRequired },
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            if (songs.Any(s => s.IsDeleted))
+                return Results.UnprocessableEntity(new { message = "Cannot edit a deleted song." });
+
+            var songsById = songs.ToDictionary(s => s.Id);
+            var orderedSongs = distinctIds.Select(id => songsById[id]).ToList();
+
+            foreach (var song in orderedSongs)
+            {
+                song.CaptureOriginalMetadata();
+
+                if (request.Artist is not null)
+                {
+                    var artist = NormalizeOptionalTag(request.Artist);
+                    if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
+                    {
+                        song.Artist = artist;
+                        // The ARTISTS tag is written from this list, so the old names would live on in players
+                        // that read it. Not cleared: the credit healer refills an empty list from the old match.
+                        song.Artists = artist;
+                        song.ArtistMusicBrainzIds = null;
+                    }
+                }
+                if (request.AlbumArtist is not null)
+                    song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
+                if (request.Album is not null)
+                    song.Album = NormalizeOptionalTag(request.Album);
+                if (request.ClearYear)
+                    song.Year = null;
+                else if (request.Year.HasValue)
+                    song.Year = request.Year.Value;
+                if (request.Genre is not null)
+                    song.Genre = NormalizeOptionalTag(request.Genre);
+
+                if (song.EnrichmentStatus != EnrichmentStatus.Matched)
+                {
+                    song.EnrichmentStatus = EnrichmentStatus.Matched;
+                    song.EnrichmentError = null;
+                    song.ResetLibraryBuild();
+                }
+                song.LockManualApproval();
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            return Results.Ok(new
+            {
+                UpdatedCount = orderedSongs.Count,
+                Songs = orderedSongs.Select(song => new
+                {
+                    song.Id,
+                    song.FileName,
+                    song.Title,
+                    song.Artist,
+                    song.AlbumArtist,
+                    song.Album,
+                    song.Year,
+                    song.TrackNumber,
+                    song.DiscNumber,
+                    song.Genre,
+                    song.EnrichmentStatus,
+                    song.LibraryBuildStatus,
+                    song.IsManuallyApproved,
+                    song.ManuallyApprovedAtUtc,
+                    song.HasCoverArt,
+                    CoverVersion = song.HasCoverArt
+                        ? CoverVersionStamp.ForSong(
+                            song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
+                            song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc)
+                        : null,
+                }).ToList(),
+            });
+        }
+
+        if (db.Database.IsRelational())
+        {
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                var result = await ExecuteAsync();
+                if (result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK })
+                    await tx.CommitAsync(ct);
+                return result;
+            });
+        }
+
+        return await ExecuteAsync();
+    }
+
+    internal static async Task<IResult> UploadAlbumCover(
+        HttpRequest httpRequest,
+        MusicHoarderDbContext db,
+        IAlbumCoverWriter coverWriter,
+        IFileSystem fileSystem,
+        CancellationToken ct = default)
+    {
+        if (httpRequest.ContentLength is > SongsEndpoints.MaxCoverUploadBytes + 1024 * 64)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+            bodySizeFeature.MaxRequestBodySize = SongsEndpoints.MaxCoverUploadBytes + 1024 * 64;
+        if (!httpRequest.HasFormContentType)
+            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
+
+        IFormCollection form;
+        try
+        {
+            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
+            {
+                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
+                {
+                    MultipartBodyLengthLimit = SongsEndpoints.MaxCoverUploadBytes + 1024 * 64,
+                }));
+            }
+            form = await httpRequest.ReadFormAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
+        {
+            return Results.Json(
+                new { message = "Cover image is too large or malformed." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        if (!TryParseSongIds(form["songIds"], out var distinctIds))
+            return Results.BadRequest(new { message = "At least one valid positive song id is required." });
+
+        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+        if (file is null || file.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is required." });
+
+        if (file.Length > SongsEndpoints.MaxCoverUploadBytes)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        byte[] bytes;
+        await using (var stream = file.OpenReadStream())
+        using (var ms = new MemoryStream((int)Math.Min(file.Length, SongsEndpoints.MaxCoverUploadBytes)))
+        {
+            var buffer = new byte[81920];
+            int totalRead = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > SongsEndpoints.MaxCoverUploadBytes)
+                {
+                    return Results.Json(
+                        new { message = "Cover image must be 10 MB or smaller." },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+                ms.Write(buffer, 0, read);
+            }
+            bytes = ms.ToArray();
+        }
+
+        if (bytes.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is empty." });
+
+        var contentType = CoverArtResolver.SniffImageMime(bytes);
+        if (contentType is null)
+            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+
+        var songs = await db.Songs
+            .Where(s => distinctIds.Contains(s.Id))
+            .ToListAsync(ct);
+
+        if (songs.Count != distinctIds.Count)
+        {
+            var foundIds = songs.Select(s => s.Id).ToHashSet();
+            var missingIds = distinctIds.Where(id => !foundIds.Contains(id)).ToList();
+            return Results.NotFound(new
+            {
+                message = $"Song(s) not found: {string.Join(", ", missingIds)}.",
+            });
+        }
+
+        if (songs.Any(s => !LibraryOwner.Owns(s.OwnerUserId)))
+        {
+            return Results.Json(
+                new { error = RouteHandlerBuilderExtensions.AdminRequired },
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        if (songs.Any(s => s.IsDeleted))
+            return Results.UnprocessableEntity(new { message = "Cannot update cover for a deleted song." });
+
+        var songsByFolder = new Dictionary<string, SongMetadata>(StringComparer.Ordinal);
+        foreach (var song in songs)
+        {
+            if (string.IsNullOrWhiteSpace(song.DestinationPath))
+                continue;
+            var dir = fileSystem.Path.GetDirectoryName(song.DestinationPath);
+            if (string.IsNullOrWhiteSpace(dir))
+                continue;
+            songsByFolder.TryAdd(dir, song);
+        }
+
+        if (songsByFolder.Count == 0)
+            return Results.UnprocessableEntity(new { message = "Album has no destination folder yet. Build the library before uploading custom cover art." });
+
+        var writtenFolders = new List<string>();
+        foreach (var folder in songsByFolder.Keys)
+        {
+            var writeResult = await coverWriter.WriteCustomCover(folder, bytes, contentType, ct);
+            if (writeResult.Written)
+                writtenFolders.Add(folder);
+        }
+
+        if (writtenFolders.Count == 0)
+            return Results.UnprocessableEntity(new { message = "Destination folder does not exist on disk." });
+
+        var separator = fileSystem.Path.DirectorySeparatorChar;
+        var runId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+
+        foreach (var folder in writtenFolders)
+        {
+            await DestinationCoverFlagger.FlagFolderAsync(db, folder, separator, ct);
+
+            var staleAttempt = await db.AlbumCoverFetchAttempts
+                .FirstOrDefaultAsync(a => a.AlbumFolder == folder, ct);
+            if (staleAttempt is not null)
+                db.AlbumCoverFetchAttempts.Remove(staleAttempt);
+
+            var representative = songsByFolder[folder];
+            db.LibraryWriteEvents.Add(new LibraryWriteEvent
+            {
+                OwnerUserId = representative.OwnerUserId,
+                RunId = runId,
+                SongId = representative.Id,
+                Kind = LibraryWriteEventKind.AlbumCoverWritten,
+                WrittenAtUtc = now,
+                AlbumFolder = folder,
+                AlbumArtist = representative.AlbumArtist,
+                Album = representative.Album,
+                FieldName = "Cover",
+                NewValue = "manual",
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        var prefixes = writtenFolders
+            .Select(f => f.EndsWith(separator) ? f : f + separator)
+            .ToList();
+
+        var affectedSongs = await db.Songs
+            .IgnoreQueryFilters()
+            .OnlyLibraryOwner()
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && s.DestinationPath != null)
+            .ToListAsync(ct);
+
+        var updatedTracks = affectedSongs
+            .Where(s => prefixes.Any(p => s.DestinationPath!.StartsWith(p, StringComparison.Ordinal)))
+            .OrderBy(s => s.Id)
+            .Select(s => new
+            {
+                s.Id,
+                s.HasCoverArt,
+                s.CoverUpdatedAtUtc,
+                CoverVersion = CoverVersionStamp.ForSong(
+                    s.Id, s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt,
+                    s.DestinationPath, s.SourcePath, s.CoverUpdatedAtUtc),
+            })
+            .ToList();
+
+        return Results.Ok(new
+        {
+            FoldersUpdated = writtenFolders.Count,
+            ContentType = contentType,
+            Songs = updatedTracks,
+        });
+    }
+
+    private static bool TryParseSongIds(
+        Microsoft.Extensions.Primitives.StringValues rawValues,
+        out List<int> distinctIds)
+    {
+        distinctIds = [];
+        if (rawValues.Count == 0)
+            return false;
+
+        var seen = new HashSet<int>();
+        foreach (var raw in rawValues)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+            foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!int.TryParse(part, out var id) || id <= 0)
+                {
+                    distinctIds.Clear();
+                    return false;
+                }
+                if (seen.Add(id))
+                    distinctIds.Add(id);
+            }
+        }
+
+        return distinctIds.Count > 0;
+    }
+
+    private static string? NormalizeOptionalTag(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
 }
 
 /// <summary>
