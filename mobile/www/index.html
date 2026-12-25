@@ -856,8 +856,8 @@
           });
         }
 
-        function applyPairingResult(origin, token, isLocalHttp) {
-          var startPath = '/auth/pair?token=' + encodeURIComponent(token) + '&source=native';
+        function applyPairingResult(origin, token, isLocalHttp, askFirst) {
+          var startPath = '/auth/pair?token=' + encodeURIComponent(token);
           stopQrCamera();
           if (qrPanel) qrPanel.hidden = true;
           form.hidden = false;
@@ -868,8 +868,14 @@
             setLocalHttpConfirm(origin);
             return;
           }
-          pendingStartPath = null;
           setLocalHttpConfirm(null);
+          if (askFirst) {
+            // Any page or app can open a pairing link, so one from outside only fills in the form.
+            pendingStartPath = startPath;
+            error.textContent = MESSAGES.pair_link;
+            return;
+          }
+          pendingStartPath = null;
           connectServer(origin, startPath);
         }
 
@@ -1109,11 +1115,13 @@
             'That server is on this network, and MusicHoarder was not allowed to reach devices on it. Allow Nearby devices for MusicHoarder in Settings, then try again.',
           invalid_pair:
             'That is not a valid MusicHoarder pairing link. Scan the QR code shown in web settings.',
+          pair_link:
+            'A pairing link filled in this server. Continue only if you scanned its QR code yourself.',
           no_app: 'Open this page in the MusicHoarder app.'
         };
 
         input.addEventListener('input', function () {
-          if (pendingLocalHttp && input.value.trim() !== pendingLocalHttp) {
+          if (!pendingLocalHttp || input.value.trim() !== pendingLocalHttp) {
             pendingStartPath = null;
             setLocalHttpConfirm(null);
           }
@@ -1241,7 +1249,7 @@
             function (pending) {
               if (!pending || !pending.url || !pending.token) return false;
               var isLocal = isPrivateLanHttp(pending.url);
-              applyPairingResult(pending.url, pending.token, isLocal);
+              applyPairingResult(pending.url, pending.token, isLocal, true);
               return true;
             },
             function () {

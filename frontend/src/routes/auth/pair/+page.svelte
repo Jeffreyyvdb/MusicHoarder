@@ -5,7 +5,6 @@
   import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import { APP_HOME } from '#lib/app-home.ts';
   import { exchangePairingToken } from '#lib/auth/pairing-client.ts';
-  import { isNativeShell } from '#lib/native/shell.ts';
 
   type PairState = 'checking' | 'confirm' | 'exchanging' | 'error';
 
@@ -39,7 +38,6 @@
     originLabel = location.origin;
     const params = new URLSearchParams(location.search);
     const rawToken = params.get('token')?.trim() ?? '';
-    const fromNative = params.get('source') === 'native';
 
     if (!rawToken) {
       location.replace('/login?error=pair');
@@ -48,14 +46,8 @@
 
     token = rawToken;
 
-    // Only auto-exchange when opened by the verified native Capacitor shell handoff.
-    // Outside the native shell, require explicit user confirmation so a crafted link cannot
-    // silently sign a browser into an unexpected account.
-    if (isNativeShell() && fromNative) {
-      void completePairing(rawToken);
-      return;
-    }
-
+    // Always ask, in the app too: any page or app can open a musichoarder://pair link holding a
+    // token of its own, which would sign this device in to somebody else's account.
     phase = 'confirm';
   });
 </script>
@@ -84,8 +76,9 @@
         <Smartphone class="text-primary mx-auto size-8" aria-hidden="true" />
         <h1 class="text-xl font-semibold">Pair this device?</h1>
         <p class="text-muted-foreground text-sm">
-          Confirm to sign in to <span class="text-foreground font-medium">{originLabel}</span> using this
-          one-time pairing code.
+          Confirm to sign in to <span class="text-foreground font-medium">{originLabel}</span> with this
+          one-time pairing code. Continue only if you scanned or pasted it yourself: it signs you in to
+          the account that made it.
         </p>
       </div>
       <div class="space-y-3">

@@ -134,6 +134,14 @@ public class UpgradeMergeService(
             return true;
         }
 
+        // "Keep" can be chosen while the replacement waits here, and the swap deletes the file it is about.
+        if (isExplicitSwap && await db.CleanEditChecks.IgnoreQueryFilters()
+                .AnyAsync(c => c.SongId == target.Id && c.KeptClean, ct))
+        {
+            await AbortMergeAsync(request, provisional, downloadedPath, "the clean edit was marked as kept", ct);
+            return true;
+        }
+
         // Capture facts, then free the SourcePath by deleting the provisional row FIRST (separate
         // SaveChanges — EF's statement ordering must not race the unique index). A crash between the
         // two saves just re-creates the provisional on the next scan and the merge re-runs.

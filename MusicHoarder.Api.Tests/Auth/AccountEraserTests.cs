@@ -14,6 +14,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
+using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Tests.Chat;
 using MusicHoarder.Api.Tests.Endpoints;
@@ -675,6 +676,35 @@ public sealed class AccountEraserTests : IAsyncLifetime
         Assert.NotNull((await db.Users.SingleAsync(u => u.Id == Alice.Id)).DeletedAtUtc);
         Assert.Contains(Alice.Id.ToString(), log.Text.ToString());
         Assert.DoesNotContain("alice@", log.Text.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [PostgresFact]
+    public async Task The_covers_of_their_playlists_leave_the_disk_and_nobody_elses_do()
+    {
+        var folder = Directory.CreateTempSubdirectory("erase-covers").FullName;
+        try
+        {
+            var store = new PlaylistCoverStore(folder, NullLogger<PlaylistCoverStore>.Instance);
+            string theirs = Path.Combine(folder, "theirs.jpg"), other = Path.Combine(folder, "other.jpg");
+            await File.WriteAllBytesAsync(theirs, [1]);
+            await File.WriteAllBytesAsync(other, [1]);
+            await using var db = _pg.NewContext();
+            var now = DateTime.UtcNow;
+            db.Playlists.AddRange(
+                new Playlist { OwnerUserId = Alice.Id, Name = "a", CoverImagePath = theirs, CreatedAtUtc = now, UpdatedAtUtc = now },
+                new Playlist { OwnerUserId = Admin.Id, Name = "b", CoverImagePath = other, CreatedAtUtc = now, UpdatedAtUtc = now });
+            await db.SaveChangesAsync();
+
+            await new AccountEraser(db, _auth, _playback, _chat, TimeProvider.System, store)
+                .EraseAsync(Alice.Id, Admin.Id, requested: false, default);
+
+            Assert.False(File.Exists(theirs));
+            Assert.True(File.Exists(other));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────

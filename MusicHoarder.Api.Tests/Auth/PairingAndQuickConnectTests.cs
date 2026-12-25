@@ -179,6 +179,26 @@ public class PairingAndQuickConnectTests
     }
 
     [Fact]
+    public async Task Signing_out_everywhere_ends_open_pairings()
+    {
+        var (svc, ctx) = MakeService();
+        var first = await svc.CreatePairingTokenAsync(WellKnownUsers.OwnerId, "https://music.example.com", "192.168.1.20", "Desktop", default);
+        var session = (await svc.ExchangePairingTokenAsync(first.RawToken!, null, "192.168.1.21", "Mobile", default)).Session!;
+        var open = await svc.CreatePairingTokenAsync(WellKnownUsers.OwnerId, "https://music.example.com", "192.168.1.20", "Desktop", default);
+        var code = await svc.InitiateQuickConnectAsync("192.168.1.22", "Mobile", default);
+        await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, code.Code!, approve: true, "192.168.1.20", default);
+
+        await svc.RevokeAsync(session.Id, allForUser: true, default);
+
+        Assert.Equal(PairingExchangeStatus.InvalidOrExpired,
+            (await svc.ExchangePairingTokenAsync(open.RawToken!, null, "192.168.1.21", "Mobile", default)).Status);
+        Assert.Equal(QuickConnectPollStatus.InvalidOrExpired,
+            (await svc.PollQuickConnectAsync(code.Secret!, "192.168.1.22", "Mobile", default)).Status);
+        await using var db = ctx();
+        Assert.False(await db.Sessions.AnyAsync(s => s.RevokedAtUtc == null));
+    }
+
+    [Fact]
     public async Task QuickConnect_deny_and_expiry_never_create_sessions()
     {
         var (svc, ctx) = MakeService();
