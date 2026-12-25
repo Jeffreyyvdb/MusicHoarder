@@ -11,6 +11,14 @@
         <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
     </PropertyGroup>
 
+    <!-- The SDK writes the commit hash into two compiler inputs of every project: AssemblyInfo.cs and
+         the SourceLink map. So each commit, rebase or branch switch recompiled everything, analyzers
+         included, even when no C# changed. Nothing reads either one from a local build. -->
+    <PropertyGroup Condition="'$(CI)' != 'true'">
+        <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+        <EnableSourceLink>false</EnableSourceLink>
+    </PropertyGroup>
+
     <Target Name="InstallGitHooks"
             BeforeTargets="BeforeBuild"
             Condition="'$(CI)' != 'true' And '$(DesignTimeBuild)' != 'true' And Exists('$(MSBuildThisFileDirectory).git')">
