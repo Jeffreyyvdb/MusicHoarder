@@ -41,6 +41,10 @@ Error classification:
   signed session (its bot check did not pass, or `mornye` is pausing before the next verification).
   That provider was never asked for the track, so MusicHoarder moves on to the next download provider,
   remembers the fallback, and offers the song to this sidecar again later.
+  Once `mornye` reports that pause, the providers behind the gateway are skipped and `/acquire` answers
+  `unavailable` at once (custom endpoints are still asked). A background retry of the last skipped song,
+  after 5 minutes and then up to 30 minutes apart, turns them back on. `/health` shows
+  `session unavailable` for them meanwhile.
 - `error` is returned for other upstream failures (e.g. HTTP 429/503, dead relays, missing extensions,
   timeouts) so MusicHoarder stops the chain and retries instead of silently falling through on every
   track.
