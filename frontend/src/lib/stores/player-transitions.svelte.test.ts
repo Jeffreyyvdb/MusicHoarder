@@ -4,7 +4,9 @@ import { dbToLinear } from '#lib/audio/replay-gain.ts';
 import { equalPowerGains } from '#lib/audio/transitions.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
-vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
+vi.mock('svelte-sonner', () => ({
+  toast: Object.assign(vi.fn(), { error: vi.fn() })
+}));
 vi.mock('#lib/api-client.ts', () => ({
   fetchRadio: vi.fn(async () => []),
   reportSongPlayed: vi.fn(async () => {}),
@@ -384,6 +386,67 @@ describe('playerStore dual-deck gapless and crossfade', () => {
     deckA.dispatchEvent(new Event('seeking'));
     await flushMicrotasks();
 
+    expect(playerStore.currentSong?.id).toBe(2);
+    expect(deckA.src).toBe(s2.streamUrl);
+  });
+
+  it('lets the song play out under an end-of-track sleep timer instead of fading into the next', async () => {
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    const { playerStore, initPlayer } = await import('./player.svelte');
+
+    playbackSettingsStore.resetForTest();
+    playbackSettingsStore.setCrossfadeSeconds(4);
+    initPlayer();
+
+    const s1 = makeSong(1);
+    const s2 = makeSong(2);
+    await playerStore.playSong(s1, [s1, s2]);
+
+    const deckA = FakeAudio.instances[0];
+    deckA.duration = 120;
+    deckA.currentTime = 110;
+    deckA.dispatchEvent(new Event('timeupdate'));
+    await flushMicrotasks();
+    FakeAudio.instances[1].dispatchEvent(new Event('loadedmetadata'));
+
+    playerStore.setSleepTimerEndOfTrack();
+    deckA.currentTime = 117;
+    deckA.dispatchEvent(new Event('timeupdate'));
+    expect(playerStore.currentSong?.id).toBe(1);
+    expect(deckA.paused).toBe(false);
+
+    deckA.currentTime = 0;
+    deckA.dispatchEvent(new Event('seeking'));
+    expect(playerStore.currentSong?.id).toBe(1);
+    expect(deckA.paused).toBe(true);
+    expect(FakeAudio.instances[1].play).not.toHaveBeenCalled();
+  });
+
+  it('keeps to one element in an iPhone browser, where a second one may not start by itself', async () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)'
+    });
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    const { playerStore, initPlayer } = await import('./player.svelte');
+
+    playbackSettingsStore.resetForTest();
+    playbackSettingsStore.setCrossfadeSeconds(4);
+    initPlayer();
+
+    const s1 = makeSong(1);
+    const s2 = makeSong(2);
+    await playerStore.playSong(s1, [s1, s2]);
+
+    const deckA = FakeAudio.instances[0];
+    deckA.duration = 120;
+    deckA.currentTime = 117;
+    deckA.dispatchEvent(new Event('timeupdate'));
+    await flushMicrotasks();
+    expect(FakeAudio.instances).toHaveLength(1);
+
+    deckA.currentTime = 0;
+    deckA.dispatchEvent(new Event('seeking'));
+    await flushMicrotasks();
     expect(playerStore.currentSong?.id).toBe(2);
     expect(deckA.src).toBe(s2.streamUrl);
   });
