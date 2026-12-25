@@ -16,6 +16,7 @@
     Pencil,
     Plus,
     Search,
+    Share,
     Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -68,10 +69,12 @@
     sourceLabel
   } from '#lib/playlists.ts';
   import { playlistCustomOrderAnnouncement, trackSortAnnouncement } from '#lib/announcements.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistSortPrefs } from '#lib/stores/playlist-sort-prefs.svelte.ts';
   import { playlistSongs, playlistsStore } from '#lib/stores/playlists.svelte.ts';
+  import { sharePlaylistTarget, shareSheet } from '#lib/stores/share-sheet.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -512,6 +515,19 @@
     });
   }
 
+  const canSharePlaylist = $derived(isAdmin(page.data.user) && songs.length > 0);
+
+  function openShare() {
+    if (!playlist) return;
+    const target = sharePlaylistTarget({
+      id: playlist.id,
+      name: playlist.name,
+      songs,
+      subtitle: trackCountLabel(songs.length)
+    });
+    if (target) shareSheet.show(target);
+  }
+
   async function saveDetails(name: string, description?: string) {
     if (!playlist) return;
     await playlistsStore.updateDetails(playlist.id, {
@@ -586,6 +602,11 @@
 
 {#snippet moreItems(DropdownMenu: DropdownMenuModule)}
   {#if playlist && online}
+    {#if canSharePlaylist}
+      <DropdownMenu.Item onSelect={openShare}>
+        <Share /> Share…
+      </DropdownMenu.Item>
+    {/if}
     <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
       <Plus /> Add tracks…
     </DropdownMenu.Item>

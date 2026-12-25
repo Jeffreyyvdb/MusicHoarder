@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Link2, RefreshCw } from '@lucide/svelte';
+  import { Link2, ListMusic, RefreshCw } from '@lucide/svelte';
   import { page } from '$app/state';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import ShareLinkDetail from '#lib/components/shares/ShareLinkDetail.svelte';
@@ -21,6 +21,7 @@
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import {
     countLabel,
+    isExpired,
     isRevoked,
     shareDetailId,
     shareKindLine,
@@ -105,6 +106,9 @@
   function rowSublabel(row: ShareStatsRow): string {
     const kind = shareKindLine(row);
     if (row.revokedAtUtc) return `${kind} · revoked ${formatRelativeTime(row.revokedAtUtc)}`;
+    if (row.expiresAtUtc && isExpired(row)) {
+      return `${kind} · expired ${formatRelativeTime(row.expiresAtUtc)}`;
+    }
     if (row.lastViewedAtUtc) return `${kind} · opened ${formatRelativeTime(row.lastViewedAtUtc)}`;
     return `${kind} · shared ${formatRelativeTime(row.createdAtUtc)}`;
   }
@@ -220,14 +224,22 @@
                   chevron
                 >
                   {#snippet leading()}
-                    <Cover
-                      artist={row.artist ?? ''}
-                      title={shareTitle(row)}
-                      coverUrl={getSongCoverUrl(row.songId)}
-                      size={44}
-                      corner={6}
-                      dprCap={3}
-                    />
+                    {#if row.songId != null}
+                      <Cover
+                        artist={row.artist ?? ''}
+                        title={shareTitle(row)}
+                        coverUrl={getSongCoverUrl(row.songId)}
+                        size={44}
+                        corner={6}
+                        dprCap={3}
+                      />
+                    {:else}
+                      <span
+                        class="bg-muted text-muted-foreground grid size-11 place-items-center rounded-md"
+                      >
+                        <ListMusic class="size-5" aria-hidden="true" />
+                      </span>
+                    {/if}
                   {/snippet}
                 </GroupedList.Row>
               {/each}

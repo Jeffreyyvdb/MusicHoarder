@@ -769,19 +769,22 @@ public sealed class AccountEraserTests : IAsyncLifetime
                   AND is_generated = 'NEVER' AND is_identity = 'NO'
                 """).ToListAsync();
             var needed = entity.GetProperties().Where(p => !p.IsNullable).Select(p => p.GetColumnName()).ToHashSet();
+            if (entity.ClrType == typeof(SongShare)) needed.Add(nameof(SongShare.SongId));
             var chosen = columns.Where(c => ids.Contains(c.Name) || (needed.Contains(c.Name) && !c.HasDefault)).ToList();
-            var values = chosen.Select(c => ids.Contains(c.Name) ? $"'{userId}'" : c.Type switch
-            {
-                "uuid" => "gen_random_uuid()",
-                "boolean" => "false",
-                "bytea" => "decode(replace(gen_random_uuid()::text, '-', ''), 'hex')",
-                "timestamp with time zone" => "now() + interval '1 day'",
-                "date" => "current_date",
-                "json" or "jsonb" => "'{}'",
-                "ARRAY" => "'{}'",
-                "text" or "character varying" => $"left(gen_random_uuid()::text, {c.Length})",
-                _ => $"{number}",
-            });
+            var values = chosen.Select(c => ids.Contains(c.Name) ? $"'{userId}'"
+                : entity.ClrType == typeof(SongShare) && c.Name == nameof(SongShare.Scope) ? $"{(int)ShareScope.Song}"
+                : c.Type switch
+                {
+                    "uuid" => "gen_random_uuid()",
+                    "boolean" => "false",
+                    "bytea" => "decode(replace(gen_random_uuid()::text, '-', ''), 'hex')",
+                    "timestamp with time zone" => "now() + interval '1 day'",
+                    "date" => "current_date",
+                    "json" or "jsonb" => "'{}'",
+                    "ARRAY" => "'{}'",
+                    "text" or "character varying" => $"left(gen_random_uuid()::text, {c.Length})",
+                    _ => $"{number}",
+                });
 #pragma warning disable EF1002 // Names and values come from the schema and this test.
             await db.Database.ExecuteSqlRawAsync(
                 $"INSERT INTO \"{entity.GetTableName()}\" ({string.Join(", ", chosen.Select(c => $"\"{c.Name}\""))}) VALUES ({string.Join(", ", values).Replace("{", "{{").Replace("}", "}}")})");

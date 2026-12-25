@@ -357,9 +357,12 @@ public sealed class ChatService(
     /// <summary>Which conversation a share link the caller opened was put in, if any.</summary>
     public async Task<ChatShareContextDto?> GetShareContextAsync(CurrentUser me, string token, CancellationToken ct)
     {
+        var now = Now();
         var share = await db.SongShares.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Token == token && s.RevokedAtUtc == null, ct);
-        if (share is null || share.OwnerUserId == me.Id) return null;
+            .FirstOrDefaultAsync(s => s.Token == token
+                && s.RevokedAtUtc == null
+                && (s.ExpiresAtUtc == null || s.ExpiresAtUtc > now), ct);
+        if (share is null || share.OwnerUserId == me.Id || share.Scope == ShareScope.Playlist) return null;
 
         var conversationId = await VisibleMessages(me.Id)
             .Where(m => m.ShareId == share.Id)
@@ -390,7 +393,7 @@ public sealed class ChatService(
     /// <returns>True when a message was added.</returns>
     public async Task<bool> RecordShareOpenedAsync(SongShare share, Guid visitorId, CancellationToken ct)
     {
-        if (visitorId == share.OwnerUserId || visitorId == Guid.Empty) return false;
+        if (share.Scope == ShareScope.Playlist || visitorId == share.OwnerUserId || visitorId == Guid.Empty) return false;
 
         var accounts = await db.Users.AsNoTracking()
             .Where(u => (u.Id == visitorId || u.Id == share.OwnerUserId) && !u.IsDisabled && u.Role != UserRole.Demo)
@@ -467,8 +470,11 @@ public sealed class ChatService(
                 .AnyAsync(s => s.Id == id && s.OwnerUserId == me.Id && s.DeletedAtUtc == null, ct);
             if (!owned) return ChatError.NotFound("Song");
 
+            var chatScope = string.Equals(scope, "album", StringComparison.OrdinalIgnoreCase)
+                ? ShareScope.Album
+                : ShareScope.Song;
             var share = await SongShareFactory.GetOrCreateAsync(
-                db, me.Id, id, SongShareFactory.ParseScope(scope), Now(), ct, skin, updateSkin: true);
+                db, me.Id, id, chatScope, Now(), ct, skin, updateSkin: true);
             return new Draft(ChatMessageKind.Share, text, share.Id, null, null);
         }
 
@@ -488,9 +494,13 @@ public sealed class ChatService(
         var parsed = ChatLinkParser.Classify(url, OwnHost());
         if (parsed is { Provider: "musichoarder", Id: { } token })
         {
-            // One of this instance's own share links: sent as the playable card it stands for.
+            // One of this instance's own song/album share links: sent as the playable card it stands for.
+            var now = Now();
             var share = await db.SongShares.IgnoreQueryFilters().AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Token == token && s.RevokedAtUtc == null, ct);
+                .FirstOrDefaultAsync(s => s.Token == token
+                    && s.Scope != ShareScope.Playlist
+                    && s.RevokedAtUtc == null
+                    && (s.ExpiresAtUtc == null || s.ExpiresAtUtc > now), ct);
             if (share is not null) return new Draft(ChatMessageKind.Share, text, share.Id, null, null);
             parsed = parsed with { Provider = null, Kind = null, Id = null };
         }
@@ -506,8 +516,9 @@ public sealed class ChatService(
         int Id,
         string Token,
         ShareScope Scope,
-        int SongId,
+        int? SongId,
         Guid OwnerUserId,
+        DateTime? ExpiresAtUtc,
         DateTime? RevokedAtUtc,
         string Title,
         string? Artist,
@@ -543,9 +554,14 @@ public sealed class ChatService(
             : await db.SongShares.IgnoreQueryFilters().AsNoTracking()
                 .Where(s => shareIds.Contains(s.Id))
                 .Select(s => new ShareRow(
-                    s.Id, s.Token, s.Scope, s.SongId, s.OwnerUserId, s.RevokedAtUtc,
-                    s.Song!.Title ?? s.Song.FileName, s.Song.Artist, s.Song.AlbumArtist, s.Song.Album,
-                    s.Song.Year, s.Song.HasCoverArt, s.Song.DeletedAtUtc))
+                    s.Id, s.Token, s.Scope, s.SongId, s.OwnerUserId, s.ExpiresAtUtc, s.RevokedAtUtc,
+                    s.Song != null ? (s.Song.Title ?? s.Song.FileName) : (s.Playlist != null ? s.Playlist.Name : ""),
+                    s.Song != null ? s.Song.Artist : null,
+                    s.Song != null ? s.Song.AlbumArtist : null,
+                    s.Song != null ? s.Song.Album : null,
+                    s.Song != null ? s.Song.Year : null,
+                    s.Song != null && s.Song.HasCoverArt,
+                    s.Song != null ? s.Song.DeletedAtUtc : null))
                 .ToDictionaryAsync(s => s.Id, ct);
 
         var userIds = messages.Select(m => m.SenderUserId).Concat(shares.Values.Select(s => s.OwnerUserId)).Distinct().ToList();
@@ -572,17 +588,20 @@ public sealed class ChatService(
                 .GroupBy(s => s.SpotifyId!)
                 .ToDictionary(g => g.Key, g => g.First().Id);
 
+        var now = Now();
         return messages.Select(m =>
         {
             ChatShareDto? share = null;
             if (m.ShareId is { } shareId && shares.TryGetValue(shareId, out var s))
             {
-                var revoked = s.RevokedAtUtc != null || s.SongDeletedAtUtc != null;
+                var revoked = s.RevokedAtUtc != null
+                    || (s.ExpiresAtUtc != null && s.ExpiresAtUtc <= now)
+                    || s.SongDeletedAtUtc != null;
                 var isAlbum = s.Scope == ShareScope.Album && !string.IsNullOrWhiteSpace(s.Album);
                 share = new ChatShareDto(
                     revoked ? null : s.Token,
                     isAlbum ? "Album" : "Song",
-                    s.SongId,
+                    s.SongId ?? 0,
                     isAlbum ? s.Album! : s.Title,
                     isAlbum ? s.AlbumArtist ?? s.Artist : s.Artist,
                     s.Album,

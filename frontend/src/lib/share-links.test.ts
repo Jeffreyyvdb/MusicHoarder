@@ -4,6 +4,7 @@ import type { SongShareView } from './api-client';
 // The module under test talks to the API client and the toaster; both are stubbed so the tests can
 // count what reaches the server.
 const api = vi.hoisted(() => ({
+  createPlaylistShare: vi.fn(),
   createSongShare: vi.fn(),
   listSongShares: vi.fn(),
   shareUrl: (token: string) => `https://mh.test/share/${token}`
@@ -44,6 +45,22 @@ describe('pickExistingShare', () => {
     ];
     expect(pickExistingShare(shares, [3, 7, 9], 'album')?.id).toBe(2);
     expect(pickExistingShare(shares, [3, 4], 'album')).toBeNull();
+  });
+
+  it('matches playlist links by playlistId and ignores expired links', () => {
+    const shares = [
+      view({ id: 1, songId: null, playlistId: 42, scope: 'Playlist', token: 'pl-active' }),
+      view({
+        id: 2,
+        songId: null,
+        playlistId: 99,
+        scope: 'Playlist',
+        token: 'pl-expired',
+        expiresAtUtc: '2020-01-01T00:00:00Z'
+      })
+    ];
+    expect(pickExistingShare(shares, [42], 'playlist')?.id).toBe(1);
+    expect(pickExistingShare(shares, [99], 'playlist')).toBeNull();
   });
 });
 
@@ -90,6 +107,7 @@ describe('shareLink', () => {
 
   beforeEach(() => {
     resetShareLinkCache();
+    api.createPlaylistShare.mockReset();
     api.createSongShare.mockReset();
     api.listSongShares.mockReset();
     share.mockReset().mockResolvedValue(undefined);
@@ -167,6 +185,18 @@ describe('shareLink', () => {
     expect(api.createSongShare).toHaveBeenCalledTimes(1);
   });
 
+  it('says so when the expiration of an existing link could not be changed', async () => {
+    api.createSongShare.mockRejectedValue(new Error('offline'));
+    const known = { url: 'u', title: 't', songId: 7 };
+    shareLink({ known, songId: 7, scope: 'song', expiresAtUtc: '2027-01-01T00:00:00.000Z' });
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'The link still works, but its expiration could not be changed',
+        { description: 'Open Share again to retry.' }
+      )
+    );
+  });
+
   it('says so when the link cannot be created', async () => {
     api.createSongShare.mockRejectedValue(new Error('Song with id 48 not found.'));
     shareLink({ known: null, songId: 48, scope: 'song' });
@@ -176,5 +206,30 @@ describe('shareLink', () => {
         duration: undefined
       })
     );
+  });
+
+  it('mints a playlist link with optional expiration via createPlaylistShare', async () => {
+    const expiresAtUtc = '2027-01-01T00:00:00.000Z';
+    api.createPlaylistShare.mockResolvedValue(
+      view({
+        id: 5,
+        songId: null,
+        playlistId: 12,
+        scope: 'Playlist',
+        token: 'pl-tok',
+        title: 'Road Trip',
+        artist: null,
+        expiresAtUtc
+      })
+    );
+    shareLink({ known: null, playlistId: 12, scope: 'playlist', expiresAtUtc });
+    expect(api.createPlaylistShare).toHaveBeenCalledWith(12, 'default', {
+      expiresAtUtc,
+      clearExpiration: undefined
+    });
+    await vi.waitFor(() => expect(toast.info).toHaveBeenCalled());
+    const [title, opts] = vi.mocked(toast.info).mock.calls[0];
+    expect(title).toBe('Share link created');
+    expect(opts?.description).toBe('https://mh.test/share/pl-tok');
   });
 });
