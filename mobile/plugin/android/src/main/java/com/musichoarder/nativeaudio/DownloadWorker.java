@@ -27,12 +27,8 @@ public final class DownloadWorker extends Worker {
     @Nullable
     private volatile Call activeCall;
 
-    /** Pauses since a song last arrived, carried from one work request to the next. */
-    private int pauses;
-
     public DownloadWorker(@NonNull Context context, @NonNull WorkerParameters workerParams) {
         super(context, workerParams);
-        pauses = workerParams.getInputData().getInt(DownloadCenter.KEY_PAUSES, 0);
     }
 
     @Override
@@ -86,7 +82,8 @@ public final class DownloadWorker extends Worker {
             try (Response response = call.execute()) {
                 int status = response.code();
                 String contentType = response.header("Content-Type");
-                int attempt = serverRetries.containsKey(item.songId) ? serverRetries.get(item.songId) : 0;
+                // One read: a Retry tap can clear the map at any moment.
+                int attempt = serverRetries.getOrDefault(item.songId, 0);
                 DownloadResponse.SongDisposition disposition = DownloadResponse.classifySong(
                     status,
                     contentType,
@@ -107,7 +104,6 @@ public final class DownloadWorker extends Worker {
                             return Result.retry();
                         }
                         serverRetries.remove(item.songId);
-                        pauses = 0;
                         center.commitSong(item, tempFile);
                         tempFile = null;
                         return null;
@@ -117,7 +113,7 @@ public final class DownloadWorker extends Worker {
                         return Result.success();
                     case RETRY:
                         serverRetries.put(item.songId, attempt + 1);
-                        return pause(center, item, response.header("Retry-After"));
+                        return pause(center, response.header("Retry-After"));
                     case FAIL:
                     default:
                         serverRetries.remove(item.songId);
@@ -139,7 +135,7 @@ public final class DownloadWorker extends Worker {
             }
             // If Wi-Fi dropped mid-transfer, leave the song waiting and let WorkManager resume on Wi-Fi.
             if (!center.isUnmeteredNetworkNow()) {
-                return pause(center, item, null);
+                return pause(center, null);
             }
             center.recordSongFailure(item, DownloadManifest.Failure.NETWORK);
             return null;
@@ -154,11 +150,9 @@ public final class DownloadWorker extends Worker {
     }
 
     /** Ends this run, so that nothing keeps the phone awake during the pause. */
-    private Result pause(DownloadCenter center, DownloadCenter.WorkItem item, @Nullable String retryAfter) {
-        // Stopped means a newer request may already be running: leave that one alone.
-        if (isStopped()) return Result.retry();
-        center.resumeAfter(item, DownloadBackoff.pauseMs(pauses, retryAfter), pauses + 1);
-        // The new request replaces this one; this result only counts if it could not be made.
+    private Result pause(DownloadCenter center, @Nullable String retryAfter) {
+        center.resumeAfterPause(getId(), retryAfter);
+        // This request is already replaced; the result only counts if that failed.
         return Result.retry();
     }
 

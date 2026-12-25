@@ -29,6 +29,10 @@ android {
     lint {
         abortOnError = true
     }
+    testOptions {
+        // Robolectric reads the merged manifest for DownloadWorkerTest.
+        unitTests.includeAndroidResources = true
+    }
 }
 
 repositories {
@@ -47,4 +51,9 @@ dependencies {
     // The widget codec and store are plain Java; android.jar's org.json only stubs under JUnit.
     testImplementation "junit:junit:${rootProject.hasProperty('junitVersion') ? rootProject.ext.junitVersion : '4.13.2'}"
     testImplementation 'org.json:json:20261213'
+    // DownloadWorkerTest runs the real worker on the real WorkManager, without a phone.
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    testImplementation 'androidx.work:work-testing:2.12.0'
+    // The OkHttp version that media3-datasource-okhttp brings.
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
 }
