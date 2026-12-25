@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -191,8 +192,8 @@ public static class PlaylistsEndpoints
         DateTime? ExportedAtUtc,
         DateTime CreatedAtUtc,
         DateTime UpdatedAtUtc,
-        bool IsSmart = false,
-        SmartPlaylistRules? SmartRules = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsSmart = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPlaylistRules? SmartRules = null);
 
     /// <param name="CanExport">Whether the caller's playlists can be written into the library (the library owner's only).</param>
     public sealed record PlaylistsResponse(IReadOnlyList<PlaylistDto> Playlists, bool CanExport);
