@@ -178,6 +178,27 @@ describe('track outline --control-border and OKLCH --chart-* contrast (WCAG 2.2 
     ).toBeGreaterThanOrEqual(3.3);
   });
 
+  it('clears 3.0:1 for high-contrast --control-border across light and dark surfaces', () => {
+    const lightBorder = toOpaqueRgb(tokens.lightHighContrast['--control-border']);
+    expect(
+      contrastRatio(lightBorder, toOpaqueRgb(tokens.lightHighContrast['--card']))
+    ).toBeGreaterThanOrEqual(5.9);
+    expect(
+      contrastRatio(lightBorder, toOpaqueRgb(tokens.lightHighContrast['--background-grouped']))
+    ).toBeGreaterThanOrEqual(5.0);
+
+    const darkBorder = toOpaqueRgb(tokens.darkHighContrast['--control-border']);
+    expect(
+      contrastRatio(darkBorder, toOpaqueRgb(tokens.darkHighContrast['--background']))
+    ).toBeGreaterThanOrEqual(7.0);
+    expect(
+      contrastRatio(darkBorder, toOpaqueRgb(tokens.darkHighContrast['--card']))
+    ).toBeGreaterThanOrEqual(5.9);
+    expect(
+      contrastRatio(darkBorder, toOpaqueRgb(tokens.darkHighContrast['--card-elevated']))
+    ).toBeGreaterThanOrEqual(4.8);
+  });
+
   it('tunes light --chart-4 and dark --chart-3/--chart-5 while keeping all five chart tokens >= 3.09:1', () => {
     expect(tokens.light['--chart-4']).toBe('oklch(0.58 0.14 60)');
     expect(tokens.dark['--chart-3']).toBe('oklch(0.67 0.15 280)');
