@@ -103,19 +103,17 @@ async function loaded() {
   const shown = () =>
     store.songs.map((s) => {
       const { playCount, lastPlayedAtUtc } = store.playStatsOf(s);
-      return JSON.parse(
-        JSON.stringify({
-          ...s,
-          playCount,
-          lastPlayedAtUtc,
-          likedAtUtc: store.likedAtOf(s) ?? undefined
-        })
-      ) as Row;
+      return {
+        ...s,
+        playCount,
+        lastPlayedAtUtc,
+        likedAtUtc: store.likedAtOf(s) ?? undefined
+      } as Row;
     });
   return { store, refresh, shown };
 }
 
-const plain = (rows: Row[]) => JSON.parse(JSON.stringify(rows)) as Row[];
+const plain = (rows: Row[]) => structuredClone(rows);
 
 describe('changes since the rows held', () => {
   it('a play here or on another device costs one row and replaces nothing', async () => {
