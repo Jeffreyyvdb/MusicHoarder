@@ -44,21 +44,41 @@ type AnalyticsWindow = Window & {
 /** Umami's own opt-out key: its tracker checks it before every request, and so do we. */
 export const OPT_OUT_KEY = 'umami.disabled';
 
+/** Explicit opt-in override so a visitor with GPC or DNT enabled can still opt in via the switch. */
+export const OPT_IN_KEY = 'mh:analytics:opt-in';
+
+/** Routes whose URL carries a secret token or sign-in state and must never be recorded. */
+const NON_RECORDABLE_PATH = /^\/(share|share-target|invite|auth|login)(\/|$)/;
+
 /** Events kept while the tracker loads; past this it is not coming. */
 const MAX_WAITING = 100;
 
 let phase: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
 let waiting: ((tracker: Tracker) => void)[] = [];
-let allowedHere = true;
+/** In-memory choice used only if `localStorage` is unavailable; null fails closed. */
+let explicitChoice: boolean | null = null;
 let started = false;
 let recorderWanted = false;
 let recorderLoaded = false;
+/** Once suspended on a secret route, stays parked for the rest of the tab session. */
+let recorderSuspended = false;
 let surface = 'browser';
 let lastPage: string | null = null;
-/** The tracker, taken off `window` while this browser is opted out. */
+/** The tracker, taken off `window` while this browser is opted out or suspended. */
 let parked: Tracker | undefined;
 
 const win = () => window as AnalyticsWindow;
+
+/** Whether the pathname is safe for session recording (not a secret-URL or sign-in route). */
+export function isRecordablePath(pathname: string): boolean {
+  return !NON_RECORDABLE_PATH.test(pathname);
+}
+
+function browserPrivacySignal(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+  return nav.globalPrivacyControl === true || nav.doNotTrack === '1';
+}
 
 export function analyticsAvailable(): boolean {
   return analyticsConfigured({
@@ -72,9 +92,11 @@ export function analyticsAvailable(): boolean {
 export function trackingAllowed(): boolean {
   if (typeof window === 'undefined') return true;
   try {
-    return allowedHere && !window.localStorage.getItem(OPT_OUT_KEY);
+    if (window.localStorage.getItem(OPT_OUT_KEY)) return false;
+    if (browserPrivacySignal()) return window.localStorage.getItem(OPT_IN_KEY) === '1';
+    return true;
   } catch {
-    return allowedHere;
+    return explicitChoice === true;
   }
 }
 
@@ -105,7 +127,7 @@ function addScript(src: string, data: Record<string, string>, onDone?: (ok: bool
 }
 
 function load(): void {
-  if (!started || !analyticsAvailable() || !trackingAllowed()) return;
+  if (!started || !analyticsAvailable() || !trackingAllowed() || recorderSuspended) return;
   if (phase === 'idle') {
     phase = 'loading';
     win().mhBeforeSend = beforeSend;
@@ -123,8 +145,8 @@ function load(): void {
       },
       (ok) => {
         phase = ok && win().umami ? 'ready' : 'failed';
-        // Opted out while it loaded: off again before anything is sent.
-        if (!trackingAllowed()) return park();
+        // Opted out or suspended while it loaded: off again before anything is sent.
+        if (!trackingAllowed() || recorderSuspended) return park();
         const tracker = win().umami;
         const events = waiting;
         waiting = [];
@@ -132,7 +154,7 @@ function load(): void {
       }
     );
   }
-  if (recorderWanted && !recorderLoaded && PUBLIC_UMAMI_RECORDER_SRC) {
+  if (recorderWanted && !recorderLoaded && !recorderSuspended && PUBLIC_UMAMI_RECORDER_SRC) {
     recorderLoaded = true;
     // Umami 3.2 and later take these from the website's settings instead of the tag.
     addScript(PUBLIC_UMAMI_RECORDER_SRC, {
@@ -160,16 +182,32 @@ export function startAnalytics(where: string): void {
 
 /** Adds the session recorder; the caller decides on which pages. */
 export function startRecorder(): void {
+  if (recorderSuspended) return;
   recorderWanted = true;
   load();
 }
 
+/**
+ * Suspends the session recorder when entering a non-recordable route. Keeps `window.umami` parked
+ * for the rest of the tab session so buffered secret-route DOM mutations cannot flush later.
+ */
+export function suspendRecorder(): void {
+  recorderSuspended = true;
+  recorderWanted = false;
+  park();
+}
+
 /** The switch for this browser. Takes effect at once, both ways, without a reload. */
 export function setTrackingAllowed(allowed: boolean): void {
-  allowedHere = allowed;
+  explicitChoice = allowed;
   try {
-    if (allowed) window.localStorage.removeItem(OPT_OUT_KEY);
-    else window.localStorage.setItem(OPT_OUT_KEY, '1');
+    if (allowed) {
+      window.localStorage.removeItem(OPT_OUT_KEY);
+      window.localStorage.setItem(OPT_IN_KEY, '1');
+    } else {
+      window.localStorage.setItem(OPT_OUT_KEY, '1');
+      window.localStorage.removeItem(OPT_IN_KEY);
+    }
   } catch {
     // Storage is blocked: the choice holds until the page closes.
   }
@@ -178,7 +216,7 @@ export function setTrackingAllowed(allowed: boolean): void {
 
 /** Follows the stored choice, also when another tab changed it. */
 export function applyChoice(): void {
-  if (!trackingAllowed()) return park();
+  if (!trackingAllowed() || recorderSuspended) return park();
   if (parked) {
     win().umami = parked;
     parked = undefined;
@@ -187,7 +225,14 @@ export function applyChoice(): void {
 }
 
 function send(run: (tracker: Tracker) => unknown): void {
-  if (typeof window === 'undefined' || !analyticsAvailable() || !trackingAllowed()) return;
+  if (
+    typeof window === 'undefined' ||
+    !analyticsAvailable() ||
+    !trackingAllowed() ||
+    recorderSuspended
+  ) {
+    return;
+  }
   const guarded = (tracker: Tracker) => {
     try {
       void Promise.resolve(run(tracker)).catch(() => {});
