@@ -128,6 +128,7 @@ import {
   removePushSubscription,
   savePushDevice,
   savePushSubscription,
+  type AppAlertCategory,
   type PushConfig,
   type PushDevice
 } from '#lib/api/push.ts';
@@ -319,6 +320,7 @@ export {
   type PlaylistSourceType,
   type PlaylistsResponse,
   type ProgressSnapshot,
+  type AppAlertCategory,
   type PushConfig,
   type PushDevice,
   type QualityProgress,
