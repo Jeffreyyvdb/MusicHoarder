@@ -604,6 +604,8 @@ public class IndexService(
             song.SoftDelete();
 
         await dbContext.SaveChangesAsync(ct);
+        // The scan's context outlives this pass; drop soft-deleted rows before Phase 4 writes batches.
+        dbContext.ChangeTracker.Clear();
         logger.LogInformation("Marked {Count} files as deleted", deletedSongs.Count);
         return deletedSongs.Count;
     }
@@ -738,6 +740,10 @@ public class IndexService(
         // Every promoted video visits the worker, as when the download linker promotes one.
         foreach (var song in promotedVideos)
             musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
+
+        // The scan runs on one context across all batches; clearing it here keeps DetectChanges and
+        // memory O(batch) instead of growing with the whole library.
+        dbContext.ChangeTracker.Clear();
     }
 
     /// <summary>

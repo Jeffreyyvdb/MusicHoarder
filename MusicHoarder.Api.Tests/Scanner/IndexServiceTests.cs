@@ -1122,6 +1122,44 @@ public class IndexServiceTests : IDisposable
             => throw new DbUpdateException(Message);
     }
 
+    [Fact]
+    public async Task Index_ClearsChangeTrackerBetweenBatches_SoTrackedEntitiesStayBounded()
+    {
+        for (var i = 0; i < 25; i++)
+            await File.WriteAllBytesAsync(Path.Combine(tempDir, $"track-{i:D2}.mp3"), [1, 2, 3]);
+
+        var tracker = new TrackedCountRecorder();
+        await using var db = NewContext(tracker);
+        // Seed 10 missing rows so MarkDeletedAsync also runs before Phase 4's batched writes.
+        for (var i = 0; i < 10; i++)
+            db.Songs.Add(Seed(Path.Combine(tempDir, $"gone-{i:D2}.mp3").Replace('\\', '/')));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        tracker.Counts.Clear();
+
+        var result = await CreateService(db, dbBatchSize: 5, maxDeletionPercent: 0).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(25, result.NewFiles);
+        Assert.Equal(10, result.DeletedFiles);
+        // 1 delete save (10 rows) + 5 insert batch saves (5 rows each); none accumulates prior batches.
+        Assert.Equal([10, 5, 5, 5, 5, 5], tracker.Counts);
+        Assert.Empty(db.ChangeTracker.Entries());
+        Assert.Equal(25, await db.Songs.IgnoreQueryFilters().CountAsync(s => s.DeletedAtUtc == null));
+        Assert.Equal(10, await db.Songs.IgnoreQueryFilters().CountAsync(s => s.DeletedAtUtc != null));
+    }
+
+    private sealed class TrackedCountRecorder : SaveChangesInterceptor
+    {
+        public List<int> Counts { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            Counts.Add(eventData.Context!.ChangeTracker.Entries().Count());
+            return base.SavingChangesAsync(eventData, result, ct);
+        }
+    }
+
     /// <summary>Runs <paramref name="whileScanning"/> after the file was found and before its row is written.</summary>
     private sealed class SavingScanner(Func<Task> whileScanning) : IFileScanner
     {
