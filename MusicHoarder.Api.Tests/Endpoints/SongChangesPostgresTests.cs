@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
@@ -129,13 +130,15 @@ public class SongChangesPostgresTests
     }
 
     // One ETag, two different lists: the second was read after a write that landed behind its stamp.
+    // Without the body cache (as when the cache evicts between two requests that share a stamp),
+    // both requests run ListSongs for the same ETag instead of coalescing on one render.
     [PostgresFact]
     public async Task An_etag_that_went_out_with_two_different_lists_is_answered_whole()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         await SeedAsync(database);
         var pause = new Pause();
-        await using var app = NewApp(database, pause);
+        await using var app = NewApp(database, pause, withBodyCache: false);
         var early = new Client(app, Owner);
         var late = new Client(app, Owner);
 
@@ -393,7 +396,7 @@ public class SongChangesPostgresTests
     /// <summary>Who the request is from; set before its services are made.</summary>
     private static readonly AsyncLocal<CurrentUser> Caller = new();
 
-    private static WebApplication NewApp(PostgresTestDatabase database, Pause? pause = null)
+    private static WebApplication NewApp(PostgresTestDatabase database, Pause? pause = null, bool withBodyCache = true)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -402,6 +405,14 @@ public class SongChangesPostgresTests
             ["MusicEnricher:DestinationDirectory"] = "/dest",
         });
         builder.Services.AddMusicHoarderServices();
+        if (!withBodyCache)
+        {
+            for (var i = builder.Services.Count - 1; i >= 0; i--)
+            {
+                if (builder.Services[i].ServiceType == typeof(LibraryListBodyCache))
+                    builder.Services.RemoveAt(i);
+            }
+        }
         builder.Services.AddScoped<ICurrentUserAccessor>(_ => new TestCurrentUserAccessor(Caller.Value));
         builder.Services.AddScoped(_ => database.NewContextFor(Caller.Value!));
         if (pause is not null)
