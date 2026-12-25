@@ -432,7 +432,8 @@
           <div class="flex items-center gap-2">
             <Input
               {id}
-              disabled={isSaving || draft.clear}
+              busy={isSaving}
+              disabled={draft.clear}
               type="password"
               autocomplete="off"
               autocapitalize="off"
@@ -467,7 +468,8 @@
           <div class="flex items-center gap-2">
             <Input
               {id}
-              disabled={isSaving || draft.clear}
+              busy={isSaving}
+              disabled={draft.clear}
               type="text"
               inputmode={inputMode(s)}
               autocomplete="off"

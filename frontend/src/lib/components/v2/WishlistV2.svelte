@@ -1008,6 +1008,7 @@
       <Button
         size="icon"
         onclick={onTriggerDownload}
+        busy={triggering || downloadingNow}
         disabled={downloadDisabled}
         title={downloadsDisabledTitle}
         aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
@@ -1021,7 +1022,8 @@
       size="sm"
       class="h-8 gap-1.5 px-2.5"
       onclick={onRetryAllFailed}
-      disabled={retryingFailed || downloadingNow}
+      busy={retryingFailed}
+      disabled={downloadingNow}
       title="Put every failed or not-found item back in the queue so the next download retries it"
     >
       {#if retryingFailed}<Loader2 class="size-4 animate-spin" />{:else}<RotateCw
@@ -1034,6 +1036,7 @@
         size="sm"
         class="h-8 gap-1.5 px-2.5"
         onclick={onTriggerDownload}
+        busy={triggering || downloadingNow}
         disabled={downloadDisabled}
         title={downloadsDisabledTitle}
       >
@@ -1371,7 +1374,7 @@
             {@render downloadsRows('')}
             {#if showCheckAlbums}
               <!-- The More menu's "Check albums now", beside the switch it belongs to. -->
-              <GroupedList.Row disabled={completionRunning} onclick={onRunCompletionNow}>
+              <GroupedList.Row busy={completionRunning} onclick={onRunCompletionNow}>
                 <span class="text-body text-primary flex items-center gap-2">
                   {#if completionRunning}<Loader2
                       class="size-4 animate-spin"
@@ -1615,7 +1618,7 @@
                title is a button stretched over the row; the disclosure and menu sit above it. -->
           <button
             type="button"
-            class="text-body active:after:bg-accent block w-full truncate text-left after:absolute after:inset-0 focus-visible:underline focus-visible:outline-hidden"
+            class="text-body active:after:bg-accent focus-ring block w-full truncate rounded-xs text-left after:absolute after:inset-0"
             onclick={() => songDetail.open(songId)}
           >
             {item.title}
@@ -1708,7 +1711,7 @@
               size="icon"
               class="text-muted-foreground relative z-10 -ml-1 size-11 shrink-0 self-start rounded-full"
               aria-label="More for {item.title}"
-              disabled={busy}
+              {busy}
             >
               {#if busy}<Loader2 class="animate-spin" />{:else}<Ellipsis />{/if}
             </Button>

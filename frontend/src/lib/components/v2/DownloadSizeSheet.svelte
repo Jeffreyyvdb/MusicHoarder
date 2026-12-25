@@ -4,7 +4,9 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { formatSongCount, type DownloadPlan } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
+  import type { StreamQuality } from '#lib/playback-quality.ts';
   import DownloadQualityRows from '#lib/components/settings/DownloadQualityRows.svelte';
+  import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 
   // Asked before a download that takes a lot of room: how big it is in each quality, and whether
@@ -15,26 +17,49 @@
     plan: DownloadPlan;
     /** Null when the app does not say. */
     freeBytes: number | null;
-    onDownload: (bytes: number) => void;
+    onDownload: (bytes: number, quality: StreamQuality) => void;
   };
   let { open = $bindable(), title, plan, freeBytes, onDownload }: Props = $props();
 
-  // Only looked at until Download is tapped, so Cancel leaves the saved quality alone. A new plan
-  // starts from the saved one again.
+  // Scoped to this download unless the user opts into updating the saved default. A new plan or
+  // reopened sheet starts from the saved quality with the opt-in switch off.
   let picked = $derived.by(() => {
     void plan;
+    void open;
     return downloadsStore.quality;
   });
-  const bytes = $derived(
-    downloadsStore.picksQuality ? downloadsStore.sizeOf(plan.songs, picked) : plan.bytes
+  let saveAsDefault = $derived.by(() => {
+    void plan;
+    void open;
+    void downloadsStore.quality;
+    return false;
+  });
+  const differsFromDefault = $derived(
+    downloadsStore.picksQuality && picked !== downloadsStore.quality
   );
+
+  function sizeFor(quality: StreamQuality) {
+    return downloadsStore.picksQuality ? downloadsStore.sizeOf(plan.songs, quality) : plan.bytes;
+  }
+
+  const bytes = $derived(sizeFor(picked));
   const fits = $derived(freeBytes === null || bytes <= freeBytes);
 
+  function pickQuality(next: StreamQuality) {
+    picked = next;
+    if (next === downloadsStore.quality) {
+      saveAsDefault = false;
+    }
+  }
+
   function download() {
-    const size = bytes;
-    if (downloadsStore.picksQuality) downloadsStore.setQuality(picked);
+    const chosen = picked;
+    const size = sizeFor(chosen);
+    if (downloadsStore.picksQuality && saveAsDefault && chosen !== downloadsStore.quality) {
+      downloadsStore.setQuality(chosen);
+    }
     open = false;
-    onDownload(size);
+    onDownload(size, chosen);
   }
 </script>
 
@@ -71,8 +96,19 @@
       <div class="bg-card overflow-hidden rounded-xl">
         <DownloadQualityRows
           quality={picked}
-          onPick={(quality) => (picked = quality)}
+          onPick={pickQuality}
           detail={(quality) => formatBytesShort(downloadsStore.sizeOf(plan.songs, quality))}
+        />
+      </div>
+    {/if}
+
+    {#if differsFromDefault}
+      <div class="bg-card overflow-hidden rounded-xl">
+        <SwitchRow
+          label="Use for future downloads"
+          sublabel="Updates Settings > Downloads"
+          checked={saveAsDefault}
+          onCheckedChange={(checked) => (saveAsDefault = checked)}
         />
       </div>
     {/if}

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { localDayKey } from './formatters';
 import {
   historyFilterSummary,
   isDefaultHistoryFilter,
+  resolveHistoryDateWindow,
   resolveHistoryEmptyState,
   type HistoryFilterState,
   type HistoryRangeKey
@@ -14,6 +16,120 @@ const base: HistoryFilterState = {
   problemsOnly: false,
   categories: []
 };
+
+describe('resolveHistoryDateWindow', () => {
+  it('parses single-day custom ranges into local midnight and local end of day', () => {
+    const result = resolveHistoryDateWindow({
+      range: 'custom',
+      customFrom: '2026-08-12',
+      customTo: '2026-08-12'
+    });
+
+    expect(result.status).toBe('valid');
+    if (result.status !== 'valid') return;
+
+    const expectedFrom = new Date(2026, 7, 12, 0, 0, 0, 0);
+    const expectedTo = new Date(2026, 7, 12, 23, 59, 59, 999);
+
+    expect(result.window.from).toBe(expectedFrom.toISOString());
+    expect(result.window.to).toBe(expectedTo.toISOString());
+    expect(localDayKey(result.window.from)).toBe('2026-08-12');
+    expect(localDayKey(result.window.to)).toBe('2026-08-12');
+  });
+
+  it('parses multi-day custom ranges in local time', () => {
+    const result = resolveHistoryDateWindow({
+      range: 'custom',
+      customFrom: '2026-08-01',
+      customTo: '2026-08-12'
+    });
+
+    expect(result.status).toBe('valid');
+    if (result.status !== 'valid') return;
+
+    expect(result.window.from).toBe(new Date(2026, 7, 1, 0, 0, 0, 0).toISOString());
+    expect(result.window.to).toBe(new Date(2026, 7, 12, 23, 59, 59, 999).toISOString());
+    expect(localDayKey(result.window.from)).toBe('2026-08-01');
+    expect(localDayKey(result.window.to)).toBe('2026-08-12');
+  });
+
+  it('returns incomplete when either custom date is blank', () => {
+    expect(resolveHistoryDateWindow({ range: 'custom', customFrom: '', customTo: '' })).toEqual({
+      status: 'incomplete'
+    });
+    expect(
+      resolveHistoryDateWindow({ range: 'custom', customFrom: '2026-08-01', customTo: '' })
+    ).toEqual({ status: 'incomplete' });
+    expect(
+      resolveHistoryDateWindow({ range: 'custom', customFrom: '', customTo: '2026-08-12' })
+    ).toEqual({ status: 'incomplete' });
+    expect(
+      resolveHistoryDateWindow({ range: 'custom', customFrom: '   ', customTo: '2026-08-12' })
+    ).toEqual({ status: 'incomplete' });
+  });
+
+  it('returns invalid with reason reversed when start date exceeds end date', () => {
+    const result = resolveHistoryDateWindow({
+      range: 'custom',
+      customFrom: '2026-08-15',
+      customTo: '2026-08-12'
+    });
+
+    expect(result).toEqual({
+      status: 'invalid',
+      reason: 'reversed',
+      message: 'Start date must be on or before the end date.'
+    });
+  });
+
+  it('returns invalid with reason malformed for invalid date strings and calendar rollovers', () => {
+    const cases: [string, string][] = [
+      ['not-a-date', '2026-08-12'],
+      ['2026-08-12', 'invalid'],
+      ['2026-02-30', '2026-08-12'],
+      ['2026-13-01', '2026-13-15'],
+      ['2026-8-1', '2026-08-12']
+    ];
+
+    for (const [customFrom, customTo] of cases) {
+      expect(resolveHistoryDateWindow({ range: 'custom', customFrom, customTo })).toEqual({
+        status: 'invalid',
+        reason: 'malformed',
+        message: 'Enter valid start and end dates.'
+      });
+    }
+  });
+
+  it('anchors the Today preset to local midnight and multi-day presets relative to now', () => {
+    const now = new Date(2026, 7, 12, 15, 30, 45, 500);
+
+    const todayResult = resolveHistoryDateWindow({
+      range: '1',
+      customFrom: '',
+      customTo: '',
+      now
+    });
+    expect(todayResult.status).toBe('valid');
+    if (todayResult.status === 'valid') {
+      expect(todayResult.window.from).toBe(new Date(2026, 7, 12, 0, 0, 0, 0).toISOString());
+      expect(todayResult.window.to).toBe(now.toISOString());
+    }
+
+    const sevenDaysResult = resolveHistoryDateWindow({
+      range: '7',
+      customFrom: '',
+      customTo: '',
+      now
+    });
+    expect(sevenDaysResult.status).toBe('valid');
+    if (sevenDaysResult.status === 'valid') {
+      const expectedFrom = new Date(now);
+      expectedFrom.setDate(expectedFrom.getDate() - 7);
+      expect(sevenDaysResult.window.from).toBe(expectedFrom.toISOString());
+      expect(sevenDaysResult.window.to).toBe(now.toISOString());
+    }
+  });
+});
 
 describe('historyFilterSummary', () => {
   it('asks for the dates of a half-filled custom range', () => {
@@ -31,6 +147,28 @@ describe('historyFilterSummary', () => {
     });
     expect(text).toContain('–');
     expect(text).not.toContain('Custom');
+  });
+
+  it('shows Invalid range instead of a backwards pair when custom dates are reversed', () => {
+    const text = historyFilterSummary({
+      ...base,
+      range: 'custom',
+      customFrom: '2026-08-12',
+      customTo: '2026-08-01'
+    });
+    expect(text).toBe('Invalid range');
+    expect(text).not.toContain('–');
+  });
+
+  it('shows Invalid range when a custom date is malformed', () => {
+    expect(
+      historyFilterSummary({
+        ...base,
+        range: 'custom',
+        customFrom: '2026-02-30',
+        customTo: '2026-08-12'
+      })
+    ).toBe('Invalid range');
   });
 });
 

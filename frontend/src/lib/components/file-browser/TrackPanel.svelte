@@ -534,8 +534,10 @@
       enabled: isCurrentlyLoaded && queueAvailable,
       wide: wide.current,
       upNext: playerStore.upNext,
+      repeatLoop: playerStore.repeatLoop,
       durationOf: (id) => songsStore.songsById.get(id)?.durationSeconds,
-      onSelect: (index) => playerStore.skipToInQueue(index)
+      onSelect: (index) => playerStore.skipToInQueue(index),
+      onSelectRepeatLoop: (index) => playerStore.skipToRepeatLoop(index)
     })
   );
 </script>

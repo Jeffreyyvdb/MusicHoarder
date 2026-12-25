@@ -36,7 +36,12 @@ function stubPage() {
     umami: undefined as typeof tracker | undefined,
     mhBeforeSend: undefined as ((type: string, payload: Payload) => Payload | null) | undefined
   };
+  const nav = {
+    globalPrivacyControl: undefined as boolean | undefined,
+    doNotTrack: null as string | null
+  };
   vi.stubGlobal('window', win);
+  vi.stubGlobal('navigator', nav);
   vi.stubGlobal('document', {
     createElement: () => ({ dataset: {} }),
     head: { append: (script: Script) => scripts.push(script) }
@@ -45,7 +50,7 @@ function stubPage() {
     win.umami = tracker;
     scripts[0].onload();
   };
-  return { win, scripts, stored, tracker, loadTracker };
+  return { win, nav, scripts, stored, tracker, loadTracker };
 }
 
 describe('usage analytics', () => {
@@ -171,5 +176,102 @@ describe('usage analytics', () => {
   it('collects page errors on the web, not in the app shells', () => {
     umami.startAnalytics('ios-app');
     expect(page.scripts[0].dataset).toMatchObject({ errors: 'false', tag: 'ios-app' });
+  });
+
+  it('classifies secret-URL routes as non-recordable and normal app routes as recordable', () => {
+    for (const path of [
+      '/share/secret-token',
+      '/share',
+      '/share-target',
+      '/invite/secret-token',
+      '/invite',
+      '/auth/app',
+      '/login'
+    ]) {
+      expect(umami.isRecordablePath(path)).toBe(false);
+    }
+    for (const path of ['/library', '/overview', '/shares', '/settings', '/privacy']) {
+      expect(umami.isRecordablePath(path)).toBe(true);
+    }
+  });
+
+  it('suspends the recorder on a secret route, removing window.umami for the rest of the tab session', () => {
+    umami.startAnalytics('browser');
+    umami.startRecorder();
+    page.loadTracker();
+    expect(page.win.umami).toBe(page.tracker);
+
+    umami.suspendRecorder();
+    expect(page.win.umami).toBeUndefined();
+
+    // Returning to a recordable route or toggling opt-in does not unpark the buffered recorder.
+    umami.startRecorder();
+    umami.setTrackingAllowed(true);
+    umami.trackEvent('share-open');
+    expect(page.win.umami).toBeUndefined();
+    expect(page.tracker.track).not.toHaveBeenCalled();
+  });
+
+  it('keeps window.umami parked if suspended while the tracker script is still loading', () => {
+    umami.startAnalytics('browser');
+    umami.trackEvent('share-open');
+    umami.suspendRecorder();
+    page.loadTracker();
+    expect(page.win.umami).toBeUndefined();
+    expect(page.tracker.track).not.toHaveBeenCalled();
+  });
+
+  it('honors Global Privacy Control by default and loads nothing until explicit opt-in', () => {
+    page.nav.globalPrivacyControl = true;
+    expect(umami.trackingAllowed()).toBe(false);
+
+    umami.startAnalytics('browser');
+    umami.startRecorder();
+    umami.trackEvent('share-open');
+    expect(page.scripts).toEqual([]);
+
+    umami.setTrackingAllowed(true);
+    expect(umami.trackingAllowed()).toBe(true);
+    expect(page.stored.get(umami.OPT_IN_KEY)).toBe('1');
+    expect(page.scripts.map((s) => s.src)).toEqual([
+      'https://umami.example/script.js',
+      'https://umami.example/recorder.js'
+    ]);
+
+    page.loadTracker();
+    umami.setTrackingAllowed(false);
+    expect(umami.trackingAllowed()).toBe(false);
+    expect(page.stored.get(umami.OPT_OUT_KEY)).toBe('1');
+    expect(page.stored.get(umami.OPT_IN_KEY)).toBeUndefined();
+    expect(page.win.umami).toBeUndefined();
+  });
+
+  it('honors Do Not Track by default and allows explicit opt-in override', () => {
+    page.nav.doNotTrack = '1';
+    expect(umami.trackingAllowed()).toBe(false);
+
+    umami.startAnalytics('browser');
+    umami.startRecorder();
+    expect(page.scripts).toEqual([]);
+
+    umami.setTrackingAllowed(true);
+    expect(umami.trackingAllowed()).toBe(true);
+    expect(page.scripts.map((s) => s.src)).toEqual([
+      'https://umami.example/script.js',
+      'https://umami.example/recorder.js'
+    ]);
+
+    umami.setTrackingAllowed(false);
+    expect(umami.trackingAllowed()).toBe(false);
+  });
+
+  it('fails closed when localStorage throws', () => {
+    page.win.localStorage.getItem = () => {
+      throw new Error('blocked');
+    };
+    expect(umami.trackingAllowed()).toBe(false);
+    umami.startAnalytics('browser');
+    umami.startRecorder();
+    expect(page.scripts).toEqual([]);
   });
 });

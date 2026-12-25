@@ -9,6 +9,7 @@
     Loader2,
     RotateCcw
   } from '@lucide/svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
@@ -504,7 +505,7 @@
       </p>
       <a
         href="/settings?tab=instance"
-        class="text-body text-primary focus-visible:outline-ring shrink-0 rounded font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 md:text-sm"
+        class="text-body text-primary mh-target-min focus-ring shrink-0 rounded font-medium hover:underline md:text-sm"
       >
         Open Keys and integrations
       </a>
@@ -532,10 +533,11 @@
             {/if}
           </p>
           {#if hasOverrides}
-            <button
-              type="button"
-              class="text-primary focus-visible:outline-ring disabled:text-muted-foreground-dim inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-              disabled={resetting ||
+            <Button
+              variant="link"
+              size="xs"
+              class="text-primary focus-visible:outline-ring aria-disabled:text-muted-foreground-dim inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+              busy={resetting ||
                 orderBusy ||
                 category.providers.some((provider) => savingModules[provider.id])}
               aria-label={`Reset defaults for ${category.label}`}
@@ -547,7 +549,7 @@
                 <RotateCcw class="size-3.5" aria-hidden="true" />
               {/if}
               Reset defaults
-            </button>
+            </Button>
           {/if}
         </div>
       </div>

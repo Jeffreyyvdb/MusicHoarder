@@ -166,8 +166,8 @@
             picked
               ? 'border-primary bg-primary/10'
               : readonly
-                ? 'border-border bg-background cursor-default'
-                : 'border-border bg-background hover:bg-accent'
+                ? 'border-control-border bg-background cursor-default'
+                : 'border-control-border bg-background hover:bg-accent'
           )}
         >
           <div class="min-w-0 flex-1">

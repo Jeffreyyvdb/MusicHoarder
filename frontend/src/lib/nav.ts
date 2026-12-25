@@ -119,8 +119,17 @@ function isArtistView(url: ReadonlyURL): boolean {
  */
 export function isLibraryRoot(url: ReadonlyURL): boolean {
   if (strip(url.pathname) !== '/library') return false;
-  if (param(url, 'album') || param(url, 'artist')) return false;
+  if (param(url, 'album') || param(url, 'artist') || param(url, 'genre')) return false;
   if (url.searchParams.get('view') === 'source') return false;
+  const format = url.searchParams.get('format')?.trim().toLowerCase();
+  if (format === 'lossless' || format === 'lossy') return false;
+  const decade = url.searchParams.get('decade')?.trim().toLowerCase();
+  if (decade) {
+    if (decade === 'unknown') return false;
+    const numeric = decade.endsWith('s') ? decade.slice(0, -1) : decade;
+    const parsedDecade = Number.parseInt(numeric, 10);
+    if (Number.isFinite(parsedDecade) && parsedDecade > 0) return false;
+  }
   const year = url.searchParams.get('year')?.trim().toLowerCase();
   return !year || (year !== 'unknown' && !Number.isFinite(Number.parseInt(year, 10)));
 }

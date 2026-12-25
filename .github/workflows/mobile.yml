@@ -11,6 +11,8 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "!mobile/**/*.md"
+      - "!mobile/store/**"
       - "frontend/src/lib/native/**"
       - ".github/workflows/mobile.yml"
       - ".github/actions/setup-bun-cached/**"
@@ -19,6 +21,8 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "!mobile/**/*.md"
+      - "!mobile/store/**"
       - "frontend/src/lib/native/**"
       - ".github/workflows/mobile.yml"
       - ".github/actions/setup-bun-cached/**"
@@ -34,16 +38,16 @@ concurrency:
 
 jobs:
   changes:
-    # Maps changed files on pull_request events to affected mobile platforms so Android-only PRs
-    # skip the slow xcode-27 iOS job (and iOS-only PRs skip Android). Pushes to main and
-    # workflow_dispatch runs always execute both platforms.
+    # Maps changed files on pull_request and push events to affected mobile platforms so
+    # Android-only changes skip the slow xcode-27 iOS job (and iOS-only changes skip Android).
+    # workflow_dispatch runs (and events whose base SHA is unavailable) fail open to run both.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       ios: ${{ steps.changes.outputs.ios }}
       android: ${{ steps.changes.outputs.android }}
     steps:
-      - if: github.event_name != 'push' && github.event_name != 'workflow_dispatch'
+      - if: github.event_name != 'workflow_dispatch'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -53,15 +57,24 @@ jobs:
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
 
-          if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
             echo "android=true" >> "$GITHUB_OUTPUT"
             echo "Unconditional iOS and Android builds for ${EVENT_NAME} event."
             exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            BASE_SHA="$PUSH_BEFORE_SHA"
+            DIFF_RANGE="${BASE_SHA}..HEAD"
+          else
+            BASE_SHA="$PR_BASE_SHA"
+            DIFF_RANGE="${BASE_SHA}...HEAD"
           fi
 
           if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
@@ -79,7 +92,7 @@ jobs:
           fi
 
           changed_files="${RUNNER_TEMP}/mobile-changed-files.bin"
-          if ! git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"; then
+          if ! git -c core.quotepath=false diff --no-renames --name-only -z "$DIFF_RANGE" > "$changed_files"; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
             echo "android=true" >> "$GITHUB_OUTPUT"
             echo "git diff against ${BASE_SHA} failed; failing open to run both iOS and Android."
@@ -91,6 +104,8 @@ jobs:
           while IFS= read -r -d '' file; do
             [ -n "$file" ] || continue
             case "$file" in
+              mobile/*.md|mobile/store/*)
+                ;;
               mobile/ios/*|mobile/plugin/ios/*|mobile/plugin/Package.swift|.github/actions/run-ios-plugin-tests/*)
                 run_ios=true
                 ;;
@@ -114,7 +129,7 @@ jobs:
     # The same Xcode image as ios-testflight.yml, so a PR finds what the new SDK breaks before a
     # release does.
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: mobile
@@ -198,12 +213,26 @@ jobs:
           derived-data-path: ${{ runner.temp }}/plugin-derived
           result-bundle-path: ${{ runner.temp }}/plugin-tests.xcresult
 
+      - name: Compress iOS plugin test result bundle on failure
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          BUNDLE="$RUNNER_TEMP/plugin-tests.xcresult"
+          ARCHIVE="$RUNNER_TEMP/plugin-tests.xcresult.tar.gz"
+          rm -f "$ARCHIVE"
+          if [ -d "$BUNDLE" ]; then
+            tar -czf "$ARCHIVE" -C "$RUNNER_TEMP" plugin-tests.xcresult
+          fi
+
       - name: Upload iOS plugin test result bundle on failure
         if: failure()
+        timeout-minutes: 3
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-ios-plugin-xcresult-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/plugin-tests.xcresult
+          path: ${{ runner.temp }}/plugin-tests.xcresult.tar.gz
           if-no-files-found: ignore
           retention-days: 14
 

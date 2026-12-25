@@ -88,6 +88,111 @@ public class PlaylistsEndpointsTests
     }
 
     [Fact]
+    public async Task Batch_remove_deletes_matching_entries_and_reports_counts()
+    {
+        var options = NewOptions();
+        await SeedSongs(options,
+            Song(1, "A", "X", "One"),
+            Song(2, "A", "X", "Two"),
+            Song(3, "A", "X", "Three"),
+            Song(4, "A", "X", "Four"));
+        await using var db = Context(options, Admin);
+        var id = Value<PlaylistDto>(await Create(db, Admin, "Mix", 1, 2, 3, 4)).Id;
+
+        var result = Value<PlaylistRemoveSongsResult>(await RemoveBatch(db, Admin, id, 2, 4, 99));
+
+        Assert.Equal(2, result.Removed);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal([1, 3], result.Playlist.SongIds);
+        Assert.Equal([1, 3], result.Playlist.AddedSongIds);
+    }
+
+    [Fact]
+    public async Task Batch_remove_preserves_remote_synced_tracks_and_removes_added_subset()
+    {
+        var options = NewOptions();
+        await SeedSongs(options,
+            Song(10, "A", "X", "Synced 1"),
+            Song(11, "A", "X", "Synced 2"),
+            Song(20, "B", "Y", "Added 1"),
+            Song(21, "B", "Y", "Added 2"));
+        int sourceId;
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            var roadSource = Source(WishlistSourceType.Playlist, "Road trip", recorded: true, spotifyPlaylistId: "pl-batch");
+            seed.WishlistSources.Add(roadSource);
+            await seed.SaveChangesAsync();
+            sourceId = roadSource.Id;
+
+            var a = Item(roadSource.Id, "a", downloadedSongId: 10);
+            var b = Item(roadSource.Id, "b", downloadedSongId: 11);
+            seed.WishlistItems.AddRange(a, b);
+            await seed.SaveChangesAsync();
+            seed.WishlistSourceTracks.AddRange(
+                new WishlistSourceTrack { WishlistSourceId = roadSource.Id, Position = 0, WishlistItemId = a.Id },
+                new WishlistSourceTrack { WishlistSourceId = roadSource.Id, Position = 1, WishlistItemId = b.Id });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = Context(options, Admin);
+        var road = Value<PlaylistsResponse>(await List(db, Admin)).Playlists.Single(p => p.Source?.Id == sourceId);
+        Value<PlaylistSongsResult>(await Add(db, Admin, road.Id, 20, 21));
+
+        var result = Value<PlaylistRemoveSongsResult>(await RemoveBatch(db, Admin, road.Id, 10, 20, 21));
+
+        Assert.Equal(2, result.Removed);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal([10, 11], result.Playlist.SongIds);
+        Assert.Empty(result.Playlist.AddedSongIds);
+    }
+
+    [Fact]
+    public async Task Batch_remove_resolves_merged_duplicate_song_ids()
+    {
+        var options = NewOptions();
+        await SeedSongs(options,
+            Song(1, "A", "X", "Keeper"),
+            Song(2, "A", "X", "Dup"),
+            Song(3, "A", "X", "Other"));
+        await using (var setup = Context(options, Admin))
+        {
+            Value<PlaylistDto>(await Create(setup, Admin, "Mix", 2, 3));
+        }
+        await using (var raw = new MusicHoarderDbContext(options))
+        {
+            (await raw.Songs.SingleAsync(s => s.Id == 2)).MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
+            await raw.SaveChangesAsync();
+        }
+
+        await using var db = Context(options, Admin);
+        var playlist = Assert.Single(Value<PlaylistsResponse>(await List(db, Admin)).Playlists);
+        Assert.Equal([1, 3], playlist.SongIds);
+
+        var result = Value<PlaylistRemoveSongsResult>(await RemoveBatch(db, Admin, playlist.Id, 1));
+        Assert.Equal(1, result.Removed);
+        Assert.Equal(0, result.Skipped);
+        Assert.Equal([3], result.Playlist.SongIds);
+    }
+
+    [Fact]
+    public async Task Batch_remove_enforces_ownership_and_request_limits()
+    {
+        var options = NewOptions();
+        await SeedSongs(options, Song(1, "A", "X", "One"));
+        int adminPlaylistId;
+        await using (var adminDb = Context(options, Admin))
+        {
+            adminPlaylistId = Value<PlaylistDto>(await Create(adminDb, Admin, "Admin Mix", 1)).Id;
+            Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await RemoveBatch(adminDb, Admin, adminPlaylistId)));
+            var overLimit = Enumerable.Range(1, PlaylistsEndpoints.MaxSongsPerRequest + 1).ToArray();
+            Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await RemoveBatch(adminDb, Admin, adminPlaylistId, overLimit)));
+        }
+
+        await using var memberDb = Context(options, Member);
+        Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await RemoveBatch(memberDb, Member, adminPlaylistId, 1)));
+    }
+
+    [Fact]
     public async Task A_deleted_song_drops_out_and_a_merged_duplicate_plays_its_keeper()
     {
         var options = NewOptions();
@@ -751,6 +856,10 @@ public class PlaylistsEndpointsTests
 
     private static Task<IResult> Add(MusicHoarderDbContext db, CurrentUser user, int id, params int[] songIds) =>
         PlaylistsEndpoints.AddSongs(
+            id, new PlaylistSongsRequest(songIds), db, Accessor(user), Scope(user), Owner, new LibraryPlaylistExportQueue(), default);
+
+    private static Task<IResult> RemoveBatch(MusicHoarderDbContext db, CurrentUser user, int id, params int[] songIds) =>
+        PlaylistsEndpoints.RemoveSongs(
             id, new PlaylistSongsRequest(songIds), db, Accessor(user), Scope(user), Owner, new LibraryPlaylistExportQueue(), default);
 
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
