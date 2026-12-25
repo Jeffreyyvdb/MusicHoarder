@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSong } from '#lib/api-client.ts';
+import { DOWNLOAD_QUALITY_STORAGE_KEY } from '#lib/download-quality.ts';
 import type { DownloadState } from '#lib/native/downloads.ts';
 import { downloadsStore as staticDownloadsStore } from './downloads.svelte.ts';
 
@@ -240,6 +241,41 @@ describe('downloadsStore', () => {
     store.setQuality('original');
   });
 
+  it('uses an explicit quality override in keep without changing the global default', async () => {
+    const { device } = phone(undefined, ['storage']);
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storage.delete(key);
+      }
+    });
+    const store = await load();
+    await store.open('me');
+    store.setQuality('original');
+    expect(storage.get(DOWNLOAD_QUALITY_STORAGE_KEY)).toBe('original');
+
+    const lossless = { ...song(1), fileSizeBytes: 30_000_000 };
+    await store.keep(album, [lossless], 192);
+    expect(device.songs[0]).toMatchObject({
+      extension: 'm4a',
+      source: expect.stringMatching(
+        /^https:.*\/songs\/1\/stream\?format=aac&bitrate=192&skipSmaller=false$/
+      )
+    });
+    expect(store.quality).toBe('original');
+    expect(storage.get(DOWNLOAD_QUALITY_STORAGE_KEY)).toBe('original');
+
+    // Omitting the override still falls back to the saved global quality.
+    const second = { ...song(2), fileSizeBytes: 30_000_000 };
+    await store.keep({ ...album, id: 'album:b', title: 'B' }, [second]);
+    expect(device.songs[1]).toMatchObject({ extension: 'flac' });
+    expect(device.songs[1]?.source).toBeUndefined();
+  });
+
   it('retries failed songs in the quality picked since', async () => {
     const { device, finish } = phone(undefined, ['storage']);
     const store = await load();
@@ -255,6 +291,19 @@ describe('downloadsStore', () => {
     expect(device.songs[0]).toMatchObject({ state: 'waiting', extension: 'm4a' });
     expect(device.songs[0]?.source).toContain('bitrate=128');
     store.setQuality('original');
+  });
+
+  it('retries failed songs in a quality picked for that retry only', async () => {
+    const { device, finish } = phone(undefined, ['storage']);
+    const store = await load();
+    await store.open('me');
+    const lossless = { ...song(1), fileSizeBytes: 30_000_000 };
+    await store.keep(album, [lossless]);
+    await finish(1, 'failed', 'storage');
+
+    await store.retryFailed(new Map([[1, lossless]]), 128);
+    expect(device.songs[0]?.source).toContain('bitrate=128');
+    expect(store.quality).toBe('original');
   });
 
   it('downloads originals on an app build that cannot keep anything else', async () => {
