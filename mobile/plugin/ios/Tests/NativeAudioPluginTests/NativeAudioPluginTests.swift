@@ -489,6 +489,59 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertNil(pauseEvent.data["upcoming"], "Transport-only pause must omit upcoming")
     }
 
+    func testAudioEngineSleepTimerSchedulesPausesAndClearsOnStop() throws {
+        let store = temporaryStore()
+        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
+        let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
+        let engine = AudioEngine(widgets: publisher, skips: skips, localArtLookup: { _ in nil })
+        let delegate = RecordingAudioEngineDelegate()
+        let loadStateEmitted = expectation(description: "initial trackChanged state emitted")
+        var fulfilledLoadState = false
+        delegate.onState = { _ in
+            if !fulfilledLoadState {
+                fulfilledLoadState = true
+                loadStateEmitted.fulfill()
+            }
+        }
+        engine.delegate = delegate
+        addTeardownBlock { engine.shutdown() }
+
+        let track = Track(
+            url: URL(string: "https://music.example.com/tracks/sleep-1")!,
+            title: "Sleep Track", artist: "Artist", album: "Album",
+            artworkUrl: nil, songId: 1, accountId: "acct"
+        )
+        engine.load(track, position: 0, autoplay: true, loadId: 20, seq: 1)
+        wait(for: [loadStateEmitted], timeout: 5)
+
+        // End-of-track mode is stored and cleared on stop().
+        engine.setSleepTimer(mode: "end_of_track", endsAtMs: nil)
+        XCTAssertEqual(engine.sleepTimerModeName, "end_of_track")
+        XCTAssertNil(engine.sleepTimerEndsAtMs)
+
+        // Duration timer fires pause when its deadline elapses.
+        let pausedByTimer = expectation(description: "sleep timer paused playback")
+        delegate.onState = { data in
+            if (data["status"] as? String) == "paused" {
+                pausedByTimer.fulfill()
+            }
+        }
+        let shortDeadlineMs = (Date().timeIntervalSince1970 + 0.08) * 1000.0
+        engine.setSleepTimer(mode: "duration", endsAtMs: shortDeadlineMs)
+        XCTAssertEqual(engine.sleepTimerModeName, "duration")
+        wait(for: [pausedByTimer], timeout: 3)
+        delegate.onState = nil
+        XCTAssertEqual(engine.sleepTimerModeName, "off")
+
+        // stop() clears a scheduled timer so no stale pause fires later.
+        let futureDeadlineMs = (Date().timeIntervalSince1970 + 60.0) * 1000.0
+        engine.setSleepTimer(mode: "duration", endsAtMs: futureDeadlineMs)
+        XCTAssertEqual(engine.sleepTimerModeName, "duration")
+        engine.stop()
+        XCTAssertEqual(engine.sleepTimerModeName, "off")
+        XCTAssertNil(engine.sleepTimerEndsAtMs)
+    }
+
     // MARK: - Main-thread dispatch overhead benchmarks
 
     // MARK: - DownloadsPlugin Payloads

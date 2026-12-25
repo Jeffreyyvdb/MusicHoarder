@@ -23,6 +23,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setCommands", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setRepeatMode", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setSleepTimer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setEqualizer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ackRemote", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
@@ -149,6 +150,12 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
     @objc func setRepeatMode(_ call: CAPPluginCall) {
         let mode = call.getString("mode") ?? "off"
         onMain(call) { $0.setRepeatMode(mode) }
+    }
+
+    @objc func setSleepTimer(_ call: CAPPluginCall) {
+        let mode = call.getString("mode") ?? "off"
+        let endsAtMs = call.getDouble("endsAtMs")
+        onMain(call) { $0.setSleepTimer(mode: mode, endsAtMs: endsAtMs) }
     }
 
     @objc func setEqualizer(_ call: CAPPluginCall) {

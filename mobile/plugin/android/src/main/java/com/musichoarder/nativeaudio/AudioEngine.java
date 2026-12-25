@@ -49,6 +49,86 @@ final class AudioEngine implements Player.Listener {
         void onEngineEvent(String event, JSObject data);
     }
 
+    static final class SleepTimer {
+        interface Scheduler {
+            void schedule(long delayMs, Runnable task);
+            void cancel(Runnable task);
+        }
+
+        interface Clock {
+            long nowMs();
+        }
+
+        private final Scheduler scheduler;
+        private final Clock clock;
+        private final Runnable onPause;
+        private String mode = "off";
+        @Nullable
+        private Long endsAtMs = null;
+        @Nullable
+        private Runnable pendingTask = null;
+
+        SleepTimer(Scheduler scheduler, Clock clock, Runnable onPause) {
+            this.scheduler = scheduler;
+            this.clock = clock;
+            this.onPause = onPause;
+        }
+
+        void set(String rawMode, @Nullable Long endsAtMs) {
+            clear();
+            if ("end_of_track".equals(rawMode)) {
+                this.mode = "end_of_track";
+                return;
+            }
+            if (!"duration".equals(rawMode) || endsAtMs == null) {
+                return;
+            }
+            long delayMs = endsAtMs - clock.nowMs();
+            if (delayMs <= 0) {
+                onPause.run();
+                return;
+            }
+            this.mode = "duration";
+            this.endsAtMs = endsAtMs;
+            Runnable task = new Runnable() {
+                @Override
+                public void run() {
+                    if (pendingTask != this) return;
+                    pendingTask = null;
+                    mode = "off";
+                    SleepTimer.this.endsAtMs = null;
+                    onPause.run();
+                }
+            };
+            this.pendingTask = task;
+            scheduler.schedule(delayMs, task);
+        }
+
+        void clear() {
+            if (pendingTask != null) {
+                scheduler.cancel(pendingTask);
+                pendingTask = null;
+            }
+            mode = "off";
+            endsAtMs = null;
+        }
+
+        boolean consumeEndOfTrack() {
+            if (!"end_of_track".equals(mode)) return false;
+            clear();
+            return true;
+        }
+
+        String mode() {
+            return mode;
+        }
+
+        @Nullable
+        Long endsAtMs() {
+            return endsAtMs;
+        }
+    }
+
     /** How many tracks past the current one are kept in the player. */
     static final int MAX_UPCOMING = 20;
     /** How long the page has to pick up a notification command before it is carried out here. */
@@ -81,6 +161,21 @@ final class AudioEngine implements Player.Listener {
     private boolean advanceRequested = false;
     private int remoteId = 0;
     private final HashSet<Integer> pendingRemotes = new HashSet<>();
+    private final SleepTimer sleepTimer = new SleepTimer(
+        new SleepTimer.Scheduler() {
+            @Override
+            public void schedule(long delayMs, Runnable task) {
+                handler.postDelayed(task, delayMs);
+            }
+
+            @Override
+            public void cancel(Runnable task) {
+                handler.removeCallbacks(task);
+            }
+        },
+        System::currentTimeMillis,
+        this::pauseForSleepTimer
+    );
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -154,6 +249,7 @@ final class AudioEngine implements Player.Listener {
     }
 
     void release() {
+        sleepTimer.clear();
         downloads.removeFilesChangedListener(filesChangedListener);
         widgets.demote();
         handler.removeCallbacksAndMessages(null);
@@ -320,11 +416,22 @@ final class AudioEngine implements Player.Listener {
         player.setRepeatMode("one".equals(mode) ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
     }
 
+    void setSleepTimer(String mode, @Nullable Long endsAtMs) {
+        sleepTimer.set(mode, endsAtMs);
+    }
+
+    private void pauseForSleepTimer() {
+        if (!loaded) return;
+        player.pause();
+        emitState();
+    }
+
     void stop() {
         loadId += 1;
         loaded = false;
         endedAtTail = false;
         advanceRequested = false;
+        sleepTimer.clear();
         trail.clear();
         pendingRemotes.clear();
         handler.removeCallbacks(tick);
@@ -423,6 +530,13 @@ final class AudioEngine implements Player.Listener {
     @Override
     public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
         if (!loaded || item == null) return;
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+            if (sleepTimer.consumeEndOfTrack()) {
+                player.pause();
+                emitState();
+            }
+            return;
+        }
         boolean byItself = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO;
         boolean asked = advanceRequested && reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK;
         if (asked) advanceRequested = false;
@@ -433,18 +547,28 @@ final class AudioEngine implements Player.Listener {
         // The current item stays first, so "what follows" is simply the rest of the list.
         int index = player.getCurrentMediaItemIndex();
         if (index > 0) player.removeMediaItems(0, index);
+        if (byItself && sleepTimer.consumeEndOfTrack()) {
+            player.pause();
+        }
         emitState(true);
     }
 
     @Override
     public void onPlaybackStateChanged(int playbackState) {
-        if (playbackState == Player.STATE_ENDED && loaded && !endedAtTail) {
-            // Nothing follows in the queue. The page supplies what does (a station's next batch).
-            endedAtTail = true;
-            JSObject data = new JSObject();
-            data.put("loadId", loadId);
-            data.put("index", Math.max(0, trail.size() - 1));
-            emit("ended", data);
+        if (playbackState == Player.STATE_ENDED && loaded) {
+            if (sleepTimer.consumeEndOfTrack()) {
+                player.pause();
+                emitState();
+                return;
+            }
+            if (!endedAtTail) {
+                // Nothing follows in the queue. The page supplies what does (a station's next batch).
+                endedAtTail = true;
+                JSObject data = new JSObject();
+                data.put("loadId", loadId);
+                data.put("index", Math.max(0, trail.size() - 1));
+                emit("ended", data);
+            }
         }
         emitState();
     }
