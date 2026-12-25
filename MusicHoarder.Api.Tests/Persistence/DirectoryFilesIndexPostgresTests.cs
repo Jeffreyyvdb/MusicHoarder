@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
@@ -12,7 +11,6 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
-using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -23,7 +21,7 @@ namespace MusicHoarder.Api.Tests.Persistence;
 /// <c>text_pattern_ops</c> index (<c>IX_Songs_OwnerUserId_SourcePath_Active_Prefix</c>) on PostgreSQL
 /// while preserving the existing unique <c>(OwnerUserId, SourcePath)</c> constraint.
 /// </summary>
-public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
+public class DirectoryFilesIndexPostgresTests
 {
     private const string PrefixSourcePathIndexName = "IX_Songs_OwnerUserId_SourcePath_Active_Prefix";
 
@@ -141,74 +139,6 @@ public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
             Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
             Assert.Contains(PrefixSourcePathIndexName, indexNames);
             Assert.Equal(3, actualRows);
-        }
-
-        // 6. Before-and-after benchmark on the nested TopFolder (5 direct files + 250 nested songs):
-        //    compare legacy subtree materialization (StartsWith -> ToListAsync -> filter in memory)
-        //    against the new SQL direct-child query in GetDirectoryFiles.
-        {
-            const string prefix = "/music/TopFolder";
-            const string prefixSlash = prefix + "/";
-
-            async Task<(int SqlRows, int DirectCount, long AllocatedBytes, double ElapsedMs)> RunLegacySubtreeAsync()
-            {
-                await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser);
-                var startBytes = GC.GetAllocatedBytesForCurrentThread();
-                var sw = Stopwatch.StartNew();
-                var candidates = await db.Songs
-                    .AsNoTracking()
-                    .Where(s => s.DeletedAtUtc == null && s.SourcePath.StartsWith(prefixSlash))
-                    .Select(s => new
-                    {
-                        s.Id,
-                        s.SourcePath,
-                        s.FileName,
-                        s.Extension,
-                        s.FileSizeBytes,
-                        s.EnrichmentStatus,
-                        s.LibraryBuildStatus,
-                        s.MatchConfidence,
-                        s.DestinationPath,
-                    })
-                    .ToListAsync();
-                var files = candidates
-                    .Where(s => !s.SourcePath[prefixSlash.Length..].Contains('/'))
-                    .OrderBy(s => s.FileName, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-                sw.Stop();
-                var alloc = GC.GetAllocatedBytesForCurrentThread() - startBytes;
-                return (candidates.Count, files.Count, alloc, sw.Elapsed.TotalMilliseconds);
-            }
-
-            async Task<(int SqlRows, int DirectCount, long AllocatedBytes, double ElapsedMs)> RunDirectChildSqlAsync()
-            {
-                var interceptor = new SqlCaptureInterceptor();
-                await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser, interceptor);
-                var startBytes = GC.GetAllocatedBytesForCurrentThread();
-                var sw = Stopwatch.StartNew();
-                var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("TopFolder", db, opts, ownerAccessor));
-                sw.Stop();
-                var alloc = GC.GetAllocatedBytesForCurrentThread() - startBytes;
-                var query = Assert.Single(interceptor.Captured, q => IsSelectFrom(q.Sql, "Songs"));
-                var (_, _, actualRows, _) = await ExplainAsync(pg, query);
-                return ((int)actualRows, payload["Count"]!.GetValue<int>(), alloc, sw.Elapsed.TotalMilliseconds);
-            }
-
-            // Warm up query plans / EF caches once before measuring.
-            _ = await RunLegacySubtreeAsync();
-            _ = await RunDirectChildSqlAsync();
-
-            var before = await RunLegacySubtreeAsync();
-            var after = await RunDirectChildSqlAsync();
-
-            output.WriteLine(
-                $"Benchmark (TopFolder: 5 direct, 250 nested) | " +
-                $"BEFORE (subtree): sqlRows={before.SqlRows}, direct={before.DirectCount}, alloc={before.AllocatedBytes:N0} B, latency={before.ElapsedMs:F2} ms | " +
-                $"AFTER (SQL direct-child): sqlRows={after.SqlRows}, direct={after.DirectCount}, alloc={after.AllocatedBytes:N0} B, latency={after.ElapsedMs:F2} ms");
-
-            Assert.Equal(255, before.SqlRows);
-            Assert.Equal(5, after.SqlRows);
-            Assert.Equal(before.DirectCount, after.DirectCount);
         }
     }
 

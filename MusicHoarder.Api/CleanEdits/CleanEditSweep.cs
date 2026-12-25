@@ -192,6 +192,13 @@ internal sealed class CleanEditSweep(
         row.EvidenceJson = outcome.Evidence?.ToJson();
         row.FileStamp = stamp;
         row.CheckedAtUtc = DateTime.UtcNow;
+        // "Keep" is about the song, so it outlives a changed file (new tags change the stamp too) until a
+        // check that worked finds something other than a clean edit.
+        if (outcome.Verdict is not (CleanEditVerdict.CleanMaster or CleanEditVerdict.MutedWords or CleanEditVerdict.Failed))
+        {
+            row.KeptClean = false;
+            row.KeptAtUtc = null;
+        }
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
     }

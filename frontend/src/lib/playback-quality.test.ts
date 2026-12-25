@@ -98,6 +98,20 @@ describe('PlaybackSection SSR', () => {
     unsub();
   });
 
+  it('renders crossfade duration and disables album-gapless toggle while crossfade is off', () => {
+    const { body: offBody } = render(PlaybackSection);
+    expect(offBody).toContain('Transitions');
+    expect(offBody).toContain('Crossfade');
+    expect(offBody).toContain('Keep album tracks gapless');
+    expect(offBody).toContain('Off');
+    expect(offBody).toMatch(/aria-label="Keep album tracks gapless"[^>]*disabled/);
+
+    playbackSettingsStore.setCrossfadeSeconds(5);
+    const { body: onBody } = render(PlaybackSection);
+    expect(onBody).toContain('5s');
+    expect(onBody).not.toMatch(/aria-label="Keep album tracks gapless"[^>]*disabled/);
+  });
+
   it('renders SegmentedControl radiogroup with labelledBy, roving tabindex, and focus-ring', () => {
     playbackSettingsStore.setEnabled(true);
     playbackSettingsStore.setMode('track');

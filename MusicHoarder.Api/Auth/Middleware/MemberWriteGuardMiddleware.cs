@@ -63,6 +63,11 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", AuthLoginPasswordPattern(), Capability.None),
         new("PUT", AuthPasswordPattern(), Capability.None),
         new("DELETE", AuthPasswordPattern(), Capability.None),
+        new("POST", AuthPairingCreatePattern(), Capability.None),
+        new("POST", AuthPairingExchangePattern(), Capability.None),
+        new("POST", AuthQuickConnectInitiatePattern(), Capability.None),
+        new("POST", AuthQuickConnectPollPattern(), Capability.None),
+        new("POST", AuthQuickConnectApprovePattern(), Capability.None),
 
         // Playback sync between the caller's own devices: report this device's player, and
         // remote-control or hand over to another of the caller's devices. Keyed by the caller's
@@ -123,10 +128,15 @@ public sealed partial class MemberWriteGuardMiddleware
         // the caller's is a 404, and every song added is checked against what the caller may read —
         // see PlaylistsEndpoints. One rule per verb and shape: nothing else under /api/playlists.
         new("POST", PlaylistsPattern(), Capability.None),
+        new("POST", PlaylistSmartPattern(), Capability.None),
+        new("POST", PlaylistSmartPreviewPattern(), Capability.None),
         new("POST", PlaylistImportPreviewPattern(), Capability.None),
         new("POST", PlaylistImportPattern(), Capability.None),
         new("PATCH", PlaylistByIdPattern(), Capability.None),
         new("DELETE", PlaylistByIdPattern(), Capability.None),
+        new("PUT", PlaylistCoverPattern(), Capability.None),
+        new("DELETE", PlaylistCoverPattern(), Capability.None),
+        new("PUT", PlaylistRulesPattern(), Capability.None),
         new("POST", PlaylistSongsPattern(), Capability.None),
         new("PUT", PlaylistSongsPattern(), Capability.None),
         new("POST", PlaylistSongsRemovePattern(), Capability.None),
@@ -247,6 +257,21 @@ public sealed partial class MemberWriteGuardMiddleware
     [GeneratedRegex(@"^/api/auth/password/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthPasswordPattern();
 
+    [GeneratedRegex(@"^/api/auth/pairing/create/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthPairingCreatePattern();
+
+    [GeneratedRegex(@"^/api/auth/pairing/exchange/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthPairingExchangePattern();
+
+    [GeneratedRegex(@"^/api/auth/quick-connect/initiate/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthQuickConnectInitiatePattern();
+
+    [GeneratedRegex(@"^/api/auth/quick-connect/poll/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthQuickConnectPollPattern();
+
+    [GeneratedRegex(@"^/api/auth/quick-connect/approve/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthQuickConnectApprovePattern();
+
     [GeneratedRegex(@"^/api/playback/state/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaybackStatePattern();
 
@@ -334,6 +359,15 @@ public sealed partial class MemberWriteGuardMiddleware
     [GeneratedRegex(@"^/api/playlists/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistsPattern();
 
+    [GeneratedRegex(@"^/api/playlists/smart/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistSmartPattern();
+
+    [GeneratedRegex(@"^/api/playlists/smart/preview/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistSmartPreviewPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/rules/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistRulesPattern();
+
     [GeneratedRegex(@"^/api/playlists/import/preview/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistImportPreviewPattern();
 
@@ -342,6 +376,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/playlists/\d+/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistByIdPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/cover/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistCoverPattern();
 
     [GeneratedRegex(@"^/api/playlists/\d+/songs/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistSongsPattern();

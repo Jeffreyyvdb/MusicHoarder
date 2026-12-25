@@ -495,6 +495,50 @@ public class LibraryBuilderServiceTests
         Assert.All(ids.Values, identity => Assert.Equal("rel-keep", identity.MusicBrainzReleaseId));
     }
 
+    [PostgresFact]
+    public async Task ProcessNextBatchAsync_ElectsOverTheWholeAlbum_ReadingOnlyThatAlbum()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await using (var seed = pg.NewContext())
+        {
+            // The batch holds the first song only. The rest of its album is spelled differently and outvotes it.
+            seed.Songs.Add(CreateMatchedSong("/source/a.mp3", 5, title: "T1", artist: "Nova", albumArtist: "Nova",
+                album: "Night Drive", musicBrainzReleaseId: "rel-stray"));
+            seed.Songs.Add(CreateMatchedSong("/source/b.mp3", 5, title: "T2", artist: "Nova", albumArtist: "NOVA",
+                album: "NIGHT DRIVE!", trackNumber: 2, musicBrainzReleaseId: "rel-keep"));
+            seed.Songs.Add(CreateMatchedSong("/source/c.mp3", 5, title: "T3", artist: "Nova", albumArtist: "Nova & Guest",
+                album: "Night  Drive", trackNumber: 3, musicBrainzReleaseId: "rel-keep"));
+            for (var i = 0; i < 50; i++)
+            {
+                seed.Songs.Add(CreateMatchedSong($"/source/other-{i}.mp3", 5, title: $"O{i}", artist: "Nova",
+                    albumArtist: "Nova", album: $"Other {i}", musicBrainzReleaseId: "rel-other"));
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var rowsRead = new RowsReadCounter();
+        await using var db = pg.NewContext(null, rowsRead);
+        var tagWriter = new RecordingTagWriter();
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData> { ["/source/a.mp3"] = new("aaaaa") });
+
+        await CreateService(db, fileSystem, tagWriter, batchSize: 1).ProcessNextBatchAsync(Guid.NewGuid());
+
+        Assert.Equal("rel-keep", tagWriter.IdentityBySource["/source/a.mp3"].MusicBrainzReleaseId);
+        Assert.InRange(rowsRead.Rows, 4, 20);
+    }
+
+    private sealed class RowsReadCounter : DbCommandInterceptor
+    {
+        public int Rows { get; private set; }
+
+        public override ValueTask<InterceptionResult> DataReaderClosingAsync(
+            DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+        {
+            Rows += eventData.ReadCount;
+            return ValueTask.FromResult(result);
+        }
+    }
+
     [Fact]
     public async Task ProcessNextBatchAsync_ExcludesDemoRows_FromBuildAndIdentityElection()
     {

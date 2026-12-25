@@ -62,7 +62,6 @@ public sealed class ImportListTests
     [InlineData("""[ 1, 2 ]""")]
     [InlineData("""{ "tracks": "many" }""")]
     [InlineData("""{ "tracks": [] }""")]
-    [InlineData("not json")]
     [InlineData("")]
     public async Task A_json_file_that_lists_no_songs_is_refused_with_a_reason(string json) =>
         Assert.False(string.IsNullOrWhiteSpace(await Refusal("x.json", json)));

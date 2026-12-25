@@ -6,14 +6,16 @@ public enum ShareScope
 {
     Song = 0,
     Album = 1,
+    Playlist = 2,
 }
 
 /// <summary>
 /// A capability link the owner hands to a friend: whoever holds the token can play the shared
-/// song (or its whole album), and read its lyrics and basic metadata — nothing else. Unlike
+/// song, album, or live playlist, and read its lyrics and basic metadata — nothing else. Unlike
 /// <see cref="Auth.MagicLinkToken"/> the token is stored in plaintext: it must be re-shown and
-/// re-copied from the app after creation, and it grants access to one song's audio, not to the
-/// account. Revoking sets <see cref="RevokedAtUtc"/>; the link then 404s.
+/// re-copied from the app after creation, and it grants access to the shared audio, not to the
+/// account. Revoking sets <see cref="RevokedAtUtc"/>; expiring passes <see cref="ExpiresAtUtc"/>;
+/// either way the link then 404s.
 /// </summary>
 public class SongShare
 {
@@ -21,9 +23,13 @@ public class SongShare
 
     public Guid OwnerUserId { get; set; }
 
-    public int SongId { get; set; }
+    public int? SongId { get; set; }
 
     public SongMetadata? Song { get; set; }
+
+    public int? PlaylistId { get; set; }
+
+    public Playlist? Playlist { get; set; }
 
     /// <summary>URL-safe random token (128 bits, base64url) — the whole capability.</summary>
     [MaxLength(64)]
@@ -41,7 +47,11 @@ public class SongShare
 
     public DateTime CreatedAtUtc { get; set; }
 
+    public DateTime? ExpiresAtUtc { get; set; }
+
     public DateTime? RevokedAtUtc { get; set; }
 
     public bool IsActive => RevokedAtUtc is null;
+
+    public bool IsExpiredAt(DateTime nowUtc) => ExpiresAtUtc is { } exp && exp <= nowUtc;
 }

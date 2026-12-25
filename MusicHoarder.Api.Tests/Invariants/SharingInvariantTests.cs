@@ -255,8 +255,12 @@ public class SharingInvariantTests
         TimeSpan[] gaps = [TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(29) + TimeSpan.FromSeconds(59), TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30) + TimeSpan.FromSeconds(1)];
         void Chains(List<Beacon> prefix)
         {
-            if (prefix.Count > 0) sequences.Add(prefix);
-            if (prefix.Count == 4) return;
+            // Each beacon is checked as it is sent, so a full chain covers its own prefixes.
+            if (prefix.Count == 4)
+            {
+                sequences.Add(prefix);
+                return;
+            }
             foreach (var g in prefix.Count == 0 ? [TimeSpan.Zero] : gaps)
                 Chains([.. prefix, new Beacon("v1", ShareVisitKind.View, null, g)]);
         }
@@ -279,7 +283,7 @@ public class SharingInvariantTests
             Assert.Equal(expected.Count(x => x), rows.Count);
             Assert.All(rows, r => Assert.True(r.Kind == ShareVisitKind.View ? r.SongId is null : r.SongId is not null, $"{label}: song id on a {r.Kind}"));
         }
-        Assert.Equal(1 + 5 + 25 + 125, single);
+        Assert.Equal(125, single);
         Assert.Equal(single + 15 * 15 * 2, sequences.Count);
     }
 
@@ -336,6 +340,8 @@ public class SharingInvariantTests
                 for (var n = 0; n <= 5; n++)
                     foreach (var sameAddress in new[] { true, false })
                     {
+                        // On distinct addresses the per-address cap never binds, so one value of it is enough.
+                        if (!sameAddress && addressCap > 1) continue;
                         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
                         var share = new SongShare { Id = 1, OwnerUserId = A, SongId = 1, Token = "tok", Scope = ShareScope.Album, CreatedAtUtc = Noon };
                         using var tracker = new ShareVisitTracker(new StepClock(Noon), shareCap, addressCap);

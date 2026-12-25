@@ -117,6 +117,60 @@ public interface IAuthService
     /// <paramref name="currentSessionId"/> signed in within the last 15 minutes, refusing if the user has no registered passkey and the server has no configured email delivery fallback.
     /// </summary>
     Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct);
+
+    /// <summary>
+    /// Creates a short-lived (at most 5 minutes), single-use QR pairing token bound to
+    /// <paramref name="userId"/> and normalized <paramref name="origin"/>. Revokes any prior
+    /// unconsumed pairing tokens for the user and stores only the SHA-256 hash of the token.
+    /// </summary>
+    Task<PairingTokenCreateResult> CreatePairingTokenAsync(
+        Guid userId,
+        string origin,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Atomically exchanges a raw QR pairing token for a new session. Validates the hashed token,
+    /// expiry, active user status, and optional <paramref name="expectedOrigin"/>, then marks the
+    /// token consumed so replays are rejected.
+    /// </summary>
+    Task<PairingExchangeResult> ExchangePairingTokenAsync(
+        string rawToken,
+        string? expectedOrigin,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Initiates a 6-digit Quick Connect authorization request for a mobile client. Stores only
+    /// SHA-256 hashes of the code and polling secret and enforces per-IP rate limiting.
+    /// </summary>
+    Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(
+        string? ip,
+        string? userAgent,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Approves or denies a pending 6-digit Quick Connect request on behalf of a signed-in user.
+    /// Enforces both per-account and per-IP rate limiting.
+    /// </summary>
+    Task<QuickConnectDecisionResult> RespondQuickConnectAsync(
+        Guid userId,
+        string code,
+        bool approve,
+        string? ip,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Polls a Quick Connect request by its client-held secret. When approved, atomically marks
+    /// the request consumed and creates a new session for the approving user.
+    /// </summary>
+    Task<QuickConnectPollResult> PollQuickConnectAsync(
+        string secret,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct);
 }
 
 public sealed record RequestLinkResult(string? DevMagicLinkUrl);
@@ -180,3 +234,73 @@ public enum RemovePasswordStatus
 }
 
 public sealed record RemovePasswordResult(RemovePasswordStatus Status, int? RetryAfterSeconds = null);
+
+public enum PairingTokenCreateStatus
+{
+    Succeeded,
+    InvalidOrigin,
+    RateLimited,
+    UserUnavailable,
+}
+
+public sealed record PairingTokenCreateResult(
+    PairingTokenCreateStatus Status,
+    string? RawToken = null,
+    string? Origin = null,
+    DateTime? ExpiresAtUtc = null,
+    int? TtlSeconds = null,
+    int? RetryAfterSeconds = null);
+
+public enum PairingExchangeStatus
+{
+    Succeeded,
+    InvalidOrExpired,
+    RateLimited,
+}
+
+public sealed record PairingExchangeResult(
+    PairingExchangeStatus Status,
+    Session? Session = null,
+    int? RetryAfterSeconds = null);
+
+public enum QuickConnectInitiateStatus
+{
+    Succeeded,
+    RateLimited,
+}
+
+public sealed record QuickConnectInitiateResult(
+    QuickConnectInitiateStatus Status,
+    string? Code = null,
+    string? Secret = null,
+    DateTime? ExpiresAtUtc = null,
+    int? TtlSeconds = null,
+    int? RetryAfterSeconds = null);
+
+public enum QuickConnectDecisionStatus
+{
+    Approved,
+    Denied,
+    InvalidOrExpired,
+    RateLimited,
+    UserUnavailable,
+}
+
+public sealed record QuickConnectDecisionResult(
+    QuickConnectDecisionStatus Status,
+    int? RetryAfterSeconds = null);
+
+public enum QuickConnectPollStatus
+{
+    Pending,
+    Approved,
+    Denied,
+    InvalidOrExpired,
+    RateLimited,
+}
+
+public sealed record QuickConnectPollResult(
+    QuickConnectPollStatus Status,
+    Session? Session = null,
+    DateTime? ExpiresAtUtc = null,
+    int? RetryAfterSeconds = null);

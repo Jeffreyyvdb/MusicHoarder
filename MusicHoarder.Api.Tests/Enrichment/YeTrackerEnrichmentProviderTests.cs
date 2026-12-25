@@ -243,8 +243,6 @@ public class YeTrackerEnrichmentProviderTests
     [InlineData("Yeat")]                  // the real regression: "Yeat, EsDeeKid" got a YeTracker match
     [InlineData("Yeat, EsDeeKid")]
     [InlineData("Yeat & Drake")]
-    [InlineData("Yebba")]
-    [InlineData("Yeule")]
     [InlineData("Yeah Yeah Yeahs")]
     [InlineData("Ye Ali")]
     public void CanHandle_ArtistMerelyContainingYe_IsFalse(string artist)

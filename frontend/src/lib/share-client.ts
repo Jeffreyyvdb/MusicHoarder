@@ -31,11 +31,12 @@ export interface ShareTrack {
 }
 
 export interface SharePayload {
-  scope: 'Song' | 'Album';
-  sharedSongId: number;
+  scope: 'Song' | 'Album' | 'Playlist';
+  sharedSongId?: number | null;
   /** Presentation skin active when the owner shared the link (e.g. `'hardware'` for SPEC-01). */
   skin?: string | null;
   album: { title?: string | null; artist?: string | null; year?: number | null };
+  playlist?: { title: string } | null;
   tracks: ShareTrack[];
 }
 
@@ -223,6 +224,12 @@ function eventData(fields: Record<string, string | null | undefined>): Record<st
  */
 export function shareOpenEventData(payload: SharePayload): Record<string, string> {
   const shared = payload.tracks.find((t) => t.id === payload.sharedSongId) ?? payload.tracks[0];
+  if (payload.scope === 'Playlist') {
+    return eventData({
+      scope: 'playlist',
+      title: payload.playlist?.title ?? shared?.title
+    });
+  }
   const isAlbum = payload.scope === 'Album';
   return eventData({
     scope: isAlbum ? 'album' : 'song',
@@ -233,11 +240,19 @@ export function shareOpenEventData(payload: SharePayload): Record<string, string
   });
 }
 
-/** `share-play`'s properties: the track that started, and the album when the link shares one. */
+/** `share-play`'s properties: the track that started, and the album/playlist when the link shares one. */
 export function sharePlayEventData(
   payload: SharePayload,
   track: ShareTrack
 ): Record<string, string> {
+  if (payload.scope === 'Playlist') {
+    return eventData({
+      scope: 'playlist',
+      title: track.title,
+      artist: track.artist,
+      playlist: payload.playlist?.title
+    });
+  }
   const isAlbum = payload.scope === 'Album';
   return eventData({
     scope: isAlbum ? 'album' : 'song',

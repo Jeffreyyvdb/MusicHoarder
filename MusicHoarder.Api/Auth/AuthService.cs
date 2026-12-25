@@ -46,6 +46,7 @@ public sealed class AuthService : IAuthService
     private readonly SemaphoreSlim _setupLock = new(1, 1);
     private readonly ConcurrentDictionary<Guid, PasswordAttemptBucket> _accountPasswordAttempts = new();
     private readonly ConcurrentDictionary<string, PasswordAttemptBucket> _passwordAttempts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PasswordAttemptBucket> _pairingRateLimits = new(StringComparer.Ordinal);
 
     // Bumped by every invalidation. A resolution only goes into the cache when no invalidation
     // happened while it was reading: otherwise a read that saw the session just before a revoke
@@ -395,6 +396,7 @@ public sealed class AuthService : IAuthService
         var revokeAll = allForUser && session.UserId != WellKnownUsers.DemoId;
         if (revokeAll)
         {
+            await EndOpenPairingsAsync(db, session.UserId, nowUtc, ct).ConfigureAwait(false);
             var all = await db.Sessions
                 .Where(s => s.UserId == session.UserId && s.RevokedAtUtc == null)
                 .ToListAsync(ct).ConfigureAwait(false);
@@ -810,6 +812,8 @@ public sealed class AuthService : IAuthService
             if (newPassword.Length > MaximumPasswordLength)
                 return new UpdatePasswordResult(UpdatePasswordStatus.PasswordTooLong);
 
+            if (revokeOtherSessions)
+                await EndOpenPairingsAsync(db, user.Id, nowUtc, ct).ConfigureAwait(false);
             user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
 
             var revokedCount = 0;
@@ -1113,4 +1117,437 @@ public sealed class AuthService : IAuthService
 
     internal static byte[] Sha256(string value) =>
         SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
+
+    public async Task<PairingTokenCreateResult> CreatePairingTokenAsync(
+        Guid userId,
+        string origin,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct)
+    {
+        var normalizedOrigin = NormalizeOrigin(origin);
+        if (normalizedOrigin is null)
+            return new PairingTokenCreateResult(PairingTokenCreateStatus.InvalidOrigin);
+
+        var nowUtc = DateTime.UtcNow;
+        var opts = _options.CurrentValue;
+        var window = TimeSpan.FromMinutes(Math.Clamp(opts.PairingRateLimitWindowMinutes, 1, 60));
+        var retryAfter = CheckAndRecordRateLimit($"pair-create:{userId:N}", opts.PairingCreateLimitPerWindow, window, nowUtc);
+        if (retryAfter is > 0)
+            return new PairingTokenCreateResult(PairingTokenCreateStatus.RateLimited, RetryAfterSeconds: retryAfter);
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var user = await db.Users
+            .FirstOrDefaultAsync(u => u.Id == userId && !u.IsDisabled && u.DeletedAtUtc == null, ct)
+            .ConfigureAwait(false);
+        if (user is null || user.Role == UserRole.Demo)
+            return new PairingTokenCreateResult(PairingTokenCreateStatus.UserUnavailable);
+
+        // Revoke any prior unconsumed pairing tokens for this user so only the newest QR code is valid.
+        var prior = await db.PairingTokens
+            .Where(t => t.UserId == user.Id && t.ConsumedAtUtc == null && t.ExpiresAtUtc > nowUtc)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var existing in prior)
+            existing.ConsumedAtUtc = nowUtc;
+
+        var ttlMinutes = Math.Clamp(opts.PairingTokenTtlMinutes, 1, 5);
+        var expiresAtUtc = nowUtc.AddMinutes(ttlMinutes);
+        var rawToken = GenerateRawToken();
+        var entity = new PairingToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            TokenHash = Sha256(rawToken),
+            Origin = normalizedOrigin,
+            IssuedAtUtc = nowUtc,
+            ExpiresAtUtc = expiresAtUtc,
+            RequestedFromIp = ClampIp(ip),
+            RequestedUserAgent = ClampUserAgent(userAgent),
+        };
+        db.PairingTokens.Add(entity);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        return new PairingTokenCreateResult(
+            PairingTokenCreateStatus.Succeeded,
+            RawToken: rawToken,
+            Origin: normalizedOrigin,
+            ExpiresAtUtc: expiresAtUtc,
+            TtlSeconds: ttlMinutes * 60);
+    }
+
+    public async Task<PairingExchangeResult> ExchangePairingTokenAsync(
+        string rawToken,
+        string? expectedOrigin,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct)
+    {
+        var nowUtc = DateTime.UtcNow;
+        var opts = _options.CurrentValue;
+        var window = TimeSpan.FromMinutes(Math.Clamp(opts.PairingRateLimitWindowMinutes, 1, 60));
+        var ipKey = NormalizeIpKey(ip);
+        var retryAfter = CheckAndRecordRateLimit($"pair-exchange:{ipKey}", opts.PairingExchangeLimitPerIpPerWindow, window, nowUtc);
+        if (retryAfter is > 0)
+            return new PairingExchangeResult(PairingExchangeStatus.RateLimited, RetryAfterSeconds: retryAfter);
+
+        if (string.IsNullOrWhiteSpace(rawToken))
+            return new PairingExchangeResult(PairingExchangeStatus.InvalidOrExpired);
+
+        var hash = Sha256(rawToken.Trim());
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var token = await db.PairingTokens
+            .Include(t => t.User)
+            .FirstOrDefaultAsync(t => t.TokenHash == hash, ct)
+            .ConfigureAwait(false);
+
+        if (token is null || !token.IsConsumable(nowUtc) || token.User is null || token.User.IsDisabled || token.User.DeletedAtUtc != null || token.User.Role == UserRole.Demo)
+            return new PairingExchangeResult(PairingExchangeStatus.InvalidOrExpired);
+
+        if (!string.IsNullOrWhiteSpace(expectedOrigin))
+        {
+            var normalizedExpected = NormalizeOrigin(expectedOrigin);
+            if (normalizedExpected is null || !string.Equals(normalizedExpected, token.Origin, StringComparison.OrdinalIgnoreCase))
+                return new PairingExchangeResult(PairingExchangeStatus.InvalidOrExpired);
+        }
+
+        token.ConsumedAtUtc = nowUtc;
+        token.User.LastLoginAtUtc = nowUtc;
+        var session = CreateSession(token.UserId, ip, userAgent, nowUtc);
+        db.Sessions.Add(session);
+
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return new PairingExchangeResult(PairingExchangeStatus.InvalidOrExpired);
+        }
+
+        return new PairingExchangeResult(PairingExchangeStatus.Succeeded, Session: session);
+    }
+
+    public async Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(
+        string? ip,
+        string? userAgent,
+        CancellationToken ct)
+    {
+        var nowUtc = DateTime.UtcNow;
+        var opts = _options.CurrentValue;
+        var window = TimeSpan.FromMinutes(Math.Clamp(opts.PairingRateLimitWindowMinutes, 1, 60));
+        var ipKey = NormalizeIpKey(ip);
+        var retryAfter = CheckAndRecordRateLimit($"qc-init:{ipKey}", opts.QuickConnectInitiateLimitPerIpPerWindow, window, nowUtc);
+        if (retryAfter is > 0)
+            return new QuickConnectInitiateResult(QuickConnectInitiateStatus.RateLimited, RetryAfterSeconds: retryAfter);
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        // Clean up expired rows to keep CodeHash space fresh and table bounded.
+        var expired = await db.QuickConnectRequests
+            .Where(r => r.ExpiresAtUtc <= nowUtc)
+            .OrderBy(r => r.ExpiresAtUtc)
+            .Take(100)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (expired.Count > 0)
+        {
+            db.QuickConnectRequests.RemoveRange(expired);
+            await db.SaveSkippingVanishedRowsAsync(ct).ConfigureAwait(false);
+        }
+
+        var ttlMinutes = Math.Clamp(opts.QuickConnectTtlMinutes, 1, 5);
+        var expiresAtUtc = nowUtc.AddMinutes(ttlMinutes);
+        var secret = GenerateRawToken();
+        var secretHash = Sha256(secret);
+
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+            var codeHash = Sha256(code);
+            var exists = await db.QuickConnectRequests
+                .AnyAsync(r => r.CodeHash == codeHash, ct)
+                .ConfigureAwait(false);
+            if (exists) continue;
+
+            var entity = new QuickConnectRequest
+            {
+                Id = Guid.NewGuid(),
+                CodeHash = codeHash,
+                SecretHash = secretHash,
+                Status = QuickConnectStatus.Pending,
+                IssuedAtUtc = nowUtc,
+                ExpiresAtUtc = expiresAtUtc,
+                RequestedFromIp = ClampIp(ip),
+                RequestedUserAgent = ClampUserAgent(userAgent),
+            };
+            db.QuickConnectRequests.Add(entity);
+            try
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                return new QuickConnectInitiateResult(
+                    QuickConnectInitiateStatus.Succeeded,
+                    Code: code,
+                    Secret: secret,
+                    ExpiresAtUtc: expiresAtUtc,
+                    TtlSeconds: ttlMinutes * 60);
+            }
+            catch (DbUpdateException)
+            {
+                db.Entry(entity).State = EntityState.Detached;
+            }
+        }
+
+        return new QuickConnectInitiateResult(QuickConnectInitiateStatus.RateLimited, RetryAfterSeconds: 5);
+    }
+
+    public async Task<QuickConnectDecisionResult> RespondQuickConnectAsync(
+        Guid userId,
+        string code,
+        bool approve,
+        string? ip,
+        CancellationToken ct)
+    {
+        var nowUtc = DateTime.UtcNow;
+        var opts = _options.CurrentValue;
+        var window = TimeSpan.FromMinutes(Math.Clamp(opts.PairingRateLimitWindowMinutes, 1, 60));
+
+        var userRetry = CheckAndRecordRateLimit($"qc-approve-user:{userId:N}", opts.QuickConnectApproveLimitPerWindow, window, nowUtc);
+        if (userRetry is > 0)
+            return new QuickConnectDecisionResult(QuickConnectDecisionStatus.RateLimited, RetryAfterSeconds: userRetry);
+
+        var ipRetry = CheckAndRecordRateLimit($"qc-approve-ip:{NormalizeIpKey(ip)}", opts.QuickConnectApproveLimitPerWindow, window, nowUtc);
+        if (ipRetry is > 0)
+            return new QuickConnectDecisionResult(QuickConnectDecisionStatus.RateLimited, RetryAfterSeconds: ipRetry);
+
+        var normalizedCode = NormalizeQuickConnectCode(code);
+        if (normalizedCode is null)
+            return new QuickConnectDecisionResult(QuickConnectDecisionStatus.InvalidOrExpired);
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var user = await db.Users
+            .FirstOrDefaultAsync(u => u.Id == userId && !u.IsDisabled && u.DeletedAtUtc == null, ct)
+            .ConfigureAwait(false);
+        if (user is null || user.Role == UserRole.Demo)
+            return new QuickConnectDecisionResult(QuickConnectDecisionStatus.UserUnavailable);
+
+        var codeHash = Sha256(normalizedCode);
+        var request = await db.QuickConnectRequests
+            .FirstOrDefaultAsync(r => r.CodeHash == codeHash, ct)
+            .ConfigureAwait(false);
+
+        if (request is null || !request.IsPending(nowUtc))
+            return new QuickConnectDecisionResult(QuickConnectDecisionStatus.InvalidOrExpired);
+
+        request.Status = approve ? QuickConnectStatus.Approved : QuickConnectStatus.Denied;
+        request.ApprovedByUserId = user.Id;
+        request.ApprovedAtUtc = nowUtc;
+
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return new QuickConnectDecisionResult(QuickConnectDecisionStatus.InvalidOrExpired);
+        }
+
+        return new QuickConnectDecisionResult(approve ? QuickConnectDecisionStatus.Approved : QuickConnectDecisionStatus.Denied);
+    }
+
+    public async Task<QuickConnectPollResult> PollQuickConnectAsync(
+        string secret,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct)
+    {
+        var nowUtc = DateTime.UtcNow;
+        var opts = _options.CurrentValue;
+        var window = TimeSpan.FromMinutes(Math.Clamp(opts.PairingRateLimitWindowMinutes, 1, 60));
+        var retryAfter = CheckAndRecordRateLimit($"qc-poll:{NormalizeIpKey(ip)}", opts.QuickConnectPollLimitPerIpPerWindow, window, nowUtc);
+        if (retryAfter is > 0)
+            return new QuickConnectPollResult(QuickConnectPollStatus.RateLimited, RetryAfterSeconds: retryAfter);
+
+        if (string.IsNullOrWhiteSpace(secret))
+            return new QuickConnectPollResult(QuickConnectPollStatus.InvalidOrExpired);
+
+        var secretHash = Sha256(secret.Trim());
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var request = await db.QuickConnectRequests
+            .Include(r => r.ApprovedByUser)
+            .FirstOrDefaultAsync(r => r.SecretHash == secretHash, ct)
+            .ConfigureAwait(false);
+
+        if (request is null || request.ConsumedAtUtc is not null || request.ExpiresAtUtc <= nowUtc)
+            return new QuickConnectPollResult(QuickConnectPollStatus.InvalidOrExpired);
+
+        if (request.Status == QuickConnectStatus.Pending)
+            return new QuickConnectPollResult(QuickConnectPollStatus.Pending, ExpiresAtUtc: request.ExpiresAtUtc);
+
+        if (request.Status == QuickConnectStatus.Denied)
+        {
+            request.ConsumedAtUtc = nowUtc;
+            try
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return new QuickConnectPollResult(QuickConnectPollStatus.InvalidOrExpired);
+            }
+            return new QuickConnectPollResult(QuickConnectPollStatus.Denied);
+        }
+
+        if (!request.IsConsumable(nowUtc) || request.ApprovedByUser is null || request.ApprovedByUser.IsDisabled || request.ApprovedByUser.DeletedAtUtc != null || request.ApprovedByUser.Role == UserRole.Demo)
+            return new QuickConnectPollResult(QuickConnectPollStatus.InvalidOrExpired);
+
+        request.Status = QuickConnectStatus.Consumed;
+        request.ConsumedAtUtc = nowUtc;
+        request.ApprovedByUser.LastLoginAtUtc = nowUtc;
+        var session = CreateSession(request.ApprovedByUserId!.Value, ip, userAgent, nowUtc);
+        db.Sessions.Add(session);
+
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return new QuickConnectPollResult(QuickConnectPollStatus.InvalidOrExpired);
+        }
+
+        return new QuickConnectPollResult(QuickConnectPollStatus.Approved, Session: session);
+    }
+
+    /// <summary>
+    /// Ends the QR codes and approved Quick Connect codes of an account that is being signed out
+    /// everywhere: each could still make a session. Run it before the sessions are read. One that is
+    /// spent at this moment has then either saved its session, which that read finds, or fails.
+    /// </summary>
+    private static async Task EndOpenPairingsAsync(MusicHoarderDbContext db, Guid userId, DateTime nowUtc, CancellationToken ct)
+    {
+        var tokens = await db.PairingTokens
+            .Where(t => t.UserId == userId && t.ConsumedAtUtc == null && t.ExpiresAtUtc > nowUtc)
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var token in tokens)
+        {
+            token.ConsumedAtUtc = nowUtc;
+            await SaveUnlessSpentAsync(token).ConfigureAwait(false);
+        }
+
+        var requests = await db.QuickConnectRequests
+            .Where(r => r.ApprovedByUserId == userId && r.Status == QuickConnectStatus.Approved
+                && r.ConsumedAtUtc == null && r.ExpiresAtUtc > nowUtc)
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var request in requests)
+        {
+            request.ConsumedAtUtc = nowUtc;
+            await SaveUnlessSpentAsync(request).ConfigureAwait(false);
+        }
+
+        async Task SaveUnlessSpentAsync(object row)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.Entry(row).State = EntityState.Detached;
+            }
+        }
+    }
+
+    internal static string? NormalizeOrigin(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri)) return null;
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (string.IsNullOrWhiteSpace(uri.Host)) return null;
+
+        var scheme = uri.Scheme.ToLowerInvariant();
+        var host = uri.Host.ToLowerInvariant();
+        var portPart = uri.IsDefaultPort ? string.Empty : $":{uri.Port}";
+        return $"{scheme}://{host}{portPart}";
+    }
+
+    internal static string? NormalizeQuickConnectCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        Span<char> digits = stackalloc char[6];
+        var count = 0;
+        foreach (var ch in raw)
+        {
+            if (char.IsWhiteSpace(ch) || ch == '-') continue;
+            if (ch < '0' || ch > '9') return null;
+            if (count >= 6) return null;
+            digits[count++] = ch;
+        }
+        return count == 6 ? new string(digits) : null;
+    }
+
+    private static string NormalizeIpKey(string? ip) =>
+        string.IsNullOrWhiteSpace(ip) ? "unknown" : ip.Trim().ToLowerInvariant();
+
+    private static string? ClampIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return null;
+        var trimmed = ip.Trim();
+        return trimmed.Length <= 64 ? trimmed : trimmed[..64];
+    }
+
+    private int? CheckAndRecordRateLimit(string key, int maxAttempts, TimeSpan window, DateTime nowUtc)
+    {
+        var cutoff = nowUtc - window;
+        if (_pairingRateLimits.Count >= MaxTrackedAttemptBuckets && !_pairingRateLimits.ContainsKey(key))
+        {
+            SweepPairingRateLimits(cutoff);
+            if (_pairingRateLimits.Count >= MaxTrackedAttemptBuckets)
+            {
+                var oldest = _pairingRateLimits.Keys.Take(Math.Max(1, _pairingRateLimits.Count - MaxTrackedAttemptBuckets + 1)).ToList();
+                foreach (var k in oldest)
+                    _pairingRateLimits.TryRemove(k, out _);
+            }
+        }
+
+        var bucket = _pairingRateLimits.GetOrAdd(key, _ => new PasswordAttemptBucket());
+        lock (bucket.Sync)
+        {
+            bucket.FailedAtUtc.RemoveAll(t => t <= cutoff);
+            if (bucket.FailedAtUtc.Count >= maxAttempts)
+            {
+                var oldest = bucket.FailedAtUtc[0];
+                var retryAfter = Math.Max(1, (int)Math.Ceiling((oldest + window - nowUtc).TotalSeconds));
+                return retryAfter;
+            }
+            bucket.FailedAtUtc.Add(nowUtc);
+            return null;
+        }
+    }
+
+    private void SweepPairingRateLimits(DateTime cutoff)
+    {
+        foreach (var pair in _pairingRateLimits)
+        {
+            bool empty;
+            lock (pair.Value.Sync)
+            {
+                pair.Value.FailedAtUtc.RemoveAll(t => t <= cutoff);
+                empty = pair.Value.FailedAtUtc.Count == 0;
+            }
+            if (empty)
+                _pairingRateLimits.TryRemove(pair.Key, out _);
+        }
+    }
 }

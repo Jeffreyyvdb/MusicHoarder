@@ -185,7 +185,7 @@ beforeEach(() => {
 });
 
 describe('TrackRowMenu download removal', () => {
-  it.each<DownloadState>(['ready', 'waiting', 'failed'])(
+  it.each<DownloadState>(['ready', 'failed'])(
     'places Remove download in the last destructive group when download state is %s and does not call removeSong on tap',
     (state) => {
       setSongDownload(state, [

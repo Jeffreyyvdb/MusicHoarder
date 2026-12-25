@@ -178,11 +178,19 @@ public class SpotifyPlaylistArchiveClientTests
                 await release.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             };
-        // Found the first time only: a second lookup would lose the cover.
+        // Found the first time only: a second lookup would lose the cover. Either call can make the first
+        // one, and both can get a slot at once, so a second lookup answers after the cover is stored.
+        var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lookups = 0;
-        stub.Routes[OEmbed + IdA] = () => new HttpResponseMessage(Interlocked.Increment(ref lookups) == 1 ? HttpStatusCode.OK : HttpStatusCode.NotFound)
+        stub.AsyncRoutes[OEmbed + IdA] = async ct =>
         {
-            Content = new StringContent("""{ "thumbnail_url": "https://image-cdn.spotifycdn.com/x" }"""),
+            if (Interlocked.Increment(ref lookups) == 1)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{ "thumbnail_url": "https://image-cdn.spotifycdn.com/x" }"""),
+                };
+            await stored.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         };
         var client = CreateClient(stub, Old);
 
@@ -191,9 +199,11 @@ public class SpotifyPlaylistArchiveClientTests
         var second = client.GetCoverUrlAsync(IdA, default);
         release.SetResult();
         await Task.WhenAll(slow);
+        await Task.WhenAny(first, second);
+        stored.SetResult();
 
         Assert.Equal("https://image-cdn.spotifycdn.com/x", await first);
-        await second;
+        Assert.Equal("https://image-cdn.spotifycdn.com/x", await second);
         Assert.Equal("https://image-cdn.spotifycdn.com/x", await client.GetCoverUrlAsync(IdA, default));
     }
 

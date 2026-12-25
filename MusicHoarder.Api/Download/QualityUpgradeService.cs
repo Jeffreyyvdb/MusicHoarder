@@ -69,18 +69,24 @@ public class QualityUpgradeService(
         RejectCleanDownload? rejectClean = null;
         if (request.Goal == UpgradeGoal.ExplicitEdition)
         {
-            var verdict = await db.CleanEditChecks
+            var check = await db.CleanEditChecks
                 .IgnoreQueryFilters()
                 .Where(c => c.SongId == song.Id)
-                .Select(c => (CleanEditVerdict?)c.Verdict)
+                .Select(c => new { c.Verdict, c.KeptClean })
                 .FirstOrDefaultAsync(ct);
-            if (verdict is not (CleanEditVerdict.CleanMaster or CleanEditVerdict.MutedWords))
+            if (check is null || check.Verdict is not (CleanEditVerdict.CleanMaster or CleanEditVerdict.MutedWords))
             {
                 request.MarkTerminal(UpgradeRequestStatus.Cancelled, "the song is no longer found to be a clean edit");
                 await db.SaveChangesAsync(ct);
                 return true;
             }
-            rejectClean = RejectCleanFor(song, verdict.Value);
+            if (check.KeptClean)
+            {
+                request.MarkTerminal(UpgradeRequestStatus.Cancelled, "the clean edit was marked as kept");
+                await db.SaveChangesAsync(ct);
+                return true;
+            }
+            rejectClean = RejectCleanFor(song, check.Verdict);
         }
         var floor = new UpgradeFloor(
             AudioQuality.TierFor(song.Extension), AudioQuality.Score(song), song.DurationMs, rejectClean);
@@ -141,6 +147,16 @@ public class QualityUpgradeService(
                 if (rejectClean is not null && result.Success && result.FilePath is not null
                     && await rejectClean(result.FilePath, ct) is { } rejection)
                     result = DownloadResult.Missing(rejection);
+
+                // "Keep" may have been chosen while this was searching and downloading.
+                if (rejectClean is not null && result.Success && result.FilePath is not null
+                    && await db.CleanEditChecks.IgnoreQueryFilters().AnyAsync(c => c.SongId == song.Id && c.KeptClean, ct))
+                {
+                    DeleteDownload(result.FilePath);
+                    request.MarkTerminal(UpgradeRequestStatus.Cancelled, "the clean edit was marked as kept");
+                    await db.SaveChangesAsync(ct);
+                    return true;
+                }
 
                 if (result.Success && result.FilePath is not null)
                 {

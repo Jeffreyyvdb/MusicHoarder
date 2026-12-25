@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { buildQrSvgData, generateQrMatrix } from './qr-svg.ts';
+
+describe('qr-svg', () => {
+  it('encodes a pairing deep link into a valid square matrix with finder patterns', () => {
+    const payload =
+      'musichoarder://pair?url=https%3A%2F%2Fmusic.example.com&token=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde';
+    const matrix = generateQrMatrix(payload);
+
+    expect(matrix.length).toBeGreaterThanOrEqual(29);
+    expect(matrix.every((row) => row.length === matrix.length)).toBe(true);
+
+    // Top-left 7x7 finder border is dark
+    for (let i = 0; i < 7; i += 1) {
+      expect(matrix[0][i]).toBe(true);
+      expect(matrix[6][i]).toBe(true);
+      expect(matrix[i][0]).toBe(true);
+      expect(matrix[i][6]).toBe(true);
+    }
+    // Center 3x3 of top-left finder is dark
+    expect(matrix[3][3]).toBe(true);
+    // Separator around top-left finder is light
+    expect(matrix[7][0]).toBe(false);
+    expect(matrix[0][7]).toBe(false);
+  });
+
+  it('produces deterministic SVG path data with quiet zone', () => {
+    const payload = 'musichoarder://pair?url=http%3A%2F%2F192.168.1.50%3A3000&token=test-token-123';
+    const first = buildQrSvgData(payload);
+    const second = buildQrSvgData(payload);
+
+    expect(first).toEqual(second);
+    expect(first.viewBox).toBe(`0 0 ${first.size} ${first.size}`);
+    expect(first.path.startsWith('M4 4h1v1h-1z')).toBe(true);
+  });
+});

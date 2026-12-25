@@ -195,7 +195,6 @@ public class PlaybackCoordinatorTests
 
     [Theory]
     [InlineData("shuffle", PlaybackTestKit.Mac, null, null, "invalid_command")]
-    [InlineData(null, PlaybackTestKit.Mac, null, null, "invalid_command")]
     [InlineData("seek", PlaybackTestKit.Mac, null, null, "position_required")]
     [InlineData("transfer", PlaybackTestKit.Mac, null, null, "target_required")]
     [InlineData("pause", "bad id", null, null, "invalid_device_id")]

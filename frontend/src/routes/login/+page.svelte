@@ -52,6 +52,7 @@
   // page must not render whatever a crafted ?error= says.
   const CALLBACK_ERRORS: Record<string, string> = {
     link: 'That sign-in link has expired or was already used. Enter your email to get a new one.',
+    pair: 'That pairing code has expired or was already used. Generate a new QR code in web settings and try again.',
     signin: "Sign-in didn't go through. Try again, or ask for a new link."
   };
 
@@ -882,6 +883,10 @@
             {@render passkeyButton(false)}
           </div>
         {/if}
+        <PublicButton href="/auth/quick-connect" variant="gray" size="default" class={BIG}>
+          <KeyRound class="size-5 md:size-4" aria-hidden="true" />
+          Sign in with Quick Connect
+        </PublicButton>
       {/if}
 
       <div class="flex flex-col gap-2">

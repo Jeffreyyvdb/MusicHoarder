@@ -109,7 +109,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 |----------|:-------:|---------|
 | `MUSICHOARDER_VERSION` | `latest` | Pin a release (`2`, `2.5`, `2.5.1`) instead of `latest`. See [Updating](#updating). |
 | `DEMO_USER_EMAIL` | `demo@musichoarder.local` | Read-only demo account address. |
-| `PUID` / `PGID` | — (root) | Run the API as this user and group instead of root. Every writable mount (the destination library, `musichoarder-dpkeys`, downloads and `musichoarder-content` volumes, a Soulseek downloads dir) must already belong to that user: nothing changes owners for you. Leave empty on an existing install unless you `chown` those first. |
+| `PUID` / `PGID` | — (root) | Run the API as this user and group instead of root. Every writable mount (the destination library, `musichoarder-dpkeys`, `musichoarder-playlist-covers`, downloads and `musichoarder-content` volumes, a Soulseek downloads dir) must already belong to that user: nothing changes owners for you. Leave empty on an existing install unless you `chown` those first. |
 | `AUTO_SCAN_INTERVAL_MINUTES` | `15` | How often the source library is re-scanned so newly copied files are picked up without clicking Scan. `0` disables it. |
 | `SCAN_SETTLE_SECONDS` | `60` | How long a file must sit untouched before a scan will index it, so a scan landing mid-copy doesn't index a half-written file. `0` disables the guard. |
 | `STREAM_CACHE_MAX_MB` | `8192` | Most disk space, in MB, for songs decoded for players that cannot play the original file (Opus on an iPhone). A four-minute song takes 46 MB until it is evicted, least recently played first. It lives inside the API container, always leaves 5 GB of the disk free, and is emptied on restart. `0` turns it off, which limits how many people can listen that way at once. |
@@ -320,8 +320,8 @@ prefer declarative management.
   to be the clean edit, or has muted words, it looks for the explicit original through your download
   chain and replaces the file once a copy passes the same comparison. A lossless file is only
   replaced by a lossless one, so yt-dlp serves lossy songs only. Songs from your own source library
-  are reported but never replaced. Set `MusicEnricher__EnableAutomaticExplicitUpgrades=false` on the
-  API to turn it off.
+  are reported but never replaced. Toggle **Automatic replacement** on the **Clean edits** page, or
+  set `MusicEnricher__EnableAutomaticExplicitUpgrades=false` on the API to change the default.
 - **Streaming-FLAC acquisition (`spotiflac`)** — *legally grey, off by default.* MusicHoarder can
   fetch true-lossless FLAC for wishlist downloads via an **acquisition sidecar** (a small FastAPI
   wrapper around the [`SpotiFLAC`](https://pypi.org/project/SpotiFLAC/) module, in
@@ -381,7 +381,7 @@ set `MUSICHOARDER_VERSION` in `.env` (no leading `v`):
 
 ## Backups
 
-Two named volumes hold state worth backing up:
+Three named volumes hold state worth backing up:
 
 - **`postgres-data`** — your catalog: scan results, matches, review decisions, lyrics. Back this
   up (e.g. `docker compose exec postgres pg_dump -U musichoarder musichoarderdb > backup.sql`).
@@ -390,6 +390,8 @@ Two named volumes hold state worth backing up:
   (sign in and connect again); it's not catastrophic, but persisting it keeps both across restarts.
   Back it up next to the database, but keep the two apart: a database dump alone holds no usable
   Spotify token.
+- **`musichoarder-playlist-covers`** — the covers people uploaded for their playlists. The database
+  only holds their paths.
 
 Your **source** library is read-only and never touched. The **destination** library is fully
 regenerable from the source + catalog, so it doesn't strictly need backing up.

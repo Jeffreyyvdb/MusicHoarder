@@ -95,14 +95,15 @@
     retriedState && retriedState.token === data.token ? retriedState.errorKind : data.errorKind
   );
   const tracks = $derived(payload?.tracks ?? []);
-  // A one-track album has no tracklist or queue to shuffle, so treat multi-track shares as album UI.
+  const isPlaylistShare = $derived(payload?.scope === 'Playlist');
+  // A one-track album/playlist has no tracklist or queue to shuffle, so treat multi-track shares as collection UI.
   const isAlbumShare = $derived(tracks.length > 1);
   const tracksById = $derived(new Map(tracks.map((t) => [t.id, t])));
 
   // The track whose art/metadata/lyrics/video the player is presenting. Starts at the shared song
-  // and follows playback as this share's own album queue advances.
+  // (or first playlist track) and follows playback as this share's queue advances.
   let followedId = $state<number | null>(null);
-  const activeId = $derived(followedId ?? payload?.sharedSongId ?? -1);
+  const activeId = $derived(followedId ?? payload?.sharedSongId ?? tracks[0]?.id ?? -1);
   const activeTrack = $derived(tracks.find((t) => t.id === activeId) ?? tracks[0]);
 
   $effect(() => {
@@ -165,11 +166,21 @@
   const showVideoBackdropToggle = $derived(Boolean(activeTrack?.hasVideo) && !reduceMotion.current);
   const surface = $derived(skinLook('bg-black', 'bg-background', forcedHardware));
 
-  const albumArtist = $derived(payload?.album.artist ?? activeTrack?.artist ?? 'Unknown artist');
+  const albumArtist = $derived(
+    isPlaylistShare
+      ? (activeTrack?.artist ?? 'Unknown artist')
+      : (payload?.album.artist ?? activeTrack?.artist ?? 'Unknown artist')
+  );
   const displayArtist = $derived(activeTrack?.artist ?? albumArtist);
-  const albumTitle = $derived(payload?.album.title ?? activeTrack?.title ?? '');
+  const albumTitle = $derived(
+    isPlaylistShare
+      ? (payload?.playlist?.title ?? 'Playlist')
+      : (payload?.album.title ?? activeTrack?.title ?? '')
+  );
   const albumLabel = $derived(
-    [payload?.album.title, payload?.album.year].filter(Boolean).join(' · ')
+    isPlaylistShare
+      ? (payload?.playlist?.title ?? '')
+      : [payload?.album.title, payload?.album.year].filter(Boolean).join(' · ')
   );
 
   const coverUrl = $derived(
@@ -182,9 +193,11 @@
   const ogImage = $derived(coverUrl ? new URL(coverUrl, page.url.origin).href : null);
   const pageTitle = $derived(
     payload && activeTrack
-      ? isAlbumShare
-        ? `${payload.album.title ?? 'Album'} — ${albumArtist}`
-        : `${activeTrack.title} — ${displayArtist}`
+      ? isPlaylistShare
+        ? (payload.playlist?.title ?? 'Playlist')
+        : isAlbumShare
+          ? `${payload.album.title ?? 'Album'} — ${albumArtist}`
+          : `${activeTrack.title} — ${displayArtist}`
       : 'Shared music'
   );
 
@@ -234,10 +247,10 @@
     return {
       id: track.id,
       title: track.title,
-      artist: track.artist ?? albumArtist,
+      artist: track.artist ?? (isPlaylistShare ? 'Unknown artist' : albumArtist),
       streamUrl: shareStreamUrl(data.token, track.id),
       coverUrl: track.hasCoverArt ? shareCoverUrl(data.token, track.id) : null,
-      album: payload?.album.title ?? null,
+      album: isPlaylistShare ? (payload?.playlist?.title ?? null) : (payload?.album.title ?? null),
       format: formatOf(track.extension),
       durationSeconds: track.durationMs ? track.durationMs / 1000 : null
     };
@@ -707,13 +720,15 @@
     />
   {/if}
   {#if payload && activeTrack}
-    <meta property="og:type" content="music.song" />
+    <meta property="og:type" content={isPlaylistShare ? 'music.playlist' : 'music.song'} />
     <meta property="og:title" content={pageTitle} />
     <meta
       property="og:description"
-      content={isAlbumShare
-        ? `Listen to ${formatCount(tracks.length, 'track')}, shared from a MusicHoarder library.`
-        : `Listen to “${activeTrack.title}”, shared from a MusicHoarder library.`}
+      content={isPlaylistShare
+        ? `Listen to ${formatCount(tracks.length, 'track')} in this playlist, shared from a MusicHoarder library.`
+        : isAlbumShare
+          ? `Listen to ${formatCount(tracks.length, 'track')}, shared from a MusicHoarder library.`
+          : `Listen to “${activeTrack.title}”, shared from a MusicHoarder library.`}
     />
     {#if ogImage}
       <meta property="og:image" content={ogImage} />
@@ -1037,7 +1052,9 @@
       >
         <div class="flex min-h-11 items-end justify-between gap-3 px-4 pt-2 pb-1.5">
           <h2 class="text-headline md:text-[0.9375rem] md:font-semibold">
-            {payload?.album.title ?? 'Tracklist'}
+            {isPlaylistShare
+              ? (payload?.playlist?.title ?? 'Playlist')
+              : (payload?.album.title ?? 'Tracklist')}
           </h2>
           {#if isShuffleActive}
             <span class="text-footnote font-medium text-[var(--np-liked,var(--primary))]">
@@ -1058,11 +1075,13 @@
                 <span
                   class="text-footnote text-muted-foreground w-6 shrink-0 text-right tabular-nums"
                 >
-                  {activeTrack.trackNumber ?? activeTrackIndex + 1}
+                  {isPlaylistShare
+                    ? activeTrackIndex + 1
+                    : (activeTrack.trackNumber ?? activeTrackIndex + 1)}
                 </span>
                 <ShareCover
-                  artist={activeTrack.artist ?? albumArtist}
-                  title={payload?.album.title ?? activeTrack.title}
+                  artist={activeTrack.artist ?? (isPlaylistShare ? 'Unknown artist' : albumArtist)}
+                  title={albumTitle || activeTrack.title}
                   coverUrl={activeTrack.hasCoverArt
                     ? shareCoverUrl(data.token, activeTrack.id, 160)
                     : null}
@@ -1077,7 +1096,7 @@
                     {activeTrack.title}
                   </span>
                   <span class="text-subheadline text-muted-foreground md:text-nav truncate">
-                    {activeTrack.artist ?? albumArtist}
+                    {activeTrack.artist ?? (isPlaylistShare ? 'Unknown artist' : albumArtist)}
                   </span>
                 </span>
                 <span class="text-footnote text-muted-foreground shrink-0 tabular-nums">
@@ -1106,11 +1125,13 @@
                     <span
                       class="text-footnote text-muted-foreground w-6 shrink-0 text-right tabular-nums"
                     >
-                      {match?.trackNumber ?? index + 1}
+                      {isPlaylistShare ? index + 1 : (match?.trackNumber ?? index + 1)}
                     </span>
                     <ShareCover
-                      artist={match?.artist ?? entry.artist ?? albumArtist}
-                      title={payload?.album.title ?? entry.title}
+                      artist={match?.artist ??
+                        entry.artist ??
+                        (isPlaylistShare ? 'Unknown artist' : albumArtist)}
+                      title={albumTitle || entry.title}
                       coverUrl={match?.hasCoverArt
                         ? shareCoverUrl(data.token, match.id, 160)
                         : null}
@@ -1123,7 +1144,9 @@
                         {entry.title}
                       </span>
                       <span class="text-subheadline text-muted-foreground md:text-nav truncate">
-                        {match?.artist ?? entry.artist ?? albumArtist}
+                        {match?.artist ??
+                          entry.artist ??
+                          (isPlaylistShare ? 'Unknown artist' : albumArtist)}
                       </span>
                     </span>
                     <span class="text-footnote text-muted-foreground shrink-0 tabular-nums">
@@ -1151,11 +1174,11 @@
                   <span
                     class="text-footnote text-muted-foreground w-6 shrink-0 text-right tabular-nums"
                   >
-                    {track.trackNumber ?? i + 1}
+                    {isPlaylistShare ? i + 1 : (track.trackNumber ?? i + 1)}
                   </span>
                   <ShareCover
-                    artist={track.artist ?? albumArtist}
-                    title={payload?.album.title ?? track.title}
+                    artist={track.artist ?? (isPlaylistShare ? 'Unknown artist' : albumArtist)}
+                    title={albumTitle || track.title}
                     coverUrl={track.hasCoverArt ? shareCoverUrl(data.token, track.id, 160) : null}
                     size={44}
                     corner={6}
@@ -1171,7 +1194,7 @@
                       {track.title}
                     </span>
                     <span class="text-subheadline text-muted-foreground md:text-nav truncate">
-                      {track.artist ?? albumArtist}
+                      {track.artist ?? (isPlaylistShare ? 'Unknown artist' : albumArtist)}
                     </span>
                   </span>
                   <span class="text-footnote text-muted-foreground shrink-0 tabular-nums">

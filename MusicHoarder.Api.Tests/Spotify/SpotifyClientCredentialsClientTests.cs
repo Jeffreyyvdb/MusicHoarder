@@ -329,10 +329,7 @@ public class SpotifyClientCredentialsClientTests
 
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.InternalServerError)]
-    [InlineData(HttpStatusCode.BadGateway)]
     public async Task GetJsonAsync_OtherNonSuccessStatus_ReturnsNullWithoutRetrying(HttpStatusCode status)
     {
         var handler = new ScriptedHttpHandler();

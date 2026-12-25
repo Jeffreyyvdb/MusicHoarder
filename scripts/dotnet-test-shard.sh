@@ -11,7 +11,7 @@
 #   bash scripts/dotnet-test-shard.sh <1|2> [--print-filter]
 set -euo pipefail
 
-SHARD_1=(Persistence Playlists Spotify Endpoints Assets Download)
+SHARD_1=(Persistence Playlists Endpoints Download)
 
 prefix=MusicHoarder.Api.Tests
 
@@ -40,5 +40,6 @@ if [ "${2:-}" = --print-filter ]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Twice the runner's four cores: a test waiting on Postgres or a timer still holds its slot.
 exec dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-build -c Release \
-  --verbosity normal --filter "$filter"
+  --verbosity normal --filter "$filter" -- xUnit.MaxParallelThreads=8

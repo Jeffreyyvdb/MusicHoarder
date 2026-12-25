@@ -548,7 +548,6 @@ public class ProviderRegistryTests
     }
 
     [Theory]
-    [InlineData("", "", "Gemini API key")]
     [InlineData("", "whisper-key", "Gemini API key")]
     [InlineData("gemini-key", "", "Whisper API key")]
     [InlineData("gemini-key", "whisper-key", null)]

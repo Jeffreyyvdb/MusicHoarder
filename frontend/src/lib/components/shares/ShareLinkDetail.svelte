@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Copy, ExternalLink, Link2Off, RefreshCw, Share } from '@lucide/svelte';
+  import { Copy, ExternalLink, Link2Off, ListMusic, RefreshCw, Share } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
@@ -23,6 +23,7 @@
   import { resetShareLinkCache } from '#lib/share-links.ts';
   import {
     countLabel,
+    isExpired,
     isRevoked,
     shareKindLine,
     shareTitle,
@@ -104,8 +105,13 @@
 
   const heroMeta = $derived.by(() => {
     if (!share) return '';
-    const made = `Created ${fmtDate(share.createdAtUtc)}`;
-    return share.revokedAtUtc ? `${made} · Revoked ${fmtDate(share.revokedAtUtc)}` : made;
+    const parts = [`Created ${fmtDate(share.createdAtUtc)}`];
+    if (share.revokedAtUtc) {
+      parts.push(`Revoked ${fmtDate(share.revokedAtUtc)}`);
+    } else if (share.expiresAtUtc) {
+      parts.push(`${isExpired(share) ? 'Expired' : 'Expires'} ${fmtDate(share.expiresAtUtc)}`);
+    }
+    return parts.join(' · ');
   });
 
   const chartFooter = $derived.by(() => {
@@ -261,15 +267,23 @@
     {/if}
     <!-- Hero: what the link plays, and when it was made (and killed). -->
     <div class="flex items-center gap-4 px-4 md:px-0">
-      <Cover
-        artist={share.artist ?? ''}
-        {title}
-        coverUrl={getSongCoverUrl(share.songId)}
-        size={80}
-        corner={10}
-        dprCap={3}
-        class="shrink-0"
-      />
+      {#if share.songId != null}
+        <Cover
+          artist={share.artist ?? ''}
+          {title}
+          coverUrl={getSongCoverUrl(share.songId)}
+          size={80}
+          corner={10}
+          dprCap={3}
+          class="shrink-0"
+        />
+      {:else}
+        <span
+          class="bg-muted text-muted-foreground grid size-20 shrink-0 place-items-center rounded-[10px]"
+        >
+          <ListMusic class="size-8" aria-hidden="true" />
+        </span>
+      {/if}
       <div class="min-w-0 flex-1">
         <h2
           bind:this={heroTitleEl}

@@ -40,6 +40,11 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
     private float volume = 1f;
     private float rate = 1f;
     private String repeatMode = "off";
+    private String sleepTimerMode = "off";
+    @Nullable
+    private Long sleepTimerEndsAtMs = null;
+    private double crossfadeSeconds = 0.0;
+    private boolean preserveAlbumGapless = true;
     private boolean equalizerEnabled = false;
     private float[] equalizerBands = new float[EqualizerAudioProcessor.BAND_COUNT];
 
@@ -122,7 +127,11 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
 
     @PluginMethod
     public void stop(PluginCall call) {
-        main.post(waiting::clear);
+        main.post(() -> {
+            waiting.clear();
+            sleepTimerMode = "off";
+            sleepTimerEndsAtMs = null;
+        });
         withEngine(call, false, AudioEngine::stop);
     }
 
@@ -138,6 +147,39 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         String normalized = ("all".equals(value) || "one".equals(value)) ? value : "off";
         main.post(() -> repeatMode = normalized);
         withEngine(call, false, engine -> engine.setRepeatMode(normalized));
+    }
+
+    @PluginMethod
+    public void setSleepTimer(PluginCall call) {
+        String rawMode = call.getString("mode", "off");
+        String normalized = ("duration".equals(rawMode) || "end_of_track".equals(rawMode)) ? rawMode : "off";
+        Double rawEndsAt = call.getDouble("endsAtMs");
+        Long endsAtMs = ("duration".equals(normalized) && rawEndsAt != null && Double.isFinite(rawEndsAt))
+            ? Math.round(rawEndsAt)
+            : null;
+        if ("duration".equals(normalized) && endsAtMs == null) {
+            normalized = "off";
+        }
+        String finalMode = normalized;
+        main.post(() -> {
+            sleepTimerMode = finalMode;
+            sleepTimerEndsAtMs = endsAtMs;
+        });
+        withEngine(call, false, engine -> engine.setSleepTimer(finalMode, endsAtMs));
+    }
+
+    @PluginMethod
+    public void setTransitionSettings(PluginCall call) {
+        double rawCrossfade = call.getDouble("crossfadeSeconds", 0.0);
+        double clampedCrossfade = Double.isFinite(rawCrossfade) && rawCrossfade > 0.0
+            ? Math.min(12.0, Math.max(0.0, rawCrossfade))
+            : 0.0;
+        boolean preserve = call.getBoolean("preserveAlbumGapless", true);
+        main.post(() -> {
+            crossfadeSeconds = clampedCrossfade;
+            preserveAlbumGapless = preserve;
+        });
+        withEngine(call, false, engine -> engine.setTransitionSettings(clampedCrossfade, preserve));
     }
 
     @PluginMethod
@@ -266,6 +308,8 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
                 engine.setVolume(volume);
                 engine.setRate(rate);
                 engine.setRepeatMode(repeatMode);
+                engine.setSleepTimer(sleepTimerMode, sleepTimerEndsAtMs);
+                engine.setTransitionSettings(crossfadeSeconds, preserveAlbumGapless);
                 engine.setEqualizer(equalizerEnabled, equalizerBands);
                 List<EngineAction> actions = new ArrayList<>(waiting);
                 waiting.clear();

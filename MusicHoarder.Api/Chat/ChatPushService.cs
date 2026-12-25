@@ -129,9 +129,18 @@ public sealed class ChatPushService(
         {
             var share = await db.SongShares.IgnoreQueryFilters().AsNoTracking()
                 .Where(s => s.Id == shareId)
-                .Select(s => new { s.Scope, Title = s.Song!.Title ?? s.Song.FileName, s.Song.Artist, s.Song.AlbumArtist, s.Song.Album })
+                .Select(s => new
+                {
+                    s.Scope,
+                    Title = s.Song != null ? (s.Song.Title ?? s.Song.FileName) : (s.Playlist != null ? s.Playlist.Name : null),
+                    Artist = s.Song != null ? s.Song.Artist : null,
+                    AlbumArtist = s.Song != null ? s.Song.AlbumArtist : null,
+                    Album = s.Song != null ? s.Song.Album : null,
+                })
                 .FirstOrDefaultAsync(ct);
             if (share is null) return "Sent you something";
+            if (share.Scope == ShareScope.Playlist)
+                return Clip($"Sent you a playlist: {share.Title ?? "Playlist"}");
             return share.Scope == ShareScope.Album && !string.IsNullOrWhiteSpace(share.Album)
                 ? Clip($"Sent you an album: {share.Album}{By(share.AlbumArtist ?? share.Artist)}")
                 : Clip($"Sent you a song: {share.Title}{By(share.Artist)}");

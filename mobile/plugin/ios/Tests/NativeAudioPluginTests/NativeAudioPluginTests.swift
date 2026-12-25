@@ -489,6 +489,65 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertNil(pauseEvent.data["upcoming"], "Transport-only pause must omit upcoming")
     }
 
+    func testAudioEngineSleepTimerSchedulesPausesAndClearsOnStop() throws {
+        let store = temporaryStore()
+        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
+        let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
+        let engine = AudioEngine(widgets: publisher, skips: skips, localArtLookup: { _ in nil })
+        let delegate = RecordingAudioEngineDelegate()
+        let loadStateEmitted = expectation(description: "initial trackChanged state emitted")
+        var fulfilledLoadState = false
+        delegate.onState = { _ in
+            if !fulfilledLoadState {
+                fulfilledLoadState = true
+                loadStateEmitted.fulfill()
+            }
+        }
+        engine.delegate = delegate
+        addTeardownBlock { engine.shutdown() }
+
+        let track = Track(
+            url: URL(string: "https://music.example.com/tracks/sleep-1")!,
+            title: "Sleep Track", artist: "Artist", album: "Album",
+            artworkUrl: nil, songId: 1, accountId: "acct"
+        )
+        engine.load(track, position: 0, autoplay: true, loadId: 20, seq: 1)
+        wait(for: [loadStateEmitted], timeout: 5)
+
+        // End-of-track mode is stored and cleared on stop().
+        engine.setSleepTimer(mode: "end_of_track", endsAtMs: nil)
+        XCTAssertEqual(engine.sleepTimerModeName, "end_of_track")
+        XCTAssertNil(engine.sleepTimerEndsAtMs)
+
+        // Duration timer fires pause when its deadline elapses. Ignore any earlier "paused"
+        // state emitted if AVPlayer fails the unreachable test URL before the timer fires.
+        let pausedByTimer = expectation(description: "sleep timer paused playback")
+        var fulfilledPause = false
+        delegate.onState = { data in
+            if !fulfilledPause,
+               (data["status"] as? String) == "paused",
+               engine.sleepTimerModeName == "off"
+            {
+                fulfilledPause = true
+                pausedByTimer.fulfill()
+            }
+        }
+        let shortDeadlineMs = (Date().timeIntervalSince1970 + 0.08) * 1000.0
+        engine.setSleepTimer(mode: "duration", endsAtMs: shortDeadlineMs)
+        XCTAssertEqual(engine.sleepTimerModeName, "duration")
+        wait(for: [pausedByTimer], timeout: 3)
+        delegate.onState = nil
+        XCTAssertEqual(engine.sleepTimerModeName, "off")
+
+        // stop() clears a scheduled timer so no stale pause fires later.
+        let futureDeadlineMs = (Date().timeIntervalSince1970 + 60.0) * 1000.0
+        engine.setSleepTimer(mode: "duration", endsAtMs: futureDeadlineMs)
+        XCTAssertEqual(engine.sleepTimerModeName, "duration")
+        engine.stop()
+        XCTAssertEqual(engine.sleepTimerModeName, "off")
+        XCTAssertNil(engine.sleepTimerEndsAtMs)
+    }
+
     // MARK: - Main-thread dispatch overhead benchmarks
 
     // MARK: - DownloadsPlugin Payloads
@@ -768,6 +827,116 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(try XCTUnwrap(emptyHTTP.url)))
     }
 
+    // MARK: - Crossfade & Gapless Transitions
+
+    func testAudioEngineEffectiveCrossfadeSeconds() {
+        XCTAssertEqual(
+            AudioEngine.effectiveCrossfadeSeconds(
+                crossfadeSeconds: 0,
+                preserveAlbumGapless: true,
+                repeatMode: "off",
+                currentAlbum: "Album A",
+                nextAlbum: "Album B",
+                currentDuration: 180,
+                nextDuration: 180
+            ),
+            0
+        )
+
+        XCTAssertEqual(
+            AudioEngine.effectiveCrossfadeSeconds(
+                crossfadeSeconds: 6,
+                preserveAlbumGapless: true,
+                repeatMode: "off",
+                currentAlbum: "Album A",
+                nextAlbum: "Album B",
+                currentDuration: 180,
+                nextDuration: 180
+            ),
+            6
+        )
+
+        XCTAssertEqual(
+            AudioEngine.effectiveCrossfadeSeconds(
+                crossfadeSeconds: 20,
+                preserveAlbumGapless: true,
+                repeatMode: "off",
+                currentAlbum: "Album A",
+                nextAlbum: "Album B",
+                currentDuration: 180,
+                nextDuration: 180
+            ),
+            12
+        )
+
+        XCTAssertEqual(
+            AudioEngine.effectiveCrossfadeSeconds(
+                crossfadeSeconds: 6,
+                preserveAlbumGapless: true,
+                repeatMode: "one",
+                currentAlbum: "Album A",
+                nextAlbum: "Album B",
+                currentDuration: 180,
+                nextDuration: 180
+            ),
+            0
+        )
+
+        XCTAssertEqual(
+            AudioEngine.effectiveCrossfadeSeconds(
+                crossfadeSeconds: 6,
+                preserveAlbumGapless: true,
+                repeatMode: "off",
+                currentAlbum: "Live Album",
+                nextAlbum: " live album ",
+                currentDuration: 180,
+                nextDuration: 180
+            ),
+            0
+        )
+
+        XCTAssertEqual(
+            AudioEngine.effectiveCrossfadeSeconds(
+                crossfadeSeconds: 6,
+                preserveAlbumGapless: false,
+                repeatMode: "off",
+                currentAlbum: "Live Album",
+                nextAlbum: "Live Album",
+                currentDuration: 180,
+                nextDuration: 180
+            ),
+            6
+        )
+
+        XCTAssertEqual(
+            AudioEngine.effectiveCrossfadeSeconds(
+                crossfadeSeconds: 6,
+                preserveAlbumGapless: true,
+                repeatMode: "off",
+                currentAlbum: "Album A",
+                nextAlbum: "Album B",
+                currentDuration: 11.5,
+                nextDuration: 180
+            ),
+            0
+        )
+    }
+
+    func testAudioEngineEqualPowerGains() {
+        let start = AudioEngine.equalPowerGains(progress: 0)
+        XCTAssertEqual(start.outgoing, 1, accuracy: 0.0001)
+        XCTAssertEqual(start.incoming, 0, accuracy: 0.0001)
+
+        let mid = AudioEngine.equalPowerGains(progress: 0.5)
+        XCTAssertEqual(Double(mid.outgoing), sqrt(0.5), accuracy: 0.0001)
+        XCTAssertEqual(Double(mid.incoming), sqrt(0.5), accuracy: 0.0001)
+        XCTAssertEqual(mid.outgoing * mid.outgoing + mid.incoming * mid.incoming, 1, accuracy: 0.0001)
+
+        let end = AudioEngine.equalPowerGains(progress: 1)
+        XCTAssertEqual(end.outgoing, 0, accuracy: 0.0001)
+        XCTAssertEqual(end.incoming, 1, accuracy: 0.0001)
+    }
+
     // MARK: - EqualizerDSP & EqualizerProcessor
 
     func testEqualizerClampsBandsAndComputesHeadroom() {
@@ -843,3 +1012,4 @@ final class NativeAudioPluginTests: XCTestCase {
         }
     }
 }
+

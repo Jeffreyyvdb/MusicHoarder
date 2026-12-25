@@ -53,6 +53,9 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "GET /api/auth/deletion-request", "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/auth/me",
             "PUT /api/auth/password", "DELETE /api/auth/password",
+            "POST /api/auth/pairing/create", "POST /api/auth/pairing/exchange",
+            "POST /api/auth/quick-connect/initiate", "POST /api/auth/quick-connect/poll",
+            "POST /api/auth/quick-connect/approve",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
             "POST /api/auth/setup", "GET /api/auth/setup-status", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
@@ -70,6 +73,8 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Demo] =
         [
             "POST /api/auth/consume", "POST /api/auth/demo-login", "POST /api/auth/logout",
+            "POST /api/auth/pairing/exchange",
+            "POST /api/auth/quick-connect/initiate", "POST /api/auth/quick-connect/poll",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
             "POST /api/auth/setup", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
@@ -80,6 +85,9 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [
             "POST /api/auth/consume", "POST /api/auth/login-password", "POST /api/auth/logout",
             "PUT /api/auth/password", "DELETE /api/auth/password",
+            "POST /api/auth/pairing/create", "POST /api/auth/pairing/exchange",
+            "POST /api/auth/quick-connect/initiate", "POST /api/auth/quick-connect/poll",
+            "POST /api/auth/quick-connect/approve",
             "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/request-link", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
@@ -97,8 +105,11 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/chat/conversations", "POST /api/chat/conversations/{id:guid}/messages",
             "POST /api/chat/conversations/{id:guid}/read", "POST /api/chat/send",
             "POST /api/playback/command", "POST /api/playback/state",
-            "POST /api/playlists", "POST /api/playlists/import", "POST /api/playlists/import/preview",
+            "POST /api/playlists", "POST /api/playlists/smart", "POST /api/playlists/smart/preview",
+            "POST /api/playlists/import", "POST /api/playlists/import/preview",
             "PATCH /api/playlists/{id:int}", "DELETE /api/playlists/{id:int}",
+            "PUT /api/playlists/{id:int}/cover", "DELETE /api/playlists/{id:int}/cover",
+            "PUT /api/playlists/{id:int}/rules",
             "POST /api/playlists/{id:int}/songs", "PUT /api/playlists/{id:int}/songs",
             "POST /api/playlists/{id:int}/songs/remove",
             "DELETE /api/playlists/{id:int}/songs/{songId:int}",
@@ -245,6 +256,8 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [
             "GET /api/auth/deleted-accounts", // names only the deleted ones among the ids asked about
             "POST /api/auth/consume", "POST /api/auth/demo-login", "POST /api/auth/logout",
+            "POST /api/auth/pairing/exchange",
+            "POST /api/auth/quick-connect/initiate", "POST /api/auth/quick-connect/poll",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
             "POST /api/auth/setup", "GET /api/auth/setup-status",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",

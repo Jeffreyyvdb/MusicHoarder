@@ -1445,6 +1445,7 @@ public class MusicEnricherOptions
     /// downloaded with the explicit original (<see cref="Download.ExplicitUpgradeSweep"/>). Default ON, but
     /// inert, the library check included, unless a provider is configured. yt-dlp
     /// counts as one, but only replaces lossy files. Shares the quality upgrades' sweep interval, batch size and cooldown.
+    /// Overlaid at runtime by <see cref="Persistence.RuntimeSettings.AutomaticExplicitUpgradesEnabled"/>.
     /// </summary>
     public bool EnableAutomaticExplicitUpgrades { get; set; } = true;
 
@@ -1508,4 +1509,26 @@ public class MusicEnricherOptions
     /// the same album in the album-duplicates view.</summary>
     [Range(0, 100)]
     public double AlbumMergeFuzzyThreshold { get; set; } = 90;
+
+    // --- Browser downloads ---
+
+    /// <summary>
+    /// Enables browser file downloads (single tracks, album/playlist streaming ZIP archives, and
+    /// M3U8/CSV playlist exports). Defaults to true, mirroring Navidrome's <c>EnableDownloads</c>.
+    /// Set to false via <c>MusicEnricher__EnableDownloads=false</c> to hide browser download actions
+    /// and return 403 from download endpoints.
+    /// </summary>
+    public bool EnableDownloads { get; set; } = true;
+
+    /// <summary>Maximum number of tracks allowed in a single streaming ZIP download.</summary>
+    [Range(1, 10000)]
+    public int DownloadZipMaxTracks { get; set; } = 250;
+
+    /// <summary>Maximum total uncompressed bytes allowed in a single streaming ZIP download (default 2 GiB).</summary>
+    [Range(1024L * 1024L, 50L * 1024L * 1024L * 1024L)]
+    public long DownloadZipMaxBytes { get; set; } = 2L * 1024L * 1024L * 1024L;
+
+    /// <summary>Maximum number of concurrent streaming ZIP archive downloads across the server.</summary>
+    [Range(1, 16)]
+    public int DownloadZipMaxConcurrency { get; set; } = 2;
 }

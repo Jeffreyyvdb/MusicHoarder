@@ -6,6 +6,7 @@ using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
+using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Download;
 
@@ -26,7 +27,8 @@ internal sealed class ExplicitUpgradeSweep(
     IOptionsMonitor<SlskdOptions> slskdOptions,
     TimeProvider clock,
     ILogger<ExplicitUpgradeSweep> logger,
-    IProviderRegistry? providerRegistry = null)
+    IProviderRegistry? providerRegistry = null,
+    IRuntimeSettingsService? runtimeSettings = null)
 {
     /// <summary>
     /// How long a song waits after a provider was down. Longer than a quality upgrade's wait: the providers
@@ -38,12 +40,15 @@ internal sealed class ExplicitUpgradeSweep(
     public async Task<int> SweepAsync(CancellationToken ct)
     {
         var opts = options.Value;
-        if (!opts.EnableAutomaticExplicitUpgrades)
+        var automaticEnabled = runtimeSettings is not null
+            ? (await runtimeSettings.GetAsync(ct)).AutomaticExplicitUpgradesEnabled
+            : opts.EnableAutomaticExplicitUpgrades;
+        if (!automaticEnabled)
             return 0;
 
-        var providers = await UpgradeProviders.InOrderAsync(
-            upgradeProviders, downloadProviders, opts, providerRegistry, logger, ct);
-        if (!providers.Any(p => p.CanUpgrade(UpgradeFloor.ForCleanEdit(".mp3"))))
+        var eligibility = await ExplicitUpgradeEligibility.ResolveAsync(
+            upgradeProviders, downloadProviders, opts, slskdOptions.CurrentValue, providerRegistry, logger, ct);
+        if (!eligibility.HasAnyProvider)
             return 0;
 
         var ownerId = ownerLookup.OwnerUserId;
@@ -56,6 +61,7 @@ internal sealed class ExplicitUpgradeSweep(
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(c => c.OwnerUserId == ownerId
+                && !c.KeptClean
                 && (c.Verdict == CleanEditVerdict.CleanMaster || c.Verdict == CleanEditVerdict.MutedWords))
             .Where(c => c.Song.DeletedAtUtc == null && !c.Song.IsSynthetic && !c.Song.IsDuplicate
                 && c.Song.LibraryBuildStatus == LibraryBuildStatus.Done
@@ -70,14 +76,12 @@ internal sealed class ExplicitUpgradeSweep(
                     || (r.Goal == UpgradeGoal.ExplicitEdition
                         && r.UpdatedAtUtc >= (r.Status == UpgradeRequestStatus.Deferred ? deferredCutoff : cutoff)))))
             .OrderBy(c => c.SongId)
-            .Select(c => new { c.SongId, c.FileStamp, c.Song.SourcePath, c.Song.Extension, DestinationPath = c.Song.DestinationPath! })
+            .Select(c => new { c.SongId, c.FileStamp, c.KeptClean, c.Song.SourcePath, c.Song.Extension, DestinationPath = c.Song.DestinationPath! })
             .ToListAsync(ct);
 
         var requests = found
-            .Where(c => ManagedSourceFiles.Contains(c.SourcePath, opts, slskdOptions.CurrentValue))
-            // A lossless song waits here while the only provider is a lossy one: a search that cannot succeed
-            // would start its long cooldown.
-            .Where(c => providers.Any(p => p.CanUpgrade(UpgradeFloor.ForCleanEdit(c.Extension))))
+            // Shared provider, extension, managed-file, and keep-clean eligibility rules.
+            .Where(c => eligibility.Evaluate(c.SourcePath, c.Extension, c.KeptClean) == ExplicitUpgradeEligibilityStatus.Eligible)
             // The verdict is about the file it was made for; a file replaced since is checked again first.
             .Where(c => CleanEditSweep.FileStamp(c.DestinationPath) == c.FileStamp)
             .Take(Math.Clamp(opts.QualityUpgradeBatchSize, 1, 500))

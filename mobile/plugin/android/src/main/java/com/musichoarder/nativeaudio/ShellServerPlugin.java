@@ -41,6 +41,9 @@ public class ShellServerPlugin extends Plugin {
     /** Read by MainActivity. */
     public static final String PREFERENCES = "musichoarder_shell";
     public static final String KEY = "server_url";
+    public static final String PENDING_START_PATH_KEY = "pending_start_path";
+    public static final String PENDING_PAIR_URL_KEY = "pending_pair_url";
+    public static final String PENDING_PAIR_TOKEN_KEY = "pending_pair_token";
 
     static final String LOCAL_NETWORK = "localNetwork";
 
@@ -140,7 +143,14 @@ public class ShellServerPlugin extends Plugin {
             );
             return;
         }
-        preferences(getContext()).edit().putString(KEY, origin.toString()).commit();
+        String startPath = call.getString("startPath");
+        SharedPreferences.Editor editor = preferences(getContext()).edit().putString(KEY, origin.toString());
+        if (isSafeStartPath(startPath)) {
+            editor.putString(PENDING_START_PATH_KEY, startPath);
+        } else {
+            editor.remove(PENDING_START_PATH_KEY);
+        }
+        editor.commit();
         JSObject result = new JSObject();
         result.put("url", origin.toString());
         call.resolve(result);
@@ -178,9 +188,31 @@ public class ShellServerPlugin extends Plugin {
     /** Forget the choice: the app loads the build's own server again, or asks for one. */
     @PluginMethod
     public void clearServer(PluginCall call) {
-        preferences(getContext()).edit().remove(KEY).commit();
+        preferences(getContext())
+            .edit()
+            .remove(KEY)
+            .remove(PENDING_START_PATH_KEY)
+            .remove(PENDING_PAIR_URL_KEY)
+            .remove(PENDING_PAIR_TOKEN_KEY)
+            .commit();
         call.resolve();
         reload();
+    }
+
+    /**
+     * Take any pending QR pairing handoff stashed by `MainActivity` (for example, a private-LAN
+     * plain-HTTP pairing deep link waiting for the local-network confirmation prompt).
+     */
+    @PluginMethod
+    public void takePendingPairing(PluginCall call) {
+        SharedPreferences prefs = preferences(getContext());
+        String url = prefs.getString(PENDING_PAIR_URL_KEY, null);
+        String token = prefs.getString(PENDING_PAIR_TOKEN_KEY, null);
+        prefs.edit().remove(PENDING_PAIR_URL_KEY).remove(PENDING_PAIR_TOKEN_KEY).commit();
+        JSObject result = new JSObject();
+        result.put("url", url == null ? JSONObject.NULL : url);
+        result.put("token", token == null ? JSONObject.NULL : token);
+        call.resolve(result);
     }
 
     @Override
@@ -282,6 +314,101 @@ public class ShellServerPlugin extends Plugin {
         String text = raw.trim();
         if (!text.contains("://")) return false;
         return parse(text).isValid();
+    }
+
+    /** Whether a one-shot app start path is a safe relative path on the configured server. */
+    public static boolean isSafeStartPath(String path) {
+        if (path == null || path.isEmpty()) return false;
+        if (!path.startsWith("/") || path.startsWith("//")) return false;
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (c == '\r' || c == '\n' || c == '\\') return false;
+        }
+        return true;
+    }
+
+    /** Result of parsing a `musichoarder://pair?url=...&token=...` deep link. */
+    public static final class PairingLink {
+        public final String origin;
+        public final String token;
+        public final boolean localHttp;
+        public final String errorCode;
+
+        private PairingLink(String origin, String token, boolean localHttp, String errorCode) {
+            this.origin = origin;
+            this.token = token;
+            this.localHttp = localHttp;
+            this.errorCode = errorCode;
+        }
+
+        public boolean isValid() {
+            return origin != null && token != null && errorCode == null;
+        }
+
+        static PairingLink valid(String origin, String token, boolean localHttp) {
+            return new PairingLink(origin, token, localHttp, null);
+        }
+
+        static PairingLink error(String errorCode) {
+            return new PairingLink(null, null, false, errorCode);
+        }
+    }
+
+    /**
+     * Validate a `musichoarder://pair?url=...&token=...` URI using the same server URL allowlist
+     * as {@link #parse(String)}. Pure Java (no Android Uri dependency) so JUnit tests can verify
+     * it directly.
+     */
+    public static PairingLink parsePairingUri(String raw) {
+        if (raw == null) return PairingLink.error("invalid");
+        String text = raw.trim();
+        if (text.isEmpty()) return PairingLink.error("invalid");
+        URI uri;
+        try {
+            uri = new URI(text);
+        } catch (URISyntaxException e) {
+            return PairingLink.error("invalid");
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        if (!"musichoarder".equals(scheme) || !"pair".equals(host)) {
+            return PairingLink.error("invalid");
+        }
+        String rawQuery = uri.getRawQuery();
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return PairingLink.error("invalid");
+        }
+        String urlParam = null;
+        String tokenParam = null;
+        for (String pair : rawQuery.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) continue;
+            String key = urlDecode(pair.substring(0, eq));
+            String value = urlDecode(pair.substring(eq + 1));
+            if ("url".equals(key)) urlParam = value;
+            else if ("token".equals(key)) tokenParam = value;
+        }
+        if (urlParam == null || urlParam.isEmpty() || tokenParam == null || tokenParam.trim().isEmpty()) {
+            return PairingLink.error("invalid");
+        }
+        String trimmedUrl = urlParam.trim();
+        if (!trimmedUrl.contains("://")) {
+            return PairingLink.error("invalid");
+        }
+        ParseResult parsed = parse(trimmedUrl);
+        if (!parsed.isValid()) {
+            return PairingLink.error(parsed.errorCode);
+        }
+        boolean localHttp = parsed.origin.startsWith("http://");
+        return PairingLink.valid(parsed.origin, tokenParam.trim(), localHttp);
+    }
+
+    private static String urlDecode(String value) {
+        try {
+            return java.net.URLDecoder.decode(value, StandardCharsets.UTF_8.name());
+        } catch (Exception e) {
+            return value;
+        }
     }
 
     /**

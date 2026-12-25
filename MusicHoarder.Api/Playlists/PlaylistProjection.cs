@@ -109,11 +109,29 @@ internal static class PlaylistProjection
         CancellationToken ct,
         Dictionary<int, WishlistSource>? sources = null)
     {
-        sources ??= await LoadSourcesAsync(db, playlists, ct);
-        var refs = await PlaylistTracks.LoadRefsAsync(db, playlists, sources, ct);
-        var candidates = refs.Values.SelectMany(r => r).Where(r => r.SongId != null).Select(r => r.SongId!.Value).ToList();
-        var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, candidates, ct);
-        return refs.ToDictionary(kv => kv.Key, kv => PlaylistTracks.Resolve(kv.Value, playable));
+        var smart = playlists.Where(p => p.IsSmart).ToList();
+        var regular = playlists.Where(p => !p.IsSmart).ToList();
+        var resolved = new Dictionary<int, ResolvedPlaylistTracks>(playlists.Count);
+
+        if (regular.Count > 0)
+        {
+            sources ??= await LoadSourcesAsync(db, regular, ct);
+            var refs = await PlaylistTracks.LoadRefsAsync(db, regular, sources, ct);
+            var candidates = refs.Values.SelectMany(r => r).Where(r => r.SongId != null).Select(r => r.SongId!.Value).ToList();
+            var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, candidates, ct);
+            foreach (var (playlistId, trackRefs) in refs)
+                resolved[playlistId] = PlaylistTracks.Resolve(trackRefs, playable);
+        }
+
+        if (smart.Count > 0)
+        {
+            var callerId = scope.Slices.First(s => s.IsSelf).GrantorUserId;
+            var smartResolved = await PlaylistTracks.ResolveSmartForScopeAsync(db, scope, callerId, smart, ct);
+            foreach (var (playlistId, tracks) in smartResolved)
+                resolved[playlistId] = tracks;
+        }
+
+        return resolved;
     }
 
     /// <summary>The playlists' sources, through the ambient filter — a playlist only ever follows its owner's own source.</summary>
@@ -130,6 +148,8 @@ internal static class PlaylistProjection
         new(
             playlist.Id,
             source is not null && !string.IsNullOrWhiteSpace(source.Name) ? source.Name : playlist.Name,
+            playlist.Description,
+            CoverUrlOf(playlist),
             source is null ? null : ToSourceDto(source),
             tracks.SongIds,
             tracks.AddedSongIds,
@@ -137,7 +157,16 @@ internal static class PlaylistProjection
             playlist.ExportToLibrary,
             playlist.ExportedAtUtc,
             playlist.CreatedAtUtc,
-            playlist.UpdatedAtUtc);
+            playlist.UpdatedAtUtc,
+            playlist.IsSmart,
+            playlist.IsSmart ? SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson) : null);
+
+    private static string? CoverUrlOf(Playlist playlist) =>
+        string.IsNullOrWhiteSpace(playlist.CoverImagePath)
+            ? null
+            : playlist.CoverUpdatedAtUtc is { } updatedAt
+                ? $"/api/playlists/{playlist.Id}/cover?v={updatedAt.Ticks}"
+                : $"/api/playlists/{playlist.Id}/cover";
 
     private static PlaylistSourceDto ToSourceDto(WishlistSource source)
     {

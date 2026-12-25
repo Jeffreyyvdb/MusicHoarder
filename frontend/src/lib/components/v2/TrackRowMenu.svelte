@@ -24,7 +24,9 @@
   import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
   import { albumKeyForSong, type ApiSong } from '#lib/api/songs.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
+  import { getSongDownloadUrl } from '#lib/media-urls.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { shareSheet, shareSongTarget } from '#lib/stores/share-sheet.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
@@ -187,6 +189,12 @@
         label: download ? 'Try download again' : 'Download',
         icon: ArrowDownToLine,
         run: () => void keepDownload()
+      });
+    } else if (!downloadsStore.available && canBrowserDownload(user, online)) {
+      library.push({
+        label: 'Download file',
+        icon: ArrowDownToLine,
+        run: () => triggerBrowserDownload(getSongDownloadUrl(song.id))
       });
     }
     if (showAlbum && albumHref) {

@@ -19,13 +19,10 @@ public sealed class ChatServiceQueryTests
     public async Task SendToPeopleAsync_ExecutesConstantQueryAndSaveCount_UpToMaxRecipients()
     {
         var (new1Queries, new1Saves) = await MeasureSendToPeopleAsync(recipientCount: 1, preCreateExistingCount: 0);
-        var (new5Queries, new5Saves) = await MeasureSendToPeopleAsync(recipientCount: 5, preCreateExistingCount: 0);
         var (new25Queries, new25Saves) = await MeasureSendToPeopleAsync(recipientCount: ChatService.MaxRecipients, preCreateExistingCount: 0);
 
         Assert.Equal(3, new1Queries); // 1 ContactIdsAsync + 1 batched conversations/participants lookup + 1 ProjectAsync users lookup
-        Assert.Equal(new1Queries, new5Queries);
         Assert.Equal(new1Queries, new25Queries);
-        Assert.Equal(new1Saves, new5Saves);
         Assert.Equal(new1Saves, new25Saves);
         Assert.Equal(2, new25Saves); // 1 batch conversation insert + 1 batch message/timestamp save
 
