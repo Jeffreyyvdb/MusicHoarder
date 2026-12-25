@@ -3,6 +3,8 @@
   // scroll position. Scroll is kept per URL (the filter is in it): each view has its own place.
   let rememberedQuery = '';
   const rememberedScrollTop = new Map<string, number>();
+  // The measured lines of each layout, so Back can place the window before anything is measured.
+  const rememberedLines = new Map<LibraryViewMode, ListGeometry & { offset: number }>();
 
   /**
    * Test helper for seeding or resetting the module-scoped query across remounts.
@@ -16,6 +18,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -95,7 +98,13 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { watchNearViewport } from '#lib/viewport-fill.ts';
+  import { DYNAMIC_TYPE_CHANGE } from '#lib/dynamic-type.ts';
+  import { windowOf, type ListGeometry } from '#lib/list-window.ts';
+  import {
+    attachVelocityTracker,
+    FLING_VELOCITY_PX_S,
+    watchNearViewport
+  } from '#lib/viewport-fill.ts';
   import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
 
   // Unified "Your Library" view at `/library`: pinned Liked Songs & Local Files (admin) above
@@ -279,11 +288,93 @@
     return Math.max(MOUNT_STEP / 2, Math.ceil((top + 2 * screen) / height) * columns);
   }
   let mountLimit = $state(untrack(firstMount));
-  const mountedItems = $derived(
-    mountLimit < queriedItems.length ? queriedItems.slice(0, mountLimit) : queriedItems
+
+  // On a phone or tablet only the items near the screen are mounted, with a spacer on each side
+  // standing in for the rest: filling a big library in took seconds, and scrolling stuttered the
+  // whole time. With a mouse at md and wider everything is mounted, so find-in-page sees it all.
+  const mountsAll = new MediaQuery('(min-width: 768px) and (pointer: fine)');
+  const windowed = $derived(!mountsAll.current);
+  let lines = $state.raw(untrack(() => linesFor(viewMode)));
+  let scrollTop = $state(rememberedScrollTop.get(untrack(() => page.url.search)) ?? 0);
+  let screenHeight = $state(typeof window === 'undefined' ? 800 : window.innerHeight);
+  function linesFor(mode: LibraryViewMode) {
+    return (
+      rememberedLines.get(mode) ??
+      (mode === 'list'
+        ? { columns: 1, pitch: 72, gap: 0, offset: 0 }
+        : { columns: 2, pitch: 240, gap: 20, offset: 0 })
+    );
+  }
+  const itemWindow = $derived(
+    windowed
+      ? windowOf(
+          queriedItems.length,
+          queriedPinned.length,
+          lines,
+          scrollTop - lines.offset,
+          screenHeight
+        )
+      : { head: 0, start: 0, end: mountLimit, before: 0, after: 0 }
   );
+  const mountedStart = $derived(itemWindow.start);
+  const mountedEnd = $derived(itemWindow.end);
+  const headItems = $derived(queriedItems.slice(0, itemWindow.head));
+  const mountedItems = $derived(queriedItems.slice(mountedStart, mountedEnd));
+
   $effect(() => {
-    if (mountLimit >= queriedItems.length) return;
+    const el = viewport;
+    const container = itemsContainer;
+    if (!windowed || !el || !container) return;
+    const mode = untrack(() => viewMode);
+    let measuredWidth = -1;
+    // In the observer's callback the layout is already done, and what it writes is on screen in
+    // the same frame.
+    const measure = () => {
+      screenHeight = el.clientHeight;
+      const { head, start } = untrack(() => itemWindow);
+      const tiles = container.querySelectorAll<HTMLElement>('[data-library-key]');
+      const first = tiles[head];
+      if (!first) return;
+      let { columns, pitch, gap } = untrack(() => linesFor(mode));
+      const top = first.getBoundingClientRect().top;
+      // Line height follows the width and the text size only. Measuring it again on every change
+      // of height would let rounding move the list under the reader.
+      if (container.clientWidth !== measuredWidth) {
+        const style = getComputedStyle(container);
+        columns = mode === 'list' ? 1 : style.gridTemplateColumns.split(' ').length;
+        gap = parseFloat(style.rowGap) || 0;
+        const spans = Math.floor((tiles.length - head - 1) / columns);
+        if (spans > 0) {
+          measuredWidth = container.clientWidth;
+          pitch = (tiles[head + spans * columns].getBoundingClientRect().top - top) / spans;
+        }
+      }
+      const above = Math.floor((start - head) / columns) * pitch;
+      const offset = top - el.getBoundingClientRect().top + el.scrollTop - above;
+      lines = { columns, pitch, gap, offset };
+      rememberedLines.set(mode, lines);
+    };
+    const onTextSize = () => {
+      measuredWidth = -1;
+      measure();
+    };
+    const onScroll = () => (scrollTop = el.scrollTop);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    observer.observe(container);
+    // What is above the list (the search field, a banner) moves it without resizing it.
+    if (container.parentElement) observer.observe(container.parentElement);
+    onScroll();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener(DYNAMIC_TYPE_CHANGE, onTextSize);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener('scroll', onScroll);
+      window.removeEventListener(DYNAMIC_TYPE_CHANGE, onTextSize);
+    };
+  });
+  $effect(() => {
+    if (windowed || mountLimit >= queriedItems.length) return;
     const timer = setTimeout(() => (mountLimit += MOUNT_STEP), 16);
     return () => clearTimeout(timer);
   });
@@ -294,13 +385,15 @@
     (item) => item.id
   );
   $effect(() => {
-    const container = itemsContainer;
     const list = queriedItems;
-    void mountedItems;
     const firstFill = FIRST_FILL;
     // Before the container check: a list that emptied has no container, and must still be forgotten.
     untrack(() => buildState.sync(list, firstFill, (item) => item.id));
-    if (!container) return;
+  });
+  $effect(() => {
+    const container = itemsContainer;
+    void mountedItems;
+    if (!container || windowed) return;
     // A new watcher per list, mounted step or view-mode switch: each can hold items that did not
     // exist a moment ago.
     const watcher = watchNearViewport(container, {
@@ -309,6 +402,27 @@
       onnear: (keys) => buildState.markBuilt(keys)
     });
     return () => watcher.destroy();
+  });
+  // The window already is what the watcher would report. While it is flung past, its items wait
+  // for their covers until the scroll slows.
+  $effect(() => {
+    const el = viewport;
+    if (!windowed || !el) return;
+    const tracker = attachVelocityTracker(el);
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const build = () => {
+      clearTimeout(settle);
+      if (tracker.velocity() > FLING_VELOCITY_PX_S) settle = setTimeout(build, 150);
+      else buildState.markBuilt(untrack(() => mountedItems).map((item) => item.id));
+    };
+    $effect(() => {
+      void mountedItems;
+      build();
+    });
+    return () => {
+      clearTimeout(settle);
+      tracker.destroy();
+    };
   });
 
   const isPlaylistOnlyFilter = $derived(
@@ -649,9 +763,17 @@
   {/each}
 {/snippet}
 
-{#snippet libraryListRow(item: LibraryFeedItem, built = true, deferred = false, key?: string)}
+{#snippet libraryListRow(
+  item: LibraryFeedItem,
+  position: number,
+  built = true,
+  deferred = false,
+  key?: string
+)}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <li
+    aria-setsize={queriedTotalCount}
+    aria-posinset={position}
     data-library-item=""
     data-library-key={key}
     oncontextmenu={(e) => onItemContextMenu(e, item)}
@@ -1021,18 +1143,26 @@
       {/if}
     {:else if viewMode === 'list'}
       <ul bind:this={itemsContainer} class="-mx-2 flex flex-col">
-        {#each queriedPinned as item (item.id)}
-          {@render libraryListRow(item)}
+        {#each queriedPinned as item, i (item.id)}
+          {@render libraryListRow(item, i + 1)}
         {/each}
 
+        {#if itemWindow.before > 0}
+          <li role="presentation" aria-hidden="true" style:height="{itemWindow.before}px"></li>
+        {/if}
         {#each mountedItems as item, i (item.id)}
+          {@const at = mountedStart + i}
           {@render libraryListRow(
             item,
-            i < FIRST_FILL || buildState.isBuilt(item.id),
-            i >= FIRST_FILL,
+            queriedPinned.length + at + 1,
+            at < FIRST_FILL || buildState.isBuilt(item.id),
+            !windowed && at >= FIRST_FILL,
             item.id
           )}
         {/each}
+        {#if itemWindow.after > 0}
+          <li role="presentation" aria-hidden="true" style:height="{itemWindow.after}px"></li>
+        {/if}
       </ul>
     {:else}
       <div
@@ -1043,14 +1173,29 @@
           {@render libraryGridCard(item)}
         {/each}
 
-        {#each mountedItems as item, i (item.id)}
+        {#each headItems as item, i (item.id)}
           {@render libraryGridCard(
             item,
             i < FIRST_FILL || buildState.isBuilt(item.id),
-            i >= FIRST_FILL,
+            !windowed && i >= FIRST_FILL,
             item.id
           )}
         {/each}
+        {#if itemWindow.before > 0}
+          <div aria-hidden="true" class="col-span-full" style:height="{itemWindow.before}px"></div>
+        {/if}
+        {#each mountedItems as item, i (item.id)}
+          {@const at = mountedStart + i}
+          {@render libraryGridCard(
+            item,
+            at < FIRST_FILL || buildState.isBuilt(item.id),
+            !windowed && at >= FIRST_FILL,
+            item.id
+          )}
+        {/each}
+        {#if itemWindow.after > 0}
+          <div aria-hidden="true" class="col-span-full" style:height="{itemWindow.after}px"></div>
+        {/if}
       </div>
     {/if}
   </div>

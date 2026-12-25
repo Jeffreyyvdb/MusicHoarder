@@ -22,7 +22,7 @@
 const REACH = '200% 0px';
 
 /** Scroll speed (px/s) above which newly-reached tiles are held back instead of built. */
-const FLING_VELOCITY_PX_S = 1800;
+export const FLING_VELOCITY_PX_S = 1800;
 
 /** The velocity is measured over this window of scroll samples. */
 const VELOCITY_WINDOW_MS = 120;
