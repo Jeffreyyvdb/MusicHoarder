@@ -1,7 +1,22 @@
 <script lang="ts">
-  import { ArrowDownToLine, CircleAlert, Folder, Heart, Settings, Trash2 } from '@lucide/svelte';
+  import {
+    ArrowDownToLine,
+    CircleAlert,
+    Folder,
+    Heart,
+    Settings,
+    Trash2,
+    TriangleAlert
+  } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import {
+    clearUnavailableSongs,
+    executeLibraryRetry,
+    formatClearUnavailableLabel,
+    retryLibraryFailures
+  } from './download-recovery.ts';
   import DownloadMark from './DownloadMark.svelte';
+  import DownloadSizeSheet from './DownloadSizeSheet.svelte';
   import PageToolbarV2 from './PageToolbarV2.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
   import { buildDownloadCollectionRows, type DownloadCollectionRow } from './downloads-list.ts';
@@ -14,11 +29,13 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { recoverDownloadAuth } from '#lib/download-auth-recovery.ts';
   import {
+    COLLECTION_DOWNLOAD_LABELS,
     collectionMarks,
     formatSongCount,
-    libraryFailures,
     summarizeDownloads,
-    type DownloadFailureGroup
+    summarizeLibraryFailures,
+    type DownloadFailureGroup,
+    type DownloadPlan
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -34,7 +51,8 @@
 
   const library = $derived(downloadsStore.library);
   const summary = $derived(summarizeDownloads(library));
-  const failures = $derived(libraryFailures(library));
+  const failureSummary = $derived(summarizeLibraryFailures(library));
+  const failures = $derived(failureSummary.groups);
   const marks = $derived(collectionMarks(library));
   const rows = $derived(
     buildDownloadCollectionRows({
@@ -64,16 +82,58 @@
     }
   }
 
-  // One button at a time: songs that need a sign-in first, then a retry for whatever is left.
-  const signInFirst = $derived(failures.some((group) => group.reason === 'auth'));
+  let sizeCheck = $state.raw<{
+    plan: DownloadPlan;
+    freeBytes: number | null;
+    goneSongIds: readonly number[];
+  }>();
+  let sizeOpen = $state(false);
+
+  // Action priority: sign-in first, then a space-checked retry for retryable songs, or clear
+  // unavailable songs when only `gone` failures remain.
+  const canRetry = $derived(failureSummary.retryableCount > 0 && downloadsStore.canRetryFailed);
   const recovery = $derived.by(() => {
-    if (signInFirst) return { label: 'Sign in again', action: recoverDownloadAuth };
-    if (!downloadsStore.canRetryFailed) return null;
-    return {
-      label: 'Try again',
-      action: () => downloadsStore.retryFailed(songsStore.songsById)
-    };
+    if (failureSummary.hasAuthFailure) {
+      return {
+        label: 'Sign in again',
+        error: 'Couldn’t sign in again',
+        action: recoverDownloadAuth
+      };
+    }
+    if (canRetry) {
+      return {
+        label: failureSummary.hasSpaceFailure
+          ? `Check space & retry ${formatSongCount(failureSummary.retryableCount)}`
+          : 'Try again',
+        error: 'Couldn’t retry your downloads',
+        action: () =>
+          retryLibraryFailures({
+            failureSummary,
+            library,
+            songsById: songsStore.songsById,
+            freeBytes: () => downloadsStore.freeBytes(),
+            sizeOf: downloadsStore.sizeOf,
+            removeSong: downloadsStore.removeSong,
+            retryFailed: (known) => downloadsStore.retryFailed(known),
+            openSizeSheet: (check) => {
+              sizeCheck = check;
+              sizeOpen = true;
+            }
+          })
+      };
+    }
+    if (failureSummary.goneCount > 0) {
+      return {
+        label: 'Clear unavailable songs',
+        error: 'Couldn’t clear unavailable songs',
+        action: () => clearUnavailableSongs(failureSummary.goneSongIds, downloadsStore.removeSong)
+      };
+    }
+    return null;
   });
+  const showSecondaryClearUnavailable = $derived(
+    failureSummary.goneCount > 0 && (failureSummary.hasAuthFailure || canRetry)
+  );
 
   let removing = $state.raw<DownloadCollectionRow | null>(null);
   let removeOneOpen = $state(false);
@@ -86,12 +146,11 @@
 
 {#snippet problem(group: DownloadFailureGroup)}
   <div class="flex items-start gap-3">
-    <CircleAlert
-      class={group.severity === 'warning'
-        ? 'text-warning-text mt-0.5 size-5 shrink-0'
-        : 'text-destructive-text mt-0.5 size-5 shrink-0'}
-      aria-hidden="true"
-    />
+    {#if group.severity === 'warning'}
+      <TriangleAlert class="text-warning-text mt-0.5 size-5 shrink-0" aria-hidden="true" />
+    {:else}
+      <CircleAlert class="text-destructive-text mt-0.5 size-5 shrink-0" aria-hidden="true" />
+    {/if}
     <div class="min-w-0">
       <h2 class="text-headline">{group.title}</h2>
       <p class="text-footnote text-muted-foreground mt-0.5">{group.detail}</p>
@@ -182,24 +241,51 @@
 
       {#if failures.length > 0}
         <section class="bg-muted flex flex-col gap-4 rounded-xl p-4">
-          {#each failures as group (group.reason)}
+          {#each failures as group, index (group.reason)}
+            {#if index > 0}
+              <div class="bg-separator h-px w-full" aria-hidden="true"></div>
+            {/if}
             {@render problem(group)}
           {/each}
-          {#if recovery}
-            <Button
-              size="pill"
-              class="w-full"
-              disabled={working}
-              onclick={() => void run(recovery.action, 'Couldn’t retry your downloads')}
-            >
-              {recovery.label}
-            </Button>
+          {#if recovery || showSecondaryClearUnavailable}
+            <div class="flex flex-col gap-2">
+              {#if recovery}
+                <Button
+                  size="pill"
+                  class="w-full"
+                  disabled={working}
+                  onclick={() => void run(recovery.action, recovery.error)}
+                >
+                  {recovery.label}
+                </Button>
+              {/if}
+              {#if showSecondaryClearUnavailable}
+                <Button
+                  variant="gray"
+                  size="pill"
+                  class="w-full"
+                  disabled={working}
+                  onclick={() =>
+                    void run(
+                      () =>
+                        clearUnavailableSongs(
+                          failureSummary.goneSongIds,
+                          downloadsStore.removeSong
+                        ),
+                      'Couldn’t clear unavailable songs'
+                    )}
+                >
+                  {formatClearUnavailableLabel(failureSummary.goneCount)}
+                </Button>
+              {/if}
+            </div>
           {/if}
         </section>
       {/if}
 
       <ul class="-mx-2 flex flex-col" aria-label="On this phone">
         {#each rows as row (row.id)}
+          {@const mark = marks.get(row.id) ?? 'failed'}
           <li
             data-mh-download-row={row.id}
             class="hover:bg-accent flex items-center rounded-xl transition-colors"
@@ -216,7 +302,7 @@
                 <span
                   class="text-footnote text-muted-foreground md:text-nav mt-0.5 flex items-center gap-1.5 tabular-nums"
                 >
-                  <DownloadMark state={marks.get(row.id) ?? 'failed'} />
+                  <DownloadMark state={mark} label={COLLECTION_DOWNLOAD_LABELS[mark]} />
                   <span class="truncate">{row.subtitle} · {formatBytesShort(row.bytes)}</span>
                 </span>
               </span>
@@ -245,6 +331,27 @@
     {/if}
   </div>
 </ScrollArea>
+
+{#if sizeCheck}
+  {@const { plan, freeBytes, goneSongIds } = sizeCheck}
+  <DownloadSizeSheet
+    bind:open={sizeOpen}
+    title="failed songs"
+    {plan}
+    {freeBytes}
+    onDownload={(_bytes, quality) =>
+      void run(
+        () =>
+          executeLibraryRetry({
+            goneSongIds,
+            songsById: songsStore.songsById,
+            removeSong: downloadsStore.removeSong,
+            retryFailed: (known) => downloadsStore.retryFailed(known, quality)
+          }),
+        'Couldn’t retry your downloads'
+      )}
+  />
+{/if}
 
 <AlertDialog.Root bind:open={removeOneOpen}>
   <AlertDialog.Content>

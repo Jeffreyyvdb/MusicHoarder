@@ -1153,6 +1153,178 @@ public class ScrobblingTests
     }
 
     [Fact]
+    public async Task ListenBrainz_RejectsCrossOriginSavedTokenReuse_ForSaveAndTest()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var admin = MakeUser(role: UserRole.Admin);
+        var accessor = new FixedCurrentUserAccessor(admin);
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+
+        await using var db = CreateDb(dbName, admin);
+        db.UserScrobbleSettings.Add(new UserScrobbleSettings
+        {
+            OwnerUserId = admin.Id,
+            ListenBrainzBaseUrl = "https://lb.example.org",
+            ListenBrainzToken = "saved-secret-token",
+            ListenBrainzUsername = "saved_user",
+        });
+        await db.SaveChangesAsync();
+
+        var client = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok());
+
+        var saveResult = await ScrobblingEndpoints.SaveListenBrainz(
+            new SaveListenBrainzRequest("https://other.example.org", null),
+            db, accessor, client, lastFmOpts, CancellationToken.None);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(saveResult).StatusCode);
+        var savePayload = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(saveResult).Value);
+        Assert.Equal("Enter a user token when changing the ListenBrainz server URL.", savePayload.GetProperty("message").GetString());
+
+        var testResult = await ScrobblingEndpoints.TestListenBrainz(
+            new TestListenBrainzRequest("https://other.example.org", null),
+            db, accessor, client, CancellationToken.None);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(testResult).StatusCode);
+        var testPayload = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(testResult).Value);
+        Assert.False(testPayload.GetProperty("ok").GetBoolean());
+        Assert.Equal("Enter a user token when testing a different server URL.", testPayload.GetProperty("error").GetString());
+
+        Assert.Empty(client.ValidationCalls);
+        var saved = await db.UserScrobbleSettings.SingleAsync();
+        Assert.Equal("https://lb.example.org", saved.ListenBrainzBaseUrl);
+        Assert.Equal("saved-secret-token", saved.ListenBrainzToken);
+    }
+
+    [Fact]
+    public async Task ListenBrainz_AllowsSameOriginSavedTokenReuse_ForSaveAndTest()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var admin = MakeUser(role: UserRole.Admin);
+        var accessor = new FixedCurrentUserAccessor(admin);
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+
+        await using var db = CreateDb(dbName, admin);
+        db.UserScrobbleSettings.Add(new UserScrobbleSettings
+        {
+            OwnerUserId = admin.Id,
+            ListenBrainzBaseUrl = "https://lb.example.org",
+            ListenBrainzToken = "saved-secret-token",
+            ListenBrainzUsername = "old_user",
+        });
+        await db.SaveChangesAsync();
+
+        var testClient = new StubListenBrainzClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            validateResult: new ScrobbleConnectionTestResult(true, "tested_user", null));
+        var testResult = await ScrobblingEndpoints.TestListenBrainz(
+            new TestListenBrainzRequest("https://lb.example.org/custom-path/", null),
+            db, accessor, testClient, CancellationToken.None);
+        Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(testResult).StatusCode);
+        var testCall = Assert.Single(testClient.ValidationCalls);
+        Assert.Equal(("https://lb.example.org/custom-path", "saved-secret-token"), testCall);
+        Assert.Equal("tested_user", (await db.UserScrobbleSettings.SingleAsync()).ListenBrainzUsername);
+
+        var saveClient = new StubListenBrainzClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            validateResult: new ScrobbleConnectionTestResult(true, "saved_user", null));
+        var saveResult = await ScrobblingEndpoints.SaveListenBrainz(
+            new SaveListenBrainzRequest("https://lb.example.org/api/", null),
+            db, accessor, saveClient, lastFmOpts, CancellationToken.None);
+        var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(saveResult);
+        var saveCall = Assert.Single(saveClient.ValidationCalls);
+        Assert.Equal(("https://lb.example.org/api", "saved-secret-token"), saveCall);
+        Assert.Equal("https://lb.example.org/api", ok.Value!.ListenBrainzBaseUrl);
+        Assert.Equal("saved_user", ok.Value.ListenBrainzUsername);
+
+        var updated = await db.UserScrobbleSettings.SingleAsync();
+        Assert.Equal("https://lb.example.org/api", updated.ListenBrainzBaseUrl);
+        Assert.Equal("saved-secret-token", updated.ListenBrainzToken);
+        Assert.Equal("saved_user", updated.ListenBrainzUsername);
+    }
+
+    [Fact]
+    public async Task ListenBrainz_NullBaseUrlHandling_DiffersBetweenSaveAndTest()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var admin = MakeUser(role: UserRole.Admin);
+        var accessor = new FixedCurrentUserAccessor(admin);
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+
+        await using var db = CreateDb(dbName, admin);
+
+        // Null body on SaveListenBrainz is rejected; missing saved token returns handler-specific errors.
+        var noSettingsClient = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok());
+        var nullBodySave = await ScrobblingEndpoints.SaveListenBrainz(
+            null, db, accessor, noSettingsClient, lastFmOpts, CancellationToken.None);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(nullBodySave).StatusCode);
+        Assert.Equal(
+            "Request body required.",
+            JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(nullBodySave).Value).GetProperty("message").GetString());
+
+        var missingTokenSave = await ScrobblingEndpoints.SaveListenBrainz(
+            new SaveListenBrainzRequest(null, null), db, accessor, noSettingsClient, lastFmOpts, CancellationToken.None);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(missingTokenSave).StatusCode);
+        Assert.Equal(
+            "A ListenBrainz user token is required.",
+            JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(missingTokenSave).Value).GetProperty("message").GetString());
+
+        var missingTokenTest = await ScrobblingEndpoints.TestListenBrainz(
+            null, db, accessor, noSettingsClient, CancellationToken.None);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(missingTokenTest).StatusCode);
+        Assert.Equal(
+            "Enter a ListenBrainz user token to test.",
+            JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(missingTokenTest).Value).GetProperty("error").GetString());
+
+        // Seed a saved custom server URL.
+        db.UserScrobbleSettings.Add(new UserScrobbleSettings
+        {
+            OwnerUserId = admin.Id,
+            ListenBrainzBaseUrl = "https://lb.example.org",
+            ListenBrainzToken = "saved-custom-token",
+            ListenBrainzUsername = "custom_user",
+        });
+        await db.SaveChangesAsync();
+
+        // TestListenBrainz falls back to the saved URL when body is null or BaseUrl is null.
+        var testClient = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok());
+        var testNullBody = await ScrobblingEndpoints.TestListenBrainz(
+            null, db, accessor, testClient, CancellationToken.None);
+        Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(testNullBody).StatusCode);
+
+        var testNullUrl = await ScrobblingEndpoints.TestListenBrainz(
+            new TestListenBrainzRequest(null, null), db, accessor, testClient, CancellationToken.None);
+        Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(testNullUrl).StatusCode);
+        Assert.Equal(
+            [("https://lb.example.org", "saved-custom-token"), ("https://lb.example.org", "saved-custom-token")],
+            testClient.ValidationCalls.ToArray());
+
+        // Blank (non-null) BaseUrl in TestListenBrainz normalizes to default URL instead of falling back to saved URL.
+        var testBlankUrl = await ScrobblingEndpoints.TestListenBrainz(
+            new TestListenBrainzRequest("", null), db, accessor, testClient, CancellationToken.None);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(testBlankUrl).StatusCode);
+        Assert.Equal(
+            "Enter a user token when testing a different server URL.",
+            JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(testBlankUrl).Value).GetProperty("error").GetString());
+
+        // SaveListenBrainz normalizes null BaseUrl to DefaultListenBrainzBaseUrl (rejecting saved custom-origin token reuse).
+        var saveClient = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok());
+        var saveNullUrlWithoutToken = await ScrobblingEndpoints.SaveListenBrainz(
+            new SaveListenBrainzRequest(null, null), db, accessor, saveClient, lastFmOpts, CancellationToken.None);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(saveNullUrlWithoutToken).StatusCode);
+        Assert.Equal(
+            "Enter a user token when changing the ListenBrainz server URL.",
+            JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(saveNullUrlWithoutToken).Value).GetProperty("message").GetString());
+        Assert.Empty(saveClient.ValidationCalls);
+
+        // Providing a new token with null BaseUrl saves against DefaultListenBrainzBaseUrl and clears custom ListenBrainzBaseUrl.
+        var saveNullUrlWithToken = await ScrobblingEndpoints.SaveListenBrainz(
+            new SaveListenBrainzRequest(null, "new-default-token"), db, accessor, saveClient, lastFmOpts, CancellationToken.None);
+        var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(saveNullUrlWithToken);
+        var call = Assert.Single(saveClient.ValidationCalls);
+        Assert.Equal((UserScrobbleSettings.DefaultListenBrainzBaseUrl, "new-default-token"), call);
+        Assert.Equal(UserScrobbleSettings.DefaultListenBrainzBaseUrl, ok.Value!.ListenBrainzBaseUrl);
+        Assert.Null((await db.UserScrobbleSettings.SingleAsync()).ListenBrainzBaseUrl);
+    }
+
+    [Fact]
     public async Task LastFmCallback_EmitsAllowlistedErrorCodes()
     {
         var dbName = Guid.NewGuid().ToString("N");
@@ -1283,10 +1455,14 @@ public class ScrobblingTests
         ScrobbleConnectionTestResult? validateResult = null) : IListenBrainzScrobbleClient
     {
         public ConcurrentQueue<string> SentTokens { get; } = new();
+        public ConcurrentQueue<(string BaseUrl, string Token)> ValidationCalls { get; } = new();
         public ConcurrentQueue<(string Token, IReadOnlyList<ScrobbleSubmission> Submissions)> ScrobbleBatches { get; } = new();
 
-        public Task<ScrobbleConnectionTestResult> ValidateTokenAsync(string baseUrl, string token, CancellationToken ct) =>
-            Task.FromResult(validateResult ?? new ScrobbleConnectionTestResult(true, "alex_lb", null));
+        public Task<ScrobbleConnectionTestResult> ValidateTokenAsync(string baseUrl, string token, CancellationToken ct)
+        {
+            ValidationCalls.Enqueue((baseUrl, token));
+            return Task.FromResult(validateResult ?? new ScrobbleConnectionTestResult(true, "alex_lb", null));
+        }
 
         public Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string baseUrl, string token, ScrobbleTrackPayload track, CancellationToken ct) =>
             onNowPlaying is not null

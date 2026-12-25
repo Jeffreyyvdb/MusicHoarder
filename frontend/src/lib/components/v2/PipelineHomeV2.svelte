@@ -612,7 +612,7 @@
   // header's padding), and an even 13px down let the card's first row take 7px of the target.
   // 20 up + the 18px line + 6 down = 44.
   const HEADER_LINK =
-    'text-primary relative inline-flex items-center gap-0.5 font-medium focus-visible:outline-hidden hover:underline focus-visible:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-top-5 pointer-coarse:after:-bottom-1.5';
+    'text-primary mh-target-min focus-ring relative gap-0.5 rounded-xs font-medium hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-top-5 pointer-coarse:after:-bottom-1.5';
 
   const PAUSE_LABELS = ['Pause', 'Resume'] as const;
 </script>

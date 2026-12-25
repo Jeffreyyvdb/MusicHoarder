@@ -287,6 +287,9 @@ jobs:
           # Bake the version into the API assembly (MSBuild reads $(MH_VERSION) — see
           # MusicHoarder.Api.csproj): X.Y.Z on a release, <last release>-edge.g<sha> otherwise.
           MH_VERSION: ${{ steps.tag.outputs.mh_version }}
+          # MSBuild reads this too. CI ran the analyzers on this commit before it got here, and they
+          # are more than half of the compile.
+          RunAnalyzers: 'false'
           # The tag the AppHost pushes (WithRemoteImageTag): `edge` or the release's X.Y.Z.
           MH_IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
           # Pin the SDK container base image to the exact api-base digest built and attested above

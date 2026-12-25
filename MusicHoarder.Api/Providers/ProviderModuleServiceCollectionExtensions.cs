@@ -429,113 +429,80 @@ public static class ProviderModuleServiceCollectionExtensions
 
     private static void AddDownloadAndUpgradeDescriptors(IServiceCollection services)
     {
-        // Song downloads
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            var flac = sp.GetRequiredService<IOptionsMonitor<StreamingFlacOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.DownloadSpotiFlac,
-                ProviderCategory.Download,
-                "SpotiFLAC",
-                "True-lossless FLAC via your streaming-flac acquisition sidecar.",
-                () => DownloadChainPriority(opts.CurrentValue, "spotiflac", 100),
-                () => IsInDownloadChain(opts.CurrentValue, "spotiflac") && flac.CurrentValue.Enabled,
-                supportsOrdering: true,
-                checkReadiness: _ => Task.FromResult(
-                    flac.CurrentValue.HasEndpoint
-                        ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set StreamingFlac:SidecarUrl on the server.")));
-        });
+        AddDownloadAndUpgradePair<StreamingFlacOptions>(
+            services,
+            displayName: "SpotiFLAC",
+            chainKey: "spotiflac",
+            fallbackPriority: 100,
+            downloadId: ProviderModuleIds.DownloadSpotiFlac,
+            downloadDescription: "True-lossless FLAC via your streaming-flac acquisition sidecar.",
+            upgradeId: ProviderModuleIds.UpgradeSpotiFlac,
+            upgradeDescription: "Upgrades lossy tracks with a streaming identity to lossless FLAC.",
+            isBackendEnabled: flac => flac.Enabled,
+            checkReadiness: flac => flac.HasEndpoint
+                ? ProviderReadiness.Ready
+                : ProviderReadiness.NotConfigured("Set StreamingFlac:SidecarUrl on the server."));
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            var slskd = sp.GetRequiredService<IOptionsMonitor<SlskdOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.DownloadSlskd,
-                ProviderCategory.Download,
-                "Soulseek (slskd)",
-                "Peer-to-peer FLAC and high-bitrate audio via your slskd instance.",
-                () => DownloadChainPriority(opts.CurrentValue, "slskd", 200),
-                () => IsInDownloadChain(opts.CurrentValue, "slskd") && slskd.CurrentValue.Enabled,
-                supportsOrdering: true,
-                checkReadiness: _ => Task.FromResult(
-                    slskd.CurrentValue.HasConnection
-                        ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set Slskd:BaseUrl, ApiKey and DownloadsDirectory on the server.")));
-        });
+        AddDownloadAndUpgradePair<SlskdOptions>(
+            services,
+            displayName: "Soulseek (slskd)",
+            chainKey: "slskd",
+            fallbackPriority: 200,
+            downloadId: ProviderModuleIds.DownloadSlskd,
+            downloadDescription: "Peer-to-peer FLAC and high-bitrate audio via your slskd instance.",
+            upgradeId: ProviderModuleIds.UpgradeSlskd,
+            upgradeDescription: "Searches Soulseek peers for strictly higher-bitrate or lossless replacements.",
+            isBackendEnabled: slskd => slskd.Enabled,
+            checkReadiness: slskd => slskd.HasConnection
+                ? ProviderReadiness.Ready
+                : ProviderReadiness.NotConfigured("Set Slskd:BaseUrl, ApiKey and DownloadsDirectory on the server."));
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.DownloadYtDlp,
-                ProviderCategory.Download,
-                "YouTube (yt-dlp)",
-                "Audio downloads from YouTube via yt-dlp.",
-                () => DownloadChainPriority(opts.CurrentValue, "yt-dlp", 300),
-                () => IsInDownloadChain(opts.CurrentValue, "yt-dlp"),
-                supportsOrdering: true,
-                checkReadiness: _ => Task.FromResult(
-                    opts.CurrentValue.EnableWishlistDownloads
-                        ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Wishlist downloads are off on this server (MusicEnricher:EnableWishlistDownloads).")));
-        });
+        AddDownloadAndUpgradePair<MusicEnricherOptions>(
+            services,
+            displayName: "YouTube (yt-dlp)",
+            chainKey: "yt-dlp",
+            fallbackPriority: 300,
+            downloadId: ProviderModuleIds.DownloadYtDlp,
+            downloadDescription: "Audio downloads from YouTube via yt-dlp.",
+            upgradeId: ProviderModuleIds.UpgradeYtDlp,
+            upgradeDescription: "Replaces lossy clean edits with the explicit original. It never improves quality.",
+            isBackendEnabled: _ => true,
+            checkReadiness: opts => opts.EnableWishlistDownloads
+                ? ProviderReadiness.Ready
+                : ProviderReadiness.NotConfigured("Wishlist downloads are off on this server (MusicEnricher:EnableWishlistDownloads)."));
+    }
 
-        // Quality upgrades
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            var flac = sp.GetRequiredService<IOptionsMonitor<StreamingFlacOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.UpgradeSpotiFlac,
-                ProviderCategory.QualityUpgrade,
-                "SpotiFLAC",
-                "Upgrades lossy tracks with a streaming identity to lossless FLAC.",
-                () => DownloadChainPriority(opts.CurrentValue, "spotiflac", 100),
-                () => IsInDownloadChain(opts.CurrentValue, "spotiflac") && flac.CurrentValue.Enabled,
-                supportsOrdering: true,
-                checkReadiness: _ => Task.FromResult(
-                    flac.CurrentValue.HasEndpoint
-                        ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set StreamingFlac:SidecarUrl on the server.")));
-        });
+    private static void AddDownloadAndUpgradePair<TOptions>(
+        IServiceCollection services,
+        string displayName,
+        string chainKey,
+        int fallbackPriority,
+        string downloadId,
+        string downloadDescription,
+        string upgradeId,
+        string upgradeDescription,
+        Func<TOptions, bool> isBackendEnabled,
+        Func<TOptions, ProviderReadiness> checkReadiness)
+        where TOptions : class
+    {
+        Register(ProviderCategory.Download, downloadId, downloadDescription);
+        Register(ProviderCategory.QualityUpgrade, upgradeId, upgradeDescription);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            var slskd = sp.GetRequiredService<IOptionsMonitor<SlskdOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.UpgradeSlskd,
-                ProviderCategory.QualityUpgrade,
-                "Soulseek (slskd)",
-                "Searches Soulseek peers for strictly higher-bitrate or lossless replacements.",
-                () => DownloadChainPriority(opts.CurrentValue, "slskd", 200),
-                () => IsInDownloadChain(opts.CurrentValue, "slskd") && slskd.CurrentValue.Enabled,
-                supportsOrdering: true,
-                checkReadiness: _ => Task.FromResult(
-                    slskd.CurrentValue.HasConnection
-                        ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set Slskd:BaseUrl, ApiKey and DownloadsDirectory on the server.")));
-        });
-
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.UpgradeYtDlp,
-                ProviderCategory.QualityUpgrade,
-                "YouTube (yt-dlp)",
-                "Replaces lossy clean edits with the explicit original. It never improves quality.",
-                () => DownloadChainPriority(opts.CurrentValue, "yt-dlp", 300),
-                () => IsInDownloadChain(opts.CurrentValue, "yt-dlp"),
-                supportsOrdering: true,
-                checkReadiness: _ => Task.FromResult(
-                    opts.CurrentValue.EnableWishlistDownloads
-                        ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Wishlist downloads are off on this server (MusicEnricher:EnableWishlistDownloads).")));
-        });
+        void Register(ProviderCategory category, string id, string description) =>
+            services.AddSingleton<IProviderDescriptor>(sp =>
+            {
+                var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
+                var backend = sp.GetRequiredService<IOptionsMonitor<TOptions>>();
+                return new ProviderModuleDescriptor(
+                    id,
+                    category,
+                    displayName,
+                    description,
+                    () => DownloadChainPriority(opts.CurrentValue, chainKey, fallbackPriority),
+                    () => IsInDownloadChain(opts.CurrentValue, chainKey) && isBackendEnabled(backend.CurrentValue),
+                    supportsOrdering: true,
+                    checkReadiness: _ => Task.FromResult(checkReadiness(backend.CurrentValue)));
+            });
     }
 
     private static void AddMediaAndDiscoveryDescriptors(IServiceCollection services)
