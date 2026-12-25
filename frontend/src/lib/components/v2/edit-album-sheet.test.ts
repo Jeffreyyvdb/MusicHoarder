@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { updateAlbumMetadata, uploadAlbumCover, type ApiSong } from '#lib/api-client.ts';
 import {
-  ALBUM_TAG_FIELDS,
   AlbumNumericTagError,
   buildUpdateAlbumMetadataPayload,
   formatAlbumSubtitle,

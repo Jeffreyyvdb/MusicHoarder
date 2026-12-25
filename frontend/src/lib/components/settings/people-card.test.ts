@@ -21,8 +21,7 @@ import {
   describeGrantRevokeConfirmation,
   describeInviteRevokeConfirmation,
   executeGrantRevocation,
-  executeInviteRevocation,
-  type PendingGrantRevocation
+  executeInviteRevocation
 } from '#lib/components/settings/people-revocation.ts';
 
 function makeGrant(overrides: Partial<FriendGrantView> = {}): FriendGrantView {

@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
@@ -12,7 +11,6 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
-using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -23,7 +21,7 @@ namespace MusicHoarder.Api.Tests.Persistence;
 /// <c>text_pattern_ops</c> index (<c>IX_Songs_OwnerUserId_SourcePath_Active_Prefix</c>) on PostgreSQL
 /// while preserving the existing unique <c>(OwnerUserId, SourcePath)</c> constraint.
 /// </summary>
-public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
+public class DirectoryFilesIndexPostgresTests
 {
     private const string PrefixSourcePathIndexName = "IX_Songs_OwnerUserId_SourcePath_Active_Prefix";
 
