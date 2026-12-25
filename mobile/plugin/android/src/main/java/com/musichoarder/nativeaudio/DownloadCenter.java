@@ -11,6 +11,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
+import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
@@ -96,6 +97,7 @@ final class DownloadCenter {
     private static final String KEY_OWNER = "owner";
     static final String UNIQUE_WORK_NAME = "musichoarder_downloads";
     static final int MAX_SERVER_RETRIES = 2;
+    static final String KEY_PAUSES = "pauses";
     private static final long FILES_CHANGED_DELAY_MS = 300L;
 
     private static volatile DownloadCenter instance;
@@ -497,7 +499,7 @@ final class DownloadCenter {
     WorkItem nextWorkItem(Set<String> skippedArtUrls) {
         return runSyncOnIo(() -> {
             if (store == null) return null;
-            DownloadManifest.Song next = store.manifest().nextWaiting();
+            DownloadManifest.Song next = store.manifest().nextWaiting(serverRetries);
             if (next != null) {
                 return WorkItem.song(generation, store.owner(), next.id, next.address(), store.tmpDir());
             }
@@ -566,6 +568,18 @@ final class DownloadCenter {
     void recordSongFailure(WorkItem item, DownloadManifest.Failure failure) {
         runSyncOnIo(() -> {
             recordSongFailureOnIo(item, failure);
+            return null;
+        });
+    }
+
+    /**
+     * Continues the queue after {@code delayMs} as new work. {@code Result.retry()} would wait by
+     * WorkManager's own count, which grows with every start of the same request and which a song
+     * that arrives does not reset.
+     */
+    void resumeAfter(WorkItem item, long delayMs, int pauses) {
+        runSyncOnIo(() -> {
+            if (generation == item.generation) schedule(true, delayMs, pauses);
             return null;
         });
     }
@@ -659,13 +673,21 @@ final class DownloadCenter {
     }
 
     private void scheduleIfNeeded(boolean replace) {
+        schedule(replace, 0L, 0);
+    }
+
+    private void schedule(boolean replace, long delayMs, int pauses) {
         if (!hasPendingWork()) return;
         Constraints constraints = new Constraints.Builder()
             .setRequiredNetworkType(NetworkType.UNMETERED)
             .build();
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(DownloadWorker.class)
             .setConstraints(constraints)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+            .setInputData(new Data.Builder().putInt(KEY_PAUSES, pauses).build())
+            // Android stops a job after 10 minutes and each stop counts as an attempt. Exponential
+            // would leave a long download waiting for hours without one error.
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
             .build();
         ExistingWorkPolicy policy = replace ? ExistingWorkPolicy.REPLACE : ExistingWorkPolicy.KEEP;
         WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_WORK_NAME, policy, request);

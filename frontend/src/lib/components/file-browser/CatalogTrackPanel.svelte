@@ -46,7 +46,9 @@
       enabled: isLoaded && queueAvailable,
       wide: wide.current,
       upNext: playerStore.upNext,
-      onSelect: (index) => playerStore.skipToInQueue(index)
+      repeatLoop: playerStore.repeatLoop,
+      onSelect: (index) => playerStore.skipToInQueue(index),
+      onSelectRepeatLoop: (index) => playerStore.skipToRepeatLoop(index)
     })
   );
 

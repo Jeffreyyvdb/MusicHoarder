@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import {
     ArrowDownToLine,
+    CheckSquare,
     Disc3,
     Flag,
     Heart,
@@ -59,6 +60,8 @@
     showArtist?: boolean;
     /** On a playlist's page, for a song added there: removes it from that playlist. */
     onremove?: () => void;
+    /** Enters multi-select mode with this track selected. */
+    onselect?: () => void;
     /** Extra attributes forwarded to the ⋯ trigger (e.g. `data-drag-ignore`). */
     triggerProps?: Record<string, unknown>;
     /** Forwarded to `RowActionMenuShell` for custom focus return on close. */
@@ -74,6 +77,7 @@
     showAlbum = true,
     showArtist = true,
     onremove,
+    onselect,
     triggerProps,
     onCloseAutoFocus,
     class: className
@@ -191,6 +195,9 @@
     }
     if (showArtist) {
       library.push({ label: 'Go to artist', icon: Mic2, run: () => void goto(artistHref) });
+    }
+    if (onselect) {
+      library.push({ label: 'Select tracks', icon: CheckSquare, run: onselect });
     }
     const about: RowAction[] = [{ label: 'Song info', icon: Info, run: songInfo }];
     if (online && canShare) {

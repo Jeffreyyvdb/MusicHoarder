@@ -244,6 +244,8 @@ describe('library feed building & querying', () => {
       'playlists',
       'albums',
       'artists',
+      'genres',
+      'decades',
       'local',
       'synced'
     ]);
@@ -643,7 +645,7 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
   it('exposes the Downloaded filter pill only when hasDownloaded is true and filters downloaded collections', () => {
     expect(
       availableLibraryFilters({ isAdmin: false, hasSynced: false, hasDownloaded: true })
-    ).toEqual(['playlists', 'albums', 'artists', 'downloaded']);
+    ).toEqual(['playlists', 'albums', 'artists', 'genres', 'decades', 'downloaded']);
     expect(
       availableLibraryFilters({ isAdmin: false, hasSynced: false, hasDownloaded: false })
     ).not.toContain('downloaded');

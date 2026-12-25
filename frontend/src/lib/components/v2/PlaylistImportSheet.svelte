@@ -13,7 +13,7 @@
   } from '#lib/api-client.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { playlistImportPreviewAnnouncement } from '#lib/announcements.ts';
+  import { playlistImportBulkSelectionAnnouncement } from '#lib/announcements.ts';
   import { formatDuration } from '#lib/formatters.ts';
   import { captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { canRequestMusic } from '#lib/auth/capabilities.ts';
@@ -25,13 +25,16 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import {
+    areAllImportTracksSelected,
+    clearImportExclusions,
+    countSelectedImportTracks,
+    createPlaylistImportPreviewController,
+    excludeAllImportTracks,
     formatMatchReason,
     importPlan,
     importResultLines,
     leftOutMessage,
-    requestsByDefault,
-    toggleImportExclusion,
-    validatePlaylistImportFile
+    toggleImportExclusion
   } from './playlist-import-state.ts';
 
   // The iPhone app adds no music: there this stays the playlist file import, matched only.
@@ -57,9 +60,60 @@
 
   const errorId = $props.id();
 
+  const previewController = createPlaylistImportPreviewController({
+    m3uOnly,
+    isOpen: () => importListDialog.isOpen,
+    setParsing: (value) => {
+      parsing = value;
+    },
+    setError: (value) => {
+      error = value;
+    },
+    setFile: (value) => {
+      file = value;
+    },
+    setRequest: (value) => {
+      request = value;
+    },
+    setPreview: (value) => {
+      preview = value;
+    },
+    setPlaylistName: (value) => {
+      playlistName = value;
+    },
+    setExcluded: (value) => {
+      excluded = value;
+    },
+    announce: (message) => {
+      liveAnnouncer.announce(message, {
+        politeness: 'polite',
+        channel: 'playlist-import-status'
+      });
+    },
+    previewImport: previewPlaylistImport,
+    captureFocusHandoff: () => {
+      const handoff = captureFocusHandoff([sheetBodyEl, fileInput]);
+      return {
+        moveAfterTick: (succeeded) => {
+          void handoff.moveAfterTick(
+            succeeded
+              ? [() => nameInput, () => selectFileBtn]
+              : [() => selectFileBtn, () => changeFileBtn, () => nameInput]
+          );
+        }
+      };
+    }
+  });
+
   let wasOpen = false;
   $effect(() => {
-    if (importListDialog.isOpen && !wasOpen) {
+    if (!importListDialog.isOpen) {
+      previewController.cancel();
+      wasOpen = false;
+      return;
+    }
+    if (!wasOpen) {
+      previewController.cancel();
       preview = null;
       playlistName = '';
       file = null;
@@ -72,7 +126,11 @@
       error = null;
       songsStore.revalidate();
     }
-    wasOpen = importListDialog.isOpen;
+    wasOpen = true;
+  });
+
+  $effect(() => () => {
+    previewController.cancel();
   });
 
   const offersRequest = $derived(
@@ -80,6 +138,12 @@
   );
   const wantsRequest = $derived(offersRequest && request);
   const plan = $derived(preview ? importPlan(preview, excluded.size, wantsRequest) : null);
+  const selectedCount = $derived(
+    preview ? countSelectedImportTracks(preview.matchedCount, excluded.size) : 0
+  );
+  const allMatchedSelected = $derived(
+    preview ? areAllImportTracksSelected(preview.matched, excluded) : false
+  );
   const onePlaylist = $derived(preview?.suggestedName != null);
   const canImport = $derived(
     !parsing &&
@@ -90,7 +154,7 @@
   const importLabel = $derived(plan?.actionLabel ?? 'Import');
 
   function openFilePicker(): void {
-    if (parsing || importing) return;
+    if (importing) return;
     if (fileInput) {
       fileInput.value = '';
       fileInput.click();
@@ -98,48 +162,7 @@
   }
 
   async function processFile(picked: File): Promise<void> {
-    const validationError = validatePlaylistImportFile(picked, m3uOnly);
-    if (validationError) {
-      error = validationError;
-      return;
-    }
-
-    const handoff = captureFocusHandoff([sheetBodyEl, fileInput]);
-    parsing = true;
-    error = null;
-    let succeeded = false;
-    liveAnnouncer.announce('Reading the file…', {
-      politeness: 'polite',
-      channel: 'playlist-import-status'
-    });
-    try {
-      const read = await previewPlaylistImport(picked);
-      file = picked;
-      request = requestsByDefault(picked);
-      preview = read;
-      playlistName = read.suggestedName ?? '';
-      excluded = new Set();
-      liveAnnouncer.announce(
-        playlistImportPreviewAnnouncement(
-          read.matchedCount,
-          read.matchedCount + read.unmatchedCount + read.alreadyRequestedCount
-        ),
-        {
-          politeness: 'polite',
-          channel: 'playlist-import-status'
-        }
-      );
-      succeeded = true;
-    } catch (err) {
-      error = err instanceof Error ? err.message : 'Could not read the file.';
-    } finally {
-      parsing = false;
-    }
-    void handoff.moveAfterTick(
-      succeeded
-        ? [() => nameInput, () => selectFileBtn]
-        : [() => selectFileBtn, () => changeFileBtn, () => nameInput]
-    );
+    await previewController.processFile(picked);
   }
 
   function handleFileChange(event: Event): void {
@@ -153,7 +176,7 @@
   function handleDrop(event: DragEvent): void {
     event.preventDefault();
     dragging = false;
-    if (parsing || importing) return;
+    if (importing) return;
     const file = event.dataTransfer?.files?.[0];
     if (file) {
       void processFile(file);
@@ -163,6 +186,24 @@
   function handleToggleTrack(sourceIndex: number): void {
     if (importing) return;
     excluded = toggleImportExclusion(excluded, sourceIndex);
+  }
+
+  function handleToggleAllTracks(): void {
+    if (importing || !preview || preview.matched.length === 0) return;
+    const nextExcluded = allMatchedSelected
+      ? excludeAllImportTracks(preview.matched)
+      : clearImportExclusions();
+    excluded = nextExcluded;
+    liveAnnouncer.announce(
+      playlistImportBulkSelectionAnnouncement(
+        countSelectedImportTracks(preview.matchedCount, nextExcluded.size),
+        preview.matchedCount
+      ),
+      {
+        politeness: 'polite',
+        channel: 'playlist-import-status'
+      }
+    );
   }
 
   function openPlaylist(id: number): void {
@@ -378,7 +419,7 @@
               bind:this={changeFileBtn}
               type="button"
               onclick={openFilePicker}
-              disabled={parsing || importing}
+              disabled={importing}
               aria-busy={parsing}
               class="text-primary focus-visible:ring-ring min-h-6 shrink-0 rounded px-1.5 text-sm font-semibold transition-colors hover:underline focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-50"
             >
@@ -439,12 +480,32 @@
       <!-- 2. Matched in library: nothing to check when every song is requested -->
       {#if preview.matchedCount > 0 || !wantsRequest}
         <GroupedList.Section
-          header={`Matched in library (${preview.matchedCount})`}
           footer={preview.matchedCount > preview.matched.length
             ? `The first ${preview.matched.length} are shown. The rest are imported too.`
             : undefined}
           contentClass={preview.matched.length > 0 ? 'max-h-[260px] overflow-y-auto' : undefined}
         >
+          {#snippet header()}
+            <div class="flex items-center justify-between gap-2">
+              <span>
+                {#if preview && preview.matchedCount > 0}
+                  Matched in library ({selectedCount} of {preview.matchedCount})
+                {:else}
+                  Matched in library (0)
+                {/if}
+              </span>
+              {#if preview && preview.matchedCount > 0 && preview.matched.length > 0}
+                <button
+                  type="button"
+                  onclick={handleToggleAllTracks}
+                  disabled={importing}
+                  class="text-primary focus-visible:ring-ring -my-1 -mr-1.5 inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-sm font-semibold transition-colors hover:underline focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-50"
+                >
+                  {allMatchedSelected ? 'Deselect all' : 'Select all'}
+                </button>
+              {/if}
+            </div>
+          {/snippet}
           {#if preview.matched.length === 0}
             <GroupedList.Row
               label="No tracks matched your library"

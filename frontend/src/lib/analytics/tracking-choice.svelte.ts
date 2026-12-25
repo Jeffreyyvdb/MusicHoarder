@@ -1,6 +1,7 @@
 import {
   analyticsAvailable,
   applyChoice,
+  OPT_IN_KEY,
   OPT_OUT_KEY,
   setTrackingAllowed,
   trackingAllowed
@@ -12,7 +13,7 @@ let allowed = $state(trackingAllowed());
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   // Switched in another tab.
   window.addEventListener('storage', (e) => {
-    if (e.key !== OPT_OUT_KEY && e.key !== null) return;
+    if (e.key !== OPT_OUT_KEY && e.key !== OPT_IN_KEY && e.key !== null) return;
     applyChoice();
     allowed = trackingAllowed();
   });
@@ -28,6 +29,6 @@ export const trackingChoice = {
   },
   set(value: boolean) {
     setTrackingAllowed(value);
-    allowed = value;
+    allowed = trackingAllowed();
   }
 };

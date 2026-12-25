@@ -1,6 +1,7 @@
 import { toast } from 'svelte-sonner';
 import type { ApiSong } from '#lib/api/songs.ts';
 import { toPlayerSong } from '#lib/media-urls.ts';
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
 import { songDetail } from '#lib/stores/song-detail.svelte.ts';
 import { artistOf } from '#lib/track-list-view.svelte.ts';
@@ -47,4 +48,33 @@ export function queuePlayerSong(entry: PlayerSong, where: 'next' | 'last' = 'las
       description: 'Its queue is on that device. Play here to queue songs on this one.'
     });
   }
+}
+
+/**
+ * Add multiple `ApiSong` items to the queue in list order (`last`) or right after the current song
+ * (`next`), emitting a single summary toast instead of one toast per track.
+ */
+export function queueSongs(songs: readonly ApiSong[], where: 'next' | 'last' = 'last'): number {
+  const playable = songs.filter((song) => offlineStore.canPlay(song.id));
+  if (playable.length === 0) return 0;
+  if (playable.length === 1) {
+    queueSong(playable[0], where);
+    return 1;
+  }
+  const entries = playable.map((song) => toPlayerSong(song, artistOf(song)));
+  const outcome = playerStore.addManyToQueue(entries, where);
+  if (outcome === 'queued') {
+    toast(where === 'next' ? 'Playing next' : 'Added to queue', {
+      id: TOAST_ID,
+      description: `${entries.length.toLocaleString()} tracks`,
+      duration: 2500,
+      action: { label: 'Open', onClick: openQueue }
+    });
+  } else if (outcome === 'elsewhere') {
+    toast('Playing on another device', {
+      id: TOAST_ID,
+      description: 'Its queue is on that device. Play here to queue songs on this one.'
+    });
+  }
+  return outcome === 'queued' || outcome === 'started' ? entries.length : 0;
 }

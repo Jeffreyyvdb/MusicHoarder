@@ -9,6 +9,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 POLICY_SCRIPT="$ROOT/scripts/dependabot-auto-merge-policy.sh"
 WAIT_SCRIPT="$ROOT/scripts/dependabot-wait-for-ci.sh"
 WORKFLOW_FILE="$ROOT/.github/workflows/dependabot-auto-merge.yml"
+SECRETS_ISSUE_WORKFLOW_FILE="$ROOT/.github/workflows/dependabot-app-secrets.yml"
 RULESET_FILE="$ROOT/.github/rulesets/main.json"
 
 tmp_dir="$(mktemp -d)"
@@ -291,6 +292,89 @@ assert_policy "root-nuget-patch" "true" "eligible" "Eligible nuget update in /" 
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
   DEPENDABOT_TARGET_BRANCH="main"
 
+assert_policy "root-nuget-grouped-updated-safe" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="OpenTelemetry.Instrumentation.AspNetCore, OpenTelemetry.Instrumentation.Http, OpenTelemetry.Instrumentation.Runtime, Scalar.AspNetCore" \
+  PR_TITLE="chore: Bump the nuget-deps group with 4 updates" \
+  PR_BODY="Updated [OpenTelemetry.Instrumentation.AspNetCore](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) from 1.21.0 to 1.22.0.
+
+<details>
+<summary>Release notes</summary>
+
+* Updated OpenTelemetry core component version(s) to \`1.22.0\`.
+</details>
+
+Updated [OpenTelemetry.Instrumentation.Http](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) from 1.21.0 to 1.22.0.
+Updated [OpenTelemetry.Instrumentation.Runtime](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) from 1.21.0 to 1.22.0.
+Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 3.6.0." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-pinned-post1-safe" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Aspire.Npgsql.EntityFrameworkCore.PostgreSQL, Microsoft.Extensions.Http.Resilience" \
+  PR_TITLE="chore: Bump aspire.cli and 2 others" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+
+Pinned [Aspire.Npgsql.EntityFrameworkCore.PostgreSQL](https://github.com/microsoft/aspire) at 17.0.2.
+
+Pinned \`Microsoft.Extensions.Http.Resilience\` at 11.1.0." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-updated-0x-minor-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump detected for Some.PreRelease.Pkg" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="Scalar.AspNetCore, Some.PreRelease.Pkg" \
+  PR_TITLE="chore: Bump the nuget-deps group with 2 updates" \
+  PR_BODY="Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 3.6.0.
+Updated [Some.PreRelease.Pkg](https://github.com/example/pkg) from 0.4.0 to 0.5.0." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-updated-major-blocked" "false" "breaking" "Major version bump detected for Scalar.AspNetCore" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="Scalar.AspNetCore" \
+  PR_TITLE="chore: Bump the nuget-deps group with 1 update" \
+  PR_BODY="Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 4.0.0." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-pinned-0x-blocked" "false" "breaking" "Pre-1.0 (0.x) pinned package detected for Some.PreRelease.Pin" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Some.PreRelease.Pin" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+Pinned [Some.PreRelease.Pin](https://github.com/example/pin) at 0.9.1." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-pinned-non-semver-blocked" "false" "breaking" "does not show which versions Some.NonSemver.Pin" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Some.NonSemver.Pin" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+Pinned [Some.NonSemver.Pin](https://github.com/example/pin) at latest." \
+  PR_DRAFT="false"
+
 assert_policy "root-docker-patch" "true" "eligible" "Eligible docker update in /" \
   DEPENDABOT_ECOSYSTEM="docker" \
   DEPENDABOT_DIRECTORY="/" \
@@ -308,6 +392,155 @@ assert_policy "spotiflac-docker-patch" "true" "eligible" "Eligible docker update
   DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
   DEPENDABOT_TARGET_BRANCH="main"
+
+# Docker digest-only updates (empty update-type when base images are pinned by @sha256: digest).
+assert_policy "frontend-docker-digest-7char" "true" "eligible" "Eligible docker update in /frontend (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="da81667" \
+  DEPENDABOT_NEW_VERSION="7e14789" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun" \
+  PR_TITLE="chore(deps): bump oven/bun from da81667 to 7e14789 in /frontend" \
+  PR_BODY="Bumps oven/bun from \`da81667\` to \`7e14789\`." \
+  PR_DRAFT="false"
+
+assert_policy "root-docker-digest-sha256-64char" "true" "eligible" "Eligible docker update in / (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" \
+  DEPENDABOT_NEW_VERSION="sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" \
+  DEPENDABOT_DEPENDENCY_NAMES="mcr.microsoft.com/dotnet/aspnet" \
+  PR_TITLE="chore(deps): bump mcr.microsoft.com/dotnet/aspnet in /" \
+  PR_DRAFT="false"
+
+assert_policy "frontend-docker-grouped-digest-table" "true" "eligible" "Eligible docker update in /frontend (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun, nginx" \
+  PR_TITLE="chore(deps): bump the docker-frontend-images group in /frontend with 2 updates" \
+  PR_BODY="| Package | From | To |
+| --- | --- | --- |
+| [oven/bun](https://hub.docker.com/r/oven/bun) | \`da81667\` | \`7e14789\` |
+| \`nginx\` | \`sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\` | \`sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\` |" \
+  PR_DRAFT="false"
+
+assert_policy "spotiflac-docker-grouped-digest-prose" "true" "eligible" "Eligible docker update in /sidecars/spotiflac (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-spotiflac-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="python, uv" \
+  PR_TITLE="chore(deps): bump the docker-spotiflac-images group in /sidecars/spotiflac with 2 updates" \
+  PR_BODY="Updates \`python\` from \`a1b2c3d\` to \`d4e5f60\`.
+Bumps \`uv\` from 1111111 to 2222222." \
+  PR_DRAFT="false"
+
+assert_policy "docker-empty-update-type-non-digest-tags-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="alpine" \
+  DEPENDABOT_NEW_VERSION="bookworm" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun"
+
+assert_policy "docker-empty-update-type-date-tag-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="20260101" \
+  DEPENDABOT_NEW_VERSION="20260102" \
+  DEPENDABOT_DEPENDENCY_NAMES="debian"
+
+assert_policy "docker-empty-update-type-equal-digests-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="da81667" \
+  DEPENDABOT_NEW_VERSION="DA81667" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun"
+
+assert_policy "docker-empty-update-type-missing-versions-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun"
+
+assert_policy "docker-grouped-empty-names-blocked" "false" "breaking" "names no packages" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="" \
+  PR_BODY="Updates \`oven/bun\` from \`da81667\` to \`7e14789\`."
+
+assert_policy "docker-grouped-missing-image-in-body-blocked" "false" "breaking" "does not show which versions nginx" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun, nginx" \
+  PR_BODY="Updates \`oven/bun\` from \`da81667\` to \`7e14789\`."
+
+assert_policy "docker-grouped-non-digest-tag-blocked" "false" "breaking" "does not show which versions nginx" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun, nginx" \
+  PR_BODY="| Package | From | To |
+| --- | --- | --- |
+| oven/bun | \`da81667\` | \`7e14789\` |
+| nginx | alpine | bookworm |"
+
+assert_policy "docker-major-tag-bump-blocked" "false" "breaking" "Major version update" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-major" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1.2.0" \
+  DEPENDABOT_NEW_VERSION="2.0.0" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun"
+
+assert_policy "docker-0x-minor-tag-bump-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="0.5.0" \
+  DEPENDABOT_NEW_VERSION="0.6.0" \
+  DEPENDABOT_DEPENDENCY_NAMES="uv"
+
+assert_policy "docker-unknown-update-type-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:unknown" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="da81667" \
+  DEPENDABOT_NEW_VERSION="7e14789"
+
+assert_policy "non-docker-empty-update-type-with-digests-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="da81667" \
+  DEPENDABOT_NEW_VERSION="7e14789" \
+  DEPENDABOT_DEPENDENCY_NAMES="svelte"
 
 # Excluded ecosystems/directories remain out of scope.
 assert_policy "github-actions-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
@@ -404,17 +637,18 @@ check_workflow_invariant() {
   local name="$1"
   local mode="$2"
   local pattern="$3"
+  local target_file="${4:-$WORKFLOW_FILE}"
 
   if [ "$mode" = "must-contain" ]; then
-    if grep -Eq "$pattern" "$WORKFLOW_FILE"; then
+    if grep -Eq "$pattern" "$target_file"; then
       passed=$((passed + 1))
     else
-      echo "FAIL [workflow:${name}]: ${WORKFLOW_FILE} missing expected pattern '${pattern}'" >&2
+      echo "FAIL [workflow:${name}]: ${target_file} missing expected pattern '${pattern}'" >&2
       failed=$((failed + 1))
     fi
   elif [ "$mode" = "must-not-contain" ]; then
-    if grep -Eq "$pattern" "$WORKFLOW_FILE"; then
-      echo "FAIL [workflow:${name}]: ${WORKFLOW_FILE} must not match '${pattern}'" >&2
+    if grep -Eq "$pattern" "$target_file"; then
+      echo "FAIL [workflow:${name}]: ${target_file} must not match '${pattern}'" >&2
       failed=$((failed + 1))
     else
       passed=$((passed + 1))
@@ -431,6 +665,158 @@ check_workflow_invariant "uses-wait-for-ci-script" "must-contain" 'scripts/depen
 check_workflow_invariant "uses-match-head-commit" "must-contain" 'gh pr merge .*--match-head-commit'
 check_workflow_invariant "checkout-base-sha" "must-contain" 'ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.pull_request\.base\.sha[[:space:]]*\}\}'
 check_workflow_invariant "checkout-no-persist-creds" "must-contain" 'persist-credentials:[[:space:]]*false'
+check_workflow_invariant "uploads-readiness-artifact" "must-contain" 'name:[[:space:]]*dependabot-app-secrets-status'
+
+# Companion workflow_run invariants for Dependabot App secrets tracking issue.
+check_workflow_invariant "secrets-wf-workflow-run" "must-contain" 'workflows:[[:space:]]*\["Dependabot auto-merge"\]' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-top-permissions" "must-contain" '^permissions:[[:space:]]*(\{\}|$)' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-job-issues-write" "must-contain" '^[[:space:]]+issues:[[:space:]]*write' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-no-contents-write" "must-not-contain" '^[[:space:]]+contents:[[:space:]]*write' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-no-pr-checkout" "must-not-contain" '^[[:space:]]+ref:[[:space:]]*.*(head_sha|head_branch|pull_request)' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-persist-creds-false" "must-contain" 'persist-credentials:[[:space:]]*false' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-uses-sync-script" "must-contain" 'scripts/sync-dependabot-app-secrets-issue\.sh' "$SECRETS_ISSUE_WORKFLOW_FILE"
+
+# --- Behavioral tests for the `Check GitHub App credentials` step ---
+
+app_creds_script="$tmp_dir/app-creds-step.sh"
+awk '
+  /^[[:space:]]*- name: Check GitHub App credentials$/ { in_step = 1; next }
+  in_step && /^[[:space:]]*run: \|$/ { in_run = 1; next }
+  in_run {
+    if ($0 ~ /^[[:space:]]*$/) { print ""; next }
+    if ($0 ~ /^          /) { sub(/^          /, ""); print; next }
+    exit
+  }
+' "$WORKFLOW_FILE" > "$app_creds_script"
+
+if [ ! -s "$app_creds_script" ]; then
+  echo "FAIL [app-creds:extract]: failed to extract Check GitHub App credentials step script" >&2
+  failed=$((failed + 1))
+else
+  passed=$((passed + 1))
+fi
+
+assert_app_creds_step() {
+  local name="$1"
+  local policy_eligible="$2"
+  local policy_category="$3"
+  local pr_number="$4"
+  local app_id="$5"
+  local private_key="$6"
+  local expected_configured="$7"
+  local expected_has_id="$8"
+  local expected_has_key="$9"
+  local expected_warning="${10}"
+  local expected_summary="${11}"
+
+  local case_dir="$tmp_dir/app-creds-${name}"
+  local gh_out="$case_dir/github_output"
+  local gh_sum="$case_dir/github_summary"
+  local stdout_out=""
+  local status_json=""
+  mkdir -p "$case_dir"
+  : > "$gh_out"
+  : > "$gh_sum"
+
+  if ! stdout_out="$(
+    AUTO_MERGE_APP_ID="$app_id" \
+    AUTO_MERGE_APP_PRIVATE_KEY="$private_key" \
+    POLICY_ELIGIBLE="$policy_eligible" \
+    POLICY_CATEGORY="$policy_category" \
+    PR_NUMBER="$pr_number" \
+    GITHUB_OUTPUT="$gh_out" \
+    GITHUB_STEP_SUMMARY="$gh_sum" \
+    RUNNER_TEMP="$case_dir" \
+    bash "$app_creds_script" 2>&1
+  )"; then
+    echo "FAIL [app-creds:${name}]: step exited non-zero" >&2
+    echo "$stdout_out" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  status_json="$case_dir/dependabot-app-secrets-status.json"
+  if [ ! -s "$status_json" ]; then
+    echo "FAIL [app-creds:${name}]: missing status JSON artifact" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  if ! jq -e \
+    --argjson configured "$expected_configured" \
+    --argjson has_app_id "$expected_has_id" \
+    --argjson has_private_key "$expected_has_key" \
+    --arg category "$policy_category" \
+    --argjson pr_number "$pr_number" \
+    '
+      .configured == $configured
+      and .has_app_id == $has_app_id
+      and .has_private_key == $has_private_key
+      and .category == $category
+      and .pr_number == $pr_number
+      and (.configured | type) == "boolean"
+      and (.has_app_id | type) == "boolean"
+      and (.has_private_key | type) == "boolean"
+    ' "$status_json" >/dev/null; then
+    echo "FAIL [app-creds:${name}]: unexpected status JSON: $(cat "$status_json")" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  if [ -n "$expected_warning" ]; then
+    if [[ "$stdout_out" != *"::warning::"* || "$stdout_out" != *"$expected_warning"* ]]; then
+      echo "FAIL [app-creds:${name}]: expected ::warning:: containing '${expected_warning}', got '${stdout_out}'" >&2
+      failed=$((failed + 1))
+      return
+    fi
+  elif [[ "$stdout_out" == *"::warning::"* ]]; then
+    echo "FAIL [app-creds:${name}]: unexpected ::warning:: in '${stdout_out}'" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  local summary_text=""
+  summary_text="$(<"$gh_sum")"
+  if [ -n "$expected_summary" ]; then
+    if [[ "$summary_text" != *"$expected_summary"* ]]; then
+      echo "FAIL [app-creds:${name}]: expected summary containing '${expected_summary}', got '${summary_text}'" >&2
+      failed=$((failed + 1))
+      return
+    fi
+  elif [ -n "$summary_text" ]; then
+    echo "FAIL [app-creds:${name}]: expected empty summary when configured, got '${summary_text}'" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  # Verify secret values are never leaked into stdout, GITHUB_OUTPUT, summary, or status JSON.
+  local combined=""
+  combined="${stdout_out}$(<"$gh_out")${summary_text}$(<"$status_json")"
+  if [ -n "$app_id" ] && [[ "$combined" == *"$app_id"* ]]; then
+    echo "FAIL [app-creds:${name}]: AUTO_MERGE_APP_ID value leaked!" >&2
+    failed=$((failed + 1))
+    return
+  fi
+  if [ -n "$private_key" ] && [[ "$combined" == *"$private_key"* ]]; then
+    echo "FAIL [app-creds:${name}]: AUTO_MERGE_APP_PRIVATE_KEY value leaked!" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  passed=$((passed + 1))
+}
+
+assert_app_creds_step "eligible-missing-both" "true" "eligible" "1513" "" "" "false" "false" "false" \
+  "skipping auto-merge" "### Auto-merge skipped (missing GitHub App secrets)"
+
+assert_app_creds_step "breaking-missing-both" "false" "breaking" "1536" "" "" "false" "false" "false" \
+  "skipping the breaking-change manual-review notice comment" "### Breaking-change notice skipped (missing GitHub App secrets)"
+
+assert_app_creds_step "eligible-partial-no-leak" "true" "eligible" "1540" "Iv1.SECRET_APP_ID_TEST" "" "false" "true" "false" \
+  "skipping auto-merge" "### Auto-merge skipped (missing GitHub App secrets)"
+
+assert_app_creds_step "eligible-configured-no-leak" "true" "eligible" "1541" "Iv1.SECRET_APP_ID_TEST" "SECRET_PRIVATE_KEY_MATERIAL" "true" "true" "true" \
+  "" ""
 
 if [ "$failed" -ne 0 ]; then
   echo "dependabot auto-merge regression tests: ${passed} passed, ${failed} failed" >&2

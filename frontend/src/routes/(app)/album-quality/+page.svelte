@@ -151,6 +151,7 @@
        is kept for Refresh alone, in More. -->
   <Button
     onclick={() => (confirmGradeAll = true)}
+    busy={gradingRun.running}
     disabled={!gradingRun.canTrigger}
     title={gradeDisabledTitle}
     class="rounded-full"

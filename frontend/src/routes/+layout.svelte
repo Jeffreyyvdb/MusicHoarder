@@ -6,6 +6,7 @@
   import { page, updated } from '$app/state';
   import { dev } from '$app/env';
   import Analytics from '#lib/components/Analytics.svelte';
+  import { isRecordablePath } from '#lib/analytics/umami.ts';
   import LiveAnnouncer from '#lib/components/LiveAnnouncer.svelte';
   import { APP_UPDATE_TOAST_ID, reloadApp } from '#lib/app-update.ts';
   import { installBottomInsetTracker } from '#lib/hooks/viewport-insets.svelte.ts';
@@ -128,6 +129,7 @@
       meta.setAttribute('content', color);
     }
   });
+  const recordable = $derived(isRecordablePath(page.url.pathname));
 </script>
 
 <ModeWatcher
@@ -138,7 +140,9 @@
 <Analytics />
 <LiveAnnouncer />
 
-{@render children()}
+<div class={['contents', !recordable && 'rr-block']}>
+  {@render children()}
+</div>
 
 {#if dev}
   {#await import('#lib/components/dev/DevDataSwitch.svelte') then { default: DevDataSwitch }}

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using Microsoft.Net.Http.Headers;
 
@@ -17,40 +18,108 @@ namespace MusicHoarder.Api.Library;
 /// a newer tag replaces the slot's body, so memory is one body per list a caller asks for, bounded
 /// by <see cref="MaxBytes"/>.
 /// </para>
+///
+/// <para>
+/// Requests for the same slot and tag that arrive while its body is being built wait for that one.
+/// </para>
 /// </summary>
 public sealed class LibraryListBodyCache
 {
     /// <summary>
-    /// <c>GET /songs</c> for a 10,000-song library is about 15 MB of JSON, so this holds the lists of
-    /// the owner, the demo account and a few members.
+    /// Compressed bytes held. <c>GET /songs</c> for a 30,000-song library is 48 MB of JSON and 5.4 MB
+    /// here. Held as JSON, the lists of three such accounts pushed each other out on every request.
     /// </summary>
     internal const long MaxBytes = 96L * 1024 * 1024;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<(Guid Caller, string Variant), Entry> _slots = [];
+    private readonly Dictionary<(Guid Caller, string Variant, EntityTagHeaderValue Tag), Task<Body?>> _rendering = [];
     private long _bytes;
     private long _clock;
 
-    /// <param name="Bytes">The JSON as the list wrote it.</param>
-    public sealed record Body(byte[] Bytes, string? ContentType)
+    /// <param name="Brotli">The JSON as the list wrote it, compressed.</param>
+    /// <param name="PlainLength">Its length before that, for a client that does not take Brotli.</param>
+    public sealed record Body(byte[] Brotli, long PlainLength, string? ContentType);
+
+    /// <summary>
+    /// Compresses a list while it is written, so its JSON is never in memory whole. Quality 1, as in
+    /// the frontend proxy: a tenth of the size, in a third of the time quality 4 takes.
+    /// </summary>
+    internal sealed class Compressor : Stream
     {
-        private readonly Lazy<byte[]> _brotli = new(() => Compress(Bytes));
-
         /// <summary>
-        /// The body compressed, made by the first client that takes it and kept for the rest. The
-        /// frontend proxy compressed it again for every client before, and reading tens of megabytes
-        /// at the speed of that compressor was most of what an unchanged list still cost. Quality 1,
-        /// as in the proxy: a tenth of the size, in a third of the time quality 4 takes.
+        /// At quality 1 each write is compressed on its own, up to the 4 MB window. The JSON writer
+        /// writes and flushes in small pieces, which would cost much of the ratio.
         /// </summary>
-        public byte[] Brotli => _brotli.Value;
+        private const int BlockBytes = 4 * 1024 * 1024;
 
-        private static byte[] Compress(byte[] bytes)
+        private readonly MemoryStream _output = new();
+        private readonly BrotliStream _brotli;
+        private byte[] _block = ArrayPool<byte>.Shared.Rent(BlockBytes);
+        private int _held;
+        private long _plainLength;
+
+        public Compressor() =>
+            _brotli = new BrotliStream(_output, new BrotliCompressionOptions { Quality = 1 }, leaveOpen: true);
+
+        public Body Finish(string? contentType)
         {
-            using var output = new MemoryStream(bytes.Length / 8);
-            using (var brotli = new BrotliStream(output, new BrotliCompressionOptions { Quality = 1 }, leaveOpen: true))
-                brotli.Write(bytes);
-            return output.ToArray();
+            _brotli.Write(_block, 0, _held);
+            _brotli.Dispose();
+            return new Body(_output.ToArray(), _plainLength, contentType);
         }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            _plainLength += buffer.Length;
+            while (!buffer.IsEmpty)
+            {
+                var taken = Math.Min(buffer.Length, BlockBytes - _held);
+                buffer[..taken].CopyTo(_block.AsSpan(_held));
+                buffer = buffer[taken..];
+                _held += taken;
+                if (_held == BlockBytes)
+                {
+                    _brotli.Write(_block, 0, _held);
+                    _held = 0;
+                }
+            }
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Write(buffer.Span);
+            return ValueTask.CompletedTask;
+        }
+
+        public override void Flush() { }
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _block.Length > 0)
+            {
+                _brotli.Dispose();
+                ArrayPool<byte>.Shared.Return(_block);
+                _block = [];
+            }
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
     }
 
     private sealed class Entry(EntityTagHeaderValue tag, Body body, long lastUsed)
@@ -60,42 +129,89 @@ public sealed class LibraryListBodyCache
         public long LastUsed { get; set; } = lastUsed;
     }
 
-    public bool TryGet(Guid caller, string variant, EntityTagHeaderValue tag, out Body body)
+    /// <summary>
+    /// The body for exactly this tag: the one held, the one another request is building right now, or
+    /// else the one <paramref name="render"/> builds. Null when <paramref name="render"/> gave none,
+    /// which is not kept.
+    /// </summary>
+    /// <param name="ct">The request's own token: <paramref name="render"/> stops when it is cancelled.</param>
+    public async Task<Body?> GetOrRenderAsync(
+        Guid caller, string variant, EntityTagHeaderValue tag, Func<Task<Body?>> render, CancellationToken ct)
     {
-        lock (_gate)
+        var key = (caller, variant, tag);
+        var mine = new TaskCompletionSource<Body?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (true)
         {
-            if (_slots.TryGetValue((caller, variant), out var entry) && entry.Tag.Equals(tag))
+            Task<Body?>? other;
+            lock (_gate)
             {
-                entry.LastUsed = ++_clock;
-                body = entry.Body;
-                return true;
+                if (_slots.TryGetValue((caller, variant), out var entry) && entry.Tag.Equals(tag))
+                {
+                    entry.LastUsed = ++_clock;
+                    return entry.Body;
+                }
+
+                if (!_rendering.TryGetValue(key, out other))
+                {
+                    _rendering[key] = mine.Task;
+                    break;
+                }
             }
+
+            try
+            {
+                if (await other.WaitAsync(ct) is { } shared)
+                    return shared;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // The client whose request was building it left. One of those still waiting takes over.
+                continue;
+            }
+
+            // It failed. Taking turns would make the last in line wait for every failure before its own.
+            return await render();
         }
 
-        body = null!;
-        return false;
+        Body? body = null;
+        try
+        {
+            body = await render();
+            if (body is not null)
+                Set(caller, variant, tag, body);
+            return body;
+        }
+        finally
+        {
+            lock (_gate)
+                _rendering.Remove(key);
+            if (body is null && ct.IsCancellationRequested)
+                mine.SetCanceled(ct);
+            else
+                mine.SetResult(body);
+        }
     }
 
-    public void Set(Guid caller, string variant, EntityTagHeaderValue tag, Body body)
+    private void Set(Guid caller, string variant, EntityTagHeaderValue tag, Body body)
     {
-        if (body.Bytes.Length > MaxBytes)
+        if (body.Brotli.Length > MaxBytes)
             return;
 
         lock (_gate)
         {
             var key = (caller, variant);
             if (_slots.Remove(key, out var previous))
-                _bytes -= previous.Body.Bytes.Length;
+                _bytes -= previous.Body.Brotli.Length;
 
-            while (_bytes + body.Bytes.Length > MaxBytes && _slots.Count > 0)
+            while (_bytes + body.Brotli.Length > MaxBytes && _slots.Count > 0)
             {
                 var oldest = _slots.MinBy(s => s.Value.LastUsed);
                 _slots.Remove(oldest.Key);
-                _bytes -= oldest.Value.Body.Bytes.Length;
+                _bytes -= oldest.Value.Body.Brotli.Length;
             }
 
             _slots[key] = new Entry(tag, body, ++_clock);
-            _bytes += body.Bytes.Length;
+            _bytes += body.Brotli.Length;
         }
     }
 }

@@ -9,8 +9,13 @@
  * so notifications read as unsupported.
  */
 
-import { fetchPushConfig, removePushDevice, savePushDevice } from '#lib/api/push.ts';
-import type { PushChannel, PushState } from '#lib/push/channel.ts';
+import {
+  fetchPushConfig,
+  removePushDevice,
+  savePushDevice,
+  type AppAlertCategory
+} from '#lib/api/push.ts';
+import type { PushChannel, PushState, PushStatus } from '#lib/push/channel.ts';
 import { appPathname, hasMethod, nativePlugin, type NativePlugin } from './shell.ts';
 
 type Permission = 'granted' | 'denied' | 'prompt';
@@ -60,17 +65,44 @@ function readRegistration(raw: unknown): Registration {
   };
 }
 
-/** Whether the server can notify this build of the app: APNs delivers to one bundle id only. */
-async function serverReaches(bundleId: string | null): Promise<boolean> {
+interface ServerAppPush {
+  reaches: boolean;
+  categories: AppAlertCategory[] | null;
+}
+
+function readAppAlertCategories(raw: unknown): AppAlertCategory[] | null {
+  if (!Array.isArray(raw)) return null;
+  const result: AppAlertCategory[] = [];
+  for (const item of raw) {
+    if ((item === 'releases' || item === 'admin') && !result.includes(item)) {
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+function hasEligibleCategories(categories: AppAlertCategory[] | null): boolean {
+  return categories === null || categories.length > 0;
+}
+
+/**
+ * Whether the server can notify this build of the app (APNs delivers to one bundle id only)
+ * and which alert categories apply to the signed-in account.
+ */
+async function serverAppPush(bundleId: string | null): Promise<ServerAppPush> {
   const config = await fetchPushConfig();
-  return config.apns != null && config.apns.bundleId === bundleId;
+  return {
+    reaches: config.apns != null && config.apns.bundleId === bundleId,
+    categories: readAppAlertCategories(config.appAlertCategories)
+  };
 }
 
 async function register(plugin: NativePlugin, userId: string): Promise<PushState> {
   const registration = readRegistration(await plugin.call('register'));
   if (registration.permission === 'denied') return 'denied';
   if (registration.permission !== 'granted' || !registration.token) return 'off';
-  if (!(await serverReaches(registration.bundleId))) return 'unavailable';
+  const server = await serverAppPush(registration.bundleId);
+  if (!server.reaches || !hasEligibleCategories(server.categories)) return 'unavailable';
   // Kept before the server has it, so a sign-out can always name what to remove.
   storeToken(registration.token);
   await savePushDevice({
@@ -87,28 +119,48 @@ export function nativePushChannel(): PushChannel | null {
   const plugin = nativePlugin('Push');
   if (!plugin || !hasMethod('Push', 'register')) return null;
 
-  const status = async () => readRegistration(await plugin.call('status'));
+  const nativeStatus = async () => readRegistration(await plugin.call('status'));
+
+  const readStatus = async (wanted: boolean): Promise<PushStatus> => {
+    const { permission, bundleId } = await nativeStatus();
+    // Before the blocked state: a server that cannot notify the app has nothing to unblock.
+    // One that cannot be asked right now reads the same, so the ask is not shown to fail.
+    let server: ServerAppPush;
+    try {
+      server = await serverAppPush(bundleId);
+    } catch {
+      return { state: 'unavailable', appAlertCategories: null };
+    }
+    if (!server.reaches || !hasEligibleCategories(server.categories)) {
+      return { state: 'unavailable', appAlertCategories: server.categories };
+    }
+    if (permission === 'denied') {
+      return { state: 'denied', appAlertCategories: server.categories };
+    }
+    return {
+      state: wanted && permission === 'granted' && storedToken() ? 'on' : 'off',
+      appAlertCategories: server.categories
+    };
+  };
 
   return {
     async state(wanted) {
-      const { permission, bundleId } = await status();
-      // Before the blocked state: a server that cannot notify the app has nothing to unblock.
-      // One that cannot be asked right now reads the same, so the ask is not shown to fail.
-      if (!(await serverReaches(bundleId).catch(() => false))) return 'unavailable';
-      if (permission === 'denied') return 'denied';
-      return wanted && permission === 'granted' && storedToken() ? 'on' : 'off';
+      return (await readStatus(wanted)).state;
     },
+
+    status: readStatus,
 
     async enable(userId) {
       // Before the system's prompt, which can only be shown once: no point spending it on a
-      // server that could not use the answer.
-      if (!(await serverReaches((await status()).bundleId))) return 'unavailable';
+      // server that could not use the answer or an account with no eligible iOS alerts.
+      const server = await serverAppPush((await nativeStatus()).bundleId);
+      if (!server.reaches || !hasEligibleCategories(server.categories)) return 'unavailable';
       return register(plugin, userId);
     },
 
     async sync(userId) {
       // Registering asks for permission when it was never decided, and a start must not prompt.
-      if ((await status()).permission === 'granted') await register(plugin, userId);
+      if ((await nativeStatus()).permission === 'granted') await register(plugin, userId);
     },
 
     async forget() {

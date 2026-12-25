@@ -186,6 +186,17 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
             });
 
     [Fact]
+    public void Build_time_album_election_reads_only_its_columns() =>
+        AssertCovered(
+            [
+                .. Named(typeof(AlbumGroupKey), nameof(AlbumGroupKey.For), BindingFlags.Static)
+                    .Where(m => m.GetParameters()[0].ParameterType == typeof(SongMetadata)),
+                .. Named(typeof(AlbumIdentityReconciler), nameof(AlbumIdentityReconciler.Reconcile), BindingFlags.Instance),
+            ],
+            LibraryBuilderService.AlbumElectionColumns,
+            new Dictionary<string, string>());
+
+    [Fact]
     public void Song_duplicate_detection_reads_only_its_detect_columns() =>
         AssertCovered(
             Named(typeof(DuplicateDetectionService), nameof(DuplicateDetectionService.DetectDuplicatesAsync), BindingFlags.Instance),

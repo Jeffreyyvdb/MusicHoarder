@@ -5,6 +5,7 @@
   import { toast } from 'svelte-sonner';
   import { ChevronRight, Plus } from '@lucide/svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import type { ArtistSuggestion } from '#lib/api-client.ts';
@@ -251,13 +252,12 @@
                   </span>
                 </span>
               </a>
-              <button
-                type="button"
-                disabled={busy}
-                aria-busy={busy || undefined}
+              <Button
+                variant="gray"
+                {busy}
                 aria-label="Follow {s.artist}"
                 onclick={(e) => follow(s, e.currentTarget.closest('li'))}
-                class="bg-secondary hover:bg-secondary-hover text-foreground focus-visible:ring-ring text-subheadline inline-flex min-h-11 items-center gap-1 rounded-full px-4 font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-60 md:min-h-7 md:px-3 md:text-xs"
+                class="bg-secondary hover:bg-secondary-hover text-foreground focus-visible:ring-ring text-subheadline inline-flex h-auto min-h-11 items-center gap-1 rounded-full px-4 font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden aria-disabled:opacity-60 md:min-h-7 md:px-3 md:text-xs"
               >
                 {#if busy}
                   <Spinner class="size-3.5" />
@@ -265,7 +265,7 @@
                   <Plus class="size-3.5" aria-hidden="true" />
                 {/if}
                 Follow
-              </button>
+              </Button>
             </li>
           {/each}
         {/snippet}

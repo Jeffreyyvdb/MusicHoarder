@@ -37,7 +37,14 @@
 
 {#if appearance === 'pill'}
   <div class={cn('flex w-full shrink-0 gap-3', className)}>
-    <Button variant="gray" size="pill" class="text-primary flex-1" {disabled} onclick={onplay}>
+    <Button
+      variant="gray"
+      size="pill"
+      class="text-primary flex-1"
+      busy={loading}
+      {disabled}
+      onclick={onplay}
+    >
       {#if loading}
         <Spinner /> Play
       {:else if playing}
@@ -68,7 +75,13 @@
         </StableLabel>
       </Button>
     {:else}
-      <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" {disabled} onclick={onplay}>
+      <Button
+        size="sm"
+        class="h-8 gap-1.5 rounded-full px-3"
+        busy={loading}
+        {disabled}
+        onclick={onplay}
+      >
         {#if loading}<Spinner class="size-4" />{:else}<Play
             class="size-4"
             fill="currentColor"

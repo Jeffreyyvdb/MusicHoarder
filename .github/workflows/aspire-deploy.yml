@@ -124,21 +124,19 @@ jobs:
           done
 
           changed_files="${RUNNER_TEMP}/deploy-changed-files.bin"
-          git -c core.quotepath=false diff --name-only -z "$base" "$WORKFLOW_RUN_SHA" > "$changed_files"
+          git -c core.quotepath=false diff --no-renames --name-only -z "$base" "$WORKFLOW_RUN_SHA" > "$changed_files"
 
           should_deploy=false
-          while IFS= read -r -d '' file; do
-            [ -n "$file" ] || continue
-            # Ignore paths nothing the images contain: docs, the app shell (its own workflows), the perf suite.
-            case "$file" in
-              *.md|docs/*|mobile/*|perf/*)
-                ;;
-              *)
-                should_deploy=true
-                break
-                ;;
-            esac
-          done < "$changed_files"
+          matched_path=""
+          if matched_path=$(bash scripts/check-aspire-deploy-paths.sh "$changed_files"); then
+            should_deploy=true
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then
+              echo "::error::scripts/check-aspire-deploy-paths.sh failed with exit status ${status}"
+              exit "$status"
+            fi
+          fi
 
           {
             echo "target_sha=${WORKFLOW_RUN_SHA}"
@@ -146,9 +144,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           if [ "$should_deploy" = "true" ]; then
-            echo "Deployable paths changed in ${base}..${WORKFLOW_RUN_SHA} — proceeding."
+            echo "Deployable paths changed in ${base}..${WORKFLOW_RUN_SHA} (e.g. ${matched_path}) — proceeding."
           else
-            echo "Only ignored paths changed in ${base}..${WORKFLOW_RUN_SHA} (*.md, docs/**, mobile/**, perf/**) — skipping deploy."
+            echo "No deployable paths changed in ${base}..${WORKFLOW_RUN_SHA} — skipping deploy."
           fi
 
   push:
@@ -385,10 +383,11 @@ jobs:
 
   # The spotiflac sidecar keeps its own tags: both stacks pull ${SPOTIFLAC_VERSION:-latest}, and :latest
   # follows main (an edge run points it at main's sidecar), while a release only adds :X.Y.Z so
-  # SPOTIFLAC_VERSION can pin one. An image is built once per content of sidecars/spotiflac, keyed by
-  # that folder's git tree hash (:tree-<hash>), so a merge that leaves the sidecar alone pushes nothing
-  # new and :latest keeps its digest — and since it compares content, not "what changed since the last
-  # run", an edge run that queueing dropped cannot lose a change.
+  # SPOTIFLAC_VERSION can pin one. An image is built once per runtime content of sidecars/spotiflac
+  # (Dockerfile, requirements.txt, and app.py), keyed by a deterministic SHA-256 hash of those
+  # git blob SHAs (:tree-<hash>), so edits to test_app.py or README.md or unrelated merges push
+  # nothing new and :latest keeps its digest — and since it compares content, not "what changed
+  # since the last run", an edge run that queueing dropped cannot lose a change.
   sidecar:
     name: spotiflac sidecar → GHCR
     needs: [gate]
@@ -425,7 +424,15 @@ jobs:
         run: |
           set -euo pipefail
           img="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/spotiflac"
-          tree=$(git rev-parse HEAD:sidecars/spotiflac)
+          sidecar_blobs=""
+          for path in \
+            sidecars/spotiflac/Dockerfile \
+            sidecars/spotiflac/requirements.txt \
+            sidecars/spotiflac/app.py; do
+            blob=$(git rev-parse "HEAD:${path}")
+            sidecar_blobs+="${path} ${blob}"$'\n'
+          done
+          tree=$(printf '%s' "$sidecar_blobs" | sha256sum | cut -d' ' -f1)
           echo "img=${img}" >> "$GITHUB_OUTPUT"
           echo "ref=${img}:tree-${tree::12}" >> "$GITHUB_OUTPUT"
           if docker buildx imagetools inspect "${img}:tree-${tree::12}" >/dev/null 2>&1; then

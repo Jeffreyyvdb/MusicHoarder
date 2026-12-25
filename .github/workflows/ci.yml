@@ -471,9 +471,40 @@ jobs:
       - name: Test
         run: bun run test
 
+      # Warm ~/.cache/ms-playwright on pushes to main so pr-preview.yml can restore read-only
+      # without writing 307 MiB per-PR caches. OS deps are skipped here because perf does not
+      # launch Chromium and OS packages live outside ~/.cache/ms-playwright.
+      - name: Read Playwright version
+        id: playwright-version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./node_modules/playwright-core/package.json').version")"
+          if [[ -z "$version" || "$version" == "undefined" ]]; then
+            echo "::error::Failed to read playwright-core version from perf/node_modules/playwright-core/package.json." >&2
+            exit 1
+          fi
+          echo "version=${version}" >>"$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('perf/bun.lock') }}
+
+      - name: Install Playwright Chromium
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: node node_modules/playwright-core/cli.js install chromium
+
+      # Normal runs and main cache hits stay well under 60 s; keep a soft warning at 60 s and
+      # raise the hard ceiling to 180 s so a main-push Playwright Chromium cache miss does not
+      # fail ci-gate.
       - uses: ./.github/actions/budget
         with:
-          seconds: 60
+          warn_seconds: 60
+          seconds: 180
 
   docker-changes:
     # Maps changed files on pull_request and merge_group events to affected Docker build targets; on
