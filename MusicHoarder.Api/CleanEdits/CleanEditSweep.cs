@@ -186,14 +186,15 @@ internal sealed class CleanEditSweep(
             row = new CleanEditCheck { SongId = songId, OwnerUserId = ownerUserId };
             db.CleanEditChecks.Add(row);
         }
-        var fileChanged = !string.Equals(row.FileStamp, stamp, StringComparison.Ordinal);
         row.Verdict = outcome.Verdict;
         row.Margin = outcome.Margin;
         row.EditedSeconds = outcome.EditedSeconds;
         row.EvidenceJson = outcome.Evidence?.ToJson();
         row.FileStamp = stamp;
         row.CheckedAtUtc = DateTime.UtcNow;
-        if (fileChanged || outcome.Verdict is not (CleanEditVerdict.CleanMaster or CleanEditVerdict.MutedWords))
+        // "Keep" is about the song, so it outlives a changed file (new tags change the stamp too) until a
+        // check that worked finds something other than a clean edit.
+        if (outcome.Verdict is not (CleanEditVerdict.CleanMaster or CleanEditVerdict.MutedWords or CleanEditVerdict.Failed))
         {
             row.KeptClean = false;
             row.KeptAtUtc = null;

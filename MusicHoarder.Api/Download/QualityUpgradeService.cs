@@ -148,6 +148,16 @@ public class QualityUpgradeService(
                     && await rejectClean(result.FilePath, ct) is { } rejection)
                     result = DownloadResult.Missing(rejection);
 
+                // "Keep" may have been chosen while this was searching and downloading.
+                if (rejectClean is not null && result.Success && result.FilePath is not null
+                    && await db.CleanEditChecks.IgnoreQueryFilters().AnyAsync(c => c.SongId == song.Id && c.KeptClean, ct))
+                {
+                    DeleteDownload(result.FilePath);
+                    request.MarkTerminal(UpgradeRequestStatus.Cancelled, "the clean edit was marked as kept");
+                    await db.SaveChangesAsync(ct);
+                    return true;
+                }
+
                 if (result.Success && result.FilePath is not null)
                 {
                     // Stamp the KNOWN identity so scan+enrichment read the authoritative tags — the
