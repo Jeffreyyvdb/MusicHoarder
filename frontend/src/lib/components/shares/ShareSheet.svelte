@@ -49,6 +49,16 @@
     item ? `${item.scope}:${item.scope === 'playlist' ? item.playlistId : item.songId}` : null
   );
 
+  // The expiration the existing link already has: it stays as it is unless another one is picked.
+  const currentExpiry = $derived(
+    prefetched?.key === targetKey ? (prefetched?.link?.expiresAtUtc ?? null) : null
+  );
+  const expiryNote = $derived(
+    currentExpiry && !expirationTouched
+      ? `Now ${new Date(currentExpiry).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+      : undefined
+  );
+
   $effect(() => {
     const current = item;
     const key = targetKey;
@@ -213,13 +223,13 @@
           sublabel="Anyone with the URL can stream and read lyrics"
           onclick={handlePublicLink}
         />
-        <GroupedList.Row label="Link expires">
+        <GroupedList.Row label="Link expires" sublabel={expiryNote}>
           {#snippet trailing()}
             <SegmentedControl
               label="Link expiration"
               role="radiogroup"
               items={EXPIRATION_OPTIONS}
-              value={expiration}
+              value={expiryNote ? undefined : expiration}
               onValueChange={(next) => {
                 expiration = next;
                 expirationTouched = true;

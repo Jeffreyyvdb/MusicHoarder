@@ -185,6 +185,18 @@ describe('shareLink', () => {
     expect(api.createSongShare).toHaveBeenCalledTimes(1);
   });
 
+  it('says so when the expiration of an existing link could not be changed', async () => {
+    api.createSongShare.mockRejectedValue(new Error('offline'));
+    const known = { url: 'u', title: 't', songId: 7 };
+    shareLink({ known, songId: 7, scope: 'song', expiresAtUtc: '2027-01-01T00:00:00.000Z' });
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'The link still works, but its expiration could not be changed',
+        { description: 'Open Share again to retry.' }
+      )
+    );
+  });
+
   it('says so when the link cannot be created', async () => {
     api.createSongShare.mockRejectedValue(new Error('Song with id 48 not found.'));
     shareLink({ known: null, songId: 48, scope: 'song' });

@@ -221,20 +221,29 @@ export function shareLink(opts: {
       if (expiration?.clearExpiration) known.expiresAtUtc = null;
       else if (expiration?.expiresAtUtc !== undefined) known.expiresAtUtc = expiration.expiresAtUtc;
       listed = null;
+      // The link is out already, so a refused expiry must not pass for one that was set. A missed
+      // skin only changes how the page looks.
+      const syncFailed = () => {
+        if (expirationChanged) {
+          toast.error('The link still works, but its expiration could not be changed', {
+            description: 'Open Share again to retry.'
+          });
+        }
+      };
       if (opts.scope === 'playlist') {
         const targetPlaylistId = known.playlistId ?? opts.playlistId!;
         void (
           expiration
             ? createPlaylistShare(targetPlaylistId, skin, expiration)
             : createPlaylistShare(targetPlaylistId, skin)
-        ).catch(() => {});
+        ).catch(syncFailed);
       } else {
         const targetSongId = known.songId ?? opts.songId!;
         void (
           expiration
             ? createSongShare(targetSongId, opts.scope, skin, expiration)
             : createSongShare(targetSongId, opts.scope, skin)
-        ).catch(() => {});
+        ).catch(syncFailed);
       }
     }
     void handOff(opts.known, noun);
