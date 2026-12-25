@@ -79,9 +79,9 @@ final class AppShell: ObservableObject {
     /// `musichoarder://pair?url=…&token=…`, opened by scanning the pairing QR code from web
     /// settings. Validates the server URL against `ShellServerPlugin.isAllowedServerURL`
     /// (rejecting public plain-HTTP and invalid URLs). When a server is already configured, rejects
-    /// links targeting a different origin. On a fresh install, HTTPS links configure the server and
-    /// load `/auth/pair`, while private-LAN HTTP links stash the pending pairing so
-    /// `mobile/www/index.html` shows the local-network HTTP confirmation notice first.
+    /// links targeting a different origin. On a fresh install the link is left for
+    /// `mobile/www/index.html`, which asks before the app takes its server: any page or app can open
+    /// a `musichoarder://` link.
     private func openPairingLink(_ url: URL) {
         guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let token = items.first(where: { $0.name == "token" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -98,32 +98,15 @@ final class AppShell: ObservableObject {
                   var targetComponents = URLComponents(url: server, resolvingAgainstBaseURL: false)
             else { return }
             targetComponents.path = "/auth/pair"
-            targetComponents.queryItems = [
-                URLQueryItem(name: "token", value: token),
-                URLQueryItem(name: "source", value: "native")
-            ]
+            targetComponents.queryItems = [URLQueryItem(name: "token", value: token)]
             targetComponents.fragment = nil
             guard let target = targetComponents.url else { return }
             bridgeController?.webView?.load(URLRequest(url: target))
             return
         }
 
-        if origin.scheme?.lowercased() == "http" {
-            UserDefaults.standard.set(origin.absoluteString, forKey: ShellServerPlugin.pendingPairUrlKey)
-            UserDefaults.standard.set(token, forKey: ShellServerPlugin.pendingPairTokenKey)
-            generation += 1
-            return
-        }
-
-        var pathComponents = URLComponents()
-        pathComponents.path = "/auth/pair"
-        pathComponents.queryItems = [
-            URLQueryItem(name: "token", value: token),
-            URLQueryItem(name: "source", value: "native")
-        ]
-        guard let startPath = pathComponents.string else { return }
-        UserDefaults.standard.set(origin.absoluteString, forKey: ShellServerPlugin.storageKey)
-        UserDefaults.standard.set(startPath, forKey: ShellServerPlugin.pendingStartPathKey)
+        UserDefaults.standard.set(origin.absoluteString, forKey: ShellServerPlugin.pendingPairUrlKey)
+        UserDefaults.standard.set(token, forKey: ShellServerPlugin.pendingPairTokenKey)
         generation += 1
     }
 
