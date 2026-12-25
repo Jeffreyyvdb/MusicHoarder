@@ -319,6 +319,11 @@ final class AudioEngine: NSObject {
             reloadCurrent(current.track, position: 0, autoplay: true)
             return
         }
+        if endedAtTail {
+            // The sleep timer held a finished song here: Play starts it over.
+            endedAtTail = false
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         startPlayback()
         emitState()
     }
@@ -343,6 +348,7 @@ final class AudioEngine: NSObject {
             reloadCurrent(current.track, position: time, autoplay: wantsPlay)
             return
         }
+        endedAtTail = false
         player.seek(to: CMTime(seconds: max(0, time), preferredTimescale: 1000),
                     toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async {
@@ -462,6 +468,18 @@ final class AudioEngine: NSObject {
 
     private func updateActionAtItemEnd() {
         player.actionAtItemEnd = (repeatMode == "one" || sleepTimerMode == .endOfTrack) ? .none : .advance
+    }
+
+    /// The sleep timer's track played out. Reported as the end of the queue, which is what the page
+    /// takes for a song's end: it clears its own timer there and stays on this song.
+    private func finishAtEndOfTrack() {
+        wantsPlay = false
+        endedAtTail = true
+        player.pause() // before the timer goes: without it the queue may move on again
+        clearSleepTimer()
+        emit("ended", ["loadId": loadId, "index": max(0, trail.count - 1)])
+        emitState()
+        updateNowPlaying()
     }
 
     private func pauseForSleepTimer() {
@@ -612,8 +630,7 @@ final class AudioEngine: NSObject {
                   !Self.hasFailed(current)
             else { return }
             if self.sleepTimerMode == .endOfTrack {
-                self.clearSleepTimer()
-                self.pauseForSleepTimer()
+                self.finishAtEndOfTrack()
                 return
             }
             guard self.repeatMode == "one" else { return }
@@ -660,6 +677,7 @@ final class AudioEngine: NSObject {
             upcoming.removeFirst()
             forget(previous)
             current = next
+            endedAtTail = false
             trail.append(next.track.url.absoluteString)
             if sleepTimerMode == .endOfTrack {
                 clearSleepTimer()
@@ -672,8 +690,7 @@ final class AudioEngine: NSObject {
 
         if item == nil, !Self.hasFailed(previous), !endedAtTail {
             if sleepTimerMode == .endOfTrack {
-                clearSleepTimer()
-                pauseForSleepTimer()
+                finishAtEndOfTrack()
                 return
             }
             // Nothing follows in the queue. The page supplies what does (a station's next batch),

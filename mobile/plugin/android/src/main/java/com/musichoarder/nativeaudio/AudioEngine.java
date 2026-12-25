@@ -375,8 +375,8 @@ final class AudioEngine implements Player.Listener {
         this.seq = seq;
         if (!loaded) return;
         if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
-        if (player.getPlaybackState() == Player.STATE_ENDED) {
-            // Played out: Play starts the song over.
+        if (player.getPlaybackState() == Player.STATE_ENDED || endedAtTail) {
+            // Played out, or held at its end by the sleep timer: Play starts the song over.
             endedAtTail = false;
             player.seekTo(0);
         }
@@ -418,6 +418,27 @@ final class AudioEngine implements Player.Listener {
 
     void setSleepTimer(String mode, @Nullable Long endsAtMs) {
         sleepTimer.set(mode, endsAtMs);
+        // Held at the end of this song, so the next one is never started and then stopped.
+        player.setPauseAtEndOfMediaItems("end_of_track".equals(sleepTimer.mode()));
+    }
+
+    /**
+     * The sleep timer's track played out. Reported as the end of the queue, which is what the page
+     * takes for a song's end: it clears its own timer there and stays on this song.
+     */
+    private void finishAtEndOfTrack() {
+        player.setPauseAtEndOfMediaItems(false);
+        endedAtTail = true;
+        player.pause();
+        emitEnded();
+        emitState();
+    }
+
+    private void emitEnded() {
+        JSObject data = new JSObject();
+        data.put("loadId", loadId);
+        data.put("index", Math.max(0, trail.size() - 1));
+        emit("ended", data);
     }
 
     private void pauseForSleepTimer() {
@@ -432,6 +453,7 @@ final class AudioEngine implements Player.Listener {
         endedAtTail = false;
         advanceRequested = false;
         sleepTimer.clear();
+        player.setPauseAtEndOfMediaItems(false);
         trail.clear();
         pendingRemotes.clear();
         handler.removeCallbacks(tick);
@@ -531,10 +553,6 @@ final class AudioEngine implements Player.Listener {
     public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
         if (!loaded || item == null) return;
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
-            if (sleepTimer.consumeEndOfTrack()) {
-                player.pause();
-                emitState();
-            }
             return;
         }
         boolean byItself = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO;
@@ -542,14 +560,12 @@ final class AudioEngine implements Player.Listener {
         if (asked) advanceRequested = false;
         if (!byItself && !asked) return;
 
+        endedAtTail = false;
         trail.add(item.mediaId);
         gainProcessor.setGain(Track.gainOf(item));
         // The current item stays first, so "what follows" is simply the rest of the list.
         int index = player.getCurrentMediaItemIndex();
         if (index > 0) player.removeMediaItems(0, index);
-        if (byItself && sleepTimer.consumeEndOfTrack()) {
-            player.pause();
-        }
         emitState(true);
     }
 
@@ -557,17 +573,13 @@ final class AudioEngine implements Player.Listener {
     public void onPlaybackStateChanged(int playbackState) {
         if (playbackState == Player.STATE_ENDED && loaded) {
             if (sleepTimer.consumeEndOfTrack()) {
-                player.pause();
-                emitState();
+                finishAtEndOfTrack();
                 return;
             }
             if (!endedAtTail) {
                 // Nothing follows in the queue. The page supplies what does (a station's next batch).
                 endedAtTail = true;
-                JSObject data = new JSObject();
-                data.put("loadId", loadId);
-                data.put("index", Math.max(0, trail.size() - 1));
-                emit("ended", data);
+                emitEnded();
             }
         }
         emitState();
@@ -601,6 +613,14 @@ final class AudioEngine implements Player.Listener {
 
     @Override
     public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        if (
+            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+            loaded &&
+            sleepTimer.consumeEndOfTrack()
+        ) {
+            finishAtEndOfTrack();
+            return;
+        }
         emitState();
     }
 
