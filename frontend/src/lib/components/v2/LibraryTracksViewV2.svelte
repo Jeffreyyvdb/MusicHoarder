@@ -6,6 +6,7 @@
   import {
     ArrowDownToLine,
     ArrowUpDown,
+    AudioLines,
     CheckSquare,
     ChevronRight,
     FileText,
@@ -167,6 +168,7 @@
     chips: () => chips,
     onChipsChange: setChips,
     likedAtOf: (s) => songsStore.likedAtOf(s),
+    playCountOf: (s) => songsStore.playStatsOf(s).playCount ?? 0,
     isDownloaded: (s) => downloadsStore.downloadedSongIds.has(s.id)
   });
 
@@ -254,6 +256,7 @@
     downloaded: ArrowDownToLine,
     local: HardDrive,
     added: Link2,
+    lossless: AudioLines,
     video: Video,
     lyrics: FileText,
     unreleased: Sparkles
@@ -265,6 +268,7 @@
     local:
       'Files a scan found already sitting in your source library, rather than something MusicHoarder downloaded. Includes ones still waiting on review.',
     added: 'Tracks you imported yourself from a URL',
+    lossless: 'Lossless audio formats (FLAC, ALAC, WAV, AIFF, APE, WavPack)',
     video: 'Tracks with a music video downloaded',
     lyrics: 'Tracks with synced or plain lyrics',
     unreleased: `Unreleased tracks — ${unreleased.detail}`
@@ -273,7 +277,7 @@
   const visibleChipKeys = $derived.by((): readonly ChipKey[] => {
     if (isFriend) {
       return downloadsStore.available
-        ? ['mh-liked', 'downloaded', 'video', 'lyrics']
+        ? ['mh-liked', 'downloaded', ...FRIEND_CHIP_KEYS.filter((key) => key !== 'mh-liked')]
         : FRIEND_CHIP_KEYS;
     }
     return downloadsStore.available ? CHIP_KEYS : CHIP_KEYS.filter((key) => key !== 'downloaded');
@@ -500,6 +504,22 @@
       {@render tracksMenu()}
     {/snippet}
   </PageToolbarV2>
+  {#if browse}
+    <div
+      role="group"
+      aria-label="Active browse filters"
+      class="flex flex-wrap items-center gap-2 px-4 pt-1 pb-1 md:px-7"
+    >
+      <span
+        class="bg-primary/12 text-primary text-subheadline inline-flex h-7 items-center rounded-full px-3 font-medium"
+      >
+        {browseFilterLabel(browse)}
+      </span>
+      <Button variant="ghost" size="sm" class="text-primary h-7 px-2" onclick={clearBrowseFilter}>
+        Clear
+      </Button>
+    </div>
+  {/if}
   {#if compact && listView.hasFilters && !titledByFilter}
     <div
       data-scroll-x=""
@@ -600,16 +620,12 @@
   {:else if browse && trackListBase.length > 0}
     <EmptyState
       icon={ListMusic}
-      title={browse.artist
-        ? `No tracks by ${browseFilterLabel(browse)}`
-        : browse.yearUnknown
-          ? 'No tracks without a year'
-          : `No tracks from ${browseFilterLabel(browse)}`}
-      hint={browse.artist
-        ? 'No tracks in your library match this artist filter.'
-        : 'No tracks in your library match this year filter.'}
+      title={browse.yearUnknown || browse.decadeUnknown
+        ? 'No tracks without a year'
+        : `No tracks matching ${browseFilterLabel(browse)}`}
+      hint="No tracks in your library match these filters."
       action={{
-        label: browse.artist ? 'Clear artist filter' : 'Clear year filter',
+        label: 'Clear filters',
         onclick: clearBrowseFilter
       }}
     />

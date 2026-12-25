@@ -69,11 +69,14 @@ export function createLibrarySearchQuery(view: LibrarySearchView) {
   };
 }
 
-/** Clears `year` and `artist` browse filter query parameters in place. */
+/** Clears `year`, `artist`, `genre`, `decade`, and `format` browse filter query parameters in place. */
 export function clearBrowseFilter(): void {
   const url = new URL(page.url.href);
   url.searchParams.delete('year');
   url.searchParams.delete('artist');
+  url.searchParams.delete('genre');
+  url.searchParams.delete('decade');
+  url.searchParams.delete('format');
   void replaceUrl(url.pathname + url.search);
 }
 

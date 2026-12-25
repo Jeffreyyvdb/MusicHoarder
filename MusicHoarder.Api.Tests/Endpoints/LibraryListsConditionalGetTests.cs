@@ -27,6 +27,9 @@ public class LibraryListsConditionalGetTests
     [InlineData("/songs", "")]
     [InlineData("/api/albums", "")]
     [InlineData("/api/albums", "?builtOnly=false&merge=false")]
+    [InlineData("/api/albums", "?genre=Electronic&decade=2000s&format=lossless")]
+    [InlineData("/api/genres", "")]
+    [InlineData("/api/decades", "")]
     public async Task The_list_is_sent_once_and_then_confirmed_with_304(string route, string query)
     {
         var app = await NewApp(() => "library-v1");
@@ -42,9 +45,30 @@ public class LibraryListsConditionalGetTests
         Assert.Empty(second.Body);
     }
 
+    [Fact]
+    public async Task Filtered_album_queries_produce_distinct_etags()
+    {
+        var app = await NewApp(() => "library-v1");
+
+        var lossless = await Get(app, "/api/albums", "?format=lossless");
+        var lossy = await Get(app, "/api/albums", "?format=lossy");
+
+        Assert.Equal(200, lossless.Status);
+        Assert.Equal(200, lossy.Status);
+        Assert.NotEqual(lossless.Etag, lossy.Etag);
+        Assert.Equal(1, JsonDocument.Parse(lossless.Body).RootElement.GetProperty("count").GetInt32());
+        Assert.Equal(0, JsonDocument.Parse(lossy.Body).RootElement.GetProperty("count").GetInt32());
+
+        // Sending the lossless ETag to the lossy query must NOT return 304.
+        var mismatched = await Get(app, "/api/albums", "?format=lossy", ifNoneMatch: lossless.Etag);
+        Assert.Equal(200, mismatched.Status);
+    }
+
     [Theory]
     [InlineData("/songs")]
     [InlineData("/api/albums")]
+    [InlineData("/api/genres")]
+    [InlineData("/api/decades")]
     public async Task A_client_that_sends_no_validator_gets_the_same_body_as_before(string route)
     {
         var plain = await Get(await NewApp(stamp: null), route);
@@ -103,6 +127,8 @@ public class LibraryListsConditionalGetTests
             Artist = "Daft Punk",
             Album = "Discovery",
             Title = "One More Time",
+            Genre = "Electronic",
+            Year = 2001,
             LibraryBuildStatus = LibraryBuildStatus.Done,
             DestinationPath = "/dest/Daft Punk/Discovery/01 One More Time.flac",
         });

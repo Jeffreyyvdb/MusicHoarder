@@ -63,6 +63,7 @@ describe(`song fields across ${FILES.length} source files`, () => {
     const notSongs = [
       'lib/components/v2/LibraryAlbumsViewV2.svelte: albumFilter.artist !== null',
       'lib/components/v2/LibraryAlbumsViewV2.svelte: albumFilter.year !== null',
+      'lib/components/v2/LibraryAlbumsViewV2.svelte: albumFilter.genre !== null',
       'lib/navigation/tab-stacks.ts: e.title === undefined'
     ];
     expect(
@@ -77,7 +78,8 @@ describe(`song fields across ${FILES.length} source files`, () => {
       'lib/api/album-order.ts: a.playCount',
       'lib/api/songs.ts: (song) => song.lastPlayedAtUtc',
       'lib/library-feed.ts: song.lastPlayedAtUtc',
-      'lib/stores/songs.svelte.ts: before.playCount'
+      'lib/stores/songs.svelte.ts: before.playCount',
+      'lib/track-list-view.svelte.ts: (song) => song.playCount'
     ];
     const hits: string[] = [];
     for (const file of FILES) {

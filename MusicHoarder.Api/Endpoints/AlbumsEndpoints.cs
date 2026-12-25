@@ -33,6 +33,18 @@ public static class AlbumsEndpoints
             .WithTags("Library")
             .WithLibraryChangeEtag();
 
+        app.MapGet("/api/genres", ListGenres)
+            .WithName("ListGenres")
+            .WithSummary("Normalized genre index across the caller's visible library (own + shared rows), splitting multi-value ';'-joined genre tags with album and track counts.")
+            .WithTags("Library")
+            .WithLibraryChangeEtag();
+
+        app.MapGet("/api/decades", ListDecades)
+            .WithName("ListDecades")
+            .WithSummary("Release decade index across the caller's visible library (own + shared rows), including an Unknown bucket for tracks without a year.")
+            .WithTags("Library")
+            .WithLibraryChangeEtag();
+
         app.MapGet("/api/albums/detail", GetAlbumDetail)
             .WithName("GetAlbumDetail")
             .WithSummary("Combined per-album payload: reconciled canonical tracklist (owned-annotated) plus the latest reconciliation grade, resolved in one request.")
@@ -114,6 +126,9 @@ public static class AlbumsEndpoints
     /// <param name="artist">Narrow to one artist first, matching the album/track credit or any discrete one.</param>
     /// <param name="year">A year, or "unknown" for the no-year bucket.</param>
     /// <param name="unreleased">Narrow to tracker-confirmed and likely-unreleased material.</param>
+    /// <param name="genre">Narrow to tracks carrying this genre (matched case-insensitively across ';'-joined values).</param>
+    /// <param name="decade">Narrow to a release decade (e.g. "1990s", "1990", or "unknown").</param>
+    /// <param name="format">Narrow to audio format ("lossless" or "lossy").</param>
     internal static async Task<IResult> ListAlbums(
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
@@ -123,8 +138,220 @@ public static class AlbumsEndpoints
         string? artist = null,
         string? year = null,
         bool unreleased = false,
+        string? genre = null,
+        string? decade = null,
+        string? format = null,
         HttpContext? http = null,
         OwnLibraryCache? ownLibraries = null)
+    {
+        var (ownRows, sharedRows) = await LoadVisibleRowsAsync(
+            db, scopeResolver, builtOnly, unreleased, http, ownLibraries, ct);
+
+        var hasAttributeFilter = !string.IsNullOrWhiteSpace(artist)
+            || !string.IsNullOrWhiteSpace(year)
+            || !string.IsNullOrWhiteSpace(genre)
+            || !string.IsNullOrWhiteSpace(decade)
+            || !string.IsNullOrWhiteSpace(format)
+            || unreleased;
+
+        List<AlbumTrackRow> rows;
+        if (sharedRows.Count == 0 && !hasAttributeFilter)
+        {
+            // OwnRows already applied builtOnly, so no extra copy/filter pass is needed on the default call.
+            rows = ownRows;
+        }
+        else if (!hasAttributeFilter)
+        {
+            // Both OwnRows and BuildAlbumRowsAsync already applied builtOnly.
+            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
+            rows.AddRange(ownRows);
+            rows.AddRange(sharedRows);
+        }
+        else
+        {
+            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
+            foreach (var r in ownRows)
+            {
+                if (Matches(r, builtOnly, artist, year, unreleased, genre, decade, format))
+                    rows.Add(r);
+            }
+            foreach (var r in sharedRows)
+            {
+                if (Matches(r, builtOnly, artist, year, unreleased, genre, decade, format))
+                    rows.Add(r);
+            }
+        }
+
+        var albums = AlbumProjection.Build(rows, merge);
+
+        return Results.Ok(new { Count = albums.Count, Albums = albums });
+    }
+
+    internal static async Task<IResult> ListGenres(
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct,
+        bool builtOnly = true,
+        string? format = null,
+        HttpContext? http = null,
+        OwnLibraryCache? ownLibraries = null)
+    {
+        var (ownRows, sharedRows) = await LoadVisibleRowsAsync(
+            db, scopeResolver, builtOnly, unreleased: false, http, ownLibraries, ct);
+
+        var buckets = new Dictionary<string, (string Label, List<AlbumTrackRow> Rows)>(StringComparer.OrdinalIgnoreCase);
+        void Collect(List<AlbumTrackRow> source)
+        {
+            foreach (var row in source)
+            {
+                if (!string.IsNullOrWhiteSpace(format) && !LibraryAttributes.MatchesFormat(row.Extension, format))
+                    continue;
+
+                foreach (var genre in LibraryAttributes.SplitGenres(row.Genre))
+                {
+                    if (!buckets.TryGetValue(genre, out var bucket))
+                    {
+                        bucket = (genre, []);
+                        buckets[genre] = bucket;
+                    }
+                    bucket.Rows.Add(row);
+                }
+            }
+        }
+
+        Collect(ownRows);
+        Collect(sharedRows);
+
+        var genres = new List<GenreIndexItemDto>(buckets.Count);
+        foreach (var (_, (label, bucketRows)) in buckets)
+        {
+            var albums = AlbumProjection.Build(bucketRows, merge: true);
+            long byteSize = 0;
+            var durationSeconds = 0;
+            int? coverSongId = null;
+            var coverArtist = label;
+            var coverTitle = label;
+
+            foreach (var row in bucketRows)
+            {
+                byteSize += row.FileSizeBytes;
+                durationSeconds += row.DurationSeconds ?? 0;
+                if (coverSongId is null && row.HasCoverArt)
+                {
+                    coverSongId = row.Id;
+                    coverArtist = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
+                    coverTitle = row.Album.TrimToNull() ?? label;
+                }
+            }
+
+            genres.Add(new GenreIndexItemDto
+            {
+                Key = label,
+                Label = label,
+                AlbumCount = albums.Count,
+                TrackCount = bucketRows.Count,
+                ByteSize = byteSize,
+                DurationSeconds = durationSeconds,
+                CoverSongId = coverSongId,
+                CoverArtist = coverArtist,
+                CoverTitle = coverTitle,
+            });
+        }
+
+        genres.Sort((a, b) => StringComparer.InvariantCultureIgnoreCase.Compare(a.Label, b.Label));
+
+        return Results.Ok(new { Count = genres.Count, Genres = genres });
+    }
+
+    internal static async Task<IResult> ListDecades(
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct,
+        bool builtOnly = true,
+        string? format = null,
+        HttpContext? http = null,
+        OwnLibraryCache? ownLibraries = null)
+    {
+        var (ownRows, sharedRows) = await LoadVisibleRowsAsync(
+            db, scopeResolver, builtOnly, unreleased: false, http, ownLibraries, ct);
+
+        var buckets = new Dictionary<string, (string Label, int? StartYear, List<AlbumTrackRow> Rows)>(StringComparer.OrdinalIgnoreCase);
+        void Collect(List<AlbumTrackRow> source)
+        {
+            foreach (var row in source)
+            {
+                if (!string.IsNullOrWhiteSpace(format) && !LibraryAttributes.MatchesFormat(row.Extension, format))
+                    continue;
+
+                var (key, label, startYear) = LibraryAttributes.DecadeBucketFor(row.Year);
+                if (!buckets.TryGetValue(key, out var bucket))
+                {
+                    bucket = (label, startYear, []);
+                    buckets[key] = bucket;
+                }
+                bucket.Rows.Add(row);
+            }
+        }
+
+        Collect(ownRows);
+        Collect(sharedRows);
+
+        var decades = new List<DecadeIndexItemDto>(buckets.Count);
+        foreach (var (key, (label, startYear, bucketRows)) in buckets)
+        {
+            var albums = AlbumProjection.Build(bucketRows, merge: true);
+            long byteSize = 0;
+            var durationSeconds = 0;
+            int? coverSongId = null;
+            var coverArtist = label;
+            var coverTitle = label;
+
+            foreach (var row in bucketRows)
+            {
+                byteSize += row.FileSizeBytes;
+                durationSeconds += row.DurationSeconds ?? 0;
+                if (coverSongId is null && row.HasCoverArt)
+                {
+                    coverSongId = row.Id;
+                    coverArtist = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
+                    coverTitle = row.Album.TrimToNull() ?? label;
+                }
+            }
+
+            decades.Add(new DecadeIndexItemDto
+            {
+                Key = key,
+                Label = label,
+                StartYear = startYear,
+                AlbumCount = albums.Count,
+                TrackCount = bucketRows.Count,
+                ByteSize = byteSize,
+                DurationSeconds = durationSeconds,
+                CoverSongId = coverSongId,
+                CoverArtist = coverArtist,
+                CoverTitle = coverTitle,
+            });
+        }
+
+        decades.Sort((a, b) =>
+        {
+            if (a.StartYear is null && b.StartYear is null) return 0;
+            if (a.StartYear is null) return 1;
+            if (b.StartYear is null) return -1;
+            return b.StartYear.Value.CompareTo(a.StartYear.Value);
+        });
+
+        return Results.Ok(new { Count = decades.Count, Decades = decades });
+    }
+
+    private static async Task<(List<AlbumTrackRow> OwnRows, List<AlbumTrackRow> SharedRows)> LoadVisibleRowsAsync(
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        bool builtOnly,
+        bool unreleased,
+        HttpContext? http,
+        OwnLibraryCache? ownLibraries,
+        CancellationToken ct)
     {
         var scope = await scopeResolver.ResolveAsync(db, ct);
         // Stamp: every Songs row of the caller, and whether they may see host paths.
@@ -137,37 +364,7 @@ public static class AlbumsEndpoints
             ? []
             : await SharedSongProjection.BuildAlbumRowsAsync(db, scope, scope.Slices[0].GrantorUserId, builtOnly, ct);
 
-        List<AlbumTrackRow> rows;
-        if (sharedRows.Count == 0 && string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
-        {
-            // OwnRows already applied builtOnly, so no extra copy/filter pass is needed on the default call.
-            rows = ownRows;
-        }
-        else if (string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
-        {
-            // Both OwnRows and BuildAlbumRowsAsync already applied builtOnly.
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
-            rows.AddRange(ownRows);
-            rows.AddRange(sharedRows);
-        }
-        else
-        {
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
-            foreach (var r in ownRows)
-            {
-                if (Matches(r, builtOnly, artist, year, unreleased))
-                    rows.Add(r);
-            }
-            foreach (var r in sharedRows)
-            {
-                if (Matches(r, builtOnly, artist, year, unreleased))
-                    rows.Add(r);
-            }
-        }
-
-        var albums = AlbumProjection.Build(rows, merge);
-
-        return Results.Ok(new { Count = albums.Count, Albums = albums });
+        return (ownRows, sharedRows);
     }
 
     /// <summary>
@@ -203,7 +400,8 @@ public static class AlbumsEndpoints
                 IsUnreleased: isUnreleased,
                 SpotifyAddedAtUtc: library.SaveDates.SaveDateFor(
                     s.Id, s.SpotifyId, library.SaveDates.LinkFor(s.Id)?.SpotifyAddedAtUtc),
-                s.AcquiredAtUtc, s.LibraryBuiltAtUtc, s.IndexedAtUtc));
+                s.AcquiredAtUtc, s.LibraryBuiltAtUtc, s.IndexedAtUtc,
+                s.Extension, s.Bitrate));
         }
         return rows;
     }
@@ -214,7 +412,14 @@ public static class AlbumsEndpoints
     /// artist's tracks, which is how the library reads today.
     /// </summary>
     private static bool Matches(
-        AlbumTrackRow row, bool builtOnly, string? artist, string? year, bool unreleased)
+        AlbumTrackRow row,
+        bool builtOnly,
+        string? artist,
+        string? year,
+        bool unreleased,
+        string? genre,
+        string? decade,
+        string? format)
     {
         if (builtOnly && !row.IsBuilt) return false;
         if (unreleased && !row.IsUnreleased) return false;
@@ -232,6 +437,15 @@ public static class AlbumsEndpoints
                 return false;
             }
         }
+
+        if (!string.IsNullOrWhiteSpace(genre) && !LibraryAttributes.HasGenre(row.Genre, genre))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(decade) && !LibraryAttributes.MatchesDecade(row.Year, decade))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(format) && !LibraryAttributes.MatchesFormat(row.Extension, format))
+            return false;
 
         return true;
     }

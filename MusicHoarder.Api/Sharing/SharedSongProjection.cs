@@ -198,7 +198,9 @@ public static class SharedSongProjection
                 // index stamp AddedAt would fall back to is never read; it is given the same value.
                 row.AcquiredAtUtc,
                 LibraryBuiltAtUtc: null,
-                IndexedAtUtc: row.AcquiredAtUtc));
+                IndexedAtUtc: row.AcquiredAtUtc,
+                Extension: row.Extension,
+                Bitrate: row.Bitrate));
         }
 
         return result;
@@ -243,6 +245,8 @@ public static class SharedSongProjection
         {
             Id = s.Id,
             FileName = s.FileName,
+            Extension = s.Extension,
+            Bitrate = s.Bitrate,
             Album = s.Album,
             AlbumArtist = s.AlbumArtist,
             Artist = s.Artist,
@@ -426,6 +430,8 @@ public static class SharedSongProjection
     {
         public required int Id { get; init; }
         public required string FileName { get; init; }
+        public required string Extension { get; init; }
+        public int? Bitrate { get; init; }
         public string? Album { get; init; }
         public string? AlbumArtist { get; init; }
         public string? Artist { get; init; }
