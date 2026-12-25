@@ -2198,6 +2198,19 @@ function skipToInQueue(position: number) {
   maybePrefetchRadio();
 }
 
+/**
+ * Play the wrapped Repeat All song at `position` (0-based within `repeatLoop`) now, without
+ * mutating `queuedBlock` or `unshuffledQueue`. A local play intent.
+ */
+function skipToRepeatLoop(position: number) {
+  if (!queueEditable() || repeatMode !== 'all' || queueIndex < 0 || queue.length === 0) return;
+  const loopLength = queue.length === 1 ? 1 : queueIndex;
+  if (!Number.isInteger(position) || position < 0 || position >= loopLength) return;
+  sync?.playIntent();
+  queueIndex = position;
+  void loadAndPlay(queue[queueIndex], 'next');
+}
+
 function librarySongIds(songs: readonly PlayerSong[]): number[] {
   return songs.filter((song) => !isCatalogSong(song)).map((song) => song.id);
 }
@@ -3179,6 +3192,15 @@ export const playerStore = {
     return queueIndex < 0 ? [] : queue.slice(queueIndex + 1);
   },
   /**
+   * Read-only Repeat All loop preview on THIS device: tracks before the current one
+   * (`queue[0..queueIndex - 1]`), or `[currentSong]` for a single-track queue. Empty outside
+   * local Repeat All sessions so `upNext` keeps its exact 0-based editable indices.
+   */
+  get repeatLoop(): readonly PlayerSong[] {
+    if (remoteView() || repeatMode !== 'all' || queueIndex < 0 || queue.length === 0) return [];
+    return queue.length === 1 ? [queue[0]] : queue.slice(0, queueIndex);
+  },
+  /**
    * How many of `upNext`, at its head, were added by hand ("Next in queue"); the rest is the list
    * and the station's additions. Zero while the session plays elsewhere.
    */
@@ -3207,6 +3229,7 @@ export const playerStore = {
   clearAddedToQueue,
   restoreAddedToQueue,
   skipToInQueue,
+  skipToRepeatLoop,
   playSong,
   startQueue,
   playNext,
