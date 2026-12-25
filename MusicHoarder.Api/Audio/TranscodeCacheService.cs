@@ -51,6 +51,7 @@ public sealed class TranscodeCacheService(
     private readonly ConcurrentDictionary<string, Task<TranscodeResult>> _inFlight = new(StringComparer.Ordinal);
     private readonly Lock _liveLock = new();
     private readonly Dictionary<string, LiveMp3Session> _liveMp3 = new(StringComparer.Ordinal);
+    private readonly HashSet<LiveMp3Session> _activeLiveSessions = [];
     private TaskCompletionSource _liveSessionAdded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _liveUseCounter;
     private readonly SemaphoreSlim _librarySlots = new(
@@ -121,7 +122,7 @@ public sealed class TranscodeCacheService(
 
         lock (_liveLock)
         {
-            activeLive = [.. _liveMp3.Values];
+            activeLive = [.. _activeLiveSessions];
             _liveMp3.Clear();
         }
 
@@ -135,12 +136,18 @@ public sealed class TranscodeCacheService(
         catch (ObjectDisposedException) { }
     }
 
+    private bool IsDisposed()
+    {
+        lock (_evictionStateLock)
+            return _disposed;
+    }
+
     public TranscodeResult? TryGetCachedMp3(string sourcePath, int bitrate)
     {
         var info = new FileInfo(sourcePath);
         if (!info.Exists)
             return null;
-        var key = CacheKey(sourcePath, info.Length, info.LastWriteTimeUtc.Ticks, StreamFormat.Mp3, bitrate);
+        var key = LiveMp3CacheKey(sourcePath, info.Length, info.LastWriteTimeUtc.Ticks, bitrate);
         var hash = Hash(key);
         var file = CacheFileForHash(cacheDirectory, hash, StreamFormat.Mp3);
         if (!TryTouchCacheHit(file))
@@ -156,7 +163,11 @@ public sealed class TranscodeCacheService(
     public string GetMp3ETag(string sourcePath, int bitrate)
     {
         var info = new FileInfo(sourcePath);
-        var key = CacheKey(sourcePath, info.Exists ? info.Length : 0, info.Exists ? info.LastWriteTimeUtc.Ticks : 0, StreamFormat.Mp3, bitrate);
+        var key = LiveMp3CacheKey(
+            sourcePath,
+            info.Exists ? info.Length : 0,
+            info.Exists ? info.LastWriteTimeUtc.Ticks : 0,
+            bitrate);
         return ETagForHash(Hash(key));
     }
 
@@ -176,7 +187,7 @@ public sealed class TranscodeCacheService(
             var info = new FileInfo(sourcePath);
             var len = info.Exists ? info.Length : 0;
             var ticks = info.Exists ? info.LastWriteTimeUtc.Ticks : 0;
-            var k = CacheKey(sourcePath, len, ticks, StreamFormat.Mp3, bitrate);
+            var k = LiveMp3CacheKey(sourcePath, len, ticks, bitrate);
             var h = Hash(k);
             var file = CacheFileForHash(cacheDirectory, h, StreamFormat.Mp3);
             var hit = TryTouchCacheHit(file);
@@ -188,10 +199,12 @@ public sealed class TranscodeCacheService(
             return new LiveMp3OpenResult(LiveMp3Outcome.Cached, CachedFilePath: cacheFile, ETag: etag);
 
         var slots = pool == DecodePool.Share ? _shareSlots : _librarySlots;
-        if (TryJoinLiveMp3(key, sourcePath, bitrate, rangeStart, etag, slots) is { } joined)
+        if (await TryJoinLiveMp3Async(
+                key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
+                bitrate, declaredLength, rangeStart, etag, slots, heldSlot: false, ct).ConfigureAwait(false) is { } joined)
             return joined;
 
-        // Wait for a decode slot, waking early if another request starts the same key while we wait.
+        // Wait for a decode slot, waking early if another request starts or finishes the same key.
         using var leaving = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var slotTask = slots.WaitAsync(maxWait, leaving.Token);
         bool slotAcquired = false;
@@ -202,8 +215,15 @@ public sealed class TranscodeCacheService(
                 Task added;
                 lock (_liveLock)
                     added = _liveSessionAdded.Task;
-                if (TryJoinLiveMp3(key, sourcePath, bitrate, rangeStart, etag, slots) is { } joinedWhileWaiting)
+
+                if (TryTouchCacheHit(cacheFile))
+                    return new LiveMp3OpenResult(LiveMp3Outcome.Cached, CachedFilePath: cacheFile, ETag: etag);
+
+                if (await TryJoinLiveMp3Async(
+                        key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
+                        bitrate, declaredLength, rangeStart, etag, slots, heldSlot: false, ct).ConfigureAwait(false) is { } joinedWhileWaiting)
                     return joinedWhileWaiting;
+
                 await Task.WhenAny(slotTask, added).ConfigureAwait(false);
             }
 
@@ -218,27 +238,78 @@ public sealed class TranscodeCacheService(
 
         if (!slotAcquired)
         {
-            if (TryJoinLiveMp3(key, sourcePath, bitrate, rangeStart, etag, slots) is { } lastChance)
+            if (TryTouchCacheHit(cacheFile))
+                return new LiveMp3OpenResult(LiveMp3Outcome.Cached, CachedFilePath: cacheFile, ETag: etag);
+            if (await TryJoinLiveMp3Async(
+                    key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
+                    bitrate, declaredLength, rangeStart, etag, slots, heldSlot: false, ct).ConfigureAwait(false) is { } lastChance)
                 return lastChance;
             return new LiveMp3OpenResult(LiveMp3Outcome.Busy);
         }
 
-        // Re-check cache and in-flight live sessions now that we hold a slot.
+        // Now holding a slot: check cache and atomically reserve or join under _liveLock.
         if (TryTouchCacheHit(cacheFile))
         {
             slots.Release();
             return new LiveMp3OpenResult(LiveMp3Outcome.Cached, CachedFilePath: cacheFile, ETag: etag);
         }
 
-        if (TryJoinLiveMp3(key, sourcePath, bitrate, rangeStart, etag, slots) is { } raced)
+        LiveMp3Session? reserved = null;
+        LiveMp3Session? existing = null;
+        bool useSlotForSeekAhead = false;
+        TaskCompletionSource? announce = null;
+        lock (_liveLock)
         {
-            slots.Release();
-            return raced;
+            if (_liveMp3.TryGetValue(key, out existing) && !existing.Failed)
+            {
+                if (rangeStart > existing.Written + Mp3StreamResult.SeekAheadBytes(bitrate) && !existing.Ended)
+                    useSlotForSeekAhead = true;
+                else
+                {
+                    existing.Readers++;
+                    existing.LastUsed = ++_liveUseCounter;
+                }
+            }
+            else
+            {
+                existing = null;
+                reserved = new LiveMp3Session(
+                    key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
+                    bitrate, startByte: 0, capacity: declaredLength, prerollBytes: 0, promote: true)
+                {
+                    Readers = 1,
+                    LastUsed = ++_liveUseCounter,
+                };
+                _liveMp3[key] = reserved;
+                _activeLiveSessions.Add(reserved);
+                (announce, _liveSessionAdded) = (_liveSessionAdded, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            }
+        }
+        announce?.SetResult();
+
+        if (reserved is not null)
+        {
+            return StartReservedSession(reserved, etag, rangeStart, slots, seekSeconds: 0);
         }
 
-        return StartLiveMp3(
-            key, sourcePath, sourceLength, sourceLastWriteTicks, bitrate, declaredLength,
-            rangeStart, cacheFile, etag, slots);
+        if (useSlotForSeekAhead)
+        {
+            var seekAhead = StartSeekAheadSession(
+                cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
+                bitrate, declaredLength, rangeStart, etag, slots);
+            if (seekAhead is not null)
+                return seekAhead;
+
+            // Seek-ahead failed to spawn (slot already released inside StartSeekAheadSession); fall back to existing.
+            if (await TryJoinLiveMp3Async(
+                    key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
+                    bitrate, declaredLength, rangeStart, etag, slots, heldSlot: false, ct).ConfigureAwait(false) is { } fallback)
+                return fallback;
+            return new LiveMp3OpenResult(LiveMp3Outcome.Failed);
+        }
+
+        slots.Release();
+        return await AwaitJoinedSessionAsync(existing!, rangeStart, etag, ct).ConfigureAwait(false);
     }
 
     private static async Task ReleaseLateSlotAsync(Task<bool> slotTask, SemaphoreSlim slots)
@@ -251,8 +322,19 @@ public sealed class TranscodeCacheService(
         catch (OperationCanceledException) { }
     }
 
-    private LiveMp3OpenResult? TryJoinLiveMp3(
-        string key, string sourcePath, int bitrate, long rangeStart, string etag, SemaphoreSlim slots)
+    private async Task<LiveMp3OpenResult?> TryJoinLiveMp3Async(
+        string key,
+        string cacheFile,
+        string sourcePath,
+        long sourceLength,
+        long sourceLastWriteTicks,
+        int bitrate,
+        long declaredLength,
+        long rangeStart,
+        string etag,
+        SemaphoreSlim slots,
+        bool heldSlot,
+        CancellationToken ct)
     {
         LiveMp3Session? session;
         bool trySeekAhead = false;
@@ -272,12 +354,14 @@ public sealed class TranscodeCacheService(
 
         if (trySeekAhead)
         {
-            if (slots.Wait(0))
+            if (heldSlot || slots.Wait(0, ct))
             {
-                var seekResult = StartSeekAheadMp3(sourcePath, bitrate, rangeStart, etag, slots);
+                var seekResult = StartSeekAheadSession(
+                    cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
+                    bitrate, declaredLength, rangeStart, etag, slots);
                 if (seekResult is not null)
                     return seekResult;
-                // Fallback to the running session if seek-ahead failed to spawn.
+                // Fallback to the running session if seek-ahead failed to spawn (slot already released).
             }
 
             lock (_liveLock)
@@ -286,34 +370,100 @@ public sealed class TranscodeCacheService(
                 {
                     session.Readers++;
                     session.LastUsed = ++_liveUseCounter;
-                    return new LiveMp3OpenResult(LiveMp3Outcome.Ok, Stream: new LiveMp3Reader(this, session, rangeStart), ETag: etag);
+                }
+                else
+                {
+                    return null;
                 }
             }
-            return null;
+        }
+        else if (heldSlot)
+        {
+            slots.Release();
         }
 
-        return new LiveMp3OpenResult(LiveMp3Outcome.Ok, Stream: new LiveMp3Reader(this, session, rangeStart), ETag: etag);
+        return await AwaitJoinedSessionAsync(session, rangeStart, etag, ct).ConfigureAwait(false);
     }
 
-    private LiveMp3OpenResult StartLiveMp3(
-        string key,
+    private async Task<LiveMp3OpenResult> AwaitJoinedSessionAsync(
+        LiveMp3Session session, long rangeStart, string etag, CancellationToken ct)
+    {
+        try
+        {
+            var outcome = await session.Started.Task.WaitAsync(ct).ConfigureAwait(false);
+            if (outcome != LiveMp3Outcome.Ok)
+            {
+                LeaveLiveMp3(session);
+                return new LiveMp3OpenResult(outcome);
+            }
+            return new LiveMp3OpenResult(LiveMp3Outcome.Ok, Stream: new LiveMp3Reader(this, session, rangeStart), ETag: etag);
+        }
+        catch
+        {
+            LeaveLiveMp3(session);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Starts a buffered seek-ahead encode at full CPU speed into a short-lived temp file, releasing
+    /// <paramref name="slots"/> as soon as ffmpeg finishes rather than holding it for the HTTP connection.
+    /// </summary>
+    private LiveMp3OpenResult? StartSeekAheadSession(
+        string cacheFile,
         string sourcePath,
         long sourceLength,
         long sourceLastWriteTicks,
         int bitrate,
         long declaredLength,
         long rangeStart,
-        string cacheFile,
         string etag,
         SemaphoreSlim slots)
+    {
+        var frameBytes = Mp3StreamResult.FrameBytes(bitrate);
+        var targetFrame = rangeStart / frameBytes;
+        var prerollFrames = Math.Min(targetFrame, Mp3StreamResult.SeekPrerollFrames);
+        var fileStart = targetFrame * frameBytes;
+        var capacity = Math.Max(0, declaredLength - fileStart);
+        if (capacity == 0)
+        {
+            slots.Release();
+            return null;
+        }
+
+        var seekSeconds = (targetFrame - prerollFrames) * (double)Mp3StreamResult.SamplesPerFrame / Mp3StreamResult.SampleRate;
+        var prerollBytes = prerollFrames * frameBytes;
+
+        var session = new LiveMp3Session(
+            key: string.Empty, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
+            bitrate, startByte: fileStart, capacity: capacity, prerollBytes: prerollBytes, promote: false)
+        {
+            Readers = 1,
+            LastUsed = ++_liveUseCounter,
+        };
+        lock (_liveLock)
+            _activeLiveSessions.Add(session);
+
+        var result = StartReservedSession(session, etag, rangeStart, slots, seekSeconds);
+        return result.Outcome is LiveMp3Outcome.Ok or LiveMp3Outcome.Unavailable ? result : null;
+    }
+
+    private LiveMp3OpenResult StartReservedSession(
+        LiveMp3Session session,
+        string etag,
+        long rangeStart,
+        SemaphoreSlim slots,
+        double seekSeconds)
     {
         string? tmpPath = null;
         SafeFileHandle? handle = null;
         Process? process = null;
+        var handedOff = false;
+        var failureOutcome = LiveMp3Outcome.Failed;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(cacheFile)!);
-            tmpPath = $"{cacheFile}.{Guid.NewGuid():N}.live.tmp.mp3";
+            Directory.CreateDirectory(Path.GetDirectoryName(session.CacheFile)!);
+            tmpPath = $"{session.CacheFile}.{Guid.NewGuid():N}.live.tmp.mp3";
             handle = File.OpenHandle(
                 tmpPath,
                 FileMode.CreateNew,
@@ -321,79 +471,57 @@ public sealed class TranscodeCacheService(
                 FileShare.Read | FileShare.Delete,
                 FileOptions.Asynchronous);
 
-            process = StartFfmpegProcess(Mp3StreamResult.Arguments(sourcePath, bitrate, "pipe:1", flushPackets: true));
+            process = StartFfmpegProcess(
+                Mp3StreamResult.Arguments(session.SourcePath, session.Bitrate, "pipe:1", seekSeconds: seekSeconds, flushPackets: true));
+
+            session.AttachHandle(tmpPath, handle);
+            session.Started.TrySetResult(LiveMp3Outcome.Ok);
+            handedOff = true;
+
+            _ = Task.Run(() => PumpLiveMp3Async(session, process, slots));
+            return new LiveMp3OpenResult(LiveMp3Outcome.Ok, Stream: new LiveMp3Reader(this, session, rangeStart), ETag: etag);
         }
         catch (Win32Exception ex)
         {
             logger.LogWarning(ex, "ffmpeg not found ('{Ffmpeg}'); install ffmpeg or set MusicEnricher:FfmpegPath",
                 string.IsNullOrWhiteSpace(options.Value.FfmpegPath) ? "ffmpeg" : options.Value.FfmpegPath);
-            process?.Dispose();
-            handle?.Dispose();
-            if (tmpPath is not null) TryDeleteFile(tmpPath);
-            slots.Release();
+            failureOutcome = LiveMp3Outcome.Unavailable;
             return new LiveMp3OpenResult(LiveMp3Outcome.Unavailable);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Live transcode cache I/O failure for {Path} (mp3@{Bitrate}k)",
-                LogSanitizer.ForLog(sourcePath), bitrate);
-            process?.Dispose();
-            handle?.Dispose();
-            if (tmpPath is not null) TryDeleteFile(tmpPath);
-            slots.Release();
+                LogSanitizer.ForLog(session.SourcePath), session.Bitrate);
+            failureOutcome = LiveMp3Outcome.Failed;
             return new LiveMp3OpenResult(LiveMp3Outcome.Failed);
         }
-
-        var session = new LiveMp3Session(
-            key, cacheFile, tmpPath, sourcePath, sourceLength, sourceLastWriteTicks,
-            bitrate, declaredLength, handle);
-
-        TaskCompletionSource announce;
-        lock (_liveLock)
+        finally
         {
-            session.Readers = 1;
-            session.LastUsed = ++_liveUseCounter;
-            _liveMp3[key] = session;
-            (announce, _liveSessionAdded) = (_liveSessionAdded, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-        }
-        announce.SetResult();
+            if (!handedOff)
+            {
+                process?.Dispose();
+                handle?.Dispose();
+                if (tmpPath is not null)
+                    TryDeleteFile(tmpPath);
+                slots.Release();
 
-        _ = Task.Run(() => PumpLiveMp3Async(session, process, slots));
-        return new LiveMp3OpenResult(LiveMp3Outcome.Ok, Stream: new LiveMp3Reader(this, session, rangeStart), ETag: etag);
-    }
-
-    private LiveMp3OpenResult? StartSeekAheadMp3(
-        string sourcePath, int bitrate, long rangeStart, string etag, SemaphoreSlim slots)
-    {
-        var frameBytes = Mp3StreamResult.FrameBytes(bitrate);
-        var targetFrame = rangeStart / frameBytes;
-        var prerollFrames = Math.Min(targetFrame, Mp3StreamResult.SeekPrerollFrames);
-        var seekSeconds = (targetFrame - prerollFrames) * (double)Mp3StreamResult.SamplesPerFrame / Mp3StreamResult.SampleRate;
-        var skipBytes = prerollFrames * frameBytes + rangeStart % frameBytes;
-
-        Process process;
-        try
-        {
-            process = StartFfmpegProcess(
-                Mp3StreamResult.Arguments(sourcePath, bitrate, "pipe:1", seekSeconds: seekSeconds, flushPackets: true));
+                TaskCompletionSource announce;
+                lock (_liveLock)
+                {
+                    if (session.Key.Length > 0
+                        && _liveMp3.TryGetValue(session.Key, out var current)
+                        && ReferenceEquals(current, session))
+                    {
+                        _liveMp3.Remove(session.Key);
+                    }
+                    session.Publish(0, end: true, failed: true);
+                    (announce, _liveSessionAdded) = (_liveSessionAdded, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+                }
+                announce.SetResult();
+                session.Started.TrySetResult(failureOutcome);
+                LeaveLiveMp3(session);
+            }
         }
-        catch (Win32Exception ex)
-        {
-            logger.LogWarning(ex, "ffmpeg not found ('{Ffmpeg}'); install ffmpeg or set MusicEnricher:FfmpegPath",
-                string.IsNullOrWhiteSpace(options.Value.FfmpegPath) ? "ffmpeg" : options.Value.FfmpegPath);
-            slots.Release();
-            return new LiveMp3OpenResult(LiveMp3Outcome.Unavailable);
-        }
-        catch
-        {
-            slots.Release();
-            return null;
-        }
-
-        return new LiveMp3OpenResult(
-            LiveMp3Outcome.Ok,
-            Stream: new SeekAheadMp3Stream(process, skipBytes, slots, sourcePath, bitrate, logger),
-            ETag: etag);
     }
 
     private Process StartFfmpegProcess(IReadOnlyList<string> arguments)
@@ -431,29 +559,55 @@ public sealed class TranscodeCacheService(
         try
         {
             var output = process.StandardOutput.BaseStream;
-            // 16 KB chunks (~0.67 s at 192 kbps) keep time-to-first-byte under ~50 ms.
-            var buffer = new byte[16 * 1024];
+            var frameBytes = Mp3StreamResult.FrameBytes(session.Bitrate);
+            // Read in 16 KB chunks (~0.67 s at 192 kbps) and publish only whole MP3 frame multiples
+            // so EOF padding never overwrites already-published bytes.
+            var buffer = new byte[16 * 1024 + frameBytes];
+            var carry = 0;
+            var prerollRemaining = session.PrerollBytes;
             long written = 0;
 
             while (true)
             {
-                var read = await output.ReadAsync(buffer, ct).ConfigureAwait(false);
+                var read = await output.ReadAsync(buffer.AsMemory(carry, 16 * 1024), ct).ConfigureAwait(false);
                 if (read == 0)
                     break;
 
-                var toWrite = (int)Math.Min(read, session.DeclaredLength - written);
+                var start = 0;
+                var available = carry + read;
+                if (prerollRemaining > 0)
+                {
+                    var drop = (int)Math.Min(prerollRemaining, available);
+                    prerollRemaining -= drop;
+                    start += drop;
+                    available -= drop;
+                }
+
+                var whole = available - available % frameBytes;
+                var toWrite = (int)Math.Min(whole, session.Capacity - written);
                 if (toWrite > 0)
                 {
-                    await RandomAccess.WriteAsync(session.Handle, buffer.AsMemory(0, toWrite), written, ct).ConfigureAwait(false);
+                    await RandomAccess.WriteAsync(
+                        session.Handle!, buffer.AsMemory(start, toWrite), written, ct).ConfigureAwait(false);
                     written += toWrite;
                     session.Publish(written, end: false, failed: false);
+                }
+
+                var leftover = available - whole;
+                if (leftover > 0 && written < session.Capacity)
+                {
+                    Buffer.BlockCopy(buffer, start + whole, buffer, 0, leftover);
+                    carry = leftover;
+                }
+                else
+                {
+                    carry = 0;
                 }
             }
 
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
             var stderr = (await stderrTask.ConfigureAwait(false)).Trim();
 
-            var frameBytes = Mp3StreamResult.FrameBytes(session.Bitrate);
             var maxShortfall = (long)Mp3StreamResult.MaxPaddingFrames * frameBytes;
             if (process.ExitCode != 0)
             {
@@ -461,29 +615,27 @@ public sealed class TranscodeCacheService(
                     "ffmpeg live mp3 transcode failed for {Path} (mp3@{Bitrate}k, exit {ExitCode}): {Errors}",
                     LogSanitizer.ForLog(session.SourcePath), session.Bitrate, process.ExitCode, stderr);
             }
-            else if (session.DeclaredLength - written > maxShortfall)
+            else if (written == 0 || session.Capacity - written > maxShortfall)
             {
                 logger.LogWarning(
                     "ffmpeg live mp3 transcode ended short for {Path} (mp3@{Bitrate}k, written {Written} of {Declared} bytes)",
-                    LogSanitizer.ForLog(session.SourcePath), session.Bitrate, written, session.DeclaredLength);
+                    LogSanitizer.ForLog(session.SourcePath), session.Bitrate, written, session.Capacity);
             }
             else
             {
-                if (written < session.DeclaredLength)
+                if (written < session.Capacity)
                 {
-                    // Align to a frame boundary before padding with valid silent CBR MP3 frames.
-                    var aligned = written - written % frameBytes;
                     var silentFrame = Mp3StreamResult.SilentFrame(session.Bitrate);
-                    while (aligned + frameBytes <= session.DeclaredLength)
+                    while (written + frameBytes <= session.Capacity)
                     {
-                        await RandomAccess.WriteAsync(session.Handle, silentFrame, aligned, CancellationToken.None).ConfigureAwait(false);
-                        aligned += frameBytes;
+                        await RandomAccess.WriteAsync(
+                            session.Handle!, silentFrame, written, CancellationToken.None).ConfigureAwait(false);
+                        written += frameBytes;
                     }
-                    written = aligned;
                     session.Publish(written, end: false, failed: false);
                 }
 
-                if (IsSourceStillSame(session.SourcePath, session.SourceLength, session.SourceLastWriteTicks))
+                if (session.Promote && IsSourceStillSame(session.SourcePath, session.SourceLength, session.SourceLastWriteTicks))
                 {
                     TryPromoteLiveMp3(session);
                 }
@@ -493,12 +645,13 @@ public sealed class TranscodeCacheService(
         catch (OperationCanceledException)
         {
             TryKillProcess(process);
-            _ = stderrTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            ObserveFaulted(stderrTask);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             TryKillProcess(process);
-            logger.LogWarning(ex, "Live mp3 transcode I/O failure for {Path} (mp3@{Bitrate}k)",
+            ObserveFaulted(stderrTask);
+            logger.LogWarning(ex, "Live mp3 transcode failure for {Path} (mp3@{Bitrate}k)",
                 LogSanitizer.ForLog(session.SourcePath), session.Bitrate);
         }
         finally
@@ -507,23 +660,38 @@ public sealed class TranscodeCacheService(
             slots.Release();
 
             bool disposeNow;
+            TaskCompletionSource announce;
             lock (_liveLock)
             {
-                if (_liveMp3.TryGetValue(session.Key, out var current) && ReferenceEquals(current, session))
+                if (session.Key.Length > 0
+                    && _liveMp3.TryGetValue(session.Key, out var current)
+                    && ReferenceEquals(current, session))
+                {
                     _liveMp3.Remove(session.Key);
-                session.PublishLocked(session.Written, end: true, failed: !succeeded);
+                }
+                session.Publish(session.Written, end: true, failed: !succeeded);
+                (announce, _liveSessionAdded) = (_liveSessionAdded, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
                 disposeNow = session.Readers == 0 && !session.HandleDisposed;
                 if (disposeNow)
+                {
                     session.HandleDisposed = true;
+                    _activeLiveSessions.Remove(session);
+                }
             }
+            announce.SetResult();
 
             if (disposeNow)
                 DisposeLiveSession(session);
         }
     }
 
+    private static void ObserveFaulted(Task task) =>
+        _ = task.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
     private void TryPromoteLiveMp3(LiveMp3Session session)
     {
+        if (session.TempPath is null)
+            return;
         bool promotingRegistered = false;
         try
         {
@@ -534,10 +702,10 @@ public sealed class TranscodeCacheService(
             File.Move(session.TempPath, session.CacheFile, overwrite: true);
             session.Promoted = true;
             TouchLruTimestamp(session.CacheFile);
-            ScheduleEvictionIfNeeded(session.CacheFile, session.DeclaredLength);
+            ScheduleEvictionIfNeeded(session.CacheFile, session.Capacity);
             promotingRegistered = false;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // On platforms that reject rename while a reader holds an open handle, promote on close.
             session.PromoteOnClose = true;
@@ -564,7 +732,10 @@ public sealed class TranscodeCacheService(
             idle = session.Readers == 0 && !session.Ended;
             disposeNow = session.Readers == 0 && session.Ended && !session.HandleDisposed;
             if (disposeNow)
+            {
                 session.HandleDisposed = true;
+                _activeLiveSessions.Remove(session);
+            }
         }
 
         if (disposeNow)
@@ -588,8 +759,12 @@ public sealed class TranscodeCacheService(
         {
             if (session.LastUsed != seen || session.Ended || session.Readers > 0)
                 return;
-            if (_liveMp3.TryGetValue(session.Key, out var current) && ReferenceEquals(current, session))
+            if (session.Key.Length > 0
+                && _liveMp3.TryGetValue(session.Key, out var current)
+                && ReferenceEquals(current, session))
+            {
                 _liveMp3.Remove(session.Key);
+            }
         }
 
         try { session.Stop.Cancel(); }
@@ -598,11 +773,14 @@ public sealed class TranscodeCacheService(
 
     private void DisposeLiveSession(LiveMp3Session session)
     {
-        session.Handle.Dispose();
+        session.Handle?.Dispose();
         session.Stop.Dispose();
-        if (session.PromoteOnClose && !session.Promoted && !_disposed)
+        if (session.PromoteOnClose && !session.Promoted && !IsDisposed())
+        {
+            session.PromoteOnClose = false;
             TryPromoteLiveMp3(session);
-        if (!session.Promoted)
+        }
+        if (!session.Promoted && session.TempPath is not null)
             TryDeleteFile(session.TempPath);
     }
 
@@ -633,13 +811,14 @@ public sealed class TranscodeCacheService(
     private sealed class LiveMp3Session(
         string key,
         string cacheFile,
-        string tempPath,
         string sourcePath,
         long sourceLength,
         long sourceLastWriteTicks,
         int bitrate,
-        long declaredLength,
-        SafeFileHandle handle)
+        long startByte,
+        long capacity,
+        long prerollBytes,
+        bool promote)
     {
         private readonly Lock _sync = new();
         private long _written;
@@ -649,13 +828,17 @@ public sealed class TranscodeCacheService(
 
         public string Key => key;
         public string CacheFile => cacheFile;
-        public string TempPath => tempPath;
+        public string? TempPath { get; private set; }
         public string SourcePath => sourcePath;
         public long SourceLength => sourceLength;
         public long SourceLastWriteTicks => sourceLastWriteTicks;
         public int Bitrate => bitrate;
-        public long DeclaredLength => declaredLength;
-        public SafeFileHandle Handle => handle;
+        public long StartByte => startByte;
+        public long Capacity => capacity;
+        public long PrerollBytes => prerollBytes;
+        public bool Promote => promote;
+        public SafeFileHandle? Handle { get; private set; }
+        public TaskCompletionSource<LiveMp3Outcome> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationTokenSource Stop { get; } = new();
         public int Readers;
         public long LastUsed;
@@ -666,6 +849,12 @@ public sealed class TranscodeCacheService(
         public long Written { get { lock (_sync) return _written; } }
         public bool Ended { get { lock (_sync) return _ended; } }
         public bool Failed { get { lock (_sync) return _failed; } }
+
+        public void AttachHandle(string tempPath, SafeFileHandle handle)
+        {
+            TempPath = tempPath;
+            Handle = handle;
+        }
 
         public void Publish(long length, bool end, bool failed)
         {
@@ -680,10 +869,12 @@ public sealed class TranscodeCacheService(
             waiting?.SetResult();
         }
 
-        public void PublishLocked(long length, bool end, bool failed) => Publish(length, end, failed);
-
-        public async ValueTask<int> ReadAsync(long position, Memory<byte> buffer, CancellationToken ct)
+        public async ValueTask<int> ReadAsync(long songByte, Memory<byte> buffer, CancellationToken ct)
         {
+            var at = songByte - startByte;
+            if (at < 0)
+                return 0;
+
             while (true)
             {
                 long available;
@@ -692,7 +883,7 @@ public sealed class TranscodeCacheService(
                 {
                     if (_failed)
                         return 0;
-                    available = _written - position;
+                    available = _written - at;
                     if (available <= 0 && _ended)
                         return 0;
                     more = available > 0
@@ -702,7 +893,7 @@ public sealed class TranscodeCacheService(
 
                 if (available > 0)
                     return await RandomAccess.ReadAsync(
-                        handle, buffer[..(int)Math.Min(buffer.Length, available)], position, ct).ConfigureAwait(false);
+                        Handle!, buffer[..(int)Math.Min(buffer.Length, available)], at, ct).ConfigureAwait(false);
 
                 await more.WaitAsync(ct).ConfigureAwait(false);
             }
@@ -733,88 +924,6 @@ public sealed class TranscodeCacheService(
             if (disposing && Interlocked.Exchange(ref _left, 1) == 0)
                 owner.LeaveLiveMp3(session);
             base.Dispose(disposing);
-        }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    }
-
-    private sealed class SeekAheadMp3Stream(
-        Process process,
-        long skipBytes,
-        SemaphoreSlim slots,
-        string sourcePath,
-        int bitrate,
-        ILogger logger) : Stream
-    {
-        private readonly Stream _output = process.StandardOutput.BaseStream;
-        private readonly Task<string> _stderr = process.StandardError.ReadToEndAsync();
-        private long _toSkip = skipBytes;
-        private int _disposed;
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
-        {
-            if (buffer.IsEmpty)
-                return 0;
-            while (_toSkip > 0)
-            {
-                var skipped = await _output.ReadAsync(buffer[..(int)Math.Min(buffer.Length, _toSkip)], ct).ConfigureAwait(false);
-                if (skipped == 0)
-                    return 0;
-                _toSkip -= skipped;
-            }
-            return await _output.ReadAsync(buffer, ct).ConfigureAwait(false);
-        }
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) =>
-            ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
-
-        public override int Read(byte[] buffer, int offset, int count) =>
-            ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
-
-        public override async ValueTask DisposeAsync()
-        {
-            await StopAsync().ConfigureAwait(false);
-            await base.DisposeAsync().ConfigureAwait(false);
-            GC.SuppressFinalize(this);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-                StopAsync().GetAwaiter().GetResult();
-            base.Dispose(disposing);
-        }
-
-        private async Task StopAsync()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
-            try
-            {
-                var stopped = !process.HasExited;
-                if (stopped)
-                    TryKillProcess(process);
-                await process.WaitForExitAsync().ConfigureAwait(false);
-                var errors = (await _stderr.ConfigureAwait(false)).Trim();
-                if (!stopped && process.ExitCode != 0)
-                    logger.LogWarning(
-                        "ffmpeg seek-ahead mp3 transcode failed for {Path} (mp3@{Bitrate}k, exit {ExitCode}): {Errors}",
-                        LogSanitizer.ForLog(sourcePath), bitrate, process.ExitCode, errors);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
-            finally
-            {
-                process.Dispose();
-                slots.Release();
-            }
         }
 
         public override bool CanRead => true;
@@ -1250,9 +1359,14 @@ public sealed class TranscodeCacheService(
     }
 
     internal static string CacheKey(string sourcePath, long length, long lastWriteTicks, StreamFormat format, int bitrate) =>
-        string.Join('|', sourcePath, length, lastWriteTicks,
-            format == StreamFormat.Mp3 ? "mp3-cbr2" : format.ToString().ToLowerInvariant(),
-            bitrate);
+        string.Join('|', sourcePath, length, lastWriteTicks, format.ToString().ToLowerInvariant(), bitrate);
+
+    /// <summary>
+    /// Separate cache namespace for live-streamed CBR MP3 files (clamped/padded to exact declared frame length),
+    /// kept distinct from <see cref="CacheKey"/> so whole-file MP3 downloads never race or clash ETags with live streams.
+    /// </summary>
+    internal static string LiveMp3CacheKey(string sourcePath, long length, long lastWriteTicks, int bitrate) =>
+        string.Join('|', sourcePath, length, lastWriteTicks, "mp3-live1", bitrate);
 
     internal static string CacheFileForHash(string rootDir, string hash, StreamFormat format) =>
         Path.Combine(rootDir, hash[..2], $"{hash}{StreamFormats.FileExtensionFor(format)}");

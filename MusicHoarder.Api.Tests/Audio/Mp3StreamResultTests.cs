@@ -179,6 +179,8 @@ public sealed class Mp3StreamResultTests : IDisposable
             null, source, "mp3", new FakePcmDecoder(frames: sampleFrames), CancellationToken.None,
             bitrate: 192, sourceExtension: ".flac", sourceBitrate: 1000, transcodeCache: service);
         var fullTask = ServeAsync(fullResult);
+        // Let the second reader open and start waiting on frame 2 before releasing the encode.
+        await Task.Delay(50);
 
         await File.WriteAllTextAsync(releaseFile, "go");
         var fullServed = await fullTask;
@@ -265,24 +267,28 @@ public sealed class Mp3StreamResultTests : IDisposable
         var sourceB = Path.Combine(_root.FullName, "b.flac");
         await File.WriteAllBytesAsync(sourceA, new byte[1024]);
         await File.WriteAllBytesAsync(sourceB, new byte[1024]);
+        var startedFile = Path.Combine(_root.FullName, "busy-started.flag");
         var releaseFile = Path.Combine(_root.FullName, "release-busy.flag");
 
         const long sampleFrames = 1152 * 9 - Mp3StreamResult.EncoderDelaySamples + 1;
         var frameBytes = Mp3StreamResult.FrameBytes(192);
         var ffmpeg = WriteStubFfmpeg(
+            $"echo started > '{startedFile}'\n" +
             $"head -c {frameBytes} /dev/zero\n" +
             $"while [ ! -f '{releaseFile}' ]; do sleep 0.02; done\n" +
             $"head -c {9 * frameBytes} /dev/zero");
         var service = CreateService(ffmpeg, concurrency: 1);
 
-        // Occupy the single decode slot with sourceA.
+        // Occupy the single decode slot with sourceA and wait deterministically until ffmpeg has started.
         var resA = await SongsEndpoints.StreamSongFileAsync(
             null, sourceA, "mp3", new FakePcmDecoder(frames: sampleFrames), CancellationToken.None,
             bitrate: 192, sourceExtension: ".flac", sourceBitrate: 1000, transcodeCache: service);
         var taskA = ServeAsync(resA);
 
-        // Wait until sourceA has opened and started streaming.
-        await Task.Delay(120);
+        var startDeadline = DateTime.UtcNow.AddSeconds(5);
+        while (!File.Exists(startedFile) && DateTime.UtcNow < startDeadline)
+            await Task.Delay(15);
+        Assert.True(File.Exists(startedFile));
 
         var resB = new Mp3StreamResult(sourceB, sampleFrames, 192, service, DecodePool.Library)
         {
@@ -315,7 +321,7 @@ public sealed class Mp3StreamResultTests : IDisposable
         var ffmpeg = WriteStubFfmpeg(
             $"echo started > '{startedFile}'\n" +
             $"head -c {frameBytes} /dev/zero\n" +
-            "sleep 30");
+            "exec sleep 30");
         var service = CreateService(ffmpeg, concurrency: 1, liveAbandonAfter: TimeSpan.FromMilliseconds(100));
 
         // Read just frame 0 and disconnect; no second reader follows.
@@ -325,8 +331,9 @@ public sealed class Mp3StreamResultTests : IDisposable
         var served = await ServeAsync(result, range: $"bytes=0-{frameBytes - 1}");
         Assert.Equal(StatusCodes.Status206PartialContent, served.Status);
         Assert.Equal(frameBytes, served.Body.Length);
+        Assert.True(File.Exists(startedFile));
 
-        // After the abandon window, the slot must be freed so a new encode succeeds immediately and no .tmp remains.
+        // After the abandon window, the slot must be freed and no .tmp file may remain.
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (Directory.Exists(_cacheDir)
             && Directory.EnumerateFiles(_cacheDir, "*.tmp*", SearchOption.AllDirectories).Any()
@@ -340,7 +347,65 @@ public sealed class Mp3StreamResultTests : IDisposable
     }
 
     [Fact]
-    public async Task Seek_ahead_serves_far_range_immediately_while_main_encode_is_paused()
+    public async Task Concurrent_cold_requests_share_one_ffmpeg_spawn_and_if_range_mismatch_serves_200()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var source = Path.Combine(_root.FullName, "cold.flac");
+        await File.WriteAllBytesAsync(source, new byte[2048]);
+        var countFile = Path.Combine(_root.FullName, "cold-count.txt");
+
+        const long sampleFrames = 1152 * 9 - Mp3StreamResult.EncoderDelaySamples + 1;
+        var frameBytes = Mp3StreamResult.FrameBytes(192);
+        var expectedLength = Mp3StreamResult.ByteLength(sampleFrames, 192);
+        var ffmpeg = WriteStubFfmpeg(
+            $"echo x >> '{countFile}'\n" +
+            "sleep 0.05\n" +
+            $"head -c {expectedLength} /dev/zero | tr '\\000' 'C'");
+        var service = CreateService(ffmpeg, concurrency: 4);
+
+        var res1 = new Mp3StreamResult(source, sampleFrames, 192, service);
+        var res2 = new Mp3StreamResult(source, sampleFrames, 192, service);
+        var res3 = new Mp3StreamResult(source, sampleFrames, 192, service);
+
+        var served = await Task.WhenAll(
+            ServeAsync(res1, range: $"bytes=0-{frameBytes - 1}"),
+            ServeAsync(res2, range: $"bytes=0-{frameBytes - 1}", ifRange: "\"stale-etag\""),
+            ServeAsync(res3));
+
+        Assert.Equal(StatusCodes.Status206PartialContent, served[0].Status);
+        Assert.Equal(frameBytes, served[0].Body.Length);
+        Assert.Equal(StatusCodes.Status200OK, served[1].Status);
+        Assert.Equal(expectedLength, served[1].Body.Length);
+        Assert.Equal(StatusCodes.Status200OK, served[2].Status);
+        Assert.Equal(expectedLength, served[2].Body.Length);
+        Assert.Single(await File.ReadAllLinesAsync(countFile));
+    }
+
+    [Fact]
+    public async Task Zero_byte_ffmpeg_output_on_short_track_aborts_and_does_not_cache_silence()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var source = Path.Combine(_root.FullName, "tiny.flac");
+        await File.WriteAllBytesAsync(source, new byte[512]);
+        // 5 frames (well below MaxPaddingFrames = 42): exit 0 with 0 bytes must still fail.
+        const long sampleFrames = 1152 * 4 - Mp3StreamResult.EncoderDelaySamples + 1;
+        var ffmpeg = WriteStubFfmpeg("exit 0");
+        var service = CreateService(ffmpeg);
+
+        var result = new Mp3StreamResult(source, sampleFrames, 192, service);
+        var served = await ServeAsync(result);
+
+        Assert.True(served.Aborted);
+        Assert.Empty(served.Body);
+        Assert.Null(service.TryGetCachedMp3(source, 192));
+    }
+
+    [Fact]
+    public async Task Seek_ahead_serves_far_range_pads_short_tail_and_releases_slot_promptly()
     {
         if (!OperatingSystem.IsLinux())
             return;
@@ -352,14 +417,16 @@ public sealed class Mp3StreamResultTests : IDisposable
         // 120 s track @ 192 kbps = 2,880,576 bytes (> 30 s seek-ahead threshold of 720,000 bytes).
         const long sampleFrames = 48_000 * 120;
         var frameBytes = Mp3StreamResult.FrameBytes(192);
-        var seekStart = Mp3StreamResult.SeekAheadBytes(192) + 20 * frameBytes;
-        var seekLen = 2 * frameBytes;
         var totalFrames = Mp3StreamResult.FrameCount(sampleFrames);
+        var totalBytes = totalFrames * frameBytes;
+        // Seek near the end (4 frames left) where stub emits only 3 frames -> 1 frame silent padding!
+        var seekStart = totalBytes - 4 * frameBytes;
+        var seekLen = 4 * frameBytes;
 
-        // If invoked with -ss (seek-ahead), emit preroll + requested bytes right away; otherwise stall on releaseFile.
+        // If invoked with -ss (seek-ahead), emit preroll + 3 frames (1 frame short of EOF); otherwise stall on releaseFile.
         var ffmpeg = WriteStubFfmpeg(
             "case \"$*\" in\n" +
-            $"  *-ss*) head -c {(Mp3StreamResult.SeekPrerollFrames + 4) * frameBytes} /dev/zero | tr '\\000' 'S' ;;\n" +
+            $"  *-ss*) head -c {(Mp3StreamResult.SeekPrerollFrames + 3) * frameBytes} /dev/zero | tr '\\000' 'S' ;;\n" +
             $"  *) head -c {frameBytes} /dev/zero | tr '\\000' 'M'; while [ ! -f '{releaseFile}' ]; do sleep 0.02; done; head -c {(totalFrames - 1) * frameBytes} /dev/zero | tr '\\000' 'M' ;;\n" +
             "esac");
         var service = CreateService(ffmpeg, concurrency: 2);
@@ -372,16 +439,17 @@ public sealed class Mp3StreamResultTests : IDisposable
         Assert.Equal(StatusCodes.Status206PartialContent, initServed.Status);
         Assert.All(initServed.Body, b => Assert.Equal((byte)'M', b));
 
-        // Now seek far ahead BEFORE releaseFile exists — must complete immediately via seek-ahead!
+        // Seek near EOF BEFORE releaseFile exists: completes immediately, pads final frame with SilentFrame.
         var seekResult = await SongsEndpoints.StreamSongFileAsync(
             null, source, "mp3", new FakePcmDecoder(frames: sampleFrames), CancellationToken.None,
             bitrate: 192, sourceExtension: ".flac", sourceBitrate: 1000, transcodeCache: service);
-        var seekServed = await ServeAsync(seekResult, range: $"bytes={seekStart}-{seekStart + seekLen - 1}");
+        var seekServed = await ServeAsync(seekResult, range: $"bytes={seekStart}-{totalBytes - 1}");
 
         Assert.Equal(StatusCodes.Status206PartialContent, seekServed.Status);
         Assert.False(seekServed.Aborted);
         Assert.Equal(seekLen, seekServed.Body.Length);
-        Assert.All(seekServed.Body, b => Assert.Equal((byte)'S', b));
+        Assert.All(seekServed.Body[..(3 * frameBytes)], b => Assert.Equal((byte)'S', b));
+        Assert.Equal(Mp3StreamResult.SilentFrame(192), seekServed.Body[(3 * frameBytes)..]);
 
         await File.WriteAllTextAsync(releaseFile, "go");
     }

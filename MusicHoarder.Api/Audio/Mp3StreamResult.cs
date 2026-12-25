@@ -268,7 +268,7 @@ internal sealed class Mp3StreamResult(
         await using var stream = opened.Stream!;
         response.ContentType = StreamFormats.ContentTypeFor(StreamFormat.Mp3);
         response.Headers.AcceptRanges = "bytes";
-        response.Headers.ETag = etag;
+        response.Headers.ETag = opened.ETag ?? etag;
         response.StatusCode = partial ? StatusCodes.Status206PartialContent : StatusCodes.Status200OK;
         if (partial)
             response.Headers.ContentRange = $"bytes {start}-{end}/{length}";
