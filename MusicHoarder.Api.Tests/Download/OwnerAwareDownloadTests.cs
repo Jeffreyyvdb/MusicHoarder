@@ -363,9 +363,16 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
             db.WishlistItems.AddRange(
                 YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-1"),
-                YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-2"),
-                YouTubeItem(Member, "asked", "silence.flac", videoId: "asked"),
-                YouTubeItem(Member, "asked", "silence.flac", WishlistItemOrigin.AlbumCompletion, videoId: "asked-fill"));
+                YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-2"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new FailingSavesAfterSongCreation()))
+            await Record.ExceptionAsync(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+
+        await using (var db = database.NewContext())
+        {
+            db.WishlistItems.Add(YouTubeItem(Member, "asked", "silence.flac", videoId: "asked"));
             await db.SaveChangesAsync();
         }
 

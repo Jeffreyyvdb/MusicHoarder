@@ -454,6 +454,9 @@ public class IndexService(
 
     public async Task<int> IndexNewFilesAsync(IReadOnlyCollection<string> filePaths, CancellationToken cancellationToken)
     {
+        if (filePaths.Count == 0)
+            return 0;
+
         var startTime = DateTime.UtcNow;
         var ownerId = ownerLookup.OwnerUserId;
         var known = await dbContext.Songs

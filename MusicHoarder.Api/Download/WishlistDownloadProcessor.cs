@@ -267,6 +267,7 @@ public class WishlistDownloadProcessor(
                     {
                         providerName = candidate.Name;
                         result = await candidate.DownloadAsync(req, token);
+                        ct.ThrowIfCancellationRequested();
                         if (result is { Success: true, FilePath: { } path })
                         {
                             // Refresh mtime right away so recovery's age cutoff measures when this file
@@ -346,6 +347,7 @@ public class WishlistDownloadProcessor(
                     SongMetadata? read = null;
                     if (staged is not null && !forLibraryOwner)
                         read = await songRows.ReadAsync(staged.Path, token);
+                    ct.ThrowIfCancellationRequested();
                     finished.Writer.TryWrite((item, new DownloadBatchEntry(
                         result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read)));
                 });
@@ -390,7 +392,11 @@ public class WishlistDownloadProcessor(
                         forLibraryOwner,
                         [.. group.Where(i => i.Status == WishlistItemStatus.Downloaded).Select(i => i.DownloadedFilePath).OfType<string>()]));
                 if (waiting.Count > 0)
-                    await Task.WhenAny(fetching, Task.Delay(CommitInterval, fetchCts.Token));
+                {
+                    using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(fetchCts.Token);
+                    await Task.WhenAny(fetching, Task.Delay(CommitInterval, waitCts.Token));
+                    await waitCts.CancelAsync();
+                }
             }
         }
         catch
