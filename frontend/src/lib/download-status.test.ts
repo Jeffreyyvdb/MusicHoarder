@@ -10,7 +10,8 @@ import {
   needsSizeCheck,
   planDownload,
   libraryFailures,
-  summarizeCollectionFailures
+  summarizeCollectionFailures,
+  summarizeLibraryFailures
 } from '#lib/download-status.ts';
 
 const song = (id: number) => ({ id, title: `Song ${id}` }) as ApiSong;
@@ -172,5 +173,54 @@ describe('download-status', () => {
     expect(needsSizeCheck(album, album * 10)).toBe(false);
     expect(needsSizeCheck(album, album - 1)).toBe(true);
     expect(needsSizeCheck(LARGE_DOWNLOAD_BYTES, null)).toBe(true);
+  });
+
+  it('separates retryableCount, goneCount, and goneSongIds in collection summaries', () => {
+    const songs = [song(1), song(2), song(3), song(4), song(5)];
+    const library = makeLibrary([
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'failed', failure: 'space' },
+      { id: 3, state: 'failed', failure: 'network' },
+      { id: 4, state: 'failed', failure: 'gone' },
+      { id: 5, state: 'failed', failure: 'gone' }
+    ]);
+
+    const summary = summarizeCollectionFailures('album:1', songs, library);
+    expect(summary.failedCount).toBe(4);
+    expect(summary.retryableCount).toBe(2);
+    expect(summary.goneCount).toBe(2);
+    expect(summary.goneSongIds).toEqual([4, 5]);
+    expect(summary.hasSpaceFailure).toBe(true);
+  });
+
+  it('summarizes library failures with retryableSongIds, goneSongIds, and goneOnly', () => {
+    const mixed = makeLibrary([
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'failed', failure: 'space' },
+      { id: 3, state: 'failed', failure: 'network' },
+      { id: 4, state: 'failed', failure: 'gone' }
+    ]);
+    const mixedSummary = summarizeLibraryFailures(mixed);
+    expect(mixedSummary.failedCount).toBe(3);
+    expect(mixedSummary.retryableCount).toBe(2);
+    expect(mixedSummary.goneCount).toBe(1);
+    expect(mixedSummary.retryableSongIds).toEqual([2, 3]);
+    expect(mixedSummary.goneSongIds).toEqual([4]);
+    expect(mixedSummary.hasSpaceFailure).toBe(true);
+    expect(mixedSummary.goneOnly).toBe(false);
+
+    const goneOnlyLibrary = makeLibrary([
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'failed', failure: 'gone' },
+      { id: 3, state: 'failed', failure: 'gone' }
+    ]);
+    const goneOnlySummary = summarizeLibraryFailures(goneOnlyLibrary);
+    expect(goneOnlySummary.failedCount).toBe(2);
+    expect(goneOnlySummary.retryableCount).toBe(0);
+    expect(goneOnlySummary.goneCount).toBe(2);
+    expect(goneOnlySummary.retryableSongIds).toEqual([]);
+    expect(goneOnlySummary.goneSongIds).toEqual([2, 3]);
+    expect(goneOnlySummary.hasSpaceFailure).toBe(false);
+    expect(goneOnlySummary.goneOnly).toBe(true);
   });
 });
