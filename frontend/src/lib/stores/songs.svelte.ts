@@ -224,7 +224,9 @@ function applyChanges(changes: SongChanges): void {
     }) &&
     [...latest.keys(), ...likeOverrides.keys()].every((id) => {
       const song = shown.get(id);
-      return song && likedAtOf(song) === ((latest.get(id) ?? song).likedAtUtc ?? null);
+      if (!song) return false;
+      const s = latest.get(id) ?? song;
+      return likedAtOf(song) === (s.likedAtUtc ?? null);
     });
 
   if (sameRows) {
