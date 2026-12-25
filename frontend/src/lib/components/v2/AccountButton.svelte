@@ -8,6 +8,7 @@
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { loadAccountPanel, loadAccountSheet, prefetchOnIntent } from '#lib/lazy-views.ts';
   import { cn } from '#lib/utils.ts';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
@@ -185,14 +186,15 @@
       {#snippet error(retry, info)}
         <div class={cn('inline-flex items-center gap-1.5', className)}>
           {#if info.isChunkError}
-            <button
-              type="button"
+            <Button
+              variant="bordered"
+              size="sm"
               onclick={info.reload}
               title="A newer version of MusicHoarder may be available"
-              class="border-border bg-secondary text-secondary-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 shrink-0 items-center rounded-full border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-hidden"
+              class="rounded-full text-xs"
             >
               Reload app
-            </button>
+            </Button>
           {/if}
           <button
             bind:this={triggerEl}
