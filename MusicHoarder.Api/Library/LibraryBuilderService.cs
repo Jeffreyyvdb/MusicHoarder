@@ -989,6 +989,23 @@ public class LibraryBuilderService(
     private static string PositionKey(Guid ownerId, string folder, int? disc, int track)
         => $"{ownerId:N}|{folder}|{disc ?? 1}|{track}";
 
+    /// <summary>What <see cref="AlbumGroupKey.For(SongMetadata)"/> keys on and <see cref="IAlbumIdentityReconciler.Reconcile"/> votes over.</summary>
+    internal static readonly SongColumnSet AlbumElectionColumns = new(
+        nameof(SongMetadata.OwnerUserId),
+        nameof(SongMetadata.Album),
+        nameof(SongMetadata.AlbumArtist),
+        nameof(SongMetadata.AlbumArtistMusicBrainzId),
+        nameof(SongMetadata.Artist),
+        nameof(SongMetadata.Year),
+        nameof(SongMetadata.IsCompilation),
+        nameof(SongMetadata.TrackNumber),
+        nameof(SongMetadata.DiscNumber),
+        nameof(SongMetadata.TotalDiscs),
+        nameof(SongMetadata.ReleaseTypePrimary),
+        nameof(SongMetadata.ReleaseTypes),
+        nameof(SongMetadata.MusicBrainzReleaseId),
+        nameof(SongMetadata.MusicBrainzReleaseGroupId));
+
     // Elects one album identity per LOGICAL album (AlbumGroupKey) represented in this batch. Crucially it
     // elects from the FULL logical-album membership (every matched, buildable song of that logical album),
     // not just the batch slice — so an album whose tracks straddle batches still gets one stable identity —
@@ -1027,6 +1044,7 @@ public class LibraryBuilderService(
             .ExcludingDemoTenant()
             .Where(s => !s.IsDuplicate && !s.IsUnreleased)
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched)
+            .WithOnly(db, AlbumElectionColumns)
             .ToListAsync(ct);
 
         var grouped = allMembers
