@@ -3,7 +3,8 @@ import {
   canTogglePlaybackWithSpace,
   canTriggerCharacterShortcut,
   isApplePlatform,
-  isSubmitEnter
+  isSubmitEnter,
+  resolveGlobalPlaybackShortcut
 } from './keyboard.ts';
 import { shortcutPrefs } from './stores/shortcut-prefs.svelte.ts';
 
@@ -291,5 +292,179 @@ describe('isApplePlatform', () => {
       vi.stubGlobal('navigator', { userAgent });
       expect(isApplePlatform()).toBe(false);
     }
+  });
+});
+
+describe('resolveGlobalPlaybackShortcut', () => {
+  afterEach(() => {
+    shortcutPrefs.setEnabled(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('maps every supported playback and shell shortcut', () => {
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n' }))).toBe('nextTrack');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'p' }))).toBe('previousTrack');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'j' }))).toBe('seekBackward');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'l' }))).toBe('seekForward');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'm' }))).toBe('toggleMute');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'S', shiftKey: true }))).toBe(
+      'toggleShuffle'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'r' }))).toBe('cycleRepeat');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/' }))).toBe('openSearch');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '?', shiftKey: true }))).toBe(
+      'toggleShortcutHelp'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '?' }))).toBe('toggleShortcutHelp');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true }))).toBe(
+      'volumeUp'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowDown', shiftKey: true }))).toBe(
+      'volumeDown'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', metaKey: true }))).toBe(
+      'toggleShortcutHelp'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', ctrlKey: true }))).toBe(
+      'toggleShortcutHelp'
+    );
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: '?', metaKey: true, shiftKey: true }))
+    ).toBe('toggleShortcutHelp');
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: '?', ctrlKey: true, shiftKey: true }))
+    ).toBe('toggleShortcutHelp');
+  });
+
+  it('does not conflict with inbox view-scoped shortcuts or plain arrow keys', () => {
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 's' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'R', shiftKey: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'A', shiftKey: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowDown' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'N', shiftKey: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'P', shiftKey: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'M', shiftKey: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'J', shiftKey: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'L', shiftKey: true }))).toBeNull();
+  });
+
+  it('disables single-key shortcuts when shortcutPrefs.enabled is false while keeping Shift+Arrows and Cmd/Ctrl+/', () => {
+    shortcutPrefs.setEnabled(false);
+
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'p' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'j' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'l' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'm' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'S', shiftKey: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'r' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '?', shiftKey: true }))).toBeNull();
+
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true }))).toBe(
+      'volumeUp'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowDown', shiftKey: true }))).toBe(
+      'volumeDown'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', metaKey: true }))).toBe(
+      'toggleShortcutHelp'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', ctrlKey: true }))).toBe(
+      'toggleShortcutHelp'
+    );
+  });
+
+  it('defers when defaultPrevented or during IME composition', () => {
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'm', defaultPrevented: true }))).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(
+        keydown({ key: 'ArrowUp', shiftKey: true, defaultPrevented: true })
+      )
+    ).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: '/', metaKey: true, defaultPrevented: true }))
+    ).toBeNull();
+
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', isComposing: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', keyCode: 229 }))).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: '/', metaKey: true, isComposing: true }))
+    ).toBeNull();
+  });
+
+  it('blocks character and Shift+Arrow shortcuts on editable targets, widget roles, and open dialogs/menus', () => {
+    for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) {
+      const target = fakeElement({ tagName });
+      expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', target }))).toBeNull();
+      expect(
+        resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true, target }))
+      ).toBeNull();
+    }
+
+    const editable = fakeElement({ isContentEditable: true });
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'j', target: editable }))).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowDown', shiftKey: true, target: editable }))
+    ).toBeNull();
+
+    const slider = fakeElement({ matchesClosest: { '[role="slider"]': {} as Element } });
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'l', target: slider }))).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true, target: slider }))
+    ).toBeNull();
+
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) =>
+        selector.includes('[role="dialog"]') ? ({} as Element) : null
+    });
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '?' }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true }))).toBeNull();
+    // Cmd/Ctrl+/ still toggles shortcut help when a dialog is open.
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', metaKey: true }))).toBe(
+      'toggleShortcutHelp'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', ctrlKey: true }))).toBe(
+      'toggleShortcutHelp'
+    );
+  });
+
+  it('suppresses key repeat on discrete toggles while allowing repeat on seek and volume steps', () => {
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', repeat: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'p', repeat: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'm', repeat: true }))).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'S', shiftKey: true, repeat: true }))
+    ).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'r', repeat: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', repeat: true }))).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: '?', shiftKey: true, repeat: true }))
+    ).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: '/', metaKey: true, repeat: true }))
+    ).toBeNull();
+
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'j', repeat: true }))).toBe('seekBackward');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'l', repeat: true }))).toBe('seekForward');
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true, repeat: true }))
+    ).toBe('volumeUp');
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowDown', shiftKey: true, repeat: true }))
+    ).toBe('volumeDown');
+  });
+
+  it('rejects Alt chords and unrelated Meta/Ctrl chords', () => {
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', altKey: true }))).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: '/', metaKey: true, altKey: true }))
+    ).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true, altKey: true }))
+    ).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', metaKey: true }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'r', ctrlKey: true }))).toBeNull();
   });
 });

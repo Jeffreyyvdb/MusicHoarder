@@ -19,6 +19,7 @@
     type ShareStatsDetail
   } from '#lib/api-client.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { resetShareLinkCache } from '#lib/share-links.ts';
   import {
     countLabel,
@@ -130,9 +131,28 @@
 
   let confirmRevoke = $state(false);
   let revoking = $state(false);
+  let revokeSectionEl = $state<HTMLElement | null>(null);
+  let revokeLinkRowRef = $state<HTMLElement | null>(null);
+  let linkSectionEl = $state<HTMLElement | null>(null);
+  let refreshBtnRef = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let suppressRevokeAutoFocus = false;
+
+  function activeAlertDialog(): HTMLElement | null {
+    if (typeof document === 'undefined') return null;
+    return document.activeElement?.closest<HTMLElement>('[role="alertdialog"]') ?? null;
+  }
+
+  function handleRevokeCloseAutoFocus(e: Event) {
+    if (!suppressRevokeAutoFocus) return;
+    e.preventDefault();
+    suppressRevokeAutoFocus = false;
+  }
 
   async function revoke() {
-    if (!share) return;
+    if (!share || revoking) return;
+    suppressRevokeAutoFocus = true;
+    const handoff = captureFocusHandoff([revokeSectionEl, activeAlertDialog()]);
+    confirmRevoke = false;
     revoking = true;
     try {
       await revokeSongShare(share.id);
@@ -143,8 +163,19 @@
       });
       onchange?.();
       await load();
+      await handoff.moveAfterTick([
+        () => linkSectionEl?.querySelector<HTMLElement>('h2'),
+        () => heroTitleEl,
+        () => refreshBtnRef
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not revoke the link');
+      await handoff.moveAfterTick([
+        () => revokeLinkRowRef,
+        () => linkSectionEl?.querySelector<HTMLElement>('h2'),
+        () => heroTitleEl,
+        () => refreshBtnRef
+      ]);
     } finally {
       revoking = false;
     }
@@ -172,7 +203,14 @@
 
 <PageToolbarV2 {title} {back} largeTitle={false} collapseAfter={heroTitleEl} grouped>
   {#snippet actions()}
-    <Button variant="ghost" size="icon" aria-label="Refresh" onclick={load} busy={loading}>
+    <Button
+      bind:ref={refreshBtnRef}
+      variant="ghost"
+      size="icon"
+      aria-label="Refresh"
+      onclick={load}
+      busy={loading}
+    >
       <RefreshCw class={cn(loading && 'animate-spin')} aria-hidden="true" />
     </Button>
   {/snippet}
@@ -233,7 +271,11 @@
         class="shrink-0"
       />
       <div class="min-w-0 flex-1">
-        <h2 bind:this={heroTitleEl} class="text-title-3 text-balance md:text-xl md:font-semibold">
+        <h2
+          bind:this={heroTitleEl}
+          tabindex="-1"
+          class="text-title-3 text-balance outline-hidden md:text-xl md:font-semibold"
+        >
           {title}
         </h2>
         <p class="text-subheadline text-muted-foreground md:text-sm">{shareKindLine(share)}</p>
@@ -303,8 +345,10 @@
 
     {#if revoked}
       <GroupedList.Section
+        bind:ref={linkSectionEl}
         headingLevel={2}
         header="Link"
+        headerTabIndex={-1}
         footer="Revoked links stop working for everyone. Sharing the song again makes a new link."
       >
         <GroupedList.Row icon={Link2Off} label="Revoked" sublabel={url} />
@@ -328,31 +372,41 @@
         />
       </GroupedList.Section>
 
-      <GroupedList.Section>
-        <GroupedList.Row
-          label="Revoke link"
-          destructive
-          busy={revoking}
-          onclick={() => (confirmRevoke = true)}
-        />
+      <GroupedList.Section bind:ref={revokeSectionEl}>
+        <AlertDialog.Root
+          bind:open={confirmRevoke}
+          onOpenChange={(open) => {
+            if (open) suppressRevokeAutoFocus = false;
+          }}
+        >
+          <AlertDialog.Trigger>
+            {#snippet child({ props })}
+              <GroupedList.Row
+                bind:ref={revokeLinkRowRef}
+                {...props}
+                label="Revoke link"
+                destructive
+                busy={revoking}
+              />
+            {/snippet}
+          </AlertDialog.Trigger>
+          <AlertDialog.Content onCloseAutoFocus={handleRevokeCloseAutoFocus}>
+            <AlertDialog.Header>
+              <AlertDialog.Title>Revoke this link?</AlertDialog.Title>
+              <AlertDialog.Description>
+                It stops working for everyone, including people who already have it. Its numbers
+                stay here.
+              </AlertDialog.Description>
+            </AlertDialog.Header>
+            <AlertDialog.Footer>
+              <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+              <AlertDialog.Action variant="destructive" onclick={() => void revoke()}>
+                Revoke
+              </AlertDialog.Action>
+            </AlertDialog.Footer>
+          </AlertDialog.Content>
+        </AlertDialog.Root>
       </GroupedList.Section>
     {/if}
   {/if}
 </div>
-
-<AlertDialog.Root bind:open={confirmRevoke}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Revoke this link?</AlertDialog.Title>
-      <AlertDialog.Description>
-        It stops working for everyone, including people who already have it. Its numbers stay here.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={() => void revoke()}>
-        Revoke
-      </AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>

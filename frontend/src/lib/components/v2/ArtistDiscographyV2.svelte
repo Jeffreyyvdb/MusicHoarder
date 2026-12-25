@@ -280,8 +280,11 @@
 
     <div class="min-w-0">
       {#if href}
-        <a {href} class="text-subheadline block truncate font-semibold hover:underline md:text-sm">
-          {release.title}
+        <a
+          {href}
+          class="text-subheadline mh-target-min focus-ring max-w-full rounded-xs font-semibold hover:underline md:text-sm"
+        >
+          <span class="min-w-0 truncate">{release.title}</span>
         </a>
       {:else}
         <p class="text-subheadline truncate font-semibold md:text-sm">{release.title}</p>

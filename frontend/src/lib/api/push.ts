@@ -1,10 +1,14 @@
 import { requestJson, requestVoid } from '#lib/api/core.ts';
 
+export type AppAlertCategory = 'releases' | 'admin';
+
 export interface PushConfig {
   enabled: boolean;
   publicKey?: string | null;
   /** The iPhone app the server can notify (by bundle id), or null when it can notify none. */
   apns?: { bundleId: string } | null;
+  /** Alert categories this account can receive in the iOS app. Optional for older servers. */
+  appAlertCategories?: AppAlertCategory[] | null;
 }
 
 export async function fetchPushConfig(): Promise<PushConfig> {

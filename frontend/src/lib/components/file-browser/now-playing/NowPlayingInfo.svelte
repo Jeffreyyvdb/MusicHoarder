@@ -10,7 +10,7 @@
     Sparkles
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import LazyEditTrackSheet from '#lib/components/v2/LazyEditTrackSheet.svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -53,6 +53,12 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import type { LyricsStatus } from '#lib/types.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
+  import { copyToClipboardWithToast } from '#lib/clipboard-toast.ts';
+  import {
+    formatUpgradeActiveLabel,
+    formatUpgradeTerminalNote,
+    probeSoulseekConfigured
+  } from '#lib/soulseek-upgrade.ts';
 
   /**
    * Now Playing's Info mode: Details for everyone, plus Fingerprint and Enrichment for admins
@@ -234,53 +240,18 @@
   let upgradeRequesting = $state(false);
   let upgradeError = $state<string | null>(null);
 
-  $effect(() => {
-    // owner-only endpoint; don't even probe for friends/demo
-    if (!isOwner || !offersMusicSources()) return;
-    let cancelled = false;
-    void soulseek
-      .getStatus()
-      .then((s) => {
-        if (!cancelled) soulseekConfigured = s.configured;
-      })
-      .catch(() => {
-        // Endpoint unavailable (not owner / not configured) — keep the action hidden.
-      });
-    return () => {
-      cancelled = true;
-    };
-  });
+  $effect(() =>
+    probeSoulseekConfigured(isOwner, (configured) => {
+      soulseekConfigured = configured;
+    })
+  );
 
   // Reflect an in-flight upgrade as a disabled button label.
-  const upgradeActiveLabel = $derived.by(() => {
-    const u = songDetail?.upgrade;
-    if (!u?.active) return null;
-    switch (u.status) {
-      case 'Queued':
-        return 'Queued…';
-      case 'Searching':
-        return 'Searching…';
-      case 'Downloading':
-        return 'Downloading…';
-      case 'AwaitingIngest':
-        return 'Processing…';
-      default:
-        return 'Upgrading…';
-    }
-  });
-
-  const upgradeTerminalNote = $derived.by(() => {
-    const u = songDetail?.upgrade;
-    if (!u || u.active) return null;
-    if (u.status === 'NotFound') return 'No better copy found on Soulseek.';
-    if (u.status === 'Failed') return u.error ? `Upgrade failed — ${u.error}` : 'Upgrade failed.';
-    if (u.status === 'Deferred') return 'Provider was unavailable. Will retry automatically.';
-    if (u.status === 'Completed') return 'Upgraded to a better copy.';
-    return null;
-  });
+  const upgradeActiveLabel = $derived(formatUpgradeActiveLabel(songDetail?.upgrade));
+  const upgradeTerminalNote = $derived(formatUpgradeTerminalNote(songDetail?.upgrade));
 
   async function handleFindBetterQuality() {
-    if (upgradeRequesting || !song) return;
+    if (upgradeRequesting || !song || !offersMusicSources()) return;
     const id = song.id;
     upgradeRequesting = true;
     upgradeError = null;
@@ -745,15 +716,6 @@
     { label: 'Status', value: ENRICHMENT_STATUS_LABELS[enrichmentNormalized] }
   ]);
 
-  async function copy(label: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      toast.success(`${label} copied`);
-    } catch {
-      toast.error('Could not copy to the clipboard');
-    }
-  }
-
   // Reset clears matches, lyrics and the AI documents — destructive, so it asks first.
   let confirmResetOpen = $state(false);
 
@@ -794,7 +756,7 @@
     {:else if row.copy}
       <!-- Stacked, so a 36-character id is readable whole; the row is the copy button. -->
       <GroupedList.Row
-        onclick={() => copy(row.label, row.full ?? row.value)}
+        onclick={() => copyToClipboardWithToast(row.label, row.full ?? row.value)}
         label={row.label}
         aria-label={`Copy ${row.label}, ${row.value}`}
       >
@@ -812,7 +774,11 @@
 {/snippet}
 
 {#snippet pathRow(label: string, value: string)}
-  <GroupedList.Row onclick={() => copy(label, value)} {label} aria-label={`Copy ${label}`}>
+  <GroupedList.Row
+    onclick={() => copyToClipboardWithToast(label, value)}
+    {label}
+    aria-label={`Copy ${label}`}
+  >
     <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs">
       {value}
     </span>
@@ -925,7 +891,7 @@
         </div>
         {#if fingerprint}
           <GroupedList.Row
-            onclick={() => copy('Fingerprint', fingerprint ?? '')}
+            onclick={() => copyToClipboardWithToast('Fingerprint', fingerprint ?? '')}
             label="Fingerprint"
             aria-label="Copy fingerprint"
           >
@@ -1167,36 +1133,16 @@
   ]}
 />
 
-{#if isOwner}
-  <LazyOverlay
-    active={editOpen}
-    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
-    onError={() => (editOpen = false)}
-  >
-    {#snippet children(EditTrackSheetView)}
-      <EditTrackSheetView
-        bind:open={editOpen}
-        nested
-        songId={song.id}
-        initial={{
-          title: song.title,
-          artist: song.artist,
-          albumArtist: song.albumArtist,
-          album: song.album,
-          year: song.year,
-          trackNumber: song.trackNumber,
-          discNumber: songDetail?.current?.discNumber,
-          genre: songDetail?.current?.genre ?? song.genre,
-          destinationPath: song.destinationPath,
-          fileName: song.fileName
-        }}
-        onsaved={(result) => {
-          const savedId = result.metadata?.id ?? result.cover?.id;
-          if (savedId != null && savedId !== song.id) return;
-          loadedSongId = null;
-          if (loadSection) void loadEnrichmentDetail(song.id, loadSection);
-        }}
-      />
-    {/snippet}
-  </LazyOverlay>
-{/if}
+<LazyEditTrackSheet
+  bind:open={editOpen}
+  {isOwner}
+  {song}
+  detail={songDetail}
+  nested
+  onsaved={(result) => {
+    const savedId = result.metadata?.id ?? result.cover?.id;
+    if (savedId != null && savedId !== song.id) return;
+    loadedSongId = null;
+    if (loadSection) void loadEnrichmentDetail(song.id, loadSection);
+  }}
+/>

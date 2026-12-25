@@ -45,6 +45,7 @@
   import { accountActions } from '#lib/auth/account-actions.svelte.ts';
   import { roleLabel } from '#lib/auth/capabilities.ts';
   import { formatDate } from '#lib/formatters.ts';
+  import { captureFocusHandoff, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { toast } from 'svelte-sonner';
   import { Eye, EyeOff, KeyRound, Loader2, Lock, Plus, Trash2 } from '@lucide/svelte';
 
@@ -163,6 +164,20 @@
   let passkeyError = $state<string | null>(null);
   // The passkey whose Remove confirm is open: one confirm per row, so the rows share this id.
   let removingPasskeyId = $state<string | null>(null);
+  let passkeysSectionEl = $state<HTMLElement | null>(null);
+  let addPasskeyRowRef = $state<HTMLElement | null>(null);
+  let suppressPasskeyAutoFocusId: string | null = null;
+
+  function activeAlertDialog(): HTMLElement | null {
+    if (typeof document === 'undefined') return null;
+    return document.activeElement?.closest<HTMLElement>('[role="alertdialog"]') ?? null;
+  }
+
+  function handlePasskeyDialogCloseAutoFocus(passkeyId: string, e: Event) {
+    if (suppressPasskeyAutoFocusId !== passkeyId) return;
+    e.preventDefault();
+    suppressPasskeyAutoFocusId = null;
+  }
 
   const canUsePasskeys = $derived(!demo);
 
@@ -226,6 +241,17 @@
 
   async function handleRemovePasskey(id: string) {
     passkeyError = null;
+    const removedIndex = passkeys.findIndex((p) => p.id === id);
+    suppressPasskeyAutoFocusId = id;
+    const handoff = captureListRemovalHandoff({
+      containers: [passkeysSectionEl, activeAlertDialog()],
+      keys: passkeys.map((p) => p.id),
+      removedIndex,
+      resolveItem: (key) =>
+        passkeysSectionEl?.querySelector<HTMLElement>(`[data-passkey-remove="${key}"]`),
+      fallbacks: [() => document.getElementById('passkey-name'), () => addPasskeyRowRef]
+    });
+    removingPasskeyId = null;
     try {
       await deletePasskey(id);
       passkeys = passkeys.filter((p) => p.id !== id);
@@ -234,6 +260,7 @@
       void syncPasskeysWithPasswordManager();
       // The row just vanishes otherwise — say it was the removal, not a glitch.
       toast.success('Passkey removed');
+      await handoff.complete();
     } catch (err) {
       passkeyError =
         err instanceof ApiError && err.status === 409
@@ -241,6 +268,11 @@
           : err instanceof Error
             ? err.message
             : 'Could not remove passkey.';
+      await handoff.moveAfterTick([
+        () => passkeysSectionEl?.querySelector<HTMLElement>(`[data-passkey-remove="${id}"]`),
+        () => document.getElementById('passkey-name'),
+        () => addPasskeyRowRef
+      ]);
     }
   }
 
@@ -259,6 +291,9 @@
   let removePasswordOpen = $state(false);
   let removeCurrentPassword = $state('');
   let removePasswordError = $state<string | null>(null);
+  let passwordSectionEl = $state<HTMLElement | null>(null);
+  let passwordActionRowRef = $state<HTMLElement | null>(null);
+  let suppressRemovePasswordAutoFocus = false;
 
   const hasPassword = $derived(Boolean(user?.hasPassword));
   const emailDeliveryConfigured = $derived(user?.emailDeliveryConfigured);
@@ -266,7 +301,18 @@
     Boolean(emailDeliveryConfigured) || (passkeysLoaded && passkeys.length > 0)
   );
 
+  function passwordSectionHeader(): HTMLElement | null {
+    return passwordSectionEl?.querySelector<HTMLElement>('h2') ?? null;
+  }
+
+  function handleRemovePasswordCloseAutoFocus(e: Event) {
+    if (!suppressRemovePasswordAutoFocus) return;
+    e.preventDefault();
+    suppressRemovePasswordAutoFocus = false;
+  }
+
   function openPasswordEditor() {
+    const handoff = captureFocusHandoff(passwordSectionEl);
     currentPassword = '';
     newPassword = '';
     confirmPassword = '';
@@ -275,15 +321,23 @@
     showNewPassword = false;
     passwordError = null;
     isEditingPassword = true;
+    void handoff.moveAfterTick([
+      () => document.getElementById('account-current-password'),
+      () => document.getElementById('account-new-password')
+    ]);
   }
 
-  function closePasswordEditor() {
+  function closePasswordEditor(restoreFocus = true) {
+    const handoff = restoreFocus ? captureFocusHandoff(passwordSectionEl) : null;
     currentPassword = '';
     newPassword = '';
     confirmPassword = '';
     revokeOtherSessions = false;
     passwordError = null;
     isEditingPassword = false;
+    if (handoff) {
+      void handoff.moveAfterTick([() => passwordActionRowRef, () => passwordSectionHeader()]);
+    }
   }
 
   async function handleSavePassword() {
@@ -303,6 +357,7 @@
       return;
     }
 
+    const handoff = captureFocusHandoff(passwordSectionEl);
     const wasRotating = hasPassword;
     isSavingPassword = true;
     try {
@@ -312,9 +367,10 @@
         revokeOtherSessions
       });
       if (result.ok) {
-        closePasswordEditor();
+        closePasswordEditor(false);
         toast.success(wasRotating ? 'Password updated' : 'Password set');
         await refreshAll();
+        await handoff.moveAfterTick([() => passwordActionRowRef, () => passwordSectionHeader()]);
         return;
       }
       const messages: Record<string, string> = {
@@ -335,15 +391,18 @@
 
   async function handleRemovePassword() {
     if (isRemovingPassword || !user) return;
+    const handoff = captureFocusHandoff([passwordSectionEl, activeAlertDialog()]);
     removePasswordError = null;
     isRemovingPassword = true;
     try {
       const result = await removeAccountPassword(removeCurrentPassword);
       if (result.ok) {
+        suppressRemovePasswordAutoFocus = true;
         removePasswordOpen = false;
-        closePasswordEditor();
+        closePasswordEditor(false);
         toast.success('Password removed');
         await refreshAll();
+        await handoff.moveAfterTick([() => passwordActionRowRef, () => passwordSectionHeader()]);
         return;
       }
       const messages: Record<string, string> = {
@@ -549,7 +608,13 @@
       </div>
     {/snippet}
 
-    <GroupedList.Section headingLevel={2} header="Password" footer={passwordFooter}>
+    <GroupedList.Section
+      bind:ref={passwordSectionEl}
+      headingLevel={2}
+      header="Password"
+      headerTabIndex={-1}
+      footer={passwordFooter}
+    >
       {#if isEditingPassword}
         {#if hasPassword}
           <FieldRow label="Current password" for="account-current-password">
@@ -656,7 +721,7 @@
             <Button
               variant="gray"
               class="h-11 rounded-full px-5 md:h-8 md:px-3"
-              onclick={closePasswordEditor}
+              onclick={() => closePasswordEditor()}
               busy={isSavingPassword}
             >
               Cancel
@@ -675,88 +740,107 @@
         </GroupedList.Row>
       {:else if hasPassword}
         <GroupedList.Row icon={Lock} label="Local password" value="Set" />
-        <ActionRow label="Change password" onclick={openPasswordEditor} />
-        <GroupedList.Row
-          onclick={() => {
-            removeCurrentPassword = '';
-            removePasswordError = null;
-            removePasswordOpen = true;
+        <ActionRow
+          bind:ref={passwordActionRowRef}
+          label="Change password"
+          onclick={openPasswordEditor}
+        />
+        <AlertDialog.Root
+          bind:open={removePasswordOpen}
+          onOpenChange={(open) => {
+            if (open) {
+              removeCurrentPassword = '';
+              removePasswordError = null;
+              suppressRemovePasswordAutoFocus = false;
+            }
           }}
-          label="Remove password"
-          destructive
-          busy={isRemovingPassword}
         >
-          {#snippet trailing()}
-            {#if isRemovingPassword}
-              <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
-              <span class="sr-only">Removing password…</span>
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
+          <AlertDialog.Trigger>
+            {#snippet child({ props })}
+              <GroupedList.Row
+                {...props}
+                label="Remove password"
+                destructive
+                busy={isRemovingPassword}
+              >
+                {#snippet trailing()}
+                  {#if isRemovingPassword}
+                    <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
+                    <span class="sr-only">Removing password…</span>
+                  {/if}
+                {/snippet}
+              </GroupedList.Row>
+            {/snippet}
+          </AlertDialog.Trigger>
+          <AlertDialog.Content onCloseAutoFocus={handleRemovePasswordCloseAutoFocus}>
+            <AlertDialog.Header>
+              <AlertDialog.Title>Remove your password?</AlertDialog.Title>
+              <AlertDialog.Description>
+                {#if passkeys.length > 0 && emailDeliveryConfigured}
+                  You will still be able to sign in with your passkey or an emailed link.
+                {:else if passkeys.length > 0}
+                  You will still be able to sign in with your passkey.
+                {:else if emailDeliveryConfigured}
+                  You will still be able to sign in with an emailed link.
+                {:else}
+                  This server has no email delivery configured and you have no passkey enrolled, so
+                  removing your password is blocked until you add a passkey or configure email
+                  delivery.
+                {/if}
+              </AlertDialog.Description>
+            </AlertDialog.Header>
+            <div class="flex flex-col gap-2">
+              <Label for="remove-current-password">Current password</Label>
+              <Input
+                id="remove-current-password"
+                type="password"
+                autocomplete="current-password"
+                enterkeyhint="done"
+                bind:value={removeCurrentPassword}
+                oninput={() => (removePasswordError = null)}
+                onkeydown={(e) => {
+                  if (isSubmitEnter(e)) void handleRemovePassword();
+                }}
+                aria-invalid={removePasswordError ? true : undefined}
+                aria-describedby={joinDescribedBy(
+                  removePasswordError ? 'remove-password-error' : undefined,
+                  'remove-password-hint'
+                )}
+              />
+              <p id="remove-password-hint" class="text-muted-foreground text-xs">
+                Forgot it? Leave this empty if you signed in within the last 15 minutes. Otherwise
+                sign out and sign in again with a link or passkey first.
+              </p>
+              {#if removePasswordError}
+                <StatusLine id="remove-password-error" tone="error">
+                  {removePasswordError}
+                </StatusLine>
+              {/if}
+            </div>
+            <AlertDialog.Footer>
+              <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+              <AlertDialog.Action
+                variant="destructive"
+                busy={isRemovingPassword}
+                onclick={(e) => {
+                  e.preventDefault();
+                  void handleRemovePassword();
+                }}
+              >
+                Remove password
+              </AlertDialog.Action>
+            </AlertDialog.Footer>
+          </AlertDialog.Content>
+        </AlertDialog.Root>
       {:else}
         <GroupedList.Row label="No password set" disabled />
-        <ActionRow label="Set a password" onclick={openPasswordEditor} />
+        <ActionRow
+          bind:ref={passwordActionRowRef}
+          label="Set a password"
+          onclick={openPasswordEditor}
+        />
       {/if}
     </GroupedList.Section>
-
-    <AlertDialog.Root bind:open={removePasswordOpen}>
-      <AlertDialog.Content>
-        <AlertDialog.Header>
-          <AlertDialog.Title>Remove your password?</AlertDialog.Title>
-          <AlertDialog.Description>
-            {#if passkeys.length > 0 && emailDeliveryConfigured}
-              You will still be able to sign in with your passkey or an emailed link.
-            {:else if passkeys.length > 0}
-              You will still be able to sign in with your passkey.
-            {:else if emailDeliveryConfigured}
-              You will still be able to sign in with an emailed link.
-            {:else}
-              This server has no email delivery configured and you have no passkey enrolled, so
-              removing your password is blocked until you add a passkey or configure email delivery.
-            {/if}
-          </AlertDialog.Description>
-        </AlertDialog.Header>
-        <div class="flex flex-col gap-2">
-          <Label for="remove-current-password">Current password</Label>
-          <Input
-            id="remove-current-password"
-            type="password"
-            autocomplete="current-password"
-            enterkeyhint="done"
-            bind:value={removeCurrentPassword}
-            oninput={() => (removePasswordError = null)}
-            onkeydown={(e) => {
-              if (isSubmitEnter(e)) void handleRemovePassword();
-            }}
-            aria-invalid={removePasswordError ? true : undefined}
-            aria-describedby={joinDescribedBy(
-              removePasswordError ? 'remove-password-error' : undefined,
-              'remove-password-hint'
-            )}
-          />
-          <p id="remove-password-hint" class="text-muted-foreground text-xs">
-            Forgot it? Leave this empty if you signed in within the last 15 minutes. Otherwise sign
-            out and sign in again with a link or passkey first.
-          </p>
-          {#if removePasswordError}
-            <StatusLine id="remove-password-error" tone="error">{removePasswordError}</StatusLine>
-          {/if}
-        </div>
-        <AlertDialog.Footer>
-          <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-          <AlertDialog.Action
-            variant="destructive"
-            busy={isRemovingPassword}
-            onclick={(e) => {
-              e.preventDefault();
-              void handleRemovePassword();
-            }}
-          >
-            Remove password
-          </AlertDialog.Action>
-        </AlertDialog.Footer>
-      </AlertDialog.Content>
-    </AlertDialog.Root>
   {/if}
 
   {#if canUsePasskeys}
@@ -772,7 +856,12 @@
       </div>
     {/snippet}
 
-    <GroupedList.Section headingLevel={2} header="Passkeys" footer={passkeysFooter}>
+    <GroupedList.Section
+      bind:ref={passkeysSectionEl}
+      headingLevel={2}
+      header="Passkeys"
+      footer={passkeysFooter}
+    >
       {#if !passkeySupported}
         <GroupedList.Row
           label={inApp
@@ -814,13 +903,19 @@
                 <AlertDialog.Root
                   bind:open={
                     () => removingPasskeyId === passkey.id,
-                    (open) => (removingPasskeyId = open ? passkey.id : null)
+                    (open) => {
+                      if (open && suppressPasskeyAutoFocusId === passkey.id) {
+                        suppressPasskeyAutoFocusId = null;
+                      }
+                      removingPasskeyId = open ? passkey.id : null;
+                    }
                   }
                 >
                   <AlertDialog.Trigger>
                     {#snippet child({ props })}
                       <Button
                         {...props}
+                        data-passkey-remove={passkey.id}
                         variant="ghost"
                         size="icon"
                         class="text-destructive-text hover:text-destructive-text -my-2 -mr-2 pointer-coarse:size-11"
@@ -830,7 +925,9 @@
                       </Button>
                     {/snippet}
                   </AlertDialog.Trigger>
-                  <AlertDialog.Content>
+                  <AlertDialog.Content
+                    onCloseAutoFocus={(e) => handlePasskeyDialogCloseAutoFocus(passkey.id, e)}
+                  >
                     <AlertDialog.Header>
                       <AlertDialog.Title>Remove this passkey?</AlertDialog.Title>
                       <AlertDialog.Description>
@@ -855,10 +952,7 @@
                       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
                       <AlertDialog.Action
                         variant="destructive"
-                        onclick={() => {
-                          removingPasskeyId = null;
-                          void handleRemovePasskey(passkey.id);
-                        }}
+                        onclick={() => void handleRemovePasskey(passkey.id)}
                       >
                         Remove passkey
                       </AlertDialog.Action>
@@ -889,7 +983,12 @@
             />
           {/snippet}
         </FieldRow>
-        <ActionRow label="Add a passkey" onclick={handleAddPasskey} busy={isAddingPasskey} />
+        <ActionRow
+          bind:ref={addPasskeyRowRef}
+          label="Add a passkey"
+          onclick={handleAddPasskey}
+          busy={isAddingPasskey}
+        />
       {/if}
     </GroupedList.Section>
   {/if}

@@ -40,12 +40,15 @@
     callback_failed: 'Could not complete Last.fm connection. Try again.'
   };
 
+  type Feedback = { tone: 'success' | 'error'; message: string };
+
   type Props = {
     admin: boolean;
     settingsState: SettingsState;
+    initialLbFeedback?: Feedback | null;
   };
 
-  const { admin, settingsState }: Props = $props();
+  const { admin, settingsState, initialLbFeedback = null }: Props = $props();
 
   let status = $state<ScrobblingStatusResponse | null>(
     untrack(() => settingsState.account.scrobblingStatus)
@@ -66,11 +69,13 @@
   let lastFmDisconnectOpen = $state(false);
   let lastFmFeedback = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
 
+  const LB_FEEDBACK_ERROR_ID = 'lb-feedback-error';
   let lbSaving = $state(false);
   let lbTesting = $state(false);
   let lbDisconnecting = $state(false);
   let lbDisconnectOpen = $state(false);
-  let lbFeedback = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
+  let lbFeedback = $state<Feedback | null>(untrack(() => initialLbFeedback));
+  const lbHasError = $derived(lbFeedback?.tone === 'error');
 
   let prefsBusy = $state(false);
 
@@ -82,6 +87,7 @@
   let lastFmRowEl = $state<HTMLDivElement | null>(null);
   let lastFmConnectBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let listenBrainzRowEl = $state<HTMLDivElement | null>(null);
+  let listenBrainzEditBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
 
   function applyStatus(next: ScrobblingStatusResponse) {
     status = next;
@@ -227,17 +233,24 @@
   }
 
   function handleListenBrainzStartEdit() {
+    const handoff = captureFocusHandoff(listenBrainzRowEl);
     lbBaseUrl = status?.listenBrainzBaseUrl || DEFAULT_LB_URL;
     lbToken = '';
     lbFeedback = null;
     lbEditing = true;
+    void handoff.moveAfterTick([
+      () => (admin ? document.getElementById('lb-server-url') : null),
+      () => document.getElementById('lb-user-token')
+    ]);
   }
 
   function handleListenBrainzCancelEdit() {
+    const handoff = captureFocusHandoff(listenBrainzRowEl);
     lbBaseUrl = status?.listenBrainzBaseUrl || DEFAULT_LB_URL;
     lbToken = '';
     lbFeedback = null;
     lbEditing = false;
+    void handoff.moveAfterTick([() => listenBrainzEditBtn]);
   }
 
   async function handleListenBrainzTest() {
@@ -270,6 +283,7 @@
 
   async function handleListenBrainzSave() {
     if (lbSaving) return;
+    const handoff = captureFocusHandoff(listenBrainzRowEl);
     lbSaving = true;
     lbFeedback = null;
     try {
@@ -285,6 +299,7 @@
         : 'ListenBrainz settings saved.';
       lbFeedback = { tone: 'success', message: msg };
       toast.success('ListenBrainz settings saved');
+      void handoff.moveAfterTick([() => listenBrainzEditBtn]);
     } catch (err) {
       lbFeedback = {
         tone: 'error',
@@ -569,6 +584,7 @@
                 Test
               </Button>
               <Button
+                bind:ref={listenBrainzEditBtn}
                 variant="secondary"
                 size="sm"
                 class="h-8 rounded-full px-3.5"
@@ -633,6 +649,8 @@
                 placeholder={DEFAULT_LB_URL}
                 bind:value={lbBaseUrl}
                 oninput={() => (lbFeedback = null)}
+                aria-invalid={lbHasError ? true : undefined}
+                aria-describedby={lbHasError ? LB_FEEDBACK_ERROR_ID : undefined}
                 busy={lbSaving || lbTesting}
               />
             </div>
@@ -651,6 +669,8 @@
                 : 'Paste ListenBrainz user token'}
               bind:value={lbToken}
               oninput={() => (lbFeedback = null)}
+              aria-invalid={lbHasError ? true : undefined}
+              aria-describedby={lbHasError ? LB_FEEDBACK_ERROR_ID : undefined}
               busy={lbSaving || lbTesting}
             />
           </div>
@@ -658,7 +678,9 @@
       {/if}
 
       {#if lbFeedback}
-        <StatusLine tone={lbFeedback.tone}>{lbFeedback.message}</StatusLine>
+        <StatusLine id={lbHasError ? LB_FEEDBACK_ERROR_ID : undefined} tone={lbFeedback.tone}>
+          {lbFeedback.message}
+        </StatusLine>
       {/if}
 
       {#if !status.listenBrainzConnected || lbEditing}

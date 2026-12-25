@@ -475,7 +475,7 @@
                 ondrop={onDrop}
                 class={cn(
                   'rounded-lg border border-dashed px-3 py-2.5 text-center transition-colors',
-                  dragActive ? 'border-primary bg-primary/8' : 'border-separator bg-muted'
+                  dragActive ? 'border-primary bg-primary/8' : 'border-control-border bg-muted'
                 )}
               >
                 <p class="text-muted-foreground text-nav-xs leading-snug">
