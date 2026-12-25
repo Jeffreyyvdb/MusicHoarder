@@ -1096,7 +1096,9 @@
                     <span
                       class="text-subheadline text-muted-foreground flex min-w-0 items-center gap-1.5"
                     >
-                      {#if needsReview}<Badge variant="warning" class="shrink-0">Review</Badge>{/if}
+                      {#if needsReview}<Badge variant="warning" glass={false} class="shrink-0">
+                          Review
+                        </Badge>{/if}
                       {#if artist}<span class="truncate">{artist}</span>{/if}
                     </span>
                   {/if}
@@ -1297,6 +1299,7 @@
                     {#if awaitsReview(song)}
                       <Badge
                         variant="warning"
+                        glass={false}
                         class="min-h-0 px-1.5 py-px"
                         title="Match uncertain — needs review"
                       >
