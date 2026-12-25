@@ -726,8 +726,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             Assert.Equal(UpgradeRequestStatus.Completed, (await db.UpgradeRequests.SingleAsync()).Status);
             Assert.True(File.Exists(sharedPath), "the member still plays the old file");
 
-            target.SoftDelete();
-            await db.SaveChangesAsync();
+            var upgradedTarget = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == target.Id);
+            upgradedTarget.SoftDelete();
+            Assert.Equal(1, await db.SaveChangesAsync());
             await Processor(options).LinkDownloadedItemsAsync(db, LibraryOwnerId, default);
             await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
         }

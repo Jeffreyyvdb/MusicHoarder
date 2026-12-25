@@ -28,6 +28,12 @@ public interface IIndexService
     /// clobber that scan's progress display (<see cref="ScanProgressTracker.Start"/> overwrites the
     /// current state unconditionally).
     /// </summary>
+    /// <summary>
+    /// Scans <paramref name="directoryPath"/> and reconciles discovered files against the database.
+    /// Clears the scoped <see cref="MusicHoarderDbContext"/> change tracker between batches so
+    /// large scans stay bounded in memory and <c>DetectChanges</c> work; callers should not hold
+    /// tracked entities on the same context across an index call.
+    /// </summary>
     Task<IndexResult> IndexAsync(
         Guid scanId,
         string directoryPath,
