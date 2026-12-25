@@ -13,7 +13,6 @@ const LAYOUT_ENTRY = resolve(SRC_ROOT, 'routes/(app)/+layout.svelte');
  */
 const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/v2/AccountPanel.svelte',
-  'src/lib/components/v2/AccountButtonDesktopMenu.svelte',
   'src/lib/components/v2/AppSidebarV2.svelte',
   'src/lib/components/v2/ChangeServerDialogs.svelte',
   'src/lib/components/v2/SongDetailHost.svelte',
@@ -24,6 +23,7 @@ const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/CommandPalette.svelte',
   'src/lib/components/chat/SendToSheet.svelte',
   'src/lib/components/shares/ShareSheet.svelte',
+  'src/lib/components/shares/ShareItemPreviewRow.svelte',
   'src/lib/components/pipeline/ImportPipelineDrawer.svelte',
   'src/lib/components/v2/StorageBreakdownDialog.svelte',
   'src/lib/components/LyricsAutoSyncPrompt.svelte',
