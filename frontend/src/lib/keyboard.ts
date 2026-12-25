@@ -137,6 +137,83 @@ export function canTriggerCharacterShortcut(
   return true;
 }
 
+export type GlobalPlaybackShortcutAction =
+  | 'nextTrack'
+  | 'previousTrack'
+  | 'seekBackward'
+  | 'seekForward'
+  | 'toggleMute'
+  | 'toggleShuffle'
+  | 'cycleRepeat'
+  | 'volumeUp'
+  | 'volumeDown'
+  | 'openSearch'
+  | 'toggleShortcutHelp';
+
+/**
+ * Resolves a window-level `keydown` event to a global playback or app-shell shortcut action.
+ *
+ * - `Cmd/Ctrl+/` (and `Cmd/Ctrl+?`) toggles the shortcut help modal even when single-key shortcuts
+ *   are disabled or when the help dialog is already open.
+ * - `Shift+ArrowUp` / `Shift+ArrowDown` adjust volume even when single-key shortcuts are disabled
+ *   (non-character keys stay active under WCAG 2.2 SC 2.1.4), while still deferring to editable
+ *   elements, widget roles, open dialogs, open menus, IME compositions, and already-handled events.
+ * - Single-character shortcuts (`N`, `P`, `J`, `L`, `M`, `Shift+S`, `R`, `/`, `?`) are gated by
+ *   `canTriggerCharacterShortcut`.
+ * - Key repeat (`event.repeat`) is suppressed on discrete toggles/triggers and allowed on
+ *   continuous seek (`J`, `L`) and volume (`Shift+ArrowUp/Down`) steps.
+ */
+export function resolveGlobalPlaybackShortcut(
+  event: KeyboardEvent,
+  options?: CharacterShortcutOptions
+): GlobalPlaybackShortcutAction | null {
+  if (event.defaultPrevented || isImeKeystroke(event)) return null;
+
+  if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+    if (event.key === '/' || event.key === '?') {
+      return event.repeat ? null : 'toggleShortcutHelp';
+    }
+    return null;
+  }
+
+  if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    if (!canTriggerCharacterShortcut(event, { ...options, enabled: true })) return null;
+    return event.key === 'ArrowUp' ? 'volumeUp' : 'volumeDown';
+  }
+
+  if (!canTriggerCharacterShortcut(event, options)) return null;
+
+  if (event.key === '?') {
+    return event.repeat ? null : 'toggleShortcutHelp';
+  }
+  if (!event.shiftKey && event.key === '/') {
+    return event.repeat ? null : 'openSearch';
+  }
+
+  const key = event.key.toLowerCase();
+  if (event.shiftKey) {
+    if (key === 's') return event.repeat ? null : 'toggleShuffle';
+    return null;
+  }
+
+  switch (key) {
+    case 'n':
+      return event.repeat ? null : 'nextTrack';
+    case 'p':
+      return event.repeat ? null : 'previousTrack';
+    case 'j':
+      return 'seekBackward';
+    case 'l':
+      return 'seekForward';
+    case 'm':
+      return event.repeat ? null : 'toggleMute';
+    case 'r':
+      return event.repeat ? null : 'cycleRepeat';
+    default:
+      return null;
+  }
+}
+
 type NavigatorWithUserAgentData = Navigator & {
   userAgentData?: {
     platform?: string;

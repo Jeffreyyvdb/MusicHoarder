@@ -78,10 +78,10 @@
   <div
     bind:this={bannerEl}
     data-mh-banner=""
-    class="border-separator text-muted-foreground text-nav flex h-9 shrink-0 items-center gap-2.5 border-b px-4 sm:px-7"
+    class="border-separator text-muted-foreground text-nav flex min-h-9 shrink-0 items-center gap-2.5 border-b px-4 py-1.5 sm:px-7"
   >
     <span class="bg-primary size-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
-    <p class="min-w-0 flex-1 truncate">
+    <p class="min-w-0 flex-1">
       <span class="text-foreground font-medium">MusicHoarder {info.latest} available</span>
       {#if info.releaseUrl}
         <span class="mx-1 hidden sm:inline" aria-hidden="true">—</span>

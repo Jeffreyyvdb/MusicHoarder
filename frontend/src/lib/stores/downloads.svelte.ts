@@ -572,14 +572,17 @@ export const downloadsStore = {
   },
 
   /**
-   * Moves every failed song back to waiting so the device fetches them again, in the quality picked
-   * now for those that `known` has.
+   * Moves every failed song back to waiting so the device fetches them again, in `wanted`
+   * (the saved quality when left out) for those that `known` has.
    */
-  retryFailed(known: ReadonlyMap<number, ApiSong> = new Map()): Promise<void> {
+  retryFailed(
+    known: ReadonlyMap<number, ApiSong> = new Map(),
+    wanted?: StreamQuality
+  ): Promise<void> {
     const songs: DownloadRequest[] = [];
     for (const [id, { state }] of library.songs) {
       const song = state === 'failed' && picksQuality ? known.get(id) : undefined;
-      if (song) songs.push(request(song, fallbackArtistOf(song)));
+      if (song) songs.push(request(song, fallbackArtistOf(song), wanted));
     }
     return ask('retryFailed', songs.length > 0 ? { songs } : undefined);
   },

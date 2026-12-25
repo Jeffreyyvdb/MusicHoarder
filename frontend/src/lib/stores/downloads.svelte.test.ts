@@ -293,6 +293,19 @@ describe('downloadsStore', () => {
     store.setQuality('original');
   });
 
+  it('retries failed songs in a quality picked for that retry only', async () => {
+    const { device, finish } = phone(undefined, ['storage']);
+    const store = await load();
+    await store.open('me');
+    const lossless = { ...song(1), fileSizeBytes: 30_000_000 };
+    await store.keep(album, [lossless]);
+    await finish(1, 'failed', 'storage');
+
+    await store.retryFailed(new Map([[1, lossless]]), 128);
+    expect(device.songs[0]?.source).toContain('bitrate=128');
+    expect(store.quality).toBe('original');
+  });
+
   it('downloads originals on an app build that cannot keep anything else', async () => {
     const { device } = phone();
     const store = await load();

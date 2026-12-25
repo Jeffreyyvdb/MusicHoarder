@@ -11,7 +11,7 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { LinearProgress } from '#lib/components/ui/progress/index.ts';
+  import { LinearProgress, ProgressRing } from '#lib/components/ui/progress/index.ts';
   import type { ApiSong } from '#lib/api-client.ts';
   import { recoverDownloadAuth } from '#lib/download-auth-recovery.ts';
   import {
@@ -27,6 +27,13 @@
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import type { DownloadCollection } from '#lib/native/downloads.ts';
+  import {
+    clearUnavailableSongs,
+    collectionRemovalCopy,
+    filterRetryableSongs,
+    formatClearUnavailableLabel,
+    shouldConfirmCollectionRemoval
+  } from './download-recovery.ts';
   import type { StreamQuality } from '#lib/playback-quality.ts';
   import DownloadMark from './DownloadMark.svelte';
   import DownloadSizeSheet from './DownloadSizeSheet.svelte';
@@ -53,7 +60,22 @@
       ? downloadRingMetrics(status.ready, status.total)
       : null
   );
+  const readyCount = $derived(
+    status.kind === 'ready'
+      ? songs.length
+      : status.kind === 'working' || status.kind === 'partial'
+        ? status.ready
+        : 0
+  );
   const readyBytes = $derived(readyBytesOf(songs, downloadsStore.library));
+  const removalCopy = $derived(
+    collectionRemovalCopy({
+      title: collection.title,
+      statusKind: status.kind,
+      readyCount,
+      readyBytes
+    })
+  );
 
   const downloadState = $derived.by(() => {
     if (status.kind === 'ready') return 'ready';
@@ -98,6 +120,9 @@
     if (statusOpen && (status.kind === 'none' || status.kind === 'ready')) {
       statusOpen = false;
     }
+    if (removeOpen && status.kind === 'none') {
+      removeOpen = false;
+    }
   });
 
   async function run(action: Promise<void>) {
@@ -109,20 +134,37 @@
   }
 
   /** The list as it was when the user asked for it: what the sheet shows is what is downloaded. */
-  type Asked = { collection: DownloadCollection; songs: readonly ApiSong[]; retrying: boolean };
+  type Asked = {
+    collection: DownloadCollection;
+    songs: readonly ApiSong[];
+    retrying: boolean;
+    goneSongIds: readonly number[];
+  };
   let sizeCheck = $state.raw<{ asked: Asked; plan: DownloadPlan; freeBytes: number | null }>();
   let sizeOpen = $state(false);
   let checkingSize = false;
 
   /** Downloads what is missing, after showing its size when that is a lot. */
-  async function startDownload(retrying: boolean) {
+  async function startDownload(
+    retrying: boolean,
+    options?: {
+      songs?: readonly ApiSong[];
+      goneSongIds?: readonly number[];
+      forceSizeCheck?: boolean;
+    }
+  ) {
     if (checkingSize) return;
     checkingSize = true;
-    const asked: Asked = { collection, songs: [...songs], retrying };
+    const asked: Asked = {
+      collection,
+      songs: [...(options?.songs ?? songs)],
+      retrying,
+      goneSongIds: options?.goneSongIds ?? []
+    };
     // First: right after launch this is also what makes the picked quality count.
     const freeBytes = await downloadsStore.freeBytes().finally(() => (checkingSize = false));
     const plan = planDownload(asked.songs, downloadsStore.library, downloadsStore.sizeOf);
-    if (needsSizeCheck(plan.bytes, freeBytes)) {
+    if (options?.forceSizeCheck || needsSizeCheck(plan.bytes, freeBytes)) {
       sizeCheck = { asked, plan, freeBytes };
       sizeOpen = true;
       return;
@@ -131,13 +173,14 @@
   }
 
   async function keepCollection(
-    { collection, songs, retrying }: Asked,
+    { collection, songs, retrying, goneSongIds }: Asked,
     bytes: number,
     quality?: StreamQuality
   ) {
     if (keeping) return;
     keeping = true;
     try {
+      await clearUnavailableSongs(goneSongIds, downloadsStore.removeSong);
       await downloadsStore.keep(collection, songs, quality);
       const waitingForWifi = downloadsStore.library.waitsForWifi;
       if (retrying) {
@@ -173,13 +216,27 @@
   }
 
   function retryCollection() {
-    const retrying = hasFailures;
+    const retrying = (failureSummary?.retryableCount ?? 0) > 0;
+    const goneSongIds = [...(failureSummary?.goneSongIds ?? [])];
+    const retrySongs = filterRetryableSongs(songs, goneSongIds);
+    const forceSizeCheck = retrying && (failureSummary?.hasSpaceFailure ?? false);
     statusOpen = false;
-    void startDownload(retrying);
+    void startDownload(retrying, { songs: retrySongs, goneSongIds, forceSizeCheck });
+  }
+
+  function clearUnavailable() {
+    const goneSongIds = [...(failureSummary?.goneSongIds ?? [])];
+    statusOpen = false;
+    if (goneSongIds.length === 0) return;
+    void run(clearUnavailableSongs(goneSongIds, downloadsStore.removeSong));
   }
 
   function removeCollection() {
     statusOpen = false;
+    if (shouldConfirmCollectionRemoval(status)) {
+      removeOpen = true;
+      return;
+    }
     void run(downloadsStore.remove(collection.id));
   }
 
@@ -210,29 +267,13 @@
     {:else if status.kind === 'working' && waitsForWifi}
       <WifiOff class="text-muted-foreground size-5" />
     {:else if ring && (status.kind === 'working' || hasFailures)}
-      <svg class="size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
-        <circle
-          class="text-separator"
-          cx="22"
-          cy="22"
-          r={DOWNLOAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-        />
-        <circle
-          class="text-primary transition-[stroke-dashoffset] duration-300"
-          cx="22"
-          cy="22"
-          r={DOWNLOAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-          stroke-linecap="round"
-          stroke-dasharray={DOWNLOAD_RING_CIRCUMFERENCE}
-          stroke-dashoffset={ring.dashOffset}
-        />
-      </svg>
+      <ProgressRing
+        radius={DOWNLOAD_RING_RADIUS}
+        circumference={DOWNLOAD_RING_CIRCUMFERENCE}
+        dashOffset={ring.dashOffset}
+        strokeWidth={2.5}
+        class="size-11"
+      />
       <ArrowDownToLine class="absolute size-[18px]" />
       {#if hasFailures}
         <span
@@ -269,7 +310,7 @@
             <div class="min-w-0">
               <h3 class="text-headline text-foreground">Waiting for Wi-Fi</h3>
               <p class="text-footnote text-muted-foreground mt-1 leading-relaxed">
-                Your iPhone is on cellular data. This download will start automatically as soon as
+                Your phone is on cellular data. This download will start automatically as soon as
                 Wi-Fi is available.
               </p>
             </div>
@@ -369,9 +410,9 @@
             >
               Sign in again
             </Button>
-          {:else if failureSummary.failedCount > 0}
+          {:else if failureSummary.retryableCount > 0}
             <Button variant="default" size="pill" class="w-full" onclick={retryCollection}>
-              Retry {failureSummary.failedCount} failed {failureSummary.failedCount === 1
+              Retry {failureSummary.retryableCount} failed {failureSummary.retryableCount === 1
                 ? 'song'
                 : 'songs'}
             </Button>
@@ -380,6 +421,15 @@
               Download {failureSummary.unfetchedCount} missing {failureSummary.unfetchedCount === 1
                 ? 'song'
                 : 'songs'}
+            </Button>
+          {:else if failureSummary.goneCount > 0}
+            <Button variant="default" size="pill" class="w-full" onclick={clearUnavailable}>
+              Clear unavailable songs
+            </Button>
+          {/if}
+          {#if failureSummary.goneCount > 0 && (failureSummary.hasAuthFailure || failureSummary.retryableCount > 0 || failureSummary.unfetchedCount > 0)}
+            <Button variant="gray" size="pill" class="w-full" onclick={clearUnavailable}>
+              {formatClearUnavailableLabel(failureSummary.goneCount)}
             </Button>
           {/if}
           <Button variant="destructive" size="pill" class="w-full" onclick={removeCollection}>
@@ -412,10 +462,8 @@
   <AlertDialog.Root bind:open={removeOpen}>
     <AlertDialog.Content>
       <AlertDialog.Header>
-        <AlertDialog.Title>Remove this download?</AlertDialog.Title>
-        <AlertDialog.Description>
-          “{collection.title}” stays in your library and plays with a connection.
-        </AlertDialog.Description>
+        <AlertDialog.Title>{removalCopy.title}</AlertDialog.Title>
+        <AlertDialog.Description>{removalCopy.description}</AlertDialog.Description>
       </AlertDialog.Header>
       <AlertDialog.Footer>
         <AlertDialog.Cancel>Keep</AlertDialog.Cancel>
@@ -423,7 +471,7 @@
           variant="destructive"
           onclick={() => void run(downloadsStore.remove(collection.id))}
         >
-          Remove
+          {removalCopy.confirmLabel}
         </AlertDialog.Action>
       </AlertDialog.Footer>
     </AlertDialog.Content>

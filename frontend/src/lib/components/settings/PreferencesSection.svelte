@@ -14,11 +14,11 @@
     clearPushAskDismissed,
     disablePush,
     enablePush,
-    pushState,
+    pushStatus as fetchPushStatus,
     pushUnblockHint,
     type PushState
   } from '#lib/push/web-push.ts';
-  import { sendTestPush } from '#lib/api-client.ts';
+  import { sendTestPush, type AppAlertCategory } from '#lib/api-client.ts';
   import { toast } from 'svelte-sonner';
   import { BellOff, Share } from '@lucide/svelte';
 
@@ -36,18 +36,49 @@
 
   // ── push notifications (per account on this device) ────────────────────────────
   let pushStatus = $state<PushState | null>(untrack(() => settingsState.account.pushStatus));
+  let appAlertCategories = $state<AppAlertCategory[] | null>(
+    untrack(() => settingsState.account.pushAppAlertCategories)
+  );
   let pushWorking = $state(false);
   let pushTesting = $state(false);
+
+  const chatsOffered = offersChats();
+  const showNotifications = $derived(
+    !!user &&
+      !demo &&
+      !!pushStatus &&
+      pushStatus !== 'unsupported' &&
+      (chatsOffered || appAlertCategories === null || appAlertCategories.length > 0)
+  );
+  const pushSublabel = $derived.by(() => {
+    if (chatsOffered) return 'Messages, shared songs, and new releases';
+    const hasAdmin = appAlertCategories?.includes('admin') ?? false;
+    const hasReleases = appAlertCategories === null || appAlertCategories.includes('releases');
+    if (hasAdmin && hasReleases) {
+      return 'Account alerts and new releases from artists you follow on the web';
+    }
+    if (hasAdmin) return 'Account deletion requests and server alerts';
+    return 'New releases from artists you follow on the web';
+  });
+  const pushFooter = $derived.by(() => {
+    if (chatsOffered) return 'Saved per account on this device.';
+    const hasReleases = appAlertCategories === null || appAlertCategories.includes('releases');
+    return hasReleases
+      ? 'Saved per account on this device. Manage followed artists on the web.'
+      : 'Saved per account on this device.';
+  });
 
   $effect(() => {
     if (!user || demo) return;
     if (settingsState.account.pushLoadedForUserId === user.id) return;
     let cancelled = false;
     const userId = user.id;
-    void pushState(userId).then((s) => {
+    void fetchPushStatus(userId).then((status) => {
       if (!cancelled) {
-        pushStatus = s;
-        settingsState.account.pushStatus = s;
+        pushStatus = status.state;
+        appAlertCategories = status.appAlertCategories;
+        settingsState.account.pushStatus = status.state;
+        settingsState.account.pushAppAlertCategories = status.appAlertCategories;
         settingsState.account.pushLoadedForUserId = userId;
       }
     });
@@ -141,18 +172,12 @@
   </GroupedList.Section>
 {/if}
 
-{#if user && !demo && pushStatus && pushStatus !== 'unsupported'}
-  <GroupedList.Section
-    headingLevel={2}
-    header="Notifications"
-    footer="Saved per account on this device."
-  >
+{#if showNotifications}
+  <GroupedList.Section headingLevel={2} header="Notifications" footer={pushFooter}>
     {#if pushStatus === 'on' || pushStatus === 'off'}
       <SwitchRow
         label="Push notifications on this device"
-        sublabel={offersChats()
-          ? 'Messages, shared songs, and new releases'
-          : 'New releases by artists you follow'}
+        sublabel={pushSublabel}
         checked={pushStatus === 'on'}
         busy={pushWorking}
         onCheckedChange={handlePushToggle}

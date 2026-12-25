@@ -480,41 +480,120 @@
   </div>
 {/snippet}
 
-{#snippet emailForm(prominent: boolean)}
-  <form onsubmit={handleSubmit} class="flex flex-col gap-3" novalidate>
-    <div class="flex flex-col gap-1.5">
-      <label for="login-email" class="text-subheadline text-muted-foreground md:text-sm">
-        Email
-      </label>
+{#snippet emailField({
+  id,
+  autocomplete,
+  enterkeyhint,
+  placeholder,
+  passkeyAutofill = false
+}: {
+  id: string;
+  autocomplete: 'email' | 'email webauthn';
+  enterkeyhint: 'go' | 'next';
+  placeholder: string;
+  passkeyAutofill?: boolean;
+})}
+  {@const errorId = `${id}-error`}
+  <div class="flex flex-col gap-1.5">
+    <label for={id} class="text-subheadline text-muted-foreground md:text-sm"> Email </label>
+    <input
+      {id}
+      data-slot="input"
+      type="email"
+      inputmode="email"
+      autocapitalize="off"
+      autocorrect="off"
+      spellcheck={false}
+      {autocomplete}
+      {enterkeyhint}
+      {placeholder}
+      bind:value={email}
+      oninput={onEmailInput}
+      onfocus={passkeyAutofill ? () => void startPasskeyAutofill() : undefined}
+      aria-invalid={emailError ? 'true' : undefined}
+      aria-describedby={emailError ? errorId : undefined}
+      class={INPUT_CLASS}
+      required
+    />
+    {#if emailError}
+      <p id={errorId} class="text-footnote text-destructive-text md:text-sm" role="alert">
+        {emailError}
+      </p>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet passwordField({
+  id,
+  autocomplete,
+  placeholder,
+  minlength,
+  hintId,
+  hint
+}: {
+  id: string;
+  autocomplete: 'current-password' | 'new-password';
+  placeholder?: string;
+  minlength?: number;
+  hintId?: string;
+  hint?: string;
+})}
+  {@const errorId = `${id}-error`}
+  {@const describedBy =
+    [passwordError ? errorId : null, hintId].filter(Boolean).join(' ') || undefined}
+  <div class="flex flex-col gap-1.5">
+    <label for={id} class="text-subheadline text-muted-foreground md:text-sm"> Password </label>
+    <div class="relative">
       <input
-        id="login-email"
+        {id}
         data-slot="input"
-        type="email"
-        inputmode="email"
-        autocapitalize="off"
-        autocorrect="off"
-        spellcheck={false}
-        autocomplete="email webauthn"
+        type={showPassword ? 'text' : 'password'}
+        {autocomplete}
         enterkeyhint="go"
-        placeholder="you@example.com"
-        bind:value={email}
-        oninput={onEmailInput}
-        onfocus={() => void startPasskeyAutofill()}
-        aria-invalid={emailError ? 'true' : undefined}
-        aria-describedby={emailError ? 'login-email-error' : undefined}
-        class={INPUT_CLASS}
+        {placeholder}
+        {minlength}
+        bind:value={password}
+        oninput={onPasswordInput}
+        aria-invalid={passwordError ? 'true' : undefined}
+        aria-describedby={describedBy}
+        class="{INPUT_CLASS} pr-11 md:pr-10"
         required
       />
-      {#if emailError}
-        <p
-          id="login-email-error"
-          class="text-footnote text-destructive-text md:text-sm"
-          role="alert"
-        >
-          {emailError}
-        </p>
-      {/if}
+      <button
+        type="button"
+        onclick={() => (showPassword = !showPassword)}
+        aria-label={showPassword ? 'Hide password' : 'Show password'}
+        class="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute inset-y-0 right-0 flex items-center px-3 focus-visible:ring-2 focus-visible:outline-hidden"
+      >
+        {#if showPassword}
+          <EyeOff class="size-5 md:size-4" aria-hidden="true" />
+        {:else}
+          <Eye class="size-5 md:size-4" aria-hidden="true" />
+        {/if}
+      </button>
     </div>
+    {#if passwordError}
+      <p id={errorId} class="text-footnote text-destructive-text md:text-sm" role="alert">
+        {passwordError}
+      </p>
+    {/if}
+    {#if hintId && hint}
+      <p id={hintId} class="text-footnote text-muted-foreground md:text-xs">
+        {hint}
+      </p>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet emailForm(prominent: boolean)}
+  <form onsubmit={handleSubmit} class="flex flex-col gap-3" novalidate>
+    {@render emailField({
+      id: 'login-email',
+      autocomplete: 'email webauthn',
+      enterkeyhint: 'go',
+      placeholder: 'you@example.com',
+      passkeyAutofill: true
+    })}
     <PublicButton
       type="submit"
       variant={prominent ? 'default' : 'gray'}
@@ -535,81 +614,18 @@
 
 {#snippet passwordForm(prominent: boolean)}
   <form onsubmit={handlePasswordLoginSubmit} class="flex flex-col gap-3.5" novalidate>
-    <div class="flex flex-col gap-1.5">
-      <label for="login-email" class="text-subheadline text-muted-foreground md:text-sm">
-        Email
-      </label>
-      <input
-        id="login-email"
-        data-slot="input"
-        type="email"
-        inputmode="email"
-        autocapitalize="off"
-        autocorrect="off"
-        spellcheck={false}
-        autocomplete="email webauthn"
-        enterkeyhint="next"
-        placeholder="you@example.com"
-        bind:value={email}
-        oninput={onEmailInput}
-        onfocus={() => void startPasskeyAutofill()}
-        aria-invalid={emailError ? 'true' : undefined}
-        aria-describedby={emailError ? 'login-email-error' : undefined}
-        class={INPUT_CLASS}
-        required
-      />
-      {#if emailError}
-        <p
-          id="login-email-error"
-          class="text-footnote text-destructive-text md:text-sm"
-          role="alert"
-        >
-          {emailError}
-        </p>
-      {/if}
-    </div>
-    <div class="flex flex-col gap-1.5">
-      <label for="login-password" class="text-subheadline text-muted-foreground md:text-sm">
-        Password
-      </label>
-      <div class="relative">
-        <input
-          id="login-password"
-          data-slot="input"
-          type={showPassword ? 'text' : 'password'}
-          autocomplete="current-password"
-          enterkeyhint="go"
-          placeholder="Enter your password"
-          bind:value={password}
-          oninput={onPasswordInput}
-          aria-invalid={passwordError ? 'true' : undefined}
-          aria-describedby={passwordError ? 'login-password-error' : undefined}
-          class="{INPUT_CLASS} pr-11 md:pr-10"
-          required
-        />
-        <button
-          type="button"
-          onclick={() => (showPassword = !showPassword)}
-          aria-label={showPassword ? 'Hide password' : 'Show password'}
-          class="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute inset-y-0 right-0 flex items-center px-3 focus-visible:ring-2 focus-visible:outline-hidden"
-        >
-          {#if showPassword}
-            <EyeOff class="size-5 md:size-4" aria-hidden="true" />
-          {:else}
-            <Eye class="size-5 md:size-4" aria-hidden="true" />
-          {/if}
-        </button>
-      </div>
-      {#if passwordError}
-        <p
-          id="login-password-error"
-          class="text-footnote text-destructive-text md:text-sm"
-          role="alert"
-        >
-          {passwordError}
-        </p>
-      {/if}
-    </div>
+    {@render emailField({
+      id: 'login-email',
+      autocomplete: 'email webauthn',
+      enterkeyhint: 'next',
+      placeholder: 'you@example.com',
+      passkeyAutofill: true
+    })}
+    {@render passwordField({
+      id: 'login-password',
+      autocomplete: 'current-password',
+      placeholder: 'Enter your password'
+    })}
     <div class="pt-0.5">
       <PublicButton
         type="submit"
@@ -657,38 +673,12 @@
     class="flex flex-col gap-3.5"
     novalidate
   >
-    <div class="flex flex-col gap-1.5">
-      <label for="setup-email" class="text-subheadline text-muted-foreground md:text-sm">
-        Email
-      </label>
-      <input
-        id="setup-email"
-        data-slot="input"
-        type="email"
-        inputmode="email"
-        autocapitalize="off"
-        autocorrect="off"
-        spellcheck={false}
-        autocomplete="email"
-        enterkeyhint="next"
-        placeholder="owner@musichoarder.local"
-        bind:value={email}
-        oninput={onEmailInput}
-        aria-invalid={emailError ? 'true' : undefined}
-        aria-describedby={emailError ? 'setup-email-error' : undefined}
-        class={INPUT_CLASS}
-        required
-      />
-      {#if emailError}
-        <p
-          id="setup-email-error"
-          class="text-footnote text-destructive-text md:text-sm"
-          role="alert"
-        >
-          {emailError}
-        </p>
-      {/if}
-    </div>
+    {@render emailField({
+      id: 'setup-email',
+      autocomplete: 'email',
+      enterkeyhint: 'next',
+      placeholder: 'owner@musichoarder.local'
+    })}
 
     <div class="flex flex-col gap-1.5">
       <label for="setup-display-name" class="text-subheadline text-muted-foreground md:text-sm">
@@ -707,53 +697,13 @@
       />
     </div>
 
-    <div class="flex flex-col gap-1.5">
-      <label for="setup-password" class="text-subheadline text-muted-foreground md:text-sm">
-        Password
-      </label>
-      <div class="relative">
-        <input
-          id="setup-password"
-          data-slot="input"
-          type={showPassword ? 'text' : 'password'}
-          autocomplete="new-password"
-          enterkeyhint="go"
-          minlength={MIN_PASSWORD_LENGTH}
-          bind:value={password}
-          oninput={onPasswordInput}
-          aria-invalid={passwordError ? 'true' : undefined}
-          aria-describedby={passwordError
-            ? 'setup-password-error setup-password-hint'
-            : 'setup-password-hint'}
-          class="{INPUT_CLASS} pr-11 md:pr-10"
-          required
-        />
-        <button
-          type="button"
-          onclick={() => (showPassword = !showPassword)}
-          aria-label={showPassword ? 'Hide password' : 'Show password'}
-          class="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute inset-y-0 right-0 flex items-center px-3 focus-visible:ring-2 focus-visible:outline-hidden"
-        >
-          {#if showPassword}
-            <EyeOff class="size-5 md:size-4" aria-hidden="true" />
-          {:else}
-            <Eye class="size-5 md:size-4" aria-hidden="true" />
-          {/if}
-        </button>
-      </div>
-      {#if passwordError}
-        <p
-          id="setup-password-error"
-          class="text-footnote text-destructive-text md:text-sm"
-          role="alert"
-        >
-          {passwordError}
-        </p>
-      {/if}
-      <p id="setup-password-hint" class="text-footnote text-muted-foreground md:text-xs">
-        Use at least {MIN_PASSWORD_LENGTH} characters.
-      </p>
-    </div>
+    {@render passwordField({
+      id: 'setup-password',
+      autocomplete: 'new-password',
+      minlength: MIN_PASSWORD_LENGTH,
+      hintId: 'setup-password-hint',
+      hint: `Use at least ${MIN_PASSWORD_LENGTH} characters.`
+    })}
 
     <div class="pt-1">
       <PublicButton

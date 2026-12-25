@@ -14,8 +14,6 @@ let errorMessage = $state<string | null>(null);
 
 let audioEl: HTMLAudioElement | null = null;
 let activeGeneration = 0;
-let unsubLocalPlay: (() => void) | null = null;
-let unsubVolume: (() => void) | null = null;
 
 function clampVolume(volume: number): number {
   if (!Number.isFinite(volume)) return 1;
@@ -97,8 +95,8 @@ function ensureAudioEl(): HTMLAudioElement | null {
   });
 
   audioEl = el;
-  unsubLocalPlay = playerStore.onLocalPlay?.(() => stop()) ?? null;
-  unsubVolume = playerStore.onVolumeChange?.((vol) => syncVolume(vol)) ?? null;
+  playerStore.onLocalPlay?.(() => stop());
+  playerStore.onVolumeChange?.((vol) => syncVolume(vol));
   return el;
 }
 
@@ -175,14 +173,5 @@ export const inboxPreviewStore = {
     return errorMessage;
   },
   toggle,
-  stop,
-  /** Release subscriptions (primarily for tests). */
-  dispose(): void {
-    stop();
-    unsubLocalPlay?.();
-    unsubLocalPlay = null;
-    unsubVolume?.();
-    unsubVolume = null;
-    audioEl = null;
-  }
+  stop
 };
