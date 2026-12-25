@@ -19,6 +19,79 @@ export interface PlaylistSource {
   lastSyncedAtUtc?: string | null;
 }
 
+export type SmartRuleMatch = 'all' | 'any';
+
+export type SmartRuleField =
+  | 'genre'
+  | 'artist'
+  | 'album'
+  | 'title'
+  | 'year'
+  | 'durationSeconds'
+  | 'acquiredAtUtc'
+  | 'indexedAtUtc'
+  | 'likedAtUtc'
+  | 'playCount'
+  | 'lastPlayedAtUtc';
+
+export type SmartRuleOperator =
+  | 'equals'
+  | 'notEquals'
+  | 'contains'
+  | 'notContains'
+  | 'startsWith'
+  | 'endsWith'
+  | 'eq'
+  | 'neq'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'before'
+  | 'after'
+  | 'inLastDays'
+  | 'notInLastDays'
+  | 'isEmpty'
+  | 'isNotEmpty';
+
+export type SmartRuleSortDirection = 'asc' | 'desc';
+
+export interface SmartRuleNode {
+  type: 'condition' | 'group';
+  field?: SmartRuleField;
+  operator?: SmartRuleOperator;
+  value?: string | number | null;
+  match?: SmartRuleMatch;
+  rules?: SmartRuleNode[];
+}
+
+export interface SmartRuleGroup {
+  match: SmartRuleMatch;
+  rules: SmartRuleNode[];
+}
+
+export interface SmartPlaylistRules {
+  root: SmartRuleGroup;
+  sortBy?: SmartRuleField | null;
+  sortDirection?: SmartRuleSortDirection | null;
+  limit?: number | null;
+}
+
+export interface SmartPlaylistPreviewTrack {
+  songId: number;
+  title: string;
+  artist: string;
+  album?: string | null;
+  genre?: string | null;
+  year?: number | null;
+  durationSeconds?: number | null;
+}
+
+export interface SmartPlaylistPreviewResponse {
+  matchCount: number;
+  sampleTracks: SmartPlaylistPreviewTrack[];
+}
+
 // A playlist carries song ids, joined against the /songs list like an album's trackIds.
 export interface LibraryPlaylist {
   id: number;
@@ -36,6 +109,8 @@ export interface LibraryPlaylist {
   exportedAtUtc?: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;
+  isSmart?: boolean;
+  smartRules?: SmartPlaylistRules | null;
 }
 
 export interface PlaylistsResponse {
@@ -128,6 +203,39 @@ export async function createPlaylist(
       songIds,
       ...(description !== undefined ? { description } : {})
     })
+  });
+}
+
+export async function createSmartPlaylist(
+  name: string,
+  rules: SmartPlaylistRules,
+  exportToLibrary?: boolean
+): Promise<LibraryPlaylist> {
+  return requestJson<LibraryPlaylist>('/api/playlists/smart', {
+    method: 'POST',
+    body: JSON.stringify({ name, rules, exportToLibrary })
+  });
+}
+
+export async function updateSmartPlaylistRules(
+  id: number,
+  rules: SmartPlaylistRules,
+  name?: string
+): Promise<LibraryPlaylist> {
+  return requestJson<LibraryPlaylist>(`/api/playlists/${id}/rules`, {
+    method: 'PUT',
+    body: JSON.stringify({ name, rules })
+  });
+}
+
+export async function previewSmartPlaylist(
+  rules: SmartPlaylistRules,
+  signal?: AbortSignal
+): Promise<SmartPlaylistPreviewResponse> {
+  return requestJson<SmartPlaylistPreviewResponse>('/api/playlists/smart/preview', {
+    method: 'POST',
+    body: JSON.stringify({ rules }),
+    signal
   });
 }
 

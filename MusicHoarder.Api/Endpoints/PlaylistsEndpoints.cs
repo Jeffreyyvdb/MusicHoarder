@@ -52,6 +52,15 @@ public static class PlaylistsEndpoints
         group.MapPost("", CreatePlaylist)
             .WithName("CreatePlaylist")
             .WithSummary("Make a playlist, optionally with its first songs.");
+        group.MapPost("/smart", CreateSmartPlaylist)
+            .WithName("CreateSmartPlaylist")
+            .WithSummary("Create a smart playlist backed by a validated JSON rule tree.");
+        group.MapPost("/smart/preview", PreviewSmartPlaylist)
+            .WithName("PreviewSmartPlaylist")
+            .WithSummary("Validate and preview matching tracks for a smart playlist rule tree without saving.");
+        group.MapPut("/{id:int}/rules", UpdateSmartPlaylistRules)
+            .WithName("UpdateSmartPlaylistRules")
+            .WithSummary("Update the rule tree (and optionally name) of an existing smart playlist.");
         group.MapPost("/import/preview", PreviewImport)
             .DisableAntiforgery()
             .WithName("PreviewPlaylistImport")
@@ -96,6 +105,25 @@ public static class PlaylistsEndpoints
     }
 
     public sealed record CreatePlaylistRequest(string? Name, int[]? SongIds, string? Description = null);
+
+    public sealed record CreateSmartPlaylistRequest(string? Name, SmartPlaylistRules? Rules, bool? ExportToLibrary = null);
+
+    public sealed record UpdateSmartPlaylistRulesRequest(string? Name, SmartPlaylistRules? Rules);
+
+    public sealed record PreviewSmartPlaylistRequest(SmartPlaylistRules? Rules);
+
+    public sealed record SmartPlaylistPreviewTrackDto(
+        int SongId,
+        string Title,
+        string Artist,
+        string? Album,
+        string? Genre,
+        int? Year,
+        int? DurationSeconds);
+
+    public sealed record SmartPlaylistPreviewResponse(
+        int MatchCount,
+        IReadOnlyList<SmartPlaylistPreviewTrackDto> SampleTracks);
 
     public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary, string? Description = null);
 
@@ -162,7 +190,9 @@ public static class PlaylistsEndpoints
         bool ExportToLibrary,
         DateTime? ExportedAtUtc,
         DateTime CreatedAtUtc,
-        DateTime UpdatedAtUtc);
+        DateTime UpdatedAtUtc,
+        bool IsSmart = false,
+        SmartPlaylistRules? SmartRules = null);
 
     /// <param name="CanExport">Whether the caller's playlists can be written into the library (the library owner's only).</param>
     public sealed record PlaylistsResponse(IReadOnlyList<PlaylistDto> Playlists, bool CanExport);
@@ -185,7 +215,11 @@ public static class PlaylistsEndpoints
         var listed = await SnapshotCache.ReadAsync(snapshots, db, currentUser.UserId, nameof(ListPlaylists), async () =>
         {
             var (playlists, sources) = await PlaylistProjection.LoadWithSourcePlaylistsAsync(db, currentUser.UserId, ct);
-            complete = sources.Keys.All(id => playlists.Any(p => p.WishlistSourceId == id));
+            var hasRelativeSmartRules = playlists.Any(p =>
+                p.IsSmart
+                && SmartPlaylistSerializer.TryDeserialize(p.SmartRulesJson) is { } parsed
+                && SmartPlaylistSerializer.UsesRelativeTime(parsed));
+            complete = !hasRelativeSmartRules && sources.Keys.All(id => playlists.Any(p => p.WishlistSourceId == id));
             var dtos = await PlaylistProjection.BuildAsync(db, scopeResolver, playlists, ct, sources);
             return dtos.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList();
         }, ct, keep: () => complete);
@@ -246,6 +280,121 @@ public static class PlaylistsEndpoints
 
         var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
         return Results.Created($"/api/playlists/{playlist.Id}", dto);
+    }
+
+    internal static async Task<IResult> CreateSmartPlaylist(
+        CreateSmartPlaylistRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        IOwnerLookupService ownerLookup,
+        LibraryPlaylistExportQueue exportQueue,
+        CancellationToken ct)
+    {
+        var name = NormalizeName(body.Name);
+        if (name is null)
+            return Results.BadRequest(new { message = "A playlist needs a name." });
+
+        var (validatedRules, ruleError) = SmartPlaylistValidator.Validate(body.Rules);
+        if (ruleError is not null || validatedRules is null)
+            return Results.BadRequest(new { message = ruleError ?? "Invalid smart playlist rules." });
+
+        var export = false;
+        if (body.ExportToLibrary == true)
+        {
+            if (!IsLibraryOwner(currentUser, ownerLookup))
+                return Results.Json(
+                    new { message = "Only the library owner's playlists are written into the library." },
+                    statusCode: StatusCodes.Status403Forbidden);
+            export = true;
+        }
+
+        var now = DateTime.UtcNow;
+        var playlist = new Playlist
+        {
+            OwnerUserId = currentUser.UserId,
+            Name = name,
+            WishlistSourceId = null,
+            SmartRulesJson = SmartPlaylistSerializer.Serialize(validatedRules),
+            ExportToLibrary = export,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        };
+
+        db.Playlists.Add(playlist);
+        await db.SaveChangesAsync(ct);
+        if (export && IsLibraryOwner(currentUser, ownerLookup))
+            exportQueue.Request();
+
+        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
+        return Results.Created($"/api/playlists/{playlist.Id}", dto);
+    }
+
+    internal static async Task<IResult> UpdateSmartPlaylistRules(
+        int id,
+        UpdateSmartPlaylistRulesRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        IOwnerLookupService ownerLookup,
+        LibraryPlaylistExportQueue exportQueue,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists.FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+        if (!playlist.IsSmart)
+            return Results.BadRequest(new { message = "Only smart playlists can have rules updated." });
+
+        if (body.Name is not null)
+        {
+            var name = NormalizeName(body.Name);
+            if (name is null)
+                return Results.BadRequest(new { message = "A playlist needs a name." });
+            playlist.Name = name;
+        }
+
+        var (validatedRules, ruleError) = SmartPlaylistValidator.Validate(body.Rules);
+        if (ruleError is not null || validatedRules is null)
+            return Results.BadRequest(new { message = ruleError ?? "Invalid smart playlist rules." });
+
+        playlist.SmartRulesJson = SmartPlaylistSerializer.Serialize(validatedRules);
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        if (playlist.ExportToLibrary && IsLibraryOwner(currentUser, ownerLookup))
+            exportQueue.Request();
+
+        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
+        return Results.Ok(dto);
+    }
+
+    internal static async Task<IResult> PreviewSmartPlaylist(
+        PreviewSmartPlaylistRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct)
+    {
+        var (validatedRules, ruleError) = SmartPlaylistValidator.Validate(body.Rules);
+        if (ruleError is not null || validatedRules is null)
+            return Results.BadRequest(new { message = ruleError ?? "Invalid smart playlist rules." });
+
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        var candidates = await SmartPlaylistEvaluator.LoadCandidatesForScopeAsync(db, scope, currentUser.UserId, ct);
+        var evaluated = SmartPlaylistEvaluator.Evaluate(candidates, validatedRules, DateTime.UtcNow, SmartPlaylistEvaluator.DefaultSampleLimit);
+
+        var samples = evaluated.SampleTracks
+            .Select(t => new SmartPlaylistPreviewTrackDto(
+                t.Id,
+                string.IsNullOrWhiteSpace(t.Title) ? "Untitled" : t.Title,
+                string.IsNullOrWhiteSpace(t.Artist) ? "Unknown Artist" : t.Artist,
+                t.Album,
+                t.Genre,
+                t.Year,
+                t.DurationSeconds))
+            .ToList();
+
+        return Results.Ok(new SmartPlaylistPreviewResponse(evaluated.TotalMatchCount, samples));
     }
 
     internal const int MaxPreviewRows = 500;
@@ -683,6 +832,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (playlist.IsSmart)
+            return SmartPlaylistManualEditRejected();
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
         var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, requested, ct);
@@ -737,6 +888,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (playlist.IsSmart)
+            return SmartPlaylistManualEditRejected();
 
         // An imported list follows nothing, so its own tracks can go too. What they asked for stays on the
         // wishlist.
@@ -795,6 +948,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (playlist.IsSmart)
+            return SmartPlaylistManualEditRejected();
 
         // An imported list follows nothing, so its own tracks can go too. Synced remote tracks are skipped.
         var source = await ImportedSourceAsync(db, playlist, ct);
@@ -887,6 +1042,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (playlist.IsSmart)
+            return SmartPlaylistManualEditRejected();
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
         var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, playlist.Entries.Select(e => e.SongId).ToList(), ct);
@@ -947,4 +1104,7 @@ public static class PlaylistsEndpoints
 
     private static IResult TooManySongs() =>
         Results.BadRequest(new { message = $"At most {MaxSongsPerRequest} songs at a time." });
+
+    private static IResult SmartPlaylistManualEditRejected() =>
+        Results.BadRequest(new { message = "Smart playlists update automatically from their rules and cannot be edited manually." });
 }

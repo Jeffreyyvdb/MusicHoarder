@@ -1,18 +1,23 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace MusicHoarder.Api.Persistence;
 
 /// <summary>
 /// A playlist in MusicHoarder: an ordered list of library songs an account plays, owned by that
-/// account. Two kinds share this row:
+/// account. Three kinds share this row:
 /// <list type="bullet">
-/// <item><b>Native</b> (<see cref="WishlistSourceId"/> null) — made here; every track is a
-/// <see cref="PlaylistEntry"/>.</item>
-/// <item><b>Source-backed</b> — the playlist of a collected Spotify / Deezer / YouTube playlist (or
-/// Spotify Liked Songs). Its synced tracks are not copied here: they are read from the source's
-/// <see cref="WishlistSourceTrack"/> membership at request time, so they follow the remote list. Its
-/// <see cref="Entries"/> are only the tracks added in MusicHoarder, which play after the synced ones.
-/// One row per source, created when the playlists are listed.</item>
+/// <item><b>Native</b> (<see cref="WishlistSourceId"/> and <see cref="SmartRulesJson"/> null) — made
+/// here; every track is a <see cref="PlaylistEntry"/>.</item>
+/// <item><b>Source-backed</b> (<see cref="WishlistSourceId"/> set) — the playlist of a collected
+/// Spotify / Deezer / YouTube playlist (or Spotify Liked Songs). Its synced tracks are not copied
+/// here: they are read from the source's <see cref="WishlistSourceTrack"/> membership at request
+/// time, so they follow the remote list. Its <see cref="Entries"/> are only the tracks added in
+/// MusicHoarder, which play after the synced ones. One row per source, created when the playlists
+/// are listed.</item>
+/// <item><b>Smart</b> (<see cref="SmartRulesJson"/> set) — evaluated dynamically on every read from
+/// a validated JSON rule tree against the caller's <c>ILibraryScope</c>. Mutually exclusive with
+/// <see cref="WishlistSourceId"/> and static <see cref="Entries"/>.</item>
 /// </list>
 /// Entries are song ids, so a member's playlist can hold a grantor's songs; every read re-checks them
 /// through <c>ILibraryScopeResolver</c>, so a revoked grant drops them from the playlist at once.
@@ -45,9 +50,19 @@ public class Playlist
     /// <summary>UTC timestamp of the last custom cover upload, used to version <c>CoverUrl</c>.</summary>
     public DateTime? CoverUpdatedAtUtc { get; set; }
 
-    /// <summary>The collected remote playlist this one mirrors; null for a native playlist.</summary>
+    /// <summary>The collected remote playlist this one mirrors; null for a native or smart playlist.</summary>
     public int? WishlistSourceId { get; set; }
     public WishlistSource? WishlistSource { get; set; }
+
+    /// <summary>
+    /// Serialized JSON rule tree for a smart playlist; null for native and source-backed playlists.
+    /// Mutually exclusive with <see cref="WishlistSourceId"/> and static <see cref="Entries"/>.
+    /// </summary>
+    public string? SmartRulesJson { get; set; }
+
+    /// <summary>True when this playlist is dynamically evaluated from <see cref="SmartRulesJson"/>.</summary>
+    [NotMapped]
+    public bool IsSmart => !string.IsNullOrWhiteSpace(SmartRulesJson);
 
     /// <summary>
     /// Whether the playlist is written as an <c>.m3u8</c> into the destination library's playlists

@@ -132,7 +132,20 @@ public sealed class LibraryPlaylistExporter(
                 .Where(s => s.OwnerUserId == ownerId && sourceIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, ct);
 
-        var refs = await PlaylistTracks.LoadRefsAsync(db, playlists, sources, ct);
+        var regularPlaylists = playlists.Where(p => !p.IsSmart).ToList();
+        var smartPlaylists = playlists.Where(p => p.IsSmart).ToList();
+
+        var refs = regularPlaylists.Count > 0
+            ? await PlaylistTracks.LoadRefsAsync(db, regularPlaylists, sources, ct)
+            : new Dictionary<int, List<PlaylistTrackRef>>();
+
+        if (smartPlaylists.Count > 0)
+        {
+            var smartRefs = await PlaylistTracks.LoadSmartRefsForOwnerAsync(db, ownerId, smartPlaylists, ct);
+            foreach (var (playlistId, trackRefs) in smartRefs)
+                refs[playlistId] = trackRefs;
+        }
+
         var candidates = refs.Values.SelectMany(r => r).Where(r => r.SongId != null).Select(r => r.SongId!.Value).ToList();
         var built = await PlaylistTracks.BuiltForOwnerAsync(db, ownerId, candidates, ct);
         var songIdMap = built.ToDictionary(kv => kv.Key, kv => kv.Value.Id);

@@ -18,6 +18,7 @@ const NOT_REPORTED = [
   // Reads that are POSTs because of their size
   'POST /api/albums/canonical-status',
   'POST /api/playlists/import/preview',
+  'POST /api/playlists/smart/preview',
   // The first half of a passkey ceremony
   'POST /api/auth/webauthn/register/begin',
   'POST /api/auth/webauthn/authenticate/begin',
