@@ -44,6 +44,10 @@ check_workflow_timeouts=0
 check_workflow_concurrency=0
 check_workflow_cache_isolation=0
 check_ci_gate_lists=0
+check_dependabot_labels=0
+check_mobile_native_paths=0
+check_looping_verify_parity=0
+check_pre_push_parity=0
 check_perf=0
 check_mobile=0
 cs_sln=()
@@ -54,9 +58,38 @@ check_all_python=0
 python_files=()
 shell_scripts=()
 workflows=()
+declare -A seen_script_tests=()
+script_tests=()
 
 add_dotnet_target() {
   dotnet_targets["$1"]=1
+}
+
+add_script_test() {
+  local test_script=$1
+  if [[ -z ${seen_script_tests["$test_script"]+x} ]]; then
+    seen_script_tests["$test_script"]=1
+    script_tests+=("$test_script")
+  fi
+}
+
+script_test_needs_jq() {
+  case "$1" in
+    scripts/test-check-dependabot-labels.sh|\
+    scripts/test-codeql-languages.sh|\
+    scripts/test-dependabot-auto-merge.sh|\
+    scripts/test-dokploy-preview-room.sh|\
+    scripts/test-looping-apply-verification.sh|\
+    scripts/test-looping-validate-triage.sh|\
+    scripts/test-pr-preview-ghcr-prune.sh|\
+    scripts/test-sync-main-ruleset.sh|\
+    scripts/test-sync-ruleset-drift-issue.sh)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
 }
 
 for file in "${changed[@]}"; do
@@ -119,34 +152,155 @@ for file in "${changed[@]}"; do
 
   if [[ $file != *.dockerignore ]]; then
     case "$file" in
-      Dockerfile|Dockerfile.*|*/Dockerfile|*/Dockerfile.*|*.Dockerfile|scripts/check-dockerfile-pinning.sh)
+      Dockerfile|Dockerfile.*|*/Dockerfile|*/Dockerfile.*|*.Dockerfile)
         check_dockerfile_pinning=1
+        ;;
+      scripts/check-dockerfile-pinning.sh)
+        check_dockerfile_pinning=1
+        add_script_test "scripts/test-check-dockerfile-pinning.sh"
         ;;
     esac
   fi
 
   case "$file" in
+    .github/dependabot.yml|.github/labels.json|scripts/check-dependabot-labels.sh)
+      check_dependabot_labels=1
+      add_script_test "scripts/test-check-dependabot-labels.sh"
+      ;;
+    scripts/test-check-dependabot-labels.sh)
+      add_script_test "scripts/test-check-dependabot-labels.sh"
+      ;;
+    scripts/test-check-dockerfile-pinning.sh)
+      add_script_test "scripts/test-check-dockerfile-pinning.sh"
+      ;;
+    .github/actions/budget/action.yml|scripts/test-budget-action.sh)
+      add_script_test "scripts/test-budget-action.sh"
+      ;;
+    .github/rulesets/main.json)
+      add_script_test "scripts/test-dependabot-auto-merge.sh"
+      add_script_test "scripts/test-sync-main-ruleset.sh"
+      ;;
     .github/workflows/*.yml|.github/workflows/*.yaml)
       check_workflow_permissions=1
       check_workflow_timeouts=1
       check_workflow_concurrency=1
       check_workflow_cache_isolation=1
-      [[ $file == .github/workflows/ci.yml ]] && check_ci_gate_lists=1
+      case "$file" in
+        .github/workflows/ci.yml)
+          check_ci_gate_lists=1
+          check_looping_verify_parity=1
+          check_pre_push_parity=1
+          add_script_test "scripts/test-check-ci-gate-lists.sh"
+          add_script_test "scripts/test-check-looping-verify-parity.sh"
+          ;;
+        .github/workflows/looping.yml)
+          check_looping_verify_parity=1
+          add_script_test "scripts/test-check-looping-verify-parity.sh"
+          ;;
+        .github/workflows/mobile.yml)
+          check_mobile_native_paths=1
+          add_script_test "scripts/test-check-mobile-native-paths.sh"
+          ;;
+        .github/workflows/dependabot-auto-merge.yml)
+          add_script_test "scripts/test-dependabot-auto-merge.sh"
+          ;;
+        .github/workflows/pr-preview.yml)
+          add_script_test "scripts/test-pr-preview-ghcr-prune.sh"
+          ;;
+        .github/workflows/aspire-deploy.yml)
+          add_script_test "scripts/test-aspire-deploy-paths.sh"
+          ;;
+      esac
       ;;
     scripts/check-workflow-permissions.sh)
       check_workflow_permissions=1
+      add_script_test "scripts/test-check-workflow-permissions.sh"
+      ;;
+    scripts/test-check-workflow-permissions.sh)
+      add_script_test "scripts/test-check-workflow-permissions.sh"
       ;;
     scripts/check-workflow-timeouts.sh)
       check_workflow_timeouts=1
       ;;
     scripts/check-workflow-concurrency.sh)
       check_workflow_concurrency=1
+      add_script_test "scripts/test-check-workflow-concurrency.sh"
+      ;;
+    scripts/test-check-workflow-concurrency.sh)
+      add_script_test "scripts/test-check-workflow-concurrency.sh"
       ;;
     scripts/check-workflow-cache-isolation.sh)
       check_workflow_cache_isolation=1
+      add_script_test "scripts/test-check-workflow-cache-isolation.sh"
       ;;
-    scripts/dependabot-wait-for-ci.sh|scripts/check-ci-gate-lists.sh|scripts/test-check-ci-gate-lists.sh)
+    scripts/test-check-workflow-cache-isolation.sh)
+      add_script_test "scripts/test-check-workflow-cache-isolation.sh"
+      ;;
+    scripts/dependabot-wait-for-ci.sh)
       check_ci_gate_lists=1
+      add_script_test "scripts/test-check-ci-gate-lists.sh"
+      add_script_test "scripts/test-dependabot-auto-merge.sh"
+      ;;
+    scripts/check-ci-gate-lists.sh|scripts/test-check-ci-gate-lists.sh)
+      check_ci_gate_lists=1
+      add_script_test "scripts/test-check-ci-gate-lists.sh"
+      ;;
+    scripts/check-mobile-native-paths.sh)
+      check_mobile_native_paths=1
+      add_script_test "scripts/test-check-mobile-native-paths.sh"
+      ;;
+    scripts/test-check-mobile-native-paths.sh)
+      add_script_test "scripts/test-check-mobile-native-paths.sh"
+      ;;
+    scripts/looping-apply-verification.sh)
+      check_looping_verify_parity=1
+      add_script_test "scripts/test-check-looping-verify-parity.sh"
+      add_script_test "scripts/test-looping-apply-verification.sh"
+      ;;
+    scripts/check-looping-verify-parity.sh)
+      check_looping_verify_parity=1
+      add_script_test "scripts/test-check-looping-verify-parity.sh"
+      ;;
+    scripts/test-check-looping-verify-parity.sh)
+      add_script_test "scripts/test-check-looping-verify-parity.sh"
+      ;;
+    scripts/looping-validate-triage.sh)
+      add_script_test "scripts/test-looping-validate-triage.sh"
+      add_script_test "scripts/test-looping-apply-verification.sh"
+      ;;
+    scripts/test-looping-validate-triage.sh)
+      add_script_test "scripts/test-looping-validate-triage.sh"
+      ;;
+    scripts/test-looping-apply-verification.sh)
+      add_script_test "scripts/test-looping-apply-verification.sh"
+      ;;
+    scripts/dependabot-auto-merge-policy.sh|scripts/test-dependabot-auto-merge.sh)
+      add_script_test "scripts/test-dependabot-auto-merge.sh"
+      ;;
+    scripts/sync-main-ruleset.sh|scripts/test-sync-main-ruleset.sh)
+      add_script_test "scripts/test-sync-main-ruleset.sh"
+      ;;
+    scripts/sync-ruleset-drift-issue.sh|scripts/test-sync-ruleset-drift-issue.sh)
+      add_script_test "scripts/test-sync-ruleset-drift-issue.sh"
+      ;;
+    scripts/test-pr-preview-ghcr-prune.sh)
+      add_script_test "scripts/test-pr-preview-ghcr-prune.sh"
+      ;;
+    scripts/codeql-languages.sh|scripts/test-codeql-languages.sh)
+      add_script_test "scripts/test-codeql-languages.sh"
+      ;;
+    scripts/dokploy-preview.sh|scripts/test-dokploy-preview-room.sh)
+      add_script_test "scripts/test-dokploy-preview-room.sh"
+      ;;
+    scripts/check-aspire-deploy-paths.sh|scripts/test-aspire-deploy-paths.sh)
+      add_script_test "scripts/test-aspire-deploy-paths.sh"
+      ;;
+    .githooks/pre-push|scripts/lint-shell-and-workflows.sh|scripts/check-pre-push-parity.sh)
+      check_pre_push_parity=1
+      add_script_test "scripts/test-pre-push.sh"
+      ;;
+    scripts/test-pre-push.sh)
+      add_script_test "scripts/test-pre-push.sh"
       ;;
   esac
 
@@ -160,7 +314,13 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_workflow_cache_isolation || check_ci_gate_lists || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_workflow_cache_isolation || check_ci_gate_lists || check_dependabot_labels || check_mobile_native_paths || check_looping_verify_parity || check_pre_push_parity || ${#script_tests[@]} || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+
+# Git runs this hook with GIT_DIR set (always in a linked worktree). A test script that builds a
+# throwaway repository would inherit it and commit to, and reconfigure, this one instead.
+cd "$root"
+mapfile -t git_env < <(git rev-parse --local-env-vars)
+unset "${git_env[@]}"
 
 failed=0
 frontend_failed=0
@@ -349,6 +509,41 @@ fi
 
 if ((check_ci_gate_lists)); then
   step ci-gate-lists bash "$root/scripts/check-ci-gate-lists.sh" || true
+fi
+
+if ((check_dependabot_labels)); then
+  if command -v jq >/dev/null 2>&1; then
+    step dependabot-labels bash "$root/scripts/check-dependabot-labels.sh" || true
+  else
+    echo "pre-push: jq not found on PATH; skipping dependabot-labels (CI will run it)" >&2
+  fi
+fi
+
+if ((check_mobile_native_paths)); then
+  step mobile-native-paths bash "$root/scripts/check-mobile-native-paths.sh" || true
+fi
+
+if ((check_looping_verify_parity)); then
+  step looping-verify-parity bash "$root/scripts/check-looping-verify-parity.sh" || true
+fi
+
+if ((check_pre_push_parity)); then
+  step pre-push-parity bash "$root/scripts/check-pre-push-parity.sh" || true
+fi
+
+if ((${#script_tests[@]})); then
+  has_jq=0
+  command -v jq >/dev/null 2>&1 && has_jq=1
+  for test_script in "${script_tests[@]}"; do
+    [[ -f $root/$test_script ]] || continue
+    test_name=${test_script#scripts/}
+    test_name=${test_name%.sh}
+    if script_test_needs_jq "$test_script" && ((!has_jq)); then
+      echo "pre-push: jq not found on PATH; skipping $test_name (CI will run it)" >&2
+      continue
+    fi
+    step "$test_name" bash "$root/$test_script" || true
+  done
 fi
 
 if ((${#workflows[@]})); then

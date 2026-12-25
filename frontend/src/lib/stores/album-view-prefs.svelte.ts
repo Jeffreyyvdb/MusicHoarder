@@ -35,12 +35,8 @@ export const albumViewPrefs = {
   get hideMissing() {
     return hideMissing;
   },
-  setHideMissing(value: boolean) {
-    if (hideMissing === value) return;
-    hideMissing = value;
-    persist(value);
-  },
   toggleHideMissing() {
-    this.setHideMissing(!hideMissing);
+    hideMissing = !hideMissing;
+    persist(hideMissing);
   }
 };

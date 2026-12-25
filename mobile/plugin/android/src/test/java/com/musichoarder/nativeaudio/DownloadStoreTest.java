@@ -9,9 +9,13 @@ import static org.junit.Assert.assertTrue;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.junit.Before;
 import org.junit.Rule;
@@ -95,6 +99,52 @@ public class DownloadStoreTest {
         assertEquals(4L, recovered.manifest().song(1).bytes);
         assertEquals(4L, recovered.readyBytes());
         assertNotNull(recovered.localAudio(s1.url));
+    }
+
+    @Test
+    public void kill_before_the_manifest_is_written_loses_no_finished_song() throws Exception {
+        DownloadStore store = keepSongs(60);
+        File manifest = new File(store.root(), "manifest.json");
+        String before = new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8);
+        for (int id = 1; id <= 50; id++) takeSong(store, id);
+        assertEquals(before, new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8));
+
+        DownloadStore reopened = new DownloadStore(parent, OWNER);
+        for (int id = 1; id <= 60; id++) {
+            assertEquals(
+                id <= 50 ? DownloadManifest.State.READY : DownloadManifest.State.WAITING,
+                reopened.manifest().song(id).state
+            );
+        }
+        assertEquals(store.readyBytes(), reopened.readyBytes());
+    }
+
+    @Test
+    public void failure_is_written_after_fewer_changes_than_finished_songs() throws Exception {
+        DownloadStore store = keepSongs(60);
+        store.failed(1, song(1, "mp3", null).url, DownloadManifest.Failure.GONE);
+        for (int id = 2; id <= 25; id++) takeSong(store, id);
+
+        assertFalse(store.isDirty());
+        assertEquals(DownloadManifest.State.FAILED, new DownloadStore(parent, OWNER).manifest().song(1).state);
+        for (int id = 26; id <= 60; id++) takeSong(store, id);
+        assertTrue(store.isDirty());
+    }
+
+    private DownloadStore keepSongs(int count) throws IOException {
+        List<DownloadManifest.Song> songs = new ArrayList<>();
+        Integer[] ids = new Integer[count];
+        for (int id = 1; id <= count; id++) {
+            songs.add(song(id, "mp3", null));
+            ids[id - 1] = id;
+        }
+        DownloadStore store = new DownloadStore(parent, OWNER);
+        store.keep(collection("album:1", null, ids), songs, false);
+        return store;
+    }
+
+    private void takeSong(DownloadStore store, int id) throws IOException {
+        store.take(writeTempBytes("t" + id, new byte[] { 1, 2, 3 }), id, song(id, "mp3", null).url);
     }
 
     @Test

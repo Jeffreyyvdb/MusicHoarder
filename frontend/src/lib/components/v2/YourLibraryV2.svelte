@@ -58,7 +58,7 @@
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { disclosureProps } from '#lib/disclosure.ts';
-  import { collectionMarks } from '#lib/download-status.ts';
+  import { COLLECTION_DOWNLOAD_LABELS, collectionMarks } from '#lib/download-status.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { FAVOURITES_COLLECTION_ID } from '#lib/native/downloads.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -118,6 +118,8 @@
     'playlists',
     'albums',
     'artists',
+    'genres',
+    'decades',
     'downloaded',
     'local',
     'synced'
@@ -203,12 +205,6 @@
   function markOf(item: LibraryFeedItem) {
     return downloadMarks?.get(item.kind === 'pinned-liked' ? FAVOURITES_COLLECTION_ID : item.id);
   }
-  const DOWNLOAD_LABEL = {
-    ready: 'Downloaded',
-    waiting: 'Downloading',
-    'waiting-wifi': 'Waiting for Wi-Fi to download',
-    failed: 'Not fully downloaded'
-  };
 
   const downloadedCollectionIds = $derived(
     hasDownloaded && effectiveFilter === 'downloaded'
@@ -595,6 +591,30 @@
     >
       <ArrowDownToLine class={mode === 'list' ? 'size-6' : 'size-12'} />
     </div>
+  {:else if item.kind === 'genre'}
+    <Cover
+      artist={item.genre.coverArtist}
+      title={item.genre.coverTitle}
+      coverUrl={item.genre.coverUrl}
+      {size}
+      {corner}
+      dprCap={mode === 'list' ? 3 : 2}
+      class={mode === 'grid'
+        ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+        : 'shrink-0'}
+    />
+  {:else if item.kind === 'decade'}
+    <Cover
+      artist={item.decade.coverArtist}
+      title={item.decade.coverTitle}
+      coverUrl={item.decade.coverUrl}
+      {size}
+      {corner}
+      dprCap={mode === 'list' ? 3 : 2}
+      class={mode === 'grid'
+        ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+        : 'shrink-0'}
+    />
   {:else}
     <Cover
       artist={item.artist.coverArtist}
@@ -616,7 +636,7 @@
 
 {#snippet downloadMark(item: LibraryFeedItem)}
   {@const mark = markOf(item)}
-  {#if mark}<DownloadMark state={mark} label={DOWNLOAD_LABEL[mark]} />{/if}
+  {#if mark}<DownloadMark state={mark} label={COLLECTION_DOWNLOAD_LABELS[mark]} />{/if}
 {/snippet}
 
 {#snippet filterStrip()}

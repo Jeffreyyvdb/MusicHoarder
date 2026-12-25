@@ -90,7 +90,11 @@ public final class DownloadStore {
         try data.write(to: url, options: atomic ? .atomic : [])
     }
 
-    public static let defaultFlushThreshold = 25
+    /// Every write is the whole manifest, so finished songs wait for each other. A kill before the
+    /// write loses none of them: `init` finds their audio files.
+    public static let defaultFlushThreshold = 500
+    /// A failure is nowhere but in the manifest, so it waits for fewer changes.
+    static let failureFlushThreshold = 25
 
     public let owner: String
     public let root: URL
@@ -98,6 +102,8 @@ public final class DownloadStore {
     public private(set) var manifest: DownloadManifest
     public private(set) var dirtyMutationCount = 0
     public var isDirty: Bool { dirtyMutationCount > 0 }
+    /// Whether a kill now would lose a failed song's state.
+    public private(set) var hasUnsavedFailure = false
 
     internal private(set) var manifestWriteCount = 0
     internal private(set) var manifestBytesWritten: Int64 = 0
@@ -310,6 +316,7 @@ public final class DownloadStore {
     public func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) throws {
         guard let song = manifest.songs[id], song.address == url, song.state == .waiting else { return }
         manifest.failed(song: id, from: url, because: failure)
+        hasUnsavedFailure = true
         try markDirty()
     }
 
@@ -352,6 +359,7 @@ public final class DownloadStore {
         namedArtCounts.removeAll()
         readyBytes = 0
         dirtyMutationCount = 0
+        hasUnsavedFailure = false
         // Removing downloads leaves the account's library snapshot until explicit sign-out.
         try removeOfflineMedia()
         for item in [audioDir, artDir, root.appendingPathComponent("manifest.json")] where exists(item) {
@@ -446,7 +454,8 @@ public final class DownloadStore {
 
     private func markDirty() throws {
         dirtyMutationCount += 1
-        if dirtyMutationCount >= flushThreshold {
+        let limit = hasUnsavedFailure ? min(flushThreshold, Self.failureFlushThreshold) : flushThreshold
+        if dirtyMutationCount >= limit {
             try save()
         }
     }
@@ -468,6 +477,7 @@ public final class DownloadStore {
         manifestWriteCount += 1
         manifestBytesWritten += Int64(data.count)
         dirtyMutationCount = 0
+        hasUnsavedFailure = false
     }
 
     private func existingFileSize(at url: URL) -> Int? {

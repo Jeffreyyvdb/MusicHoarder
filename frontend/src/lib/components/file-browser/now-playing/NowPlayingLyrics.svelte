@@ -126,7 +126,7 @@
               variant="subtle"
               size="sm"
               class="gap-1.5 pointer-coarse:h-11 pointer-coarse:px-4"
-              disabled={lrclibDoc.verifyState === 'checking'}
+              busy={lrclibDoc.verifyState === 'checking'}
               onclick={() => lrclibDoc.verifyTiming()}
             >
               {#if lrclibDoc.verifyState === 'checking'}

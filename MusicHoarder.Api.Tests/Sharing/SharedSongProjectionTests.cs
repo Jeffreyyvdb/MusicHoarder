@@ -788,7 +788,8 @@ public class SharedSongProjectionTests(ITestOutputHelper output)
             r.Genre, r.Label, CatalogNumber: null, Upc: null, r.ReleaseDate,
             r.MusicBrainzReleaseId, r.HasCoverArt, r.PlayCount, r.LikedAtUtc,
             IsAlbumFill: false, r.IsBuilt, IsUnreleased: false, SpotifyAddedAtUtc: null,
-            r.AcquiredAtUtc, LibraryBuiltAtUtc: null, IndexedAtUtc: r.AcquiredAtUtc);
+            r.AcquiredAtUtc, LibraryBuiltAtUtc: null, IndexedAtUtc: r.AcquiredAtUtc,
+            r.Extension, r.Bitrate);
 
         var expectedAlbumsAll = baselineDtos.Select(ToExpectedAlbumRow).ToList();
         var expectedAlbumsBuilt = baselineDtos.Where(r => r.IsBuilt).Select(ToExpectedAlbumRow).ToList();
@@ -925,8 +926,6 @@ public class SharedSongProjectionTests(ITestOutputHelper output)
 
     private static readonly string[] AlbumUnusedSongColumns =
     [
-        nameof(SongMetadata.Extension),
-        nameof(SongMetadata.Bitrate),
         nameof(SongMetadata.OriginalReleaseDate),
         nameof(SongMetadata.MusicBrainzId),
         nameof(SongMetadata.Isrc),

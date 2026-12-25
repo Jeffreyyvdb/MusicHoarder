@@ -12,8 +12,10 @@
 #     Excluded entries (`github-actions`, `pip` in `/invariants`, `bun` in `/mobile`, `gradle`
 #     in `/mobile/android` and `/mobile/plugin/android`) are out of scope.
 #   - Draft pull requests are never eligible.
-#   - Only `version-update:semver-patch` and `version-update:semver-minor` are allowed.
-#     Major updates (`version-update:semver-major`) and unknown/empty update types are blocked.
+#   - Only `version-update:semver-patch`, `version-update:semver-minor`, and verified Docker
+#     digest-only updates (empty `update-type` for `docker` where versions are differing 7-char or
+#     64-char hex digests) are allowed. Major updates (`version-update:semver-major`) and
+#     unknown/unverified update types are blocked.
 #   - Pre-1.0 (`0.x`) minor bumps (e.g. `0.85.0` -> `0.86.0`) are treated as potentially breaking
 #     per SemVer 2.0.0 and blocked, both for single-package updates (`previous-version`/`new-version`)
 #     and for grouped PRs (by inspecting the versions listed in the PR body). A grouped PR whose body
@@ -51,7 +53,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      sed -n '2,33p' "$0"
+      sed -n '2,35p' "$0"
       exit 0
       ;;
     *)
@@ -102,6 +104,25 @@ parse_major_minor() {
   return 1
 }
 
+# Normalizes a candidate hex digest by trimming whitespace, stripping optional backticks
+# and an optional `sha256:` prefix, and lowercasing.
+normalize_hex_digest() {
+  local clean
+  clean="$(trim "$1")"
+  clean="${clean#\`}"
+  clean="${clean%\`}"
+  clean="${clean#sha256:}"
+  printf '%s' "${clean,,}"
+}
+
+# Returns 0 if the input is a 7-character or 64-character hexadecimal digest (with optional
+# surrounding whitespace, backticks, or `sha256:` prefix); returns 1 otherwise.
+is_hex_digest() {
+  local clean
+  clean="$(normalize_hex_digest "$1")"
+  [[ "$clean" =~ ^([0-9a-f]{7}|[0-9a-f]{64})$ ]]
+}
+
 # Checks whether transitioning from old_ver to new_ver is a major bump or a pre-1.0 (0.x) minor bump.
 # Prints a human-readable reason and returns 0 if breaking; returns 1 if safe.
 check_version_pair_breaking() {
@@ -133,18 +154,24 @@ check_version_pair_breaking() {
   return 1
 }
 
-# Lists every update the PR body names, as `<package> TAB <from> TAB <to>` lines. Dependabot writes them
-# as a table (`| [pkg](url) | 0.85.0 | 0.86.0 |`) or, for a small group, as sentences
-# (`Updates `pkg` from 0.85.0 to 0.86.0`).
+# Lists every update the PR body names, as `<kind> TAB <package> TAB <from> TAB <to>` lines, where
+# `<kind>` is `update` or `pinned` (with `<from>` set to `-` for pinned entries so `IFS=$'\t' read`
+# never collapses empty fields). Dependabot writes them as a table (`| [pkg](url) | 0.85.0 | 0.86.0 |`),
+# as present/past-tense update sentences (`Updates `pkg` from 0.85.0 to 0.86.0`,
+# `Updated [pkg](url) from 1.21.0 to 1.22.0.`), or as transitive pin sentences
+# (`Pinned [pkg](url) at 17.0.2.`).
 list_body_updates() {
   local body="$1"
   # shellcheck disable=SC2016 # the backticks are Markdown, not a command
-  local prose_re='^(Updates|Bumps) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
-  local line pkg_name from to
+  local prose_re='^(Updates|Updated|Bumps|Bumped) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
+  # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+  local pinned_re='^(Pinned|Pins) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) at ([^[:space:]]+)$'
+  local line kind pkg_name from to
 
   while IFS= read -r line; do
     line="$(trim "$line")"
     if [[ "$line" =~ ^\|([^|]+)\|([^|]+)\|([^|]+)\| ]]; then
+      kind="update"
       pkg_name="$(trim "${BASH_REMATCH[1]}")"
       from="$(trim "${BASH_REMATCH[2]}")"
       to="$(trim "${BASH_REMATCH[3]}")"
@@ -156,14 +183,22 @@ list_body_updates() {
       if [[ "$pkg_name" =~ ^\[([^]]+)\]\(.*\)$ ]]; then
         pkg_name="${BASH_REMATCH[1]}"
       fi
+      pkg_name="${pkg_name#\`}"
+      pkg_name="${pkg_name%\`}"
     elif [[ "$line" =~ $prose_re ]]; then
+      kind="update"
       pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
       from="${BASH_REMATCH[5]}"
       to="${BASH_REMATCH[6]%.}"
+    elif [[ "$line" =~ $pinned_re ]]; then
+      kind="pinned"
+      pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+      from="-"
+      to="${BASH_REMATCH[5]%.}"
     else
       continue
     fi
-    printf '%s\t%s\t%s\n' "$pkg_name" "$from" "$to"
+    printf '%s\t%s\t%s\t%s\n' "$kind" "$pkg_name" "$from" "$to"
   done <<< "$body"
 }
 
@@ -210,6 +245,8 @@ if printf '%s\n' "$pr_body" | grep -Eq '^[[:space:]]*BREAKING[ -]CHANGE:[[:space
   exit 0
 fi
 
+effective_update_type="$update_type"
+
 case "$update_type" in
   version-update:semver-major)
     emit_result "false" "breaking" "Major version update (${update_type}) is blocked from auto-merge and requires manual review."
@@ -217,8 +254,23 @@ case "$update_type" in
     ;;
   version-update:semver-minor|version-update:semver-patch)
     ;;
+  "")
+    if [ "$ecosystem" != "docker" ]; then
+      emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>'; manual review is required."
+      exit 0
+    fi
+    if [ -z "$dependency_group" ]; then
+      if ! is_hex_digest "$previous_version" \
+        || ! is_hex_digest "$new_version" \
+        || [ "$(normalize_hex_digest "$previous_version")" = "$(normalize_hex_digest "$new_version")" ]; then
+        emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>' for docker (expected differing hex digests, got '${previous_version:-<empty>}' -> '${new_version:-<empty>}'); manual review is required."
+        exit 0
+      fi
+    fi
+    effective_update_type="digest-update"
+    ;;
   *)
-    emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '${update_type:-<empty>}'; manual review is required."
+    emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '${update_type}'; manual review is required."
     exit 0
     ;;
 esac
@@ -245,13 +297,29 @@ fi
 
 # Check every update the PR body lists.
 declare -A verified_updates=()
-while IFS=$'\t' read -r pkg_name from to; do
+while IFS=$'\t' read -r kind pkg_name from to; do
   [ -n "$pkg_name" ] || continue
+  if [ "$kind" = "pinned" ]; then
+    if pin_pair="$(parse_major_minor "$to")"; then
+      read -r pin_major _ <<< "$pin_pair"
+      if [ "$pin_major" = "0" ]; then
+        emit_result "false" "breaking" "Pre-1.0 (0.x) pinned package detected for ${pkg_name} (at ${to}) without a previous version; manual review is required."
+        exit 0
+      fi
+      verified_updates["$pkg_name"]=1
+    fi
+    continue
+  fi
   if body_reason="$(check_version_pair_breaking " for ${pkg_name}" "$from" "$to")"; then
     emit_result "false" "breaking" "$body_reason"
     exit 0
   fi
   if parse_major_minor "$from" >/dev/null && parse_major_minor "$to" >/dev/null; then
+    verified_updates["$pkg_name"]=1
+  elif [ "$ecosystem" = "docker" ] \
+    && is_hex_digest "$from" \
+    && is_hex_digest "$to" \
+    && [ "$(normalize_hex_digest "$from")" != "$(normalize_hex_digest "$to")" ]; then
     verified_updates["$pkg_name"]=1
   fi
 done <<< "$(list_body_updates "$pr_body")"
@@ -273,4 +341,4 @@ if [ -n "$dependency_group" ]; then
   done
 fi
 
-emit_result "true" "eligible" "Eligible ${ecosystem} update in ${directory} (${update_type}) targeting main."
+emit_result "true" "eligible" "Eligible ${ecosystem} update in ${directory} (${effective_update_type}) targeting main."

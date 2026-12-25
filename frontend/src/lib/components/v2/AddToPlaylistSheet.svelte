@@ -162,7 +162,7 @@
             <GroupedList.Row
               label={playlist.name}
               sublabel={playlistSubtitle(playlist)}
-              disabled={busyId !== null}
+              busy={busyId !== null}
               onclick={() => void addTo(playlist.id)}
             >
               {#snippet leading()}
