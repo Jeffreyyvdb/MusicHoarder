@@ -87,6 +87,7 @@
   let lastFmRowEl = $state<HTMLDivElement | null>(null);
   let lastFmConnectBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let listenBrainzRowEl = $state<HTMLDivElement | null>(null);
+  let listenBrainzEditBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
 
   function applyStatus(next: ScrobblingStatusResponse) {
     status = next;
@@ -232,17 +233,24 @@
   }
 
   function handleListenBrainzStartEdit() {
+    const handoff = captureFocusHandoff(listenBrainzRowEl);
     lbBaseUrl = status?.listenBrainzBaseUrl || DEFAULT_LB_URL;
     lbToken = '';
     lbFeedback = null;
     lbEditing = true;
+    void handoff.moveAfterTick([
+      () => (admin ? document.getElementById('lb-server-url') : null),
+      () => document.getElementById('lb-user-token')
+    ]);
   }
 
   function handleListenBrainzCancelEdit() {
+    const handoff = captureFocusHandoff(listenBrainzRowEl);
     lbBaseUrl = status?.listenBrainzBaseUrl || DEFAULT_LB_URL;
     lbToken = '';
     lbFeedback = null;
     lbEditing = false;
+    void handoff.moveAfterTick([() => listenBrainzEditBtn]);
   }
 
   async function handleListenBrainzTest() {
@@ -275,6 +283,7 @@
 
   async function handleListenBrainzSave() {
     if (lbSaving) return;
+    const handoff = captureFocusHandoff(listenBrainzRowEl);
     lbSaving = true;
     lbFeedback = null;
     try {
@@ -290,6 +299,7 @@
         : 'ListenBrainz settings saved.';
       lbFeedback = { tone: 'success', message: msg };
       toast.success('ListenBrainz settings saved');
+      void handoff.moveAfterTick([() => listenBrainzEditBtn]);
     } catch (err) {
       lbFeedback = {
         tone: 'error',
@@ -574,6 +584,7 @@
                 Test
               </Button>
               <Button
+                bind:ref={listenBrainzEditBtn}
                 variant="secondary"
                 size="sm"
                 class="h-8 rounded-full px-3.5"
