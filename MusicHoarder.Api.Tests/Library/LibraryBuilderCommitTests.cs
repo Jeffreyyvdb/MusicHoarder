@@ -54,6 +54,7 @@ public class LibraryBuilderCommitTests
                 files = new() { [Destination] = new("abcde") };
                 break;
             case "duplicate holder":
+                song.Bitrate = 320;
                 files[Destination] = new("old");
                 break;
             default:
@@ -64,6 +65,7 @@ public class LibraryBuilderCommitTests
         if (why == "duplicate holder")
         {
             var loser = CreateMatchedSong("/source/loser.mp3", 4);
+            loser.Bitrate = 128;
             loser.MarkBuildDone(Destination);
             loser.MarkAsDuplicate(song.Id, DuplicateFlagOwner.LibraryBuilder);
             await AddAsync(pg, loser);
