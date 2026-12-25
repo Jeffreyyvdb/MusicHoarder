@@ -396,6 +396,7 @@ public sealed class AuthService : IAuthService
         var revokeAll = allForUser && session.UserId != WellKnownUsers.DemoId;
         if (revokeAll)
         {
+            await EndOpenPairingsAsync(db, session.UserId, nowUtc, ct).ConfigureAwait(false);
             var all = await db.Sessions
                 .Where(s => s.UserId == session.UserId && s.RevokedAtUtc == null)
                 .ToListAsync(ct).ConfigureAwait(false);
@@ -811,6 +812,8 @@ public sealed class AuthService : IAuthService
             if (newPassword.Length > MaximumPasswordLength)
                 return new UpdatePasswordResult(UpdatePasswordStatus.PasswordTooLong);
 
+            if (revokeOtherSessions)
+                await EndOpenPairingsAsync(db, user.Id, nowUtc, ct).ConfigureAwait(false);
             user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
 
             var revokedCount = 0;
@@ -1423,6 +1426,45 @@ public sealed class AuthService : IAuthService
         }
 
         return new QuickConnectPollResult(QuickConnectPollStatus.Approved, Session: session);
+    }
+
+    /// <summary>
+    /// Ends the QR codes and approved Quick Connect codes of an account that is being signed out
+    /// everywhere: each could still make a session. Run it before the sessions are read. One that is
+    /// spent at this moment has then either saved its session, which that read finds, or fails.
+    /// </summary>
+    private static async Task EndOpenPairingsAsync(MusicHoarderDbContext db, Guid userId, DateTime nowUtc, CancellationToken ct)
+    {
+        var tokens = await db.PairingTokens
+            .Where(t => t.UserId == userId && t.ConsumedAtUtc == null && t.ExpiresAtUtc > nowUtc)
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var token in tokens)
+        {
+            token.ConsumedAtUtc = nowUtc;
+            await SaveUnlessSpentAsync(token).ConfigureAwait(false);
+        }
+
+        var requests = await db.QuickConnectRequests
+            .Where(r => r.ApprovedByUserId == userId && r.Status == QuickConnectStatus.Approved
+                && r.ConsumedAtUtc == null && r.ExpiresAtUtc > nowUtc)
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var request in requests)
+        {
+            request.ConsumedAtUtc = nowUtc;
+            await SaveUnlessSpentAsync(request).ConfigureAwait(false);
+        }
+
+        async Task SaveUnlessSpentAsync(object row)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.Entry(row).State = EntityState.Detached;
+            }
+        }
     }
 
     internal static string? NormalizeOrigin(string? raw)

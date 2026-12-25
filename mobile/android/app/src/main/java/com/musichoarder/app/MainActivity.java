@@ -146,9 +146,8 @@ public class MainActivity extends BridgeActivity {
      * `musichoarder://pair?url=…&token=…`, opened by scanning the pairing QR code from web
      * settings. Validates the server URL against `ShellServerPlugin`'s allowlist (rejecting public
      * plain-HTTP and invalid URLs). When a server is already configured, rejects links targeting a
-     * different origin. On a fresh install, HTTPS links configure the server and load `/auth/pair`,
-     * while private-LAN HTTP links stash the pending pairing so `mobile/www/index.html` shows the
-     * local-network HTTP confirmation notice first.
+     * different origin. On a fresh install the link is left for `mobile/www/index.html`, which
+     * asks before the app takes its server: any page or app can open a `musichoarder://` link.
      */
     private void openPairingLink(Intent intent) {
         Uri link = intent == null ? null : intent.getData();
@@ -170,32 +169,15 @@ public class MainActivity extends BridgeActivity {
                 .encodedAuthority(server.getEncodedAuthority())
                 .path("/auth/pair")
                 .appendQueryParameter("token", parsed.token)
-                .appendQueryParameter("source", "native")
                 .build();
             bridge.getWebView().loadUrl(target.toString());
             return;
         }
 
-        if (parsed.localHttp) {
-            ShellServerPlugin.preferences(this)
-                .edit()
-                .putString(ShellServerPlugin.PENDING_PAIR_URL_KEY, parsed.origin)
-                .putString(ShellServerPlugin.PENDING_PAIR_TOKEN_KEY, parsed.token)
-                .commit();
-            recreate();
-            return;
-        }
-
-        String startPath = new Uri.Builder()
-            .path("/auth/pair")
-            .appendQueryParameter("token", parsed.token)
-            .appendQueryParameter("source", "native")
-            .build()
-            .toString();
         ShellServerPlugin.preferences(this)
             .edit()
-            .putString(ShellServerPlugin.KEY, parsed.origin)
-            .putString(ShellServerPlugin.PENDING_START_PATH_KEY, startPath)
+            .putString(ShellServerPlugin.PENDING_PAIR_URL_KEY, parsed.origin)
+            .putString(ShellServerPlugin.PENDING_PAIR_TOKEN_KEY, parsed.token)
             .commit();
         recreate();
     }
