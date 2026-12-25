@@ -46,6 +46,8 @@ describe('fetchSongsIfChanged', () => {
 
     expect(fetchMock.mock.lastCall?.[0]).toBe('/api/mh/songs?includeDeleted=false');
     expect(sentHeaders()).not.toHaveProperty('if-none-match');
+    // no-cache lets the browser offer its own stored copy, so reopening the app costs a 304.
+    expect((fetchMock.mock.lastCall?.[1] as RequestInit).cache).toBe('no-cache');
     expect(answer).toEqual({ notModified: false, data: [{ id: 1 }], etag: 'W/"s1"' });
   });
 

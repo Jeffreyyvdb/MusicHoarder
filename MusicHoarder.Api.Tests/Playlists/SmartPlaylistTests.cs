@@ -475,6 +475,64 @@ public sealed class SmartPlaylistTests : IDisposable
         Assert.DoesNotContain("Jazz Night", content);
     }
 
+    [Fact]
+    public void PlaylistDto_JsonSerialization_OmitsSmartFieldsForRegularPlaylistsAndIncludesForSmartPlaylists()
+    {
+        var now = new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc);
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+        var regularDto = new PlaylistDto(
+            Id: 1,
+            Name: "Manual Mix",
+            Description: null,
+            CoverUrl: null,
+            Source: null,
+            SongIds: [10],
+            AddedSongIds: [10],
+            MissingCount: 0,
+            ExportToLibrary: false,
+            ExportedAtUtc: null,
+            CreatedAtUtc: now,
+            UpdatedAtUtc: now);
+
+        var regularJson = JsonSerializer.Serialize(regularDto, jsonOptions);
+        using (var doc = JsonDocument.Parse(regularJson))
+        {
+            Assert.False(doc.RootElement.TryGetProperty("isSmart", out _));
+            Assert.False(doc.RootElement.TryGetProperty("smartRules", out _));
+        }
+
+        var rules = new SmartPlaylistRules(
+            Root: new SmartRuleGroup("all", [Cond("genre", "equals", "Rock")]),
+            SortBy: "title",
+            SortDirection: "asc");
+
+        var smartDto = new PlaylistDto(
+            Id: 2,
+            Name: "Smart Rock",
+            Description: null,
+            CoverUrl: null,
+            Source: null,
+            SongIds: [10],
+            AddedSongIds: [],
+            MissingCount: 0,
+            ExportToLibrary: false,
+            ExportedAtUtc: null,
+            CreatedAtUtc: now,
+            UpdatedAtUtc: now,
+            IsSmart: true,
+            SmartRules: rules);
+
+        var smartJson = JsonSerializer.Serialize(smartDto, jsonOptions);
+        using (var doc = JsonDocument.Parse(smartJson))
+        {
+            Assert.True(doc.RootElement.TryGetProperty("isSmart", out var isSmartProp));
+            Assert.True(isSmartProp.GetBoolean());
+            Assert.True(doc.RootElement.TryGetProperty("smartRules", out var rulesProp));
+            Assert.Equal(JsonValueKind.Object, rulesProp.ValueKind);
+        }
+    }
+
     private sealed class StaticOwnerLookup(Guid ownerId) : IOwnerLookupService
     {
         public Guid OwnerUserId => ownerId;
