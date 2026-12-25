@@ -96,6 +96,7 @@ internal static class ComposeFileExtensions
         file.ExportTelemetryToHostCollector(api, frontend);
 
         file.PersistDataProtectionKeys(api);
+        file.PersistPlaylistCovers(api);
         file.PersistCoverThumbnails(api);
         MountMusicLibrary(api);
         MountDemoMedia(api);
@@ -226,6 +227,7 @@ internal static class ComposeFileExtensions
         // Shared app + env contract — same helpers the swarm build uses, so a new provider/feature env
         // lands on the preview automatically (no parallel file to forget).
         file.PersistDataProtectionKeys(api);
+        file.PersistPlaylistCovers(api);
         file.ConfigureWishlistDownloads(api);
         ApplyProviderEnvDefaults(api);
         ConfigureTelemetryExport(api, frontend);
@@ -318,6 +320,7 @@ internal static class ComposeFileExtensions
 
         // Shared app + env contract — same helpers as swarm/preview, so new provider/feature env lands here too.
         file.PersistDataProtectionKeys(api);
+        file.PersistPlaylistCovers(api);
         file.ConfigureWishlistDownloads(api);
         file.MountSyncedSource(api);
         ApplyProviderEnvDefaults(api);
@@ -623,6 +626,16 @@ internal static class ComposeFileExtensions
     {
         api.AddVolume(new Volume { Name = "musichoarder-dpkeys", Type = "volume", Source = "musichoarder-dpkeys", Target = "/data/dpkeys" });
         file.Volumes["musichoarder-dpkeys"] = new Volume { Name = "musichoarder-dpkeys", Driver = "local" };
+    }
+
+    /// <summary>
+    /// Keeps the playlist covers people upload (<c>/data/playlist-covers</c>) across redeploys: unlike the
+    /// thumbnails, nothing can make them again.
+    /// </summary>
+    private static void PersistPlaylistCovers(this ComposeFile file, Service api)
+    {
+        api.AddVolume(new Volume { Name = "musichoarder-playlist-covers", Type = "volume", Source = "musichoarder-playlist-covers", Target = "/data/playlist-covers" });
+        file.Volumes["musichoarder-playlist-covers"] = new Volume { Name = "musichoarder-playlist-covers", Driver = "local" };
     }
 
     /// <summary>

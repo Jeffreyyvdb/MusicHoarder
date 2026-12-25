@@ -1,17 +1,17 @@
 <script lang="ts">
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import type { LibraryPlaylist } from '#lib/api/playlists.ts';
+  import { resolvePlaylistCoverUrl, type LibraryPlaylist } from '#lib/api/playlists.ts';
   import { albumKeyForSong, type ApiSong } from '#lib/api/songs.ts';
   import { coverUrlForSong } from '#lib/media-urls.ts';
   import { playlistSongs } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
-  // A playlist's artwork: the remote playlist's own image when it follows one, else Apple Music's
-  // mosaic of the first four albums on it, else the first song's cover, else a tinted tile with the
-  // playlist's initials (Cover's own placeholder).
+  // A playlist's artwork: a custom uploaded cover when set, else the remote playlist's own image
+  // when it follows one, else Apple Music's mosaic of the first four albums on it, else the first
+  // song's cover, else a tinted tile with the playlist's initials (Cover's own placeholder).
   type Props = {
-    playlist: Pick<LibraryPlaylist, 'name' | 'songIds' | 'source'>;
+    playlist: Pick<LibraryPlaylist, 'name' | 'songIds' | 'source' | 'coverUrl'>;
     size?: number;
     corner?: number;
     dprCap?: number;
@@ -20,7 +20,9 @@
 
   const { playlist, size = 176, corner = 8, dprCap = 2, class: className }: Props = $props();
 
-  const imageUrl = $derived(playlist.source?.imageUrl ?? null);
+  const imageUrl = $derived(
+    resolvePlaylistCoverUrl(playlist.coverUrl) ?? playlist.source?.imageUrl ?? null
+  );
 
   // The first songs with distinct albums, just enough of them for the mosaic.
   const tiles = $derived.by(() => {

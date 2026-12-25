@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
+using MusicHoarder.Api.Playlists;
 
 namespace MusicHoarder.Api.Auth;
 
@@ -35,12 +36,16 @@ public sealed record AccountEraseOutcome(AccountEraseResult Result, string? Reas
 /// </para>
 /// </summary>
 public sealed class AccountEraser(
-    MusicHoarderDbContext db, IAuthService auth, PlaybackCoordinator playback, ChatHub chat, TimeProvider time)
+    MusicHoarderDbContext db, IAuthService auth, PlaybackCoordinator playback, ChatHub chat, TimeProvider time,
+    IPlaylistCoverStore? covers = null)
 {
     public const string DeletedName = "Deleted account";
 
     /// <summary>A library of tens of thousands of songs is one statement, which can outlast the usual limit.</summary>
     private static readonly TimeSpan StatementTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>The covers of the playlists that went, removed from disk once that is committed.</summary>
+    private List<string> _coverPaths = [];
 
     private sealed record Step(Type Entity, Func<MusicHoarderDbContext, User, CancellationToken, Task> Run);
 
@@ -129,6 +134,9 @@ public sealed class AccountEraser(
             auth.InvalidateUser(userId);
             playback.Forget(userId);
             chat.Forget(userId);
+            // Not the request's token: the rows are gone, so nothing would find these files again.
+            foreach (var path in _coverPaths)
+                if (covers is not null) await covers.DeleteAsync(path, CancellationToken.None);
         }
         return outcome;
     }
@@ -148,6 +156,10 @@ public sealed class AccountEraser(
         var now = time.GetUtcNow().UtcDateTime;
         await KeepUnfinishedDownloadsAsync(userId, now, ct);
 
+        _coverPaths = await db.Playlists.IgnoreQueryFilters()
+            .Where(p => p.OwnerUserId == userId && p.CoverImagePath != null)
+            .Select(p => p.CoverImagePath!)
+            .ToListAsync(ct);
         var conversations = db.ChatParticipants.Where(p => p.UserId == userId).Select(p => p.ConversationId);
         foreach (var step in Steps) await step.Run(db, user, ct);
 

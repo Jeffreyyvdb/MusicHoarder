@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
@@ -37,6 +38,10 @@ public static class PlaylistsEndpoints
 
     internal const int MaxNameLength = 200;
 
+    internal const int MaxDescriptionLength = 500;
+
+    internal const int MaxCoverUploadBytes = 10 * 1024 * 1024;
+
     public static IEndpointRouteBuilder MapPlaylistsEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/playlists").WithTags("Playlists");
@@ -60,10 +65,20 @@ public static class PlaylistsEndpoints
             .WithSummary("One playlist with its playable song ids in order.");
         group.MapPatch("/{id:int}", UpdatePlaylist)
             .WithName("UpdatePlaylist")
-            .WithSummary("Rename a playlist, or switch its export to the library's playlists folder.");
+            .WithSummary("Rename a playlist, edit its description, or switch its export to the library's playlists folder.");
         group.MapDelete("/{id:int}", DeletePlaylist)
             .WithName("DeletePlaylist")
             .WithSummary("Delete a playlist made here (and its exported file).");
+        group.MapGet("/{id:int}/cover", GetPlaylistCover)
+            .WithName("GetPlaylistCover")
+            .WithSummary("Serve a playlist's custom cover image.");
+        group.MapPut("/{id:int}/cover", UploadPlaylistCover)
+            .DisableAntiforgery()
+            .WithName("UploadPlaylistCover")
+            .WithSummary("Upload or replace a custom cover image for a playlist.");
+        group.MapDelete("/{id:int}/cover", DeletePlaylistCover)
+            .WithName("DeletePlaylistCover")
+            .WithSummary("Remove a playlist's custom cover image.");
         group.MapPost("/{id:int}/songs", AddSongs)
             .WithName("AddPlaylistSongs")
             .WithSummary("Add songs to the end of a playlist; songs already on it are skipped.");
@@ -80,9 +95,9 @@ public static class PlaylistsEndpoints
         return app;
     }
 
-    public sealed record CreatePlaylistRequest(string? Name, int[]? SongIds);
+    public sealed record CreatePlaylistRequest(string? Name, int[]? SongIds, string? Description = null);
 
-    public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary);
+    public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary, string? Description = null);
 
     public sealed record PlaylistSongsRequest(int[]? SongIds);
 
@@ -138,6 +153,8 @@ public static class PlaylistsEndpoints
     public sealed record PlaylistDto(
         int Id,
         string Name,
+        string? Description,
+        string? CoverUrl,
         PlaylistSourceDto? Source,
         IReadOnlyList<int> SongIds,
         IReadOnlyList<int> AddedSongIds,
@@ -213,6 +230,7 @@ public static class PlaylistsEndpoints
         {
             OwnerUserId = currentUser.UserId,
             Name = name,
+            Description = NormalizeDescription(body.Description),
             ExportToLibrary = true,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
@@ -425,16 +443,26 @@ public static class PlaylistsEndpoints
         if (playlist is null)
             return NotFound(id);
 
-        if (body.Name is not null)
+        if (body.Name is not null || body.Description is not null)
         {
             var source = await ImportedSourceAsync(db, playlist, ct);
-            if (playlist.WishlistSourceId is not null && source is null)
-                return Results.BadRequest(new { message = "A synced playlist keeps the name of the playlist it follows." });
-            var name = NormalizeName(body.Name);
-            if (name is null)
-                return Results.BadRequest(new { message = "A playlist needs a name." });
-            playlist.Name = name;
-            source?.Name = name;
+            if (body.Name is not null)
+            {
+                if (playlist.WishlistSourceId is not null && source is null)
+                    return Results.BadRequest(new { message = "A synced playlist keeps the name of the playlist it follows." });
+                var name = NormalizeName(body.Name);
+                if (name is null)
+                    return Results.BadRequest(new { message = "A playlist needs a name." });
+                playlist.Name = name;
+                source?.Name = name;
+            }
+
+            if (body.Description is not null)
+            {
+                if (playlist.WishlistSourceId is not null && source is null)
+                    return Results.BadRequest(new { message = "A synced playlist cannot have a custom description." });
+                playlist.Description = NormalizeDescription(body.Description);
+            }
         }
 
         string? fileToRemove = null;
@@ -466,6 +494,7 @@ public static class PlaylistsEndpoints
         int id,
         MusicHoarderDbContext db,
         ILibraryPlaylistExporter exporter,
+        IPlaylistCoverStore coverStore,
         CancellationToken ct)
     {
         var playlist = await db.Playlists.FirstOrDefaultAsync(p => p.Id == id, ct);
@@ -479,13 +508,160 @@ public static class PlaylistsEndpoints
             });
 
         var file = playlist.ExportFilePath;
+        var coverPath = playlist.CoverImagePath;
         db.Playlists.Remove(playlist);
         // An imported list exists only as this playlist. What it asked for stays on the wishlist.
         if (source is not null)
             db.WishlistSources.Remove(source);
         await db.SaveChangesAsync(ct);
         await exporter.RemoveFileAsync(file, ct);
+        await coverStore.DeleteAsync(coverPath, ct);
         return Results.Ok(new { message = "Playlist deleted." });
+    }
+
+    internal static async Task<IResult> GetPlaylistCover(
+        int id,
+        HttpContext httpContext,
+        MusicHoarderDbContext db,
+        IPlaylistCoverStore coverStore,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null || string.IsNullOrWhiteSpace(playlist.CoverImagePath) || !coverStore.Exists(playlist.CoverImagePath))
+            return Results.NotFound(new { message = $"Cover for playlist {id} not found." });
+
+        httpContext.Response.Headers.CacheControl = httpContext.Request.Query.ContainsKey("v")
+            ? "private, max-age=31536000, immutable"
+            : "private, no-cache";
+        return Results.File(playlist.CoverImagePath, playlist.CoverContentType ?? "image/jpeg");
+    }
+
+    internal static async Task<IResult> UploadPlaylistCover(
+        int id,
+        HttpRequest httpRequest,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IPlaylistCoverStore coverStore,
+        CancellationToken ct)
+    {
+        if (httpRequest.ContentLength is > MaxCoverUploadBytes + 1024 * 64)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+            bodySizeFeature.MaxRequestBodySize = MaxCoverUploadBytes + 1024 * 64;
+        if (!httpRequest.HasFormContentType)
+            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
+
+        IFormCollection form;
+        try
+        {
+            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
+            {
+                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
+                {
+                    MultipartBodyLengthLimit = MaxCoverUploadBytes + 1024 * 64,
+                }));
+            }
+            form = await httpRequest.ReadFormAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
+        {
+            return Results.Json(
+                new { message = "Cover image is too large or malformed." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+
+        var source = await ImportedSourceAsync(db, playlist, ct);
+        if (playlist.WishlistSourceId is not null && source is null)
+            return Results.BadRequest(new { message = "A synced playlist keeps the cover of the playlist it follows." });
+
+        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+        if (file is null || file.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is required." });
+
+        if (file.Length > MaxCoverUploadBytes)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        byte[] bytes;
+        await using (var stream = file.OpenReadStream())
+        using (var ms = new MemoryStream((int)Math.Min(file.Length, MaxCoverUploadBytes)))
+        {
+            var buffer = new byte[81920];
+            int totalRead = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > MaxCoverUploadBytes)
+                {
+                    return Results.Json(
+                        new { message = "Cover image must be 10 MB or smaller." },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+                ms.Write(buffer, 0, read);
+            }
+            bytes = ms.ToArray();
+        }
+
+        if (bytes.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is empty." });
+
+        var contentType = CoverArtResolver.SniffImageMime(bytes);
+        if (contentType is null)
+            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+
+        var previousPath = playlist.CoverImagePath;
+        var savedPath = await coverStore.SaveAsync(playlist.Id, bytes, contentType, ct);
+
+        var now = DateTime.UtcNow;
+        playlist.CoverImagePath = savedPath;
+        playlist.CoverContentType = contentType;
+        playlist.CoverUpdatedAtUtc = now;
+        playlist.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(ct);
+
+        if (!string.IsNullOrWhiteSpace(previousPath)
+            && !string.Equals(previousPath, savedPath, StringComparison.Ordinal))
+        {
+            await coverStore.DeleteAsync(previousPath, ct);
+        }
+
+        return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
+    }
+
+    internal static async Task<IResult> DeletePlaylistCover(
+        int id,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IPlaylistCoverStore coverStore,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+
+        var source = await ImportedSourceAsync(db, playlist, ct);
+        if (playlist.WishlistSourceId is not null && source is null)
+            return Results.BadRequest(new { message = "A synced playlist keeps the cover of the playlist it follows." });
+
+        var previousPath = playlist.CoverImagePath;
+        playlist.CoverImagePath = null;
+        playlist.CoverContentType = null;
+        playlist.CoverUpdatedAtUtc = null;
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await coverStore.DeleteAsync(previousPath, ct);
+
+        return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
     }
 
     internal static async Task<IResult> AddSongs(
@@ -749,6 +925,14 @@ public static class PlaylistsEndpoints
         if (string.IsNullOrEmpty(trimmed))
             return null;
         return trimmed.Length > MaxNameLength ? trimmed[..MaxNameLength].Trim() : trimmed;
+    }
+
+    private static string? NormalizeDescription(string? description)
+    {
+        var trimmed = description?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+        return trimmed.Length > MaxDescriptionLength ? trimmed[..MaxDescriptionLength].Trim() : trimmed;
     }
 
     /// <summary>

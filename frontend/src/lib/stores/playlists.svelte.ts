@@ -11,6 +11,7 @@ import {
   addPlaylistSongs,
   createPlaylist,
   deletePlaylist,
+  deletePlaylistCover,
   fetchPlaylists,
   importPlaylist as importPlaylistApi,
   type PlaylistImportOptions,
@@ -19,6 +20,7 @@ import {
   removePlaylistSongs,
   reorderPlaylistSongs,
   updatePlaylist,
+  uploadPlaylistCover,
   type LibraryPlaylist,
   type PlaylistRemoveSongsResult,
   type PlaylistSongsResult
@@ -130,6 +132,21 @@ async function rename(id: number, name: string): Promise<LibraryPlaylist> {
   return upsert(await updatePlaylist(id, { name }));
 }
 
+async function updateDetails(
+  id: number,
+  patch: { name?: string; description?: string | null }
+): Promise<LibraryPlaylist> {
+  return upsert(await updatePlaylist(id, patch));
+}
+
+async function uploadCover(id: number, file: File): Promise<LibraryPlaylist> {
+  return upsert(await uploadPlaylistCover(id, file));
+}
+
+async function removeCover(id: number): Promise<LibraryPlaylist> {
+  return upsert(await deletePlaylistCover(id));
+}
+
 async function setExport(id: number, exportToLibrary: boolean): Promise<LibraryPlaylist> {
   return upsert(await updatePlaylist(id, { exportToLibrary }));
 }
@@ -193,6 +210,9 @@ export const playlistsStore = {
   removeSongs,
   reorder,
   rename,
+  updateDetails,
+  uploadCover,
+  removeCover,
   setExport,
   remove
 };

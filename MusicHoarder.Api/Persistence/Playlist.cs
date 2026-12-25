@@ -30,6 +30,21 @@ public class Playlist
     [MaxLength(512)]
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>Optional user-written description for a native playlist.</summary>
+    [MaxLength(500)]
+    public string? Description { get; set; }
+
+    /// <summary>Absolute path of the custom cover image on disk, if uploaded.</summary>
+    [MaxLength(2048)]
+    public string? CoverImagePath { get; set; }
+
+    /// <summary>MIME type of the custom cover image (e.g. <c>image/jpeg</c>).</summary>
+    [MaxLength(64)]
+    public string? CoverContentType { get; set; }
+
+    /// <summary>UTC timestamp of the last custom cover upload, used to version <c>CoverUrl</c>.</summary>
+    public DateTime? CoverUpdatedAtUtc { get; set; }
+
     /// <summary>The collected remote playlist this one mirrors; null for a native playlist.</summary>
     public int? WishlistSourceId { get; set; }
     public WishlistSource? WishlistSource { get; set; }
