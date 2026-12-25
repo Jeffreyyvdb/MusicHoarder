@@ -65,7 +65,7 @@
   // ── URL state ───────────────────────────────────────────────────────────────
   const albumKey = $derived(page.url.searchParams.get('album'));
   const browse = $derived(parseBrowseFilter(page.url.searchParams));
-  const artistName = $derived(browse?.artist ? browseFilterLabel(browse) : null);
+  const artistName = $derived(browse?.artist ?? null);
   const isArtistView = $derived(artistName !== null && !albumKey);
   const isUnifiedLibraryRoot = $derived(
     !albumKey && !isArtistView && !browse && page.url.searchParams.get('view') !== 'source'
