@@ -92,6 +92,17 @@ final class AudioEngine: NSObject {
         let duration: Double
     }
 
+    /// The next track, buffering on the standby player for the fade into it.
+    private struct PreparedFade {
+        /// The queued entry it stands in for.
+        let source: Entry
+        let entry: Entry
+        let cookies: [HTTPCookie]
+    }
+
+    /// How long before a fade its incoming track starts to buffer.
+    private static let fadePreparationLead: Double = 15
+
     private var player = AVQueuePlayer()
     private var standbyPlayer = AVQueuePlayer()
     private let equalizerBox = EqualizerStateBox()
@@ -129,6 +140,9 @@ final class AudioEngine: NSObject {
     private var crossfadeSeconds: Double = 0
     private var preserveAlbumGapless: Bool = true
     private var activeFade: ActiveFade?
+    private var preparedFade: PreparedFade?
+    /// The queued entry a fade is being prepared for, while its cookies are fetched.
+    private var fadePreparationSource: Entry?
     private var fadeTimer: Timer?
     private var tickCount = 0
     /// The item the page asked for, so its arrival is not taken for the queue moving by itself.
@@ -234,6 +248,7 @@ final class AudioEngine: NSObject {
     /// Replace whatever is loaded with `track`, at `position`, playing or not.
     func load(_ track: Track, position: Double, autoplay: Bool, loadId: Int, seq: Int) {
         cancelCrossfade()
+        dropPreparedFade()
         self.loadId = loadId
         self.seq = seq
         trail = [track.url.absoluteString]
@@ -294,8 +309,9 @@ final class AudioEngine: NSObject {
                 self.upcoming[keep].gainBox.gain = wanted[keep].gain
                 keep += 1
             }
-            let queueChanged = keep < self.upcoming.count || keep < wanted.count
-            if queueChanged {
+            // Tracks only added at the end leave a running fade alone: the page tops the list up
+            // on every change of track.
+            if keep < self.upcoming.count {
                 self.cancelCrossfade()
             }
             for entry in self.upcoming[keep...] {
@@ -416,6 +432,7 @@ final class AudioEngine: NSObject {
 
     func stop() {
         cancelCrossfade()
+        dropPreparedFade()
         loadId += 1
         loadPending = false
         wantsPlay = false
@@ -644,6 +661,9 @@ final class AudioEngine: NSObject {
     }
 
     private func maybeStartCrossfade() {
+        if let preparedFade, preparedFade.source !== upcoming.first || hasMoved(preparedFade.entry) {
+            dropPreparedFade()
+        }
         guard activeFade == nil,
               !loadPending,
               wantsPlay,
@@ -675,49 +695,83 @@ final class AudioEngine: NSObject {
         )
         guard effective > 0 else { return }
 
-        let remaining = duration - position
-        guard remaining > 0, remaining <= effective else { return }
+        // In seconds of listening: a sped-up song reaches its end sooner.
+        let remaining = (duration - position) / Double(rate > 0 ? rate : 1)
+        guard remaining > 0, remaining <= effective + Self.fadePreparationLead else { return }
+        prepareCrossfade(to: next)
 
-        startCrossfade(from: current, to: next, duration: effective)
+        // Not buffered in time: the queue player moves on by itself, without a fade.
+        guard remaining <= effective,
+              let prepared = preparedFade, prepared.source === next,
+              !Self.hasFailed(prepared.entry),
+              prepared.entry.item.status == .readyToPlay
+        else { return }
+        startCrossfade(from: current, to: prepared, duration: min(effective, remaining))
     }
 
-    private func startCrossfade(from outgoing: Entry, to incoming: Entry, duration: Double) {
+    /// Buffer the next track on the standby player shortly before the fade. It gets an item of its
+    /// own: AVFoundation does not let an item that belonged to one player be put into another.
+    private func prepareCrossfade(to next: Entry) {
+        if let preparedFade, preparedFade.source === next { return }
+        guard fadePreparationSource !== next else { return } // its cookies are on their way
+        dropPreparedFade()
+        fadePreparationSource = next
+        withCookies { [weak self] cookies in
+            guard let self, self.fadePreparationSource === next else { return }
+            self.fadePreparationSource = nil
+            guard self.activeFade == nil, self.upcoming.first === next else { return }
+            let entry = self.makeEntry(next.track, cookies: cookies)
+            self.standbyPlayer.pause()
+            self.standbyPlayer.removeAllItems()
+            self.standbyPlayer.volume = 0
+            guard self.standbyPlayer.canInsert(entry.item, after: nil) else {
+                self.forget(entry)
+                return
+            }
+            self.standbyPlayer.insert(entry.item, after: nil)
+            self.preparedFade = PreparedFade(source: next, entry: entry, cookies: cookies)
+        }
+    }
+
+    private func dropPreparedFade() {
+        fadePreparationSource = nil
+        guard let prepared = preparedFade else { return }
+        preparedFade = nil
+        forget(prepared.entry)
+        standbyPlayer.removeAllItems()
+    }
+
+    private func startCrossfade(from outgoing: Entry, to prepared: PreparedFade, duration: Double) {
         let outgoingPlayer = player
         let incomingPlayer = standbyPlayer
+        let incoming = prepared.entry
+        preparedFade = nil
 
-        let remainingUpcoming = Array(upcoming.dropFirst())
-        // Move upcoming items off the outgoing player so the outgoing track fades out alone
-        // and the incoming player owns the newly active track + remaining queue.
+        // The queued entry may have been given newer words or gain since this one was made.
+        incoming.track = prepared.source.track
+        incoming.gainBox.gain = prepared.source.track.gain
+
+        let following = upcoming.dropFirst().map(\.track)
+        // The outgoing player keeps only the track that fades out.
         for entry in upcoming {
             outgoingPlayer.remove(entry.item)
+            forget(entry)
         }
-        incomingPlayer.pause()
-        incomingPlayer.removeAllItems()
+
         incomingPlayer.automaticallyWaitsToMinimizeStalling = true
         incomingPlayer.defaultRate = rate
-        incomingPlayer.actionAtItemEnd = (repeatMode == "one") ? .none : .advance
-        incomingPlayer.volume = 0
-
-        guard incomingPlayer.canInsert(incoming.item, after: nil) else {
-            // Re-insert onto outgoing player so native gapless queueing still runs.
-            var last = outgoing.item
-            for entry in upcoming where outgoingPlayer.canInsert(entry.item, after: last) {
-                outgoingPlayer.insert(entry.item, after: last)
-                last = entry.item
-            }
-            return
-        }
-        incomingPlayer.insert(incoming.item, after: nil)
+        incomingPlayer.actionAtItemEnd = .advance
         var last = incoming.item
-        var keptUpcoming: [Entry] = []
-        for entry in remainingUpcoming {
-            guard incomingPlayer.canInsert(entry.item, after: last) else { break }
+        var queued: [Entry] = []
+        for track in following {
+            let entry = makeEntry(track, cookies: prepared.cookies)
+            guard incomingPlayer.canInsert(entry.item, after: last) else {
+                forget(entry)
+                break
+            }
             incomingPlayer.insert(entry.item, after: last)
-            keptUpcoming.append(entry)
+            queued.append(entry)
             last = entry.item
-        }
-        for dropped in remainingUpcoming.dropFirst(keptUpcoming.count) {
-            forget(dropped)
         }
 
         detachActivePlayerObservers()
@@ -725,9 +779,10 @@ final class AudioEngine: NSObject {
         standbyPlayer = outgoingPlayer
         attachActivePlayerObservers()
 
-        upcoming = keptUpcoming
+        upcoming = queued
         current = incoming
-        expectedItem = incoming.item
+        // Already in the player before it was observed, so no arrival is left to wait for.
+        expectedItem = nil
         trail.append(incoming.track.url.absoluteString)
 
         let fade = ActiveFade(

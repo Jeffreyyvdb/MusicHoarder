@@ -1322,6 +1322,7 @@ function detachDeck(el: PlayerAudio) {
   el.pause();
   el.removeAttribute('src');
   el.load();
+  el.loop = true;
 }
 
 function resetStandbyDeck() {
@@ -1513,6 +1514,7 @@ function promoteStandbyDeck(
   incomingEl.currentTime = 0;
 
   if (crossfadeDuration > 0 && outgoingSong) {
+    outgoingEl.loop = false; // it plays out under the fade; `detachDeck` turns the loop back on
     const fade: ActiveCrossfade = {
       outgoingEl,
       incomingEl,
@@ -1585,10 +1587,11 @@ function maybeStartCrossfade(activeEl: PlayerAudio) {
   });
   if (effective <= 0) return;
 
-  const remaining = activeEl.duration - activeEl.currentTime;
+  // In seconds of listening: a sped-up song reaches its end sooner.
+  const remaining = (activeEl.duration - activeEl.currentTime) / (activeEl.playbackRate || 1);
   if (remaining <= 0 || remaining > effective) return;
 
-  promoteStandbyDeck(activeEl, standby, effective);
+  promoteStandbyDeck(activeEl, standby, Math.min(effective, remaining));
 }
 
 function onNormalizationSettingsChanged() {

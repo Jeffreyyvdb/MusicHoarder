@@ -391,11 +391,12 @@ final class AudioEngine implements Player.Listener {
             }
             keep++;
         }
-        boolean queueChanged = (first + keep < count) || (keep < wanted);
-        if (queueChanged) {
+        // Tracks only added at the end leave a running fade alone: the page tops the list up on
+        // every change of track.
+        if (first + keep < count) {
             cancelCrossfade();
+            player.removeMediaItems(first + keep, count);
         }
-        if (first + keep < count) player.removeMediaItems(first + keep, count);
         ArrayList<MediaItem> added = new ArrayList<>();
         for (int i = keep; i < wanted; i++) added.add(resolveMediaItem(tracks.get(i)));
         if (!added.isEmpty()) player.addMediaItems(added);
@@ -592,10 +593,12 @@ final class AudioEngine implements Player.Listener {
         if (effective <= 0.0) return;
 
         long positionMs = Math.max(0L, player.getCurrentPosition());
-        double remainingSec = (durationMs - positionMs) / 1000.0;
+        // In seconds of listening: a sped-up song reaches its end sooner.
+        float speed = player.getPlaybackParameters().speed;
+        double remainingSec = (durationMs - positionMs) / 1000.0 / (speed > 0f ? speed : 1f);
         if (remainingSec <= 0.0 || remainingSec > effective) return;
 
-        startCrossfade(currentIndex, currentTrack, nextTrack, positionMs, effective);
+        startCrossfade(currentIndex, currentTrack, nextTrack, positionMs, Math.min(effective, remainingSec));
     }
 
     private void startCrossfade(

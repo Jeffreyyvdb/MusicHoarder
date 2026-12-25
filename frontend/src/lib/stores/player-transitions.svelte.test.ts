@@ -244,12 +244,13 @@ describe('playerStore dual-deck gapless and crossfade', () => {
     deckB.dispatchEvent(new Event('loadedmetadata'));
 
     // Enter the 4s crossfade window
-    deckA.currentTime = 116.5;
+    deckA.currentTime = 116;
     deckA.dispatchEvent(new Event('timeupdate'));
 
     expect(playerStore.currentSong?.id).toBe(2);
     expect(deckB.play).toHaveBeenCalledTimes(1);
     expect(deckA.paused).toBe(false); // still fading out!
+    expect(deckA.loop).toBe(false); // its end must not start it over under the next song
 
     const ctx = FakeAudioContext.instances[0];
     expect(ctx.gainNodes).toHaveLength(2);
@@ -264,11 +265,45 @@ describe('playerStore dual-deck gapless and crossfade', () => {
     // Complete crossfade
     await vi.advanceTimersByTimeAsync(2100);
     expect(deckA.paused).toBe(true);
+    expect(deckA.loop).toBe(true);
     expect(gainA.gain.value).toBe(0);
     expect(gainB.gain.value).toBeCloseTo(dbToLinear(-12.0), 4);
 
     // Exactly one play report per track (no duplicates during or after overlap)
     expect(reportSongPlayed).toHaveBeenCalledTimes(2);
+  });
+
+  it('fits the fade into what is left of a sped-up song', async () => {
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    const { playerStore, initPlayer } = await import('./player.svelte');
+
+    playbackSettingsStore.resetForTest();
+    playbackSettingsStore.setCrossfadeSeconds(4);
+    initPlayer();
+
+    const s1 = makeSong(1);
+    const s2 = makeSong(2);
+    await playerStore.playSong(s1, [s1, s2]);
+
+    const deckA = FakeAudio.instances[0];
+    deckA.duration = 120;
+    deckA.currentTime = 110;
+    deckA.dispatchEvent(new Event('timeupdate'));
+    await flushMicrotasks();
+    const deckB = FakeAudio.instances[1];
+    deckB.duration = 120;
+    deckB.dispatchEvent(new Event('loadedmetadata'));
+
+    // 6s of the song are 3s of listening at double speed.
+    deckA.playbackRate = 2;
+    deckA.currentTime = 114;
+    deckA.dispatchEvent(new Event('timeupdate'));
+    expect(playerStore.currentSong?.id).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(deckA.paused).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(deckA.paused).toBe(true);
   });
 
   it('bypasses crossfade for consecutive same-album tracks when album-gapless preservation is enabled', async () => {
