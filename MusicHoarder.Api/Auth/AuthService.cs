@@ -44,6 +44,7 @@ public sealed class AuthService : IAuthService
         PasswordHasher.HashPassword(DummyPasswordUser, "constant-time-dummy-password-padding");
 
     private readonly SemaphoreSlim _setupLock = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, PasswordAttemptBucket> _accountPasswordAttempts = new();
     private readonly ConcurrentDictionary<string, PasswordAttemptBucket> _passwordAttempts = new(StringComparer.Ordinal);
 
     // Bumped by every invalidation. A resolution only goes into the cache when no invalidation
@@ -705,12 +706,6 @@ public sealed class AuthService : IAuthService
         var options = _options.CurrentValue;
         var window = TimeSpan.FromMinutes(options.PasswordLoginLockoutWindowMinutes);
 
-        if (!string.IsNullOrEmpty(normalized)
-            && IsPasswordLoginRateLimited(normalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
-        {
-            return new PasswordLoginResult(PasswordLoginStatus.RateLimited, RetryAfterSeconds: retryAfter);
-        }
-
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
@@ -719,6 +714,17 @@ public sealed class AuthService : IAuthService
             : await db.Users
                 .FirstOrDefaultAsync(u => u.EmailNormalized == normalized && !u.IsDisabled, ct)
                 .ConfigureAwait(false);
+
+        if (user is not null)
+        {
+            if (IsPasswordLoginRateLimited(user.Id, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var accountRetryAfter))
+                return new PasswordLoginResult(PasswordLoginStatus.RateLimited, RetryAfterSeconds: accountRetryAfter);
+        }
+        else if (!string.IsNullOrEmpty(normalized)
+            && IsPasswordLoginRateLimited(normalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var unknownRetryAfter))
+        {
+            return new PasswordLoginResult(PasswordLoginStatus.RateLimited, RetryAfterSeconds: unknownRetryAfter);
+        }
 
         var candidate = password ?? string.Empty;
         var validLength = candidate.Length >= MinimumPasswordLength && candidate.Length <= MaximumPasswordLength;
@@ -740,7 +746,9 @@ public sealed class AuthService : IAuthService
 
         if (verification == PasswordVerificationResult.Failed)
         {
-            if (!string.IsNullOrEmpty(normalized))
+            if (user is not null)
+                RecordFailedPasswordAttempt(user.Id, nowUtc, window);
+            else if (!string.IsNullOrEmpty(normalized))
                 RecordFailedPasswordAttempt(normalized, nowUtc, window);
             return new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials);
         }
@@ -761,7 +769,7 @@ public sealed class AuthService : IAuthService
             return new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials);
         }
 
-        ClearFailedPasswordAttempts(normalized);
+        ClearFailedPasswordAttempts(user.Id);
         return new PasswordLoginResult(PasswordLoginStatus.Succeeded, session);
     }
 
@@ -895,9 +903,8 @@ public sealed class AuthService : IAuthService
         var options = _options.CurrentValue;
         var window = TimeSpan.FromMinutes(options.PasswordLoginLockoutWindowMinutes);
 
-        if (!string.IsNullOrEmpty(user.EmailNormalized)
-            && IsPasswordLoginRateLimited(
-                user.EmailNormalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
+        if (IsPasswordLoginRateLimited(
+                user.Id, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
         {
             retryAfterSeconds = retryAfter;
             return CurrentPasswordCheck.RateLimited;
@@ -919,12 +926,11 @@ public sealed class AuthService : IAuthService
 
         if (verification == PasswordVerificationResult.Failed)
         {
-            if (!string.IsNullOrEmpty(user.EmailNormalized))
-                RecordFailedPasswordAttempt(user.EmailNormalized, nowUtc, window);
+            RecordFailedPasswordAttempt(user.Id, nowUtc, window);
             return CurrentPasswordCheck.Wrong;
         }
 
-        ClearFailedPasswordAttempts(user.EmailNormalized);
+        ClearFailedPasswordAttempts(user.Id);
         return CurrentPasswordCheck.Correct;
     }
 
@@ -949,14 +955,32 @@ public sealed class AuthService : IAuthService
     }
 
     private bool IsPasswordLoginRateLimited(
+        Guid userId,
+        DateTime nowUtc,
+        int maxAttempts,
+        TimeSpan window,
+        out int retryAfterSeconds) =>
+        IsPasswordLoginRateLimited(_accountPasswordAttempts, userId, nowUtc, maxAttempts, window, out retryAfterSeconds);
+
+    private bool IsPasswordLoginRateLimited(
         string normalizedEmail,
         DateTime nowUtc,
         int maxAttempts,
         TimeSpan window,
+        out int retryAfterSeconds) =>
+        IsPasswordLoginRateLimited(_passwordAttempts, normalizedEmail, nowUtc, maxAttempts, window, out retryAfterSeconds);
+
+    private static bool IsPasswordLoginRateLimited<TKey>(
+        ConcurrentDictionary<TKey, PasswordAttemptBucket> tracker,
+        TKey key,
+        DateTime nowUtc,
+        int maxAttempts,
+        TimeSpan window,
         out int retryAfterSeconds)
+        where TKey : notnull
     {
         retryAfterSeconds = 0;
-        if (!_passwordAttempts.TryGetValue(normalizedEmail, out var bucket))
+        if (!tracker.TryGetValue(key, out var bucket))
             return false;
 
         var cutoff = nowUtc - window;
@@ -973,6 +997,9 @@ public sealed class AuthService : IAuthService
         }
     }
 
+    private void RecordFailedPasswordAttempt(Guid userId, DateTime nowUtc, TimeSpan window) =>
+        RecordFailedPasswordAttempt(_accountPasswordAttempts, userId, nowUtc, window);
+
     internal void RecordFailedPasswordAttempt(string normalizedEmail, DateTime nowUtc, TimeSpan window)
     {
         if (_passwordAttempts.Count >= MaxTrackedAttemptBuckets)
@@ -981,7 +1008,17 @@ public sealed class AuthService : IAuthService
             EvictOldestPasswordAttemptBuckets();
         }
 
-        var bucket = _passwordAttempts.GetOrAdd(normalizedEmail, static _ => new PasswordAttemptBucket());
+        RecordFailedPasswordAttempt(_passwordAttempts, normalizedEmail, nowUtc, window);
+    }
+
+    private static void RecordFailedPasswordAttempt<TKey>(
+        ConcurrentDictionary<TKey, PasswordAttemptBucket> tracker,
+        TKey key,
+        DateTime nowUtc,
+        TimeSpan window)
+        where TKey : notnull
+    {
+        var bucket = tracker.GetOrAdd(key, static _ => new PasswordAttemptBucket());
         var cutoff = nowUtc - window;
         lock (bucket.Sync)
         {
@@ -990,11 +1027,8 @@ public sealed class AuthService : IAuthService
         }
     }
 
-    private void ClearFailedPasswordAttempts(string normalizedEmail)
-    {
-        if (!string.IsNullOrEmpty(normalizedEmail))
-            _passwordAttempts.TryRemove(normalizedEmail, out _);
-    }
+    private void ClearFailedPasswordAttempts(Guid userId) =>
+        _accountPasswordAttempts.TryRemove(userId, out _);
 
     private void PruneStalePasswordAttemptBuckets(DateTime cutoffUtc)
     {

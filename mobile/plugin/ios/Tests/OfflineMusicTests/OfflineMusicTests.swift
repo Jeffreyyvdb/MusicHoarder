@@ -839,6 +839,56 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertTrue(reloaded.missingArt().isEmpty)
     }
 
+    func testAKillBeforeTheManifestIsWrittenLosesNoFinishedSong() throws {
+        var full = false
+        let first = store(manifestWriter: { data, url, atomic in
+            if full { throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError) }
+            try DownloadStore.defaultManifestWriter(data, url, atomic)
+        })
+        try first.keep(album("a"), songs: (1...450).map { song($0) }, appending: false)
+        for id in 1...400 { try deliver(id, to: first) }
+        XCTAssertEqual(first.manifestWriteCount, 1, "finished songs alone must not rewrite the manifest")
+        full = true
+        XCTAssertThrowsError(try first.flushIfNeeded())
+
+        let reopened = store()
+        XCTAssertEqual(reopened.manifest.waiting.map(\.id), Array(401...450))
+        XCTAssertEqual(reopened.manifest, first.manifest)
+        XCTAssertEqual(reopened.readyBytes, first.readyBytes)
+        let files = try FileManager.default.contentsOfDirectory(
+            atPath: first.root.appendingPathComponent("audio").path)
+        XCTAssertEqual(files.count, 400)
+    }
+
+    func testAFailureIsWrittenAfterFewerChangesThanFinishedSongs() throws {
+        let first = store()
+        try first.keep(album("a"), songs: (1...60).map { song($0) }, appending: false)
+        try deliver(1, to: first)
+        XCTAssertFalse(first.hasUnsavedFailure)
+        try first.failed(song: 2, from: url(2), because: .gone)
+        XCTAssertTrue(first.hasUnsavedFailure)
+        for id in 3...25 { try deliver(id, to: first) }
+
+        XCTAssertFalse(first.isDirty)
+        XCTAssertFalse(first.hasUnsavedFailure)
+        XCTAssertEqual(store().manifest.songs[2]?.failure, .gone)
+        for id in 26...60 { try deliver(id, to: first) }
+        XCTAssertEqual(first.manifestWriteCount, 2)
+    }
+
+    func testRemovalsAreWrittenAtOnceWithFinishedSongsStillPending() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        try deliver(1, to: first)
+        try deliver(2, to: first)
+        try first.remove(song: 1)
+
+        let reopened = store()
+        XCTAssertNil(reopened.manifest.songs[1])
+        XCTAssertEqual(reopened.manifest.songs[2]?.state, .ready)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.audioFile(song(1)).path))
+    }
+
     func testInitReconcilesWaitingSongWhoseAudioFileAlreadyExistsOnDisk() throws {
         let first = store()
         try first.keep(album("a"), songs: [song(1), song(2), song(3)], appending: false)

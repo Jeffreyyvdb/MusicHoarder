@@ -1,5 +1,7 @@
 import {
+  decadeKeyForYear,
   discreteArtistsForSong,
+  genresForSong,
   isLocalFile,
   isSpotifyLiked,
   type ApiSong
@@ -68,6 +70,8 @@ export function shuffleScopeForLibraryItem(item: LibraryFeedItem): ShuffleScope 
     case 'spotify-liked':
     case 'downloaded-songs':
     case 'artist':
+    case 'genre':
+    case 'decade':
       return shuffleScopes.library;
   }
 }
@@ -93,6 +97,10 @@ export function hasPlayableLibraryTracks(
       return item.songIds.some((id) => ctx.songsById.has(id));
     case 'artist':
       return item.artist.trackCount > 0 && ctx.builtSongs.length > 0;
+    case 'genre':
+      return item.genre.trackCount > 0 && ctx.builtSongs.length > 0;
+    case 'decade':
+      return item.decade.trackCount > 0 && ctx.builtSongs.length > 0;
   }
 }
 
@@ -154,6 +162,20 @@ export function resolveLibraryPlayback(
       const labelLower = item.artist.label.trim().toLowerCase();
       const songs = ctx.builtSongs
         .filter((song) => songMatchesArtist(song, keyLower, labelLower))
+        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+      return { songs, source, shuffleScope };
+    }
+    case 'genre': {
+      const target = item.genre.key.trim().toLowerCase();
+      const songs = ctx.builtSongs
+        .filter((song) => genresForSong(song).some((g) => g.toLowerCase() === target))
+        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+      return { songs, source, shuffleScope };
+    }
+    case 'decade': {
+      const target = item.decade.key.trim().toLowerCase();
+      const songs = ctx.builtSongs
+        .filter((song) => decadeKeyForYear(song.year) === target)
         .map((song) => toPlayerSong(song, fallbackArtist(song)));
       return { songs, source, shuffleScope };
     }

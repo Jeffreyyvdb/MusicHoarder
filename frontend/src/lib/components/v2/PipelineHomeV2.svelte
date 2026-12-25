@@ -612,7 +612,7 @@
   // header's padding), and an even 13px down let the card's first row take 7px of the target.
   // 20 up + the 18px line + 6 down = 44.
   const HEADER_LINK =
-    'text-primary relative inline-flex items-center gap-0.5 font-medium focus-visible:outline-hidden hover:underline focus-visible:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-top-5 pointer-coarse:after:-bottom-1.5';
+    'text-primary mh-target-min focus-ring relative gap-0.5 rounded-xs font-medium hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-top-5 pointer-coarse:after:-bottom-1.5';
 
   const PAUSE_LABELS = ['Pause', 'Resume'] as const;
 </script>
@@ -752,7 +752,8 @@
           variant="gray"
           class="rounded-full"
           onclick={handleRescan}
-          disabled={rescanning || anyRunning}
+          busy={rescanning}
+          disabled={anyRunning}
         >
           <!-- The Scan stage's own glyph: Rescan runs that step. A circular arrow would read as
                  "refresh this page", which is what it means everywhere else. -->
@@ -811,7 +812,7 @@
                   size="sm"
                   class="text-nav relative h-8 rounded-full px-3 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
                   onclick={() => confirm.togglePause(j.key)}
-                  disabled={j.busy}
+                  busy={j.busy}
                   aria-label={j.paused
                     ? `Resume ${j.label.toLowerCase()}`
                     : `Pause ${j.label.toLowerCase()}`}
@@ -832,7 +833,7 @@
             <!-- Destructive, last in its group; confirms while the build runs (needsConfirm). -->
             <GroupedList.Row
               onclick={confirm.requestStop}
-              disabled={pipelineOverlay.cancelling}
+              busy={pipelineOverlay.cancelling}
               destructive
               label={pipelineOverlay.cancelling ? 'Stopping…' : 'Stop all'}
             />
@@ -859,7 +860,7 @@
           {/if}
           <GroupedList.Row
             onclick={() => void handleRescan()}
-            disabled={rescanning}
+            busy={rescanning}
             icon={ScanLine}
             label={rescanning ? 'Starting scan…' : 'Run first scan'}
             sublabel="Index files from your source folders into the library"
@@ -1254,7 +1255,8 @@
                   variant="default"
                   size="sm"
                   onclick={() => void handleRescan()}
-                  disabled={rescanning || anyRunning}
+                  busy={rescanning}
+                  disabled={anyRunning}
                   class="rounded-full"
                 >
                   {#if rescanning}

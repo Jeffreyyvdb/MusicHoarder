@@ -3,6 +3,7 @@
   import { Loader2 } from '@lucide/svelte';
 
   type Props = {
+    ref?: HTMLElement | null;
     label: string;
     onclick: () => void;
     disabled?: boolean;
@@ -13,7 +14,8 @@
     'data-ui'?: string;
   };
 
-  const {
+  let {
+    ref = $bindable(null),
     label,
     onclick,
     disabled = false,
@@ -25,7 +27,7 @@
 </script>
 
 <!-- An action in a list: tint text (red for a destructive one), dimmed while unavailable. -->
-<GroupedList.Row data-ui={controlName} {onclick} {disabled} {busy} aria-label={ariaLabel}>
+<GroupedList.Row bind:ref data-ui={controlName} {onclick} {disabled} {busy} aria-label={ariaLabel}>
   <span
     class="text-body md:text-sm {disabled
       ? 'text-muted-foreground-dim'
