@@ -504,7 +504,7 @@
       </p>
       <a
         href="/settings?tab=instance"
-        class="text-body text-primary focus-visible:outline-ring shrink-0 rounded font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 md:text-sm"
+        class="text-body text-primary mh-target-min focus-ring shrink-0 rounded font-medium hover:underline md:text-sm"
       >
         Open Keys and integrations
       </a>
