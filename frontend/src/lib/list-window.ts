@@ -34,13 +34,17 @@ export function windowOf(
   top: number,
   height: number
 ): ListWindow {
+  if (count <= 0 || columns <= 0 || pitch <= 0) {
+    return { head: 0, start: 0, end: 0, before: 0, after: 0 };
+  }
+  const safeHeight = Math.max(0, height);
   const head = Math.min(count, (columns - (pinned % columns)) % columns);
   const lines = Math.ceil((count - head) / columns);
-  const reach = REACH_SCREENS * height;
+  const reach = REACH_SCREENS * safeHeight;
   const snap = (line: number) => Math.min(lines, Math.max(0, line * STEP_LINES));
-  const last = snap(Math.ceil((top + height + reach) / pitch / STEP_LINES));
+  const last = snap(Math.ceil((top + safeHeight + reach) / pitch / STEP_LINES));
   const first = Math.min(last, snap(Math.floor((top - reach) / pitch / STEP_LINES)));
-  const spacer = (n: number) => (n > 0 ? n * pitch - gap : 0);
+  const spacer = (n: number) => (n > 0 ? Math.max(0, n * pitch - gap) : 0);
   return {
     head,
     start: head + first * columns,

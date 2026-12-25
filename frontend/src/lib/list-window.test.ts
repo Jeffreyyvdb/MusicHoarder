@@ -55,4 +55,52 @@ describe('windowOf', () => {
       after: 0
     });
   });
+
+  it('keeps total height constant and covers visible rows when pinned shares a row (head > 0)', () => {
+    for (const [columns, pinned] of [
+      [2, 1],
+      [3, 1],
+      [3, 2],
+      [4, 1]
+    ]) {
+      const g: ListGeometry = { columns, pitch: 240, gap: 20 };
+      const head = (columns - (pinned % columns)) % columns;
+      const lines = Math.ceil((501 - head) / columns);
+      for (const top of [-200, 0, 1200, 30_000]) {
+        expect(totalHeight(501, pinned, g, top)).toBe(lines * g.pitch - g.gap);
+      }
+      // When count <= head, every item sits in the pinned row and nothing is in the moving run.
+      expect(windowOf(head, pinned, g, 0, 800)).toEqual({
+        head,
+        start: head,
+        end: head,
+        before: 0,
+        after: 0
+      });
+    }
+  });
+
+  it('guards against degenerate or zero-sized geometry without returning NaN', () => {
+    expect(windowOf(100, 1, { columns: 2, pitch: 0, gap: 20 }, 0, 0)).toEqual({
+      head: 0,
+      start: 0,
+      end: 0,
+      before: 0,
+      after: 0
+    });
+    expect(windowOf(100, 1, { columns: 0, pitch: 72, gap: 0 }, 0, 800)).toEqual({
+      head: 0,
+      start: 0,
+      end: 0,
+      before: 0,
+      after: 0
+    });
+    const zeroHeight = windowOf(100, 1, grid, 0, 0);
+    expect(Number.isNaN(zeroHeight.start)).toBe(false);
+    expect(Number.isNaN(zeroHeight.end)).toBe(false);
+    // Degenerate gap > pitch never produces negative spacer heights.
+    const tight = windowOf(500, 0, { columns: 2, pitch: 10, gap: 20 }, 2000, 800);
+    expect(tight.before).toBeGreaterThanOrEqual(0);
+    expect(tight.after).toBeGreaterThanOrEqual(0);
+  });
 });

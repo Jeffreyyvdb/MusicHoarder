@@ -320,32 +320,63 @@
   $effect(() => {
     const el = viewport;
     const container = itemsContainer;
+    const mode = viewMode;
     if (!windowed || !el || !container) return;
-    const mode = untrack(() => viewMode);
+    lines = linesFor(mode);
     let measuredWidth = -1;
     // In the observer's callback the layout is already done, and what it writes is on screen in
     // the same frame.
     const measure = () => {
+      if (el.clientHeight <= 0 || container.clientWidth <= 0) return;
       screenHeight = el.clientHeight;
-      const { head, start } = untrack(() => itemWindow);
+      scrollTop = el.scrollTop;
+      const { head, before } = untrack(() => itemWindow);
       const tiles = container.querySelectorAll<HTMLElement>('[data-library-key]');
       const first = tiles[head];
       if (!first) return;
       let { columns, pitch, gap } = untrack(() => linesFor(mode));
-      const top = first.getBoundingClientRect().top;
+      let anchorIndex = head;
+      let anchor = first;
       // Line height follows the width and the text size only. Measuring it again on every change
       // of height would let rounding move the list under the reader.
       if (container.clientWidth !== measuredWidth) {
         const style = getComputedStyle(container);
-        columns = mode === 'list' ? 1 : style.gridTemplateColumns.split(' ').length;
+        const gridCols = style.gridTemplateColumns.trim();
+        columns =
+          mode === 'list'
+            ? 1
+            : gridCols && gridCols !== 'none'
+              ? Math.max(1, gridCols.split(/\s+/).length)
+              : columns;
         gap = parseFloat(style.rowGap) || 0;
-        const spans = Math.floor((tiles.length - head - 1) / columns);
+        // When there is no top spacer yet and column count changed (e.g. initial 3+/4-col grid),
+        // measure from the first item of the moving run under the discovered column count.
+        if (before === 0) {
+          const pinnedCount = untrack(() => queriedPinned.length);
+          const nextHead =
+            mode === 'list'
+              ? 0
+              : Math.min(tiles.length, (columns - (pinnedCount % columns)) % columns);
+          if (tiles[nextHead]) {
+            anchorIndex = nextHead;
+            anchor = tiles[nextHead];
+          }
+        }
+        const top = anchor.getBoundingClientRect().top;
+        const spans = Math.floor((tiles.length - anchorIndex - 1) / columns);
         if (spans > 0) {
-          measuredWidth = container.clientWidth;
-          pitch = (tiles[head + spans * columns].getBoundingClientRect().top - top) / spans;
+          const measuredPitch =
+            (tiles[anchorIndex + spans * columns].getBoundingClientRect().top - top) / spans;
+          if (measuredPitch > 0) {
+            measuredWidth = container.clientWidth;
+            pitch = measuredPitch;
+          }
         }
       }
-      const above = Math.floor((start - head) / columns) * pitch;
+      const top = anchor.getBoundingClientRect().top;
+      // Subtract the spacer actually rendered in the DOM (not the newly measured columns/pitch),
+      // so rotation, text-size changes, or view-mode switches while scrolled keep offset exact.
+      const above = before > 0 ? before + gap : 0;
       const offset = top - el.getBoundingClientRect().top + el.scrollTop - above;
       lines = { columns, pitch, gap, offset };
       rememberedLines.set(mode, lines);
@@ -358,8 +389,11 @@
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     observer.observe(container);
-    // What is above the list (the search field, a banner) moves it without resizing it.
+    // What is above the list (the toolbar, search field, banners) moves it without resizing it.
     if (container.parentElement) observer.observe(container.parentElement);
+    if (el.firstElementChild && el.firstElementChild !== container.parentElement) {
+      observer.observe(el.firstElementChild);
+    }
     onScroll();
     el.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener(DYNAMIC_TYPE_CHANGE, onTextSize);
@@ -370,7 +404,16 @@
     };
   });
   $effect(() => {
-    if (windowed || mountLimit >= queriedItems.length) return;
+    if (windowed) return;
+    const currentTop = untrack(() => viewport?.scrollTop ?? scrollTop);
+    const currentScreen = untrack(() => viewport?.clientHeight || screenHeight);
+    const [rowHeight, cols] = untrack(() => viewMode) === 'list' ? [72, 1] : [150, compact ? 3 : 6];
+    const needed = Math.ceil((currentTop + 2 * currentScreen) / rowHeight) * cols;
+    if (mountLimit < needed && mountLimit < queriedItems.length) {
+      mountLimit = Math.min(queriedItems.length, needed);
+      return;
+    }
+    if (mountLimit >= queriedItems.length) return;
     const timer = setTimeout(() => (mountLimit += MOUNT_STEP), 16);
     return () => clearTimeout(timer);
   });
@@ -486,7 +529,9 @@
   }
 
   function toggleViewMode() {
-    viewMode = viewMode === 'list' ? 'grid' : 'list';
+    const next: LibraryViewMode = viewMode === 'list' ? 'grid' : 'list';
+    lines = linesFor(next);
+    viewMode = next;
   }
 
   function toggleSearch() {
