@@ -1003,8 +1003,8 @@ export interface SongChanges {
  * Fetches the library songs, or with `etag` (the validator the caller's rows came with) only what
  * changed since those rows. One endpoint for every account type: it returns the caller's own rows
  * plus anything shared with them, scoped server-side from their grants. There is no client-side
- * library mode. A whole list replaces the grantors and folder covers kept here; for "not modified"
- * and for changes nothing here is touched, since only the caller knows which rows they apply to.
+ * library mode. Nothing module-scoped is mutated here, so an answer that arrives after a sign-out
+ * cannot poison the next account; callers call {@link rememberSongs} once they accept the answer.
  */
 export async function fetchSongsIfChanged(
   etag: string | null

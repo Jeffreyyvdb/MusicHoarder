@@ -320,7 +320,7 @@ describe('changes since the rows held', () => {
         key: 'a',
         title: 'Secret A',
         artist: 'Artist A',
-        songIds: [1],
+        trackIds: [1],
         trackCount: 1
       }
     ];

@@ -552,6 +552,7 @@ async function toggleLike(id: number): Promise<void> {
 
 /** Re-fetch just the album cards, leaving the song rows (and their overlays) alone. */
 async function refreshAlbums(): Promise<void> {
+  if (offlineStore.bundled) return;
   const gen = resetGen;
   try {
     const fresh = await fetchAlbums();
