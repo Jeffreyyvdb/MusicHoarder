@@ -9,12 +9,15 @@ vi.mock('#lib/components/ui/bottom-sheet/index.ts', () => ({
 }));
 
 let picksQuality = false;
+let qualityReads: (string | number)[] = [];
 vi.mock('#lib/stores/downloads.svelte.ts', () => ({
   downloadsStore: {
     get picksQuality() {
       return picksQuality;
     },
-    quality: 320,
+    get quality() {
+      return qualityReads.length > 0 ? qualityReads.shift()! : 320;
+    },
     sizeOf: (_: unknown, quality: string | number) => (quality === 320 ? 33 : 112) * 1024 ** 3
   }
 }));
@@ -55,13 +58,27 @@ describe('DownloadSizeSheet', () => {
     expect(sheet(null)).not.toContain('free');
   });
 
-  it('offers each quality with its size, and counts the picked one', () => {
+  it('offers each quality with its size, counts the picked one, and hides the default switch', () => {
     picksQuality = true;
+    qualityReads = [];
     const body = sheet(50 * GB);
     picksQuality = false;
     expect(body).toContain('About 33 GB');
     expect(body).toContain('112 GB');
     expect(body).toMatch(/aria-checked="true"[^>]*data-download-quality="320"/);
     expect(body).not.toContain('Download what fits');
+    expect(body).not.toContain('Use for future downloads');
+  });
+
+  it('shows the off-by-default switch row when picked differs from the global default', () => {
+    picksQuality = true;
+    qualityReads = [192, 'original', 'original'];
+    const body = sheet(50 * GB);
+    picksQuality = false;
+    qualityReads = [];
+    expect(body).toContain('Use for future downloads');
+    expect(body).toContain('Updates Settings > Downloads');
+    expect(body).toContain('aria-label="Use for future downloads"');
+    expect(body).toMatch(/role="switch"[^>]*aria-checked="false"/);
   });
 });

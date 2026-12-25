@@ -34,6 +34,7 @@
     formatClearUnavailableLabel,
     shouldConfirmCollectionRemoval
   } from './download-recovery.ts';
+  import type { StreamQuality } from '#lib/playback-quality.ts';
   import DownloadMark from './DownloadMark.svelte';
   import DownloadSizeSheet from './DownloadSizeSheet.svelte';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
@@ -173,13 +174,14 @@
 
   async function keepCollection(
     { collection, songs, retrying, goneSongIds }: Asked,
-    bytes: number
+    bytes: number,
+    quality?: StreamQuality
   ) {
     if (keeping) return;
     keeping = true;
     try {
       await clearUnavailableSongs(goneSongIds, downloadsStore.removeSong);
-      await downloadsStore.keep(collection, songs);
+      await downloadsStore.keep(collection, songs, quality);
       const waitingForWifi = downloadsStore.library.waitsForWifi;
       if (retrying) {
         toast(waitingForWifi ? `Queued ${collection.title}` : `Retrying ${collection.title}`, {
@@ -453,7 +455,7 @@
       title={asked.collection.title}
       {plan}
       {freeBytes}
-      onDownload={(bytes) => void keepCollection(asked, bytes)}
+      onDownload={(bytes, quality) => void keepCollection(asked, bytes, quality)}
     />
   {/if}
 

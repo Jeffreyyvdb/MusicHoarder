@@ -60,6 +60,8 @@ final class AudioEngine implements Player.Listener {
     private final ExoPlayer player;
     private final ExoPlayer fadeOutPlayer;
     private final Player sessionPlayer;
+    private final EqualizerAudioProcessor equalizerProcessor = new EqualizerAudioProcessor();
+    private final EqualizerAudioProcessor fadeOutEqualizerProcessor = new EqualizerAudioProcessor();
     private final ReplayGainAudioProcessor gainProcessor = new ReplayGainAudioProcessor();
     private final ReplayGainAudioProcessor fadeOutGainProcessor = new ReplayGainAudioProcessor();
     private final DataSource.Factory dataSourceFactory;
@@ -133,8 +135,16 @@ final class AudioEngine implements Player.Listener {
         OkHttpClient client = AuthorisedHttp.client();
         dataSourceFactory = new DefaultDataSource.Factory(context, new OkHttpDataSource.Factory(client));
 
-        DefaultRenderersFactory renderersFactory = createRenderersFactory(context, gainProcessor);
-        DefaultRenderersFactory fadeOutRenderersFactory = createRenderersFactory(context, fadeOutGainProcessor);
+        DefaultRenderersFactory renderersFactory = createRenderersFactory(
+            context,
+            equalizerProcessor,
+            gainProcessor
+        );
+        DefaultRenderersFactory fadeOutRenderersFactory = createRenderersFactory(
+            context,
+            fadeOutEqualizerProcessor,
+            fadeOutGainProcessor
+        );
 
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -169,7 +179,8 @@ final class AudioEngine implements Player.Listener {
 
     private static DefaultRenderersFactory createRenderersFactory(
         Context context,
-        ReplayGainAudioProcessor processor
+        EqualizerAudioProcessor eqProcessor,
+        ReplayGainAudioProcessor replayGainProcessor
     ) {
         return new DefaultRenderersFactory(context) {
             @Nullable
@@ -182,7 +193,7 @@ final class AudioEngine implements Player.Listener {
                 return new DefaultAudioSink.Builder(ctx)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(new AudioProcessor[] { processor })
+                    .setAudioProcessors(new AudioProcessor[] { eqProcessor, replayGainProcessor })
                     .build();
             }
         };
@@ -373,6 +384,11 @@ final class AudioEngine implements Player.Listener {
     void setRate(float rate) {
         player.setPlaybackSpeed(rate); // speed only: a slowed song keeps its pitch
         if (crossfadeActive) fadeOutPlayer.setPlaybackSpeed(rate);
+    }
+
+    void setEqualizer(boolean enabled, float[] bands) {
+        equalizerProcessor.setEqualizer(enabled, bands);
+        fadeOutEqualizerProcessor.setEqualizer(enabled, bands);
     }
 
     void setVolume(float volume) {

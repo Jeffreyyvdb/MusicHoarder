@@ -42,6 +42,8 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
     private String repeatMode = "off";
     private double crossfadeSeconds = 0.0;
     private boolean preserveAlbumGapless = true;
+    private boolean equalizerEnabled = false;
+    private float[] equalizerBands = new float[EqualizerAudioProcessor.BAND_COUNT];
 
     @Override
     public void onEngineEvent(String event, JSObject data) {
@@ -155,6 +157,22 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
     }
 
     @PluginMethod
+    public void setEqualizer(PluginCall call) {
+        boolean enabled = call.getBoolean("enabled", false);
+        JSArray rawBands = call.getArray("bands", new JSArray());
+        float[] bands = new float[EqualizerAudioProcessor.BAND_COUNT];
+        for (int i = 0; i < bands.length && i < rawBands.length(); i++) {
+            double raw = rawBands.optDouble(i, 0.0);
+            bands[i] = Double.isFinite(raw) ? (float) raw : 0.0f;
+        }
+        main.post(() -> {
+            equalizerEnabled = enabled;
+            equalizerBands = bands;
+        });
+        withEngine(call, false, engine -> engine.setEqualizer(enabled, bands));
+    }
+
+    @PluginMethod
     public void ackRemote(PluginCall call) {
         int id = call.getInt("id", 0);
         main.post(() -> {
@@ -265,6 +283,7 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
                 engine.setRate(rate);
                 engine.setRepeatMode(repeatMode);
                 engine.setTransitionSettings(crossfadeSeconds, preserveAlbumGapless);
+                engine.setEqualizer(equalizerEnabled, equalizerBands);
                 List<EngineAction> actions = new ArrayList<>(waiting);
                 waiting.clear();
                 for (EngineAction action : actions) action.run(engine);

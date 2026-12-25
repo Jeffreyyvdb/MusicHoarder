@@ -134,4 +134,56 @@ describe('playbackSettingsStore', () => {
     });
     unsubscribe();
   });
+
+  it('persists equalizer settings, loads presets, switches to custom on band drag, clamps bounds, and resets to flat', async () => {
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    const seen: Array<{ enabled: boolean; preset: string; band0: number }> = [];
+    const unsubscribe = playbackSettingsStore.subscribeEqualizer((eq) =>
+      seen.push({ enabled: eq.enabled, preset: eq.preset, band0: eq.bands[0] })
+    );
+
+    expect(playbackSettingsStore.equalizer).toEqual({
+      enabled: false,
+      preset: 'flat',
+      bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    });
+
+    playbackSettingsStore.setEqualizerEnabled(true);
+    playbackSettingsStore.setEqualizerPreset('bass-boost');
+    expect(playbackSettingsStore.equalizerPreset).toBe('bass-boost');
+    expect(playbackSettingsStore.equalizerBands).toEqual([6, 5, 4, 2, 0, 0, 0, 0, 0, 0]);
+
+    // Dragging a band switches preset to custom and clamps to [-12, +12] dB
+    playbackSettingsStore.setEqualizerBand(0, 18);
+    expect(playbackSettingsStore.equalizerPreset).toBe('custom');
+    expect(playbackSettingsStore.equalizerBands[0]).toBe(12);
+
+    playbackSettingsStore.setEqualizerBand(9, -20);
+    expect(playbackSettingsStore.equalizerBands[9]).toBe(-12);
+
+    // Verify localStorage persistence and reload
+    const stored = storage.getItem('musichoarder.playback.equalizer.v1');
+    expect(stored).not.toBeNull();
+
+    playbackSettingsStore.resetEqualizer();
+    expect(playbackSettingsStore.equalizerPreset).toBe('flat');
+    expect(playbackSettingsStore.equalizerBands).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    storage.setItem('musichoarder.playback.equalizer.v1', stored!);
+    playbackSettingsStore.reloadFromStorage(storage);
+    expect(playbackSettingsStore.equalizer).toEqual({
+      enabled: true,
+      preset: 'custom',
+      bands: [12, 5, 4, 2, 0, 0, 0, 0, 0, -12]
+    });
+
+    expect(seen).toEqual([
+      { enabled: true, preset: 'flat', band0: 0 },
+      { enabled: true, preset: 'bass-boost', band0: 6 },
+      { enabled: true, preset: 'custom', band0: 12 },
+      { enabled: true, preset: 'custom', band0: 12 },
+      { enabled: true, preset: 'flat', band0: 0 }
+    ]);
+    unsubscribe();
+  });
 });

@@ -33,6 +33,12 @@ import {
 import { describeDevice } from '#lib/playback-sync/device.ts';
 import { computeTrackGain } from '#lib/audio/replay-gain.ts';
 import { equalPowerGains, resolveCrossfadeSeconds } from '#lib/audio/transitions.ts';
+import {
+  clampBandGainDb,
+  computeEqualizerHeadroomLinear,
+  EQUALIZER_BANDS,
+  EQUALIZER_PEAKING_Q
+} from '#lib/audio/equalizer.ts';
 import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
 import { previousAction } from '#lib/player-seek.ts';
 import { shuffleUpcoming, startShuffled, unshuffle } from '#lib/player-shuffle.ts';
@@ -1086,16 +1092,19 @@ function confirmSuspectedFormat() {
   });
 }
 
-// ── Web Audio Dual-Deck ReplayGain & Crossfade Pipeline ────────────────────
-// Routes each browser HTMLAudioElement deck through its own GainNode on a shared AudioContext so
-// per-track linear ReplayGain (both attenuation and boost with anti-clipping peak limiting) and
-// equal-power crossfade ramps apply independently to outgoing and incoming tracks. Connected
-// lazily when normalization or crossfade is enabled; once `createMediaElementSource` binds an
-// `<audio>` element it stays bound for the element's lifetime, so disabling normalization or
-// activating AirPlay falls back to unity `GainNode` gain (`1 * volumeState`) rather than
-// recreating the element mid-track.
+// ── Web Audio Dual-Deck ReplayGain, Equalizer & Crossfade Pipeline ─────────
+// Routes each browser HTMLAudioElement deck through 10 ISO BiquadFilterNodes (lowshelf at 31 Hz,
+// peaking filters from 62 Hz to 8 kHz, highshelf at 16 kHz) and its own output GainNode on a shared
+// AudioContext so per-track linear ReplayGain (both attenuation and boost with anti-clipping peak
+// limiting), equalizer shaping, and equal-power crossfade ramps apply independently to outgoing and
+// incoming tracks without modifying source files or server streams. Connected lazily when
+// normalization, the equalizer, or crossfade is enabled; once `createMediaElementSource` binds an
+// `<audio>` element it stays bound for the element's lifetime, so disabling EQ/normalization or
+// activating AirPlay zeroes all filter gains and falls back to unity `GainNode` gain
+// (`1 * volumeState`) rather than recreating the element mid-track.
 let audioCtx: AudioContext | null = null;
 const deckGainNodes = new WeakMap<PlayerAudio, GainNode>();
+const deckEqFilterChains: BiquadFilterNode[][] = [];
 let webAudioUnavailable = false;
 let airPlayWireless = false;
 
@@ -1158,10 +1167,31 @@ function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
     }
     const source = ctx.createMediaElementSource(el as HTMLAudioElement);
     const gain = ctx.createGain();
-    source.connect(gain);
+    const filters: BiquadFilterNode[] = [];
+    if (typeof ctx.createBiquadFilter === 'function') {
+      let previous: AudioNode = source;
+      for (const band of EQUALIZER_BANDS) {
+        const filter = ctx.createBiquadFilter();
+        filter.type = band.filterType;
+        filter.frequency.value = band.frequency;
+        if (band.filterType === 'peaking') {
+          filter.Q.value = EQUALIZER_PEAKING_Q;
+        }
+        filter.gain.value = 0;
+        previous.connect(filter);
+        previous = filter;
+        filters.push(filter);
+      }
+      previous.connect(gain);
+    } else {
+      source.connect(gain);
+    }
     gain.connect(ctx.destination);
     audioCtx = ctx;
     deckGainNodes.set(el, gain);
+    if (filters.length === EQUALIZER_BANDS.length) {
+      deckEqFilterChains.push(filters);
+    }
     return gain;
   } catch {
     webAudioUnavailable = true;
@@ -1169,16 +1199,35 @@ function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
   }
 }
 
-function applyDeckGain(el: PlayerAudio, effectiveGain: number, forceWebAudio = false) {
+function applyEqualizerFilters() {
+  const active = playbackSettingsStore.equalizerEnabled && !airPlayWireless;
+  const bands = playbackSettingsStore.equalizerBands;
+  for (const chain of deckEqFilterChains) {
+    for (let i = 0; i < chain.length; i++) {
+      chain[i].gain.value = active ? clampBandGainDb(bands[i] ?? 0) : 0;
+    }
+  }
+}
+
+function applyDeckGain(el: PlayerAudio, baseGain: number, forceWebAudio = false) {
   if (nativeEl) {
     el.volume = volumeState;
     return;
   }
 
-  const effective = Math.max(0, effectiveGain);
-  if ((forceWebAudio || playbackSettingsStore.enabled) && !airPlayWireless) {
+  const eqActive = playbackSettingsStore.equalizerEnabled && !airPlayWireless;
+  const eqHeadroom = eqActive
+    ? computeEqualizerHeadroomLinear(playbackSettingsStore.equalizerBands, true)
+    : 1;
+  const effective = Math.max(0, baseGain * eqHeadroom);
+  const wantsWebAudio =
+    (forceWebAudio || playbackSettingsStore.enabled || playbackSettingsStore.equalizerEnabled) &&
+    !airPlayWireless;
+
+  if (wantsWebAudio) {
     const node = ensureWebAudioGain(el);
     if (node) {
+      applyEqualizerFilters();
       el.volume = 1;
       node.gain.value = effective;
       if (audioCtx?.state === 'suspended' && !el.paused) {
@@ -1190,6 +1239,7 @@ function applyDeckGain(el: PlayerAudio, effectiveGain: number, forceWebAudio = f
 
   const existingNode = deckGainNodes.get(el);
   if (existingNode) {
+    applyEqualizerFilters();
     el.volume = 1;
     existingNode.gain.value = effective;
     if (audioCtx?.state === 'suspended' && !el.paused) {
@@ -1198,7 +1248,8 @@ function applyDeckGain(el: PlayerAudio, effectiveGain: number, forceWebAudio = f
     return;
   }
 
-  el.volume = Math.max(0, Math.min(1, effective));
+  // No audio graph, so no boost to leave headroom for.
+  el.volume = Math.max(0, Math.min(1, baseGain));
 }
 
 function applyCrossfadeGains(fade: ActiveCrossfade, progress: number) {
@@ -1519,7 +1570,20 @@ function onNormalizationSettingsChanged() {
   });
 }
 
+function onEqualizerSettingsChanged() {
+  untrack(() => {
+    applyCurrentGain();
+    if (nativeEl) {
+      nativeEl.setEqualizer(
+        playbackSettingsStore.equalizerEnabled,
+        playbackSettingsStore.equalizerBands
+      );
+    }
+  });
+}
+
 playbackSettingsStore.subscribe(onNormalizationSettingsChanged);
+playbackSettingsStore.subscribeEqualizer(onEqualizerSettingsChanged);
 
 function attachDeckListeners(el: PlayerAudio) {
   el.addEventListener('loadedmetadata', () => {
@@ -1718,6 +1782,10 @@ function ensureAudioEl(): PlayerAudio | null {
     native.onRemote = remoteCommand;
     nativeEl = native;
     airPlayAvailable = native.hasRoutePicker; // iOS's route sheet is always there to open
+    native.setEqualizer(
+      playbackSettingsStore.equalizerEnabled,
+      playbackSettingsStore.equalizerBands
+    );
     attachDeckListeners(el);
   } else {
     el = createWebAudioElement();
@@ -2521,6 +2589,26 @@ function addToQueue(song: PlayerSong, where: 'next' | 'last' = 'last'): QueueAdd
   const entry = { ...song };
   addedByHand.add(entry);
   applyQueueEdit(enqueue(queue, queueIndex, queuedBlock, [entry], where));
+  return 'queued';
+}
+
+function addManyToQueue(
+  songs: readonly PlayerSong[],
+  where: 'next' | 'last' = 'last'
+): QueueAddOutcome {
+  const playable = songs.filter((song) => canPlay(song));
+  if (playable.length === 0) return 'unavailable';
+  if (remoteView()) return 'elsewhere';
+  if (queueIndex < 0 || !currentSong) {
+    void startQueue(playable, 0);
+    return 'started';
+  }
+  const entries = playable.map((song) => {
+    const entry = { ...song };
+    addedByHand.add(entry);
+    return entry;
+  });
+  applyQueueEdit(enqueue(queue, queueIndex, queuedBlock, entries, where));
   return 'queued';
 }
 
@@ -3665,6 +3753,7 @@ export const playerStore = {
   saveForHandoff: () => persistPlayback(true),
   reconcileOfflineQueue,
   addToQueue,
+  addManyToQueue,
   removeFromQueue,
   restoreRemovedFromQueue,
   moveInQueue,

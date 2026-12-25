@@ -24,6 +24,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         CAPPluginMethod(name: "setCommands", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setRepeatMode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setTransitionSettings", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setEqualizer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ackRemote", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showRoutePicker", returnType: CAPPluginReturnPromise),
@@ -160,6 +161,13 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
                 preserveAlbumGapless: preserveAlbumGapless
             )
         }
+    }
+
+    @objc func setEqualizer(_ call: CAPPluginCall) {
+        let enabled = call.getBool("enabled") ?? false
+        let rawBands = call.getArray("bands") ?? []
+        let bands = rawBands.map { ($0 as? NSNumber)?.floatValue ?? 0 }
+        onMain(call) { $0.setEqualizer(enabled: enabled, bands: bands) }
     }
 
     @objc func ackRemote(_ call: CAPPluginCall) {

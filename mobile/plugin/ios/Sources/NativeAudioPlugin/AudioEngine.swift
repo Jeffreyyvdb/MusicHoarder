@@ -94,6 +94,7 @@ final class AudioEngine: NSObject {
 
     private var player = AVQueuePlayer()
     private var standbyPlayer = AVQueuePlayer()
+    private let equalizerBox = EqualizerStateBox()
     private var current: Entry?
     private var upcoming: [Entry] = []
     /// The URLs that started playing since the last load, in order; the last one is current.
@@ -346,12 +347,20 @@ final class AudioEngine: NSObject {
         current.track = track
         current.gainBox.gain = track.gain
         if !current.audioMixAttached, current.item.status == .readyToPlay,
-           let mix = ReplayGainTap.makeAudioMix(for: current.item, gainBox: current.gainBox) {
+           let mix = ReplayGainTap.makeAudioMix(
+               for: current.item,
+               gainBox: current.gainBox,
+               equalizerBox: equalizerBox
+           ) {
             current.item.audioMix = mix
             current.audioMixAttached = true
         }
         loadArtwork()
         updateNowPlaying()
+    }
+
+    func setEqualizer(enabled: Bool, bands: [Float]) {
+        equalizerBox.update(enabled: enabled, bands: bands)
     }
 
     func setRate(_ value: Float) {
@@ -725,7 +734,11 @@ final class AudioEngine: NSObject {
                     self.entryFailed(entry, error: item.error)
                 } else if item.status == .readyToPlay {
                     if !entry.audioMixAttached,
-                       let mix = ReplayGainTap.makeAudioMix(for: item, gainBox: entry.gainBox) {
+                       let mix = ReplayGainTap.makeAudioMix(
+                           for: item,
+                           gainBox: entry.gainBox,
+                           equalizerBox: self.equalizerBox
+                       ) {
                         item.audioMix = mix
                         entry.audioMixAttached = true
                     }
