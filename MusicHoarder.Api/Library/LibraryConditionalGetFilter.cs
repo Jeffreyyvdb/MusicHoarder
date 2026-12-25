@@ -41,7 +41,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         var etag = EtagFor(stamp, http.Request);
         if (IsHeldByClient(http.Request, etag))
         {
-            http.Response.Headers.ETag = etag.ToString();
+            SetValidator(http.Response, etag);
             http.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
@@ -53,7 +53,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         {
             result = await next(context);
             if (IsList(result))
-                http.Response.Headers.ETag = etag.ToString();
+                SetValidator(http.Response, etag);
             return result;
         }
 
@@ -67,13 +67,23 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         if (body is null)
             return result;
 
-        http.Response.Headers.ETag = etag.ToString();
+        SetValidator(http.Response, etag);
         return new StoredBodyResult(body);
     }
 
     /// <summary>Anything else the handler answers, a failure above all, must not go out carrying a tag.</summary>
     private static bool IsList(object? result) =>
         result is IResult and IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK };
+
+    /// <summary>
+    /// The browser may keep the list, but has to ask before every use: the next request can come from
+    /// another account on the same browser. A proxy in between may not keep it at all.
+    /// </summary>
+    private static void SetValidator(HttpResponse response, EntityTagHeaderValue etag)
+    {
+        response.Headers.ETag = etag.ToString();
+        response.Headers.CacheControl = "private, no-cache";
+    }
 
     /// <summary>
     /// Writes the handler's result into memory instead of the response, so the bytes can be kept.
