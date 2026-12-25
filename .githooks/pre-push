@@ -82,6 +82,7 @@ script_test_needs_jq() {
     scripts/test-looping-apply-verification.sh|\
     scripts/test-looping-validate-triage.sh|\
     scripts/test-pr-preview-ghcr-prune.sh|\
+    scripts/test-sync-dependabot-app-secrets-issue.sh|\
     scripts/test-sync-main-ruleset.sh|\
     scripts/test-sync-ruleset-drift-issue.sh)
       return 0
@@ -204,6 +205,10 @@ for file in "${changed[@]}"; do
         .github/workflows/dependabot-auto-merge.yml)
           add_script_test "scripts/test-dependabot-auto-merge.sh"
           ;;
+        .github/workflows/dependabot-app-secrets.yml)
+          add_script_test "scripts/test-dependabot-auto-merge.sh"
+          add_script_test "scripts/test-sync-dependabot-app-secrets-issue.sh"
+          ;;
         .github/workflows/pr-preview.yml)
           add_script_test "scripts/test-pr-preview-ghcr-prune.sh"
           ;;
@@ -279,6 +284,9 @@ for file in "${changed[@]}"; do
       ;;
     scripts/sync-ruleset-drift-issue.sh|scripts/test-sync-ruleset-drift-issue.sh)
       add_script_test "scripts/test-sync-ruleset-drift-issue.sh"
+      ;;
+    scripts/sync-dependabot-app-secrets-issue.sh|scripts/test-sync-dependabot-app-secrets-issue.sh)
+      add_script_test "scripts/test-sync-dependabot-app-secrets-issue.sh"
       ;;
     scripts/test-pr-preview-ghcr-prune.sh)
       add_script_test "scripts/test-pr-preview-ghcr-prune.sh"
