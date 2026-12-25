@@ -7,6 +7,7 @@
     ArrowDownToLine,
     ArrowUpDown,
     AudioLines,
+    CheckSquare,
     ChevronRight,
     FileText,
     HardDrive,
@@ -27,6 +28,7 @@
   import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import TrackList from '#lib/components/file-browser/TrackList.svelte';
+  import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
   import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
   import LibrarySearchEmptyStateV2 from '#lib/components/v2/LibrarySearchEmptyStateV2.svelte';
@@ -68,6 +70,7 @@
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { createTrackSelection } from '#lib/track-selection.svelte.ts';
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
@@ -213,6 +216,21 @@
 
   const tracksSelectedId = $derived(songDetail.isOpen ? (songDetail.target?.songId ?? null) : null);
 
+  let bulkBar = $state<BulkTrackActionBar | undefined>(undefined);
+  const selection = createTrackSelection({
+    tracks: () => listView.sorted,
+    onBeforeEscapeClear: () => bulkBar?.handoffOnDismiss()
+  });
+
+  function toggleSelectionMode() {
+    if (selection.active) {
+      bulkBar?.handoffOnDismiss();
+      selection.clear();
+    } else {
+      selection.enterMode();
+    }
+  }
+
   function playListFrom(song: ApiSong) {
     const list = queueSongs(song);
     playQueue(
@@ -299,6 +317,8 @@
     error: () => Boolean(loadError && songCount === 0)
   });
 </script>
+
+<svelte:window onkeydown={(e) => void selection.handleKeydown(e)} />
 
 {#snippet searchField()}
   <!-- Warm the search cache before typing starts, so the first keystroke only has to assemble
@@ -458,6 +478,29 @@
           trailing={downloadButton}
         />
       {/if}
+      {#if listView.sorted.length > 0}
+        {#if compact}
+          <Button
+            variant={selection.active ? 'secondary' : 'ghost'}
+            size="sm"
+            onclick={toggleSelectionMode}
+            class="h-9 rounded-full px-3 text-xs font-medium"
+          >
+            {selection.active ? 'Done' : 'Select'}
+          </Button>
+        {:else}
+          <Button
+            variant={selection.active ? 'secondary' : 'ghost'}
+            size="icon"
+            aria-pressed={selection.active}
+            aria-label="Select tracks"
+            title="Select tracks"
+            onclick={toggleSelectionMode}
+          >
+            <CheckSquare />
+          </Button>
+        {/if}
+      {/if}
       {@render tracksMenu()}
     {/snippet}
   </PageToolbarV2>
@@ -613,10 +656,12 @@
       {playbackSource}
       {isLoading}
       selectedId={tracksSelectedId}
+      {selection}
       onSelect={selectTrack}
       onActivate={compact ? activateListTrack : undefined}
       header={tracksHeader}
       empty={tracksEmpty}
     />
+    <BulkTrackActionBar bind:this={bulkBar} {selection} totalCount={listView.sorted.length} />
   </div>
 {/if}
