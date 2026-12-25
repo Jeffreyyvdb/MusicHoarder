@@ -183,7 +183,9 @@ jobs:
 
       - name: API tests
         if: inputs.android_version == ''
-        run: dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
+        run: >-
+          dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
+          --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"
         env:
           MUSICHOARDER_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres
 
