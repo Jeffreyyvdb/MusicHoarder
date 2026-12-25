@@ -134,11 +134,16 @@ final class AudioEngine implements Player.Listener {
     /** How long the page has to pick up a notification command before it is carried out here. */
     private static final long REMOTE_ACK_TIMEOUT_MS = 500;
     private static final long TICK_MS = 1000;
+    private static final long CROSSFADE_POLL_MS = 250;
+    private static final long CROSSFADE_STEP_MS = 50;
 
     private final ExoPlayer player;
+    private final ExoPlayer fadeOutPlayer;
     private final Player sessionPlayer;
     private final EqualizerAudioProcessor equalizerProcessor = new EqualizerAudioProcessor();
+    private final EqualizerAudioProcessor fadeOutEqualizerProcessor = new EqualizerAudioProcessor();
     private final ReplayGainAudioProcessor gainProcessor = new ReplayGainAudioProcessor();
+    private final ReplayGainAudioProcessor fadeOutGainProcessor = new ReplayGainAudioProcessor();
     private final DataSource.Factory dataSourceFactory;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final WidgetPublisher widgets;
@@ -176,6 +181,13 @@ final class AudioEngine implements Player.Listener {
         System::currentTimeMillis,
         this::pauseForSleepTimer
     );
+    private float userVolume = 1.0f;
+    private String repeatMode = "off";
+    private double crossfadeSeconds = 0.0;
+    private boolean preserveAlbumGapless = true;
+    private boolean crossfadeActive = false;
+    private long crossfadeStartedAtMs = 0L;
+    private double crossfadeDurationSeconds = 0.0;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -186,11 +198,86 @@ final class AudioEngine implements Player.Listener {
         }
     };
 
+    private final Runnable crossfadeMonitor = new Runnable() {
+        @Override
+        public void run() {
+            if (!loaded || !player.isPlaying()) return;
+            maybeStartCrossfade();
+            if (player.isPlaying() && crossfadeSeconds > 0.0) {
+                handler.postDelayed(this, CROSSFADE_POLL_MS);
+            }
+        }
+    };
+
+    private final Runnable crossfadeStep = new Runnable() {
+        @Override
+        public void run() {
+            if (!crossfadeActive) return;
+            double elapsed = Math.max(0.0, (System.currentTimeMillis() - crossfadeStartedAtMs) / 1000.0);
+            double progress = Math.min(1.0, elapsed / crossfadeDurationSeconds);
+            float[] gains = equalPowerGains(progress);
+            fadeOutPlayer.setVolume(userVolume * gains[0]);
+            player.setVolume(userVolume * gains[1]);
+            if (progress >= 1.0) {
+                cancelCrossfade();
+            } else {
+                handler.postDelayed(this, CROSSFADE_STEP_MS);
+            }
+        }
+    };
+
     AudioEngine(Context context) {
         OkHttpClient client = AuthorisedHttp.client();
         dataSourceFactory = new DefaultDataSource.Factory(context, new OkHttpDataSource.Factory(client));
 
-        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(context) {
+        DefaultRenderersFactory renderersFactory = createRenderersFactory(
+            context,
+            equalizerProcessor,
+            gainProcessor
+        );
+        DefaultRenderersFactory fadeOutRenderersFactory = createRenderersFactory(
+            context,
+            fadeOutEqualizerProcessor,
+            fadeOutGainProcessor
+        );
+
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build();
+
+        player = new ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus= */true)
+            // Pause when the headphones are yanked out, like every other music app.
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build();
+        player.addListener(this);
+
+        // Secondary deck used solely to fade out the outgoing track during overlapping crossfades
+        // so `player` remains bound to MediaSession and handles audio focus cleanly.
+        fadeOutPlayer = new ExoPlayer.Builder(context, fadeOutRenderersFactory)
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus= */false)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build();
+
+        sessionPlayer = new SessionPlayer(player);
+        // A new engine holds nothing: whatever the widget says a previous one was doing is over.
+        widgets = WidgetPublisher.get(context);
+        skips = SkipOutbox.get(context);
+        downloads = DownloadCenter.get(context);
+        downloads.addFilesChangedListener(filesChangedListener);
+        widgets.demote();
+    }
+
+    private static DefaultRenderersFactory createRenderersFactory(
+        Context context,
+        EqualizerAudioProcessor eqProcessor,
+        ReplayGainAudioProcessor replayGainProcessor
+    ) {
+        return new DefaultRenderersFactory(context) {
             @Nullable
             @Override
             protected AudioSink buildAudioSink(
@@ -201,29 +288,10 @@ final class AudioEngine implements Player.Listener {
                 return new DefaultAudioSink.Builder(ctx)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(new AudioProcessor[] { equalizerProcessor, gainProcessor })
+                    .setAudioProcessors(new AudioProcessor[] { eqProcessor, replayGainProcessor })
                     .build();
             }
         };
-
-        player = new ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
-            .setAudioAttributes(
-                new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                /* handleAudioFocus= */true
-            )
-            // Pause when the headphones are yanked out, like every other music app.
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build();
-        player.addListener(this);
-        sessionPlayer = new SessionPlayer(player);
-        // A new engine holds nothing: whatever the widget says a previous one was doing is over.
-        widgets = WidgetPublisher.get(context);
-        skips = SkipOutbox.get(context);
-        downloads = DownloadCenter.get(context);
-        downloads.addFilesChangedListener(filesChangedListener);
-        widgets.demote();
     }
 
     /** The player as the media session sees it: its commands go to the page first. */
@@ -250,17 +318,20 @@ final class AudioEngine implements Player.Listener {
 
     void release() {
         sleepTimer.clear();
+        cancelCrossfade();
         downloads.removeFilesChangedListener(filesChangedListener);
         widgets.demote();
         handler.removeCallbacksAndMessages(null);
         player.removeListener(this);
         player.release();
+        fadeOutPlayer.release();
     }
 
     // What the page asks for
 
     /** Replace whatever is loaded with `track`, at `position`, playing or not. */
     void load(Track track, double position, boolean autoplay, int loadId, int seq) {
+        cancelCrossfade();
         this.loadId = loadId;
         this.seq = seq;
         trail.clear();
@@ -319,6 +390,10 @@ final class AudioEngine implements Player.Listener {
                 player.replaceMediaItem(first + keep, resolved);
             }
             keep++;
+        }
+        boolean queueChanged = (first + keep < count) || (keep < wanted);
+        if (queueChanged) {
+            cancelCrossfade();
         }
         if (first + keep < count) player.removeMediaItems(first + keep, count);
         ArrayList<MediaItem> added = new ArrayList<>();
@@ -385,6 +460,7 @@ final class AudioEngine implements Player.Listener {
     }
 
     void pause(int seq) {
+        cancelCrossfade();
         this.seq = seq;
         if (!loaded) return;
         player.pause();
@@ -392,6 +468,7 @@ final class AudioEngine implements Player.Listener {
     }
 
     void seek(double time, int seq) {
+        cancelCrossfade();
         this.seq = seq;
         if (!loaded) return;
         if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
@@ -402,18 +479,162 @@ final class AudioEngine implements Player.Listener {
 
     void setRate(float rate) {
         player.setPlaybackSpeed(rate); // speed only: a slowed song keeps its pitch
+        if (crossfadeActive) fadeOutPlayer.setPlaybackSpeed(rate);
     }
 
     void setEqualizer(boolean enabled, float[] bands) {
         equalizerProcessor.setEqualizer(enabled, bands);
+        fadeOutEqualizerProcessor.setEqualizer(enabled, bands);
     }
 
     void setVolume(float volume) {
-        player.setVolume(volume);
+        userVolume = Float.isFinite(volume) ? Math.max(0f, Math.min(1f, volume)) : 1.0f;
+        if (crossfadeActive) {
+            double elapsed = Math.max(0.0, (System.currentTimeMillis() - crossfadeStartedAtMs) / 1000.0);
+            double progress = Math.min(1.0, elapsed / crossfadeDurationSeconds);
+            float[] gains = equalPowerGains(progress);
+            fadeOutPlayer.setVolume(userVolume * gains[0]);
+            player.setVolume(userVolume * gains[1]);
+        } else {
+            player.setVolume(userVolume);
+        }
     }
 
     void setRepeatMode(String mode) {
-        player.setRepeatMode("one".equals(mode) ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+        repeatMode = ("all".equals(mode) || "one".equals(mode)) ? mode : "off";
+        if ("one".equals(repeatMode)) cancelCrossfade();
+        player.setRepeatMode("one".equals(repeatMode) ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+    }
+
+    void setTransitionSettings(double crossfadeSeconds, boolean preserveAlbumGapless) {
+        this.crossfadeSeconds = Double.isFinite(crossfadeSeconds) && crossfadeSeconds > 0.0
+            ? Math.min(12.0, Math.max(0.0, crossfadeSeconds))
+            : 0.0;
+        this.preserveAlbumGapless = preserveAlbumGapless;
+        if (this.crossfadeSeconds <= 0.0) {
+            cancelCrossfade();
+            handler.removeCallbacks(crossfadeMonitor);
+        } else if (loaded && player.isPlaying()) {
+            handler.removeCallbacks(crossfadeMonitor);
+            handler.postDelayed(crossfadeMonitor, CROSSFADE_POLL_MS);
+        }
+    }
+
+    static double effectiveCrossfadeSeconds(
+        double crossfadeSeconds,
+        boolean preserveAlbumGapless,
+        String repeatMode,
+        @Nullable String currentAlbum,
+        @Nullable String nextAlbum,
+        double currentDurationSeconds,
+        double nextDurationSeconds
+    ) {
+        double configured = Double.isFinite(crossfadeSeconds) && crossfadeSeconds > 0.0
+            ? Math.min(12.0, Math.max(0.0, crossfadeSeconds))
+            : 0.0;
+        if (configured <= 0.0) return 0.0;
+        if ("one".equals(repeatMode)) return 0.0;
+        if (preserveAlbumGapless) {
+            String a = currentAlbum == null ? "" : currentAlbum.trim().toLowerCase(java.util.Locale.ROOT);
+            String b = nextAlbum == null ? "" : nextAlbum.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!a.isEmpty() && a.equals(b)) return 0.0;
+        }
+        double minDuration = configured * 2.0;
+        if (Double.isFinite(currentDurationSeconds) && currentDurationSeconds > 0.0 && currentDurationSeconds < minDuration) {
+            return 0.0;
+        }
+        if (Double.isFinite(nextDurationSeconds) && nextDurationSeconds > 0.0 && nextDurationSeconds < minDuration) {
+            return 0.0;
+        }
+        return configured;
+    }
+
+    static float[] equalPowerGains(double progress) {
+        double t = Double.isFinite(progress) ? Math.max(0.0, Math.min(1.0, progress)) : 1.0;
+        double angle = t * Math.PI * 0.5;
+        return new float[] { (float) Math.cos(angle), (float) Math.sin(angle) };
+    }
+
+    private void maybeStartCrossfade() {
+        if (crossfadeActive || !loaded || crossfadeSeconds <= 0.0 || "one".equals(repeatMode) || !player.isPlaying()) {
+            return;
+        }
+        if ("end_of_track".equals(sleepTimer.mode())) return; // the next song must not start
+        int currentIndex = player.getCurrentMediaItemIndex();
+        if (currentIndex + 1 >= player.getMediaItemCount()) return;
+        long durationMs = player.getDuration();
+        if (durationMs == C.TIME_UNSET || durationMs <= 0) return;
+
+        MediaItem currentItem = player.getMediaItemAt(currentIndex);
+        MediaItem nextItem = player.getMediaItemAt(currentIndex + 1);
+        Track currentTrack = Track.of(currentItem);
+        Track nextTrack = Track.of(nextItem);
+        if (currentTrack == null || nextTrack == null) return;
+
+        double durationSec = durationMs / 1000.0;
+        double nextDurationSec = 0.0;
+        androidx.media3.common.Timeline timeline = player.getCurrentTimeline();
+        if (!timeline.isEmpty() && currentIndex + 1 < timeline.getWindowCount()) {
+            long nextMs = timeline.getWindow(currentIndex + 1, new androidx.media3.common.Timeline.Window()).getDurationMs();
+            if (nextMs != C.TIME_UNSET && nextMs > 0) {
+                nextDurationSec = nextMs / 1000.0;
+            }
+        }
+        double effective = effectiveCrossfadeSeconds(
+            crossfadeSeconds,
+            preserveAlbumGapless,
+            repeatMode,
+            currentTrack.album,
+            nextTrack.album,
+            durationSec,
+            nextDurationSec
+        );
+        if (effective <= 0.0) return;
+
+        long positionMs = Math.max(0L, player.getCurrentPosition());
+        double remainingSec = (durationMs - positionMs) / 1000.0;
+        if (remainingSec <= 0.0 || remainingSec > effective) return;
+
+        startCrossfade(currentIndex, currentTrack, nextTrack, positionMs, effective);
+    }
+
+    private void startCrossfade(
+        int currentIndex,
+        Track outgoingTrack,
+        Track incomingTrack,
+        long outgoingPositionMs,
+        double durationSeconds
+    ) {
+        cancelCrossfade();
+
+        fadeOutGainProcessor.setGain(outgoingTrack.gain);
+        fadeOutPlayer.setPlaybackSpeed(player.getPlaybackParameters().speed);
+        fadeOutPlayer.setVolume(userVolume);
+        fadeOutPlayer.setMediaItem(resolveMediaItem(outgoingTrack), outgoingPositionMs);
+        fadeOutPlayer.prepare();
+        fadeOutPlayer.play();
+
+        crossfadeActive = true;
+        crossfadeStartedAtMs = System.currentTimeMillis();
+        crossfadeDurationSeconds = durationSeconds;
+
+        player.setVolume(0f);
+        gainProcessor.setGain(incomingTrack.gain);
+        player.removeMediaItems(0, currentIndex + 1);
+        trail.add(incomingTrack.url);
+        emitState(true);
+
+        handler.postDelayed(crossfadeStep, CROSSFADE_STEP_MS);
+    }
+
+    private void cancelCrossfade() {
+        handler.removeCallbacks(crossfadeStep);
+        if (!crossfadeActive) return;
+        crossfadeActive = false;
+        fadeOutPlayer.stop();
+        fadeOutPlayer.clearMediaItems();
+        fadeOutPlayer.setVolume(userVolume);
+        player.setVolume(userVolume);
     }
 
     void setSleepTimer(String mode, @Nullable Long endsAtMs) {
@@ -427,6 +648,7 @@ final class AudioEngine implements Player.Listener {
      * takes for a song's end: it clears its own timer there and stays on this song.
      */
     private void finishAtEndOfTrack() {
+        cancelCrossfade();
         player.setPauseAtEndOfMediaItems(false);
         endedAtTail = true;
         player.pause();
@@ -442,12 +664,14 @@ final class AudioEngine implements Player.Listener {
     }
 
     private void pauseForSleepTimer() {
+        cancelCrossfade();
         if (!loaded) return;
         player.pause();
         emitState();
     }
 
     void stop() {
+        cancelCrossfade();
         loadId += 1;
         loaded = false;
         endedAtTail = false;
@@ -457,6 +681,7 @@ final class AudioEngine implements Player.Listener {
         trail.clear();
         pendingRemotes.clear();
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(crossfadeMonitor);
         // The last track stays on the widget, but nothing here can act on a press any more.
         widgets.demote();
         player.stop();
@@ -587,6 +812,7 @@ final class AudioEngine implements Player.Listener {
 
     @Override
     public void onPlayerError(@NonNull PlaybackException error) {
+        cancelCrossfade();
         if (!loaded) return;
         // 3xxx are parsing errors and 4xxx decoding errors: the file, not the fetching of it.
         boolean format = error.errorCode >= 3000 && error.errorCode < 5000;
@@ -602,7 +828,11 @@ final class AudioEngine implements Player.Listener {
     @Override
     public void onIsPlayingChanged(boolean isPlaying) {
         handler.removeCallbacks(tick);
-        if (isPlaying) handler.postDelayed(tick, TICK_MS);
+        handler.removeCallbacks(crossfadeMonitor);
+        if (isPlaying) {
+            handler.postDelayed(tick, TICK_MS);
+            if (crossfadeSeconds > 0.0) handler.postDelayed(crossfadeMonitor, CROSSFADE_POLL_MS);
+        }
         emitState();
     }
 
@@ -724,6 +954,7 @@ final class AudioEngine implements Player.Listener {
                 pause(seq);
                 break;
             case "next":
+                cancelCrossfade();
                 if (player.hasNextMediaItem()) {
                     Track.SkipOwner owner = Track.skipOwnerOf(player.getCurrentMediaItem());
                     if (owner != null) {

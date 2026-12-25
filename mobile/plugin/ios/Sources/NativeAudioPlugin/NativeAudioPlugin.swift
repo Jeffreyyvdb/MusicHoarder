@@ -24,6 +24,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         CAPPluginMethod(name: "setCommands", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setRepeatMode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setSleepTimer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setTransitionSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setEqualizer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ackRemote", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
@@ -156,6 +157,17 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         let mode = call.getString("mode") ?? "off"
         let endsAtMs = call.getDouble("endsAtMs")
         onMain(call) { $0.setSleepTimer(mode: mode, endsAtMs: endsAtMs) }
+    }
+
+    @objc func setTransitionSettings(_ call: CAPPluginCall) {
+        let crossfadeSeconds = call.getDouble("crossfadeSeconds") ?? 0
+        let preserveAlbumGapless = call.getBool("preserveAlbumGapless") ?? true
+        onMain(call) {
+            $0.setTransitionSettings(
+                crossfadeSeconds: crossfadeSeconds,
+                preserveAlbumGapless: preserveAlbumGapless
+            )
+        }
     }
 
     @objc func setEqualizer(_ call: CAPPluginCall) {

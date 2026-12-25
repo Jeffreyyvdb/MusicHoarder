@@ -18,6 +18,7 @@ import { nativePlatform } from '#lib/native/shell.ts';
 import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import {
   createNativeAudio,
+  transitionsAvailable,
   type NativeAudio,
   type NativeSleepTimer,
   type NativeTrack,
@@ -33,6 +34,7 @@ import {
 } from '#lib/player-snapshot.ts';
 import { describeDevice } from '#lib/playback-sync/device.ts';
 import { computeTrackGain } from '#lib/audio/replay-gain.ts';
+import { equalPowerGains, resolveCrossfadeSeconds } from '#lib/audio/transitions.ts';
 import {
   clampBandGainDb,
   computeEqualizerHeadroomLinear,
@@ -600,6 +602,10 @@ function syncNativeQueue() {
     native.setCommands(remoteAvailable('next'), remoteAvailable('previous'));
     native.setRepeatMode(repeatMode);
     native.setSleepTimer(nativeSleepTimerPayload());
+    native.setTransitions({
+      crossfadeSeconds: playbackSettingsStore.crossfadeSeconds,
+      preserveAlbumGapless: playbackSettingsStore.preserveAlbumGapless && !shuffleOn
+    });
     const upcoming: NativeTrack[] = [];
     if (queueIndex >= 0 && queue.length > 0) {
       if (repeatMode === 'all') {
@@ -770,6 +776,9 @@ function songFinished(el: PlayerAudio) {
   sourceFinished = true;
   if (!canAdvance()) {
     localPause();
+    return;
+  }
+  if (!nativeEl && tryGaplessStandbyHandoff(el)) {
     return;
   }
   el.pause(); // a paused element that has not ended keeps the audio session
@@ -985,7 +994,10 @@ function typeCheck(): ((type: string) => string) | null {
 }
 
 /** The URL of `song` at full quality: the file as it is, unless this browser cannot play it. */
-function originalSourceFor(song: PlayerSong): { url: string; converted: boolean } {
+function originalSourceFor(song: PlayerSong): {
+  url: string;
+  converted: boolean;
+} {
   return !isCatalogSong(song) && needsConversion(song.format, typeCheck(), unplayableFormats())
     ? { url: convertedStreamUrl(song.streamUrl), converted: true }
     : { url: song.streamUrl, converted: false };
@@ -995,7 +1007,10 @@ function originalSourceFor(song: PlayerSong): { url: string; converted: boolean 
  * The URL to load for `song` here: transcoded while a quality cap applies, else the original. A
  * downloaded song is never capped: the device finds its file by the URL it was downloaded from.
  */
-function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } {
+function streamSourceFor(song: PlayerSong): {
+  url: string;
+  converted: boolean;
+} {
   const activeQuality = playbackQualityStore.activeQuality;
   if (activeQuality !== 'original' && !isCatalogSong(song) && !isDownloaded(song.id)) {
     const codec = preferredTranscodeFormat({
@@ -1078,7 +1093,9 @@ function fallBackToConverted(): boolean {
       ? {
           songId: song.id,
           format: song.format,
-          originalReachable: fetch(song.streamUrl, { headers: { Range: 'bytes=0-0' } }).then(
+          originalReachable: fetch(song.streamUrl, {
+            headers: { Range: 'bytes=0-0' }
+          }).then(
             (res) => res.ok,
             () => false
           )
@@ -1105,26 +1122,62 @@ function confirmSuspectedFormat() {
   });
 }
 
-// ── Web Audio ReplayGain + 10-Band Graphic Equalizer ───────────────────────
-// Routes the browser's HTMLAudioElement through 10 ISO BiquadFilterNodes (lowshelf at 31 Hz,
-// peaking filters from 62 Hz to 8 kHz, highshelf at 16 kHz) and an output GainNode so per-track
-// ReplayGain scaling and equalizer shaping apply locally without modifying source files or server
-// streams. Connected lazily when normalization or the equalizer is enabled; once
-// `createMediaElementSource` binds the singleton `<audio>` element it stays bound for the
-// element's lifetime, so disabling EQ/normalization or activating AirPlay zeroes all filter gains
-// and falls back to unity `GainNode` gain (`1 * volumeState`) rather than recreating the element.
+// ── Web Audio Dual-Deck ReplayGain, Equalizer & Crossfade Pipeline ─────────
+// Routes each browser HTMLAudioElement deck through 10 ISO BiquadFilterNodes (lowshelf at 31 Hz,
+// peaking filters from 62 Hz to 8 kHz, highshelf at 16 kHz) and its own output GainNode on a shared
+// AudioContext so per-track linear ReplayGain (both attenuation and boost with anti-clipping peak
+// limiting), equalizer shaping, and equal-power crossfade ramps apply independently to outgoing and
+// incoming tracks without modifying source files or server streams. Connected lazily when
+// normalization, the equalizer, or crossfade is enabled; once `createMediaElementSource` binds an
+// `<audio>` element it stays bound for the element's lifetime, so disabling EQ/normalization or
+// activating AirPlay zeroes all filter gains and falls back to unity `GainNode` gain
+// (`1 * volumeState`) rather than recreating the element mid-track.
 let audioCtx: AudioContext | null = null;
-let eqFilterNodes: BiquadFilterNode[] = [];
-let gainNode: GainNode | null = null;
-let webAudioElement: PlayerAudio | null = null;
+const deckGainNodes = new WeakMap<PlayerAudio, GainNode>();
+const deckEqFilterChains: BiquadFilterNode[][] = [];
 let webAudioUnavailable = false;
 let airPlayWireless = false;
+
+/** Standby deck preloading and active crossfade state (web only; native uses its own engine). */
+const PRELOAD_LEAD_SECONDS = 15;
+const CROSSFADE_TICK_MS = 50;
+
+interface StandbyDeckState {
+  el: PlayerAudio | null;
+  song: PlayerSong;
+  queueIndex: number;
+  url: string;
+  converted: boolean;
+  preflightGen: number;
+  preflightPromise?: Promise<Response>;
+  preflightOk: boolean;
+  ready: boolean;
+  failed: boolean;
+}
+
+interface ActiveCrossfade {
+  outgoingEl: PlayerAudio;
+  incomingEl: PlayerAudio;
+  outgoingSong: PlayerSong;
+  outgoingIndex: number;
+  incomingSong: PlayerSong;
+  incomingIndex: number;
+  durationSeconds: number;
+  startedAtMs: number;
+  timer: ReturnType<typeof setInterval> | null;
+}
+
+let standbyAudioEl: PlayerAudio | null = null;
+let standby: StandbyDeckState | null = null;
+let standbyPreflightGen = 0;
+let activeCrossfade: ActiveCrossfade | null = null;
 
 function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
   if (nativeEl || webAudioUnavailable || airPlayWireless || typeof window === 'undefined') {
     return null;
   }
-  if (gainNode && webAudioElement === el) return gainNode;
+  const existing = deckGainNodes.get(el);
+  if (existing) return existing;
   const AudioContextCtor =
     window.AudioContext ??
     (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -1133,13 +1186,13 @@ function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
     return null;
   }
   try {
-    const ctx = new AudioContextCtor();
+    const ctx = audioCtx ?? new AudioContextCtor();
     if (
       typeof ctx.createMediaElementSource !== 'function' ||
       typeof ctx.createGain !== 'function'
     ) {
       webAudioUnavailable = true;
-      void ctx.close?.().catch(() => {});
+      if (!audioCtx) void ctx.close?.().catch(() => {});
       return null;
     }
     const source = ctx.createMediaElementSource(el as HTMLAudioElement);
@@ -1165,9 +1218,10 @@ function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
     }
     gain.connect(ctx.destination);
     audioCtx = ctx;
-    eqFilterNodes = filters;
-    gainNode = gain;
-    webAudioElement = el;
+    deckGainNodes.set(el, gain);
+    if (filters.length === EQUALIZER_BANDS.length) {
+      deckEqFilterChains.push(filters);
+    }
     return gain;
   } catch {
     webAudioUnavailable = true;
@@ -1176,19 +1230,16 @@ function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
 }
 
 function applyEqualizerFilters() {
-  if (eqFilterNodes.length !== EQUALIZER_BANDS.length) return;
   const active = playbackSettingsStore.equalizerEnabled && !airPlayWireless;
   const bands = playbackSettingsStore.equalizerBands;
-  for (let i = 0; i < eqFilterNodes.length; i++) {
-    eqFilterNodes[i].gain.value = active ? clampBandGainDb(bands[i] ?? 0) : 0;
+  for (const chain of deckEqFilterChains) {
+    for (let i = 0; i < chain.length; i++) {
+      chain[i].gain.value = active ? clampBandGainDb(bands[i] ?? 0) : 0;
+    }
   }
 }
 
-function applyCurrentGain() {
-  const nextGain = currentSong && !airPlayWireless ? trackGainFor(currentSong, queueIndex) : 1;
-  const el = audioEl;
-  if (!el) return;
-
+function applyDeckGain(el: PlayerAudio, baseGain: number, forceWebAudio = false) {
   if (nativeEl) {
     el.volume = volumeState;
     return;
@@ -1198,9 +1249,10 @@ function applyCurrentGain() {
   const eqHeadroom = eqActive
     ? computeEqualizerHeadroomLinear(playbackSettingsStore.equalizerBands, true)
     : 1;
-  const effective = Math.max(0, volumeState * nextGain * eqHeadroom);
+  const effective = Math.max(0, baseGain * eqHeadroom);
   const wantsWebAudio =
-    (playbackSettingsStore.enabled || playbackSettingsStore.equalizerEnabled) && !airPlayWireless;
+    (forceWebAudio || playbackSettingsStore.enabled || playbackSettingsStore.equalizerEnabled) &&
+    !airPlayWireless;
 
   if (wantsWebAudio) {
     const node = ensureWebAudioGain(el);
@@ -1215,10 +1267,11 @@ function applyCurrentGain() {
     }
   }
 
-  if (gainNode && webAudioElement === el) {
+  const existingNode = deckGainNodes.get(el);
+  if (existingNode) {
     applyEqualizerFilters();
     el.volume = 1;
-    gainNode.gain.value = effective;
+    existingNode.gain.value = effective;
     if (audioCtx?.state === 'suspended' && !el.paused) {
       void audioCtx.resume().catch(() => {});
     }
@@ -1226,14 +1279,326 @@ function applyCurrentGain() {
   }
 
   // No audio graph, so no boost to leave headroom for.
-  el.volume = Math.max(0, Math.min(1, volumeState * nextGain));
+  el.volume = Math.max(0, Math.min(1, baseGain));
+}
+
+function applyCrossfadeGains(fade: ActiveCrossfade, progress: number) {
+  const { outgoing, incoming } = equalPowerGains(progress);
+  const outgoingTrackGain = !airPlayWireless
+    ? trackGainFor(fade.outgoingSong, fade.outgoingIndex)
+    : 1;
+  const incomingTrackGain = !airPlayWireless
+    ? trackGainFor(fade.incomingSong, fade.incomingIndex)
+    : 1;
+  applyDeckGain(fade.outgoingEl, volumeState * outgoingTrackGain * outgoing, true);
+  applyDeckGain(fade.incomingEl, volumeState * incomingTrackGain * incoming, true);
+}
+
+function applyCurrentGain() {
+  const el = audioEl;
+  if (!el) return;
+
+  if (nativeEl) {
+    el.volume = volumeState;
+    return;
+  }
+
+  if (activeCrossfade) {
+    if (airPlayWireless) {
+      cancelCrossfade();
+    } else {
+      const elapsed = Math.max(0, (Date.now() - activeCrossfade.startedAtMs) / 1000);
+      const progress = Math.min(1, elapsed / activeCrossfade.durationSeconds);
+      applyCrossfadeGains(activeCrossfade, progress);
+      return;
+    }
+  }
+
+  const nextGain = currentSong && !airPlayWireless ? trackGainFor(currentSong, queueIndex) : 1;
+  applyDeckGain(el, volumeState * nextGain);
+}
+
+function detachDeck(el: PlayerAudio) {
+  el.pause();
+  el.removeAttribute('src');
+  el.load();
+}
+
+function resetStandbyDeck() {
+  standbyPreflightGen += 1;
+  const prev = standby;
+  standby = null;
+  if (standbyAudioEl && standbyAudioEl !== activeCrossfade?.outgoingEl) {
+    if (prev || standbyAudioEl.src) {
+      detachDeck(standbyAudioEl);
+    }
+  }
+}
+
+function stopCrossfade(resetActiveGain: boolean) {
+  const fade = activeCrossfade;
+  if (!fade) return;
+  activeCrossfade = null;
+  if (fade.timer !== null) {
+    clearInterval(fade.timer);
+  }
+  const outgoingNode = deckGainNodes.get(fade.outgoingEl);
+  if (outgoingNode) outgoingNode.gain.value = 0;
+  detachDeck(fade.outgoingEl);
+  if (resetActiveGain) applyCurrentGain();
+}
+
+function cancelCrossfade() {
+  stopCrossfade(true);
+}
+
+function finishCrossfade() {
+  stopCrossfade(true);
+}
+
+function nextQueueTarget(): { song: PlayerSong; index: number } | null {
+  if (repeatMode === 'one' || queueIndex < 0 || queue.length === 0) return null;
+  if (queueIndex < queue.length - 1) {
+    return { song: queue[queueIndex + 1], index: queueIndex + 1 };
+  }
+  if (repeatMode === 'all') {
+    return { song: queue[0], index: 0 };
+  }
+  return null;
+}
+
+function isStandbyMatchingTarget(
+  state: StandbyDeckState | null,
+  target: { song: PlayerSong; index: number } | null
+): state is StandbyDeckState {
+  if (!state || !target || state.failed) return false;
+  return (
+    state.song.id === target.song.id &&
+    state.song.streamUrl === target.song.streamUrl &&
+    state.queueIndex === target.index
+  );
+}
+
+function maybePreloadNextTrack(activeEl: PlayerAudio) {
+  if (nativeEl || airPlayWireless || !wantsPlayback || !currentSong || activeCrossfade) return;
+  if (!transitionsAvailable()) return;
+  if (!Number.isFinite(activeEl.duration) || activeEl.duration <= 0) return;
+  const remaining = activeEl.duration - activeEl.currentTime;
+  const preloadLead = Math.max(PRELOAD_LEAD_SECONDS, playbackSettingsStore.crossfadeSeconds + 5);
+  if (remaining <= 0 || remaining > preloadLead) return;
+
+  const target = nextQueueTarget();
+  if (!target || !canPlay(target.song)) return;
+
+  const source = streamSourceFor(target.song);
+  if (isStandbyMatchingTarget(standby, target) && standby.url === source.url) return;
+
+  const preflightGen = ++standbyPreflightGen;
+  const nextStandby: StandbyDeckState = {
+    el: null,
+    song: target.song,
+    queueIndex: target.index,
+    url: source.url,
+    converted: source.converted,
+    preflightGen,
+    preflightOk: false,
+    ready: false,
+    failed: false
+  };
+  standby = nextStandby;
+
+  const beginLoad = () => {
+    if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+    const deck = ensureStandbyAudioEl();
+    if (!deck) {
+      nextStandby.failed = true;
+      return;
+    }
+    nextStandby.el = deck;
+    nextStandby.preflightOk = true;
+    deck.preload = 'auto';
+    deck.defaultPlaybackRate = playbackRateState;
+    deck.playbackRate = playbackRateState;
+    deck.src = source.url;
+    deck.load();
+    if (typeof deck.readyState === 'number' && deck.readyState >= HAVE_METADATA) {
+      nextStandby.ready = true;
+    }
+  };
+
+  if (document.hidden || offlineStore.active) {
+    beginLoad();
+    return;
+  }
+
+  if (isCatalogSong(target.song)) {
+    void catalogPreflight(target.song).then((failure) => {
+      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      if (failure) {
+        nextStandby.failed = true;
+        return;
+      }
+      beginLoad();
+    });
+    return;
+  }
+
+  const preflightPromise = fetch(target.song.streamUrl, {
+    headers: { Range: 'bytes=0-0' }
+  });
+  nextStandby.preflightPromise = preflightPromise;
+  void preflightPromise.then(
+    (res) => {
+      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      if (!res.ok) {
+        nextStandby.failed = true;
+        return;
+      }
+      beginLoad();
+    },
+    () => {
+      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      nextStandby.failed = true;
+    }
+  );
+}
+
+function promoteStandbyDeck(
+  outgoingEl: PlayerAudio,
+  readyStandby: StandbyDeckState,
+  crossfadeDuration: number
+): boolean {
+  const incomingEl = readyStandby.el;
+  if (!incomingEl) return false;
+  const incomingSong = readyStandby.song;
+  const incomingIndex = readyStandby.queueIndex;
+  const outgoingSong = currentSong;
+  const outgoingIndex = queueIndex;
+
+  if (crossfadeDuration > 0 && outgoingSong) {
+    const outgoingGain = ensureWebAudioGain(outgoingEl);
+    const incomingGain = ensureWebAudioGain(incomingEl);
+    if (!outgoingGain || !incomingGain) return false;
+  }
+
+  standby = null;
+  standbyPreflightGen += 1;
+  audioEl = incomingEl;
+  standbyAudioEl = outgoingEl;
+
+  loadGeneration += 1;
+  pendingLoad = null;
+  pendingStartTime = null;
+  queueIndex = incomingIndex;
+  currentSong = incomingSong;
+  arrival = { song: currentSong, step: 'next' };
+  sourceIsConverted = readyStandby.converted;
+  suspectedFormat = null;
+  sourceFinished = false;
+  sourceHasPlayed = false;
+  sourceNeedsReload = false;
+  trackRetries = 0;
+  skipsInARow = 0;
+  lastPlayedPosition = 0;
+  currentTime = 0;
+  duration =
+    Number.isFinite(incomingEl.duration) && incomingEl.duration > 0 ? incomingEl.duration : 0;
+  clearRecovery();
+  clearBuffering();
+  reconnecting = false;
+  playbackFailed = false;
+
+  incomingEl.defaultPlaybackRate = playbackRateState;
+  incomingEl.playbackRate = playbackRateState;
+  incomingEl.currentTime = 0;
+
+  if (crossfadeDuration > 0 && outgoingSong) {
+    const fade: ActiveCrossfade = {
+      outgoingEl,
+      incomingEl,
+      outgoingSong,
+      outgoingIndex,
+      incomingSong,
+      incomingIndex,
+      durationSeconds: crossfadeDuration,
+      startedAtMs: Date.now(),
+      timer: null
+    };
+    activeCrossfade = fade;
+    applyCrossfadeGains(fade, 0);
+    // eslint-disable-next-line local/no-bare-poll -- audio crossfade ramp must continue while the page is hidden
+    fade.timer = setInterval(() => {
+      if (activeCrossfade !== fade) return;
+      const elapsed = Math.max(0, (Date.now() - fade.startedAtMs) / 1000);
+      const progress = Math.min(1, elapsed / fade.durationSeconds);
+      applyCrossfadeGains(fade, progress);
+      if (progress >= 1) finishCrossfade();
+    }, CROSSFADE_TICK_MS);
+  } else {
+    detachDeck(outgoingEl);
+    applyCurrentGain();
+  }
+
+  updateMediaMetadata(incomingSong);
+  updatePositionState();
+  refreshActionHandlers();
+  void playElement().then((outcome) => {
+    if (outcome !== 'played' && activeCrossfade?.incomingEl === incomingEl) {
+      cancelCrossfade();
+    }
+  });
+  reportPlay(incomingSong);
+  maybePrefetchRadio();
+  warmNextCatalogSong();
+  sync?.changed();
+  return true;
+}
+
+function tryGaplessStandbyHandoff(outgoingEl: PlayerAudio): boolean {
+  if (nativeEl || activeCrossfade) return false;
+  const target = nextQueueTarget();
+  if (!isStandbyMatchingTarget(standby, target) || !standby.preflightOk || !standby.el) {
+    return false;
+  }
+  if (!standby.ready && standby.el.readyState < HAVE_METADATA) return false;
+  return promoteStandbyDeck(outgoingEl, standby, 0);
+}
+
+function maybeStartCrossfade(activeEl: PlayerAudio) {
+  if (nativeEl || airPlayWireless || !wantsPlayback || activeCrossfade || !currentSong) return;
+  if (sleepTimerMode === 'end_of_track') return; // the next song must not start
+  if (!Number.isFinite(activeEl.duration) || activeEl.duration <= 0) return;
+  const target = nextQueueTarget();
+  if (!isStandbyMatchingTarget(standby, target) || !standby.preflightOk || !standby.el) return;
+  if (!standby.ready && standby.el.readyState < HAVE_METADATA) return;
+
+  const effective = resolveCrossfadeSeconds({
+    crossfadeSeconds: playbackSettingsStore.crossfadeSeconds,
+    preserveAlbumGapless: playbackSettingsStore.preserveAlbumGapless,
+    repeatMode,
+    shuffleOn,
+    currentAlbum: currentSong.album,
+    nextAlbum: standby.song.album,
+    currentDurationSeconds: activeEl.duration,
+    nextDurationSeconds: standby.el.duration,
+    airPlayWireless
+  });
+  if (effective <= 0) return;
+
+  const remaining = activeEl.duration - activeEl.currentTime;
+  if (remaining <= 0 || remaining > effective) return;
+
+  promoteStandbyDeck(activeEl, standby, effective);
 }
 
 function onNormalizationSettingsChanged() {
   untrack(() => {
+    if (playbackSettingsStore.crossfadeSeconds === 0 && activeCrossfade) {
+      cancelCrossfade();
+    }
     applyCurrentGain();
-    if (nativeEl && currentSong) {
-      nativeEl.setMetadata(nativeTrack(currentSong, queueIndex));
+    if (nativeEl) {
+      if (currentSong) nativeEl.setMetadata(nativeTrack(currentSong, queueIndex));
       syncNativeQueue();
     }
   });
@@ -1254,53 +1619,13 @@ function onEqualizerSettingsChanged() {
 playbackSettingsStore.subscribe(onNormalizationSettingsChanged);
 playbackSettingsStore.subscribeEqualizer(onEqualizerSettingsChanged);
 
-/**
- * Own the audio element imperatively rather than rendering it in a component.
- * A DOM-rendered `<audio>` is subject to Svelte's reconciliation: re-renders
- * that touch its subtree (e.g. closing the in-page TrackPanel) recreate/
- * re-initialize it, which makes the player reload the stream from byte 0 —
- * audible as a re-buffer/stutter mid-playback. An element from `new Audio()`
- * never enters the rendered tree, so no re-render can disturb playback.
- */
-function ensureAudioEl(): PlayerAudio | null {
-  if (!browser) return null;
-  if (audioEl) return audioEl;
-  ensureQualitySubscription();
-
-  const native = createNativeAudio();
-  const el: PlayerAudio = native ?? new Audio();
-  el.preload = 'metadata';
-  el.loop = true; // a song's end is the jump back to its start (see `songFinished`)
-  el.volume = volumeState;
-  // `defaultPlaybackRate` is what a new `src` resets `playbackRate` to, so
-  // keeping both in sync makes the chosen speed survive track changes.
-  el.defaultPlaybackRate = playbackRateState;
-  el.playbackRate = playbackRateState;
-  el.preservesPitch = true;
-
-  if (native) {
-    native.onRemote = remoteCommand;
-    nativeEl = native;
-    airPlayAvailable = native.hasRoutePicker; // iOS's route sheet is always there to open
-    native.setEqualizer(
-      playbackSettingsStore.equalizerEnabled,
-      playbackSettingsStore.equalizerBands
-    );
-  } else if (typeof window !== 'undefined' && 'WebKitPlaybackTargetAvailabilityEvent' in window) {
-    el.setAttribute('x-webkit-airplay', 'allow');
-    el.addEventListener('webkitplaybacktargetavailabilitychanged', (event) => {
-      airPlayAvailable = (event as Event & { availability?: string }).availability === 'available';
-    });
-    el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
-      airPlayWireless = Boolean(
-        (el as HTMLAudioElement & { webkitCurrentPlaybackTargetIsWireless?: boolean })
-          .webkitCurrentPlaybackTargetIsWireless
-      );
-      applyCurrentGain();
-    });
-  }
-
+function attachDeckListeners(el: PlayerAudio) {
   el.addEventListener('loadedmetadata', () => {
+    if (el === standbyAudioEl && standby?.el === el) {
+      standby.ready = true;
+      return;
+    }
+    if (el !== audioEl) return;
     duration = el.duration;
     if (pendingStartTime && pendingStartTime.gen === loadGeneration) {
       const target =
@@ -1317,9 +1642,16 @@ function ensureAudioEl(): PlayerAudio | null {
     sync?.changed(); // the session learns the track's length
   });
   el.addEventListener('seeking', () => {
+    if (el !== audioEl) return;
     if (cameRoundToStart(el)) songFinished(el);
   });
   el.addEventListener('error', () => {
+    if (el === standbyAudioEl && standby?.el === el) {
+      standby.failed = true;
+      standby.ready = false;
+      return;
+    }
+    if (el !== audioEl) return;
     stopRaf();
     isPlaying = false;
     clearBuffering();
@@ -1334,14 +1666,20 @@ function ensureAudioEl(): PlayerAudio | null {
     sync?.changed();
   });
   el.addEventListener('loadstart', () => {
-    if (!wantsPlayback) return;
+    if (el !== audioEl || !wantsPlayback) return;
     scheduleBuffering();
     armStallWatchdog();
   });
   el.addEventListener('canplay', () => {
+    if (el === standbyAudioEl && standby?.el === el) {
+      standby.ready = true;
+      return;
+    }
+    if (el !== audioEl) return;
     clearBuffering();
   });
   el.addEventListener('timeupdate', () => {
+    if (el !== audioEl) return;
     // Before metadata the element reports the position it is resetting from, not a real one.
     if (el.readyState < HAVE_METADATA) return;
     // `seeking` has normally seen the loop come round already; this catches an engine that loops
@@ -1365,8 +1703,11 @@ function ensureAudioEl(): PlayerAudio | null {
         dispatchScrobble(qualified.songId, qualified.playedAtUtc, qualified.listenedSeconds);
       }
     }
+    maybePreloadNextTrack(el);
+    maybeStartCrossfade(el);
   });
   el.addEventListener('playing', () => {
+    if (el !== audioEl) return;
     sourceHasPlayed = true;
     if (isTranscodedStreamUrl(el.src)) {
       transcodeFallbackWarned = false;
@@ -1378,17 +1719,19 @@ function ensureAudioEl(): PlayerAudio | null {
     clearBuffering();
   });
   el.addEventListener('waiting', () => {
-    if (!wantsPlayback) return;
+    if (el !== audioEl || !wantsPlayback) return;
     scheduleBuffering();
     armStallWatchdog(true);
   });
   el.addEventListener('play', () => {
+    if (el !== audioEl) return;
     isPlaying = true;
     setPlaybackState('playing');
     startRaf();
     sync?.changed();
   });
   el.addEventListener('pause', () => {
+    if (el !== audioEl) return;
     stopRaf();
     clearBuffering();
     if (stallTimer !== null) {
@@ -1402,6 +1745,88 @@ function ensureAudioEl(): PlayerAudio | null {
     currentTime = el.currentTime;
     sync?.changed();
   });
+}
+
+function createWebAudioElement(): PlayerAudio {
+  const el: PlayerAudio = new Audio();
+  el.preload = 'metadata';
+  el.loop = true; // a song's end is the jump back to its start (see `songFinished`)
+  el.volume = volumeState;
+  // `defaultPlaybackRate` is what a new `src` resets `playbackRate` to, so
+  // keeping both in sync makes the chosen speed survive track changes.
+  el.defaultPlaybackRate = playbackRateState;
+  el.playbackRate = playbackRateState;
+  el.preservesPitch = true;
+
+  if (typeof window !== 'undefined' && 'WebKitPlaybackTargetAvailabilityEvent' in window) {
+    el.setAttribute('x-webkit-airplay', 'allow');
+    el.addEventListener('webkitplaybacktargetavailabilitychanged', (event) => {
+      if (el !== audioEl) return;
+      airPlayAvailable = (event as Event & { availability?: string }).availability === 'available';
+    });
+    el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+      if (el !== audioEl) return;
+      airPlayWireless = Boolean(
+        (
+          el as HTMLAudioElement & {
+            webkitCurrentPlaybackTargetIsWireless?: boolean;
+          }
+        ).webkitCurrentPlaybackTargetIsWireless
+      );
+      if (airPlayWireless) {
+        cancelCrossfade();
+        resetStandbyDeck();
+      }
+      applyCurrentGain();
+    });
+  }
+
+  attachDeckListeners(el);
+  return el;
+}
+
+function ensureStandbyAudioEl(): PlayerAudio | null {
+  if (!browser || nativeEl) return null;
+  if (!standbyAudioEl) {
+    standbyAudioEl = createWebAudioElement();
+  }
+  return standbyAudioEl;
+}
+
+/**
+ * Own the audio element imperatively rather than rendering it in a component.
+ * A DOM-rendered `<audio>` is subject to Svelte's reconciliation: re-renders
+ * that touch its subtree (e.g. closing the in-page TrackPanel) recreate/
+ * re-initialize it, which makes the player reload the stream from byte 0 —
+ * audible as a re-buffer/stutter mid-playback. An element from `new Audio()`
+ * never enters the rendered tree, so no re-render can disturb playback.
+ */
+function ensureAudioEl(): PlayerAudio | null {
+  if (!browser) return null;
+  if (audioEl) return audioEl;
+  ensureQualitySubscription();
+
+  const native = createNativeAudio();
+  let el: PlayerAudio;
+  if (native) {
+    el = native;
+    el.preload = 'metadata';
+    el.loop = true;
+    el.volume = volumeState;
+    el.defaultPlaybackRate = playbackRateState;
+    el.playbackRate = playbackRateState;
+    el.preservesPitch = true;
+    native.onRemote = remoteCommand;
+    nativeEl = native;
+    airPlayAvailable = native.hasRoutePicker; // iOS's route sheet is always there to open
+    native.setEqualizer(
+      playbackSettingsStore.equalizerEnabled,
+      playbackSettingsStore.equalizerBands
+    );
+    attachDeckListeners(el);
+  } else {
+    el = createWebAudioElement();
+  }
 
   audioEl = el;
   applyCurrentGain();
@@ -1492,6 +1917,17 @@ async function loadAndPlay(
 ) {
   if (!ensureAudioEl() || !audioEl) return;
 
+  const reusedPreflight =
+    standby &&
+    !standby.preflightOk &&
+    !standby.failed &&
+    standby.preflightPromise &&
+    standby.song.streamUrl === song.streamUrl
+      ? standby.preflightPromise
+      : null;
+
+  cancelCrossfade();
+  resetStandbyDeck();
   notifyLocalPlay();
   const gen = ++loadGeneration;
   pendingLoad = { gen, songId: song.id };
@@ -1515,7 +1951,8 @@ async function loadAndPlay(
       }
     } else {
       try {
-        const res = await fetch(song.streamUrl, { headers: { Range: 'bytes=0-0' } });
+        const res = await (reusedPreflight ??
+          fetch(song.streamUrl, { headers: { Range: 'bytes=0-0' } }));
         if (gen !== loadGeneration) return;
         if (!res.ok) {
           toast.error('Unable to play track', {
@@ -1526,7 +1963,9 @@ async function loadAndPlay(
         }
       } catch {
         if (gen !== loadGeneration) return;
-        toast.error('Unable to play track', { description: 'Could not connect to the server.' });
+        toast.error('Unable to play track', {
+          description: 'Could not connect to the server.'
+        });
         preflightFailed(gen);
         return;
       }
@@ -1739,6 +2178,8 @@ function reconcileOfflineQueue() {
   untrack(() => {
     const pending = pendingPick();
     if (changed) {
+      cancelCrossfade();
+      resetStandbyDeck();
       const playable = playableQueue(queue, queueIndex, queuedBlock);
       queue = playable.queue;
       queueIndex = playable.index;
@@ -1777,6 +2218,8 @@ function seedQueue(
   { shuffle: asked, source = null }: StartQueueOptions = {}
 ) {
   const scope = source?.shuffleScope;
+  cancelCrossfade();
+  resetStandbyDeck();
   const shuffle = asked ?? (scope ? shufflePrefs.isOn(scope) : false);
   if (scope) shufflePrefs.set(scope, shuffle);
   queueSource = source;
@@ -1999,7 +2442,11 @@ function skipToRecord(source: SkipSource): SkipPress | null {
   const neverHeard = pendingPick() !== null;
   const heardToTheEnd = sourceFinished;
   if (!song || neverHeard || heardToTheEnd || !canAdvance() || !tracksSkips(song)) return null;
-  return { songId: song.id, positionSeconds: audioEl?.currentTime ?? currentTime, source };
+  return {
+    songId: song.id,
+    positionSeconds: audioEl?.currentTime ?? currentTime,
+    source
+  };
 }
 
 /** Next, pressed by someone: steers the session where it plays, else a local play intent. */
@@ -2078,6 +2525,8 @@ function canAdvance(): boolean {
 function cycleRepeat() {
   if (remoteView() || queueIndex < 0) return;
   repeatMode = repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off';
+  cancelCrossfade();
+  resetStandbyDeck();
   refreshActionHandlers();
   if (repeatMode === 'off') maybePrefetchRadio();
 }
@@ -2117,6 +2566,8 @@ function toggleShuffle() {
     shuffleOn = true;
   }
   if (queueSource?.shuffleScope) shufflePrefs.set(queueSource.shuffleScope, shuffleOn);
+  cancelCrossfade();
+  resetStandbyDeck();
   applyCurrentGain();
   if (nativeEl && currentSong) nativeEl.setMetadata(nativeTrack(currentSong, queueIndex));
   refreshActionHandlers(); // the device's own upcoming tracks follow the new order
@@ -2154,6 +2605,8 @@ export interface RemovedQueueItem {
 function applyQueueEdit(edit: QueueEdit<PlayerSong>) {
   queue = edit.queue;
   queuedBlock = edit.block;
+  cancelCrossfade();
+  resetStandbyDeck();
   refreshActionHandlers(); // the device's own upcoming tracks, and whether Next is live
   maybePrefetchRadio();
   sync?.changed(); // "up next" is news to a device that picks the session up
@@ -2439,6 +2892,7 @@ function pause() {
 }
 
 function localPause() {
+  cancelCrossfade();
   wantsPlayback = false;
   reconnecting = false;
   playbackFailed = false;
@@ -2559,6 +3013,7 @@ function seek(time: number) {
 
 function localSeek(time: number) {
   pendingStartTime = null;
+  cancelCrossfade();
   if (audioEl) {
     audioEl.currentTime = time;
     currentTime = time;
@@ -2583,6 +3038,14 @@ function setPlaybackRate(rate: number) {
   if (audioEl) {
     audioEl.defaultPlaybackRate = clamped;
     audioEl.playbackRate = clamped;
+  }
+  if (standbyAudioEl) {
+    standbyAudioEl.defaultPlaybackRate = clamped;
+    standbyAudioEl.playbackRate = clamped;
+  }
+  if (activeCrossfade) {
+    activeCrossfade.outgoingEl.defaultPlaybackRate = clamped;
+    activeCrossfade.outgoingEl.playbackRate = clamped;
   }
   updatePositionState();
   sync?.changed(); // other devices extrapolate the position at this rate
@@ -2732,6 +3195,8 @@ function restoreMiniPlayer() {
 function stop() {
   loadGeneration += 1; // a pick in its pre-flight, or a reload's gated resume, must not land after this
   pendingStartTime = null;
+  stopCrossfade(false);
+  resetStandbyDeck();
   if (audioEl) {
     audioEl.pause();
     // Detach the source without assigning '' (an empty string resolves to the
@@ -2885,7 +3350,9 @@ function scheduleQueueWrite() {
     if (!persistTimer) persistPlayback(true);
   };
   if (typeof requestIdleCallback === 'function') {
-    const handle = requestIdleCallback(write, { timeout: QUEUE_WRITE_IDLE_TIMEOUT_MS });
+    const handle = requestIdleCallback(write, {
+      timeout: QUEUE_WRITE_IDLE_TIMEOUT_MS
+    });
     cancelQueueWrite = () => cancelIdleCallback(handle);
   } else {
     const handle = setTimeout(write, QUEUE_WRITE_FALLBACK_MS);
@@ -3055,6 +3522,8 @@ function adoptQueue(target: AdoptTarget): Promise<PlayOutcome> {
   const song = target.queue[target.index];
   if (!el || !song || !canPlay(song)) return Promise.resolve('failed');
 
+  cancelCrossfade();
+  resetStandbyDeck();
   const playable = playableQueue(target.queue, target.index);
   queue = playable.queue;
   queueSource = null;
@@ -3107,6 +3576,7 @@ function hydrateStandIns(rows: ReadonlyMap<number, ApiSong>) {
       queue = next;
       queueIndex = index;
       queuedBlock = NO_QUEUED;
+      resetStandbyDeck();
       refreshActionHandlers();
       sync?.changed(); // "up next" is what this library holds now
     }
@@ -3252,6 +3722,7 @@ function ensureQualitySubscription(): void {
   playbackQualityStore.init();
   qualityUnsubscribe = playbackQualityStore.subscribe(() => {
     transcodeFallbackWarned = false;
+    resetStandbyDeck();
     syncNativeQueue();
   });
 }
