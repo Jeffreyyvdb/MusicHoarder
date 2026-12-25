@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Minus, Plus } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import StreamingQualitySection from '#lib/components/settings/StreamingQualitySection.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { PREAMP_MAX_DB, PREAMP_MIN_DB, type NormalizationMode } from '#lib/audio/replay-gain.ts';
@@ -48,31 +49,15 @@
     >
       Normalization mode
     </span>
-    <div
+    <SegmentedControl
+      items={MODES}
+      value={playbackSettingsStore.mode}
       role="radiogroup"
-      aria-labelledby="normalization-mode-label"
-      aria-disabled={disabled ? 'true' : undefined}
-      class="bg-secondary inline-flex shrink-0 items-center rounded-lg p-0.5"
-    >
-      {#each MODES as option (option.value)}
-        {@const active = playbackSettingsStore.mode === option.value}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={active}
-          {disabled}
-          onclick={() => playbackSettingsStore.setMode(option.value)}
-          class={cn(
-            'focus-visible:ring-ring min-h-8 cursor-pointer rounded-md px-3.5 py-1 text-sm font-medium transition-all duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-10',
-            active
-              ? 'bg-card text-foreground shadow-xs'
-              : cn('text-muted-foreground', !disabled && 'hover:text-foreground')
-          )}
-        >
-          {option.label}
-        </button>
-      {/each}
-    </div>
+      labelledBy="normalization-mode-label"
+      {disabled}
+      onValueChange={(mode) => playbackSettingsStore.setMode(mode)}
+      class="w-auto shrink-0"
+    />
   </div>
 
   <SwitchRow
@@ -118,7 +103,7 @@
         aria-label="Decrease fallback pre-amp"
         disabled={disabled || atMinPreamp}
         onclick={() => playbackSettingsStore.stepUntaggedPreamp(-1)}
-        class="text-foreground enabled:hover:bg-card focus-visible:ring-ring flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-10"
+        class="focus-ring text-foreground enabled:hover:bg-card relative flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-11"
       >
         <Minus class="size-4" aria-hidden="true" />
       </button>
@@ -137,7 +122,7 @@
         aria-label="Increase fallback pre-amp"
         disabled={disabled || atMaxPreamp}
         onclick={() => playbackSettingsStore.stepUntaggedPreamp(1)}
-        class="text-foreground enabled:hover:bg-card focus-visible:ring-ring flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-10"
+        class="focus-ring text-foreground enabled:hover:bg-card relative flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-11"
       >
         <Plus class="size-4" aria-hidden="true" />
       </button>

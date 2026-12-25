@@ -5,7 +5,7 @@
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
 // local/no-underline-only-focus,
 // local/no-generic-aria-label, local/no-static-button-aria-label, local/no-input-border-override,
-// local/no-low-contrast-option-focus,
+// local/no-decorative-control-border, local/no-low-contrast-option-focus,
 // local/no-dynamic-aria-label-with-pressed, and local/no-positive-tabindex for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
@@ -1405,10 +1405,16 @@ function collectStaticButtonAriaLabels(node, found) {
 
 const INPUT_BORDER_OVERRIDE_COMPONENTS = new Set(['Input', 'Textarea']);
 const LOW_CONTRAST_INPUT_BORDER_TOKEN = /^(?:(?:dark|light):)?border-(?:transparent|border)$/;
+const DECORATIVE_CONTROL_BORDER_TOKEN = /^(?:(?:dark|light):)?border-(?:border|separator)$/;
+const FULL_BORDER_TOKEN = /^(?:(?:dark|light):)?border(?:-(?:[1-9]\d*|\[[^\]]+\]))?$/;
+const INTERACTIVE_CONTROL_ROLES = new Set(['radio', 'button']);
 const TRANSLUCENT_OPTION_RING_TOKEN = /(?:^|:)ring-primary\/[\d[]/;
 
 export const inputBorderOverrideMessage =
   'Do not override `<Input>` or `<Textarea>` borders with `border-transparent` or `border-border` (WCAG 2.2 SC 1.4.11). Keep the primitive default `border-control-border` (>= 3:1 contrast against light and dark surfaces).';
+
+export const decorativeControlBorderMessage =
+  'Interactive controls (`<button>`, `role="radio"`, `role="button"`, or drag-and-drop targets) must not use decorative `border-border` or `border-separator` with a full `border` stroke (WCAG 2.2 SC 1.4.11). Use `border-control-border` (>= 3:1 contrast against light and dark surfaces).';
 
 export const lowContrastOptionFocusMessage =
   'Interactive `role="option"` elements must not use translucent focus rings (`ring-primary/...`) or `focus-visible:ring-2` without `focus-visible:ring-ring` or `focus-ring` (WCAG 2.2 SC 1.4.11 / SC 2.4.7). Use the shared `focus-ring` utility.';
@@ -1435,6 +1441,52 @@ function collectInputBorderOverrides(node, found) {
   for (const [key, child] of Object.entries(node)) {
     if (key === 'metadata' || key === 'parent') continue;
     collectInputBorderOverrides(child, found);
+  }
+  return found;
+}
+
+function isDecorativeBorderControlNode(node) {
+  if (!ELEMENT_NODE_TYPES.has(node.type)) return false;
+  if (node.type === 'RegularElement' && node.name === 'button') return true;
+  const role = staticAttributeValue(node, 'role');
+  if (role && INTERACTIVE_CONTROL_ROLES.has(role)) return true;
+  return (node.attributes ?? []).some(
+    (attr) =>
+      (attr.type === 'Attribute' && (attr.name === 'ondrop' || attr.name === 'ondragover')) ||
+      (attr.type === 'OnDirective' && (attr.name === 'drop' || attr.name === 'dragover'))
+  );
+}
+
+/**
+ * Adds [start offset, message] for each interactive control (`<button>`, `role="radio"`,
+ * `role="button"`, or drag-and-drop container with `ondrop`/`ondragover`) that pairs a full
+ * `border` utility with decorative `border-border` or `border-separator`.
+ */
+function collectDecorativeControlBorders(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectDecorativeControlBorders(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (isDecorativeBorderControlNode(node)) {
+    const info = getElementClassInfo(node);
+    if (info) {
+      const normalized = info.tokens.map(stripImportant);
+      const hasFullBorder = normalized.some((token) => FULL_BORDER_TOKEN.test(token));
+      const hasDecorativeBorder = normalized.some((token) =>
+        DECORATIVE_CONTROL_BORDER_TOKEN.test(token)
+      );
+      if (hasFullBorder && hasDecorativeBorder) {
+        found.push([
+          node.start,
+          `local(no-decorative-control-border): ${decorativeControlBorderMessage}`
+        ]);
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectDecorativeControlBorders(child, found);
   }
   return found;
 }
@@ -1586,6 +1638,7 @@ export function checkSvelteMarkup(path, source) {
     /\baria-label(?:ledby)?\s*=/.test(source) &&
     (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
   const inputBorderOverride = /<(?:Input|Textarea)\b/.test(source);
+  const decorativeControlBorder = /\bborder-(?:border|separator)\b/.test(source);
   const optionFocusRing = /role\s*=\s*["']option["']/.test(source);
   const positiveTabindex = /\btabindex\s*=/i.test(source);
   const dynamicAriaLabelWithPressed =
@@ -1606,6 +1659,7 @@ export function checkSvelteMarkup(path, source) {
     !staticButtonAriaLabel &&
     !svgAriaLabel &&
     !inputBorderOverride &&
+    !decorativeControlBorder &&
     !optionFocusRing &&
     !dynamicAriaLabelWithPressed &&
     !positiveTabindex &&
@@ -1677,6 +1731,11 @@ export function checkSvelteMarkup(path, source) {
   }
   if (inputBorderOverride)
     for (const [start, message] of collectInputBorderOverrides(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (decorativeControlBorder)
+    for (const [start, message] of collectDecorativeControlBorders(fragment, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }

@@ -982,6 +982,46 @@ describe('no-input-border-override in .svelte markup', () => {
   });
 });
 
+describe('no-decorative-control-border in .svelte markup', () => {
+  it('flags interactive controls that pair full border with border-border or border-separator', () => {
+    const source = [
+      '<button type="button" class="rounded-lg border border-border px-3 py-2">Reload</button>',
+      '<button type="button" class={cn("rounded-lg border p-3", picked ? "border-primary" : "border-border")}>Card</button>',
+      '<div role="radio" aria-checked="false" class="rounded-lg border border-separator p-3">Option</div>',
+      '<div role="button" tabindex="0" class="rounded-lg border dark:border-border p-3">Action</div>',
+      '<div role="region" ondragover={onDragOver} ondrop={onDrop} class="rounded-lg border border-dashed border-separator p-4">Drop</div>',
+      '<div ondrop={onDrop} class={cn("rounded-xl border-2 border-dashed", active ? "border-primary" : "border-separator")}>Upload</div>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('InteractiveBorders.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'InteractiveBorders.svelte:1:1: local(no-decorative-control-border)',
+      'InteractiveBorders.svelte:2:1: local(no-decorative-control-border)',
+      'InteractiveBorders.svelte:3:1: local(no-decorative-control-border)',
+      'InteractiveBorders.svelte:4:1: local(no-decorative-control-border)',
+      'InteractiveBorders.svelte:5:1: local(no-decorative-control-border)',
+      'InteractiveBorders.svelte:6:1: local(no-decorative-control-border)'
+    ]);
+    expect(problems.every((p) => p.includes('border-control-border'))).toBe(true);
+  });
+
+  it('allows border-control-border, directional dividers, and non-interactive decorative containers', () => {
+    const source = [
+      '<button type="button" class="rounded-lg border border-control-border px-3 py-2">Reload</button>',
+      '<div role="radio" aria-checked="false" class="rounded-lg border border-control-border p-3">Option</div>',
+      '<div role="region" ondragover={onDragOver} ondrop={onDrop} class="rounded-lg border border-dashed border-control-border p-4">Drop</div>',
+      '<button type="button" class="border-t border-border px-3 py-2">Top divider</button>',
+      '<button type="button" class="border-b border-separator px-3 py-2">Bottom divider</button>',
+      '<button type="button" class="border-l border-border px-3 py-2">Left divider</button>',
+      '<button type="button" class="border-r border-separator px-3 py-2">Right divider</button>',
+      '<button type="button" class="rounded-lg border border-transparent hover:border-border px-3 py-2">Hover only</button>',
+      '<div class="rounded-lg border border-border p-4">Static card</div>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidControlBorders.svelte', source)).toEqual([]);
+  });
+});
+
 describe('no-low-contrast-option-focus in .svelte markup', () => {
   it('flags role="option" elements with translucent ring-primary/... or focus-visible:ring-2 without focus-visible:ring-ring or focus-ring', () => {
     const source = [

@@ -98,6 +98,7 @@ vi.mock('#lib/components/ui/row-action-menu/index.ts', async () => {
 const { shareSheet, shareSongTarget, shareAlbumTarget } =
   await import('#lib/stores/share-sheet.svelte.ts');
 const { default: ShareSheet } = await import('./ShareSheet.svelte');
+const { default: ShareItemPreviewRow } = await import('./ShareItemPreviewRow.svelte');
 const { default: TrackRowMenu } = await import('#lib/components/v2/TrackRowMenu.svelte');
 
 function makeSong(over: Partial<ApiSong> = {}): ApiSong {
@@ -254,5 +255,117 @@ describe('TrackRowMenu, NowPlayingMoreMenu, and AlbumPage share entry points', (
     expect(groups.flat().length).toBeLessThanOrEqual(12);
     expect(groups.flat().map((a) => a.label)).toContain('Try download again');
     expect(groups.flat().map((a) => a.label)).toContain('Remove from playlist');
+  });
+});
+
+describe('ShareItemPreviewRow', () => {
+  it('renders song scope with cover art and formatted sublabel', () => {
+    const { body } = render(ShareItemPreviewRow, {
+      props: {
+        item: {
+          scope: 'song',
+          title: 'Nightcall',
+          subtitle: 'Kavinsky',
+          coverUrl: '/api/songs/10/cover'
+        }
+      }
+    });
+
+    expect(body).toContain('Nightcall');
+    expect(body).toContain('Song · Kavinsky');
+    expect(body).toContain('mh-cover');
+    expect(body).toContain('width: 44px; height: 44px; border-radius: 6px;');
+    expect(body).not.toContain('lucide-music');
+    expect(body).not.toContain('lucide-disc-3');
+  });
+
+  it('renders album scope with cover art and formatted sublabel', () => {
+    const { body } = render(ShareItemPreviewRow, {
+      props: {
+        item: {
+          scope: 'album',
+          title: 'OutRun',
+          subtitle: 'Kavinsky',
+          coverUrl: '/api/songs/10/cover'
+        }
+      }
+    });
+
+    expect(body).toContain('OutRun');
+    expect(body).toContain('Album · Kavinsky');
+    expect(body).toContain('mh-cover');
+    expect(body).toContain('width: 44px; height: 44px; border-radius: 6px;');
+    expect(body).not.toContain('lucide-music');
+    expect(body).not.toContain('lucide-disc-3');
+  });
+
+  it('renders Music fallback icon with aria-hidden when song cover art is missing', () => {
+    const { body } = render(ShareItemPreviewRow, {
+      props: {
+        item: {
+          scope: 'song',
+          title: 'Nightcall',
+          subtitle: 'Kavinsky',
+          coverUrl: null
+        }
+      }
+    });
+
+    expect(body).toContain('Nightcall');
+    expect(body).toContain('Song · Kavinsky');
+    expect(body).not.toContain('mh-cover');
+    expect(body).toContain('lucide-music');
+    expect(body).not.toContain('lucide-disc-3');
+    expect(body).toContain('aria-hidden="true"');
+  });
+
+  it('renders Disc3 fallback icon with aria-hidden when album cover art is missing', () => {
+    const { body } = render(ShareItemPreviewRow, {
+      props: {
+        item: {
+          scope: 'album',
+          title: 'OutRun',
+          subtitle: 'Kavinsky',
+          coverUrl: null
+        }
+      }
+    });
+
+    expect(body).toContain('OutRun');
+    expect(body).toContain('Album · Kavinsky');
+    expect(body).not.toContain('mh-cover');
+    expect(body).toContain('lucide-disc-3');
+    expect(body).not.toContain('lucide-music');
+    expect(body).toContain('aria-hidden="true"');
+  });
+
+  it('omits trailing separator when subtitle is null, undefined, or empty', () => {
+    for (const subtitle of [null, undefined, '']) {
+      const songRender = render(ShareItemPreviewRow, {
+        props: {
+          item: {
+            scope: 'song',
+            title: 'Untitled',
+            subtitle,
+            coverUrl: null
+          }
+        }
+      });
+      expect(songRender.body).toContain('>Song<');
+      expect(songRender.body).not.toContain('Song ·');
+
+      const albumRender = render(ShareItemPreviewRow, {
+        props: {
+          item: {
+            scope: 'album',
+            title: 'Untitled Album',
+            subtitle,
+            coverUrl: null
+          }
+        }
+      });
+      expect(albumRender.body).toContain('>Album<');
+      expect(albumRender.body).not.toContain('Album ·');
+    }
   });
 });

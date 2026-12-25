@@ -13,6 +13,7 @@ import {
   resolveActiveQuality,
   writePlaybackQualityPrefs
 } from '#lib/playback-quality.ts';
+import PlaybackSection from '#lib/components/settings/PlaybackSection.svelte';
 import StreamingQualitySection from '#lib/components/settings/StreamingQualitySection.svelte';
 import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
@@ -95,6 +96,78 @@ describe('PlaybackSection SSR', () => {
     expect(playbackQualityStore.activeQuality).toBe('original');
     expect(listener).toHaveBeenCalledTimes(2);
     unsub();
+  });
+
+  it('renders SegmentedControl radiogroup with labelledBy, roving tabindex, and focus-ring', () => {
+    playbackSettingsStore.setEnabled(true);
+    playbackSettingsStore.setMode('track');
+
+    const { body } = render(PlaybackSection);
+
+    const segmentedHtml = body.match(
+      /<div\b[^>]*data-slot="segmented-control"[^>]*>[\s\S]*?<\/div>/
+    )?.[0];
+    expect(segmentedHtml).toBeDefined();
+    expect(segmentedHtml).toContain('role="radiogroup"');
+    expect(segmentedHtml).toContain('aria-labelledby="normalization-mode-label"');
+    expect(segmentedHtml).not.toContain('aria-label=');
+
+    const radios = [...(segmentedHtml ?? '').matchAll(/<button\b[^>]*role="radio"[^>]*>/g)].map(
+      (m) => m[0]
+    );
+    expect(radios).toHaveLength(3);
+    expect(radios[0]).toContain('aria-checked="false"');
+    expect(radios[0]).toContain('tabindex="-1"');
+    expect(radios[1]).toContain('aria-checked="true"');
+    expect(radios[1]).toContain('tabindex="0"');
+    expect(radios[2]).toContain('aria-checked="false"');
+    expect(radios[2]).toContain('tabindex="-1"');
+
+    for (const radio of radios) {
+      expect(radio).toContain('focus-ring');
+      expect(radio).not.toContain('focus-visible:outline-none');
+      expect(radio).not.toContain('focus-visible:outline-hidden');
+    }
+
+    const decreaseBtn = body.match(
+      /<button\b[^>]*aria-label="Decrease fallback pre-amp"[^>]*>/
+    )?.[0];
+    const increaseBtn = body.match(
+      /<button\b[^>]*aria-label="Increase fallback pre-amp"[^>]*>/
+    )?.[0];
+    expect(decreaseBtn).toContain('focus-ring');
+    expect(decreaseBtn).not.toContain('focus-visible:outline-none');
+    expect(decreaseBtn).not.toContain('focus-visible:outline-hidden');
+    expect(increaseBtn).toContain('focus-ring');
+    expect(increaseBtn).not.toContain('focus-visible:outline-none');
+    expect(increaseBtn).not.toContain('focus-visible:outline-hidden');
+
+    expect(body).toContain('data-testid="fallback-preamp-value"');
+    expect(body).toContain('aria-live="polite"');
+  });
+
+  it('disables the normalization radiogroup and all radio buttons when loudness normalization is off', () => {
+    playbackSettingsStore.setEnabled(false);
+
+    const { body } = render(PlaybackSection);
+
+    const segmentedHtml = body.match(
+      /<div\b[^>]*data-slot="segmented-control"[^>]*>[\s\S]*?<\/div>/
+    )?.[0];
+    expect(segmentedHtml).toBeDefined();
+    expect(segmentedHtml).toContain('role="radiogroup"');
+    expect(segmentedHtml).toContain('aria-labelledby="normalization-mode-label"');
+    expect(segmentedHtml).toContain('aria-disabled="true"');
+
+    const radios = [...(segmentedHtml ?? '').matchAll(/<button\b[^>]*role="radio"[^>]*>/g)].map(
+      (m) => m[0]
+    );
+    expect(radios).toHaveLength(3);
+    for (const radio of radios) {
+      expect(radio).toMatch(/\bdisabled(?:="")?\b/);
+    }
+    expect(body).toMatch(/aria-label="Decrease fallback pre-amp"[^>]*\bdisabled(?:="")?\b/);
+    expect(body).toMatch(/aria-label="Increase fallback pre-amp"[^>]*\bdisabled(?:="")?\b/);
   });
 });
 

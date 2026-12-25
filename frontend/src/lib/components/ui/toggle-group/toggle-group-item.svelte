@@ -2,6 +2,7 @@
   import { ToggleGroup as ToggleGroupPrimitive } from 'bits-ui';
   import { getToggleGroupCtx } from './toggle-group.svelte';
   import { cn } from '#lib/utils.js';
+  import { glassControlsOn } from '#lib/glass/glass-controls.svelte.ts';
   import { type ToggleVariants, toggleVariants } from '#lib/components/ui/toggle/index.js';
 
   let {
@@ -10,6 +11,7 @@
     class: className,
     size,
     variant,
+    children: content,
     ...restProps
   }: ToggleGroupPrimitive.ItemProps & ToggleVariants = $props();
 
@@ -32,4 +34,21 @@
   )}
   {value}
   {...restProps}
-/>
+>
+  {#snippet children({ pressed })}
+    {@render content?.({ pressed })}{#if pressed && ctx.single && glassControlsOn()}
+      <!-- The Glass theme's lens settles into this, in the chosen segment's colour and corners.
+           (Last, and with no space before it, so the markup is as it was while the theme is off.) -->
+      <span
+        aria-hidden="true"
+        data-glass-highlight=""
+        class={cn(
+          'absolute inset-0 -z-10 rounded-[inherit] [[data-glass-moving]_&]:opacity-0',
+          (ctx.variant || variant) === 'segmented'
+            ? 'bg-segmented-thumb shadow-[0_1px_2px_rgb(0_0_0/0.12)] dark:bg-white/[0.14] dark:shadow-none'
+            : 'bg-muted'
+        )}
+      ></span>
+    {/if}
+  {/snippet}
+</ToggleGroupPrimitive.Item>

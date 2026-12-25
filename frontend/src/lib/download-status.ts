@@ -21,11 +21,27 @@ export interface DownloadFailureGroup {
 
 export interface CollectionFailureSummary {
   failedCount: number;
+  retryableCount: number;
+  goneCount: number;
+  goneSongIds: readonly number[];
   unfetchedCount: number;
   groups: DownloadFailureGroup[];
   hasSpaceFailure: boolean;
   hasAuthFailure: boolean;
   authOnly: boolean;
+}
+
+export interface LibraryFailureSummary {
+  failedCount: number;
+  retryableCount: number;
+  goneCount: number;
+  goneSongIds: readonly number[];
+  retryableSongIds: readonly number[];
+  groups: DownloadFailureGroup[];
+  hasSpaceFailure: boolean;
+  hasAuthFailure: boolean;
+  authOnly: boolean;
+  goneOnly: boolean;
 }
 
 /** Priority order when surfacing multiple failure reasons so actionable blockers come first. */
@@ -50,19 +66,19 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
   switch (reason) {
     case 'space':
       return {
-        title: 'Not enough space on iPhone',
-        shortReason: 'Not enough space on iPhone',
+        title: 'Not enough space on this phone',
+        shortReason: 'Not enough space on this phone',
         severity: 'warning',
         detail: (count) =>
-          `${formatSongCount(count)} could not be downloaded. Free up space on your iPhone or remove old downloads, then try again.`
+          `${formatSongCount(count)} could not be downloaded. Free up space on your phone or remove old downloads, then try again.`
       };
     case 'device':
       return {
-        title: 'Couldn’t save on this iPhone',
-        shortReason: 'Couldn’t save on this iPhone',
+        title: 'Couldn’t save on this phone',
+        shortReason: 'Couldn’t save on this phone',
         severity: 'error',
         detail: (count) =>
-          `${formatSongCount(count)} could not be saved, though your iPhone has space left. Try again.`
+          `${formatSongCount(count)} could not be saved, though your phone has space left. Try again.`
       };
     case 'auth':
       return {
@@ -119,15 +135,50 @@ function failureGroups(counts: FailureCounts): DownloadFailureGroup[] {
   });
 }
 
+/** Every failed song on the phone, grouped by reason and separated into retryable vs unavailable. */
+export function summarizeLibraryFailures(library: DownloadLibrary): LibraryFailureSummary {
+  const counts: FailureCounts = new Map();
+  const goneSongIds: number[] = [];
+  const retryableSongIds: number[] = [];
+  let failedCount = 0;
+
+  for (const [id, { state, failure }] of library.songs) {
+    if (state !== 'failed') continue;
+    const key: DownloadFailureKey = failure ?? 'unknown';
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    failedCount += 1;
+    if (key === 'gone') {
+      goneSongIds.push(id);
+    } else {
+      retryableSongIds.push(id);
+    }
+  }
+
+  const groups = failureGroups(counts);
+  const goneCount = goneSongIds.length;
+  const retryableCount = retryableSongIds.length;
+  const hasSpaceFailure = (counts.get('space') ?? 0) > 0;
+  const hasAuthFailure = (counts.get('auth') ?? 0) > 0;
+  const authOnly = hasAuthFailure && groups.length === 1;
+  const goneOnly = goneCount > 0 && retryableCount === 0;
+
+  return {
+    failedCount,
+    retryableCount,
+    goneCount,
+    goneSongIds,
+    retryableSongIds,
+    groups,
+    hasSpaceFailure,
+    hasAuthFailure,
+    authOnly,
+    goneOnly
+  };
+}
+
 /** Every failed song on the phone, grouped by reason, the most actionable first. */
 export function libraryFailures(library: DownloadLibrary): DownloadFailureGroup[] {
-  const counts: FailureCounts = new Map();
-  for (const { state, failure } of library.songs.values()) {
-    if (state !== 'failed') continue;
-    const key = failure ?? 'unknown';
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return failureGroups(counts);
+  return summarizeLibraryFailures(library).groups;
 }
 
 /**
@@ -142,7 +193,9 @@ export function summarizeCollectionFailures(
   const kept = library.collections.find((collection) => collection.id === collectionId);
   const named = new Set(kept?.songIds);
   const counts: FailureCounts = new Map();
+  const goneSongIds: number[] = [];
   let failedCount = 0;
+  let retryableCount = 0;
   let unfetchedCount = 0;
 
   for (const song of songs) {
@@ -159,16 +212,25 @@ export function summarizeCollectionFailures(
       const key: DownloadFailureKey = entry.failure ?? 'unknown';
       counts.set(key, (counts.get(key) ?? 0) + 1);
       failedCount += 1;
+      if (key === 'gone') {
+        goneSongIds.push(song.id);
+      } else {
+        retryableCount += 1;
+      }
     }
   }
 
   const groups = failureGroups(counts);
+  const goneCount = goneSongIds.length;
   const hasSpaceFailure = (counts.get('space') ?? 0) > 0;
   const hasAuthFailure = (counts.get('auth') ?? 0) > 0;
   const authOnly = hasAuthFailure && groups.length === 1 && unfetchedCount === 0;
 
   return {
     failedCount,
+    retryableCount,
+    goneCount,
+    goneSongIds,
     unfetchedCount,
     groups,
     hasSpaceFailure,
@@ -179,6 +241,14 @@ export function summarizeCollectionFailures(
 
 /** How a track or a collection is marked. `ready` alone plays without a connection. */
 export type DownloadMarkState = 'ready' | 'waiting' | 'waiting-wifi' | 'failed';
+
+/** Spoken labels for a collection's download status icon. */
+export const COLLECTION_DOWNLOAD_LABELS: Record<DownloadMarkState, string> = {
+  ready: 'Downloaded',
+  waiting: 'Downloading',
+  'waiting-wifi': 'Waiting for Wi-Fi to download',
+  failed: 'Not fully downloaded'
+};
 
 /**
  * The mark of every collection on the phone. One that only got some of its songs is `failed`: it
