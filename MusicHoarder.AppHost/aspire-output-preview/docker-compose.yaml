@@ -98,6 +98,9 @@ services:
         target: "/data/dpkeys"
         source: "musichoarder-dpkeys"
       - type: "volume"
+        target: "/data/playlist-covers"
+        source: "musichoarder-playlist-covers"
+      - type: "volume"
         target: "/data/downloads"
         source: "musichoarder-downloads"
       - type: "bind"
@@ -165,6 +168,8 @@ volumes:
   musichoarder-volume:
     driver: "local"
   musichoarder-dpkeys:
+    driver: "local"
+  musichoarder-playlist-covers:
     driver: "local"
   musichoarder-downloads:
     driver: "local"
