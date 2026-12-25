@@ -42,6 +42,16 @@
     describePeopleError,
     validateInviteEmail
   } from '#lib/components/settings/people-invite.ts';
+  import {
+    activeAlertDialogContainer,
+    describeGrantRevokeConfirmation,
+    describeInviteRevokeConfirmation,
+    executeGrantRevocation,
+    executeInviteRevocation,
+    formatFriendName,
+    formatGrantLabel,
+    type PendingGrantRevocation
+  } from '#lib/components/settings/people-revocation.ts';
   import { createOptimisticCommitter, sameSet } from '#lib/components/settings/optimistic.ts';
   import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { personHref } from '#lib/components/settings/sections.ts';
@@ -168,7 +178,7 @@
   });
 
   function nameOf(friend: FriendView): string {
-    return friend.displayName?.trim() || friend.email;
+    return formatFriendName(friend);
   }
 
   const person = $derived(personId ? (friends.find((f) => f.id === personId) ?? null) : null);
@@ -236,6 +246,15 @@
   let grantsSectionEl = $state<HTMLElement | null>(null);
   let pendingInvitesSectionEl = $state<HTMLElement | null>(null);
   let suppressInviteAutoFocusId: string | null = null;
+  let pendingInviteRevoke = $state<FriendInviteView | null>(null);
+  let inviteRevokeOpen = $state(false);
+  let revokingInviteId = $state<string | null>(null);
+  let inviteRestoreFocusId: string | null = null;
+  let suppressInviteDialogAutoFocus = false;
+
+  const inviteRevokeCopy = $derived(
+    pendingInviteRevoke ? describeInviteRevokeConfirmation(pendingInviteRevoke) : null
+  );
 
   function handleInviteMenuCloseAutoFocus(inviteId: string, e: Event) {
     if (suppressInviteAutoFocusId !== inviteId) return;
@@ -243,29 +262,65 @@
     suppressInviteAutoFocusId = null;
   }
 
-  async function handleRevokeInvite(invite: FriendInviteView) {
-    const removedIndex = invites.findIndex((i) => i.id === invite.id);
+  function requestRevokeInvite(invite: FriendInviteView) {
+    if (revokingInviteId === invite.id) return;
     suppressInviteAutoFocusId = invite.id;
-    const handoff = captureListRemovalHandoff({
-      containers: [pendingInvitesSectionEl, activeMenuContainer()],
-      keys: invites.map((i) => i.id),
-      removedIndex,
-      resolveItem: (id) =>
-        pendingInvitesSectionEl?.querySelector<HTMLElement>(`[data-invite-menu="${id}"]`),
-      fallbacks: [() => document.getElementById('invite-email')]
-    });
-    try {
-      await revokeFriendInvite(invite.id);
-      toast.success(`Invite for ${invite.email} revoked.`);
-      await refresh();
-      await handoff.complete();
-    } catch (err) {
-      toast.error(describePeopleError(err, 'Could not revoke the invite.'));
-    } finally {
-      if (suppressInviteAutoFocusId === invite.id) {
-        suppressInviteAutoFocusId = null;
-      }
+    inviteRestoreFocusId = invite.id;
+    suppressInviteDialogAutoFocus = false;
+    pendingInviteRevoke = invite;
+    inviteRevokeOpen = true;
+  }
+
+  function handleInviteDialogCloseAutoFocus(e: Event) {
+    if (suppressInviteDialogAutoFocus) {
+      e.preventDefault();
+      suppressInviteDialogAutoFocus = false;
+      inviteRestoreFocusId = null;
+      return;
     }
+    const targetId = inviteRestoreFocusId;
+    inviteRestoreFocusId = null;
+    if (!targetId) return;
+    const trigger = pendingInvitesSectionEl?.querySelector<HTMLElement>(
+      `[data-invite-menu="${targetId}"]`
+    );
+    if (trigger?.isConnected) {
+      e.preventDefault();
+      trigger.focus({ preventScroll: true });
+    }
+  }
+
+  async function handleRevokeInvite(invite: FriendInviteView) {
+    suppressInviteDialogAutoFocus = true;
+    inviteRestoreFocusId = null;
+    await executeInviteRevocation(invite, {
+      getRevokingId: () => revokingInviteId,
+      setRevokingId: (id) => (revokingInviteId = id),
+      closeDialog: () => (inviteRevokeOpen = false),
+      captureHandoff: (target) => {
+        const removedIndex = invites.findIndex((i) => i.id === target.id);
+        return captureListRemovalHandoff({
+          containers: [
+            pendingInvitesSectionEl,
+            activeMenuContainer(),
+            activeAlertDialogContainer()
+          ],
+          keys: invites.map((i) => i.id),
+          removedIndex,
+          resolveItem: (id) =>
+            pendingInvitesSectionEl?.querySelector<HTMLElement>(`[data-invite-menu="${id}"]`),
+          fallbacks: [() => document.getElementById('invite-email')]
+        });
+      },
+      restoreOnError: (inviteId) => {
+        pendingInvitesSectionEl
+          ?.querySelector<HTMLElement>(`[data-invite-menu="${inviteId}"]`)
+          ?.focus({ preventScroll: true });
+      },
+      revokeInvite: revokeFriendInvite,
+      refresh,
+      toast
+    });
   }
 
   // ── grants ─────────────────────────────────────────────────────────────────
@@ -352,23 +407,72 @@
     }
   }
 
-  async function handleRevokeGrant(friend: FriendView, grant: FriendGrantView) {
-    const removedIndex = friend.grants.findIndex((g) => g.id === grant.id);
-    const handoff = captureListRemovalHandoff({
-      containers: grantsSectionEl,
-      keys: friend.grants.map((g) => g.id),
-      removedIndex,
-      resolveItem: (id) =>
-        grantsSectionEl?.querySelector<HTMLElement>(`[data-grant-revoke="${id}"]`),
-      fallbacks: [() => document.getElementById(`grant-scope-${friend.id}`)]
-    });
-    try {
-      await revokeFriendGrant(friend.id, grant.id);
-      await refresh();
-      await handoff.complete();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not revoke that grant.');
+  let pendingGrantRevoke = $state<PendingGrantRevocation | null>(null);
+  let grantRevokeOpen = $state(false);
+  let revokingGrantId = $state<number | null>(null);
+  let grantRestoreFocusId: number | null = null;
+  let suppressGrantDialogAutoFocus = false;
+
+  const grantRevokeCopy = $derived(
+    pendingGrantRevoke
+      ? describeGrantRevokeConfirmation(pendingGrantRevoke.friend, pendingGrantRevoke.grant)
+      : null
+  );
+
+  function requestRevokeGrant(friend: FriendView, grant: FriendGrantView) {
+    if (revokingGrantId === grant.id) return;
+    grantRestoreFocusId = grant.id;
+    suppressGrantDialogAutoFocus = false;
+    pendingGrantRevoke = { friend, grant };
+    grantRevokeOpen = true;
+  }
+
+  function handleGrantDialogCloseAutoFocus(e: Event) {
+    if (suppressGrantDialogAutoFocus) {
+      e.preventDefault();
+      suppressGrantDialogAutoFocus = false;
+      grantRestoreFocusId = null;
+      return;
     }
+    const targetId = grantRestoreFocusId;
+    grantRestoreFocusId = null;
+    if (!targetId) return;
+    const trigger = grantsSectionEl?.querySelector<HTMLElement>(
+      `[data-grant-revoke="${targetId}"]`
+    );
+    if (trigger?.isConnected) {
+      e.preventDefault();
+      trigger.focus({ preventScroll: true });
+    }
+  }
+
+  async function handleRevokeGrant(pending: PendingGrantRevocation) {
+    suppressGrantDialogAutoFocus = true;
+    grantRestoreFocusId = null;
+    await executeGrantRevocation(pending, {
+      getRevokingId: () => revokingGrantId,
+      setRevokingId: (id) => (revokingGrantId = id),
+      closeDialog: () => (grantRevokeOpen = false),
+      captureHandoff: (friend, grant) => {
+        const removedIndex = friend.grants.findIndex((g) => g.id === grant.id);
+        return captureListRemovalHandoff({
+          containers: [grantsSectionEl, activeAlertDialogContainer()],
+          keys: friend.grants.map((g) => g.id),
+          removedIndex,
+          resolveItem: (id) =>
+            grantsSectionEl?.querySelector<HTMLElement>(`[data-grant-revoke="${id}"]`),
+          fallbacks: [() => document.getElementById(`grant-scope-${friend.id}`)]
+        });
+      },
+      restoreOnError: (grantId) => {
+        grantsSectionEl
+          ?.querySelector<HTMLElement>(`[data-grant-revoke="${grantId}"]`)
+          ?.focus({ preventScroll: true });
+      },
+      revokeGrant: revokeFriendGrant,
+      refresh,
+      toast
+    });
   }
 
   // Controlled, and closed by the action before its request starts, so the confirm never stays
@@ -409,9 +513,7 @@
   }
 
   function grantLabel(grant: FriendGrantView): string {
-    if (grant.scope === 'Library') return 'Entire library';
-    if (grant.scope === 'Artist') return `Artist · ${grant.artist ?? '?'}`;
-    return `${grant.artist ?? '?'} — ${grant.album ?? '?'}`;
+    return formatGrantLabel(grant);
   }
 
   // "Sep 22" (with the year only outside this one): short enough that a row's summary stays on
@@ -651,6 +753,7 @@
         footer="Stopping a share hides it from them on their next refresh."
       >
         {#each friend.grants as grant (grant.id)}
+          {@const revokingGrant = revokingGrantId === grant.id}
           <GroupedList.Row label={grantLabel(grant)}>
             {#snippet trailing()}
               <Button
@@ -660,9 +763,14 @@
                 class="text-muted-foreground -my-2 -mr-2 rounded-full pointer-coarse:size-11"
                 aria-label={`Stop sharing ${grantLabel(grant)} with ${friend.email}`}
                 title="Stop sharing"
-                onclick={() => handleRevokeGrant(friend, grant)}
+                busy={revokingGrant}
+                onclick={() => requestRevokeGrant(friend, grant)}
               >
-                <X class="size-[18px]" />
+                {#if revokingGrant}
+                  <Loader2 class="size-[18px] animate-spin" aria-hidden="true" />
+                {:else}
+                  <X class="size-[18px]" />
+                {/if}
               </Button>
             {/snippet}
           </GroupedList.Row>
@@ -733,6 +841,29 @@
           {/snippet}
         </GroupedList.Row>
       </GroupedList.Section>
+
+      <AlertDialog.Root bind:open={grantRevokeOpen}>
+        <AlertDialog.Content class="rr-block" onCloseAutoFocus={handleGrantDialogCloseAutoFocus}>
+          {#if pendingGrantRevoke && grantRevokeCopy}
+            {@const pending = pendingGrantRevoke}
+            <AlertDialog.Header>
+              <AlertDialog.Title>{grantRevokeCopy.title}</AlertDialog.Title>
+              <AlertDialog.Description>{grantRevokeCopy.description}</AlertDialog.Description>
+            </AlertDialog.Header>
+            <AlertDialog.Footer>
+              <AlertDialog.Cancel>{grantRevokeCopy.cancelLabel}</AlertDialog.Cancel>
+              <AlertDialog.Action
+                variant="destructive"
+                onclick={() => {
+                  void handleRevokeGrant(pending);
+                }}
+              >
+                {grantRevokeCopy.confirmLabel}
+              </AlertDialog.Action>
+            </AlertDialog.Footer>
+          {/if}
+        </AlertDialog.Content>
+      </AlertDialog.Root>
 
       <!-- Last, in its own section, in red. -->
       <GroupedList.Section>
@@ -864,10 +995,11 @@
       header="Pending invites"
     >
       {#each invites as invite (invite.id)}
+        {@const revokingInvite = revokingInviteId === invite.id}
         <GroupedList.Row label={invite.email} sublabel="Expires {formatDate(invite.expiresAtUtc)}">
           {#snippet trailing()}
             <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
+              <DropdownMenu.Trigger disabled={revokingInvite}>
                 {#snippet child({ props })}
                   <Button
                     {...props}
@@ -876,8 +1008,13 @@
                     size="icon"
                     class="-my-2 -mr-2 pointer-coarse:size-11"
                     aria-label="Actions for the invite to {invite.email}"
+                    busy={revokingInvite}
                   >
-                    <Ellipsis class="size-5" />
+                    {#if revokingInvite}
+                      <Loader2 class="size-5 animate-spin" aria-hidden="true" />
+                    {:else}
+                      <Ellipsis class="size-5" />
+                    {/if}
                   </Button>
                 {/snippet}
               </DropdownMenu.Trigger>
@@ -903,7 +1040,10 @@
                   Email a new link
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator />
-                <DropdownMenu.Item variant="destructive" onclick={() => handleRevokeInvite(invite)}>
+                <DropdownMenu.Item
+                  variant="destructive"
+                  onclick={() => requestRevokeInvite(invite)}
+                >
                   <Trash2 />
                   Revoke invite
                 </DropdownMenu.Item>
@@ -941,6 +1081,29 @@
       {/each}
     </GroupedList.Section>
   {/if}
+
+  <AlertDialog.Root bind:open={inviteRevokeOpen}>
+    <AlertDialog.Content class="rr-block" onCloseAutoFocus={handleInviteDialogCloseAutoFocus}>
+      {#if pendingInviteRevoke && inviteRevokeCopy}
+        {@const pending = pendingInviteRevoke}
+        <AlertDialog.Header>
+          <AlertDialog.Title>{inviteRevokeCopy.title}</AlertDialog.Title>
+          <AlertDialog.Description>{inviteRevokeCopy.description}</AlertDialog.Description>
+        </AlertDialog.Header>
+        <AlertDialog.Footer>
+          <AlertDialog.Cancel>{inviteRevokeCopy.cancelLabel}</AlertDialog.Cancel>
+          <AlertDialog.Action
+            variant="destructive"
+            onclick={() => {
+              void handleRevokeInvite(pending);
+            }}
+          >
+            {inviteRevokeCopy.confirmLabel}
+          </AlertDialog.Action>
+        </AlertDialog.Footer>
+      {/if}
+    </AlertDialog.Content>
+  </AlertDialog.Root>
 
   <!-- ── People ──────────────────────────────────────────────────────────────── -->
   {#if isLoading}

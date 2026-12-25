@@ -16,7 +16,9 @@ describe('pagePath', () => {
           .filter((part) => !part.startsWith('('))
           .map((part) => part.replace(/^\[(.+)\]$/, ':$1'));
         return `/${path.join('/')}`;
-      });
+      })
+      // The probe pages answer 404 outside `vite dev`, so no visit to one is ever counted.
+      .filter((route) => !route.startsWith('/dev/'));
     expect(
       routes.toSorted(),
       'Add the new page to PAGE_ROUTES in page-path.ts, or it is counted as "/other".'

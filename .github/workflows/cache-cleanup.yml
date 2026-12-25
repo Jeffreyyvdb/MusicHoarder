@@ -112,8 +112,8 @@ jobs:
             #      Dependency Submission runs on open feature branches), refs/heads/dependabot/*
             #      caches, closed refs/pull/* caches, and deleted non-main branch caches.
             #   2. Prune superseded refs/heads/main caches for keyed dependency and CodeQL prefixes
-            #      (nuget-Linux-, bun-, pip-, gradle-home-, and per-language codeql-overlay-),
-            #      keeping the newest entry per prefix.
+            #      (nuget-Linux-, bun-, pip-, gradle-home-, playwright-Linux-, and per-language
+            #      codeql-overlay-), keeping the newest entry per prefix.
             open_prs_json="$(gh api --paginate "/repos/${REPO}/pulls?state=open&per_page=100" | jq -s '[.[][]?.number | tostring]')"
             branches_json="$(gh api --paginate "/repos/${REPO}/branches?per_page=100" | jq -s '[.[][]?.name]')"
             targets_json="$(jq -c \
@@ -136,6 +136,8 @@ jobs:
                   capture("^(?<p>pip-.+-)[0-9a-fA-F]{8,}$").p
                 elif test("^gradle-home-.+[-|][0-9a-fA-F]{8,}$") then
                   capture("^(?<p>gradle-home-.+[-|])[0-9a-fA-F]{8,}$").p
+                elif test("^playwright-Linux-") then
+                  "playwright-Linux-"
                 elif test("^codeql-overlay-") then
                   sub("-[0-9a-f]{40}-[0-9]+-[0-9]+$"; "")
                 else

@@ -396,7 +396,7 @@ jobs:
         with:
           read-only-cache: 'true'"
 
-run_case "actions-cache-pr-only-if-and-restore" 0 "workflow cache isolation check passed" \
+run_case "actions-cache-pr-only-if-and-restore" 1 "invokes 'actions/cache' with 'if: github.event_name == 'pull_request'' in a pull_request workflow" \
   "name: Preview
 on:
   pull_request:
@@ -420,6 +420,23 @@ jobs:
           key: playwright-linux
       - if: \${{ github.event_name == 'pull_request' && steps.foo.outputs.hit != 'true' }}
         uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-linux"
+
+run_case "actions-cache-restore-pr-and-dispatch" 0 "workflow cache isolation check passed" \
+  "name: Preview
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/1/head
+      - uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-linux"
@@ -774,7 +791,7 @@ jobs:
           path: ~/.cache/pip
           key: pip-test"
 
-run_case "pr-push-non-push-gated-actions-cache-save" 1 "invokes 'actions/cache/save' with 'if: steps.restore.outputs.cache-hit != 'true'' in a push+pull_request workflow" \
+run_case "pr-push-non-push-gated-actions-cache-save" 1 "invokes 'actions/cache/save' with 'if: steps.restore.outputs.cache-hit != 'true'' in a pull_request workflow" \
   "name: CI
 on:
   push:
