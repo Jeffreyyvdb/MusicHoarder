@@ -4,7 +4,7 @@
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { catalogPreview } from '#lib/catalog-preview.svelte.ts';
-  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
+  import { captureBannerDismissHandoff, captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { cn } from '#lib/utils.ts';
 
   // The track being previewed from a catalog search: play/pause, Add, the switch to the full song
@@ -22,6 +22,21 @@
   );
 
   let barEl = $state<HTMLElement | null>(null);
+  let playPauseBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let addBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let closeBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+
+  function handlePlayFull() {
+    const handoff = captureFocusHandoff(barEl);
+    catalogPreview.playFull();
+    void handoff.moveAfterTick([() => addBtn, () => playPauseBtn, () => closeBtn]);
+  }
+
+  function handleAddTrack(target: NonNullable<typeof track>) {
+    const handoff = captureFocusHandoff(barEl);
+    void catalogAdds.add(target);
+    void handoff.moveAfterTick([() => closeBtn, () => playPauseBtn]);
+  }
 
   function closePreview() {
     const dialog = barEl?.closest<HTMLElement>('[role="dialog"]') ?? null;
@@ -49,6 +64,7 @@
   >
     <div class="flex items-center gap-2">
       <Button
+        bind:ref={playPauseBtn}
         variant="tinted"
         class="size-11 shrink-0 rounded-full p-0 md:size-9"
         aria-label={catalogPreview.state === 'playing' ? 'Pause preview' : 'Play preview'}
@@ -80,7 +96,7 @@
         <Button
           variant="gray"
           class="h-11 shrink-0 rounded-full px-4 md:h-8"
-          onclick={() => catalogPreview.playFull()}
+          onclick={handlePlayFull}
         >
           Full song
         </Button>
@@ -100,9 +116,10 @@
           </span>
         {:else}
           <Button
+            bind:ref={addBtn}
             variant="tinted"
             class="h-11 shrink-0 rounded-full px-4 md:h-8"
-            onclick={() => void catalogAdds.add(track)}
+            onclick={() => handleAddTrack(track)}
           >
             <Plus class="size-4" aria-hidden="true" />
             Add
@@ -110,6 +127,7 @@
         {/if}
       {/if}
       <Button
+        bind:ref={closeBtn}
         variant="ghost"
         class="text-muted-foreground size-11 shrink-0 rounded-full p-0 md:size-8"
         aria-label="Close preview"

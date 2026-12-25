@@ -157,7 +157,7 @@
           variant="gray"
           class="text-destructive-text hover:text-destructive-text rounded-full"
           onclick={confirm.requestStop}
-          disabled={pipelineOverlay.cancelling}
+          busy={pipelineOverlay.cancelling}
         >
           {#if pipelineOverlay.cancelling}
             <Loader2 class="animate-spin" aria-hidden="true" />

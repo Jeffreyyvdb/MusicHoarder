@@ -516,7 +516,7 @@
                       ? 'Loading…'
                       : `Show more (${(list.foundTotal - list.items.length).toLocaleString()} left)`}
                     onclick={showMore}
-                    disabled={loadingMore}
+                    busy={loadingMore}
                   >
                     {#snippet trailing()}
                       {#if loadingMore}<Loader2

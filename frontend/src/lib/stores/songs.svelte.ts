@@ -15,6 +15,8 @@ import type { Revalidated } from '#lib/api/core.ts';
 import { openProgressStream, type ProgressSnapshot } from '#lib/api/overview.ts';
 import {
   buildArtistGroups,
+  buildDecadeGroups,
+  buildGenreGroups,
   currentGrantors,
   fetchAlbums,
   fetchAlbumsIfChanged,
@@ -540,6 +542,10 @@ const trackListSongs = $derived.by(() => {
 });
 /** The Artists grid's default: built songs grouped by lead artist. */
 const leadArtistGroups = $derived(buildArtistGroups(builtSongs, { primaryOnly: true }));
+/** Built songs grouped by normalized multi-value genre. */
+const genreGroups = $derived(buildGenreGroups(builtSongs));
+/** Built songs grouped by release decade (plus Unknown). */
+const decadeGroups = $derived(buildDecadeGroups(builtSongs));
 /**
  * Songs per enrichment status, in one pass. The Inbox counts read it from every nav surface (tab
  * bar, sidebar, hubs, Pipeline); each used to filter the whole library per read.
@@ -701,6 +707,14 @@ export const songsStore = {
   /** Built songs by lead artist: the Artists grid's default grouping and the Overview's count. */
   get leadArtistGroups() {
     return leadArtistGroups;
+  },
+  /** Built songs by normalized genre: powers the Your Library Genres pill and album filter menu. */
+  get genreGroups() {
+    return genreGroups;
+  },
+  /** Built songs by release decade: powers the Your Library Decades pill and album filter menu. */
+  get decadeGroups() {
+    return decadeGroups;
   },
   /** Songs per normalized enrichment status (one pass); the Inbox counts' source. */
   get enrichmentStatusCounts() {

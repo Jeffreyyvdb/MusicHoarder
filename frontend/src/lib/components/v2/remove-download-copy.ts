@@ -53,18 +53,18 @@ export function removeDownloadDescription(input: RemoveDownloadDescriptionInput)
   const scope = formatAffectedCollections(affected);
 
   if (state === 'waiting') {
-    const target = scope ? `from ${scope}` : 'from this iPhone';
+    const target = scope ? `from ${scope}` : 'from this phone';
     return `Removes the pending download of “${songTitle}” ${target}. It stays in your library and requires Wi-Fi to download again.`;
   }
 
   if (state === 'failed') {
-    const target = scope ? `from ${scope}` : 'from this iPhone';
+    const target = scope ? `from ${scope}` : 'from this phone';
     return `Removes the failed download of “${songTitle}” ${target}. It stays in your library and requires Wi-Fi to download again.`;
   }
 
   if (scope) {
-    return `Removes “${songTitle}” from ${scope} on this iPhone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.`;
+    return `Removes “${songTitle}” from ${scope} on this phone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.`;
   }
 
-  return `Removes “${songTitle}” from this iPhone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.`;
+  return `Removes “${songTitle}” from this phone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.`;
 }

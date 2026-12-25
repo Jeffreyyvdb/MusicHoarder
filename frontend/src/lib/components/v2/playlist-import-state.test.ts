@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import type { PlaylistImportPreview } from '#lib/api-client.ts';
+import { describe, expect, it, vi } from 'vitest';
+import type { PlaylistImportMatchedTrack, PlaylistImportPreview } from '#lib/api-client.ts';
+import { playlistImportBulkSelectionAnnouncement } from '#lib/announcements.ts';
 import {
   MAX_LIST_FILE_BYTES,
   MAX_M3U_FILE_BYTES,
+  areAllImportTracksSelected,
+  clearImportExclusions,
+  countSelectedImportTracks,
+  createPlaylistImportPreviewController,
+  excludeAllImportTracks,
   formatImportActionLabel,
   importPlan,
   importResultLines,
@@ -142,5 +148,254 @@ describe('requestsByDefault', () => {
     expect(requestsByDefault({ name: 'Mix.M3U8' })).toBe(false);
     expect(requestsByDefault({ name: 'mix.csv' })).toBe(true);
     expect(requestsByDefault({ name: 'Playlist1.json' })).toBe(true);
+  });
+});
+
+function matchedTrack(sourceIndex: number, songId = sourceIndex + 100): PlaylistImportMatchedTrack {
+  return {
+    songId,
+    title: `Track ${sourceIndex}`,
+    artist: `Artist ${sourceIndex}`,
+    album: null,
+    durationSeconds: 200,
+    matchReason: 'path',
+    sourceIndex
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('bulk selection helpers', () => {
+  it('deselects and re-selects all matched tracks while tracking selection counts', () => {
+    const tracks = [matchedTrack(0), matchedTrack(1), matchedTrack(2)];
+    const initial = clearImportExclusions();
+    expect(areAllImportTracksSelected(tracks, initial)).toBe(true);
+    expect(countSelectedImportTracks(tracks.length, initial.size)).toBe(3);
+
+    const allExcluded = excludeAllImportTracks(tracks);
+    expect([...allExcluded]).toEqual([0, 1, 2]);
+    expect(areAllImportTracksSelected(tracks, allExcluded)).toBe(false);
+    expect(countSelectedImportTracks(tracks.length, allExcluded.size)).toBe(0);
+    expect(importPlan(preview({ matchedCount: 3 }), allExcluded.size, false).canImport).toBe(false);
+
+    // Selecting one track leaves partial selection (still shows "Select all").
+    const oneSelected = toggleImportExclusion(allExcluded, 1);
+    expect(areAllImportTracksSelected(tracks, oneSelected)).toBe(false);
+    expect(countSelectedImportTracks(tracks.length, oneSelected.size)).toBe(1);
+
+    // Restoring all matched tracks clears exclusions and re-enables import.
+    const restored = clearImportExclusions();
+    expect(areAllImportTracksSelected(tracks, restored)).toBe(true);
+    expect(countSelectedImportTracks(tracks.length, restored.size)).toBe(3);
+    expect(importPlan(preview({ matchedCount: 3 }), restored.size, false)).toMatchObject({
+      canImport: true,
+      actionLabel: 'Import 3 Tracks'
+    });
+  });
+
+  it('handles empty matched lists and playlists up to 2,000 tracks', () => {
+    expect(areAllImportTracksSelected([], new Set())).toBe(false);
+    expect(countSelectedImportTracks(0, 0)).toBe(0);
+
+    const largeList = Array.from({ length: 2_000 }, (_, index) => matchedTrack(index));
+    const allExcluded = excludeAllImportTracks(largeList);
+    expect(allExcluded.size).toBe(2_000);
+    expect(countSelectedImportTracks(2_000, allExcluded.size)).toBe(0);
+    expect(areAllImportTracksSelected(largeList, allExcluded)).toBe(false);
+
+    const restored = clearImportExclusions();
+    expect(countSelectedImportTracks(2_000, restored.size)).toBe(2_000);
+    expect(areAllImportTracksSelected(largeList, restored)).toBe(true);
+  });
+
+  it('formats polite bulk selection announcements', () => {
+    expect(playlistImportBulkSelectionAnnouncement(0, 14)).toBe('All matched tracks deselected.');
+    expect(playlistImportBulkSelectionAnnouncement(1, 1)).toBe('All 1 matched track selected.');
+    expect(playlistImportBulkSelectionAnnouncement(14, 14)).toBe('All 14 matched tracks selected.');
+    expect(playlistImportBulkSelectionAnnouncement(5, 14)).toBe('5 of 14 matched tracks selected.');
+  });
+});
+
+describe('createPlaylistImportPreviewController', () => {
+  function createHarness() {
+    const state = {
+      open: true,
+      parsing: false,
+      error: null as string | null,
+      file: null as File | null,
+      request: true,
+      preview: null as PlaylistImportPreview | null,
+      playlistName: '',
+      excluded: new Set<number>()
+    };
+    const announcements: string[] = [];
+    const focusMoves: boolean[] = [];
+    const signals: AbortSignal[] = [];
+    const previewImport = vi.fn(
+      (_file: File, signal: AbortSignal): Promise<PlaylistImportPreview> => {
+        signals.push(signal);
+        return Promise.resolve(preview());
+      }
+    );
+
+    const controller = createPlaylistImportPreviewController({
+      m3uOnly: false,
+      isOpen: () => state.open,
+      setParsing: (value) => {
+        state.parsing = value;
+      },
+      setError: (value) => {
+        state.error = value;
+      },
+      setFile: (value) => {
+        state.file = value;
+      },
+      setRequest: (value) => {
+        state.request = value;
+      },
+      setPreview: (value) => {
+        state.preview = value;
+      },
+      setPlaylistName: (value) => {
+        state.playlistName = value;
+      },
+      setExcluded: (value) => {
+        state.excluded = value;
+      },
+      announce: (message) => {
+        announcements.push(message);
+      },
+      previewImport,
+      captureFocusHandoff: () => ({
+        moveAfterTick: (succeeded) => {
+          focusMoves.push(succeeded);
+        }
+      })
+    });
+
+    return { state, announcements, focusMoves, signals, previewImport, controller };
+  }
+
+  it('aborts the fetch signal and discards late responses when closed during preview', async () => {
+    const pendingReq = deferred<PlaylistImportPreview>();
+    const { state, announcements, focusMoves, signals, previewImport, controller } =
+      createHarness();
+    previewImport.mockImplementationOnce((_file, signal) => {
+      signals.push(signal);
+      return pendingReq.promise;
+    });
+
+    const firstFile = new File(['#EXTM3U\n/a.flac\n'], 'slow.m3u8');
+    const pending = controller.processFile(firstFile);
+
+    expect(state.parsing).toBe(true);
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+    expect(announcements).toEqual(['Reading the file…']);
+
+    // Sheet closes while preview is still pending.
+    state.open = false;
+    controller.cancel();
+    expect(signals[0].aborted).toBe(true);
+    expect(state.parsing).toBe(false);
+
+    // Sheet reopens cleanly; stale response resolves afterward.
+    state.open = true;
+    pendingReq.resolve(
+      preview({ suggestedName: 'Stale Playlist', fileName: 'slow.m3u8', matchedCount: 5 })
+    );
+    await pending;
+
+    expect(state.preview).toBeNull();
+    expect(state.file).toBeNull();
+    expect(state.playlistName).toBe('');
+    expect(state.error).toBeNull();
+    expect(state.parsing).toBe(false);
+    expect(announcements).toEqual(['Reading the file…']);
+    expect(focusMoves).toEqual([]);
+  });
+
+  it('aborts the first preview and keeps only the second when picking a replacement file', async () => {
+    const firstReq = deferred<PlaylistImportPreview>();
+    const secondReq = deferred<PlaylistImportPreview>();
+    const { state, announcements, focusMoves, signals, previewImport, controller } =
+      createHarness();
+    previewImport
+      .mockImplementationOnce((_file, signal) => {
+        signals.push(signal);
+        return firstReq.promise;
+      })
+      .mockImplementationOnce((_file, signal) => {
+        signals.push(signal);
+        return secondReq.promise;
+      });
+
+    const firstFile = new File(['#EXTM3U\n/a.flac\n'], 'first.m3u8');
+    const secondFile = new File(['#EXTM3U\n/b.flac\n'], 'second.m3u8');
+
+    const firstPending = controller.processFile(firstFile);
+    const secondPending = controller.processFile(secondFile);
+
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    expect(state.parsing).toBe(true);
+
+    // First request fails late — must not clear parsing or paint an error.
+    firstReq.reject(new Error('First preview failed'));
+    await firstPending;
+    expect(state.parsing).toBe(true);
+    expect(state.error).toBeNull();
+    expect(state.preview).toBeNull();
+    expect(focusMoves).toEqual([]);
+
+    const secondPreview = preview({
+      suggestedName: 'Second Playlist',
+      fileName: 'second.m3u8',
+      matchedCount: 2,
+      matched: [matchedTrack(0), matchedTrack(1)]
+    });
+    secondReq.resolve(secondPreview);
+    await secondPending;
+
+    expect(state.parsing).toBe(false);
+    expect(state.file).toBe(secondFile);
+    expect(state.preview).toEqual(secondPreview);
+    expect(state.playlistName).toBe('Second Playlist');
+    expect(state.request).toBe(false);
+    expect(state.excluded.size).toBe(0);
+    expect(announcements).toEqual([
+      'Reading the file…',
+      'Reading the file…',
+      '2 of 2 tracks matched your library'
+    ]);
+    expect(focusMoves).toEqual([true]);
+  });
+
+  it('discards results and focus handoffs if the sheet is no longer open when preview resolves', async () => {
+    const pendingReq = deferred<PlaylistImportPreview>();
+    const { state, announcements, focusMoves, previewImport, controller } = createHarness();
+    previewImport.mockReturnValueOnce(pendingReq.promise);
+
+    const file = new File(['#EXTM3U\n/a.flac\n'], 'mix.m3u8');
+    const pending = controller.processFile(file);
+
+    state.open = false;
+    pendingReq.resolve(preview({ suggestedName: 'Late Mix', matchedCount: 1 }));
+    await pending;
+
+    expect(state.preview).toBeNull();
+    expect(state.playlistName).toBe('');
+    expect(state.parsing).toBe(false);
+    expect(announcements).toEqual(['Reading the file…']);
+    expect(focusMoves).toEqual([]);
   });
 });

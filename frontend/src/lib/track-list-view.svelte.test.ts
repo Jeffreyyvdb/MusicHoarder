@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import {
   CHIP_KEYS,
   CHIP_PREDICATES,
+  FRIEND_CHIP_KEYS,
   createTrackListView,
   isTrackListSong,
   parseChips,
@@ -649,5 +650,67 @@ describe('text and null-last sorting', () => {
     } finally {
       for (const key of otherKeys) spies[key].mockRestore();
     }
+  });
+
+  it('sorts by playCount and bitrate descending by default with deterministic tie-breaking and live playCountOf', () => {
+    const cleanup = $effect.root(() => {
+      const rows = [
+        song(1, { title: 'Beta', playCount: 5, bitRate: 320 }),
+        song(2, { title: 'Alpha', playCount: 5, bitRate: 1411 }),
+        song(3, { title: 'Gamma', playCount: 12, bitRate: null })
+      ];
+      let liveCounts = $state.raw<ReadonlyMap<number, number>>(new Map());
+      const v = createTrackListView({
+        songs: () => rows,
+        searchQuery: () => '',
+        playCountOf: (s) => liveCounts.get(s.id) ?? s.playCount ?? 0
+      });
+
+      v.toggleSort('playCount');
+      flushSync();
+      expect(v.sortKey).toBe('playCount');
+      expect(v.sortDir).toBe('desc');
+      // 3 has 12 plays; 2 and 1 tie at 5 plays -> Alpha before Beta
+      expect(v.sorted.map((s) => s.id)).toEqual([3, 2, 1]);
+
+      // Live playCountOf override promotes song 1 above all others
+      liveCounts = new Map([[1, 20]]);
+      flushSync();
+      expect(v.sorted.map((s) => s.id)).toEqual([1, 3, 2]);
+
+      v.toggleSort('playCount');
+      flushSync();
+      expect(v.sortDir).toBe('asc');
+      expect(v.sorted.map((s) => s.id)).toEqual([2, 3, 1]);
+
+      v.toggleSort('bitrate');
+      flushSync();
+      expect(v.sortKey).toBe('bitrate');
+      expect(v.sortDir).toBe('desc');
+      expect(v.sorted.map((s) => s.id)).toEqual([2, 1, 3]);
+    });
+    cleanup();
+  });
+
+  it('supports the lossless chip for both admin and friend views', () => {
+    expect(CHIP_KEYS).toContain('lossless');
+    expect(FRIEND_CHIP_KEYS).toContain('lossless');
+    expect(parseChips('lossless')).toEqual(['lossless']);
+
+    const cleanup = $effect.root(() => {
+      const rows = [
+        song(1, { extension: '.flac', fileName: 'a.flac' }),
+        song(2, { extension: '.mp3', fileName: 'b.mp3' }),
+        song(3, { extension: '.wav', fileName: 'c.wav' }),
+        song(4, { extension: '', fileName: 'd.alac' })
+      ];
+      const v = view(rows);
+      expect(v.countFor('lossless')).toBe(3);
+
+      v.toggleChip('lossless');
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([1, 3, 4]);
+    });
+    cleanup();
   });
 });

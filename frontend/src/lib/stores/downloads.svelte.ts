@@ -383,9 +383,13 @@ function versionOf(song: ApiSong, playable: PlayerSong, wanted: StreamQuality) {
   return { url, source, extension: 'm4a', bytes };
 }
 
-function request(song: ApiSong, fallbackArtist: string): DownloadRequest {
+function request(
+  song: ApiSong,
+  fallbackArtist: string,
+  wanted: StreamQuality = quality
+): DownloadRequest {
   const playable = toPlayerSong(song, fallbackArtist);
-  const { url, source, extension } = versionOf(song, playable, quality);
+  const { url, source, extension } = versionOf(song, playable, wanted);
   const absolute = (path: string) => new URL(path, location.href).href;
   const cover = coverThumbUrl(playable.coverUrl, 512);
   return {
@@ -535,14 +539,18 @@ export const downloadsStore = {
   },
 
   /** Keep exactly these songs as `collection`. Again for a changed list, or to retry. */
-  keep(collection: DownloadCollection, songs: readonly ApiSong[]): Promise<void> {
+  keep(
+    collection: DownloadCollection,
+    songs: readonly ApiSong[],
+    wanted?: StreamQuality
+  ): Promise<void> {
     const artwork = coverThumbUrl(collection.artwork, 512);
     return ask('keep', {
       collection: {
         ...collection,
         artwork: artwork ? new URL(artwork, location.href).href : null
       },
-      songs: songs.map((song) => request(song, fallbackArtistOf(song)))
+      songs: songs.map((song) => request(song, fallbackArtistOf(song), wanted))
     });
   },
 
@@ -564,14 +572,17 @@ export const downloadsStore = {
   },
 
   /**
-   * Moves every failed song back to waiting so the device fetches them again, in the quality picked
-   * now for those that `known` has.
+   * Moves every failed song back to waiting so the device fetches them again, in `wanted`
+   * (the saved quality when left out) for those that `known` has.
    */
-  retryFailed(known: ReadonlyMap<number, ApiSong> = new Map()): Promise<void> {
+  retryFailed(
+    known: ReadonlyMap<number, ApiSong> = new Map(),
+    wanted?: StreamQuality
+  ): Promise<void> {
     const songs: DownloadRequest[] = [];
     for (const [id, { state }] of library.songs) {
       const song = state === 'failed' && picksQuality ? known.get(id) : undefined;
-      if (song) songs.push(request(song, fallbackArtistOf(song)));
+      if (song) songs.push(request(song, fallbackArtistOf(song), wanted));
     }
     return ask('retryFailed', songs.length > 0 ? { songs } : undefined);
   },
