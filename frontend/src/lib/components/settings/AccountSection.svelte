@@ -475,7 +475,7 @@
             maxlength={100}
             autocomplete="name"
             enterkeyhint="done"
-            disabled={isSavingName}
+            busy={isSavingName}
             oninput={() => (nameError = null)}
             aria-invalid={nameError ? true : undefined}
             aria-describedby={joinDescribedBy(
@@ -483,8 +483,8 @@
               describedBy
             )}
             onkeydown={(e) => {
-              if (isSubmitEnter(e)) void handleSaveName();
-              if (e.key === 'Escape') closeEditName();
+              if (isSubmitEnter(e) && !isSavingName) void handleSaveName();
+              if (e.key === 'Escape' && !isSavingName) closeEditName();
             }}
             {@attach focusOnMount}
           />
@@ -821,7 +821,7 @@
               <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
               <AlertDialog.Action
                 variant="destructive"
-                disabled={isRemovingPassword}
+                busy={isRemovingPassword}
                 onclick={(e) => {
                   e.preventDefault();
                   void handleRemovePassword();
@@ -1045,7 +1045,7 @@
         <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
         <AlertDialog.Action
           variant="destructive"
-          disabled={accountActions.busy}
+          busy={accountActions.busy}
           onclick={() => {
             signOutEverywhereOpen = false;
             void handleSignOut(true);

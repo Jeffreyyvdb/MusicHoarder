@@ -651,7 +651,7 @@
                 oninput={() => (lbFeedback = null)}
                 aria-invalid={lbHasError ? true : undefined}
                 aria-describedby={lbHasError ? LB_FEEDBACK_ERROR_ID : undefined}
-                disabled={lbSaving || lbTesting}
+                busy={lbSaving || lbTesting}
               />
             </div>
           {/if}
@@ -671,7 +671,7 @@
               oninput={() => (lbFeedback = null)}
               aria-invalid={lbHasError ? true : undefined}
               aria-describedby={lbHasError ? LB_FEEDBACK_ERROR_ID : undefined}
-              disabled={lbSaving || lbTesting}
+              busy={lbSaving || lbTesting}
             />
           </div>
         </div>

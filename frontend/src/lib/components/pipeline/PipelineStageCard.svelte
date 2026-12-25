@@ -93,9 +93,9 @@
           variant="bordered"
           size="sm"
           onclick={onTogglePause}
-          disabled={pauseBusy}
+          busy={pauseBusy}
           aria-label={isPaused ? `Resume ${label.toLowerCase()}` : `Pause ${label.toLowerCase()}`}
-          class="text-nav-xs rounded-md px-2 disabled:opacity-60"
+          class="text-nav-xs rounded-md px-2 aria-disabled:opacity-60"
         >
           {#if pauseBusy}
             <Loader2 class="size-3 animate-spin" />

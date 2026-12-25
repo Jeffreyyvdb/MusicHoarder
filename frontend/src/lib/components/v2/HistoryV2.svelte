@@ -703,7 +703,7 @@
                 announceChannel="history-load-more-error"
               />
             {:else}
-              <GroupedList.Row onclick={loadMore} disabled={loadingMore}>
+              <GroupedList.Row onclick={loadMore} busy={loadingMore}>
                 <span
                   class="text-body flex items-center gap-2 md:text-sm {loadingMore
                     ? 'text-muted-foreground'

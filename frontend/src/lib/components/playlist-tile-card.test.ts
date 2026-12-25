@@ -53,7 +53,7 @@ describe('PlaylistTileCard', () => {
     expect(buttonOpenIndex).toBeGreaterThan(anchorCloseIndex);
   });
 
-  it('disables the corner action button and renders spinner when isBusy is true', () => {
+  it('marks the corner action button busy without native disabled and renders spinner when isBusy is true', () => {
     const { body } = render(PlaylistTileCard, {
       props: {
         title: 'Syncing Playlist',
@@ -67,7 +67,9 @@ describe('PlaylistTileCard', () => {
     });
 
     expect(body).toContain('<button');
-    expect(body).toContain(' disabled=""');
+    expect(body).not.toMatch(/\sdisabled(?:=|\s|>)/);
+    expect(body).toContain('aria-disabled="true"');
+    expect(body).toContain('aria-busy="true"');
     expect(body).toContain('animate-spin');
     expect(body).not.toContain('lucide-plus');
   });
