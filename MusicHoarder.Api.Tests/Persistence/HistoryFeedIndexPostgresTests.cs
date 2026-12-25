@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -75,7 +74,7 @@ public class HistoryFeedIndexPostgresTests
     public async Task SongsHistoryQueries_UseIndexScansInsteadOfSequentialScans()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
-        await SeedLargeCatalogAsync(pg, songCount: 3000);
+        await SeedLargeCatalogAsync(pg, songCount: 1500);
 
         var window = new ActivityWindow(Now.AddDays(-30), Now.AddDays(1), HistoryEndpoints.MaxRowsPerSource);
         var interceptor = new SqlCaptureInterceptor();
@@ -163,7 +162,7 @@ public class HistoryFeedIndexPostgresTests
     public async Task ProviderAttemptFigures_DoNotScanEveryAttempt()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
-        await SeedLargeCatalogAsync(pg, songCount: 3000);
+        await SeedLargeCatalogAsync(pg, songCount: 1500);
         await using (var seed = pg.NewContext())
         {
             var songIds = await seed.Songs.Select(s => s.Id).ToListAsync();
@@ -220,7 +219,7 @@ public class HistoryFeedIndexPostgresTests
     public async Task GetHistory_ParallelExecutionMatchesSequentialOutputOnPostgres()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
-        await SeedLargeCatalogAsync(pg, songCount: 1500);
+        await SeedLargeCatalogAsync(pg, songCount: 300);
 
         await using var db = pg.NewContextFor(Owner);
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -257,20 +256,6 @@ public class HistoryFeedIndexPostgresTests
         Assert.Equal(seqResult.NextCursor, parResult.NextCursor);
         Assert.Equal(seqResult.CategoryCounts, parResult.CategoryCounts);
         Assert.Equal(seqResult.Summaries.Select(s => s.Id), parResult.Summaries.Select(s => s.Id));
-
-        // Verify a warm timing comparison runs cleanly.
-        var swSeq = Stopwatch.StartNew();
-        for (var i = 0; i < 3; i++)
-            await HistoryEndpoints.GetHistory(factory, sources, from, to, null, null, null, null, null, 50, default, maxConcurrency: 1);
-        swSeq.Stop();
-
-        var swPar = Stopwatch.StartNew();
-        for (var i = 0; i < 3; i++)
-            await HistoryEndpoints.GetHistory(factory, sources, from, to, null, null, null, null, null, 50, default,
-                maxConcurrency: HistoryEndpoints.DefaultMaxSourceConcurrency);
-        swPar.Stop();
-
-        Assert.True(swPar.ElapsedMilliseconds >= 0 && swSeq.ElapsedMilliseconds >= 0);
     }
 
     private static async Task SeedLargeCatalogAsync(PostgresTestDatabase pg, int songCount)

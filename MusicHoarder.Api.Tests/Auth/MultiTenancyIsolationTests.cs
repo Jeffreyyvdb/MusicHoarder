@@ -38,13 +38,6 @@ public class MultiTenancyIsolationTests
             Assert.Equal("/demo/song.mp3", visible[0]);
         }
 
-        // Anonymous (no accessor) — sees nothing of either user's data.
-        await using (var anon = new MusicHoarderDbContext(options))
-        {
-            var visible = await anon.Songs.IgnoreQueryFilters().ToListAsync();
-            Assert.Equal(2, visible.Count); // bypass returns both
-        }
-
         // A friend is a tenant like any other: the normal filter shows them zero owner songs —
         // shared music flows exclusively through the grant-scoped library scope (ILibraryScopeResolver).
         await using (var asFriend = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))

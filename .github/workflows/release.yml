@@ -54,6 +54,8 @@ jobs:
         image: postgres:17.6
         env:
           POSTGRES_PASSWORD: postgres
+          # The data dies with the job, so nothing waits for it to reach the disk.
+          POSTGRES_INITDB_ARGS: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
         ports:
           - 5432:5432
         options: >-

@@ -208,10 +208,6 @@ describe(`playback sync, every interleaving to depth ${DEPTH} with at most ${USE
   });
 
   for (const [kind, trace] of COUNTEREXAMPLES) {
-    it.fails(`counterexample: ${kind}`, () => {
-      expect(replay(trace)).toEqual([]);
-    });
-
     it(`pins the counterexample, and that the suggested fixes close it: ${kind}`, () => {
       expect(replay(trace)).toContain(kind);
       expect(replay(trace, BOTH)).toEqual([]);

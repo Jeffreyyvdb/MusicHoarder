@@ -51,7 +51,7 @@ public class AlbumGradingSweepTests
     public async Task EnqueueUngraded_TakesTheMostRecentlyFetchedAlbums_UpToBatchSize()
     {
         using var db = NewContext();
-        var older = AddAlbum(db, 1, fetchedAt: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        AddAlbum(db, 1, fetchedAt: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var newer = AddAlbum(db, 2, fetchedAt: new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
 
         var channel = new AlbumGradingChannel(new AlbumGradingProgressTracker());
@@ -61,7 +61,6 @@ public class AlbumGradingSweepTests
 
         Assert.Equal(1, count);
         Assert.Equal([newer.Id], Drain(channel));
-        Assert.DoesNotContain(older.Id, Drain(channel));
     }
 
     [Fact]
