@@ -227,7 +227,7 @@
           <Button
             size="pill"
             class="mt-5 min-w-44 md:h-9 md:min-w-0 md:px-4 md:text-sm"
-            disabled={isAdding}
+            busy={isAdding}
             onclick={() => void onAddToWishlist()}
           >
             {#if isAdding}<Loader2 class="animate-spin" />{:else}<Plus />{/if}
@@ -259,7 +259,8 @@
           <GroupedList.Row
             label="Remove from wishlist"
             destructive
-            disabled={isWishlistBusy || !onRemoveFromWishlist}
+            busy={isWishlistBusy}
+            disabled={!onRemoveFromWishlist}
             onclick={() => (confirmRemove = true)}
           />
         </GroupedList.Section>

@@ -293,6 +293,7 @@
 {#snippet gradeActions()}
   <Button
     onclick={() => (confirmGradeAll = true)}
+    busy={gradingRun.running}
     disabled={!gradingRun.canTrigger}
     title={gradeDisabledTitle}
     class="rounded-full"

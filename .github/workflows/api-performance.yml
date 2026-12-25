@@ -73,8 +73,8 @@ jobs:
 
       - name: Publish both builds
         run: |
-          dotnet publish .perf-base/MusicHoarder.Api -c Release --ucr --self-contained false -o "$BASE_BUILD" --nologo -v quiet
-          dotnet publish MusicHoarder.Api -c Release --ucr --self-contained false -o "$HEAD_BUILD" --nologo -v quiet
+          dotnet publish .perf-base/MusicHoarder.Api -c Release --ucr --self-contained false -o "$BASE_BUILD" -p:RunAnalyzers=false --nologo -v quiet
+          dotnet publish MusicHoarder.Api -c Release --ucr --self-contained false -o "$HEAD_BUILD" -p:RunAnalyzers=false --nologo -v quiet
 
       - name: Start the stack
         id: stack

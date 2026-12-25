@@ -358,7 +358,7 @@
             isEnriching && 'text-primary',
             enrichState === 'error' && 'text-destructive-text'
           )}
-          disabled={isEnriching}
+          busy={isEnriching}
           title="Add every song under this folder to your library"
           aria-label={isEnriching
             ? enrichLabel

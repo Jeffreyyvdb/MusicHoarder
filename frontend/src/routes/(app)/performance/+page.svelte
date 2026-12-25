@@ -284,7 +284,7 @@
       grouped
     >
       {#snippet actions()}
-        <Button variant="gray" class="rounded-full" onclick={capture} disabled={capturing}>
+        <Button variant="gray" class="rounded-full" onclick={capture} busy={capturing}>
           {#if capturing}
             <Loader2 class="animate-spin" aria-hidden="true" />
           {:else}

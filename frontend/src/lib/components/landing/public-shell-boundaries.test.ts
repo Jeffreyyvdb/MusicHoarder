@@ -13,7 +13,16 @@ const PUBLIC_ENTRIES = [
 ];
 
 // Lucide's component is slow to hydrate: public-icons.svelte has its icons as plain markup.
-const FORBIDDEN_PACKAGES = ['@lucide/svelte', 'bits-ui', 'tailwind-merge', 'tailwind-variants'];
+// liquid-glass-svelte is the Glass theme's WebGL engine: the theme is switched on inside the app, so
+// the public pages never draw it and must not ship it (glass-imports.test.ts holds the whole app to
+// loading it lazily; this holds these entries to not reaching it at all).
+const FORBIDDEN_PACKAGES = [
+  '@lucide/svelte',
+  'bits-ui',
+  'tailwind-merge',
+  'tailwind-variants',
+  'liquid-glass-svelte'
+];
 
 const FORBIDDEN_INTERNAL_MODULES = [
   'src/lib/utils.ts',

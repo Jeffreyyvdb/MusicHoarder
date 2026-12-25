@@ -1,5 +1,7 @@
 <script lang="ts">
   import { isSubmitEnter } from '#lib/keyboard.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { barGlass } from '#lib/glass/surfaces.ts';
   import { tick, untrack } from 'svelte';
   import { page } from '$app/state';
   import { ArrowUp, Loader2, MessageCircle, Reply, X } from '@lucide/svelte';
@@ -357,6 +359,7 @@
     )}
     style:bottom={compact ? composerBottom : undefined}
     onsubmit={send}
+    {@attach compact ? glassSurface(barGlass) : undefined}
   >
     {#if replyTo}
       {@const author = replyTo.mine ? 'yourself' : title}
@@ -404,11 +407,13 @@
         onkeydown={onKeydown}
         disabled={!conversation}
       />
-      <button
+      <Button
         type="submit"
+        size="icon"
         aria-label="Send"
-        class="bg-primary text-primary-foreground focus-visible:ring-ring grid size-11 shrink-0 place-items-center rounded-full transition-[transform,opacity] duration-150 focus-visible:ring-2 focus-visible:outline-hidden not-disabled:active:scale-95 disabled:opacity-40 md:size-9"
-        disabled={!text.trim() || sending || !conversation}
+        class="bg-primary text-primary-foreground focus-visible:ring-ring grid size-11 shrink-0 place-items-center rounded-full transition-[transform,opacity] duration-150 focus-visible:ring-2 focus-visible:outline-hidden not-disabled:active:scale-95 disabled:opacity-40 aria-disabled:opacity-40 md:size-9"
+        busy={sending}
+        disabled={!text.trim() || !conversation}
         onpointerdown={(e) => e.preventDefault()}
       >
         {#if sending}
@@ -416,7 +421,7 @@
         {:else}
           <ArrowUp class="size-5" strokeWidth={2.5} aria-hidden="true" />
         {/if}
-      </button>
+      </Button>
     </div>
   </form>
 {/snippet}
@@ -459,7 +464,7 @@
     {:else}
       {#if hasMore}
         <div class="flex justify-center py-3">
-          <Button variant="gray" class="rounded-full" onclick={loadOlder} disabled={loadingOlder}>
+          <Button variant="gray" class="rounded-full" onclick={loadOlder} busy={loadingOlder}>
             {#if loadingOlder}<Loader2 class="animate-spin" aria-hidden="true" />{/if}
             Earlier messages
           </Button>

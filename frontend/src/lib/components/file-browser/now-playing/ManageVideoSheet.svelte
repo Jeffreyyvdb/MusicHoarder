@@ -364,10 +364,14 @@
         footer={pickerOpen ? 'Previewed before saving — not downloaded yet.' : undefined}
       >
         {#if !pickerOpen}
-          <GroupedList.Row onclick={onBrowse} disabled={video.busy}>
+          <GroupedList.Row onclick={onBrowse} busy={video.busy}>
             <span class="text-body text-primary md:text-sm">Choose video…</span>
           </GroupedList.Row>
-          <GroupedList.Row onclick={() => void startFetch()} disabled={fetchBlocked}>
+          <GroupedList.Row
+            onclick={() => void startFetch()}
+            busy={video.busy}
+            disabled={video.infoUnavailable && !info}
+          >
             <span
               class={cn(
                 'text-body md:text-sm',
@@ -450,7 +454,7 @@
                   <Button
                     variant="tinted"
                     class="h-8 rounded-full px-3 pointer-coarse:h-11 pointer-coarse:px-4"
-                    disabled={video.busy}
+                    busy={video.busy}
                     onclick={() => onPick(candidate.videoId)}
                     aria-label={`Use ${candidate.title || candidate.videoId}`}
                   >
@@ -460,7 +464,7 @@
                     <Button
                       variant="gray"
                       class="h-8 rounded-full px-3 pointer-coarse:h-11 pointer-coarse:px-4"
-                      disabled={probing.has(candidate.videoId)}
+                      busy={probing.has(candidate.videoId)}
                       title="Measure this one: is it a real clip or a still image?"
                       onclick={() => onCheck(candidate.videoId)}
                     >
@@ -530,7 +534,7 @@
         <GroupedList.Row
           label="Remove video"
           destructive
-          disabled={video.busy}
+          busy={video.busy}
           onclick={() => (confirmRemoveOpen = true)}
         />
       </GroupedList.Section>

@@ -37,7 +37,8 @@ export function dayKeyAt(iso: string, offsetMinutes: number): string {
   return Number.isNaN(ms) ? '' : keyOf(ms + offsetMinutes * 60_000);
 }
 
-export type RecentGroup = { key: string; label: string; items: ListeningRecentStream[] };
+export type IndexedRecentStream = ListeningRecentStream & { index: number };
+export type RecentGroup = { key: string; label: string; items: IndexedRecentStream[] };
 
 /** Recent streams (newest first) under one header per local day: Today, Yesterday, then "Tue 12 Aug". */
 export function groupRecentByDay(
@@ -48,17 +49,43 @@ export function groupRecentByDay(
   const today = keyOf(nowMs + offsetMinutes * 60_000);
   const yesterday = keyOf(dayMs(today) - DAY_MS);
   const groups: RecentGroup[] = [];
-  for (const item of recent) {
+  for (let index = 0; index < recent.length; index++) {
+    const item = recent[index];
     const key = dayKeyAt(item.playedAtUtc, offsetMinutes);
     if (!key) continue;
+    const entry: IndexedRecentStream = { ...item, index };
     const last = groups.at(-1);
     if (last && last.key === key) {
-      last.items.push(item);
+      last.items.push(entry);
       continue;
     }
-    groups.push({ key, label: dayLabel(key, today, yesterday), items: [item] });
+    groups.push({ key, label: dayLabel(key, today, yesterday), items: [entry] });
   }
   return groups;
+}
+
+export type PlayableQueue<T> = { items: T[]; startIndex: number };
+
+/**
+ * Resolves `ids` against `lookup`, keeping every playable entry in order and returning the exact
+ * queue index corresponding to `from` (even when `ids` repeats a song ID or has removed tracks
+ * before `from`). Returns `null` when `from` is out of bounds or not playable.
+ */
+export function buildPlayableQueue<T>(
+  ids: readonly number[],
+  from: number,
+  lookup: ReadonlyMap<number, T>
+): PlayableQueue<T> | null {
+  if (!Number.isInteger(from) || from < 0 || from >= ids.length) return null;
+  const items: T[] = [];
+  let startIndex = -1;
+  for (let i = 0; i < ids.length; i++) {
+    const song = lookup.get(ids[i]);
+    if (song === undefined) continue;
+    if (i === from) startIndex = items.length;
+    items.push(song);
+  }
+  return startIndex === -1 ? null : { items, startIndex };
 }
 
 function dayLabel(key: string, today: string, yesterday: string): string {
@@ -154,7 +181,16 @@ export function activityBucketUnit(
   return range === '1y' || bucketCount > 6 ? 'month' : 'year';
 }
 
-export type ClockArc = { hour: number; path: string; level: number; streams: number };
+export type ClockArc = {
+  hour: number;
+  path: string;
+  level: number;
+  streams: number;
+  outerRadius: number;
+};
+
+const CLOCK_ZERO_RADIUS_FRACTION = 0.15;
+const CLOCK_MIN_NONZERO_RADIUS_FRACTION = 0.3;
 
 /** The 24 ring segments of the listening clock, midnight at the top and clockwise. `level` is 0 to 1. */
 export function clockArcs(
@@ -165,21 +201,29 @@ export function clockArcs(
   outer: number
 ): ClockArc[] {
   const max = Math.max(0, ...clock);
+  const span = outer - inner;
   const gap = 0.012;
   const point = (r: number, angle: number) =>
     `${(cx + r * Math.sin(angle)).toFixed(2)} ${(cy - r * Math.cos(angle)).toFixed(2)}`;
   return clock.map((streams, hour) => {
+    const level = max > 0 && streams > 0 ? streams / max : 0;
+    const fraction =
+      level > 0
+        ? CLOCK_MIN_NONZERO_RADIUS_FRACTION + (1 - CLOCK_MIN_NONZERO_RADIUS_FRACTION) * level
+        : CLOCK_ZERO_RADIUS_FRACTION;
+    const outerRadius = inner + span * fraction;
+    const rOuter = outerRadius.toFixed(2);
     const a0 = (hour / 24) * Math.PI * 2 + gap;
     const a1 = ((hour + 1) / 24) * Math.PI * 2 - gap;
     const path = [
       `M ${point(inner, a0)}`,
-      `L ${point(outer, a0)}`,
-      `A ${outer} ${outer} 0 0 1 ${point(outer, a1)}`,
+      `L ${point(outerRadius, a0)}`,
+      `A ${rOuter} ${rOuter} 0 0 1 ${point(outerRadius, a1)}`,
       `L ${point(inner, a1)}`,
       `A ${inner} ${inner} 0 0 0 ${point(inner, a0)}`,
       'Z'
     ].join(' ');
-    return { hour, path, streams, level: max > 0 ? streams / max : 0 };
+    return { hour, path, streams, level, outerRadius };
   });
 }
 
