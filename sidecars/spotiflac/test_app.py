@@ -6,9 +6,11 @@ import asyncio
 import os
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -500,7 +502,12 @@ class HealthEndpointTests(unittest.TestCase):
         with mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"):
             self.assertEqual(self._run_get("/live").status_code, 200)  # a restart would not help
 
-        self.assertEqual(self._acquire(sidecar._AcquireOutcome(ok=True, provider="tidal"))["status"], "ok")
+        recovered = sidecar._AcquireOutcome(ok=True, provider="tidal")
+        with (
+            mock.patch.object(sidecar, "_run_mornye", return_value=recovered),
+            mock.patch.object(sidecar, "_SESSION_RETEST_MIN_S", 0.0),
+        ):
+            asyncio.run(sidecar._retest_gateway_session())
         self.assertEqual(self._health_with_everything_reachable().status_code, 200)
 
     def test_a_custom_endpoint_stays_healthy_and_proves_nothing_about_the_session(self) -> None:
@@ -718,6 +725,133 @@ class AcquireEndpointTests(unittest.TestCase):
             seen_urls,
             ["https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv"] * 4,
         )
+
+
+class BrokenSessionTests(unittest.IsolatedAsyncioTestCase):
+    """While mornye pauses the gateway session, songs skip its providers and a background retest ends it."""
+
+    PAUSED = "verification paused after a failed attempt — next try in 5 min"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, value in {
+            "STAGING_ROOT": os.path.realpath(tmp.name),
+            "TIDAL_CUSTOM_API": None,
+            "QOBUZ_LOCAL_API_URL": None,
+            "_gateway_session_broken": False,
+            "_session_retest_task": None,
+            "_session_retest_request": None,
+            "_SESSION_RETEST_MIN_S": 3600.0,
+            "_run_mornye": self._run_mornye,
+        }.items():
+            patcher = mock.patch.object(sidecar, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.calls: list[tuple[str, list[str], str]] = []
+        self.answer: Any = lambda _services: self._failed(self.PAUSED)
+
+    @staticmethod
+    def _failed(reason: str, provider: str = "tidal") -> sidecar._AcquireOutcome:
+        return sidecar._AcquireOutcome(failures=[sidecar._ProviderFailure(provider, reason)])
+
+    def _run_mornye(self, req, services, output_path):
+        self.calls.append((req.filename_stem, services, output_path))
+        outcome = self.answer(services)
+        if outcome.ok:
+            Path(output_path).write_bytes(b"fLaC")
+        return outcome
+
+    async def _acquire(self, stem: str = "song") -> str:
+        req = sidecar.AcquireRequest(
+            spotify_url="https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
+            services=["qobuz", "tidal"],
+            output_dir=sidecar.STAGING_ROOT,
+            filename_stem=stem,
+        )
+        return (await sidecar.acquire(req))["status"]
+
+    @staticmethod
+    async def _until(condition: Callable[[], bool]) -> None:
+        async with asyncio.timeout(5):
+            while not condition():  # noqa: ASYNC110 - the state under test has no event to wait on
+                await asyncio.sleep(0.005)
+
+    async def _until_session_is_back(self) -> None:
+        await self._until(lambda: not sidecar._gateway_session_broken)
+
+    async def test_songs_after_a_paused_session_are_answered_without_an_attempt(self) -> None:
+        self.assertEqual(await self._acquire("first"), "unavailable")
+        self.assertEqual(await asyncio.gather(*(self._acquire(f"song{i}") for i in range(5))), ["unavailable"] * 5)
+        self.assertEqual([stem for stem, _, _ in self.calls], ["first"])
+
+    async def test_one_song_that_fails_does_not_skip_the_next(self) -> None:
+        for reason in (
+            "Track not available: No verified TIDAL track match found",
+            "Track not available: HTTP 503",
+            "Bridge timeout for session.signedFetch",
+            "Wrong track: got 'Turnstile - Holiday'",
+        ):
+            with self.subTest(reason=reason):
+                self.answer = lambda _services, reason=reason: self._failed(reason)
+                self.assertNotEqual(await self._acquire(), "ok")
+                self.answer = lambda _services: sidecar._AcquireOutcome(ok=True, provider="tidal")
+                self.assertEqual(await self._acquire(), "ok")
+
+    async def test_a_custom_endpoint_is_still_asked_and_its_miss_is_not_final(self) -> None:
+        sidecar.QOBUZ_LOCAL_API_URL = "http://qobuz.internal"
+        await self._acquire()
+
+        self.answer = lambda _services: sidecar._AcquireOutcome(ok=True, provider="qobuz")
+        self.assertEqual(await self._acquire(), "ok")
+        self.assertEqual(self.calls[-1][1], ["qobuz"])
+        self.assertTrue(sidecar._gateway_session_broken)
+
+        self.answer = lambda _services: self._failed("No verified Qobuz track match found", "qobuz")
+        self.assertEqual(await self._acquire(), "unavailable")  # tidal was never asked
+
+    async def test_the_retest_brings_the_providers_back_and_leaves_no_file(self) -> None:
+        sidecar._SESSION_RETEST_MIN_S = 0.05
+        await self._acquire("first")
+        await self._acquire("latest")
+        self.answer = lambda _services: sidecar._AcquireOutcome(ok=True, provider="tidal")
+        await self._until_session_is_back()
+
+        stem, services, path = self.calls[-1]
+        self.assertEqual((stem, services), ("latest", ["qobuz", "tidal"]))
+        self.assertFalse(path.startswith(sidecar.STAGING_ROOT))
+        self.assertFalse(await asyncio.to_thread(Path(path).parent.exists))
+        self.assertEqual(await self._acquire(), "ok")
+
+    async def test_retests_repeat_while_the_session_stays_broken(self) -> None:
+        sidecar._SESSION_RETEST_MIN_S = 0.01
+        await self._acquire()
+        await self._until(lambda: len(self.calls) >= 4)
+        self.assertTrue(sidecar._gateway_session_broken)
+        # A miss is an answer from behind the gateway, so the session works.
+        self.answer = lambda _services: self._failed("No verified TIDAL track match found")
+        await self._until_session_is_back()
+
+    async def test_songs_are_not_held_up_by_a_hanging_retest_and_it_cannot_block_recovery(self) -> None:
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def hang_when_retested(_services):
+            if len(self.calls) > 1:
+                release.wait(10)
+            return self._failed(self.PAUSED)
+
+        self.answer = hang_when_retested
+        with (
+            mock.patch.object(sidecar, "_SESSION_RETEST_MIN_S", 0.0),
+            mock.patch.object(sidecar, "_SESSION_RETEST_HANG_S", 0.5),
+        ):
+            await self._acquire()
+            await self._until(lambda: len(self.calls) == 2)
+            self.assertEqual(await self._acquire(), "unavailable")
+            self.assertEqual(len(self.calls), 2)
+            await self._until_session_is_back()
+        release.set()
 
 
 class DownloadAsyncTests(unittest.TestCase):

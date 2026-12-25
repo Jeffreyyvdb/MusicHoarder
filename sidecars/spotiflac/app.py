@@ -146,10 +146,24 @@ _SESSION_FAILURE_RE = re.compile(
 )
 _SESSION_ERROR = "provider session unavailable"
 
-# True from an acquire that failed on the gateway session until one succeeds through the gateway. The
-# status page /health probes stays green when the gateway refuses only this server. Process memory is
-# enough: sessions are only ever obtained here, and the first acquire after a restart sets it again.
+# After a failed bot check mornye asks the gateway nothing for minutes to hours, for any track and any
+# provider behind it. The other session failures can be one request that went wrong, so only this one
+# may turn the gateway off for the songs that follow.
+_SESSION_PAUSED_RE = re.compile(r"verification\s+paused", re.IGNORECASE)
+
+# True from an acquire that met that pause until something gets past it. /acquire then skips the
+# providers behind the gateway, and /health reports them: the gateway's own status page stays green when
+# it refuses only this server. Process memory is enough: the first acquire after a restart sets it again.
 _gateway_session_broken = False
+
+# While it is broken a background task retries the song last turned away, so no song waits for the test.
+# mornye's first pause is 5 minutes; a longer outage is asked about less often.
+_SESSION_RETEST_MIN_S = 300.0
+_SESSION_RETEST_MAX_S = 1800.0
+_SESSION_RETEST_TIMEOUT_S = 300
+_SESSION_RETEST_HANG_S = _SESSION_RETEST_TIMEOUT_S + 60.0
+_session_retest_request: tuple[AcquireRequest, list[str]] | None = None
+_session_retest_task: asyncio.Task[None] | None = None
 
 # Affirmative indicators that a healthy provider searched for the track and confirmed it (or the
 # requested lossless tier) does not exist in its catalog.
@@ -675,6 +689,14 @@ async def acquire(req: AcquireRequest):
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     canonical_req = req.model_copy(update={"spotify_url": canonical_url})
 
+    gateway_services = [svc for svc in services if _custom_endpoint_for(svc) is None]
+    skipped_gateway = _gateway_session_broken and bool(gateway_services)
+    if skipped_gateway:
+        _retest_session_with(canonical_req, gateway_services)
+        services = [svc for svc in services if svc not in gateway_services]
+        if not services:
+            return {"status": "unavailable", "error": _SESSION_ERROR}
+
     try:
         # Run off the event loop in an isolated worker thread with its own event loop so mornye's
         # per-loop NetworkManager cleanup cannot close another concurrent request's HTTP client.
@@ -694,9 +716,65 @@ async def acquire(req: AcquireRequest):
         }
 
     result = _classify_acquire_failure(canonical_url, outcome)
-    if result["status"] == "unavailable":
+    if skipped_gateway:
+        return {"status": "unavailable", "error": _SESSION_ERROR}
+    if gateway_services and _is_session_paused(outcome):
         _gateway_session_broken = True
+        _retest_session_with(canonical_req, gateway_services)
     return result
+
+
+def _is_session_paused(outcome: _AcquireOutcome) -> bool:
+    reasons = [f.reason for f in outcome.failures] + [outcome.unexpected_error or ""]
+    return any(_SESSION_PAUSED_RE.search(reason) for reason in reasons)
+
+
+def _retest_session_with(req: AcquireRequest, gateway_services: list[str]) -> None:
+    """Make this song the one the next retest tries, and start the retests if none are running."""
+    global _session_retest_request, _session_retest_task
+
+    _session_retest_request = (req, gateway_services)
+    if _session_retest_task is None or _session_retest_task.done():
+        _session_retest_task = asyncio.create_task(_retest_gateway_session())
+
+
+async def _retest_gateway_session() -> None:
+    """
+    Try a real acquire now and then until the gateway session works again. The file is thrown away.
+
+    Anything but another session failure ends it, a hang or a crash included: the next song then finds
+    out for itself, so a failing test can never keep the gateway switched off.
+    """
+    global _gateway_session_broken
+
+    delay = _SESSION_RETEST_MIN_S
+    while True:
+        await asyncio.sleep(delay)
+        if not _gateway_session_broken or _session_retest_request is None:
+            return
+        req, services = _session_retest_request
+        try:
+            with tempfile.TemporaryDirectory(prefix="session-retest-", ignore_cleanup_errors=True) as tmp:
+                outcome = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        _run_mornye,
+                        req.model_copy(update={"timeout_s": _SESSION_RETEST_TIMEOUT_S}),
+                        services,
+                        os.path.join(tmp, req.filename_stem + ".flac"),
+                    ),
+                    timeout=_SESSION_RETEST_HANG_S,
+                )
+            still_broken = (
+                not outcome.ok and _classify_acquire_failure(req.spotify_url, outcome)["status"] == "unavailable"
+            )
+        except Exception:
+            logger.warning("gateway session retest failed", exc_info=True)
+            still_broken = False
+        if not still_broken:
+            _gateway_session_broken = False
+            logger.info("gateway session no longer reported broken; using its providers again")
+            return
+        delay = min(delay * 2, _SESSION_RETEST_MAX_S)
 
 
 def _classify_acquire_failure(spotify_url: str, outcome: _AcquireOutcome) -> dict[str, str]:
