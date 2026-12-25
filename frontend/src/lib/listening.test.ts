@@ -3,6 +3,7 @@ import type { ListeningRecentStream } from '#lib/api-client.ts';
 import {
   activityBuckets,
   activityBucketUnit,
+  buildPlayableQueue,
   clockArcs,
   formatHours,
   groupRecentByDay,
@@ -55,6 +56,74 @@ describe('groupRecentByDay', () => {
     );
     expect(groups.map((g) => g.label)).toEqual(['Today']);
     expect(groups[0].key).toBe('2026-11-17');
+  });
+
+  it('preserves each stream’s original flat index across day groups', () => {
+    const groups = groupRecentByDay(
+      [
+        stream(10, '2026-11-17T10:00:00Z'),
+        stream(20, '2026-11-17T08:00:00Z'),
+        stream(10, '2026-11-16T21:00:00Z'),
+        stream(30, '2026-11-10T15:00:00Z')
+      ],
+      0,
+      now
+    );
+    expect(groups.map((g) => g.items.map((item) => [item.songId, item.index]))).toEqual([
+      [
+        [10, 0],
+        [20, 1]
+      ],
+      [[10, 2]],
+      [[30, 3]]
+    ]);
+  });
+
+  it('keeps original flat indices when an entry with an invalid timestamp is skipped', () => {
+    const groups = groupRecentByDay(
+      [
+        stream(10, '2026-11-17T10:00:00Z'),
+        stream(99, 'not-a-date'),
+        stream(10, '2026-11-16T21:00:00Z')
+      ],
+      0,
+      now
+    );
+    expect(groups.map((g) => g.items.map((item) => [item.songId, item.index]))).toEqual([
+      [[10, 0]],
+      [[10, 2]]
+    ]);
+  });
+});
+
+describe('buildPlayableQueue', () => {
+  const lookup = new Map([
+    [10, { id: 10, title: 'Midnight Drive' }],
+    [20, { id: 20, title: 'Sunset Boulevard' }],
+    [30, { id: 30, title: 'Nightcall' }]
+  ]);
+
+  it('preserves the exact startIndex when selecting a later occurrence of a repeated song', () => {
+    const queue = buildPlayableQueue([10, 20, 10, 30], 2, lookup);
+    expect(queue).toEqual({
+      items: [lookup.get(10), lookup.get(20), lookup.get(10), lookup.get(30)],
+      startIndex: 2
+    });
+  });
+
+  it('adjusts startIndex accurately when removed tracks appear before the clicked entry', () => {
+    const queue = buildPlayableQueue([999, 10, 888, 20, 777, 10, 30], 5, lookup);
+    expect(queue).toEqual({
+      items: [lookup.get(10), lookup.get(20), lookup.get(10), lookup.get(30)],
+      startIndex: 2
+    });
+  });
+
+  it('returns null when the clicked entry is not in the library or out of bounds', () => {
+    expect(buildPlayableQueue([10, 999, 20], 1, lookup)).toBeNull();
+    expect(buildPlayableQueue([10, 20], -1, lookup)).toBeNull();
+    expect(buildPlayableQueue([10, 20], 2, lookup)).toBeNull();
+    expect(buildPlayableQueue([], 0, lookup)).toBeNull();
   });
 });
 
@@ -120,17 +189,36 @@ describe('activityBucketUnit', () => {
 });
 
 describe('clockArcs', () => {
-  it('makes 24 arcs and scales the level to the busiest hour', () => {
-    const clock = Array.from({ length: 24 }, (_, h) => (h === 5 ? 10 : h === 6 ? 5 : 0));
-    const arcs = clockArcs(clock, 50, 50, 20, 40);
+  it('makes 24 arcs and scales level and outer radius monotonically to the busiest hour', () => {
+    const clock = Array.from({ length: 24 }, (_, h) =>
+      h === 5 ? 100 : h === 6 ? 50 : h === 7 ? 1 : 0
+    );
+    const arcs = clockArcs(clock, 100, 100, 52, 92);
     expect(arcs).toHaveLength(24);
     expect(arcs[5].level).toBe(1);
     expect(arcs[6].level).toBe(0.5);
+    expect(arcs[7].level).toBe(0.01);
     expect(arcs[0].level).toBe(0);
+
+    // Zero-stream baseline stays visible above inner, with a distinct step up to the smallest non-zero hour.
+    expect(arcs[0].outerRadius).toBeGreaterThan(52);
+    expect(arcs[7].outerRadius).toBeGreaterThan(arcs[0].outerRadius + 4);
+    expect(arcs[6].outerRadius).toBeGreaterThan(arcs[7].outerRadius);
+    expect(arcs[5].outerRadius).toBe(92);
+
+    // Path arc commands reflect the scaled outer radius for each segment.
+    expect(arcs[0].path).toContain(
+      `A ${arcs[0].outerRadius.toFixed(2)} ${arcs[0].outerRadius.toFixed(2)} 0 0 1`
+    );
+    expect(arcs[5].path).toContain('A 92.00 92.00 0 0 1');
   });
 
-  it('is all zero for an empty clock', () => {
-    expect(clockArcs(new Array(24).fill(0), 0, 0, 1, 2).every((a) => a.level === 0)).toBe(true);
+  it('renders 24 visible baseline arcs without NaN for an empty clock', () => {
+    const arcs = clockArcs(new Array(24).fill(0), 100, 100, 52, 92);
+    expect(arcs).toHaveLength(24);
+    expect(arcs.every((a) => a.level === 0)).toBe(true);
+    expect(arcs.every((a) => a.outerRadius > 52 && a.outerRadius < 92)).toBe(true);
+    expect(arcs.every((a) => !a.path.includes('NaN'))).toBe(true);
   });
 });
 

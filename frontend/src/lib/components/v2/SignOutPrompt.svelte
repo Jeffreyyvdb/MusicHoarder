@@ -15,8 +15,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Sign out and remove downloads?</AlertDialog.Title>
       <AlertDialog.Description>
-        {songs === 1 ? '1 song' : `${(songs ?? 0).toLocaleString()} songs`} downloaded to this iPhone
-        will be removed. Your library keeps them.
+        {songs === 1 ? '1 song' : `${(songs ?? 0).toLocaleString()} songs`} downloaded to this phone will
+        be removed. Your library keeps them.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

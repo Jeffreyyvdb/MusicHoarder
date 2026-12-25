@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canRequestMusic } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { visibleSections } from '#lib/components/settings/sections.ts';
-import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
+import { emptyLibraryState, emptyListeningState } from '#lib/library/empty-library-actions.ts';
 import { overviewFilterEmptyState } from '#lib/library/overview-filters.ts';
 import { isPathAllowedFor, navGroupsFor, tabFor, tabsFor } from '#lib/nav.ts';
 import { parseSnapshotQueue } from '#lib/player-snapshot.ts';
@@ -103,6 +103,10 @@ describe.each(ACCOUNTS)('the iOS app, for %s', (_name, user) => {
     };
     const states = [
       emptyLibraryState(user, 'overview', handlers),
+      emptyLibraryState(user, 'stats', handlers),
+      emptyLibraryState(user, 'directories', handlers),
+      emptyListeningState(user, false, handlers),
+      emptyListeningState(user, true, handlers),
       overviewFilterEmptyState('recents', user, { ...handlers, onShowAll: () => {} }),
       overviewFilterEmptyState('discover', user, { ...handlers, onShowAll: () => {} })
     ];

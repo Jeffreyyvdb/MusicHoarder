@@ -58,7 +58,7 @@
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { disclosureProps } from '#lib/disclosure.ts';
-  import { collectionMarks } from '#lib/download-status.ts';
+  import { COLLECTION_DOWNLOAD_LABELS, collectionMarks } from '#lib/download-status.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { FAVOURITES_COLLECTION_ID } from '#lib/native/downloads.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -205,12 +205,6 @@
   function markOf(item: LibraryFeedItem) {
     return downloadMarks?.get(item.kind === 'pinned-liked' ? FAVOURITES_COLLECTION_ID : item.id);
   }
-  const DOWNLOAD_LABEL = {
-    ready: 'Downloaded',
-    waiting: 'Downloading',
-    'waiting-wifi': 'Waiting for Wi-Fi to download',
-    failed: 'Not fully downloaded'
-  };
 
   const downloadedCollectionIds = $derived(
     hasDownloaded && effectiveFilter === 'downloaded'
@@ -642,7 +636,7 @@
 
 {#snippet downloadMark(item: LibraryFeedItem)}
   {@const mark = markOf(item)}
-  {#if mark}<DownloadMark state={mark} label={DOWNLOAD_LABEL[mark]} />{/if}
+  {#if mark}<DownloadMark state={mark} label={COLLECTION_DOWNLOAD_LABELS[mark]} />{/if}
 {/snippet}
 
 {#snippet filterStrip()}
