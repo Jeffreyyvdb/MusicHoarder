@@ -237,6 +237,37 @@ public class FirstRunSetupAndPasswordAuthTests
     }
 
     [Fact]
+    public async Task Unknown_email_flood_cannot_evict_real_account_lockout()
+    {
+        var (svc, _) = MakeService(maxFailedAttempts: 3);
+        var setup = await svc.CompleteInitialSetupAsync(
+            "admin@myhome.lan", "Admin", "correct-horse-battery-staple", null, null, default);
+        Assert.Equal(InitialSetupStatus.Succeeded, setup.Status);
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(PasswordLoginStatus.InvalidCredentials,
+                (await svc.LoginWithPasswordAsync("admin@myhome.lan", "wrong-password-1234", null, null, default)).Status);
+        }
+
+        Assert.Equal(0, svc.TrackedPasswordAttemptBuckets);
+
+        for (var i = 0; i < 1_100; i++)
+            svc.RecordFailedPasswordAttempt($"stranger{i}@x.lan", DateTime.UtcNow, TimeSpan.FromMinutes(15));
+        Assert.InRange(svc.TrackedPasswordAttemptBuckets, 1, 1024);
+
+        var stillBlocked = await svc.LoginWithPasswordAsync(
+            "admin@myhome.lan", "correct-horse-battery-staple", null, null, default);
+        Assert.Equal(PasswordLoginStatus.RateLimited, stillBlocked.Status);
+        Assert.True(stillBlocked.RetryAfterSeconds is > 0);
+
+        var setPasswordBlocked = await svc.SetPasswordAsync(
+            WellKnownUsers.OwnerId, "correct-horse-battery-staple", "new-password-567890", revokeOtherSessions: false, null, default);
+        Assert.Equal(UpdatePasswordStatus.RateLimited, setPasswordBlocked.Status);
+        Assert.True(setPasswordBlocked.RetryAfterSeconds is > 0);
+    }
+
+    [Fact]
     public async Task DemoSeeder_does_not_overwrite_claimed_owner_email_with_default_fallback()
     {
         var dbName = Guid.NewGuid().ToString("N");
