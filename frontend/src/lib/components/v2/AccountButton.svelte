@@ -6,12 +6,18 @@
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
-  import { loadAccountPanel, loadAccountSheet, prefetchOnIntent } from '#lib/lazy-views.ts';
+  import {
+    loadAccountPanel,
+    loadAccountSheet,
+    prefetchOnIntent,
+    prefetchViews
+  } from '#lib/lazy-views.ts';
   import { cn } from '#lib/utils.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
 
   // The account entry point — the App Store / Music pattern: an initials avatar that opens
@@ -148,32 +154,20 @@
       {/snippet}
     </LazyOverlay>
   {:else}
-    <LazyOverlay
-      active={!isMobile.current}
-      keepMounted={true}
-      load={() => import('#lib/components/v2/AccountButtonDesktopMenu.svelte')}
-    >
-      {#snippet children(DesktopMenu)}
-        <DesktopMenu
-          bind:open
-          bind:triggerEl={() => triggerEl ?? undefined, (el) => (triggerEl = el ?? null)}
-          {label}
-          {name}
-          email={user.email}
-          class={className}
-          {onCloseAutoFocus}
-        >
-          {@render accountPanel('menu')}
-        </DesktopMenu>
-      {/snippet}
-      {#snippet fallback()}
+    <LazyDropdownMenu bind:open bind:triggerRef={triggerEl}>
+      {#snippet trigger({ props })}
         <button
-          bind:this={triggerEl}
+          {...props}
           type="button"
           aria-label={label}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onclick={() => (open = true)}
+          onpointerenter={(e) => {
+            (props.onpointerenter as ((ev: PointerEvent) => void) | undefined)?.(e);
+            prefetchViews(loadAccountPanel);
+          }}
+          onfocus={(e) => {
+            (props.onfocus as ((ev: FocusEvent) => void) | undefined)?.(e);
+            prefetchViews(loadAccountPanel);
+          }}
           class={cn(
             'rr-block grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
             'focus-visible:ring-ring focus-visible:ring-2',
@@ -183,7 +177,12 @@
           {@render avatar(name, user.email, 'size-7 text-nav-xs')}
         </button>
       {/snippet}
-      {#snippet error(retry, info)}
+      {#snippet content(DropdownMenu)}
+        <DropdownMenu.Content align="end" class="w-72" {onCloseAutoFocus}>
+          {@render accountPanel('menu')}
+        </DropdownMenu.Content>
+      {/snippet}
+      {#snippet error(retry, info, props)}
         <div class={cn('inline-flex items-center gap-1.5', className)}>
           {#if info.isChunkError}
             <Button
@@ -197,17 +196,19 @@
             </Button>
           {/if}
           <button
-            bind:this={triggerEl}
+            {...props}
             type="button"
             aria-label={label}
-            aria-haspopup="menu"
-            aria-expanded={open}
             title={info.isChunkError
               ? 'Account menu failed to load — click to retry or reload the app'
               : 'Account menu failed to load — click to retry'}
-            onclick={() => {
-              open = true;
-              retry();
+            onclick={(e) => {
+              if (e.defaultPrevented) return;
+              if (typeof props.onclick === 'function') {
+                (props.onclick as (ev: MouseEvent) => void)(e);
+              } else {
+                retry();
+              }
             }}
             class="rr-block focus-visible:ring-ring grid size-8 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
           >
@@ -215,7 +216,7 @@
           </button>
         </div>
       {/snippet}
-    </LazyOverlay>
+    </LazyDropdownMenu>
   {/if}
 
   <LazyOverlay

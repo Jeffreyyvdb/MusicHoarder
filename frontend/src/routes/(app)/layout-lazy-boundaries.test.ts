@@ -13,7 +13,6 @@ const LAYOUT_ENTRY = resolve(SRC_ROOT, 'routes/(app)/+layout.svelte');
  */
 const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/v2/AccountPanel.svelte',
-  'src/lib/components/v2/AccountButtonDesktopMenu.svelte',
   'src/lib/components/v2/AppSidebarV2.svelte',
   'src/lib/components/v2/ChangeServerDialogs.svelte',
   'src/lib/components/v2/SongDetailHost.svelte',
