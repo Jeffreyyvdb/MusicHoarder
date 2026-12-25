@@ -521,7 +521,7 @@
     });
   }
 
-  const canSharePlaylist = $derived(isAdmin(page.data.user) && songs.length > 0);
+  const canSharePlaylist = $derived(isAdmin(page.data.user) && songs.length > 0 && !smartPlaylist);
 
   function openShare() {
     if (!playlist) return;
