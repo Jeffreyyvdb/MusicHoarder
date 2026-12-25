@@ -392,6 +392,155 @@ assert_policy "spotiflac-docker-patch" "true" "eligible" "Eligible docker update
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
   DEPENDABOT_TARGET_BRANCH="main"
 
+# Docker digest-only updates (empty update-type when base images are pinned by @sha256: digest).
+assert_policy "frontend-docker-digest-7char" "true" "eligible" "Eligible docker update in /frontend (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="da81667" \
+  DEPENDABOT_NEW_VERSION="7e14789" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun" \
+  PR_TITLE="chore(deps): bump oven/bun from da81667 to 7e14789 in /frontend" \
+  PR_BODY="Bumps oven/bun from \`da81667\` to \`7e14789\`." \
+  PR_DRAFT="false"
+
+assert_policy "root-docker-digest-sha256-64char" "true" "eligible" "Eligible docker update in / (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" \
+  DEPENDABOT_NEW_VERSION="sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" \
+  DEPENDABOT_DEPENDENCY_NAMES="mcr.microsoft.com/dotnet/aspnet" \
+  PR_TITLE="chore(deps): bump mcr.microsoft.com/dotnet/aspnet in /" \
+  PR_DRAFT="false"
+
+assert_policy "frontend-docker-grouped-digest-table" "true" "eligible" "Eligible docker update in /frontend (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun, nginx" \
+  PR_TITLE="chore(deps): bump the docker-frontend-images group in /frontend with 2 updates" \
+  PR_BODY="| Package | From | To |
+| --- | --- | --- |
+| [oven/bun](https://hub.docker.com/r/oven/bun) | \`da81667\` | \`7e14789\` |
+| \`nginx\` | \`sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\` | \`sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\` |" \
+  PR_DRAFT="false"
+
+assert_policy "spotiflac-docker-grouped-digest-prose" "true" "eligible" "Eligible docker update in /sidecars/spotiflac (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-spotiflac-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="python, uv" \
+  PR_TITLE="chore(deps): bump the docker-spotiflac-images group in /sidecars/spotiflac with 2 updates" \
+  PR_BODY="Updates \`python\` from \`a1b2c3d\` to \`d4e5f60\`.
+Bumps \`uv\` from 1111111 to 2222222." \
+  PR_DRAFT="false"
+
+assert_policy "docker-empty-update-type-non-digest-tags-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="alpine" \
+  DEPENDABOT_NEW_VERSION="bookworm" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun"
+
+assert_policy "docker-empty-update-type-date-tag-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="20260101" \
+  DEPENDABOT_NEW_VERSION="20260102" \
+  DEPENDABOT_DEPENDENCY_NAMES="debian"
+
+assert_policy "docker-empty-update-type-equal-digests-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="da81667" \
+  DEPENDABOT_NEW_VERSION="DA81667" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun"
+
+assert_policy "docker-empty-update-type-missing-versions-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun"
+
+assert_policy "docker-grouped-empty-names-blocked" "false" "breaking" "names no packages" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="" \
+  PR_BODY="Updates \`oven/bun\` from \`da81667\` to \`7e14789\`."
+
+assert_policy "docker-grouped-missing-image-in-body-blocked" "false" "breaking" "does not show which versions nginx" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun, nginx" \
+  PR_BODY="Updates \`oven/bun\` from \`da81667\` to \`7e14789\`."
+
+assert_policy "docker-grouped-non-digest-tag-blocked" "false" "breaking" "does not show which versions nginx" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun, nginx" \
+  PR_BODY="| Package | From | To |
+| --- | --- | --- |
+| oven/bun | \`da81667\` | \`7e14789\` |
+| nginx | alpine | bookworm |"
+
+assert_policy "docker-major-tag-bump-blocked" "false" "breaking" "Major version update" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-major" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1.2.0" \
+  DEPENDABOT_NEW_VERSION="2.0.0" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun"
+
+assert_policy "docker-0x-minor-tag-bump-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="0.5.0" \
+  DEPENDABOT_NEW_VERSION="0.6.0" \
+  DEPENDABOT_DEPENDENCY_NAMES="uv"
+
+assert_policy "docker-unknown-update-type-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:unknown" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="da81667" \
+  DEPENDABOT_NEW_VERSION="7e14789"
+
+assert_policy "non-docker-empty-update-type-with-digests-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="da81667" \
+  DEPENDABOT_NEW_VERSION="7e14789" \
+  DEPENDABOT_DEPENDENCY_NAMES="svelte"
+
 # Excluded ecosystems/directories remain out of scope.
 assert_policy "github-actions-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
   DEPENDABOT_ECOSYSTEM="github-actions" \
