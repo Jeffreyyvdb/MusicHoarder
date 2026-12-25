@@ -3219,7 +3219,6 @@ export const playerStore = {
   onLocalPlay,
   onVolumeChange,
   resume,
-  retry,
   togglePlay,
   seek,
   setVolume,
