@@ -298,10 +298,9 @@ public class LibraryConditionalGetFilterTests
         var cache = new LibraryListBodyCache();
         using var client = new CancellationTokenSource();
         var finish = new TaskCompletionSource();
-        Func<Task<IResult>> handler = async () => { await finish.Task; return Results.Ok(new { Count = 1 }); };
-        var first = Send(cache, handler);
-        var leaver = Send(cache, handler, ct: client.Token);
-        var stayer = Send(cache, handler);
+        var first = Send(cache, async () => { await finish.Task; return Results.Ok(new { Count = 1 }); });
+        var leaver = Send(cache, () => Task.FromResult(Results.Ok(new { Count = 2 })), ct: client.Token);
+        var stayer = Send(cache, () => Task.FromResult(Results.Ok(new { Count = 3 })));
 
         client.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaver);
