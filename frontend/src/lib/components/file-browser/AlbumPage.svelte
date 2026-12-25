@@ -86,6 +86,8 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { albumGradeAnnouncement, albumProviderMatchAnnouncement } from '#lib/announcements.ts';
   import {
+    Check,
+    CheckSquare,
     ChevronRight,
     CircleCheck,
     Clock,
@@ -125,6 +127,7 @@
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
@@ -170,6 +173,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { createTrackSelection } from '#lib/track-selection.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
@@ -540,7 +544,38 @@
   });
 
   /** `H` toggles hiding missing tracks — page-scoped, guarded by single-key shortcut prefs. */
+  let bulkBar = $state<BulkTrackActionBar | undefined>(undefined);
+  const ownedTracks = $derived(
+    visibleRows
+      .filter(
+        (row): row is Extract<(typeof visibleRows)[number], { kind: 'owned' }> =>
+          row.kind === 'owned'
+      )
+      .map((row) => row.song)
+  );
+  const ownedIndexById = $derived(new Map(ownedTracks.map((song, idx) => [song.id, idx])));
+  const selection = createTrackSelection({
+    tracks: () => ownedTracks,
+    onBeforeEscapeClear: () => bulkBar?.handoffOnDismiss()
+  });
+  // A string, so a background refresh of the same album keeps the selection.
+  const selectionAlbumKey = $derived(album?.key);
+  $effect(() => {
+    void selectionAlbumKey;
+    untrack(() => selection.clear({ silent: true }));
+  });
+
+  function toggleSelectionMode() {
+    if (selection.active) {
+      bulkBar?.handoffOnDismiss();
+      selection.clear();
+    } else {
+      selection.enterMode();
+    }
+  }
+
   function onKeydown(e: KeyboardEvent) {
+    if (selection.handleKeydown(e)) return;
     if (!canTriggerCharacterShortcut(e)) return;
     if (e.key.toLowerCase() === 'h' && missingCount > 0) {
       e.preventDefault();
@@ -739,9 +774,9 @@
   // the fixed columns once squeezed the titles out entirely. Title, duration and ⋯ always show;
   // Format joins at @xl, Size and Match at @3xl. Header and rows share this template.
   const DESKTOP_GRID = [
-    'grid-cols-[36px_minmax(0,1fr)_48px_32px]',
-    '@xl:grid-cols-[44px_minmax(0,1fr)_110px_56px_32px]',
-    '@3xl:grid-cols-[44px_minmax(0,1fr)_110px_80px_140px_60px_32px]'
+    'grid-cols-[28px_36px_minmax(0,1fr)_48px_32px]',
+    '@xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_56px_32px]',
+    '@3xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_80px_140px_60px_32px]'
   ].join(' ');
 </script>
 
@@ -880,6 +915,29 @@
       back={desktopBack}
     >
       {#snippet actions()}
+        {#if ownedTracks.length > 0}
+          {#if compact}
+            <Button
+              variant={selection.active ? 'secondary' : 'ghost'}
+              size="sm"
+              onclick={toggleSelectionMode}
+              class="h-9 rounded-full px-3 text-xs font-medium"
+            >
+              {selection.active ? 'Done' : 'Select'}
+            </Button>
+          {:else}
+            <Button
+              variant={selection.active ? 'secondary' : 'ghost'}
+              size="icon"
+              aria-pressed={selection.active}
+              aria-label="Select tracks"
+              title="Select tracks"
+              onclick={toggleSelectionMode}
+            >
+              <CheckSquare />
+            </Button>
+          {/if}
+        {/if}
         {@render albumMenu()}
       {/snippet}
     </PageToolbarV2>
@@ -1040,23 +1098,30 @@
           {@const separated = ri < visibleRows.length - 1}
           {#if row.kind === 'owned'}
             {@const song = row.song}
+            {@const ownedIndex = ownedIndexById.get(song.id) ?? 0}
             {@const unavailable = !offlineStore.canPlay(song.id)}
             {@const isLoaded = playerStore.currentSong?.id === song.id}
+            {@const isChecked = selection.isSelected(song.id)}
+            {@const selecting = selection.active}
             {@const artist = trackArtist(song)}
             {@const needsReview = awaitsReview(song)}
             <li
-              use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
+              use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p), disabled: selecting }}
               use:swipeRow={{
                 side: 'leading',
                 tone: 'primary',
                 icon: ADD_TO_QUEUE_ICON,
-                disabled: unavailable,
+                disabled: unavailable || selecting,
                 onswipe: () => queueSong(song)
               }}
-              oncontextmenu={(e) => onRowContextMenu(e, song.id)}
+              oncontextmenu={(e) => {
+                if (selecting) return;
+                onRowContextMenu(e, song.id);
+              }}
               class={cn(
                 'has-[[data-row-main]:active]:bg-accent relative flex min-h-12 items-center pr-1 transition-colors duration-100',
-                unavailable && 'cursor-default opacity-50 grayscale',
+                unavailable && !selecting && 'cursor-default opacity-50 grayscale',
+                isChecked && 'bg-primary/12',
                 separated &&
                   "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[60px] after:h-(--hairline) after:content-['']"
               )}
@@ -1064,12 +1129,31 @@
               <button
                 type="button"
                 data-row-main=""
-                disabled={unavailable}
+                disabled={unavailable && !selecting}
                 title={unavailable ? 'Not downloaded' : undefined}
-                onclick={() => onRowClick(song)}
+                onclick={(e) => {
+                  if (selection.handleRowClick(song.id, ownedIndex, e)) return;
+                  onRowClick(song);
+                }}
                 aria-current={isLoaded ? 'true' : undefined}
+                aria-pressed={selecting ? isChecked : undefined}
                 class="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
+                {#if selecting}
+                  <span
+                    aria-hidden="true"
+                    class={cn(
+                      'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
+                      isChecked
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-muted-foreground/50 bg-transparent'
+                    )}
+                  >
+                    {#if isChecked}
+                      <Check class="size-3 stroke-[3]" />
+                    {/if}
+                  </span>
+                {/if}
                 <span
                   class="text-body text-muted-foreground grid w-8 shrink-0 place-items-center tabular-nums"
                 >
@@ -1114,13 +1198,16 @@
                   {#if isLoaded}<span class="sr-only">. Opens Now Playing</span>{/if}
                 </span>
               </button>
-              <TrackRowMenu
-                bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
-                {song}
-                albumKey={album.key}
-                showAlbum={false}
-                onplay={() => playFrom(song)}
-              />
+              {#if !selecting}
+                <TrackRowMenu
+                  bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
+                  {song}
+                  albumKey={album.key}
+                  showAlbum={false}
+                  onplay={() => playFrom(song)}
+                  onselect={() => selection.enterMode(song.id, ownedIndex)}
+                />
+              {/if}
             </li>
           {:else}
             <!-- A canonical track you're missing: said in words, not only by a dimmer colour. -->
@@ -1195,6 +1282,33 @@
             DESKTOP_GRID
           )}
         >
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={selection.allSelected ? 'true' : selection.count > 0 ? 'mixed' : 'false'}
+            aria-label="Select all tracks"
+            disabled={ownedTracks.length === 0}
+            onclick={() => (selection.allSelected ? selection.clear() : selection.selectAll())}
+            class={cn(
+              'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              ownedTracks.length === 0 && 'opacity-40'
+            )}
+          >
+            <span
+              class={cn(
+                'grid size-4 place-items-center rounded-[4px] border transition-colors',
+                selection.allSelected || selection.count > 0
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
+              )}
+            >
+              {#if selection.allSelected}
+                <Check class="size-3 stroke-[3]" aria-hidden="true" />
+              {:else if selection.count > 0}
+                <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
+              {/if}
+            </span>
+          </button>
           <span class="text-right">#</span>
           <span>Title</span>
           <span class="hidden @xl:block">Format</span>
@@ -1213,7 +1327,11 @@
             {@const numLabel = multiDisc ? `${row.disc}.${row.n}` : String(row.n)}
             {#if row.kind === 'owned'}
               {@const song = row.song}
+              {@const ownedIndex = ownedIndexById.get(song.id) ?? 0}
               {@const isSelected = selectedTrackId === song.id}
+              {@const isChecked = selection.isSelected(song.id)}
+              {@const selecting = selection.active}
+              {@const isRowHighlighted = isSelected || isChecked}
               {@const unavailable = !offlineStore.canPlay(song.id)}
               {@const isCurrentlyLoaded = playerStore.currentSong?.id === song.id}
               {@const isCurrentlyPlaying = isCurrentlyLoaded && playerStore.isPlaying}
@@ -1222,16 +1340,45 @@
               <div
                 role="listitem"
                 oncontextmenu={(e) => onRowContextMenu(e, song.id)}
-                use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
+                use:longpress={{
+                  onlongpress: (p) => menus[song.id]?.openAt(p),
+                  disabled: selecting
+                }}
                 class={cn(
                   'group relative grid cursor-pointer items-center gap-4 rounded-lg px-3 py-1.5 transition-colors',
                   DESKTOP_GRID,
                   'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
-                  unavailable && 'cursor-default opacity-50 grayscale',
-                  isSelected && 'bg-primary/12 hover:bg-primary/12',
+                  unavailable && !selecting && 'cursor-default opacity-50 grayscale',
+                  isRowHighlighted && 'bg-primary/12 hover:bg-primary/12',
                   isCurrentlyLoaded && 'text-primary'
                 )}
               >
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isChecked}
+                  aria-label="Select {(song.title ?? song.fileName).trim() || song.fileName}"
+                  onclick={(e) => selection.handleCheckboxClick(song.id, ownedIndex, e)}
+                  class={cn(
+                    'focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
+                    selecting || isChecked
+                      ? 'opacity-100'
+                      : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
+                  )}
+                >
+                  <span
+                    class={cn(
+                      'grid size-4 place-items-center rounded-[4px] border transition-colors',
+                      isChecked
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
+                    )}
+                  >
+                    {#if isChecked}
+                      <Check class="size-3 stroke-[3]" aria-hidden="true" />
+                    {/if}
+                  </span>
+                </button>
                 <span
                   class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
                 >
@@ -1284,11 +1431,14 @@
                     <button
                       type="button"
                       data-row-main=""
-                      disabled={unavailable}
+                      disabled={unavailable && !selecting}
                       title={unavailable ? 'Not downloaded' : undefined}
-                      onclick={() => selectTrack(song)}
+                      onclick={(e) => {
+                        if (selection.handleRowClick(song.id, ownedIndex, e)) return;
+                        selectTrack(song);
+                      }}
                       aria-current={isCurrentlyLoaded ? 'true' : undefined}
-                      aria-pressed={isSelected}
+                      aria-pressed={isRowHighlighted}
                       class={cn(
                         "focus-visible:ring-ring flex min-w-0 items-center rounded-sm text-left text-sm font-medium after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
                         isCurrentlyLoaded && 'text-primary'
@@ -1371,6 +1521,7 @@
                   albumKey={album.key}
                   showAlbum={false}
                   onplay={() => playFrom(song)}
+                  onselect={() => selection.enterMode(song.id, ownedIndex)}
                   class="relative z-10 size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
                 />
               </div>
@@ -1380,6 +1531,7 @@
                 role="listitem"
                 class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}
               >
+                <span aria-hidden="true"></span>
                 <span class="text-muted-foreground-dim text-right text-sm tabular-nums">
                   {numLabel}
                 </span>
@@ -1678,6 +1830,13 @@
       </div>
     </BottomSheet.Root>
   {/if}
+
+  <BulkTrackActionBar
+    bind:this={bulkBar}
+    {selection}
+    totalCount={ownedTracks.length}
+    fallbackFocus={() => heroTitleEl}
+  />
 {/if}
 
 <style>

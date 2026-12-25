@@ -2098,6 +2098,26 @@ function addToQueue(song: PlayerSong, where: 'next' | 'last' = 'last'): QueueAdd
   return 'queued';
 }
 
+function addManyToQueue(
+  songs: readonly PlayerSong[],
+  where: 'next' | 'last' = 'last'
+): QueueAddOutcome {
+  const playable = songs.filter((song) => canPlay(song));
+  if (playable.length === 0) return 'unavailable';
+  if (remoteView()) return 'elsewhere';
+  if (queueIndex < 0 || !currentSong) {
+    void startQueue(playable, 0);
+    return 'started';
+  }
+  const entries = playable.map((song) => {
+    const entry = { ...song };
+    addedByHand.add(entry);
+    return entry;
+  });
+  applyQueueEdit(enqueue(queue, queueIndex, queuedBlock, entries, where));
+  return 'queued';
+}
+
 /**
  * Remove the upcoming song at `position` (0 is the one that plays next).
  * Returns a snapshot so the caller can restore it on Undo, or `null` when uneditable/out of range.
@@ -3223,6 +3243,7 @@ export const playerStore = {
   saveForHandoff: () => persistPlayback(true),
   reconcileOfflineQueue,
   addToQueue,
+  addManyToQueue,
   removeFromQueue,
   restoreRemovedFromQueue,
   moveInQueue,
