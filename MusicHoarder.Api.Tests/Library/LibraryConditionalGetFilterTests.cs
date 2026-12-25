@@ -236,6 +236,96 @@ public class LibraryConditionalGetFilterTests
         Assert.Equal("Accept-Encoding", http.Response.Headers.Vary.ToString());
     }
 
+    [Fact]
+    public async Task Requests_for_the_same_tag_at_once_are_answered_from_one_render()
+    {
+        var cache = new LibraryListBodyCache();
+        var finish = new TaskCompletionSource();
+        var renders = 0;
+        var calls = Enumerable.Range(0, 5).Select(_ => Send(cache, async () =>
+        {
+            var n = Interlocked.Increment(ref renders);
+            await finish.Task;
+            return Results.Ok(new { Count = n });
+        })).ToList();
+        finish.SetResult();
+
+        Assert.All(await Task.WhenAll(calls), body => Assert.Equal("{\"count\":1}", body));
+        Assert.Equal(1, renders);
+    }
+
+    [Fact]
+    public async Task A_newer_tag_does_not_wait_for_the_older_render()
+    {
+        var cache = new LibraryListBodyCache();
+        var finish = new TaskCompletionSource();
+        var older = Send(cache, async () => { await finish.Task; return Results.Ok(new { Count = 1 }); }, "s1");
+
+        Assert.Equal("{\"count\":2}", await Send(cache, () => Task.FromResult(Results.Ok(new { Count = 2 })), "s2"));
+
+        finish.SetResult();
+        Assert.Equal("{\"count\":1}", await older);
+    }
+
+    [Fact]
+    public async Task When_the_client_being_rendered_for_leaves_one_of_the_others_takes_over()
+    {
+        var cache = new LibraryListBodyCache();
+        using var client = new CancellationTokenSource();
+        var renders = 0;
+        var first = Send(cache, async () =>
+        {
+            await Task.Delay(Timeout.Infinite, client.Token);
+            return Results.Ok();
+        }, ct: client.Token);
+        var others = Enumerable.Range(0, 3).Select(_ => Send(cache, async () =>
+        {
+            Interlocked.Increment(ref renders);
+            await Task.Yield();
+            return Results.Ok(new { Count = 1 });
+        })).ToList();
+
+        client.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.All(await Task.WhenAll(others), body => Assert.Equal("{\"count\":1}", body));
+        Assert.Equal(1, renders);
+    }
+
+    [Fact]
+    public async Task A_waiting_client_that_leaves_stops_only_itself()
+    {
+        var cache = new LibraryListBodyCache();
+        using var client = new CancellationTokenSource();
+        var finish = new TaskCompletionSource();
+        Func<Task<IResult>> handler = async () => { await finish.Task; return Results.Ok(new { Count = 1 }); };
+        var first = Send(cache, handler);
+        var leaver = Send(cache, handler, ct: client.Token);
+        var stayer = Send(cache, handler);
+
+        client.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaver);
+        finish.SetResult();
+
+        Assert.Equal("{\"count\":1}", await first);
+        Assert.Equal("{\"count\":1}", await stayer);
+    }
+
+    [Fact]
+    public async Task A_failed_render_fails_only_its_own_request_and_is_not_kept()
+    {
+        var cache = new LibraryListBodyCache();
+        var fail = new TaskCompletionSource<IResult>();
+        var first = Send(cache, () => fail.Task);
+        var waiting = Send(cache, () => Task.FromResult(Results.Ok(new { Count = 1 })));
+
+        fail.SetException(new InvalidOperationException("database is down"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first);
+        Assert.Equal("{\"count\":1}", await waiting);
+        Assert.Equal("{\"count\":2}", await Send(cache, () => Task.FromResult(Results.Ok(new { Count = 2 }))));
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────
 
     private sealed record Call(int Status, string? Etag, bool HandlerRan, string Body, string? ContentType);
@@ -243,6 +333,18 @@ public class LibraryConditionalGetFilterTests
     private sealed class FakeStamp(Func<string?> value) : ILibraryChangeStamp
     {
         public Task<string?> ComputeAsync(CancellationToken ct) => Task.FromResult(value());
+    }
+
+    /// <summary>One request, run up to where its handler or the render it waits for holds it.</summary>
+    private static async Task<string> Send(
+        LibraryListBodyCache cache, Func<Task<IResult>> handler, string stamp = "s1", CancellationToken ct = default)
+    {
+        var http = NewContext("/songs", "", ifNoneMatch: null, new FakeStamp(() => stamp), cache);
+        http.RequestAborted = ct;
+        var result = await new LibraryConditionalGetFilter().InvokeAsync(
+            new DefaultEndpointFilterInvocationContext(http), async _ => await handler());
+        await Assert.IsAssignableFrom<IResult>(result).ExecuteAsync(http);
+        return System.Text.Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray());
     }
 
     private static Task<Call> Run(
