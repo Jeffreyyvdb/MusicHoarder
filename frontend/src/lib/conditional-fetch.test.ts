@@ -51,18 +51,7 @@ describe('fetchSongsIfChanged', () => {
     expect(answer).toEqual({ notModified: false, data: [{ id: 1 }], etag: 'W/"s1"' });
   });
 
-  it('offers the validator, and never lets the browser answer from a cache of its own', async () => {
-    fetchMock.mockResolvedValue(notModified('W/"s1"'));
-
-    const answer = await fetchSongsIfChanged('W/"s1"');
-
-    expect(sentHeaders()['if-none-match']).toBe('W/"s1"');
-    // no-store is what makes the browser hand over the bare 304: the rows live in the store only.
-    expect((fetchMock.mock.lastCall?.[1] as RequestInit).cache).toBe('no-store');
-    expect(answer).toEqual({ notModified: true, etag: 'W/"s1"' });
-  });
-
-  it('leaves the grantors alone on "unchanged", and replaces them with new rows', async () => {
+  it('asks what changed since the copy held, and leaves what came with that copy alone', async () => {
     const shared = [{ userId: 'u1', displayName: 'Nina', songCount: 2 }];
     fetchMock.mockResolvedValueOnce(
       json({ songs: [{ id: 1 }], grantors: shared }, { headers: { etag: 'W/"s1"' } })
@@ -70,17 +59,54 @@ describe('fetchSongsIfChanged', () => {
     await fetchSongsIfChanged(null);
     expect(currentGrantors()).toEqual(shared);
 
-    fetchMock.mockResolvedValueOnce(notModified('W/"s1"'));
-    await fetchSongsIfChanged('W/"s1"');
-    expect(currentGrantors()).toEqual(shared);
-
-    // The grant was revoked: the list comes back whole, without them.
     fetchMock.mockResolvedValueOnce(
-      json({ songs: [], grantors: [] }, { headers: { etag: 'W/"s2"' } })
+      json({ etag: 'W/"s2"', count: 2, songs: [{ id: 5 }], grantors: [], at: [1], removed: [] })
     );
     const answer = await fetchSongsIfChanged('W/"s1"');
-    expect(answer).toEqual({ notModified: false, data: [], etag: 'W/"s2"' });
-    expect(currentGrantors()).toEqual([]);
+
+    expect(fetchMock.mock.lastCall?.[0]).toBe('/api/mh/songs/changes?since=W%2F%22s1%22');
+    // no-store: the rows live in the store only.
+    expect((fetchMock.mock.lastCall?.[1] as RequestInit).cache).toBe('no-store');
+    expect(answer).toEqual({
+      notModified: false,
+      changes: {
+        since: 'W/"s1"',
+        etag: 'W/"s2"',
+        songs: [{ id: 5 }],
+        at: [1],
+        removed: [],
+        grantors: []
+      }
+    });
+    expect(currentGrantors()).toEqual(shared);
+  });
+
+  it('takes the same tag back as "unchanged", and an answer without places as a whole list', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ etag: 'W/"s1"', count: 1, songs: [], at: [], removed: [] })
+    );
+    expect(await fetchSongsIfChanged('W/"s1"')).toEqual({ notModified: true, etag: 'W/"s1"' });
+
+    // The server was restarted: it does not know the tag.
+    fetchMock.mockResolvedValueOnce(
+      json({ etag: 'W/"s9"', count: 1, songs: [{ id: 7 }], grantors: [] })
+    );
+    expect(await fetchSongsIfChanged('W/"s1"')).toEqual({
+      notModified: false,
+      data: [{ id: 7 }],
+      etag: 'W/"s9"'
+    });
+  });
+
+  it('asks a server that has no such route for the list, conditionally', async () => {
+    fetchMock.mockResolvedValueOnce(json({}, { status: 404 }));
+    fetchMock.mockResolvedValueOnce(notModified('W/"s1"'));
+
+    const answer = await fetchSongsIfChanged('W/"s1"');
+
+    expect(fetchMock.mock.lastCall?.[0]).toBe('/api/mh/songs?includeDeleted=false');
+    expect(sentHeaders()['if-none-match']).toBe('W/"s1"');
+    expect(answer).toEqual({ notModified: true, etag: 'W/"s1"' });
   });
 
   it('refuses a 304 to a request that named no copy', async () => {

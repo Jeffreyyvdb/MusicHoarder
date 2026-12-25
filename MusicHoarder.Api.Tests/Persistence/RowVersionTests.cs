@@ -474,7 +474,7 @@ public class RowVersionTests
     }
 
     /// <summary>A value of the column's type that differs from what the row holds.</summary>
-    private static string Different(string column, string type) => type switch
+    internal static string Different(string column, string type) => type switch
     {
         "boolean" => $"NOT coalesce(\"{column}\", false)",
         "integer" or "bigint" or "smallint" or "double precision" or "real" or "numeric" => $"coalesce(\"{column}\", 0) + 1",

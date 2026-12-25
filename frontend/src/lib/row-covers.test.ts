@@ -176,7 +176,7 @@ describe('track row covers after a library load', () => {
       vi.fn(async () => new Response(JSON.stringify({ count: songs.length, songs, grantors: [] })))
     );
     const result = await fetchSongsIfChanged(null);
-    if (result.notModified) throw new Error('Expected songs response');
+    if (!('data' in result)) throw new Error('Expected songs response');
     return result.data;
   }
 

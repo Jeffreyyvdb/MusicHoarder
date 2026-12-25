@@ -1,4 +1,4 @@
-import { requestJson, requestJsonIfChanged, type Revalidated } from '#lib/api/core.ts';
+import { ApiError, requestJson, requestJsonIfChanged, type Revalidated } from '#lib/api/core.ts';
 import { LIBRARY_ALBUMS_PATH, LIBRARY_SONGS_PATH } from '#lib/library-requests.ts';
 import {
   coverUrlForSong,
@@ -973,19 +973,90 @@ export function rowCoverFallbackForSong(song: ApiSong): string | null {
   return getSongCoverUrl(song.id, undefined, coverVersionOf(song));
 }
 
+/** What `GET /songs/changes` answers: a change to the list named, or without `at` a whole list. */
+interface SongChangesResponse {
+  /** What to name the list by next time. */
+  etag?: string;
+  songs: ApiSong[];
+  grantors?: Grantor[];
+  at?: number[];
+  removed?: number[];
+}
+
+/** What turns the rows held under `since` into the library of now. See {@link applySongChanges}. */
+export interface SongChanges {
+  since: string;
+  etag: string | null;
+  /** New and changed rows, and rows that moved. */
+  songs: ApiSong[];
+  /** Where each of {@link songs} stands in the new list, ascending. */
+  at: number[];
+  removed: number[];
+  /** Absent when they are the ones already held. */
+  grantors?: Grantor[];
+}
+
 /**
- * Fetches the library songs conditionally: `etag` is the validator the caller's rows came with.
- * One endpoint for every account type: it returns the caller's own rows plus anything shared
- * with them, scoped server-side from their grants. There is no client-side library mode.
- * On "not modified" nothing here is touched — the grantors are part of the same response,
- * so the copy from the load that produced those rows still describes them.
+ * Fetches the library songs, or with `etag` (the validator the caller's rows came with) only what
+ * changed since those rows. One endpoint for every account type: it returns the caller's own rows
+ * plus anything shared with them, scoped server-side from their grants. There is no client-side
+ * library mode. A whole list replaces the grantors and folder covers kept here; for "not modified"
+ * and for changes nothing here is touched, since only the caller knows which rows they apply to.
  */
-export async function fetchSongsIfChanged(etag: string | null): Promise<Revalidated<ApiSong[]>> {
+export async function fetchSongsIfChanged(
+  etag: string | null
+): Promise<Revalidated<ApiSong[]> | { notModified: false; changes: SongChanges }> {
+  if (etag) {
+    try {
+      const answer = await requestJson<SongChangesResponse>(
+        `/songs/changes?since=${encodeURIComponent(etag)}`
+      );
+      const { songs, at, removed = [], grantors: sharedBy } = answer;
+      if (!at) return wholeList(answer, answer.etag ?? null);
+      if (answer.etag === etag) return { notModified: true, etag };
+      return {
+        notModified: false,
+        changes: { since: etag, etag: answer.etag ?? null, songs, at, removed, grantors: sharedBy }
+      };
+    } catch (err) {
+      // A server from before this route: ask it as it always was asked.
+      if (!(err instanceof ApiError && err.status === 404)) throw err;
+    }
+  }
   const result = await requestJsonIfChanged<SongsResponse>(LIBRARY_SONGS_PATH, etag);
-  if (result.notModified) return result;
-  grantors = result.data.grantors ?? [];
-  rememberFolderCovers(result.data.songs ?? []);
-  return { ...result, data: result.data.songs ?? [] };
+  return result.notModified ? result : wholeList(result.data, result.etag);
+}
+
+function wholeList(list: Pick<SongsResponse, 'songs' | 'grantors'>, etag: string | null) {
+  const songs = list.songs ?? [];
+  rememberSongs(songs, list.grantors ?? []);
+  return { notModified: false as const, data: songs, etag };
+}
+
+/** Keep the grantors (when given) and the folder covers that belong to `songs`. */
+export function rememberSongs(songs: readonly ApiSong[], sharedBy?: Grantor[]): void {
+  if (sharedBy) grantors = sharedBy;
+  rememberFolderCovers(songs);
+}
+
+/** Keep updated grantors when the song rows themselves did not need to be replaced. */
+export function rememberGrantors(sharedBy: Grantor[]): void {
+  grantors = sharedBy;
+}
+
+/** `held` with the changes counted from it applied. */
+export function applySongChanges(held: readonly ApiSong[], changes: SongChanges): ApiSong[] {
+  const gone = new Set(changes.removed);
+  for (const song of changes.songs) gone.add(song.id);
+  const kept = held.filter((song) => !gone.has(song.id));
+  const next: ApiSong[] = [];
+  let from = 0;
+  changes.songs.forEach((song, i) => {
+    while (next.length < changes.at[i]) next.push(kept[from++]);
+    next.push(song);
+  });
+  while (from < kept.length) next.push(kept[from++]);
+  return next;
 }
 
 // ── Likes ────────────────────────────────────────────────────────────────────

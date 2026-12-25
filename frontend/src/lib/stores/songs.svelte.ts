@@ -11,9 +11,9 @@
 
 import { offlineStore } from './offline.svelte.ts';
 import { untrack } from 'svelte';
-import type { Revalidated } from '#lib/api/core.ts';
 import { openProgressStream, type ProgressSnapshot } from '#lib/api/overview.ts';
 import {
+  applySongChanges,
   buildArtistGroups,
   buildDecadeGroups,
   buildGenreGroups,
@@ -24,12 +24,15 @@ import {
   hydrateAlbums,
   likeSong,
   mapEnrichmentStatus,
+  rememberGrantors,
+  rememberSongs,
   unlikeSong,
   type AlbumQuery,
   type AlbumSummaryDto,
   type ApiSong,
   type Grantor,
-  type NormalizedEnrichmentStatus
+  type NormalizedEnrichmentStatus,
+  type SongChanges
 } from '#lib/api/songs.ts';
 import { isBuiltSong } from '#lib/album-sections.ts';
 import { isTrackListSong } from '#lib/track-list-view.svelte.ts';
@@ -63,19 +66,27 @@ let detailAlbumsPromise: Promise<void> | null = null;
 const DETAIL_ALBUMS: AlbumQuery = { builtOnly: false, merge: false };
 /**
  * The validator (ETag) each list arrived with, sent back on the next load so the server can answer
- * "unchanged" instead of the whole list — most refreshes of a library find nothing new, and used
- * to download and re-render every row to learn that.
+ * "unchanged", or for the songs with only the rows that changed, instead of the whole list — most
+ * refreshes of a library find little or nothing new, and used to download and re-render every row
+ * to learn that.
  *
  * One rule keeps them honest: **a validator is only ever set in the same statement block as the
  * rows it came with, and is dropped the moment the store's copy stops being those rows** — on
- * sign-out ({@link reset}), and when local plays are noted ({@link notePlayed}). Confirmed likes
- * advance the server ETag (`LibraryChangeStamp`), while `songs` still matches the server-sent
- * array under `songsEtag` with local like changes layered via {@link likeOverrides}. So a non-null
- * validator always means "the array held is exactly what the server sent under this tag", and a
- * load with nothing held asks for the list outright. Memory only, like the rows: a reload or
- * another account starts with none.
+ * sign-out ({@link reset}). Local plays and likes are layered beside the rows ({@link playStats},
+ * {@link likeOverrides}), and a row replaced here or left behind on purpose has the server's own
+ * in {@link serverRows}. So a non-null validator always means "the array held, with those rows put
+ * back, is exactly what the server sent under this tag", and a load with nothing held asks for the
+ * list outright. Memory only, like the rows: a reload or another account starts with none.
  */
 let songsEtag: string | null = null;
+/**
+ * The server's row for each song whose row in {@link songs} is another one: patched here
+ * ({@link applySongPatch}), or changed on the server in nothing but what is shown from beside the
+ * rows, which is no reason to replace the array (see {@link applyChanges}).
+ */
+let serverRows: ReadonlyMap<number, ApiSong> = new Map();
+/** Moves with every play and patch noted here; an "unchanged" asked for before one is out of date. */
+let localChanges = 0;
 let albumsEtag: string | null = null;
 let detailAlbumsEtag: string | null = null;
 /**
@@ -143,14 +154,125 @@ let loadsInFlight = 0;
  */
 const REVALIDATE_AFTER_MS = 30_000;
 
+/** Both lists as asked for in one round trip, each naming the copy held. */
+async function askForLists() {
+  const asked = localChanges;
+  // Two views of the same library, so fetching them together keeps the album cards from
+  // describing a song list that has already moved on.
+  const [loaded, grouped] = await Promise.all([
+    fetchSongsIfChanged(songsEtag),
+    fetchAlbumsIfChanged({}, albumsEtag)
+  ]);
+  return { loaded, grouped, asked };
+}
+
 /**
- * Whether an answer can be applied to what the store holds now. Rows always can. "Unchanged" is
- * about the copy whose validator was sent, so it only counts while that is still the copy held: a
- * sign-out, a like or another load landing while the request was out leaves it describing rows
- * the store no longer has — after a sign-out, no rows at all.
+ * Whether the answers can be applied to what the store holds now. Rows always can. "Unchanged" and
+ * a change are about the copy whose validator was sent, so they only count while that is still the
+ * copy held: a sign-out or another load landing while the request was out leaves them describing
+ * rows the store no longer has — after a sign-out, no rows at all.
  */
-function appliesTo<T>(answer: Revalidated<T>, held: string | null): boolean {
-  return !answer.notModified || answer.etag === held;
+function stillApply({ loaded, grouped, asked }: Awaited<ReturnType<typeof askForLists>>): boolean {
+  if (grouped.notModified && grouped.etag !== albumsEtag) return false;
+  if (loaded.notModified) return loaded.etag === songsEtag && asked === localChanges;
+  return !('changes' in loaded) || (loaded.changes.since === songsEtag && asked === localChanges);
+}
+
+/** The rows as the server sent them under {@link songsEtag}. */
+function rowsAsSent(): ApiSong[] {
+  return serverRows.size === 0 ? songs : songs.map((song) => serverRows.get(song.id) ?? song);
+}
+
+/** Replace the rows, and drop what was layered over the ones that go: the server's truth again. */
+function replaceSongs(next: ApiSong[]): void {
+  songs = next;
+  serverRows = new Map();
+  forgetPlays();
+  forgetLikes();
+}
+
+/** More changed songs than this are not compared one by one to spare the views a change. */
+const MAX_COMPARED = 50;
+
+/** Everything a row shows that is not shown from beside the rows, as one comparable value. */
+function shownFromRow(song: ApiSong): string {
+  const { playCount: _plays, lastPlayedAtUtc: _played, likedAtUtc: _liked, ...rest } = song;
+  return JSON.stringify(rest);
+}
+
+/**
+ * Apply what the server says changed. When that is nothing a view reads from the rows (a play, or a
+ * like already shown here), the array stays and the new counts go beside it, as they do for a play
+ * noted here: replacing it would derive the whole library again.
+ */
+function applyChanges(changes: SongChanges): void {
+  const { songs: changed, at, removed } = changes;
+  const latest = new Map(serverRows);
+  for (const row of changed) latest.set(row.id, row);
+  const shown = new Map<number, ApiSong>();
+  if (latest.size + likeOverrides.size <= MAX_COMPARED) {
+    for (const id of [...latest.keys(), ...likeOverrides.keys()]) {
+      const song = findSong(id);
+      if (song) shown.set(id, song);
+    }
+  }
+  const sameRows =
+    removed.length === 0 &&
+    changed.every((row, i) => songs[at[i]]?.id === row.id) &&
+    [...serverRows].every(([id, before]) => {
+      const song = shown.get(id);
+      return song !== undefined && shownFromRow(song) === shownFromRow(before);
+    }) &&
+    [...latest].every(([id, row]) => {
+      const song = shown.get(id);
+      return song !== undefined && shownFromRow(song) === shownFromRow(row);
+    }) &&
+    [...latest.keys(), ...likeOverrides.keys()].every((id) => {
+      const song = shown.get(id);
+      if (!song) return false;
+      const s = latest.get(id) ?? song;
+      return likedAtOf(song) === (s.likedAtUtc ?? null);
+    });
+
+  if (sameRows) {
+    serverRows = latest;
+    showServerPlays();
+    if (changes.grantors) rememberGrantors(changes.grantors);
+  } else {
+    replaceSongs(applySongChanges(rowsAsSent(), changes));
+    rememberSongs(songs, changes.grantors);
+  }
+  if (changes.grantors) grantors = changes.grantors;
+  songsEtag = changes.etag;
+}
+
+/**
+ * The rows held are current. Leaves the array alone on purpose: replacing it, even with equal rows,
+ * would recompute every view derived from it and re-render every row on screen. Only a row patched
+ * here goes back to the server's.
+ */
+function confirmRows(): void {
+  const patched = [...serverRows].some(([id, row]) => {
+    const song = findSong(id);
+    return !song || shownFromRow(song) !== shownFromRow(row);
+  });
+  if (patched) {
+    songs = rowsAsSent();
+    serverRows = new Map();
+  }
+  showServerPlays();
+}
+
+/** Drop the plays counted here in favour of the server's counts. */
+function showServerPlays(): void {
+  forgetPlays();
+  if (serverRows.size === 0) return;
+  playStats = new Map(
+    [...serverRows].map(([id, { playCount, lastPlayedAtUtc }]) => [
+      id,
+      { playCount, lastPlayedAtUtc }
+    ])
+  );
 }
 
 async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
@@ -158,28 +280,20 @@ async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
   loadsInFlight += 1;
   try {
     if (!opts?.silent) isLoading = true;
-    // Both in one round trip. They are two views of the same library, so fetching them together
-    // keeps the album cards from describing a song list that has already moved on.
-    let [loaded, grouped] = await Promise.all([
-      fetchSongsIfChanged(songsEtag),
-      fetchAlbumsIfChanged({}, albumsEtag)
-    ]);
-    // An "unchanged" that no longer applies is answered by asking for the lists themselves, which
-    // can only come back as rows — so nothing below can mark the library loaded without any. No
-    // await separates this check from the assignments, so it cannot go stale in between.
-    while (!appliesTo(loaded, songsEtag) || !appliesTo(grouped, albumsEtag)) {
-      [loaded, grouped] = await Promise.all([
-        fetchSongsIfChanged(null),
-        fetchAlbumsIfChanged({}, null)
-      ]);
-    }
-    // "Unchanged" leaves the array alone on purpose: replacing it, even with equal rows, would
-    // recompute every view derived from it and re-render every row on screen.
-    if (!loaded.notModified) {
-      songs = loaded.data;
+    let answer = await askForLists();
+    // An answer that no longer applies is asked for again, naming whatever is held by now: nothing,
+    // after a sign-out, which can only come back as rows, so nothing below can mark the library
+    // loaded without any. No await separates this check from the assignments, so it cannot go
+    // stale in between.
+    while (!stillApply(answer)) answer = await askForLists();
+    const { loaded, grouped } = answer;
+    if (loaded.notModified) {
+      confirmRows();
+    } else if ('changes' in loaded) {
+      applyChanges(loaded.changes);
+    } else {
+      replaceSongs(loaded.data);
       songsEtag = loaded.etag;
-      forgetPlays(); // the server's counts are the truth again
-      forgetLikes(); // the server's likes are the truth again
       // Read AFTER the await: the fetch populates the api-client's copy as it resolves.
       grantors = currentGrantors();
     }
@@ -211,16 +325,17 @@ function revalidate(): void {
 }
 
 /**
- * Applies an optimistic/confirmed partial update to a single song row in memory and invalidates
- * the list ETag so the next refresh fetches the authoritative projection.
+ * Applies an optimistic/confirmed partial update to a single song row in memory. The next refresh
+ * brings the authoritative projection: the row as the server sent it is kept in {@link serverRows}.
  */
 function applySongPatch(songId: number, patch: Partial<ApiSong>): void {
   const index = songs.findIndex((s) => s.id === songId);
   if (index === -1) return;
   const next = [...songs];
+  if (!serverRows.has(songId)) serverRows = new Map(serverRows).set(songId, next[index]);
   next[index] = { ...next[index], ...patch };
   songs = next;
-  songsEtag = null;
+  localChanges += 1;
   albumsEtag = null;
   detailAlbumsEtag = null;
 }
@@ -430,11 +545,10 @@ function notePlayed(id: number): void {
   if (!untrack(() => findSong(id))) return;
   pendingPlays.push({ id, at: new Date().toISOString() });
   playsTimer ??= setTimeout(showPlays, PLAY_SHOWN_AFTER_MS);
-  // What is shown is about to differ from what the server sent, so its validator must not vouch
-  // for it: the next load asks for the list itself and brings the server's own count back. That
-  // is the only count there is when the report of this play was refused (the demo account) or
-  // never arrived, and "unchanged" would leave this one standing.
-  songsEtag = null;
+  // The rows stay what the server sent, so their validator does too. Any later answer, "unchanged"
+  // included, puts the server's own count back: it is the only one there is when the report of
+  // this play was refused (the demo account) or never arrived.
+  localChanges += 1;
 }
 
 /** Count the plays noted since the last time, in one change. */
@@ -480,9 +594,7 @@ function playStatsOf(song: Pick<ApiSong, 'id' | 'playCount' | 'lastPlayedAtUtc'>
  */
 function reset(): void {
   resetGen += 1;
-  songs = [];
-  forgetPlays();
-  forgetLikes();
+  replaceSongs([]);
   lastBuilt = -1;
   albumDtos = [];
   detailAlbumDtos = [];

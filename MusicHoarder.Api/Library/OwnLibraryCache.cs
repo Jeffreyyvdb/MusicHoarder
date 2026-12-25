@@ -44,6 +44,45 @@ public sealed class OwnLibraryCache
         /// <summary>When the database server that gave <see cref="Library"/> its row versions started.</summary>
         public DateTime? ServerStartedAtUtc { get; set; }
         public long LastUsed { get; set; }
+        /// <summary>The lists last sent, so that a client holding one can be sent what changed since.</summary>
+        public SentSongLists Sent { get; } = new();
+    }
+
+    /// <summary>The list this caller was sent under <paramref name="tag"/>, while it is remembered.</summary>
+    internal SentSongList? FindSent(Guid caller, string tag)
+    {
+        lock (_gate)
+        {
+            if (!_slots.TryGetValue(caller, out var slot))
+                return null;
+            var found = slot.Sent.Find(tag);
+            if (found is not null)
+                slot.LastUsed = ++_clock;
+            return found;
+        }
+    }
+
+    internal void NoteSent(Guid caller, SentSongList list)
+    {
+        lock (_gate)
+        {
+            if (!_slots.TryGetValue(caller, out var slot))
+                return;
+            slot.Sent.Add(list);
+            Trim(slot);
+        }
+    }
+
+    internal void ConfirmSent(SentSongList list)
+    {
+        lock (_gate)
+            list.Confirmed = true;
+    }
+
+    internal void ForgetSent(Guid caller, string tag)
+    {
+        lock (_gate)
+            _slots.GetValueOrDefault(caller)?.Sent.Forget(tag);
     }
 
     /// <summary>
@@ -107,7 +146,7 @@ public sealed class OwnLibraryCache
 
     private void Trim(Slot current)
     {
-        while (_slots.Values.Sum(s => s.Library?.Songs.Count ?? 0) > MaxSongs)
+        while (_slots.Values.Sum(s => (s.Library?.Songs.Count ?? 0) + s.Sent.ExtraRows) > MaxSongs)
         {
             var oldest = _slots.Where(s => s.Value != current && s.Value.Library is not null)
                 .OrderBy(s => s.Value.LastUsed).Select(s => (Guid?)s.Key).FirstOrDefault();
