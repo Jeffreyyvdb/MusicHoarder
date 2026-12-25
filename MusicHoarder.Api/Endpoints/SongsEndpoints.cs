@@ -1418,6 +1418,56 @@ public static class SongsEndpoints
                         detail: "Audio transcoding is not available on this server.",
                         statusCode: StatusCodes.Status503ServiceUnavailable);
 
+                if (streamFormat == StreamFormat.Mp3 && transcodeCache is ILiveMp3Transcoder liveMp3)
+                {
+                    var cachedMp3 = await RunMediaIoAsync(
+                        () => liveMp3.TryGetCachedMp3(resolvedPath, resolvedBitrate),
+                        ct);
+                    if (cachedMp3?.FilePath is { } cachedMp3Path)
+                    {
+                        var mp3Stream = await RunMediaIoAsync(
+                            () => TryOpenMediaReadStream(cachedMp3Path, ct),
+                            ct,
+                            onCanceled: static s => s?.Dispose());
+                        if (mp3Stream is not null)
+                        {
+                            var mp3Tag = cachedMp3.ETag is not null
+                                ? Microsoft.Net.Http.Headers.EntityTagHeaderValue.Parse(cachedMp3.ETag)
+                                : null;
+                            return Results.Stream(
+                                mp3Stream,
+                                contentType: StreamFormats.ContentTypeFor(StreamFormat.Mp3),
+                                entityTag: mp3Tag,
+                                enableRangeProcessing: true);
+                        }
+                    }
+
+                    if (decoder is not null)
+                    {
+                        var asked = Stopwatch.GetTimestamp();
+                        long? frames;
+                        try
+                        {
+                            frames = await decoder.CountFramesAsync(resolvedPath, decodePool, ct);
+                        }
+                        catch (TimeoutException)
+                        {
+                            return new RetryAfterProblemResult(
+                                "The server is busy transcoding other streams. Try again shortly.",
+                                StatusCodes.Status503ServiceUnavailable,
+                                retryAfterSeconds: 2);
+                        }
+
+                        if (frames is > 0)
+                        {
+                            return new Mp3StreamResult(resolvedPath, frames.Value, resolvedBitrate, liveMp3, decodePool)
+                            {
+                                MaxWait = WavStreamResult.ReplyWithin - Stopwatch.GetElapsedTime(asked),
+                            };
+                        }
+                    }
+                }
+
                 var transcoded = await transcodeCache.GetOrTranscodeAsync(
                     resolvedPath, streamFormat, resolvedBitrate, decodePool, ct);
 

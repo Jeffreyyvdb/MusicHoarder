@@ -64,7 +64,7 @@ const catalogPreview: PlayerSong = {
 };
 
 const original = '/api/mh/songs/42/stream';
-const opus = `${original}?format=opus&bitrate=192`;
+const mp3 = `${original}?format=mp3&bitrate=192`;
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
 
 /** The player with a cap of 192 kbps on cellular and none on Wi-Fi. */
@@ -110,14 +110,14 @@ describe('playback under a quality cap', () => {
     expect(await loadedFrom(librarySong)).toBe(original);
 
     playbackQualityStore.setDetectedNetwork('cellular');
-    expect(await loadedFrom({ ...librarySong, id: 43 })).toBe(opus);
+    expect(await loadedFrom({ ...librarySong, id: 43 })).toBe(mp3);
     expect(await loadedFrom(catalogPreview)).toBe('https://cdn.example.com/preview.mp3');
 
     vi.stubGlobal('navigator', {
       userAgent:
         'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
     });
-    expect(await loadedFrom({ ...librarySong, id: 44 })).toBe(`${original}?format=aac&bitrate=192`);
+    expect(await loadedFrom({ ...librarySong, id: 44 })).toBe(`${original}?format=mp3&bitrate=192`);
   });
 
   it('downloads the original on cellular, and plays a downloaded song from it', async () => {
@@ -133,7 +133,7 @@ describe('playback under a quality cap', () => {
   it('falls back to the original when the transcode fails, and does not blame the format', async () => {
     const { playbackQualityStore, playerStore, loadedFrom } = await loadPlayer();
     playbackQualityStore.setDetectedNetwork('cellular');
-    expect(await loadedFrom(librarySong)).toBe(opus);
+    expect(await loadedFrom(librarySong)).toBe(mp3);
 
     const audio = audios[0];
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
@@ -150,7 +150,7 @@ describe('playback under a quality cap', () => {
     const { playbackQualityStore, loadedFrom } = await loadPlayer();
     playbackQualityStore.setDetectedNetwork('cellular');
 
-    expect(await loadedFrom(librarySong)).toBe(opus);
+    expect(await loadedFrom(librarySong)).toBe(mp3);
     const audio = audios[0];
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
@@ -165,7 +165,7 @@ describe('playback under a quality cap', () => {
 
     // Consecutive fallback in the same cellular session is throttled.
     const secondSong = { ...librarySong, id: 43, streamUrl: '/api/mh/songs/43/stream' };
-    expect(await loadedFrom(secondSong)).toBe('/api/mh/songs/43/stream?format=opus&bitrate=192');
+    expect(await loadedFrom(secondSong)).toBe('/api/mh/songs/43/stream?format=mp3&bitrate=192');
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
     expect(audio.src).toBe('/api/mh/songs/43/stream');
@@ -173,12 +173,12 @@ describe('playback under a quality cap', () => {
 
     // Playing a transcoded stream resets the throttle so a later fallback warns again.
     const thirdSong = { ...librarySong, id: 44, streamUrl: '/api/mh/songs/44/stream' };
-    expect(await loadedFrom(thirdSong)).toBe('/api/mh/songs/44/stream?format=opus&bitrate=192');
+    expect(await loadedFrom(thirdSong)).toBe('/api/mh/songs/44/stream?format=mp3&bitrate=192');
     audio.error = null;
     audio.dispatchEvent(new Event('playing'));
 
     const fourthSong = { ...librarySong, id: 45, streamUrl: '/api/mh/songs/45/stream' };
-    expect(await loadedFrom(fourthSong)).toBe('/api/mh/songs/45/stream?format=opus&bitrate=192');
+    expect(await loadedFrom(fourthSong)).toBe('/api/mh/songs/45/stream?format=mp3&bitrate=192');
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
     expect(toastMock.warning).toHaveBeenCalledTimes(2);
@@ -186,7 +186,7 @@ describe('playback under a quality cap', () => {
     // Changing quality settings also resets the throttle.
     playbackQualityStore.setCellularQuality(128);
     const fifthSong = { ...librarySong, id: 46, streamUrl: '/api/mh/songs/46/stream' };
-    expect(await loadedFrom(fifthSong)).toBe('/api/mh/songs/46/stream?format=opus&bitrate=128');
+    expect(await loadedFrom(fifthSong)).toBe('/api/mh/songs/46/stream?format=mp3&bitrate=128');
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
     expect(toastMock.warning).toHaveBeenCalledTimes(3);
@@ -198,7 +198,7 @@ describe('playback under a quality cap', () => {
     // Wi-Fi capped playback fallback should stay silent.
     playbackQualityStore.setDetectedNetwork('wifi');
     playbackQualityStore.setWifiQuality(192);
-    expect(await loadedFrom(librarySong)).toBe(opus);
+    expect(await loadedFrom(librarySong)).toBe(mp3);
     const audio = audios[0];
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
@@ -225,7 +225,7 @@ describe('playback under a quality cap', () => {
     playbackQualityStore.setCellularQuality(192);
     playbackQualityStore.setCellularOverride(true);
     const overrideSong = { ...librarySong, id: 48, streamUrl: '/api/mh/songs/48/stream' };
-    expect(await loadedFrom(overrideSong)).toBe('/api/mh/songs/48/stream?format=opus&bitrate=192');
+    expect(await loadedFrom(overrideSong)).toBe('/api/mh/songs/48/stream?format=mp3&bitrate=192');
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
     expect(audio.src).toBe('/api/mh/songs/48/stream');
