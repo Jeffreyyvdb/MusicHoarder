@@ -10,7 +10,9 @@
 import {
   addPlaylistSongs,
   createPlaylist,
+  createSmartPlaylist,
   deletePlaylist,
+  deletePlaylistCover,
   fetchPlaylists,
   importPlaylist as importPlaylistApi,
   type PlaylistImportOptions,
@@ -18,7 +20,10 @@ import {
   removePlaylistSong,
   removePlaylistSongs,
   reorderPlaylistSongs,
+  type SmartPlaylistRules,
   updatePlaylist,
+  uploadPlaylistCover,
+  updateSmartPlaylistRules,
   type LibraryPlaylist,
   type PlaylistRemoveSongsResult,
   type PlaylistSongsResult
@@ -94,6 +99,22 @@ async function create(name: string, songIds: number[] = []): Promise<LibraryPlay
   return upsert(await createPlaylist(name, songIds));
 }
 
+async function createSmart(
+  name: string,
+  rules: SmartPlaylistRules,
+  exportToLibrary?: boolean
+): Promise<LibraryPlaylist> {
+  return upsert(await createSmartPlaylist(name, rules, exportToLibrary));
+}
+
+async function updateSmartRules(
+  id: number,
+  rules: SmartPlaylistRules,
+  name?: string
+): Promise<LibraryPlaylist> {
+  return upsert(await updateSmartPlaylistRules(id, rules, name));
+}
+
 async function importPlaylist(
   file: File,
   options: PlaylistImportOptions
@@ -128,6 +149,21 @@ async function reorder(id: number, songIds: number[]): Promise<LibraryPlaylist> 
 
 async function rename(id: number, name: string): Promise<LibraryPlaylist> {
   return upsert(await updatePlaylist(id, { name }));
+}
+
+async function updateDetails(
+  id: number,
+  patch: { name?: string; description?: string | null }
+): Promise<LibraryPlaylist> {
+  return upsert(await updatePlaylist(id, patch));
+}
+
+async function uploadCover(id: number, file: File): Promise<LibraryPlaylist> {
+  return upsert(await uploadPlaylistCover(id, file));
+}
+
+async function removeCover(id: number): Promise<LibraryPlaylist> {
+  return upsert(await deletePlaylistCover(id));
 }
 
 async function setExport(id: number, exportToLibrary: boolean): Promise<LibraryPlaylist> {
@@ -187,12 +223,17 @@ export const playlistsStore = {
   load,
   revalidate,
   create,
+  createSmart,
+  updateSmartRules,
   importPlaylist,
   addSongs,
   removeSong,
   removeSongs,
   reorder,
   rename,
+  updateDetails,
+  uploadCover,
+  removeCover,
   setExport,
   remove
 };

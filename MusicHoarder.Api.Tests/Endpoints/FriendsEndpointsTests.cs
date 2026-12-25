@@ -238,6 +238,11 @@ public class FriendsEndpointsTests
         public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
         public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct) => throw new NotImplementedException();
         public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<PairingExchangeResult> ExchangePairingTokenAsync(string rawToken, string? expectedOrigin, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, string? ip, CancellationToken ct) => throw new NotImplementedException();
+        public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
     }
 
     [Fact]

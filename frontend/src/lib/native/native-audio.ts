@@ -1,4 +1,5 @@
 import { normalizeEqualizerBands } from '#lib/audio/equalizer.ts';
+import { isIosDevice } from '#lib/ios-safari.ts';
 import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import {
   hasMethod,
@@ -74,6 +75,20 @@ export type RemoteCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 
 /** Repeat mode forwarded to the native player (`one` loops the current track in place). */
 export type NativeRepeatMode = 'off' | 'all' | 'one';
 
+/** Sleep timer configuration forwarded to the native player for background pausing. */
+export type NativeSleepTimer =
+  | { mode: 'off' }
+  | { mode: 'end_of_track' }
+  | { mode: 'duration'; endsAtMs: number };
+
+/** Track transition preferences forwarded to the native iOS/Android audio engines. */
+export interface NativeTransitionSettings {
+  /** Crossfade overlap duration in seconds (0 = gapless without overlap). */
+  crossfadeSeconds: number;
+  /** When true, consecutive tracks from the same album stay gapless even when crossfade > 0. */
+  preserveAlbumGapless: boolean;
+}
+
 interface NativeState {
   loadId: number;
   seq: number;
@@ -146,6 +161,13 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   private commandsDirty = false;
   private repeatMode: NativeRepeatMode = 'off';
   private repeatDirty = false;
+  private sleepTimer: NativeSleepTimer = { mode: 'off' };
+  private sleepTimerDirty = false;
+  private transitions: NativeTransitionSettings = {
+    crossfadeSeconds: 0,
+    preserveAlbumGapless: true
+  };
+  private transitionsDirty = false;
   private equalizerEnabled = false;
   private equalizerBands: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   private equalizerDirty = false;
@@ -189,7 +211,12 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     );
     plugin.listen('remote', (data) =>
       this.onRemoteEvent(
-        data as { id: number; command: RemoteCommand; time?: number; source?: string }
+        data as {
+          id: number;
+          command: RemoteCommand;
+          time?: number;
+          source?: string;
+        }
       )
     );
     // A reload destroys a page's audio element, but the device's player outlives the page. The
@@ -295,6 +322,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       // Nothing to load: the store's `stop()`.
       this.pending = null;
       this.adoptedNow = false;
+      this.sleepTimer = { mode: 'off' };
+      this.sleepTimerDirty = false;
       this.resetTrail('');
       this.send('stop');
       return;
@@ -387,6 +416,32 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.scheduleFlush();
   }
 
+  /** Schedule or clear a background sleep timer on the native audio engine. */
+  setSleepTimer(timer: NativeSleepTimer): void {
+    if (sameSleepTimer(this.sleepTimer, timer)) return;
+    this.sleepTimer = timer;
+    this.sleepTimerDirty = true;
+    this.scheduleFlush();
+  }
+
+  /** Crossfade and album-gapless preferences for native track transitions. */
+  setTransitions(settings: NativeTransitionSettings): void {
+    const crossfadeSeconds =
+      Number.isFinite(settings.crossfadeSeconds) && settings.crossfadeSeconds > 0
+        ? settings.crossfadeSeconds
+        : 0;
+    const preserveAlbumGapless = Boolean(settings.preserveAlbumGapless);
+    if (
+      this.transitions.crossfadeSeconds === crossfadeSeconds &&
+      this.transitions.preserveAlbumGapless === preserveAlbumGapless
+    ) {
+      return;
+    }
+    this.transitions = { crossfadeSeconds, preserveAlbumGapless };
+    this.transitionsDirty = true;
+    this.scheduleFlush();
+  }
+
   /** Real-time 10-band ISO equalizer state forwarded to iOS and Android audio engines. */
   setEqualizer(enabled: boolean, bands: readonly number[]): void {
     if (!equalizerAvailable()) return;
@@ -465,6 +520,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.upcomingDirty = true;
       this.commandsDirty = true;
       this.repeatDirty = true;
+      this.sleepTimerDirty = true;
+      this.transitionsDirty = true;
     } else if (this.adoptedNow) {
       this.adoptedNow = false;
       if (this.adopted < this.trail.length) queueMicrotask(() => this.catchUp());
@@ -481,6 +538,22 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     if (this.repeatDirty) {
       this.repeatDirty = false;
       this.send('setRepeatMode', { mode: this.repeatMode });
+    }
+    if (this.sleepTimerDirty) {
+      this.sleepTimerDirty = false;
+      this.send(
+        'setSleepTimer',
+        this.sleepTimer.mode === 'duration'
+          ? { mode: 'duration', endsAtMs: this.sleepTimer.endsAtMs }
+          : { mode: this.sleepTimer.mode }
+      );
+    }
+    if (this.transitionsDirty) {
+      this.transitionsDirty = false;
+      this.send('setTransitionSettings', {
+        crossfadeSeconds: this.transitions.crossfadeSeconds,
+        preserveAlbumGapless: this.transitions.preserveAlbumGapless
+      });
     }
     if (this.equalizerDirty) {
       this.equalizerDirty = false;
@@ -501,7 +574,11 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       // already holds, and 20 tracks need not cross the bridge again to say so.
       if (sent !== this.upcomingSent) {
         this.upcomingSent = sent;
-        this.send('setUpcoming', { items: this.upcoming, loadId: this.loadId, at });
+        this.send('setUpcoming', {
+          items: this.upcoming,
+          loadId: this.loadId,
+          at
+        });
       }
     }
 
@@ -551,6 +628,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.upcomingDirty = true;
     this.commandsDirty = true;
     this.repeatDirty = true;
+    this.sleepTimerDirty = true;
+    this.transitionsDirty = true;
     this.onState(state);
     this.scheduleFlush();
   }
@@ -628,7 +707,9 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   }
 
   private fail(kind: string): void {
-    this.failure = { code: kind === 'format' ? MEDIA_ERR_SRC_NOT_SUPPORTED : MEDIA_ERR_NETWORK };
+    this.failure = {
+      code: kind === 'format' ? MEDIA_ERR_SRC_NOT_SUPPORTED : MEDIA_ERR_NETWORK
+    };
     this.progressing = false;
     this.fire('error');
   }
@@ -750,6 +831,12 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
 /** Whether two URLs stream the same song, in whatever quality. */
 const sameStream = (a: string, b: string) => a.split('?')[0] === b.split('?')[0];
 
+function sameSleepTimer(a: NativeSleepTimer, b: NativeSleepTimer): boolean {
+  if (a.mode !== b.mode) return false;
+  if (a.mode === 'duration' && b.mode === 'duration') return a.endsAtMs === b.endsAtMs;
+  return true;
+}
+
 function absolute(url: string): string {
   try {
     if (offlineStore.bundled) return offlineStore.mediaAddress(url);
@@ -759,7 +846,6 @@ function absolute(url: string): string {
   }
 }
 
-/** The shell's player, or null in a browser: the store then uses an audio element as ever. */
 /**
  * Whether what plays here can be equalized. An installed app older than the equalizer has a player
  * without the method, and the web audio graph is not in its path; a browser always can.
@@ -768,6 +854,17 @@ export function equalizerAvailable(): boolean {
   return !nativePlugin('NativeAudio') || hasMethod('NativeAudio', 'setEqualizer');
 }
 
+/**
+ * Whether songs can run into each other here (gapless and crossfade). Not in an iPhone or iPad
+ * browser: a second element nobody tapped may not start there, and emptying the one that plays can
+ * cost a hidden page its audio session. An installed app needs a player that knows the setting.
+ */
+export function transitionsAvailable(): boolean {
+  if (!nativePlugin('NativeAudio')) return !isIosDevice();
+  return hasMethod('NativeAudio', 'setTransitionSettings');
+}
+
+/** The shell's player, or null in a browser: the store then uses an audio element as ever. */
 export function createNativeAudio(): NativeAudio | null {
   const plugin = nativePlugin('NativeAudio');
   return plugin ? new NativeAudio(plugin, nativePlatform() ?? 'ios') : null;

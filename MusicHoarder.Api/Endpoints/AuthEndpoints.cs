@@ -257,6 +257,21 @@ public static class AuthEndpoints
             })
             .WithName("AuthSwitchAccount");
 
+        group.MapPost("/pairing/create", CreatePairingToken)
+            .WithName("AuthPairingCreate");
+
+        group.MapPost("/pairing/exchange", ExchangePairingToken)
+            .WithName("AuthPairingExchange");
+
+        group.MapPost("/quick-connect/initiate", InitiateQuickConnect)
+            .WithName("AuthQuickConnectInitiate");
+
+        group.MapPost("/quick-connect/poll", PollQuickConnect)
+            .WithName("AuthQuickConnectPoll");
+
+        group.MapPost("/quick-connect/approve", RespondQuickConnect)
+            .WithName("AuthQuickConnectApprove");
+
         return app;
     }
 
@@ -296,6 +311,7 @@ public static class AuthEndpoints
             displayName = user.DisplayName,
             hasPassword = user.HasPassword,
             emailDeliveryConfigured = !magicLinkSender.IsConsoleFallback,
+            downloadsEnabled = options.Value.EnableDownloads,
         });
     }
 
@@ -417,6 +433,202 @@ public static class AuthEndpoints
 
     private static string ResolveFrontendBaseUrl(HttpContext ctx, FrontendOptions opts) =>
         FrontendUrlResolver.Resolve(ctx, opts);
+
+    internal static async Task<IResult> CreatePairingToken(
+        HttpContext ctx,
+        ICurrentUserAccessor accessor,
+        IAuthService authService,
+        IOptions<FrontendOptions> frontendOptions,
+        CancellationToken ct)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        var current = accessor.User;
+        if (current is null)
+            return EndpointResults.Unauthenticated();
+        if (current.IsDemo)
+            return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
+
+        var frontendBase = ResolveFrontendBaseUrl(ctx, frontendOptions.Value);
+        if (string.IsNullOrEmpty(frontendBase))
+            return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
+
+        var result = await authService.CreatePairingTokenAsync(
+            current.Id,
+            frontendBase,
+            ctx.Connection.RemoteIpAddress?.ToString(),
+            ctx.Request.Headers.UserAgent.ToString(),
+            ct);
+
+        switch (result.Status)
+        {
+            case PairingTokenCreateStatus.Succeeded:
+                var pairUrl = $"musichoarder://pair?url={Uri.EscapeDataString(result.Origin!)}&token={Uri.EscapeDataString(result.RawToken!)}";
+                return Results.Ok(new
+                {
+                    ok = true,
+                    token = result.RawToken,
+                    origin = result.Origin,
+                    pairUrl,
+                    expiresAtUtc = result.ExpiresAtUtc,
+                    ttlSeconds = result.TtlSeconds,
+                });
+            case PairingTokenCreateStatus.RateLimited:
+                if (result.RetryAfterSeconds is > 0)
+                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+            case PairingTokenCreateStatus.InvalidOrigin:
+                return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
+            default:
+                return Results.Json(new { error = "user_unavailable" }, statusCode: 403);
+        }
+    }
+
+    internal static async Task<IResult> ExchangePairingToken(
+        PairingExchangeBody body,
+        HttpContext ctx,
+        IAuthService authService,
+        IAccountSwitchService accountSwitch,
+        IOptions<FrontendOptions> frontendOptions,
+        CancellationToken ct)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        if (string.IsNullOrWhiteSpace(body.Token))
+            return Results.BadRequest(new { error = "token_required" });
+
+        var configuredOrigin = ResolveFrontendBaseUrl(ctx, frontendOptions.Value);
+        var expectedOrigin = string.IsNullOrEmpty(configuredOrigin) ? null : configuredOrigin;
+        var result = await authService.ExchangePairingTokenAsync(
+            body.Token,
+            expectedOrigin,
+            ctx.Connection.RemoteIpAddress?.ToString(),
+            ctx.Request.Headers.UserAgent.ToString(),
+            ct);
+
+        switch (result.Status)
+        {
+            case PairingExchangeStatus.Succeeded:
+                await accountSwitch.SignInAsync(ctx, result.Session!, ct);
+                return Results.Ok(new { ok = true });
+            case PairingExchangeStatus.RateLimited:
+                if (result.RetryAfterSeconds is > 0)
+                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+            default:
+                return Results.Json(new { error = "invalid_token" }, statusCode: 400);
+        }
+    }
+
+    internal static async Task<IResult> InitiateQuickConnect(
+        HttpContext ctx,
+        IAuthService authService,
+        CancellationToken ct)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        var result = await authService.InitiateQuickConnectAsync(
+            ctx.Connection.RemoteIpAddress?.ToString(),
+            ctx.Request.Headers.UserAgent.ToString(),
+            ct);
+
+        if (result.Status == QuickConnectInitiateStatus.RateLimited)
+        {
+            if (result.RetryAfterSeconds is > 0)
+                ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+        }
+
+        return Results.Ok(new
+        {
+            ok = true,
+            code = result.Code,
+            secret = result.Secret,
+            expiresAtUtc = result.ExpiresAtUtc,
+            ttlSeconds = result.TtlSeconds,
+        });
+    }
+
+    internal static async Task<IResult> PollQuickConnect(
+        QuickConnectPollBody body,
+        HttpContext ctx,
+        IAuthService authService,
+        IAccountSwitchService accountSwitch,
+        CancellationToken ct)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        if (string.IsNullOrWhiteSpace(body.Secret))
+            return Results.BadRequest(new { error = "secret_required" });
+
+        var result = await authService.PollQuickConnectAsync(
+            body.Secret,
+            ctx.Connection.RemoteIpAddress?.ToString(),
+            ctx.Request.Headers.UserAgent.ToString(),
+            ct);
+
+        switch (result.Status)
+        {
+            case QuickConnectPollStatus.Pending:
+                return Results.Ok(new
+                {
+                    status = "pending",
+                    expiresAtUtc = result.ExpiresAtUtc,
+                });
+            case QuickConnectPollStatus.Approved:
+                await accountSwitch.SignInAsync(ctx, result.Session!, ct);
+                return Results.Ok(new
+                {
+                    status = "approved",
+                    ok = true,
+                });
+            case QuickConnectPollStatus.Denied:
+                return Results.Json(new { status = "denied", error = "quick_connect_denied" }, statusCode: 403);
+            case QuickConnectPollStatus.RateLimited:
+                if (result.RetryAfterSeconds is > 0)
+                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+            default:
+                return Results.Json(new { status = "expired", error = "invalid_or_expired_code" }, statusCode: 400);
+        }
+    }
+
+    internal static async Task<IResult> RespondQuickConnect(
+        QuickConnectApproveBody body,
+        HttpContext ctx,
+        ICurrentUserAccessor accessor,
+        IAuthService authService,
+        CancellationToken ct)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        var current = accessor.User;
+        if (current is null)
+            return EndpointResults.Unauthenticated();
+        if (current.IsDemo)
+            return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
+
+        if (string.IsNullOrWhiteSpace(body.Code))
+            return Results.BadRequest(new { error = "code_required" });
+
+        var result = await authService.RespondQuickConnectAsync(
+            current.Id,
+            body.Code,
+            body.Approve,
+            ctx.Connection.RemoteIpAddress?.ToString(),
+            ct);
+
+        switch (result.Status)
+        {
+            case QuickConnectDecisionStatus.Approved:
+                return Results.Ok(new { ok = true, status = "approved" });
+            case QuickConnectDecisionStatus.Denied:
+                return Results.Ok(new { ok = true, status = "denied" });
+            case QuickConnectDecisionStatus.RateLimited:
+                if (result.RetryAfterSeconds is > 0)
+                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+            case QuickConnectDecisionStatus.UserUnavailable:
+                return Results.Json(new { error = "user_unavailable" }, statusCode: 403);
+            default:
+                return Results.Json(new { error = "invalid_or_expired_code" }, statusCode: 400);
+        }
+    }
 }
 
 /// <summary><paramref name="Client"/> is <c>"app"</c> when a native app asked, so the emailed link
@@ -430,4 +642,7 @@ public sealed record LoginPasswordBody(string Email, string Password);
 public sealed record RemovePasswordBody(string? CurrentPassword);
 
 public sealed record UpdatePasswordBody(string? CurrentPassword, string NewPassword, bool RevokeOtherSessions = false);
+public sealed record PairingExchangeBody(string Token);
+public sealed record QuickConnectPollBody(string Secret);
+public sealed record QuickConnectApproveBody(string Code, bool Approve = true);
 

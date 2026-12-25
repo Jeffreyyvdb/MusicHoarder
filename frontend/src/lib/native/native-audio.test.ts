@@ -196,6 +196,34 @@ describe('a loaded track', () => {
     expect(device.of('setRepeatMode').at(-1)?.options).toEqual({ mode: 'one' });
   });
 
+  it('forwards sleep timer changes to the device and deduplicates identical timers', async () => {
+    const { device, audio } = await loaded();
+    expect(device.of('setSleepTimer').at(-1)?.options).toEqual({ mode: 'off' });
+
+    const before = device.of('setSleepTimer').length;
+    audio.setSleepTimer({ mode: 'off' });
+    await settle();
+    expect(device.of('setSleepTimer')).toHaveLength(before);
+
+    const endsAtMs = 1_760_000_000_000;
+    audio.setSleepTimer({ mode: 'duration', endsAtMs });
+    await settle();
+    expect(device.of('setSleepTimer').at(-1)?.options).toEqual({ mode: 'duration', endsAtMs });
+
+    const afterDuration = device.of('setSleepTimer').length;
+    audio.setSleepTimer({ mode: 'duration', endsAtMs });
+    await settle();
+    expect(device.of('setSleepTimer')).toHaveLength(afterDuration);
+
+    audio.setSleepTimer({ mode: 'end_of_track' });
+    await settle();
+    expect(device.of('setSleepTimer').at(-1)?.options).toEqual({ mode: 'end_of_track' });
+
+    audio.setSleepTimer({ mode: 'off' });
+    await settle();
+    expect(device.of('setSleepTimer').at(-1)?.options).toEqual({ mode: 'off' });
+  });
+
   it('applies slim 1 Hz ticks without trail and advances on transition events with trail', async () => {
     const { device, audio, loadId } = await loaded();
     const { seq } = device.of('loadTrack')[0].options as { seq: number };

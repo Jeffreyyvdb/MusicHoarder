@@ -47,6 +47,56 @@ public class AuthOptions
     public int PasswordLoginLockoutWindowMinutes { get; set; } = 15;
 
     /// <summary>
+    /// Lifetime of a QR pairing token in minutes. Capped at 5 minutes to limit exposure if a QR
+    /// code is photographed or left open on screen.
+    /// </summary>
+    [Range(1, 5)]
+    public int PairingTokenTtlMinutes { get; set; } = 5;
+
+    /// <summary>
+    /// Lifetime of a 6-digit Quick Connect request in minutes. Capped at 5 minutes.
+    /// </summary>
+    [Range(1, 5)]
+    public int QuickConnectTtlMinutes { get; set; } = 5;
+
+    /// <summary>
+    /// Sliding window in minutes for pairing and Quick Connect rate limiting.
+    /// </summary>
+    [Range(1, 60)]
+    public int PairingRateLimitWindowMinutes { get; set; } = 5;
+
+    /// <summary>
+    /// Maximum QR pairing token generations per account within <see cref="PairingRateLimitWindowMinutes"/>.
+    /// </summary>
+    [Range(1, 100)]
+    public int PairingCreateLimitPerWindow { get; set; } = 10;
+
+    /// <summary>
+    /// Maximum QR pairing token exchange attempts per IP within <see cref="PairingRateLimitWindowMinutes"/>.
+    /// </summary>
+    [Range(1, 200)]
+    public int PairingExchangeLimitPerIpPerWindow { get; set; } = 20;
+
+    /// <summary>
+    /// Maximum Quick Connect code generations per IP within <see cref="PairingRateLimitWindowMinutes"/>.
+    /// </summary>
+    [Range(1, 100)]
+    public int QuickConnectInitiateLimitPerIpPerWindow { get; set; } = 10;
+
+    /// <summary>
+    /// Maximum Quick Connect poll requests per IP within <see cref="PairingRateLimitWindowMinutes"/>.
+    /// </summary>
+    [Range(1, 1000)]
+    public int QuickConnectPollLimitPerIpPerWindow { get; set; } = 180;
+
+    /// <summary>
+    /// Maximum Quick Connect approval/denial attempts per account (and per IP) within
+    /// <see cref="PairingRateLimitWindowMinutes"/>.
+    /// </summary>
+    [Range(1, 100)]
+    public int QuickConnectApproveLimitPerWindow { get; set; } = 10;
+
+    /// <summary>
     /// How long a friend-invite link stays redeemable. Much longer than a magic link (the owner
     /// hands it over out-of-band and the recipient may not open it for days), still bounded so a
     /// forgotten link doesn't stay live forever. Default 7 days.

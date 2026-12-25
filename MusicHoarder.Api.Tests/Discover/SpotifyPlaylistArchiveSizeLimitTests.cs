@@ -20,7 +20,7 @@ public class SpotifyPlaylistArchiveSizeLimitTests
     private const string TracksUrl = $"{Source}/playlists/pretty/{PlaylistId}.json";
 
     // Trailing whitespace is valid JSON, so only a size limit can refuse the padded files.
-    private const int OversizedPaddingMiB = 96;
+    private const int OversizedPaddingMiB = 65;
 
     private const string Metadata =
         "{\"" + PlaylistId + "\":{\"num_followers\":3,\"original_name\":\"Ordinary playlist\",\"snapshot_id\":\"snap\"}}";

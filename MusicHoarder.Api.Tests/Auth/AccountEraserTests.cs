@@ -14,6 +14,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
+using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Tests.Chat;
 using MusicHoarder.Api.Tests.Endpoints;
@@ -677,6 +678,35 @@ public sealed class AccountEraserTests : IAsyncLifetime
         Assert.DoesNotContain("alice@", log.Text.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
+    [PostgresFact]
+    public async Task The_covers_of_their_playlists_leave_the_disk_and_nobody_elses_do()
+    {
+        var folder = Directory.CreateTempSubdirectory("erase-covers").FullName;
+        try
+        {
+            var store = new PlaylistCoverStore(folder, NullLogger<PlaylistCoverStore>.Instance);
+            string theirs = Path.Combine(folder, "theirs.jpg"), other = Path.Combine(folder, "other.jpg");
+            await File.WriteAllBytesAsync(theirs, [1]);
+            await File.WriteAllBytesAsync(other, [1]);
+            await using var db = _pg.NewContext();
+            var now = DateTime.UtcNow;
+            db.Playlists.AddRange(
+                new Playlist { OwnerUserId = Alice.Id, Name = "a", CoverImagePath = theirs, CreatedAtUtc = now, UpdatedAtUtc = now },
+                new Playlist { OwnerUserId = Admin.Id, Name = "b", CoverImagePath = other, CreatedAtUtc = now, UpdatedAtUtc = now });
+            await db.SaveChangesAsync();
+
+            await new AccountEraser(db, _auth, _playback, _chat, TimeProvider.System, store)
+                .EraseAsync(Alice.Id, Admin.Id, requested: false, default);
+
+            Assert.False(File.Exists(theirs));
+            Assert.True(File.Exists(other));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
     private static string ErasePath => $"/api/people/{TestUsers.FriendId}/erase";
@@ -739,19 +769,22 @@ public sealed class AccountEraserTests : IAsyncLifetime
                   AND is_generated = 'NEVER' AND is_identity = 'NO'
                 """).ToListAsync();
             var needed = entity.GetProperties().Where(p => !p.IsNullable).Select(p => p.GetColumnName()).ToHashSet();
+            if (entity.ClrType == typeof(SongShare)) needed.Add(nameof(SongShare.SongId));
             var chosen = columns.Where(c => ids.Contains(c.Name) || (needed.Contains(c.Name) && !c.HasDefault)).ToList();
-            var values = chosen.Select(c => ids.Contains(c.Name) ? $"'{userId}'" : c.Type switch
-            {
-                "uuid" => "gen_random_uuid()",
-                "boolean" => "false",
-                "bytea" => "decode(replace(gen_random_uuid()::text, '-', ''), 'hex')",
-                "timestamp with time zone" => "now() + interval '1 day'",
-                "date" => "current_date",
-                "json" or "jsonb" => "'{}'",
-                "ARRAY" => "'{}'",
-                "text" or "character varying" => $"left(gen_random_uuid()::text, {c.Length})",
-                _ => $"{number}",
-            });
+            var values = chosen.Select(c => ids.Contains(c.Name) ? $"'{userId}'"
+                : entity.ClrType == typeof(SongShare) && c.Name == nameof(SongShare.Scope) ? $"{(int)ShareScope.Song}"
+                : c.Type switch
+                {
+                    "uuid" => "gen_random_uuid()",
+                    "boolean" => "false",
+                    "bytea" => "decode(replace(gen_random_uuid()::text, '-', ''), 'hex')",
+                    "timestamp with time zone" => "now() + interval '1 day'",
+                    "date" => "current_date",
+                    "json" or "jsonb" => "'{}'",
+                    "ARRAY" => "'{}'",
+                    "text" or "character varying" => $"left(gen_random_uuid()::text, {c.Length})",
+                    _ => $"{number}",
+                });
 #pragma warning disable EF1002 // Names and values come from the schema and this test.
             await db.Database.ExecuteSqlRawAsync(
                 $"INSERT INTO \"{entity.GetTableName()}\" ({string.Join(", ", chosen.Select(c => $"\"{c.Name}\""))}) VALUES ({string.Join(", ", values).Replace("{", "{{").Replace("}", "}}")})");

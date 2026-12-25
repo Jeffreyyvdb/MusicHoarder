@@ -124,6 +124,34 @@ public sealed class CleanEditSweepTests : IDisposable
         Assert.Equal([kept, replaced], (await ChecksAsync()).Select(c => c.SongId).ToArray());
     }
 
+    [Theory]
+    [InlineData(true, CleanEditVerdict.Failed, true)] // the catalogs did not answer: nothing new is known
+    [InlineData(false, CleanEditVerdict.NoReference, false)]
+    public async Task Keep_outlives_a_changed_file_until_a_check_no_longer_finds_a_clean_edit(
+        bool catalogsDown, CleanEditVerdict verdict, bool kept)
+    {
+        var song = await AddSongAsync("retagged");
+        await using (var db = new MusicHoarderDbContext(_options))
+        {
+            db.CleanEditChecks.Add(new CleanEditCheck
+            {
+                SongId = song,
+                OwnerUserId = TestUsers.OwnerId,
+                Verdict = CleanEditVerdict.CleanMaster,
+                FileStamp = "before the tags changed",
+                KeptClean = true,
+                KeptAtUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        _references.Incomplete = catalogsDown;
+
+        await RunToEndAsync(NewSweep());
+
+        var check = Assert.Single(await ChecksAsync());
+        Assert.Equal((verdict, kept), (check.Verdict, check.KeptClean));
+    }
+
     [Fact]
     public async Task A_failed_check_is_tried_again_on_the_next_run()
     {

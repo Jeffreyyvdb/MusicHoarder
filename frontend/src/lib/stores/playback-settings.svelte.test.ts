@@ -92,6 +92,49 @@ describe('playbackSettingsStore', () => {
     unsubscribe();
   });
 
+  it('persists crossfade duration and album-gapless settings and clamps bounds', async () => {
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    let notifications = 0;
+    const unsubscribe = playbackSettingsStore.subscribe(() => {
+      notifications += 1;
+    });
+
+    expect(playbackSettingsStore.transitions).toEqual({
+      crossfadeSeconds: 0,
+      preserveAlbumGapless: true
+    });
+
+    playbackSettingsStore.stepCrossfadeSeconds(1);
+    expect(playbackSettingsStore.crossfadeSeconds).toBe(1);
+
+    playbackSettingsStore.setCrossfadeSeconds(25);
+    expect(playbackSettingsStore.crossfadeSeconds).toBe(12);
+
+    playbackSettingsStore.setCrossfadeSeconds(-3);
+    expect(playbackSettingsStore.crossfadeSeconds).toBe(0);
+
+    playbackSettingsStore.setCrossfadeSeconds(5);
+    playbackSettingsStore.setPreserveAlbumGapless(false);
+    expect(notifications).toBe(5);
+
+    const stored = storage.getItem('musichoarder.playback.transitions.v1');
+    expect(stored).not.toBeNull();
+
+    playbackSettingsStore.setCrossfadeSeconds(0);
+    playbackSettingsStore.setPreserveAlbumGapless(true);
+    storage.setItem(
+      'musichoarder.playback.transitions.v1',
+      JSON.stringify({ crossfadeSeconds: 5, preserveAlbumGapless: false })
+    );
+    playbackSettingsStore.reloadFromStorage(storage);
+
+    expect(playbackSettingsStore.transitions).toEqual({
+      crossfadeSeconds: 5,
+      preserveAlbumGapless: false
+    });
+    unsubscribe();
+  });
+
   it('persists equalizer settings, loads presets, switches to custom on band drag, clamps bounds, and resets to flat', async () => {
     const { playbackSettingsStore } = await import('./playback-settings.svelte');
     const seen: Array<{ enabled: boolean; preset: string; band0: number }> = [];

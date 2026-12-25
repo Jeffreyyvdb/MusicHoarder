@@ -13,7 +13,8 @@
     isFlatEqualizer
   } from '#lib/audio/equalizer.ts';
   import { PREAMP_MAX_DB, PREAMP_MIN_DB, type NormalizationMode } from '#lib/audio/replay-gain.ts';
-  import { equalizerAvailable } from '#lib/native/native-audio.ts';
+  import { CROSSFADE_MAX_SECONDS, CROSSFADE_MIN_SECONDS } from '#lib/audio/transitions.ts';
+  import { equalizerAvailable, transitionsAvailable } from '#lib/native/native-audio.ts';
   import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -29,9 +30,17 @@
     return `${sign}${value.toFixed(1)} dB`;
   });
 
+  const crossfadeLabel = $derived.by(() => {
+    const seconds = playbackSettingsStore.crossfadeSeconds;
+    return seconds === 0 ? 'Off' : `${seconds}s`;
+  });
+
   const disabled = $derived(!playbackSettingsStore.enabled);
   const atMinPreamp = $derived(playbackSettingsStore.untaggedPreampDb <= PREAMP_MIN_DB);
   const atMaxPreamp = $derived(playbackSettingsStore.untaggedPreampDb >= PREAMP_MAX_DB);
+  const atMinCrossfade = $derived(playbackSettingsStore.crossfadeSeconds <= CROSSFADE_MIN_SECONDS);
+  const atMaxCrossfade = $derived(playbackSettingsStore.crossfadeSeconds >= CROSSFADE_MAX_SECONDS);
+  const crossfadeOff = $derived(playbackSettingsStore.crossfadeSeconds === 0);
 
   const eqDisabled = $derived(!playbackSettingsStore.equalizerEnabled);
   const eqAlreadyFlat = $derived(
@@ -186,6 +195,62 @@
         {/each}
       </div>
     </div>
+  </GroupedList.Section>
+{/if}
+
+{#if transitionsAvailable()}
+  <GroupedList.Section
+    headingLevel={2}
+    header="Transitions"
+    footer="Gapless playback preloads the next track automatically. Crossfade blends tracks smoothly and is skipped for repeat-one or tracks shorter than twice the fade."
+  >
+    <div
+      data-slot="grouped-list-row"
+      class="after:bg-separator relative flex min-h-14 w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
+    >
+      <div class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+        <span class="text-body text-foreground md:text-sm">Crossfade</span>
+        <span class="text-subheadline text-muted-foreground md:text-xs">
+          Overlap outgoing and incoming tracks between songs
+        </span>
+      </div>
+
+      <div class="bg-secondary inline-flex shrink-0 items-center rounded-lg p-0.5">
+        <button
+          type="button"
+          aria-label="Decrease crossfade duration"
+          disabled={atMinCrossfade}
+          onclick={() => playbackSettingsStore.stepCrossfadeSeconds(-1)}
+          class="focus-ring text-foreground enabled:hover:bg-card relative flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-11"
+        >
+          <Minus class="size-4" aria-hidden="true" />
+        </button>
+        <span
+          data-testid="crossfade-duration-value"
+          aria-live="polite"
+          class="text-foreground min-w-[3.75rem] px-2.5 text-center text-sm font-medium tabular-nums select-none"
+        >
+          {crossfadeLabel}
+        </span>
+        <button
+          type="button"
+          aria-label="Increase crossfade duration"
+          disabled={atMaxCrossfade}
+          onclick={() => playbackSettingsStore.stepCrossfadeSeconds(1)}
+          class="focus-ring text-foreground enabled:hover:bg-card relative flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-11"
+        >
+          <Plus class="size-4" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+
+    <SwitchRow
+      label="Keep album tracks gapless"
+      sublabel="Skip crossfade between consecutive tracks from the same album"
+      checked={playbackSettingsStore.preserveAlbumGapless}
+      disabled={crossfadeOff}
+      onCheckedChange={(checked) => playbackSettingsStore.setPreserveAlbumGapless(checked)}
+    />
   </GroupedList.Section>
 {/if}
 

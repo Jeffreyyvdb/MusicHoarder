@@ -1,7 +1,11 @@
+using System.Text;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Downloads;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
@@ -37,6 +41,10 @@ public static class PlaylistsEndpoints
 
     internal const int MaxNameLength = 200;
 
+    internal const int MaxDescriptionLength = 500;
+
+    internal const int MaxCoverUploadBytes = 10 * 1024 * 1024;
+
     public static IEndpointRouteBuilder MapPlaylistsEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/playlists").WithTags("Playlists");
@@ -47,6 +55,15 @@ public static class PlaylistsEndpoints
         group.MapPost("", CreatePlaylist)
             .WithName("CreatePlaylist")
             .WithSummary("Make a playlist, optionally with its first songs.");
+        group.MapPost("/smart", CreateSmartPlaylist)
+            .WithName("CreateSmartPlaylist")
+            .WithSummary("Create a smart playlist backed by a validated JSON rule tree.");
+        group.MapPost("/smart/preview", PreviewSmartPlaylist)
+            .WithName("PreviewSmartPlaylist")
+            .WithSummary("Validate and preview matching tracks for a smart playlist rule tree without saving.");
+        group.MapPut("/{id:int}/rules", UpdateSmartPlaylistRules)
+            .WithName("UpdateSmartPlaylistRules")
+            .WithSummary("Update the rule tree (and optionally name) of an existing smart playlist.");
         group.MapPost("/import/preview", PreviewImport)
             .DisableAntiforgery()
             .WithName("PreviewPlaylistImport")
@@ -58,12 +75,28 @@ public static class PlaylistsEndpoints
         group.MapGet("/{id:int}", GetPlaylist)
             .WithName("GetPlaylist")
             .WithSummary("One playlist with its playable song ids in order.");
+        group.MapGet("/{id:int}/download", DownloadPlaylistZip)
+            .WithName("DownloadPlaylistZip")
+            .WithSummary("Download a playlist's playable tracks as a streaming uncompressed ZIP archive.");
+        group.MapGet("/{id:int}/export", ExportPlaylistFile)
+            .WithName("ExportPlaylistFile")
+            .WithSummary("Export a playlist as a UTF-8 .m3u8 or .csv file.");
         group.MapPatch("/{id:int}", UpdatePlaylist)
             .WithName("UpdatePlaylist")
-            .WithSummary("Rename a playlist, or switch its export to the library's playlists folder.");
+            .WithSummary("Rename a playlist, edit its description, or switch its export to the library's playlists folder.");
         group.MapDelete("/{id:int}", DeletePlaylist)
             .WithName("DeletePlaylist")
             .WithSummary("Delete a playlist made here (and its exported file).");
+        group.MapGet("/{id:int}/cover", GetPlaylistCover)
+            .WithName("GetPlaylistCover")
+            .WithSummary("Serve a playlist's custom cover image.");
+        group.MapPut("/{id:int}/cover", UploadPlaylistCover)
+            .DisableAntiforgery()
+            .WithName("UploadPlaylistCover")
+            .WithSummary("Upload or replace a custom cover image for a playlist.");
+        group.MapDelete("/{id:int}/cover", DeletePlaylistCover)
+            .WithName("DeletePlaylistCover")
+            .WithSummary("Remove a playlist's custom cover image.");
         group.MapPost("/{id:int}/songs", AddSongs)
             .WithName("AddPlaylistSongs")
             .WithSummary("Add songs to the end of a playlist; songs already on it are skipped.");
@@ -80,9 +113,28 @@ public static class PlaylistsEndpoints
         return app;
     }
 
-    public sealed record CreatePlaylistRequest(string? Name, int[]? SongIds);
+    public sealed record CreatePlaylistRequest(string? Name, int[]? SongIds, string? Description = null);
 
-    public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary);
+    public sealed record CreateSmartPlaylistRequest(string? Name, SmartPlaylistRules? Rules, bool? ExportToLibrary = null);
+
+    public sealed record UpdateSmartPlaylistRulesRequest(string? Name, SmartPlaylistRules? Rules);
+
+    public sealed record PreviewSmartPlaylistRequest(SmartPlaylistRules? Rules);
+
+    public sealed record SmartPlaylistPreviewTrackDto(
+        int SongId,
+        string Title,
+        string Artist,
+        string? Album,
+        string? Genre,
+        int? Year,
+        int? DurationSeconds);
+
+    public sealed record SmartPlaylistPreviewResponse(
+        int MatchCount,
+        IReadOnlyList<SmartPlaylistPreviewTrackDto> SampleTracks);
+
+    public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary, string? Description = null);
 
     public sealed record PlaylistSongsRequest(int[]? SongIds);
 
@@ -138,6 +190,8 @@ public static class PlaylistsEndpoints
     public sealed record PlaylistDto(
         int Id,
         string Name,
+        string? Description,
+        string? CoverUrl,
         PlaylistSourceDto? Source,
         IReadOnlyList<int> SongIds,
         IReadOnlyList<int> AddedSongIds,
@@ -145,7 +199,9 @@ public static class PlaylistsEndpoints
         bool ExportToLibrary,
         DateTime? ExportedAtUtc,
         DateTime CreatedAtUtc,
-        DateTime UpdatedAtUtc);
+        DateTime UpdatedAtUtc,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsSmart = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPlaylistRules? SmartRules = null);
 
     /// <param name="CanExport">Whether the caller's playlists can be written into the library (the library owner's only).</param>
     public sealed record PlaylistsResponse(IReadOnlyList<PlaylistDto> Playlists, bool CanExport);
@@ -168,7 +224,11 @@ public static class PlaylistsEndpoints
         var listed = await SnapshotCache.ReadAsync(snapshots, db, currentUser.UserId, nameof(ListPlaylists), async () =>
         {
             var (playlists, sources) = await PlaylistProjection.LoadWithSourcePlaylistsAsync(db, currentUser.UserId, ct);
-            complete = sources.Keys.All(id => playlists.Any(p => p.WishlistSourceId == id));
+            var hasRelativeSmartRules = playlists.Any(p =>
+                p.IsSmart
+                && SmartPlaylistSerializer.TryDeserialize(p.SmartRulesJson) is { } parsed
+                && SmartPlaylistSerializer.UsesRelativeTime(parsed));
+            complete = !hasRelativeSmartRules && sources.Keys.All(id => playlists.Any(p => p.WishlistSourceId == id));
             var dtos = await PlaylistProjection.BuildAsync(db, scopeResolver, playlists, ct, sources);
             return dtos.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList();
         }, ct, keep: () => complete);
@@ -187,6 +247,255 @@ public static class PlaylistsEndpoints
         if (playlist is null)
             return NotFound(id);
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
+    }
+
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    private sealed record PlaylistExportSong(
+        int Id,
+        string? DestinationPath,
+        string SourcePath,
+        string FileName,
+        string Extension,
+        string? Title,
+        string? Artist,
+        string? Album,
+        string? AlbumArtist,
+        int? TrackNumber,
+        int? Year,
+        int? DurationSeconds,
+        string? Isrc,
+        bool IsSelf,
+        bool ShowsHostDetails);
+
+    internal static async Task<IResult> DownloadPlaylistZip(
+        int id,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct,
+        ZipDownloadConcurrencyGate? zipGate = null)
+    {
+        if (!options.Value.EnableDownloads)
+            return DownloadFilename.DownloadsDisabled();
+
+        var loaded = await LoadPlaylistForExportAsync(id, db, scopeResolver, ct);
+        if (loaded is null)
+            return NotFound(id);
+
+        var (playlistName, songIds, songsById) = loaded.Value;
+        var entries = new List<ZipTrackEntry>(songIds.Count);
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var position = 0;
+
+        foreach (var songId in songIds)
+        {
+            if (!songsById.TryGetValue(songId, out var song))
+                continue;
+
+            var filePath = SongsEndpoints.ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
+            if (filePath is null)
+                continue;
+
+            var fileInfo = new FileInfo(filePath);
+            if (!fileInfo.Exists)
+                continue;
+
+            position++;
+            var ext = Path.GetExtension(filePath);
+            if (string.IsNullOrWhiteSpace(ext))
+                ext = song.Extension;
+
+            var entryName = DownloadFilename.UniqueZipEntryName(
+                position,
+                trackNumber: null,
+                song.Artist ?? song.AlbumArtist,
+                song.Title,
+                song.FileName,
+                ext,
+                includeArtist: true,
+                usedNames);
+
+            entries.Add(new ZipTrackEntry(entryName, filePath, fileInfo.Length));
+        }
+
+        if (entries.Count == 0)
+            return Results.NotFound(new { message = "No downloadable audio files found for this playlist." });
+
+        var limitError = ZipArchiveStreamResult.ValidateLimits(entries, options.Value);
+        if (limitError is not null)
+            return limitError;
+
+        var archiveName = DownloadFilename.ForPlaylistExport(playlistName, ".zip");
+        return new ZipArchiveStreamResult(archiveName, entries, zipGate);
+    }
+
+    internal static async Task<IResult> ExportPlaylistFile(
+        int id,
+        string? format,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        if (!options.Value.EnableDownloads)
+            return DownloadFilename.DownloadsDisabled();
+
+        var normalizedFormat = string.IsNullOrWhiteSpace(format) ? "m3u8" : format.Trim().ToLowerInvariant();
+        if (normalizedFormat is not ("m3u8" or "csv"))
+            return Results.BadRequest(new { message = "Unsupported export format. Allowed values: m3u8, csv." });
+
+        var loaded = await LoadPlaylistForExportAsync(id, db, scopeResolver, ct);
+        if (loaded is null)
+            return NotFound(id);
+
+        var (playlistName, songIds, songsById) = loaded.Value;
+
+        if (normalizedFormat == "m3u8")
+        {
+            var playlistsDir = PlaylistFolder.Resolve(options.Value);
+            var m3uEntries = new List<M3uEntry>(songIds.Count);
+            foreach (var songId in songIds)
+            {
+                if (!songsById.TryGetValue(songId, out var song))
+                    continue;
+
+                // Never expose server host paths for non-owner members or granted slices.
+                string location;
+                if (song.ShowsHostDetails
+                    && song.IsSelf
+                    && playlistsDir is not null
+                    && !string.IsNullOrWhiteSpace(song.DestinationPath))
+                {
+                    location = M3uPlaylistWriter.BuildRelativePath(playlistsDir, song.DestinationPath);
+                }
+                else
+                {
+                    var ext = !string.IsNullOrWhiteSpace(song.Extension)
+                        ? song.Extension
+                        : Path.GetExtension(song.FileName);
+                    location = DownloadFilename.ForSong(
+                        song.TrackNumber,
+                        song.Artist ?? song.AlbumArtist,
+                        song.Title,
+                        song.FileName,
+                        ext);
+                }
+
+                m3uEntries.Add(new M3uEntry(
+                    location,
+                    song.Artist ?? song.AlbumArtist,
+                    string.IsNullOrWhiteSpace(song.Title) ? Path.GetFileNameWithoutExtension(song.FileName) : song.Title,
+                    song.DurationSeconds));
+            }
+
+            var content = M3uPlaylistWriter.BuildContentWithLocations(m3uEntries);
+            var bytes = Utf8NoBom.GetBytes(content);
+            var fileName = DownloadFilename.ForPlaylistExport(playlistName, ".m3u8");
+            return Results.File(bytes, contentType: "audio/x-mpegurl; charset=utf-8", fileDownloadName: fileName);
+        }
+
+        var csvRows = new List<CsvPlaylistTrack>(songIds.Count);
+        var pos = 0;
+        foreach (var songId in songIds)
+        {
+            if (!songsById.TryGetValue(songId, out var song))
+                continue;
+
+            pos++;
+            var ext = DownloadFilename.NormalizeExtension(
+                !string.IsNullOrWhiteSpace(song.Extension) ? song.Extension : Path.GetExtension(song.FileName));
+            var formatLabel = ext.Length > 1 ? ext[1..].ToUpperInvariant() : null;
+            var title = string.IsNullOrWhiteSpace(song.Title)
+                ? Path.GetFileNameWithoutExtension(song.FileName)
+                : song.Title.Trim();
+            var artist = (song.Artist ?? song.AlbumArtist ?? string.Empty).Trim();
+
+            csvRows.Add(new CsvPlaylistTrack(
+                Position: pos,
+                Title: title,
+                Artist: artist,
+                Album: song.Album?.Trim(),
+                AlbumArtist: song.AlbumArtist?.Trim(),
+                TrackNumber: song.TrackNumber,
+                Year: song.Year,
+                DurationSeconds: song.DurationSeconds,
+                Format: formatLabel,
+                Isrc: song.Isrc?.Trim()));
+        }
+
+        var csvContent = PlaylistCsvWriter.BuildContent(csvRows);
+        var csvBytes = Utf8NoBom.GetBytes(csvContent);
+        var csvFileName = DownloadFilename.ForPlaylistExport(playlistName, ".csv");
+        return Results.File(csvBytes, contentType: "text/csv; charset=utf-8", fileDownloadName: csvFileName);
+    }
+
+    private static async Task<(string Name, IReadOnlyList<int> SongIds, Dictionary<int, PlaylistExportSong> Songs)?> LoadPlaylistForExportAsync(
+        int id,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists.AsNoTracking().Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return null;
+
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        Dictionary<int, WishlistSource>? sources = null;
+        var effectiveName = playlist.Name;
+        if (playlist.WishlistSourceId is { } sourceId)
+        {
+            var source = await db.WishlistSources.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sourceId, ct);
+            if (source is not null)
+            {
+                sources = new Dictionary<int, WishlistSource> { [source.Id] = source };
+                if (!string.IsNullOrWhiteSpace(source.Name))
+                    effectiveName = source.Name;
+            }
+        }
+
+        var resolved = await PlaylistProjection.ResolveAsync(db, scope, [playlist], ct, sources);
+        var songIds = resolved[playlist.Id].SongIds;
+        var targetIds = songIds.Distinct().ToList();
+        var songsById = new Dictionary<int, PlaylistExportSong>(targetIds.Count);
+
+        if (targetIds.Count > 0)
+        {
+            foreach (var slice in scope.Slices)
+            {
+                var remaining = targetIds.Where(songId => !songsById.ContainsKey(songId)).ToList();
+                if (remaining.Count == 0)
+                    break;
+
+                var isSelf = slice.IsSelf;
+                var showsHostDetails = slice.ShowsHostDetails;
+                var sliceSongs = await scope.SongsFor(db, slice)
+                    .AsNoTracking()
+                    .Where(s => remaining.Contains(s.Id) && s.DeletedAtUtc == null)
+                    .Select(s => new PlaylistExportSong(
+                        s.Id,
+                        s.DestinationPath,
+                        s.SourcePath,
+                        s.FileName,
+                        s.Extension,
+                        s.Title,
+                        s.Artist,
+                        s.Album,
+                        s.AlbumArtist,
+                        s.TrackNumber,
+                        s.Year,
+                        s.DurationSeconds,
+                        s.Isrc,
+                        isSelf,
+                        showsHostDetails))
+                    .ToListAsync(ct);
+
+                foreach (var s in sliceSongs)
+                    songsById.TryAdd(s.Id, s);
+            }
+        }
+
+        return (effectiveName, songIds, songsById);
     }
 
     internal static async Task<IResult> CreatePlaylist(
@@ -213,6 +522,7 @@ public static class PlaylistsEndpoints
         {
             OwnerUserId = currentUser.UserId,
             Name = name,
+            Description = NormalizeDescription(body.Description),
             ExportToLibrary = true,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
@@ -228,6 +538,121 @@ public static class PlaylistsEndpoints
 
         var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
         return Results.Created($"/api/playlists/{playlist.Id}", dto);
+    }
+
+    internal static async Task<IResult> CreateSmartPlaylist(
+        CreateSmartPlaylistRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        IOwnerLookupService ownerLookup,
+        LibraryPlaylistExportQueue exportQueue,
+        CancellationToken ct)
+    {
+        var name = NormalizeName(body.Name);
+        if (name is null)
+            return Results.BadRequest(new { message = "A playlist needs a name." });
+
+        var (validatedRules, ruleError) = SmartPlaylistValidator.Validate(body.Rules);
+        if (ruleError is not null || validatedRules is null)
+            return Results.BadRequest(new { message = ruleError ?? "Invalid smart playlist rules." });
+
+        var export = false;
+        if (body.ExportToLibrary == true)
+        {
+            if (!IsLibraryOwner(currentUser, ownerLookup))
+                return Results.Json(
+                    new { message = "Only the library owner's playlists are written into the library." },
+                    statusCode: StatusCodes.Status403Forbidden);
+            export = true;
+        }
+
+        var now = DateTime.UtcNow;
+        var playlist = new Playlist
+        {
+            OwnerUserId = currentUser.UserId,
+            Name = name,
+            WishlistSourceId = null,
+            SmartRulesJson = SmartPlaylistSerializer.Serialize(validatedRules),
+            ExportToLibrary = export,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        };
+
+        db.Playlists.Add(playlist);
+        await db.SaveChangesAsync(ct);
+        if (export && IsLibraryOwner(currentUser, ownerLookup))
+            exportQueue.Request();
+
+        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
+        return Results.Created($"/api/playlists/{playlist.Id}", dto);
+    }
+
+    internal static async Task<IResult> UpdateSmartPlaylistRules(
+        int id,
+        UpdateSmartPlaylistRulesRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        IOwnerLookupService ownerLookup,
+        LibraryPlaylistExportQueue exportQueue,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists.FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+        if (!playlist.IsSmart)
+            return Results.BadRequest(new { message = "Only smart playlists can have rules updated." });
+
+        if (body.Name is not null)
+        {
+            var name = NormalizeName(body.Name);
+            if (name is null)
+                return Results.BadRequest(new { message = "A playlist needs a name." });
+            playlist.Name = name;
+        }
+
+        var (validatedRules, ruleError) = SmartPlaylistValidator.Validate(body.Rules);
+        if (ruleError is not null || validatedRules is null)
+            return Results.BadRequest(new { message = ruleError ?? "Invalid smart playlist rules." });
+
+        playlist.SmartRulesJson = SmartPlaylistSerializer.Serialize(validatedRules);
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        if (playlist.ExportToLibrary && IsLibraryOwner(currentUser, ownerLookup))
+            exportQueue.Request();
+
+        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
+        return Results.Ok(dto);
+    }
+
+    internal static async Task<IResult> PreviewSmartPlaylist(
+        PreviewSmartPlaylistRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct)
+    {
+        var (validatedRules, ruleError) = SmartPlaylistValidator.Validate(body.Rules);
+        if (ruleError is not null || validatedRules is null)
+            return Results.BadRequest(new { message = ruleError ?? "Invalid smart playlist rules." });
+
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        var candidates = await SmartPlaylistEvaluator.LoadCandidatesForScopeAsync(db, scope, currentUser.UserId, ct);
+        var evaluated = SmartPlaylistEvaluator.Evaluate(candidates, validatedRules, DateTime.UtcNow, SmartPlaylistEvaluator.DefaultSampleLimit);
+
+        var samples = evaluated.SampleTracks
+            .Select(t => new SmartPlaylistPreviewTrackDto(
+                t.Id,
+                string.IsNullOrWhiteSpace(t.Title) ? "Untitled" : t.Title,
+                string.IsNullOrWhiteSpace(t.Artist) ? "Unknown Artist" : t.Artist,
+                t.Album,
+                t.Genre,
+                t.Year,
+                t.DurationSeconds))
+            .ToList();
+
+        return Results.Ok(new SmartPlaylistPreviewResponse(evaluated.TotalMatchCount, samples));
     }
 
     internal const int MaxPreviewRows = 500;
@@ -425,16 +850,26 @@ public static class PlaylistsEndpoints
         if (playlist is null)
             return NotFound(id);
 
-        if (body.Name is not null)
+        if (body.Name is not null || body.Description is not null)
         {
             var source = await ImportedSourceAsync(db, playlist, ct);
-            if (playlist.WishlistSourceId is not null && source is null)
-                return Results.BadRequest(new { message = "A synced playlist keeps the name of the playlist it follows." });
-            var name = NormalizeName(body.Name);
-            if (name is null)
-                return Results.BadRequest(new { message = "A playlist needs a name." });
-            playlist.Name = name;
-            source?.Name = name;
+            if (body.Name is not null)
+            {
+                if (playlist.WishlistSourceId is not null && source is null)
+                    return Results.BadRequest(new { message = "A synced playlist keeps the name of the playlist it follows." });
+                var name = NormalizeName(body.Name);
+                if (name is null)
+                    return Results.BadRequest(new { message = "A playlist needs a name." });
+                playlist.Name = name;
+                source?.Name = name;
+            }
+
+            if (body.Description is not null)
+            {
+                if (playlist.WishlistSourceId is not null && source is null)
+                    return Results.BadRequest(new { message = "A synced playlist cannot have a custom description." });
+                playlist.Description = NormalizeDescription(body.Description);
+            }
         }
 
         string? fileToRemove = null;
@@ -466,6 +901,7 @@ public static class PlaylistsEndpoints
         int id,
         MusicHoarderDbContext db,
         ILibraryPlaylistExporter exporter,
+        IPlaylistCoverStore coverStore,
         CancellationToken ct)
     {
         var playlist = await db.Playlists.FirstOrDefaultAsync(p => p.Id == id, ct);
@@ -479,13 +915,160 @@ public static class PlaylistsEndpoints
             });
 
         var file = playlist.ExportFilePath;
+        var coverPath = playlist.CoverImagePath;
         db.Playlists.Remove(playlist);
         // An imported list exists only as this playlist. What it asked for stays on the wishlist.
         if (source is not null)
             db.WishlistSources.Remove(source);
         await db.SaveChangesAsync(ct);
         await exporter.RemoveFileAsync(file, ct);
+        await coverStore.DeleteAsync(coverPath, ct);
         return Results.Ok(new { message = "Playlist deleted." });
+    }
+
+    internal static async Task<IResult> GetPlaylistCover(
+        int id,
+        HttpContext httpContext,
+        MusicHoarderDbContext db,
+        IPlaylistCoverStore coverStore,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null || string.IsNullOrWhiteSpace(playlist.CoverImagePath) || !coverStore.Exists(playlist.CoverImagePath))
+            return Results.NotFound(new { message = $"Cover for playlist {id} not found." });
+
+        httpContext.Response.Headers.CacheControl = httpContext.Request.Query.ContainsKey("v")
+            ? "private, max-age=31536000, immutable"
+            : "private, no-cache";
+        return Results.File(playlist.CoverImagePath, playlist.CoverContentType ?? "image/jpeg");
+    }
+
+    internal static async Task<IResult> UploadPlaylistCover(
+        int id,
+        HttpRequest httpRequest,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IPlaylistCoverStore coverStore,
+        CancellationToken ct)
+    {
+        if (httpRequest.ContentLength is > MaxCoverUploadBytes + 1024 * 64)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+            bodySizeFeature.MaxRequestBodySize = MaxCoverUploadBytes + 1024 * 64;
+        if (!httpRequest.HasFormContentType)
+            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
+
+        IFormCollection form;
+        try
+        {
+            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
+            {
+                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
+                {
+                    MultipartBodyLengthLimit = MaxCoverUploadBytes + 1024 * 64,
+                }));
+            }
+            form = await httpRequest.ReadFormAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
+        {
+            return Results.Json(
+                new { message = "Cover image is too large or malformed." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+
+        var source = await ImportedSourceAsync(db, playlist, ct);
+        if (playlist.WishlistSourceId is not null && source is null)
+            return Results.BadRequest(new { message = "A synced playlist keeps the cover of the playlist it follows." });
+
+        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+        if (file is null || file.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is required." });
+
+        if (file.Length > MaxCoverUploadBytes)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        byte[] bytes;
+        await using (var stream = file.OpenReadStream())
+        using (var ms = new MemoryStream((int)Math.Min(file.Length, MaxCoverUploadBytes)))
+        {
+            var buffer = new byte[81920];
+            int totalRead = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > MaxCoverUploadBytes)
+                {
+                    return Results.Json(
+                        new { message = "Cover image must be 10 MB or smaller." },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+                ms.Write(buffer, 0, read);
+            }
+            bytes = ms.ToArray();
+        }
+
+        if (bytes.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is empty." });
+
+        var contentType = CoverArtResolver.SniffImageMime(bytes);
+        if (contentType is null)
+            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+
+        var previousPath = playlist.CoverImagePath;
+        var savedPath = await coverStore.SaveAsync(playlist.Id, bytes, contentType, ct);
+
+        var now = DateTime.UtcNow;
+        playlist.CoverImagePath = savedPath;
+        playlist.CoverContentType = contentType;
+        playlist.CoverUpdatedAtUtc = now;
+        playlist.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(ct);
+
+        if (!string.IsNullOrWhiteSpace(previousPath)
+            && !string.Equals(previousPath, savedPath, StringComparison.Ordinal))
+        {
+            await coverStore.DeleteAsync(previousPath, ct);
+        }
+
+        return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
+    }
+
+    internal static async Task<IResult> DeletePlaylistCover(
+        int id,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IPlaylistCoverStore coverStore,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+
+        var source = await ImportedSourceAsync(db, playlist, ct);
+        if (playlist.WishlistSourceId is not null && source is null)
+            return Results.BadRequest(new { message = "A synced playlist keeps the cover of the playlist it follows." });
+
+        var previousPath = playlist.CoverImagePath;
+        playlist.CoverImagePath = null;
+        playlist.CoverContentType = null;
+        playlist.CoverUpdatedAtUtc = null;
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await coverStore.DeleteAsync(previousPath, ct);
+
+        return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
     }
 
     internal static async Task<IResult> AddSongs(
@@ -507,6 +1090,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (playlist.IsSmart)
+            return SmartPlaylistManualEditRejected();
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
         var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, requested, ct);
@@ -561,6 +1146,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (playlist.IsSmart)
+            return SmartPlaylistManualEditRejected();
 
         // An imported list follows nothing, so its own tracks can go too. What they asked for stays on the
         // wishlist.
@@ -619,6 +1206,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (playlist.IsSmart)
+            return SmartPlaylistManualEditRejected();
 
         // An imported list follows nothing, so its own tracks can go too. Synced remote tracks are skipped.
         var source = await ImportedSourceAsync(db, playlist, ct);
@@ -711,6 +1300,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (playlist.IsSmart)
+            return SmartPlaylistManualEditRejected();
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
         var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, playlist.Entries.Select(e => e.SongId).ToList(), ct);
@@ -751,6 +1342,14 @@ public static class PlaylistsEndpoints
         return trimmed.Length > MaxNameLength ? trimmed[..MaxNameLength].Trim() : trimmed;
     }
 
+    private static string? NormalizeDescription(string? description)
+    {
+        var trimmed = description?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+        return trimmed.Length > MaxDescriptionLength ? trimmed[..MaxDescriptionLength].Trim() : trimmed;
+    }
+
     /// <summary>
     /// Whether the caller's playlists go into the destination library: only the library owner's, whose
     /// library it is (<see cref="LibraryPlaylistExporter"/> exports nobody else's).
@@ -763,4 +1362,7 @@ public static class PlaylistsEndpoints
 
     private static IResult TooManySongs() =>
         Results.BadRequest(new { message = $"At most {MaxSongsPerRequest} songs at a time." });
+
+    private static IResult SmartPlaylistManualEditRejected() =>
+        Results.BadRequest(new { message = "Smart playlists update automatically from their rules and cannot be edited manually." });
 }

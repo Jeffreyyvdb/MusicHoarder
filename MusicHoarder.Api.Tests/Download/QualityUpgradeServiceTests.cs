@@ -205,6 +205,24 @@ public class QualityUpgradeServiceTests : IDisposable
         Assert.Equal(UpgradeRequestStatus.Cancelled, (await db.UpgradeRequests.SingleAsync()).Status);
     }
 
+    [Fact]
+    public async Task Explicit_KeptWhileTheDownloadRan_IsCancelledAndTheFileRemoved()
+    {
+        await using var db = CreateDbContext();
+        await SeedCleanEditWithQueuedRequest(db);
+        var original = WriteStagingFile("original.flac");
+        verifier.OnCheck = async () =>
+        {
+            (await db.CleanEditChecks.SingleAsync()).KeptClean = true;
+            await db.SaveChangesAsync();
+        };
+
+        await CreateService(db, ["a"], new FakeUpgradeProvider("a", DownloadResult.Ok(original))).ProcessRequestAsync(1, default);
+
+        Assert.Equal(UpgradeRequestStatus.Cancelled, (await db.UpgradeRequests.SingleAsync()).Status);
+        Assert.False(File.Exists(original));
+    }
+
     private async Task SeedCleanEditWithQueuedRequest(
         MusicHoarderDbContext db, CleanEditVerdict verdict = CleanEditVerdict.CleanMaster)
     {
@@ -219,10 +237,15 @@ public class QualityUpgradeServiceTests : IDisposable
         public Dictionary<string, string> Rejections { get; } = [];
         public bool CatalogsDown { get; set; }
 
-        public Task<string?> RejectReasonAsync(SongMetadata song, CleanEditVerdict found, string path, CancellationToken ct) =>
-            CatalogsDown
+        public Func<Task>? OnCheck { get; set; }
+
+        public async Task<string?> RejectReasonAsync(SongMetadata song, CleanEditVerdict found, string path, CancellationToken ct)
+        {
+            if (OnCheck is not null) await OnCheck();
+            return CatalogsDown
                 ? throw new ExplicitCheckUnavailableException("down")
-                : Task.FromResult(Rejections.GetValueOrDefault(path));
+                : Rejections.GetValueOrDefault(path);
+        }
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

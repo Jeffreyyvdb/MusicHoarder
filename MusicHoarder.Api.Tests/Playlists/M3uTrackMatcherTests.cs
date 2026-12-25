@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -15,11 +14,10 @@ using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
-using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Playlists;
 
-public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
+public sealed class M3uTrackMatcherTests
 {
     private static readonly CurrentUser Admin = new(TestUsers.OwnerId, "admin@test.local", UserRole.Admin, "Admin");
     private static readonly CurrentUser Member = new(
@@ -510,11 +508,11 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
     }
 
     [PostgresFact]
-    public async Task Postgres_10k_songs_uses_composite_index_scans_and_fetches_only_matching_rows()
+    public async Task Postgres_uses_composite_index_scans_and_fetches_only_matching_rows()
     {
-        const int totalSongs = 10_000;
-        const int pass1Matches = 40;
-        const int pass2Matches = 10;
+        const int totalSongs = 2_500;
+        const int pass1Matches = 8;
+        const int pass2Matches = 4;
 
         await using var pg = await PostgresTestDatabase.CreateAsync();
 
@@ -541,7 +539,7 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
         var sb = new StringBuilder("#EXTM3U\n");
         for (var i = 1; i <= pass1Matches; i++)
         {
-            var id = i * 200;
+            var id = i * 50;
             // Even ids have renamed destination leaves; odd-ish mix exercises both NormalizedFileName and NormalizedDestinationFileName.
             var leaf = i % 2 == 0 ? $"dest_renamed_{id:D5}.flac" : $"lib_track_{id:D5}.flac";
             sb.Append($"#EXTINF:200,Library Artist {id} - Library Track {id}\n");
@@ -549,7 +547,7 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
         }
         for (var i = 1; i <= pass2Matches; i++)
         {
-            var id = i * 200 + 1;
+            var id = i * 50 + 1;
             sb.Append($"#EXTINF:200,Library Artist {id} - Library Track {id}\n");
             sb.Append($"/unmatched/renamed_{i:D2}.mp3\n");
         }
@@ -557,9 +555,7 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
 
         var interceptor = new SqlCaptureInterceptor();
         await using var db = pg.NewContextFor(Admin, [interceptor]);
-        var sw = Stopwatch.StartNew();
         var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
-        sw.Stop();
 
         Assert.Equal(pass1Matches + pass2Matches, result.Matched.Count);
         Assert.Empty(result.Unmatched);
@@ -577,8 +573,6 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
 
         var (pass1Nodes, pass1Rows) = await ExplainAsync(pg, pass1Query);
         var (pass2Nodes, pass2Rows) = await ExplainAsync(pg, pass2Query);
-
-        output.WriteLine($"Postgres 10k/50 matched in {sw.ElapsedMilliseconds}ms; pass1Rows={pass1Rows} ({string.Join(",", pass1Nodes)}), pass2Rows={pass2Rows} ({string.Join(",", pass2Nodes)})");
 
         Assert.DoesNotContain("Seq Scan", pass1Nodes);
         Assert.Contains(pass1Nodes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");

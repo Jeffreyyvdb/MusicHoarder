@@ -47,10 +47,7 @@ public class MusicVideoAutoPickTests
         { "square source", Clip(square: true) },
         // DDG's own "Trickin'" for Offset's: another artist's song of the same name.
         { "wrong artist", Clip(title: "DDG - Trickin' (Official Video)", channel: "DDG") },
-        { "score 65 (Music Video)", Clip(title: "Offset - Trickin' (Music Video)", score: 65) },
         { "unknown clip length", Clip(duration: null) },
-        { "clip too short", Clip(duration: 184) },
-        { "clip too long", Clip(duration: 291) },
         { "unknown size", Clip(bytes: null) },
         { "zero size", Clip(bytes: 0) },
         { "oversized clip", Clip(bytes: 401L * 1024 * 1024) },

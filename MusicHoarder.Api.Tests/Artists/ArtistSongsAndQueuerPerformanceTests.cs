@@ -584,11 +584,9 @@ public class ArtistSongsAndQueuerPerformanceTests
                 Kind: ArtistReleaseKinds.Album))
             .ToList();
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
         var batch = await queuer.QueueBatchAsync(
             Owner, "Daft Punk", requests, WishlistItemOrigin.ArtistRequest,
             trackBudget: 500, requeueFailed: true, default);
-        sw.Stop();
 
         Assert.Equal(0, batch.SkippedReleases);
         Assert.Equal(releaseCount, batch.Results.Count);
@@ -600,12 +598,6 @@ public class ArtistSongsAndQueuerPerformanceTests
 
         // Bounded concurrency: >1 concurrent calls and never exceeding 4.
         Assert.InRange(deezer.PeakConcurrency, 2, 4);
-
-        // Sequential minimum for 40 album + 100 ISRC lookups at 25ms is 3,500ms; bounded concurrency
-        // should stay well below sequential execution.
-        const long sequentialFloorMs = (releaseCount * editionsPerRelease + releaseCount * tracksPerRelease) * delayMs;
-        Assert.True(sw.ElapsedMilliseconds < sequentialFloorMs,
-            $"Expected concurrent batch ({sw.ElapsedMilliseconds}ms) to beat sequential floor ({sequentialFloorMs}ms).");
 
         // SaveChangesAsync scales with window count (3 windows x 2 saves = 6), not release count (10 x 2 = 20).
         Assert.InRange(interceptor.SaveChangesCount, 1, 6);

@@ -391,13 +391,15 @@ describe('edit-track-sheet state & snapshot logic', () => {
       buildUpdateMetadataPayload({ ...base.values, year: '0' }, base.hadNumericValue)
     ).toThrow('Year must be a positive whole number.');
     expect(() =>
-      buildUpdateMetadataPayload({ ...base.values, trackNumber: '-2' }, base.hadNumericValue)
-    ).toThrow('Track # must be a positive whole number.');
-    expect(() =>
       buildUpdateMetadataPayload({ ...base.values, discNumber: 'abc' }, base.hadNumericValue)
     ).toThrow('Disc # must be a positive whole number.');
     expect(() =>
       buildUpdateMetadataPayload({ ...base.values, trackNumber: '-2' }, base.hadNumericValue)
-    ).toThrow(expect.objectContaining({ field: 'trackNumber' }));
+    ).toThrow(
+      expect.objectContaining({
+        field: 'trackNumber',
+        message: 'Track # must be a positive whole number.'
+      })
+    );
   });
 });

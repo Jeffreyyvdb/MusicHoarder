@@ -36,6 +36,20 @@ public sealed class M3uPlaylistWriter : IM3uPlaylistWriter
     /// <summary>Builds the Extended-M3U text (testable without touching disk).</summary>
     public static string BuildContent(string playlistsDir, IReadOnlyList<M3uEntry> entries)
     {
+        var relativeEntries = new List<M3uEntry>(entries.Count);
+        foreach (var entry in entries)
+        {
+            relativeEntries.Add(entry with { DestinationPath = BuildRelativePath(playlistsDir, entry.DestinationPath) });
+        }
+        return BuildContentWithLocations(relativeEntries);
+    }
+
+    /// <summary>
+    /// Builds Extended-M3U text using each entry's <see cref="M3uEntry.DestinationPath"/> verbatim as
+    /// its location line (already relative or sanitized so no host path is exposed).
+    /// </summary>
+    public static string BuildContentWithLocations(IReadOnlyList<M3uEntry> entries)
+    {
         var sb = new StringBuilder();
         sb.Append("#EXTM3U\n");
         foreach (var entry in entries)
@@ -44,7 +58,7 @@ public sealed class M3uPlaylistWriter : IM3uPlaylistWriter
             var artist = (entry.Artist ?? string.Empty).Trim();
             var title = (entry.Title ?? string.Empty).Trim();
             sb.Append($"#EXTINF:{seconds},{artist} - {title}\n");
-            sb.Append(BuildRelativePath(playlistsDir, entry.DestinationPath));
+            sb.Append(entry.DestinationPath);
             sb.Append('\n');
         }
         return sb.ToString();

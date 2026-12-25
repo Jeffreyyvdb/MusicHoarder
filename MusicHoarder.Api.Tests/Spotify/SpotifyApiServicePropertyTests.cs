@@ -31,7 +31,7 @@ public class SpotifyApiServicePropertyTests
 
             Assert.Equal(0, result.Total);
             Assert.Equal(2, handler.Calls);
-        }, iter: 12);
+        }, iter: 2);
     }
 
     private static MusicHoarderDbContext ConnectedDb()

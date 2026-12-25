@@ -37,6 +37,9 @@ public sealed partial class DemoReadOnlyMiddleware
         AuthSwitchPattern(),
         AuthRequestLinkPattern(),
         AuthConsumePattern(),
+        AuthPairingExchangePattern(),
+        AuthQuickConnectInitiatePattern(),
+        AuthQuickConnectPollPattern(),
         AuthSetupPattern(),
         AuthLoginPasswordPattern(),
         WebAuthnAuthenticateBeginPattern(),
@@ -124,6 +127,15 @@ public sealed partial class DemoReadOnlyMiddleware
 
     [GeneratedRegex(@"^/api/auth/consume/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AuthConsumePattern();
+
+    [GeneratedRegex(@"^/api/auth/pairing/exchange/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthPairingExchangePattern();
+
+    [GeneratedRegex(@"^/api/auth/quick-connect/initiate/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthQuickConnectInitiatePattern();
+
+    [GeneratedRegex(@"^/api/auth/quick-connect/poll/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthQuickConnectPollPattern();
 
     [GeneratedRegex(@"^/api/auth/setup/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AuthSetupPattern();

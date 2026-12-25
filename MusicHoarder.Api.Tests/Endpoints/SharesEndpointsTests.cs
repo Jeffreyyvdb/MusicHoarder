@@ -101,7 +101,7 @@ public class SharesEndpointsTests
             // Pin the anonymous payload's exact property set so private SongMetadata fields cannot leak.
             var payloadKeys = payload.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public)
                 .Select(p => p.Name).Order().ToArray();
-            Assert.Equal(["Album", "Scope", "SharedSongId", "Skin", "Tracks"], payloadKeys);
+            Assert.Equal(["Album", "Playlist", "Scope", "SharedSongId", "Skin", "Tracks"], payloadKeys);
 
             var track = Assert.Single(Tracks(payload));
             var trackKeys = track.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public)
@@ -1049,6 +1049,319 @@ public class SharesEndpointsTests
             DeletedAtUtc = deleted ? DateTime.UtcNow : null,
             IsDuplicate = duplicate,
         };
+
+    [Fact]
+    public async Task CreateShare_PlaylistScope_MintsAndReusesToken_AndRejectsOtherUsersPlaylist()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.Playlists.AddRange(
+                new Playlist { Id = 10, OwnerUserId = TestUsers.OwnerId, Name = "Road Trip", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow },
+                new Playlist { Id = 20, OwnerUserId = OtherOwnerId, Name = "Not Mine", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow },
+                new Playlist { Id = 30, OwnerUserId = TestUsers.OwnerId, Name = "Smart", SmartRulesJson = "{}", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = OwnerContext(options);
+        var accessor = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
+
+        var created = Value(await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 10),
+            db, accessor, CancellationToken.None));
+        var token = GetProperty<string>(created, "Token");
+        Assert.False(string.IsNullOrWhiteSpace(token));
+        Assert.Equal("Playlist", GetProperty<string>(created, "Scope"));
+        Assert.Equal(10, GetProperty<int?>(created, "PlaylistId"));
+        Assert.Null(GetProperty<int?>(created, "SongId"));
+        Assert.Equal("Road Trip", GetProperty<string>(created, "Title"));
+
+        // Re-sharing the same playlist returns the existing active token.
+        var reused = Value(await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 10),
+            db, accessor, CancellationToken.None));
+        Assert.Equal(token, GetProperty<string>(reused, "Token"));
+
+        // Another user's playlist is rejected with HTTP 404.
+        var forbidden = await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 20),
+            db, accessor, CancellationToken.None);
+        Assert.IsAssignableFrom<IStatusCodeHttpResult>(forbidden);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)forbidden).StatusCode);
+
+        // A smart playlist gets no public link.
+        var smart = await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 30),
+            db, accessor, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)smart).StatusCode);
+
+        // Missing PlaylistId is rejected with HTTP 400.
+        var missing = await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist"),
+            db, accessor, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)missing).StatusCode);
+    }
+
+    [Fact]
+    public async Task CreateShare_Expiration_SetsUpdatesClears_AndRejectsPastTimestamps()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.Playlists.Add(new Playlist
+            {
+                Id = 10,
+                OwnerUserId = TestUsers.OwnerId,
+                Name = "Expiring Mix",
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = OwnerContext(options);
+        var accessor = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
+
+        var past = await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 10, ExpiresAtUtc: DateTime.UtcNow.AddMinutes(-5)),
+            db, accessor, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)past).StatusCode);
+
+        var exp1 = DateTime.UtcNow.AddDays(7);
+        var first = Value(await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 10, ExpiresAtUtc: exp1),
+            db, accessor, CancellationToken.None));
+        var token = GetProperty<string>(first, "Token");
+        Assert.Equal(exp1, GetProperty<DateTime?>(first, "ExpiresAtUtc"));
+
+        // Omitting ExpiresAtUtc preserves the existing expiration on the same token.
+        var preserved = Value(await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 10),
+            db, accessor, CancellationToken.None));
+        Assert.Equal(token, GetProperty<string>(preserved, "Token"));
+        Assert.Equal(exp1, GetProperty<DateTime?>(preserved, "ExpiresAtUtc"));
+
+        // Passing a new future expiration updates it on the same token.
+        var exp2 = DateTime.UtcNow.AddDays(30);
+        var updated = Value(await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 10, ExpiresAtUtc: exp2),
+            db, accessor, CancellationToken.None));
+        Assert.Equal(token, GetProperty<string>(updated, "Token"));
+        Assert.Equal(exp2, GetProperty<DateTime?>(updated, "ExpiresAtUtc"));
+
+        // Clearing expiration sets it back to null on the same token.
+        var cleared = Value(await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 10, ClearExpiration: true),
+            db, accessor, CancellationToken.None));
+        Assert.Equal(token, GetProperty<string>(cleared, "Token"));
+        Assert.Null(GetProperty<DateTime?>(cleared, "ExpiresAtUtc"));
+    }
+
+    [Fact]
+    public async Task PlaylistShare_NativeAndSourceBacked_ReturnsLiveOrderedOwnerTracks_AndExcludesGrantedAndDeleted()
+    {
+        var options = NewOptions();
+        var now = DateTime.UtcNow;
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.Songs.AddRange(
+                Song(1, TestUsers.OwnerId, "Album A", "Artist A", title: "Synced First", trackNumber: 9),
+                Song(2, TestUsers.OwnerId, "Album B", "Artist B", title: "Synced Second", trackNumber: 4),
+                Song(3, TestUsers.OwnerId, "Album C", "Artist C", title: "Added Native", trackNumber: 7),
+                Song(4, TestUsers.OwnerId, "Album D", "Artist D", title: "Deleted Song", deleted: true),
+                Song(5, OtherOwnerId, "Other Album", "Other Artist", title: "Granted Foreign Song"));
+
+            var source = new WishlistSource
+            {
+                Id = 50,
+                OwnerUserId = TestUsers.OwnerId,
+                SourceType = WishlistSourceType.Playlist,
+                Name = "Synced Live Name",
+                TracksRecordedAtUtc = now,
+                CreatedAtUtc = now,
+            };
+            seed.WishlistSources.Add(source);
+
+            var wi1 = new WishlistItem { Id = 101, OwnerUserId = TestUsers.OwnerId, Title = "Synced First", Artist = "Artist A", DownloadedSongId = 1, CreatedAtUtc = now };
+            var wi2 = new WishlistItem { Id = 102, OwnerUserId = TestUsers.OwnerId, Title = "Synced Second", Artist = "Artist B", DownloadedSongId = 2, CreatedAtUtc = now };
+            seed.WishlistItems.AddRange(wi1, wi2);
+            seed.WishlistSourceTracks.AddRange(
+                new WishlistSourceTrack { Id = 201, WishlistSourceId = 50, Position = 0, WishlistItemId = 101 },
+                new WishlistSourceTrack { Id = 202, WishlistSourceId = 50, Position = 1, WishlistItemId = 102 });
+
+            var playlist = new Playlist
+            {
+                Id = 10,
+                OwnerUserId = TestUsers.OwnerId,
+                Name = "Old Local Name",
+                WishlistSourceId = 50,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+                Entries =
+                [
+                    new PlaylistEntry { Id = 301, PlaylistId = 10, SongId = 5, Position = 0, AddedAtUtc = now },
+                    new PlaylistEntry { Id = 302, PlaylistId = 10, SongId = 4, Position = 1, AddedAtUtc = now },
+                    new PlaylistEntry { Id = 303, PlaylistId = 10, SongId = 3, Position = 2, AddedAtUtc = now },
+                ],
+            };
+            seed.Playlists.Add(playlist);
+            seed.SongShares.Add(new SongShare
+            {
+                Id = 1,
+                OwnerUserId = TestUsers.OwnerId,
+                PlaylistId = 10,
+                Scope = ShareScope.Playlist,
+                Token = "pl-live",
+                CreatedAtUtc = now,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var anon = AnonymousContext(options))
+        {
+            var payload = Value(await SharesEndpoints.GetSharePayload("pl-live", anon, CancellationToken.None));
+            Assert.Equal("Playlist", GetProperty<string>(payload, "Scope"));
+            Assert.Null(GetProperty<int?>(payload, "SharedSongId"));
+            var playlistMeta = GetProperty<object>(payload, "Playlist");
+            Assert.Equal("Synced Live Name", GetProperty<string>(playlistMeta, "Title"));
+
+            var tracks = Tracks(payload);
+            // Synced tracks first (1, 2), then owner-owned live native addition (3).
+            // Foreign song (5) and soft-deleted song (4) are strictly excluded.
+            Assert.Equal([1, 2, 3], tracks.Select(t => GetProperty<int>(t, "Id")).ToArray());
+        }
+    }
+
+    [Fact]
+    public async Task PlaylistShare_SingleSongEndpoints_EnforceLiveMembership_AndUniform404WhenRemovedOrExpired()
+    {
+        var options = NewOptions();
+        var now = DateTime.UtcNow;
+        var tempFile = Path.GetTempFileName();
+        await File.WriteAllBytesAsync(tempFile, [0x49, 0x44, 0x33]);
+        try
+        {
+            await using (var seed = new MusicHoarderDbContext(options))
+            {
+                seed.Songs.AddRange(
+                    Song(1, TestUsers.OwnerId, "Album A", "Artist A", title: "In Playlist", sourcePath: tempFile, syncedLyrics: "[00:01.00] hello"),
+                    Song(2, TestUsers.OwnerId, "Album B", "Artist B", title: "Not In Playlist", sourcePath: tempFile, syncedLyrics: "[00:01.00] nope"),
+                    Song(3, OtherOwnerId, "Album C", "Artist C", title: "Other Owner Song", sourcePath: tempFile, syncedLyrics: "[00:01.00] foreign"));
+
+                seed.Playlists.Add(new Playlist
+                {
+                    Id = 10,
+                    OwnerUserId = TestUsers.OwnerId,
+                    Name = "Live Playlist",
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                    Entries =
+                    [
+                        new PlaylistEntry { Id = 1, PlaylistId = 10, SongId = 1, Position = 0, AddedAtUtc = now },
+                        new PlaylistEntry { Id = 2, PlaylistId = 10, SongId = 3, Position = 1, AddedAtUtc = now },
+                    ],
+                });
+
+                seed.SongShares.AddRange(
+                    new SongShare { Id = 1, OwnerUserId = TestUsers.OwnerId, PlaylistId = 10, Scope = ShareScope.Playlist, Token = "active-pl", CreatedAtUtc = now },
+                    new SongShare { Id = 2, OwnerUserId = TestUsers.OwnerId, PlaylistId = 10, Scope = ShareScope.Playlist, Token = "expired-pl", CreatedAtUtc = now.AddDays(-2), ExpiresAtUtc = now.AddMinutes(-1) });
+                await seed.SaveChangesAsync();
+            }
+
+            await using var anon = AnonymousContext(options);
+            var anonUser = new TestCurrentUserAccessor(null);
+            var tracker = new ShareVisitTracker();
+
+            // In-scope owner song succeeds for lyrics, cover lookup, and play beacon.
+            var lyricsOk = await SharesEndpoints.GetSharedSongLyrics("active-pl", 1, anon, CancellationToken.None);
+            Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)lyricsOk).StatusCode);
+            Assert.NotNull(await SharesEndpoints.ResolveSongMediaInScopeAsync(anon, "active-pl", 1, CancellationToken.None));
+            var playOk = await SharesEndpoints.RecordSharePlay("active-pl", 1, Http("1.2.3.4"), anon, anonUser, tracker, CancellationToken.None);
+            Assert.Equal(StatusCodes.Status204NoContent, ((IStatusCodeHttpResult)playOk).StatusCode);
+
+            // Out-of-scope song (2) and foreign-owner song (3) both return 404.
+            foreach (var badId in new[] { 2, 3 })
+            {
+                var lyrics404 = await SharesEndpoints.GetSharedSongLyrics("active-pl", badId, anon, CancellationToken.None);
+                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)lyrics404).StatusCode);
+                Assert.Null(await SharesEndpoints.ResolveSongMediaInScopeAsync(anon, "active-pl", badId, CancellationToken.None));
+                var play404 = await SharesEndpoints.RecordSharePlay("active-pl", badId, Http("1.2.3.4"), anon, anonUser, tracker, CancellationToken.None);
+                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)play404).StatusCode);
+                var video404 = await SharesEndpoints.StreamSharedSongVideo("active-pl", badId, anon, CancellationToken.None);
+                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)video404).StatusCode);
+            }
+
+            // Expired share returns uniform 404 across all anonymous endpoints.
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharePayload("expired-pl", anon, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("expired-pl", 1, anon, CancellationToken.None)).StatusCode);
+            Assert.Null(await SharesEndpoints.ResolveSongMediaInScopeAsync(anon, "expired-pl", 1, CancellationToken.None));
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSongVideo("expired-pl", 1, anon, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("expired-pl", 1, Http("1.2.3.4"), anon, anonUser, tracker, CancellationToken.None)).StatusCode);
+
+            // Removing song 1 from the playlist immediately makes it 404 on the live link.
+            await using (var mut = new MusicHoarderDbContext(options))
+            {
+                var entry = await mut.PlaylistEntries.FirstAsync(e => e.PlaylistId == 10 && e.SongId == 1);
+                mut.PlaylistEntries.Remove(entry);
+                await mut.SaveChangesAsync();
+            }
+
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("active-pl", 1, anon, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharePayload("active-pl", anon, CancellationToken.None)).StatusCode);
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public async Task ListShares_And_ShareStats_IncludePlaylistTitlesAndExpiration_AndExcludeExpiredFromActiveList()
+    {
+        var options = NewOptions();
+        var now = DateTime.UtcNow;
+        var future = now.AddDays(7);
+        var past = now.AddMinutes(-10);
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.Playlists.Add(new Playlist
+            {
+                Id = 10,
+                OwnerUserId = TestUsers.OwnerId,
+                Name = "Late Night Drive",
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+            });
+            seed.SongShares.AddRange(
+                new SongShare { Id = 1, OwnerUserId = TestUsers.OwnerId, PlaylistId = 10, Scope = ShareScope.Playlist, Token = "active-tok", CreatedAtUtc = now, ExpiresAtUtc = future },
+                new SongShare { Id = 2, OwnerUserId = TestUsers.OwnerId, PlaylistId = 10, Scope = ShareScope.Playlist, Token = "expired-tok", CreatedAtUtc = now.AddDays(-1), ExpiresAtUtc = past });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = OwnerContext(options);
+
+        // GET /api/shares returns only active (non-revoked, non-expired) shares.
+        var listed = ((IEnumerable)Value(await SharesEndpoints.ListShares(db, CancellationToken.None))).Cast<object>().ToList();
+        var only = Assert.Single(listed);
+        Assert.Equal("active-tok", GetProperty<string>(only, "Token"));
+        Assert.Equal("Playlist", GetProperty<string>(only, "Scope"));
+        Assert.Equal(10, GetProperty<int?>(only, "PlaylistId"));
+        Assert.Equal("Late Night Drive", GetProperty<string>(only, "Title"));
+        Assert.Equal(future, GetProperty<DateTime?>(only, "ExpiresAtUtc"));
+
+        // GET /api/shares/stats includes both shares with playlist title and ExpiresAtUtc.
+        var stats = (List<SharesEndpoints.ShareStatsRow>)Value(await SharesEndpoints.ListShareStats(db, CancellationToken.None));
+        Assert.Equal(2, stats.Count);
+        Assert.All(stats, r =>
+        {
+            Assert.Equal("Playlist", r.Scope);
+            Assert.Equal(10, r.PlaylistId);
+            Assert.Null(r.SongId);
+            Assert.Equal("Late Night Drive", r.Title);
+        });
+        Assert.Equal(future, stats.First(r => r.Id == 1).ExpiresAtUtc);
+        Assert.Equal(past, stats.First(r => r.Id == 2).ExpiresAtUtc);
+    }
 
     private static SongShare Share(
         int id,

@@ -46,6 +46,23 @@ public class MigrationRulesTests
             + "on that migration.");
     }
 
+    /// <summary>
+    /// EF writes the whole model, about 4,500 lines, into every migration, and each build compiles all of
+    /// them. Only the newest two, and those of migrations that change rows or alter a column, are ever read again.
+    /// </summary>
+    [Fact]
+    public void Old_migrations_do_not_carry_their_model_snapshot()
+    {
+        const int Allowed = 25;
+        using var db = new MusicHoarderDbContext(
+            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseNpgsql("Host=unused").Options);
+
+        var carrying = db.GetService<IMigrationsAssembly>().Migrations.Values.Count(migration =>
+            migration.GetMethod("BuildTargetModel", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly) is not null);
+
+        Assert.True(carrying <= Allowed, $"{carrying} migrations carry a snapshot. Run: bash scripts/trim-migration-snapshots.sh");
+    }
+
     [Fact]
     public void The_rule_tells_a_breaking_change_from_an_addition()
     {

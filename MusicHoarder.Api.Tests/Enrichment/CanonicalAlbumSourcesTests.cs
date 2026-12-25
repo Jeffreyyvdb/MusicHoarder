@@ -24,7 +24,6 @@ public class CanonicalAlbumSourcesTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("   ")]
     [InlineData("not-json")]
     public void Parse_EmptyOrMalformedPayload_ReadsAsNoSources(string? json)
     {

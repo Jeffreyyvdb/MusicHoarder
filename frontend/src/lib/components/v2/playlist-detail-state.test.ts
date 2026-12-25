@@ -486,3 +486,51 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
     );
   });
 });
+
+describe('playlist description and custom cover', () => {
+  it('renders the playlist description in the hero when present and omits it when empty', () => {
+    const withDesc: LibraryPlaylist = {
+      ...testPlaylist,
+      description: 'Late night synthwave favorites'
+    };
+    mockPlaylistsState.byId = new Map([[42, withDesc]]);
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+    expect(body).toContain('data-playlist-description');
+    expect(body).toContain('Late night synthwave favorites');
+
+    const withoutDesc: LibraryPlaylist = { ...testPlaylist, description: null };
+    mockPlaylistsState.byId = new Map([[42, withoutDesc]]);
+    const { body: emptyBody } = render(PlaylistDetailV2, { props: { id: 42 } });
+    expect(emptyBody).not.toContain('data-playlist-description');
+  });
+
+  it('prefers custom coverUrl over source imageUrl and falls back when custom cover is null', () => {
+    const withCustomCover: LibraryPlaylist = {
+      ...testPlaylist,
+      coverUrl: '/api/playlists/42/cover?v=999',
+      source: {
+        id: 1,
+        type: 'spotifyPlaylist',
+        name: 'Road Trip',
+        imageUrl: 'https://cdn.example.com/remote.jpg',
+        autoSync: false
+      }
+    };
+    mockPlaylistsState.byId = new Map([[42, withCustomCover]]);
+
+    const { body: customBody } = render(PlaylistDetailV2, { props: { id: 42 } });
+    expect(customBody).toContain('src="/api/mh/api/playlists/42/cover?v=999"');
+    expect(customBody).not.toContain('https://cdn.example.com/remote.jpg');
+
+    const withoutCustomCover: LibraryPlaylist = {
+      ...withCustomCover,
+      coverUrl: null
+    };
+    mockPlaylistsState.byId = new Map([[42, withoutCustomCover]]);
+
+    const { body: fallbackBody } = render(PlaylistDetailV2, { props: { id: 42 } });
+    expect(fallbackBody).toContain('src="https://cdn.example.com/remote.jpg"');
+    expect(fallbackBody).not.toContain('/api/mh/api/playlists/42/cover');
+  });
+});

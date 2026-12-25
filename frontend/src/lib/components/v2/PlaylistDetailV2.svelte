@@ -5,10 +5,13 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    ArrowDownToLine,
     ArrowUpDown,
     Check,
     CheckSquare,
     ExternalLink,
+    FileSpreadsheet,
+    FileText,
     FolderDown,
     ListVideo,
     Loader2,
@@ -16,6 +19,8 @@
     Pencil,
     Plus,
     Search,
+    Share,
+    SlidersHorizontal,
     Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -35,6 +40,8 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import SmartPlaylistBuilderSheet from '#lib/components/v2/SmartPlaylistBuilderSheet.svelte';
+  import type { SmartPlaylistRules } from '#lib/api/playlists.ts';
   import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
@@ -42,8 +49,11 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
+  import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
   import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
-  import { toPlayerSong } from '#lib/media-urls.ts';
+  import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
+  import { getPlaylistDownloadUrl, getPlaylistExportUrl, toPlayerSong } from '#lib/media-urls.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
   import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
@@ -60,6 +70,7 @@
     type PlaylistSortKey
   } from '#lib/playlist-sort-prefs.ts';
   import {
+    isSmart,
     missingLabel,
     playlistKindLabel,
     trackCountLabel,
@@ -67,10 +78,12 @@
     sourceLabel
   } from '#lib/playlists.ts';
   import { playlistCustomOrderAnnouncement, trackSortAnnouncement } from '#lib/announcements.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistSortPrefs } from '#lib/stores/playlist-sort-prefs.svelte.ts';
   import { playlistSongs, playlistsStore } from '#lib/stores/playlists.svelte.ts';
+  import { sharePlaylistTarget, shareSheet } from '#lib/stores/share-sheet.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -377,8 +390,10 @@
 
   // ── editing ─────────────────────────────────────────────────────────────────
   let addTracksOpen = $state(false);
+  let editRulesOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
+  const smartPlaylist = $derived(playlist ? isSmart(playlist) : false);
   let heroTitleEl = $state<HTMLElement | null>(null);
   let tracksListEl = $state<HTMLUListElement | null>(null);
   let suppressRemoveAutoFocusSongId: number | null = null;
@@ -399,7 +414,7 @@
   }
 
   const removableSelectedSongs = $derived.by(() => {
-    if (!playlist || selection.count === 0) return [];
+    if (!playlist || isSmart(playlist) || selection.count === 0) return [];
     const synced = isSynced(playlist);
     return selection.selectedSongs.filter((song) => !synced || added.has(song.id));
   });
@@ -437,7 +452,7 @@
   }
 
   function removeSelectedSongs() {
-    if (!playlist || !online) return;
+    if (!playlist || !online || isSmart(playlist)) return;
     const targets = removableSelectedSongs.filter(
       (s) => !pendingRemoval.has(removalKey(playlist.id, s.id))
     );
@@ -511,9 +526,43 @@
     });
   }
 
-  async function rename(name: string) {
+  const canSharePlaylist = $derived(isAdmin(page.data.user) && songs.length > 0 && !smartPlaylist);
+
+  function openShare() {
     if (!playlist) return;
-    await playlistsStore.rename(playlist.id, name);
+    const target = sharePlaylistTarget({
+      id: playlist.id,
+      name: playlist.name,
+      songs,
+      subtitle: trackCountLabel(songs.length)
+    });
+    if (target) shareSheet.show(target);
+  }
+
+  async function saveDetails(name: string, description?: string) {
+    if (!playlist) return;
+    await playlistsStore.updateDetails(playlist.id, {
+      name,
+      description: description ?? ''
+    });
+  }
+
+  async function uploadCover(file: File) {
+    if (!playlist) return;
+    await playlistsStore.uploadCover(playlist.id, file);
+    toast.success('Updated playlist cover');
+  }
+
+  async function removeCover() {
+    if (!playlist) return;
+    await playlistsStore.removeCover(playlist.id);
+    toast.success('Removed playlist cover');
+  }
+
+  async function saveSmartRules(name: string, rules: SmartPlaylistRules) {
+    if (!playlist) return;
+    await playlistsStore.updateSmartRules(playlist.id, rules, name);
+    toast.success('Updated smart playlist rules');
   }
 
   async function setExport(on: boolean) {
@@ -548,6 +597,17 @@
       });
     }
   }
+  const browserDownloadsEnabled = $derived(canBrowserDownload(page.data.user, online));
+
+  function downloadPlaylistZip() {
+    if (!playlist) return;
+    triggerBrowserDownload(getPlaylistDownloadUrl(playlist.id));
+  }
+
+  function exportPlaylist(format: 'm3u8' | 'csv') {
+    if (!playlist) return;
+    triggerBrowserDownload(getPlaylistExportUrl(playlist.id, format));
+  }
 </script>
 
 <svelte:window onkeydown={(e) => void selection.handleKeydown(e)} />
@@ -559,21 +619,46 @@
         id: `playlist:${playlist.id}`,
         title: playlist.name,
         subtitle: playlistKindLabel(playlist),
-        artwork: songs[0] ? rowCoverUrlForSong(songs[0]) : null
+        artwork:
+          resolvePlaylistCoverUrl(playlist.coverUrl) ??
+          (songs[0] ? rowCoverUrlForSong(songs[0]) : null)
       }}
       {songs}
     />
+    {#if !downloadsStore.available && browserDownloadsEnabled && songs.length > 0}
+      <Button
+        variant="gray"
+        size="icon-lg"
+        class="size-11 shrink-0 rounded-full"
+        aria-label="Download {playlist.name} as ZIP"
+        title="Download ZIP"
+        onclick={downloadPlaylistZip}
+      >
+        <ArrowDownToLine class="size-5" aria-hidden="true" />
+      </Button>
+    {/if}
   {/if}
 {/snippet}
 
 {#snippet moreItems(DropdownMenu: DropdownMenuModule)}
   {#if playlist && online}
-    <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
-      <Plus /> Add tracks…
-    </DropdownMenu.Item>
+    {#if canSharePlaylist}
+      <DropdownMenu.Item onSelect={openShare}>
+        <Share /> Share…
+      </DropdownMenu.Item>
+    {/if}
+    {#if smartPlaylist}
+      <DropdownMenu.Item onSelect={() => (editRulesOpen = true)}>
+        <SlidersHorizontal /> Edit rules…
+      </DropdownMenu.Item>
+    {:else}
+      <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
+        <Plus /> Add tracks…
+      </DropdownMenu.Item>
+    {/if}
     {#if !isSynced(playlist)}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
-        <Pencil /> Rename…
+        <Pencil /> Edit details…
       </DropdownMenu.Item>
     {/if}
     {#if playlist.source?.url}
@@ -581,6 +666,18 @@
         onSelect={() => window.open(playlist.source?.url ?? '', '_blank', 'noopener')}
       >
         <ExternalLink /> Open in {sourceLabel(playlist.source.type)}
+      </DropdownMenu.Item>
+    {/if}
+    {#if browserDownloadsEnabled && songs.length > 0}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item onSelect={downloadPlaylistZip}>
+        <ArrowDownToLine /> Download ZIP
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => exportPlaylist('m3u8')}>
+        <FileText /> Export M3U8
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => exportPlaylist('csv')}>
+        <FileSpreadsheet /> Export CSV
       </DropdownMenu.Item>
     {/if}
     {#if playlistsStore.canExport}
@@ -726,7 +823,10 @@
         {song}
         onplay={() => playQueue(displayedSongs, index)}
         onselect={() => selection.enterMode(song.id, index)}
-        onremove={online && playlist && (added.has(song.id) || !isSynced(playlist))
+        onremove={online &&
+        playlist &&
+        !smartPlaylist &&
+        (added.has(song.id) || !isSynced(playlist))
           ? () => void removeSong(song)
           : undefined}
         triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
@@ -821,16 +921,29 @@
             </Button>
           {/if}
         {/if}
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled={!online}
-          aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
-          title={online ? 'Add tracks' : 'Requires connection'}
-          onclick={() => (addTracksOpen = true)}
-        >
-          <Plus />
-        </Button>
+        {#if smartPlaylist}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!online}
+            aria-label={online ? 'Edit rules' : 'Edit rules — Requires connection'}
+            title={online ? 'Edit rules' : 'Requires connection'}
+            onclick={() => (editRulesOpen = true)}
+          >
+            <SlidersHorizontal />
+          </Button>
+        {:else}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!online}
+            aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
+            title={online ? 'Add tracks' : 'Requires connection'}
+            onclick={() => (addTracksOpen = true)}
+          >
+            <Plus />
+          </Button>
+        {/if}
       {/snippet}
     </PageToolbarV2>
 
@@ -871,6 +984,14 @@
           </p>
         {/if}
         <p class="text-footnote text-muted-foreground mt-1">{heroMeta}</p>
+        {#if playlist.description}
+          <p
+            data-playlist-description=""
+            class="text-subheadline text-muted-foreground mt-1.5 max-w-prose whitespace-pre-line md:text-sm"
+          >
+            {playlist.description}
+          </p>
+        {/if}
         {#if missing}
           <p class="text-footnote text-muted-foreground">{missing}</p>
         {/if}
@@ -921,6 +1042,20 @@
               title: online ? undefined : 'Requires connection',
               ariaLabel: online ? undefined : 'Add tracks — Requires connection',
               onclick: () => (addTracksOpen = true)
+            }}
+          />
+        {:else if smartPlaylist}
+          <EmptyState
+            icon={ListVideo}
+            title="No matching tracks"
+            hint="None of the tracks in your library match these rules yet. Edit the rules or add more music."
+            action={{
+              label: 'Edit rules',
+              icon: SlidersHorizontal,
+              disabled: !online,
+              title: online ? undefined : 'Requires connection',
+              ariaLabel: online ? undefined : 'Edit rules — Requires connection',
+              onclick: () => (editRulesOpen = true)
             }}
           />
         {:else}
@@ -1070,18 +1205,34 @@
     {selection}
     totalCount={displayedSongs.length}
     removableCount={removableSelectedSongs.length}
-    onRemove={removeSelectedSongs}
+    onRemove={smartPlaylist ? undefined : removeSelectedSongs}
     fallbackFocus={() => heroTitleEl}
   />
 
   <AddTracksSheet bind:open={addTracksOpen} {playlist} />
 
+  {#if smartPlaylist}
+    <SmartPlaylistBuilderSheet
+      bind:open={editRulesOpen}
+      title="Edit Smart Playlist"
+      actionLabel="Save"
+      initialName={playlist.name}
+      initialRules={playlist.smartRules ?? null}
+      onsubmit={saveSmartRules}
+    />
+  {/if}
+
   <PlaylistNameSheet
     bind:open={renameOpen}
-    title="Rename Playlist"
+    title="Edit Playlist"
     actionLabel="Save"
     initialName={playlist.name}
-    onsubmit={rename}
+    allowDescription
+    initialDescription={playlist.description ?? ''}
+    coverUrl={playlist.coverUrl ?? null}
+    onUploadCover={uploadCover}
+    onRemoveCover={playlist.coverUrl ? removeCover : undefined}
+    onsubmit={saveDetails}
   />
 
   <AlertDialog.Root bind:open={deleteOpen}>

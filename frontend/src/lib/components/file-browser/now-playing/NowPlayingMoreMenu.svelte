@@ -30,6 +30,7 @@
   import LyricsSubmenu from './LyricsSubmenu.svelte';
   import NowPlayingMoreMenuShell from './NowPlayingMoreMenuShell.svelte';
   import PlaybackSpeedSubmenu from './PlaybackSpeedSubmenu.svelte';
+  import SleepTimerSubmenu from './SleepTimerSubmenu.svelte';
   import VideoSubmenu from './VideoSubmenu.svelte';
   import { videoProblem, type SongVideo } from './song-video.svelte';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
@@ -40,7 +41,7 @@
    *
    *   Add to playlist… · Go to album · Go to artist
    *   Share…                                                    (admin)
-   *   Lyrics › · Music video › · Playback speed › · Hide player
+   *   Lyrics › · Music video › · Playback speed › · Sleep timer › · Hide player
    *   Report wrong download… · Remove from library…             (your own song, see songFixes)
    *
    * Lyrics › gathers what used to be lg-only or buried in the compare split — the view, Synced /
@@ -288,6 +289,7 @@
     {/if}
 
     <PlaybackSpeedSubmenu />
+    <SleepTimerSubmenu />
 
     {#if isCurrent}
       <DropdownMenu.Item onSelect={onHidePlayer}>

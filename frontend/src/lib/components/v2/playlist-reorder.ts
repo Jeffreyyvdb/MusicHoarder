@@ -21,12 +21,12 @@ export type ComputedPlaylistReorder = {
  * `enabled` is false (e.g. while a search query or non-custom sort is active).
  */
 export function playlistReorderBounds(
-  playlist: Pick<LibraryPlaylist, 'source' | 'addedSongIds'> | null,
+  playlist: Pick<LibraryPlaylist, 'source' | 'addedSongIds' | 'isSmart'> | null,
   songs: ReadonlyArray<Pick<ApiSong, 'id'>>,
   visibleCount = songs.length,
   enabled = true
 ): PlaylistReorderBounds | null {
-  if (!playlist || !enabled) return null;
+  if (!playlist || !enabled || playlist.isSmart) return null;
   const end = Math.min(songs.length, visibleCount);
   if (!playlist.source) {
     return end >= 2 ? { start: 0, end } : null;

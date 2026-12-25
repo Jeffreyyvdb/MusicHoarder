@@ -18,9 +18,13 @@ export const API_ACTIONS = {
 
   // Playlists
   'POST /api/playlists': 'playlist-create',
+  'POST /api/playlists/smart': 'playlist-smart-create',
   'POST /api/playlists/import': 'playlist-import',
   'PATCH /api/playlists/:id': 'playlist-edit',
+  'PUT /api/playlists/:id/rules': 'playlist-smart-edit',
   'DELETE /api/playlists/:id': 'playlist-delete',
+  'PUT /api/playlists/:id/cover': 'playlist-edit-cover',
+  'DELETE /api/playlists/:id/cover': 'playlist-remove-cover',
   'POST /api/playlists/:id/songs': 'playlist-add-songs',
   'PUT /api/playlists/:id/songs': 'playlist-reorder',
   'POST /api/playlists/:id/songs/remove': 'playlist-remove-songs',
@@ -104,6 +108,8 @@ export const API_ACTIONS = {
   'POST /api/albums/quality/grade-all': 'album-quality-grade-all',
   'POST /api/clean-edits/check': 'clean-edits-check',
   'POST /api/clean-edits/stop': 'clean-edits-stop',
+  'PUT /api/clean-edits/:id/keep': 'clean-edits-keep',
+  'POST /api/clean-edits/:id/retry': 'clean-edits-retry',
   'PUT /api/quality/trial/labels': 'grader-trial-label',
   'POST /api/quality/trial/run': 'grader-trial-run',
   'POST /api/quality/trial/stability': 'grader-trial-stability',
@@ -156,6 +162,8 @@ export const API_ACTIONS = {
   'DELETE /api/auth/webauthn/credentials/:id': 'passkey-remove',
   'POST /api/auth/deletion-request': 'account-deletion-request',
   'DELETE /api/auth/deletion-request': 'account-deletion-withdraw',
+  'POST /api/auth/pairing/create': 'device-pair-create',
+  'POST /api/auth/quick-connect/approve': 'quick-connect-approve',
   'POST /api/auth/switch': 'account-switch',
   'POST /api/auth/logout': 'sign-out',
 
@@ -164,6 +172,8 @@ export const API_ACTIONS = {
   'POST /api/auth/request-link': 'sign-in-link-request',
   'POST /api/auth/login-password': 'sign-in-password',
   'POST /api/auth/webauthn/authenticate/complete': 'sign-in-passkey',
+  'POST /api/auth/pairing/exchange': 'sign-in-pairing',
+  'POST /api/auth/quick-connect/initiate': 'quick-connect-request',
   'POST /api/auth/setup': 'instance-setup'
 } as const satisfies Record<`${Method} /${string}`, string>;
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import Capacitor
+import NativeAudioPlugin
 import UserNotifications
 import WidgetBridge
 
@@ -68,9 +69,55 @@ final class AppShell: ObservableObject {
     func open(_ url: URL) {
         if let link = WidgetLink(url) {
             openWidgetLink(link)
+        } else if url.scheme?.lowercased() == "musichoarder", url.host?.lowercased() == "pair" {
+            openPairingLink(url)
         } else {
             openSignInLink(url)
         }
+    }
+
+    /// `musichoarder://pair?url=…&token=…`, opened by scanning the pairing QR code from web
+    /// settings. Validates the server URL against `ShellServerPlugin.isAllowedServerURL`
+    /// (rejecting public plain-HTTP and invalid URLs). When a server is already configured, rejects
+    /// links targeting a different origin. On a fresh install the link is left for
+    /// `mobile/www/index.html`, which asks before the app takes its server: any page or app can open
+    /// a `musichoarder://` link.
+    private func openPairingLink(_ url: URL) {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let token = items.first(where: { $0.name == "token" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !token.isEmpty,
+              let named = items.first(where: { $0.name == "url" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let rawOrigin = URL(string: named),
+              ShellServerPlugin.isAllowedServerURL(rawOrigin),
+              let origin = Self.normalizedOrigin(of: rawOrigin)
+        else { return }
+
+        if let server = bridgeController?.bridge?.config.serverURL,
+           let scheme = server.scheme?.lowercased(), scheme == "https" || scheme == "http" {
+            guard Self.sameOrigin(origin, server),
+                  var targetComponents = URLComponents(url: server, resolvingAgainstBaseURL: false)
+            else { return }
+            targetComponents.path = "/auth/pair"
+            targetComponents.queryItems = [URLQueryItem(name: "token", value: token)]
+            targetComponents.fragment = nil
+            guard let target = targetComponents.url else { return }
+            bridgeController?.webView?.load(URLRequest(url: target))
+            return
+        }
+
+        UserDefaults.standard.set(origin.absoluteString, forKey: ShellServerPlugin.pendingPairUrlKey)
+        UserDefaults.standard.set(token, forKey: ShellServerPlugin.pendingPairTokenKey)
+        generation += 1
+    }
+
+    private static func normalizedOrigin(of url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        var parts = URLComponents()
+        parts.scheme = scheme
+        parts.host = host.contains(":") ? "[\(host)]" : host
+        parts.port = url.port
+        return parts.url
     }
 
     /// A tap on a Home Screen widget. What it asked for is left for the page to take

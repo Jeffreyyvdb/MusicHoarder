@@ -96,6 +96,23 @@ public class RuntimeSettingsServiceTests
         Assert.True((await configured.GetAsync()).LyricsAutoSyncChosen);
     }
 
+    [Fact]
+    public async Task AutomaticExplicitUpgradesEnabled_FollowsConfiguredDefault_AndRowOverridesIt()
+    {
+        var db = CreateDb();
+        var service = CreateService(db, qualityEnabledDefault: true, automaticExplicitUpgradesConfigured: true);
+
+        Assert.True((await service.GetAsync()).AutomaticExplicitUpgradesEnabled);
+
+        var updated = await service.UpdateAsync(new RuntimeSettingsUpdate { AutomaticExplicitUpgradesEnabled = false });
+        Assert.False(updated.AutomaticExplicitUpgradesEnabled);
+        Assert.False((await service.GetAsync()).AutomaticExplicitUpgradesEnabled);
+        Assert.False(await db.RuntimeSettings.Select(r => r.AutomaticExplicitUpgradesEnabled).SingleAsync());
+
+        var disabledByDefault = CreateService(CreateDb(), qualityEnabledDefault: true, automaticExplicitUpgradesConfigured: false);
+        Assert.False((await disabledByDefault.GetAsync()).AutomaticExplicitUpgradesEnabled);
+    }
+
     // --- helpers ---
 
     private static MusicHoarderDbContext CreateDb() =>
@@ -104,13 +121,14 @@ public class RuntimeSettingsServiceTests
 
     private static RuntimeSettingsService CreateService(
         MusicHoarderDbContext db, bool qualityEnabledDefault, bool? autoSyncConfigured = null,
-        bool autoDownloadMusicVideosConfigured = false) =>
+        bool autoDownloadMusicVideosConfigured = false, bool automaticExplicitUpgradesConfigured = true) =>
         new(new SimpleScopeFactory(db),
             new TestOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
                 AutoDownloadMusicVideos = autoDownloadMusicVideosConfigured,
+                EnableAutomaticExplicitUpgrades = automaticExplicitUpgradesConfigured,
             }),
             new TestOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = qualityEnabledDefault }),
             new TestOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }));

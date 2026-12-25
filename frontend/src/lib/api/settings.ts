@@ -59,6 +59,11 @@ export interface SettingsDownloadsView {
    * moving clip (right artist, title and length). Absent from a server that predates the setting.
    */
   autoDownloadMusicVideos?: boolean;
+  /**
+   * Runtime toggle: automatically replace managed clean edits with their explicit original.
+   * Absent from a server that predates the setting.
+   */
+  automaticExplicitUpgrades?: boolean;
 }
 
 export interface SettingsResponse {

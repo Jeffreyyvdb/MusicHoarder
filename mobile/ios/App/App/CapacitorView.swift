@@ -27,9 +27,15 @@ final class ServerBridgeViewController: CAPBridgeViewController {
         if let chosen = UserDefaults.standard.string(forKey: ShellServerPlugin.storageKey),
            let url = URL(string: chosen), ShellServerPlugin.isAllowedServerURL(url) {
             descriptor.serverURL = chosen
-            // The signed-in home, as for a build's own server (capacitor.config.ts). iOS also
-            // wants the file at this path in the bundle (www/overview).
-            descriptor.appStartPath = "/overview"
+            if let pendingPath = UserDefaults.standard.string(forKey: ShellServerPlugin.pendingStartPathKey),
+               ShellServerPlugin.isSafeStartPath(pendingPath) {
+                UserDefaults.standard.removeObject(forKey: ShellServerPlugin.pendingStartPathKey)
+                descriptor.appStartPath = pendingPath
+            } else {
+                // The signed-in home, as for a build's own server (capacitor.config.ts). iOS also
+                // wants the file at this path in the bundle (www/overview).
+                descriptor.appStartPath = "/overview"
+            }
         }
         return descriptor
     }

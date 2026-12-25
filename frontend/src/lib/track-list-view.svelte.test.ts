@@ -211,13 +211,14 @@ describe('the per-row search + sort caches', () => {
   });
 
   it('warms the search cache ahead of a query, so the first filter after it does no folding', async () => {
+    vi.useFakeTimers();
     const spy = vi.spyOn(match, 'normalizeFields');
     try {
       const rows = Array.from({ length: 10 }, (_, i) => song(i, { title: `Track ${i}` }));
       warmSearchCache(rows);
       // The warm runs on an idle/async callback (see `scheduleIdle`), not synchronously.
       expect(spy).not.toHaveBeenCalled();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      vi.runAllTimers();
       expect(spy.mock.calls.length).toBe(rows.length);
 
       const cleanup = $effect.root(() => {
@@ -231,6 +232,7 @@ describe('the per-row search + sort caches', () => {
       expect(spy.mock.calls.length).toBe(rows.length);
     } finally {
       spy.mockRestore();
+      vi.useRealTimers();
     }
   });
 

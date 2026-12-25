@@ -215,7 +215,7 @@ public sealed class ListImportTests
 
         Assert.Equal([id], again.PlaylistIds);
         await using var after = Context(Member);
-        await PlaylistsEndpoints.DeletePlaylist(id, after, new NoExporter(), default);
+        await PlaylistsEndpoints.DeletePlaylist(id, after, new NoExporter(), new NoCoverStore(), default);
         Assert.Empty(await after.Playlists.ToListAsync());
         Assert.Empty(await after.WishlistSources.ToListAsync());
         Assert.Equal(2, await after.WishlistItems.CountAsync());
@@ -645,5 +645,13 @@ public sealed class ListImportTests
         set?.Invoke(item);
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
+    }
+
+    private sealed class NoCoverStore : IPlaylistCoverStore
+    {
+        public Task<string> SaveAsync(int playlistId, byte[] bytes, string contentType, CancellationToken ct) =>
+            Task.FromResult($"/tmp/playlist-{playlistId}.jpg");
+        public Task DeleteAsync(string? path, CancellationToken ct) => Task.CompletedTask;
+        public bool Exists(string? path) => false;
     }
 }
