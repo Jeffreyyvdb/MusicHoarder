@@ -1,6 +1,12 @@
 import { normalizeEqualizerBands } from '#lib/audio/equalizer.ts';
 import { offlineStore } from '#lib/stores/offline.svelte.ts';
-import { nativePlatform, nativePlugin, type NativePlatform, type NativePlugin } from './shell.ts';
+import {
+  hasMethod,
+  nativePlatform,
+  nativePlugin,
+  type NativePlatform,
+  type NativePlugin
+} from './shell.ts';
 
 /**
  * The native player of the app shell, wearing the part of an audio element the player store uses.
@@ -383,6 +389,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
 
   /** Real-time 10-band ISO equalizer state forwarded to iOS and Android audio engines. */
   setEqualizer(enabled: boolean, bands: readonly number[]): void {
+    if (!equalizerAvailable()) return;
     const normalized = normalizeEqualizerBands(bands);
     const same =
       this.equalizerSent &&
@@ -753,6 +760,14 @@ function absolute(url: string): string {
 }
 
 /** The shell's player, or null in a browser: the store then uses an audio element as ever. */
+/**
+ * Whether what plays here can be equalized. An installed app older than the equalizer has a player
+ * without the method, and the web audio graph is not in its path; a browser always can.
+ */
+export function equalizerAvailable(): boolean {
+  return !nativePlugin('NativeAudio') || hasMethod('NativeAudio', 'setEqualizer');
+}
+
 export function createNativeAudio(): NativeAudio | null {
   const plugin = nativePlugin('NativeAudio');
   return plugin ? new NativeAudio(plugin, nativePlatform() ?? 'ios') : null;

@@ -74,9 +74,12 @@ const device = {
 };
 
 let platform: 'ios' | 'android' = 'ios';
+/** Methods the installed app's build does not have yet. */
+const missingMethods = new Set<string>();
 
 vi.mock('#lib/native/shell.ts', () => ({
   isNativeShell: () => true,
+  hasMethod: (_plugin: string, method: string) => !missingMethods.has(method),
   nativePlatform: () => platform,
   nativePlugin: () => ({
     call: async (method: string, options: Record<string, unknown> = {}) => {
@@ -530,6 +533,26 @@ describe('ReplayGain loudness normalization on native devices', () => {
 });
 
 describe('10-band equalizer on native devices', () => {
+  it('never calls setEqualizer on an app build that lacks it', async () => {
+    missingMethods.add('setEqualizer');
+    try {
+      const { playbackSettingsStore } = await import('./playback-settings.svelte');
+      playbackSettingsStore.resetForTest();
+      playbackSettingsStore.setEqualizerEnabled(true);
+
+      const { playerStore } = await loadPlayer();
+      await playerStore.playSong(song(1), [song(1)]);
+      await settle();
+      playbackSettingsStore.setEqualizerBand(5, 8.5);
+      await settle();
+
+      expect(device.of('loadTrack')).toHaveLength(1);
+      expect(device.of('setEqualizer')).toHaveLength(0);
+    } finally {
+      missingMethods.clear();
+    }
+  });
+
   it('syncs setEqualizer on initialization and live updates without reloading playback', async () => {
     const { playbackSettingsStore } = await import('./playback-settings.svelte');
     playbackSettingsStore.resetForTest();
