@@ -73,8 +73,7 @@ const DETAIL_ALBUMS: AlbumQuery = { builtOnly: false, merge: false };
  * {@link likeOverrides}), and a row replaced here or left behind on purpose has the server's own
  * in {@link serverRows}. So a non-null validator always means "the array held, with those rows put
  * back, is exactly what the server sent under this tag", and a load with nothing held asks for the
- * list outright. Memory only, like the rows: a reload or
- * another account starts with none.
+ * list outright. Memory only, like the rows: a reload or another account starts with none.
  */
 let songsEtag: string | null = null;
 /**
