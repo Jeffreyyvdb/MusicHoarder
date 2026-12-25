@@ -25,6 +25,10 @@
     const r = 102;
     return { x: SIZE / 2 + r * Math.sin(angle), y: SIZE / 2 - r * Math.cos(angle) };
   }
+
+  function hourTooltip(hour: number, streams: number): string {
+    return `${formatHour(hour)}: ${streams} ${streams === 1 ? 'stream' : 'streams'}`;
+  }
 </script>
 
 <div class="flex flex-col items-center gap-6 md:flex-row md:items-center md:gap-10">
@@ -39,9 +43,12 @@
         d={arc.path}
         style:fill="color-mix(in oklab, var(--primary) {Math.round(arc.level * 100)}%,
         var(--secondary))"
-        stroke={arc.hour === peakHour ? 'var(--foreground)' : 'none'}
-        stroke-width="1.5"
-      />
+        stroke={arc.hour === peakHour ? 'var(--foreground)' : 'var(--control-border)'}
+        stroke-width={arc.hour === peakHour ? '2' : '1'}
+        stroke-linejoin="round"
+      >
+        <title>{hourTooltip(arc.hour, arc.streams)}</title>
+      </path>
     {/each}
     {#each MARKS as hour (hour)}
       {@const p = markPoint(hour - 0.5)}
