@@ -142,4 +142,59 @@ public class ShellServerPluginTest {
         assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, ORIGIN, null));
         assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, null, "{\"name\":\"MusicHoarder\"}"));
     }
+
+    @Test
+    public void parsePairingUriAcceptsHttpsAndPrivateLanHttp() {
+        ShellServerPlugin.PairingLink https = ShellServerPlugin.parsePairingUri(
+            "musichoarder://pair?url=https%3A%2F%2Fmusic.example.com%2Foverview&token=abc123"
+        );
+        assertTrue(https.isValid());
+        assertEquals("https://music.example.com", https.origin);
+        assertEquals("abc123", https.token);
+        assertFalse(https.localHttp);
+
+        ShellServerPlugin.PairingLink lan = ShellServerPlugin.parsePairingUri(
+            "musichoarder://pair?url=http%3A%2F%2F192.168.1.50%3A3000&token=xyz789"
+        );
+        assertTrue(lan.isValid());
+        assertEquals("http://192.168.1.50:3000", lan.origin);
+        assertEquals("xyz789", lan.token);
+        assertTrue(lan.localHttp);
+    }
+
+    @Test
+    public void parsePairingUriRejectsPublicHttpAndMalformedLinks() {
+        ShellServerPlugin.PairingLink publicHttp = ShellServerPlugin.parsePairingUri(
+            "musichoarder://pair?url=http%3A%2F%2Fmusic.example.com&token=abc123"
+        );
+        assertFalse(publicHttp.isValid());
+        assertEquals("public_http", publicHttp.errorCode);
+
+        String[] invalid = new String[] {
+            null,
+            "",
+            "https://music.example.com/auth/pair?token=abc",
+            "musichoarder://auth?url=https%3A%2F%2Fmusic.example.com&token=abc",
+            "musichoarder://pair?url=https%3A%2F%2Fmusic.example.com",
+            "musichoarder://pair?token=abc",
+            "musichoarder://pair?url=music.example.com&token=abc",
+        };
+        for (String uri : invalid) {
+            ShellServerPlugin.PairingLink res = ShellServerPlugin.parsePairingUri(uri);
+            assertFalse(String.valueOf(uri) + " should be invalid", res.isValid());
+            assertEquals("invalid", res.errorCode);
+        }
+    }
+
+    @Test
+    public void isSafeStartPathRejectsProtocolRelativeAndControlChars() {
+        assertTrue(ShellServerPlugin.isSafeStartPath("/overview"));
+        assertTrue(ShellServerPlugin.isSafeStartPath("/auth/pair?token=abc&source=native"));
+        assertTrue(ShellServerPlugin.isSafeStartPath("/auth/quick-connect"));
+        assertFalse(ShellServerPlugin.isSafeStartPath(null));
+        assertFalse(ShellServerPlugin.isSafeStartPath(""));
+        assertFalse(ShellServerPlugin.isSafeStartPath("overview"));
+        assertFalse(ShellServerPlugin.isSafeStartPath("//evil.example/auth/pair"));
+        assertFalse(ShellServerPlugin.isSafeStartPath("/auth/pair\r\nHost: evil.example"));
+    }
 }

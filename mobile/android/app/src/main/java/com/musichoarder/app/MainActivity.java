@@ -77,8 +77,16 @@ public class MainActivity extends BridgeActivity {
                 json.put("server", server);
             }
             server.put("url", chosen);
-            // The signed-in home, as for a build's own server (capacitor.config.ts).
-            server.put("appStartPath", "/overview");
+            // One-shot start path (e.g. /auth/pair or /auth/quick-connect) set by pairing handoff;
+            // defaults to the signed-in home /overview.
+            android.content.SharedPreferences prefs = ShellServerPlugin.preferences(this);
+            String pendingPath = prefs.getString(ShellServerPlugin.PENDING_START_PATH_KEY, null);
+            if (ShellServerPlugin.isSafeStartPath(pendingPath)) {
+                prefs.edit().remove(ShellServerPlugin.PENDING_START_PATH_KEY).apply();
+                server.put("appStartPath", pendingPath);
+            } else {
+                server.put("appStartPath", "/overview");
+            }
             File dir = new File(getFilesDir(), "shell-config");
             if (!dir.isDirectory() && !dir.mkdirs()) return null;
             try (FileOutputStream out = new FileOutputStream(new File(dir, "capacitor.config.json"))) {
@@ -95,6 +103,7 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         openSignInLink(intent);
+        openPairingLink(intent);
         // A tap on a Home Screen widget: the page is asked, never a URL loaded (see WidgetsPlugin).
         WidgetsPlugin.deliverLaunch(this, intent);
     }
@@ -131,6 +140,46 @@ public class MainActivity extends BridgeActivity {
             .build();
         bridge.getWebView().loadUrl(callback.toString());
         intent.setData(null); // spent: a recreated activity must not replay it
+    }
+
+    /**
+     * `musichoarder://pair?url=…&token=…`, opened by scanning the pairing QR code from web
+     * settings. Validates the server URL against `ShellServerPlugin`'s allowlist (rejecting public
+     * plain-HTTP and invalid URLs). When a server is already configured, rejects links targeting a
+     * different origin. On a fresh install the link is left for `mobile/www/index.html`, which
+     * asks before the app takes its server: any page or app can open a `musichoarder://` link.
+     */
+    private void openPairingLink(Intent intent) {
+        Uri link = intent == null ? null : intent.getData();
+        if (link == null || bridge == null) return;
+        if (!"musichoarder".equalsIgnoreCase(link.getScheme()) || !"pair".equalsIgnoreCase(link.getHost())) return;
+        intent.setData(null); // spent: never replay on activity recreation
+
+        ShellServerPlugin.PairingLink parsed = ShellServerPlugin.parsePairingUri(link.toString());
+        if (!parsed.isValid()) return;
+
+        String configured = bridge.getServerUrl();
+        if (configured != null) {
+            Uri server = Uri.parse(configured);
+            if (server.getScheme() == null || !server.getScheme().toLowerCase().startsWith("http")) return;
+            if (!sameOrigin(Uri.parse(parsed.origin), server)) return;
+
+            Uri target = new Uri.Builder()
+                .scheme(server.getScheme())
+                .encodedAuthority(server.getEncodedAuthority())
+                .path("/auth/pair")
+                .appendQueryParameter("token", parsed.token)
+                .build();
+            bridge.getWebView().loadUrl(target.toString());
+            return;
+        }
+
+        ShellServerPlugin.preferences(this)
+            .edit()
+            .putString(ShellServerPlugin.PENDING_PAIR_URL_KEY, parsed.origin)
+            .putString(ShellServerPlugin.PENDING_PAIR_TOKEN_KEY, parsed.token)
+            .commit();
+        recreate();
     }
 
     private static boolean sameOrigin(Uri left, Uri right) {

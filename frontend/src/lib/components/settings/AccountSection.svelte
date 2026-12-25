@@ -11,6 +11,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
+  import MobilePairingCard from '#lib/components/settings/MobilePairingCard.svelte';
   import ExportDataCard from '#lib/components/settings/ExportDataCard.svelte';
   import DeleteAccountCard from '#lib/components/settings/DeleteAccountCard.svelte';
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
@@ -994,6 +995,8 @@
   {/if}
 
   {#if !demo}
+    <!-- Visible on desktop and mobile browsers for QR pairing and Quick Connect approval. -->
+    <MobilePairingCard />
     <!-- Renders only in Safari on iPhone/iPad. -->
     <InstallAppCard />
   {/if}

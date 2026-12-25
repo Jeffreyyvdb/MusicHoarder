@@ -122,6 +122,72 @@
         background: transparent;
         color: var(--tint);
       }
+      button.secondary {
+        background: var(--field);
+        color: var(--fg);
+      }
+      .connect-divider {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 20px 0 14px;
+        color: var(--muted);
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .connect-divider::before,
+      .connect-divider::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--field);
+      }
+      .pairing-actions {
+        display: grid;
+        gap: 10px;
+      }
+      .pairing-actions button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+      }
+      .pairing-actions svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+      }
+      #qr-panel {
+        text-align: center;
+      }
+      #qr-video-wrap {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 1;
+        max-height: 280px;
+        margin: 0 auto 16px;
+        border-radius: 16px;
+        overflow: hidden;
+        background: var(--field);
+      }
+      #qr-video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      #qr-status {
+        margin: 0 0 12px;
+        font-size: 0.875rem;
+        color: var(--muted);
+      }
+      #qr-error {
+        color: var(--error);
+        font-size: 0.875rem;
+        margin: 0 0 12px;
+        min-height: 1.25em;
+      }
       input.confirming {
         box-shadow: inset 0 0 0 2px var(--tint);
       }
@@ -409,7 +475,70 @@
           Use another address
         </button>
         <button id="cancel" class="quiet" type="button" hidden>Back</button>
+
+        <div id="pairing-section">
+          <div class="connect-divider" aria-hidden="true"><span>or</span></div>
+          <div class="pairing-actions">
+            <button id="scan-qr" class="secondary" type="button">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                <path d="M14 14h3v3h-3zM20 14v3M14 20h6"></path>
+              </svg>
+              Scan QR Code
+            </button>
+            <button id="quick-connect" class="secondary" type="button">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="7.5" cy="15.5" r="4.5"></circle>
+                <path d="m21 2-9.6 9.6M15.5 7.5 19 11"></path>
+              </svg>
+              Sign in with Quick Connect
+            </button>
+          </div>
+        </div>
       </form>
+
+      <section id="qr-panel" aria-label="Scan pairing QR code" hidden>
+        <h1>Scan pairing QR code</h1>
+        <p>
+          Open MusicHoarder in a signed-in browser, go to Settings → Account → Pair mobile app, and
+          point your camera at the QR code.
+        </p>
+        <div id="qr-video-wrap" hidden>
+          <video id="qr-video" playsinline muted></video>
+        </div>
+        <p id="qr-status" role="status" aria-live="polite"></p>
+        <label for="qr-link-input">Or paste pairing link</label>
+        <input
+          id="qr-link-input"
+          type="url"
+          autocomplete="off"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="musichoarder://pair?url=…&amp;token=…"
+        />
+        <div id="qr-error" role="alert" aria-live="polite"></div>
+        <button id="qr-link-apply" type="button">Use pairing link</button>
+        <button id="qr-close" class="quiet" type="button">Back</button>
+      </section>
     </main>
 
     <section id="downloads" hidden>
@@ -491,10 +620,24 @@
         var error = document.getElementById('error');
         var submit = document.getElementById('submit');
         var cancel = document.getElementById('cancel');
+        var pairingSection = document.getElementById('pairing-section');
+        var scanQrBtn = document.getElementById('scan-qr');
+        var quickConnectBtn = document.getElementById('quick-connect');
+        var qrPanel = document.getElementById('qr-panel');
+        var qrVideoWrap = document.getElementById('qr-video-wrap');
+        var qrVideo = document.getElementById('qr-video');
+        var qrStatus = document.getElementById('qr-status');
+        var qrLinkInput = document.getElementById('qr-link-input');
+        var qrError = document.getElementById('qr-error');
+        var qrLinkApply = document.getElementById('qr-link-apply');
+        var qrClose = document.getElementById('qr-close');
         var server = null;
         var returnToDownloads = false;
         var canReturnFromConnect = false;
         var pendingLocalHttp = null;
+        var pendingStartPath = null;
+        var qrStream = null;
+        var qrScanTimer = null;
         // Loaded only where there can be downloads. The rest of this page has to work without it:
         // Android serves this one file when a server cannot be reached, and no script beside it.
         var music = null;
@@ -639,12 +782,189 @@
           var confirming = Boolean(url);
           if (localHttpNotice) localHttpNotice.hidden = !confirming;
           if (localHttpCancel) localHttpCancel.hidden = !confirming;
+          if (pairingSection) pairingSection.hidden = confirming;
           if (input && input.classList) input.classList.toggle('confirming', confirming);
           cancel.hidden = confirming || !canReturnFromConnect;
           submit.textContent = confirming ? 'Connect over local HTTP' : 'Continue';
         }
 
+        function stopQrCamera() {
+          if (qrScanTimer !== null) {
+            clearTimeout(qrScanTimer);
+            qrScanTimer = null;
+          }
+          if (qrStream) {
+            try {
+              qrStream.getTracks().forEach(function (track) {
+                track.stop();
+              });
+            } catch (_e) {}
+            qrStream = null;
+          }
+          if (qrVideo) qrVideo.srcObject = null;
+          if (qrVideoWrap) qrVideoWrap.hidden = true;
+        }
+
+        function parsePairingLink(raw) {
+          var text = (raw || '').trim();
+          if (!text) return { ok: false, code: 'invalid_pair' };
+          var parsed;
+          try {
+            parsed = new URL(text);
+          } catch (_e) {
+            return { ok: false, code: 'invalid_pair' };
+          }
+          if (parsed.protocol !== 'musichoarder:' || parsed.hostname.toLowerCase() !== 'pair') {
+            return { ok: false, code: 'invalid_pair' };
+          }
+          var rawUrl = (parsed.searchParams.get('url') || '').trim();
+          var rawToken = (parsed.searchParams.get('token') || '').trim();
+          if (!rawUrl || !rawToken || rawUrl.indexOf('://') === -1) {
+            return { ok: false, code: 'invalid_pair' };
+          }
+          var target;
+          try {
+            target = new URL(rawUrl);
+          } catch (_e2) {
+            return { ok: false, code: 'invalid_pair' };
+          }
+          if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+            return { ok: false, code: 'invalid_pair' };
+          }
+          if (target.protocol === 'http:' && !isPrivateLanHost(target.hostname)) {
+            return { ok: false, code: 'public_http' };
+          }
+          var origin = target.protocol + '//' + target.host.toLowerCase();
+          return {
+            ok: true,
+            origin: origin,
+            token: rawToken,
+            localHttp: target.protocol === 'http:'
+          };
+        }
+
+        function connectServer(url, startPath) {
+          submit.disabled = true;
+          submit.textContent = 'Connecting…';
+          var opts = startPath ? { url: url, startPath: startPath } : { url: url };
+          // On success the app loads the server, which replaces this page.
+          return plugin('setServer', opts).catch(function (failure) {
+            var code = failure && failure.code;
+            error.textContent = MESSAGES[code] || MESSAGES.unreachable;
+            submit.disabled = false;
+            submit.textContent = pendingLocalHttp ? 'Connect over local HTTP' : 'Continue';
+          });
+        }
+
+        function applyPairingResult(origin, token, isLocalHttp, askFirst) {
+          var startPath = '/auth/pair?token=' + encodeURIComponent(token);
+          stopQrCamera();
+          if (qrPanel) qrPanel.hidden = true;
+          form.hidden = false;
+          error.textContent = '';
+          input.value = origin;
+          if (isLocalHttp) {
+            pendingStartPath = startPath;
+            setLocalHttpConfirm(origin);
+            return;
+          }
+          setLocalHttpConfirm(null);
+          if (askFirst) {
+            // Any page or app can open a pairing link, so one from outside only fills in the form.
+            pendingStartPath = startPath;
+            error.textContent = MESSAGES.pair_link;
+            return;
+          }
+          pendingStartPath = null;
+          connectServer(origin, startPath);
+        }
+
+        function handlePairingLinkText(raw, errorEl) {
+          var parsed = parsePairingLink(raw);
+          if (!parsed.ok) {
+            var msg =
+              parsed.code === 'public_http' ? MESSAGES.public_http : MESSAGES.invalid_pair;
+            if (errorEl) errorEl.textContent = msg;
+            else error.textContent = msg;
+            return false;
+          }
+          applyPairingResult(parsed.origin, parsed.token, parsed.localHttp);
+          return true;
+        }
+
+        function showQrScanner() {
+          if (!qrPanel) return;
+          form.hidden = true;
+          offline.hidden = true;
+          downloads.hidden = true;
+          main.hidden = false;
+          qrPanel.hidden = false;
+          if (qrError) qrError.textContent = '';
+          if (qrLinkInput) qrLinkInput.value = '';
+          if (qrStatus) qrStatus.textContent = '';
+
+          var hasDetector = typeof window.BarcodeDetector === 'function';
+          var hasCamera = Boolean(
+            navigator && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function'
+          );
+          if (!hasDetector || !hasCamera) {
+            if (qrStatus) {
+              qrStatus.textContent =
+                'Camera QR scanning is not available here. Paste the pairing link from web settings below.';
+            }
+            if (qrLinkInput) qrLinkInput.focus();
+            return;
+          }
+
+          if (qrStatus) qrStatus.textContent = 'Starting camera…';
+          navigator.mediaDevices
+            .getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+            .then(function (stream) {
+              if (qrPanel.hidden) {
+                stream.getTracks().forEach(function (t) {
+                  t.stop();
+                });
+                return;
+              }
+              qrStream = stream;
+              if (qrVideo) {
+                qrVideo.srcObject = stream;
+                qrVideo.play().catch(function () {});
+              }
+              if (qrVideoWrap) qrVideoWrap.hidden = false;
+              if (qrStatus) qrStatus.textContent = 'Point your camera at the pairing QR code.';
+
+              var detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+              function scanFrame() {
+                if (qrPanel.hidden || !qrVideo || !qrStream) return;
+                detector
+                  .detect(qrVideo)
+                  .then(function (codes) {
+                    if (qrPanel.hidden) return;
+                    for (var i = 0; i < codes.length; i += 1) {
+                      var val = codes[i] && codes[i].rawValue;
+                      if (val && handlePairingLinkText(val, qrError)) return;
+                    }
+                    qrScanTimer = setTimeout(scanFrame, 250);
+                  })
+                  .catch(function () {
+                    if (!qrPanel.hidden) qrScanTimer = setTimeout(scanFrame, 400);
+                  });
+              }
+              qrScanTimer = setTimeout(scanFrame, 300);
+            })
+            .catch(function () {
+              if (qrStatus) {
+                qrStatus.textContent =
+                  'Camera access was not granted. Paste the pairing link from web settings below.';
+              }
+              if (qrLinkInput) qrLinkInput.focus();
+            });
+        }
+
         function showConnect(canGoBack) {
+          stopQrCamera();
+          if (qrPanel) qrPanel.hidden = true;
           returnToDownloads = !downloads.hidden;
           canReturnFromConnect = Boolean(canGoBack);
           offline.hidden = true;
@@ -653,6 +973,7 @@
           main.hidden = false;
           form.hidden = false;
           submit.disabled = false;
+          pendingStartPath = null;
           setLocalHttpConfirm(null);
           error.textContent = '';
           input.focus();
@@ -792,11 +1113,16 @@
           not_musichoarder: 'That address does not answer as a MusicHoarder server.',
           local_network:
             'That server is on this network, and MusicHoarder was not allowed to reach devices on it. Allow Nearby devices for MusicHoarder in Settings, then try again.',
+          invalid_pair:
+            'That is not a valid MusicHoarder pairing link. Scan the QR code shown in web settings.',
+          pair_link:
+            'A pairing link filled in this server. Continue only if you scanned its QR code yourself.',
           no_app: 'Open this page in the MusicHoarder app.'
         };
 
         input.addEventListener('input', function () {
-          if (pendingLocalHttp && input.value.trim() !== pendingLocalHttp) {
+          if (!pendingLocalHttp || input.value.trim() !== pendingLocalHttp) {
+            pendingStartPath = null;
             setLocalHttpConfirm(null);
           }
           error.textContent = '';
@@ -804,9 +1130,51 @@
 
         if (localHttpCancel) {
           localHttpCancel.addEventListener('click', function () {
+            pendingStartPath = null;
             setLocalHttpConfirm(null);
             error.textContent = '';
             input.focus();
+          });
+        }
+
+        if (scanQrBtn) {
+          scanQrBtn.addEventListener('click', function () {
+            showQrScanner();
+          });
+        }
+
+        if (qrClose) {
+          qrClose.addEventListener('click', function () {
+            stopQrCamera();
+            if (qrPanel) qrPanel.hidden = true;
+            form.hidden = false;
+            input.focus();
+          });
+        }
+
+        if (qrLinkApply) {
+          qrLinkApply.addEventListener('click', function () {
+            if (qrError) qrError.textContent = '';
+            handlePairingLinkText(qrLinkInput ? qrLinkInput.value : '', qrError);
+          });
+        }
+
+        if (quickConnectBtn) {
+          quickConnectBtn.addEventListener('click', function () {
+            error.textContent = '';
+            var raw = input.value.trim();
+            if (!raw) {
+              error.textContent =
+                'Enter your server address above first, then tap Sign in with Quick Connect.';
+              input.focus();
+              return;
+            }
+            if (isPrivateLanHttp(raw) && pendingLocalHttp !== raw) {
+              pendingStartPath = '/auth/quick-connect';
+              setLocalHttpConfirm(raw);
+              return;
+            }
+            connectServer(raw, '/auth/quick-connect');
           });
         }
 
@@ -815,18 +1183,11 @@
           error.textContent = '';
           var raw = input.value.trim();
           if (isPrivateLanHttp(raw) && pendingLocalHttp !== raw) {
+            pendingStartPath = null;
             setLocalHttpConfirm(raw);
             return;
           }
-          submit.disabled = true;
-          submit.textContent = 'Connecting…';
-          // On success the app loads the server, which replaces this page.
-          plugin('setServer', { url: input.value }).catch(function (failure) {
-            var code = failure && failure.code;
-            error.textContent = MESSAGES[code] || MESSAGES.unreachable;
-            submit.disabled = false;
-            submit.textContent = pendingLocalHttp ? 'Connect over local HTTP' : 'Continue';
-          });
+          connectServer(input.value, pendingStartPath);
         });
 
         cancel.addEventListener('click', closeConnect);
@@ -882,6 +1243,21 @@
           else if (!downloads.hidden && music && !music.isInUse()) openLibrary();
         });
 
+        function checkPendingPairing() {
+          if (!hasMethod('ShellServer', 'takePendingPairing')) return Promise.resolve(false);
+          return plugin('takePendingPairing').then(
+            function (pending) {
+              if (!pending || !pending.url || !pending.token) return false;
+              var isLocal = isPrivateLanHttp(pending.url);
+              applyPairingResult(pending.url, pending.token, isLocal, true);
+              return true;
+            },
+            function () {
+              return false;
+            }
+          );
+        }
+
         plugin('getServer').then(
           function (state) {
             server = state && state.url;
@@ -889,7 +1265,10 @@
             if (server && hasMethod('Downloads', 'offlineLibrary') && location.hash !== '#fallback') {
               location.replace('/library.html');
             } else if (server) showOffline();
-            else showConnect(false);
+            else {
+              showConnect(false);
+              checkPendingPairing();
+            }
           },
           function () {
             showConnect(false);
