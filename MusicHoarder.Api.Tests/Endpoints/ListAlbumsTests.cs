@@ -310,6 +310,128 @@ public class ListAlbumsTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
 
+    [Fact]
+    public async Task Genre_decade_and_format_filters_combine_before_album_grouping()
+    {
+        var options = NewOptions();
+        var jazzFlac90s = Built(1, "Miles Davis", "Doo-Bop", "/dest/Miles Davis/1992 - Doo-Bop/01.flac");
+        jazzFlac90s.Genre = "Jazz; Hip Hop";
+        jazzFlac90s.Year = 1992;
+        jazzFlac90s.Extension = ".flac";
+        jazzFlac90s.Bitrate = 950;
+
+        var jazzMp390s = Built(2, "Miles Davis", "Doo-Bop", "/dest/Miles Davis/1992 - Doo-Bop/02.mp3");
+        jazzMp390s.Genre = "Jazz; Hip Hop";
+        jazzMp390s.Year = 1992;
+        jazzMp390s.Extension = ".mp3";
+        jazzMp390s.Bitrate = 320;
+
+        var rockFlac00s = Built(3, "Radiohead", "Kid A", "/dest/Radiohead/2000 - Kid A/01.flac");
+        rockFlac00s.Genre = "Electronic; Rock";
+        rockFlac00s.Year = 2000;
+        rockFlac00s.Extension = ".flac";
+
+        var unknownYear = Built(4, "Burial", "Untrue", "/dest/Burial/Untrue/01.mp3");
+        unknownYear.Genre = "Electronic";
+        unknownYear.Year = null;
+        unknownYear.Extension = ".mp3";
+
+        await Seed(options, jazzFlac90s, jazzMp390s, rockFlac00s, unknownYear);
+
+        // Combined genre + decade + lossless narrows inside the album before grouping: only track 1 remains.
+        var combined = await List(options, Admin(TestUsers.OwnerId), genre: "hip hop", decade: "1990s", format: "lossless");
+        var single = Assert.Single(combined);
+        Assert.Equal("Doo-Bop", single.Title);
+        Assert.Equal(1, single.TrackCount);
+        Assert.Equal([1], single.TrackIds);
+
+        // Lossy + unknown decade picks Burial only.
+        var lossyUnknown = await List(options, Admin(TestUsers.OwnerId), decade: "unknown", format: "lossy");
+        Assert.Equal("Untrue", Assert.Single(lossyUnknown).Title);
+    }
+
+    [Fact]
+    public async Task Genre_and_decade_indexes_split_tags_fold_case_and_match_album_counts()
+    {
+        var options = NewOptions();
+        var s1 = Built(1, "Daft Punk", "Discovery", "/dest/Daft Punk/2001 - Discovery/01.flac");
+        s1.Genre = "Electronic; French House";
+        s1.Year = 2001;
+        s1.Extension = ".flac";
+        s1.HasCoverArt = true;
+
+        var s2 = Built(2, "Daft Punk", "Discovery", "/dest/Daft Punk/2001 - Discovery/02.flac");
+        s2.Genre = "electronic; french house";
+        s2.Year = 2001;
+        s2.Extension = ".flac";
+
+        var s3 = Built(3, "Aphex Twin", "Selected Ambient Works", "/dest/Aphex Twin/1992 - SAW/01.mp3");
+        s3.Genre = "Electronic; Ambient";
+        s3.Year = 1992;
+        s3.Extension = ".mp3";
+
+        var s4 = Built(4, "Unknown Artist", "Untitled", "/dest/Unknown/Untitled/01.mp3");
+        s4.Genre = null;
+        s4.Year = null;
+        s4.Extension = ".mp3";
+
+        await Seed(options, s1, s2, s3, s4);
+
+        var genres = await ListGenres(options, Admin(TestUsers.OwnerId));
+        Assert.Equal(["Ambient", "Electronic", "French House"], genres.Select(g => g.Label));
+
+        var electronic = genres.Single(g => g.Label == "Electronic");
+        Assert.Equal(2, electronic.AlbumCount);
+        Assert.Equal(3, electronic.TrackCount);
+        Assert.Equal(1, electronic.CoverSongId);
+
+        // Index album count matches filtered GET /api/albums?genre=Electronic.
+        var electronicAlbums = await List(options, Admin(TestUsers.OwnerId), genre: electronic.Key);
+        Assert.Equal(electronic.AlbumCount, electronicAlbums.Count);
+
+        var decades = await ListDecades(options, Admin(TestUsers.OwnerId));
+        Assert.Equal(["2000s", "1990s", "unknown"], decades.Select(d => d.Key));
+        Assert.Equal(1, decades[0].AlbumCount);
+        Assert.Equal(2, decades[0].TrackCount);
+        Assert.Equal(1, decades[2].AlbumCount);
+        Assert.Equal("Unknown", decades[2].Label);
+        Assert.Null(decades[2].StartYear);
+    }
+
+    [Fact]
+    public async Task Shared_member_sees_only_granted_genres_decades_and_formats_without_host_paths()
+    {
+        var options = NewOptions();
+        await SeedUser(options, TestUsers.OwnerId, "jeffrey@example.com", "Jeffrey");
+
+        var sharedFlac = Built(1, "Daft Punk", "Discovery", "/dest/Daft Punk/2001 - Discovery/01.flac");
+        sharedFlac.Genre = "Electronic; House";
+        sharedFlac.Year = 2001;
+        sharedFlac.Extension = ".flac";
+        sharedFlac.Bitrate = 1000;
+
+        var privateMp3 = Built(2, "Miles Davis", "Kind of Blue", "/dest/Miles Davis/1959 - Kind of Blue/01.mp3");
+        privateMp3.Genre = "Jazz";
+        privateMp3.Year = 1959;
+        privateMp3.Extension = ".mp3";
+
+        await Seed(options, sharedFlac, privateMp3);
+        await GrantAlbum(options, "daft punk", "discovery");
+
+        var memberGenres = await ListGenres(options, Member(TestUsers.FriendId));
+        Assert.Equal(["Electronic", "House"], memberGenres.Select(g => g.Label));
+
+        var memberDecades = await ListDecades(options, Member(TestUsers.FriendId));
+        Assert.Equal(["2000s"], memberDecades.Select(d => d.Key));
+
+        var memberLossless = await List(options, Member(TestUsers.FriendId), genre: "Electronic", format: "lossless");
+        var album = Assert.Single(memberLossless);
+        Assert.Equal("daft punk::discovery", album.Key);
+        Assert.DoesNotContain(album.FolderKeys, k => k.Contains('/'));
+
+        Assert.Empty(await List(options, Member(TestUsers.FriendId), format: "lossy"));
+    }
+
     private static async Task<List<AlbumSummaryDto>> List(
         DbContextOptions<MusicHoarderDbContext> options,
         CurrentUser caller,
@@ -317,14 +439,43 @@ public class ListAlbumsTests
         bool merge = true,
         string? artist = null,
         string? year = null,
-        bool unreleased = false)
+        bool unreleased = false,
+        string? genre = null,
+        string? decade = null,
+        string? format = null)
     {
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(caller));
         var result = await AlbumsEndpoints.ListAlbums(
             db, TestLibraryScope.For(caller), CancellationToken.None,
-            builtOnly, merge, artist, year, unreleased);
+            builtOnly, merge, artist, year, unreleased, genre, decade, format);
         var payload = result.GetType().GetProperty("Value")!.GetValue(result)!;
         return (List<AlbumSummaryDto>)payload.GetType().GetProperty("Albums")!.GetValue(payload)!;
+    }
+
+    private static async Task<List<GenreIndexItemDto>> ListGenres(
+        DbContextOptions<MusicHoarderDbContext> options,
+        CurrentUser caller,
+        bool builtOnly = true,
+        string? format = null)
+    {
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(caller));
+        var result = await AlbumsEndpoints.ListGenres(
+            db, TestLibraryScope.For(caller), CancellationToken.None, builtOnly, format);
+        var payload = result.GetType().GetProperty("Value")!.GetValue(result)!;
+        return (List<GenreIndexItemDto>)payload.GetType().GetProperty("Genres")!.GetValue(payload)!;
+    }
+
+    private static async Task<List<DecadeIndexItemDto>> ListDecades(
+        DbContextOptions<MusicHoarderDbContext> options,
+        CurrentUser caller,
+        bool builtOnly = true,
+        string? format = null)
+    {
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(caller));
+        var result = await AlbumsEndpoints.ListDecades(
+            db, TestLibraryScope.For(caller), CancellationToken.None, builtOnly, format);
+        var payload = result.GetType().GetProperty("Value")!.GetValue(result)!;
+        return (List<DecadeIndexItemDto>)payload.GetType().GetProperty("Decades")!.GetValue(payload)!;
     }
 
     private static async Task Seed(

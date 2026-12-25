@@ -7,10 +7,19 @@
  * before its usual album grouping.
  */
 import type { ReadonlyURLSearchParams } from '$app/state';
-import { discreteArtistsForSong, UNKNOWN_GROUP, type ApiSong } from '#lib/api/songs.ts';
+import {
+  decadeKeyForYear,
+  discreteArtistsForSong,
+  genresForSong,
+  isLosslessSong,
+  isLossySong,
+  UNKNOWN_GROUP,
+  type ApiSong,
+  type AudioFormatFilter
+} from '#lib/api/songs.ts';
 
 const UNKNOWN_ARTIST = 'Unknown Artist';
-const UNKNOWN_YEAR_PARAM = UNKNOWN_GROUP.toLowerCase(); // "unknown"
+const UNKNOWN_PARAM = UNKNOWN_GROUP.toLowerCase(); // "unknown"
 
 export interface BrowseFilter {
   /**
@@ -23,50 +32,128 @@ export interface BrowseFilter {
   year?: number;
   /** True when the year param was the "unknown" bucket (songs with no year). */
   yearUnknown?: boolean;
+  /** Match any ';'-separated genre token on `song.genre`, case-insensitive. */
+  genre?: string;
+  /** Decade start year (e.g. `1990` for `"1990s"`). */
+  decade?: number;
+  /** True when the decade param was `"unknown"` (songs with no year). */
+  decadeUnknown?: boolean;
+  /** Audio format filter (`"lossless"` or `"lossy"`). */
+  format?: AudioFormatFilter;
 }
 
 function songArtist(song: ApiSong): string {
   return (song.albumArtist ?? song.artist ?? UNKNOWN_ARTIST).trim() || UNKNOWN_ARTIST;
 }
 
+export function parseAudioFormatParam(raw: string | null): AudioFormatFilter | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'lossless' || normalized === 'lossy') return normalized;
+  return null;
+}
+
 export function parseBrowseFilter(params: ReadonlyURLSearchParams): BrowseFilter | null {
+  const filter: BrowseFilter = {};
+  let hasAny = false;
+
   const artist = params.get('artist');
   if (artist != null && artist.trim().length > 0) {
-    return { artist: artist.trim() };
+    filter.artist = artist.trim();
+    hasAny = true;
   }
+
   const year = params.get('year');
   if (year != null && year.trim().length > 0) {
-    if (year.trim().toLowerCase() === UNKNOWN_YEAR_PARAM) {
-      return { yearUnknown: true };
+    if (year.trim().toLowerCase() === UNKNOWN_PARAM) {
+      filter.yearUnknown = true;
+      hasAny = true;
+    } else {
+      const parsed = Number.parseInt(year, 10);
+      if (Number.isFinite(parsed)) {
+        filter.year = parsed;
+        hasAny = true;
+      }
     }
-    const parsed = Number.parseInt(year, 10);
-    if (Number.isFinite(parsed)) return { year: parsed };
   }
-  return null;
+
+  const genre = params.get('genre');
+  if (genre != null && genre.trim().length > 0) {
+    filter.genre = genre.trim();
+    hasAny = true;
+  }
+
+  const decade = params.get('decade');
+  if (decade != null && decade.trim().length > 0) {
+    const trimmed = decade.trim().toLowerCase();
+    if (trimmed === UNKNOWN_PARAM) {
+      filter.decadeUnknown = true;
+      hasAny = true;
+    } else {
+      const numeric = trimmed.endsWith('s') ? trimmed.slice(0, -1) : trimmed;
+      const parsed = Number.parseInt(numeric, 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        filter.decade = Math.floor(parsed / 10) * 10;
+        hasAny = true;
+      }
+    }
+  }
+
+  const format = parseAudioFormatParam(params.get('format'));
+  if (format != null) {
+    filter.format = format;
+    hasAny = true;
+  }
+
+  return hasAny ? filter : null;
 }
 
 export function applyBrowseFilter(songs: ApiSong[], filter: BrowseFilter | null): ApiSong[] {
   if (!filter) return songs;
-  if (filter.artist != null) {
-    const target = filter.artist.toLowerCase();
-    return songs.filter(
-      (s) =>
-        songArtist(s).toLowerCase() === target ||
-        discreteArtistsForSong(s).some((name) => name.toLowerCase() === target)
-    );
-  }
-  if (filter.yearUnknown) {
-    return songs.filter((s) => typeof s.year !== 'number' || !Number.isFinite(s.year));
-  }
-  if (filter.year != null) {
-    return songs.filter((s) => s.year === filter.year);
-  }
-  return songs;
+  const artistTarget = filter.artist?.toLowerCase() ?? null;
+  const genreTarget = filter.genre?.toLowerCase() ?? null;
+  const decadeKey = filter.decadeUnknown
+    ? UNKNOWN_PARAM
+    : filter.decade != null
+      ? `${filter.decade}s`
+      : null;
+
+  return songs.filter((s) => {
+    if (artistTarget != null) {
+      const matchesArtist =
+        songArtist(s).toLowerCase() === artistTarget ||
+        discreteArtistsForSong(s).some((name) => name.toLowerCase() === artistTarget);
+      if (!matchesArtist) return false;
+    }
+    if (filter.yearUnknown) {
+      if (typeof s.year === 'number' && Number.isFinite(s.year) && s.year > 0) return false;
+    } else if (filter.year != null) {
+      if (s.year !== filter.year) return false;
+    }
+    if (genreTarget != null) {
+      if (!genresForSong(s).some((g) => g.toLowerCase() === genreTarget)) return false;
+    }
+    if (decadeKey != null) {
+      if (decadeKeyForYear(s.year) !== decadeKey) return false;
+    }
+    if (filter.format === 'lossless' && !isLosslessSong(s)) return false;
+    if (filter.format === 'lossy' && !isLossySong(s)) return false;
+    return true;
+  });
+}
+
+export function formatLabel(format: AudioFormatFilter): string {
+  return format === 'lossless' ? 'Lossless' : 'Lossy';
 }
 
 export function browseFilterLabel(filter: BrowseFilter): string {
-  if (filter.artist != null) return filter.artist;
-  if (filter.yearUnknown) return UNKNOWN_GROUP;
-  if (filter.year != null) return String(filter.year);
-  return '';
+  const parts: string[] = [];
+  if (filter.artist != null) parts.push(filter.artist);
+  if (filter.genre != null) parts.push(filter.genre);
+  if (filter.decadeUnknown) parts.push(UNKNOWN_GROUP);
+  else if (filter.decade != null) parts.push(`${filter.decade}s`);
+  if (filter.yearUnknown) parts.push(UNKNOWN_GROUP);
+  else if (filter.year != null) parts.push(String(filter.year));
+  if (filter.format != null) parts.push(formatLabel(filter.format));
+  return parts.join(' · ');
 }

@@ -364,7 +364,7 @@
           )}{#if error}
             · <span class="text-warning-text">last refresh failed</span>{/if}
         {/snippet}
-        <GroupedList.Row onclick={() => storageUsage.refresh()} disabled={computing}>
+        <GroupedList.Row onclick={() => storageUsage.refresh()} busy={computing}>
           <span class="text-body text-primary flex items-center gap-2 md:text-sm">
             {#if computing}
               <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Measuring…

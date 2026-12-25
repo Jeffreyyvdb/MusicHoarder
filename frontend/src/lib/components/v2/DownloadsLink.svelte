@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowDownToLine } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { ProgressRing } from '#lib/components/ui/progress/index.ts';
   import {
     DOWNLOAD_RING_CIRCUMFERENCE,
     DOWNLOAD_RING_RADIUS,
@@ -31,21 +32,14 @@
     class="relative"
   >
     {#if summary.waiting > 0 && !downloadsStore.waitsForWifi}
-      <svg viewBox="0 0 44 44" aria-hidden="true">
-        <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
-          <circle class="text-separator" cx="22" cy="22" r={DOWNLOAD_RING_RADIUS} />
-          <circle
-            class="text-primary transition-[stroke-dashoffset] duration-300"
-            cx="22"
-            cy="22"
-            r={DOWNLOAD_RING_RADIUS}
-            transform="rotate(-90 22 22)"
-            stroke-dasharray={DOWNLOAD_RING_CIRCUMFERENCE}
-            stroke-dashoffset={ring.dashOffset}
-          />
-          <path stroke-linejoin="round" d="M22 13v17M15 24l7 7 7-7" />
-        </g>
-      </svg>
+      <ProgressRing
+        radius={DOWNLOAD_RING_RADIUS}
+        circumference={DOWNLOAD_RING_CIRCUMFERENCE}
+        dashOffset={ring.dashOffset}
+        strokeWidth={4}
+      >
+        <path stroke-linejoin="round" d="M22 13v17M15 24l7 7 7-7" />
+      </ProgressRing>
     {:else}
       <ArrowDownToLine />
       {#if summary.failed > 0}

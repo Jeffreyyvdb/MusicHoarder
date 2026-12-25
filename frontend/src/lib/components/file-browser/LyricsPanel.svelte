@@ -334,7 +334,8 @@
       variant="subtle"
       size="sm"
       class="h-9 gap-1.5 px-3.5 pointer-coarse:h-11 pointer-coarse:px-4"
-      disabled={doc.recheckState === 'checking' || songId === null}
+      busy={doc.recheckState === 'checking'}
+      disabled={songId === null}
       onclick={() => doc.recheck()}
     >
       {#if doc.recheckState === 'checking'}

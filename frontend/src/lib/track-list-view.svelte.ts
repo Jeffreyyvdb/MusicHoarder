@@ -3,6 +3,7 @@ import {
   hasMusicVideo,
   isAddedByLink,
   isLocalFile,
+  isLosslessSong,
   isSpotifyLiked,
   mapEnrichmentStatus,
   songAddedTime,
@@ -24,6 +25,8 @@ export type SortKey =
   | 'added'
   | 'liked'
   | 'spotify'
+  | 'playCount'
+  | 'bitrate'
   | 'title'
   | 'artist'
   | 'album'
@@ -45,6 +48,8 @@ export const SORT_KEYS: readonly SortKey[] = [
   'added',
   'liked',
   'spotify',
+  'playCount',
+  'bitrate',
   'title',
   'artist',
   'album',
@@ -59,6 +64,8 @@ export const SORT_MENU_LABELS: Record<SortKey, string> = {
   added: 'Date added',
   liked: 'Date liked',
   spotify: 'Spotify save date',
+  playCount: 'Play count',
+  bitrate: 'Bitrate',
   title: 'Title',
   artist: 'Artist',
   album: 'Album',
@@ -78,6 +85,8 @@ export const SORT_LABELS: Record<SortKey, string> = {
   added: 'added',
   liked: 'liked',
   spotify: 'Spotify save date',
+  playCount: 'play count',
+  bitrate: 'bitrate',
   title: 'title',
   artist: 'artist',
   album: 'album',
@@ -186,6 +195,7 @@ export type ChipKey =
   | 'downloaded'
   | 'local'
   | 'added'
+  | 'lossless'
   | 'video'
   | 'lyrics'
   | 'unreleased';
@@ -197,6 +207,7 @@ export const CHIP_KEYS: readonly ChipKey[] = [
   'downloaded',
   'local',
   'added',
+  'lossless',
   'video',
   'lyrics',
   'unreleased'
@@ -216,16 +227,18 @@ export const CHIP_LABELS: Record<ChipKey, string> = {
   downloaded: 'Downloaded',
   local: 'Local files',
   added: 'Manually added',
+  lossless: 'Lossless',
   video: 'Has video',
   lyrics: 'With lyrics',
   unreleased: 'Unreleased'
 };
 
 /**
- * The chips an account that is not the library's admin can act on: liked (their own state), video
- * and lyrics. The rest is pipeline/origin vocabulary the shared dataset deliberately doesn't carry.
+ * The chips an account that is not the library's admin can act on: liked (their own state),
+ * lossless format, video and lyrics. The rest is pipeline/origin vocabulary the shared dataset
+ * deliberately doesn't carry.
  */
-export const FRIEND_CHIP_KEYS: readonly ChipKey[] = ['mh-liked', 'video', 'lyrics'];
+export const FRIEND_CHIP_KEYS: readonly ChipKey[] = ['mh-liked', 'lossless', 'video', 'lyrics'];
 
 export const CHIP_PREDICATES: Record<ChipKey, (s: ApiSong) => boolean> = {
   'spotify-liked': isSpotifyLiked,
@@ -233,6 +246,7 @@ export const CHIP_PREDICATES: Record<ChipKey, (s: ApiSong) => boolean> = {
   downloaded: () => false,
   local: isLocalFile,
   added: isAddedByLink,
+  lossless: isLosslessSong,
   video: hasMusicVideo,
   lyrics: hasLyrics,
   unreleased: isAnyUnreleasedSong
@@ -403,12 +417,15 @@ export function createTrackListView(opts: {
   onChipsChange?: (next: ChipKey[]) => void;
   /** Live like-timestamp reader (sidecar overlay); defaults to the row's own `likedAtUtc`. */
   likedAtOf?: (song: ApiSong) => string | null | undefined;
+  /** Live play-count reader (sidecar overlay); defaults to the row's own `playCount ?? 0`. */
+  playCountOf?: (song: ApiSong) => number;
   /** Live device-download predicate (iOS Downloads plugin); defaults to `false`. */
   isDownloaded?: (song: ApiSong) => boolean;
   initialSortKey?: SortKey;
 }) {
   const initialSortKey = opts.initialSortKey ?? 'added';
   const likedAtOf = opts.likedAtOf ?? ((song: ApiSong) => song.likedAtUtc);
+  const playCountOf = opts.playCountOf ?? ((song) => song.playCount ?? 0);
 
   let sortKey = $state<SortKey>(initialSortKey);
   let sortDir = $state<'asc' | 'desc'>('desc');
@@ -495,6 +512,7 @@ export function createTrackListView(opts: {
       downloaded: 0,
       local: 0,
       added: 0,
+      lossless: 0,
       video: 0,
       lyrics: 0,
       unreleased: 0
@@ -576,6 +594,10 @@ export function createTrackListView(opts: {
           return s.durationSeconds ?? 0;
         case 'match':
           return matchValue(s);
+        case 'playCount':
+          return playCountOf(s);
+        case 'bitrate':
+          return typeof s.bitRate === 'number' && s.bitRate > 0 ? s.bitRate : null;
         case 'liked':
           return cachedLikedDateKey(s, likedAtOf);
         case 'spotify':
@@ -585,20 +607,21 @@ export function createTrackListView(opts: {
           return cachedDateKey(s, 'added', () => songAddedTime(s));
       }
     };
-    // Each key is worked out once per row, not once per comparison: the default sort parses a date
-    // (and the text sorts lower-case a string) for every song, and a comparator does that
-    // ~2·n·log n times — thousands of rows made opening Tracks wait on it. The sort is stable, so
-    // the order is exactly what comparing the rows directly gives. The three date keys are also
-    // cached per row (see `dateKeyCache` above), so re-sorting the same rows — flipping the
-    // direction, toggling a chip — doesn't re-parse a date that hasn't changed.
+    const deterministicTieBreak = key === 'playCount' || key === 'bitrate';
     const keyed = filtered.map((song) => ({ song, key: pick(song) }));
-    keyed.sort(({ key: av }, { key: bv }) => {
-      if (av == null || bv == null) return av == null ? (bv == null ? 0 : 1) : -1;
-      if (typeof av === 'string' && typeof bv === 'string') {
+    keyed.sort(({ song: a, key: av }, { song: b, key: bv }) => {
+      let cmp = 0;
+      if (av == null || bv == null) {
+        cmp = av == null ? (bv == null ? 0 : 1) : -1;
+      } else if (typeof av === 'string' && typeof bv === 'string') {
         const c = textCollator.compare(av, bv);
-        return asc ? c : -c;
+        cmp = asc ? c : -c;
+      } else {
+        cmp = asc ? (av as number) - (bv as number) : (bv as number) - (av as number);
       }
-      return asc ? (av as number) - (bv as number) : (bv as number) - (av as number);
+      if (cmp !== 0 || !deterministicTieBreak) return cmp;
+      const byTitle = textCollator.compare(titleOf(a).toLowerCase(), titleOf(b).toLowerCase());
+      return byTitle !== 0 ? byTitle : a.id - b.id;
     });
     return keyed.map((k) => k.song);
   });

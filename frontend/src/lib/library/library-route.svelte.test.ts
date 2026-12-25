@@ -66,6 +66,7 @@ vi.mock('#lib/stores/add-link-dialog.svelte.ts', () => ({
 import {
   clearBrowseFilter,
   createEmptyLibraryController,
+  createLibraryScanController,
   createLibrarySearchQuery,
   formatLibraryDesktopMeta
 } from './library-route.svelte.ts';
@@ -233,6 +234,55 @@ describe('createEmptyLibraryController', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('wires inline scan and manage secondary links for stats and directories surfaces', async () => {
+    mocks.triggerEnrichmentScan.mockResolvedValue({ ok: true });
+
+    for (const surface of ['stats', 'directories'] as const) {
+      const controller = createEmptyLibraryController(surface);
+      expect(controller.copy.action.label).toBe('Scan library');
+      expect(controller.copy.secondaryActions.map((a) => a.label)).toEqual([
+        'Check source folders',
+        'Open Pipeline',
+        'Connect Spotify'
+      ]);
+
+      controller.copy.action.onclick?.();
+      await vi.waitFor(() => {
+        expect(controller.scanning).toBe(false);
+      });
+    }
+
+    expect(mocks.triggerEnrichmentScan).toHaveBeenCalledTimes(2);
+    expect(mocks.setPipelineOpen).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('createLibraryScanController', () => {
+  beforeEach(() => {
+    mocks.triggerEnrichmentScan.mockReset();
+    mocks.setPipelineOpen.mockReset();
+    mocks.toastError.mockReset();
+  });
+
+  it('triggers enrichment scan and opens pipelineOverlay on success', async () => {
+    const pending = deferred<ScanResult>();
+    mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
+
+    const scanController = createLibraryScanController();
+    expect(scanController.scanning).toBe(false);
+
+    scanController.scan();
+    expect(scanController.scanning).toBe(true);
+    expect(mocks.triggerEnrichmentScan).toHaveBeenCalledTimes(1);
+
+    pending.resolve({ ok: true });
+    await pending.promise;
+    await Promise.resolve();
+
+    expect(scanController.scanning).toBe(false);
+    expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true, { opener: null });
   });
 });
 

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Disc3, Link2, Music, Send, UsersRound } from '@lucide/svelte';
-  import Cover from '#lib/components/file-browser/Cover.svelte';
+  import { Link2, Send, UsersRound } from '@lucide/svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import ShareItemPreviewRow from './ShareItemPreviewRow.svelte';
   import { can, isAdmin } from '#lib/auth/capabilities.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { offersChats } from '#lib/native/ios-limits.ts';
@@ -165,32 +165,7 @@
   <div class="flex flex-col gap-5 pb-6 md:px-4">
     {#if item}
       <GroupedList.Section>
-        <GroupedList.Row
-          label={item.title}
-          sublabel={[isAlbum ? 'Album' : 'Song', item.subtitle].filter(Boolean).join(' · ')}
-        >
-          {#snippet leading()}
-            {#if item.coverUrl}
-              <Cover
-                artist={item.subtitle ?? ''}
-                title={item.title}
-                coverUrl={item.coverUrl}
-                size={44}
-                corner={6}
-                dprCap={3}
-              />
-            {:else}
-              <span
-                class="bg-muted text-muted-foreground grid size-11 place-items-center rounded-md"
-              >
-                {#if isAlbum}<Disc3 class="size-5" aria-hidden="true" />{:else}<Music
-                    class="size-5"
-                    aria-hidden="true"
-                  />{/if}
-              </span>
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
+        <ShareItemPreviewRow {item} />
       </GroupedList.Section>
 
       <GroupedList.Section
