@@ -443,7 +443,7 @@
                 type="text"
                 placeholder={mixed.album ? 'Multiple values' : undefined}
                 bind:value={values.album}
-                disabled={saving}
+                busy={saving}
                 class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
@@ -462,7 +462,7 @@
                 type="text"
                 placeholder={mixed.albumArtist ? 'Multiple values' : undefined}
                 bind:value={values.albumArtist}
-                disabled={saving}
+                busy={saving}
                 class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
@@ -481,7 +481,7 @@
                 type="text"
                 placeholder={mixed.artist ? 'Multiple values' : undefined}
                 bind:value={values.artist}
-                disabled={saving}
+                busy={saving}
                 class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
@@ -504,7 +504,7 @@
                   placeholder={mixed.year ? 'Multiple values' : 'None'}
                   bind:value={values.year}
                   oninput={clearYearError}
-                  disabled={saving}
+                  busy={saving}
                   aria-invalid={formError?.field === 'year' || undefined}
                   aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
                   class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
@@ -524,7 +524,7 @@
                   type="text"
                   placeholder={mixed.genre ? 'Multiple values' : undefined}
                   bind:value={values.genre}
-                  disabled={saving}
+                  busy={saving}
                   class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
