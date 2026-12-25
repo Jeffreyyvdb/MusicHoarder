@@ -41,6 +41,7 @@ const device = {
 
 vi.mock('#lib/native/shell.ts', () => ({
   isNativeShell: () => true,
+  hasMethod: () => true,
   nativePlatform: () => 'ios',
   nativePlugin: () => ({
     call: async (method: string, options: Record<string, unknown> = {}) => {

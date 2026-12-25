@@ -227,6 +227,7 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("DELETE", "/api/playlists/7")]
     [InlineData("POST", "/api/playlists/7/songs")]
     [InlineData("PUT", "/api/playlists/7/songs")]
+    [InlineData("POST", "/api/playlists/7/songs/remove")]
     [InlineData("DELETE", "/api/playlists/7/songs/12")]
     public async Task Member_may_edit_their_own_playlists_without_any_capability(string method, string path)
     {
@@ -244,6 +245,9 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/api/playlists/7/export")]
     [InlineData("POST", "/api/playlists/7/songs/12")]
     [InlineData("DELETE", "/api/playlists/7/songs")]
+    [InlineData("DELETE", "/api/playlists/7/songs/remove")]
+    [InlineData("POST", "/api/playlists/7/songs/remove/extra")]
+    [InlineData("POST", "/api/playlists/x/songs/remove")]
     [InlineData("POST", "/api/playlists/x/songs")]
     [InlineData("PUT", "/api/playlists/import")]
     [InlineData("DELETE", "/api/playlists/import")]

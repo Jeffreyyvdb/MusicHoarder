@@ -694,6 +694,101 @@ public class ProviderRegistryTests
     }
 
     [Fact]
+    public async Task AddProviderModules_DownloadAndUpgradePairs_StayAlignedAcrossOptionChanges()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
+                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
+                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
+                ["MusicEnricher:DownloadProviders:0"] = "spotiflac",
+                ["MusicEnricher:DownloadProviders:1"] = "slskd",
+                ["MusicEnricher:DownloadProviders:2"] = "yt-dlp",
+                ["MusicEnricher:EnableWishlistDownloads"] = "false",
+                ["StreamingFlac:Enabled"] = "false",
+                ["StreamingFlac:SidecarUrl"] = "",
+                ["Slskd:Enabled"] = "false",
+                ["Slskd:BaseUrl"] = "",
+                ["Slskd:ApiKey"] = "",
+                ["Slskd:DownloadsDirectory"] = "",
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddLogging();
+        services.AddMusicHoarderServices();
+        await using var sp = services.BuildServiceProvider();
+
+        var descriptors = sp.GetServices<IProviderDescriptor>()
+            .ToDictionary(d => d.Id, StringComparer.Ordinal);
+
+        var pairs = new (string DownloadId, string UpgradeId)[]
+        {
+            (ProviderModuleIds.DownloadSpotiFlac, ProviderModuleIds.UpgradeSpotiFlac),
+            (ProviderModuleIds.DownloadSlskd, ProviderModuleIds.UpgradeSlskd),
+            (ProviderModuleIds.DownloadYtDlp, ProviderModuleIds.UpgradeYtDlp),
+        };
+
+        async Task AssertPairsMatchAsync(
+            Dictionary<string, (int Priority, bool Enabled, bool Ready)> expectedByDownloadId)
+        {
+            foreach (var (downloadId, upgradeId) in pairs)
+            {
+                var download = descriptors[downloadId];
+                var upgrade = descriptors[upgradeId];
+                var expected = expectedByDownloadId[downloadId];
+
+                Assert.Equal(ProviderCategory.Download, download.Category);
+                Assert.Equal(ProviderCategory.QualityUpgrade, upgrade.Category);
+                Assert.Equal(download.DisplayName, upgrade.DisplayName);
+                Assert.True(download.SupportsOrdering);
+                Assert.True(upgrade.SupportsOrdering);
+
+                Assert.Equal(expected.Priority, download.GetDefaultPriority());
+                Assert.Equal(download.GetDefaultPriority(), upgrade.GetDefaultPriority());
+
+                Assert.Equal(expected.Enabled, download.GetDefaultEnabled());
+                Assert.Equal(download.GetDefaultEnabled(), upgrade.GetDefaultEnabled());
+
+                var downloadReadiness = await download.CheckReadinessAsync(CancellationToken.None);
+                var upgradeReadiness = await upgrade.CheckReadinessAsync(CancellationToken.None);
+                Assert.Equal(expected.Ready, downloadReadiness.IsReady);
+                Assert.Equal(downloadReadiness, upgradeReadiness);
+            }
+        }
+
+        // Initial options: spotiflac -> slskd -> yt-dlp, backends disabled and unconfigured.
+        await AssertPairsMatchAsync(new()
+        {
+            [ProviderModuleIds.DownloadSpotiFlac] = (100, false, false),
+            [ProviderModuleIds.DownloadSlskd] = (200, false, false),
+            [ProviderModuleIds.DownloadYtDlp] = (300, true, false),
+        });
+
+        // Mutate live configuration: reverse order, drop slskd from chain, enable and configure backends.
+        config["MusicEnricher:DownloadProviders:0"] = "yt-dlp";
+        config["MusicEnricher:DownloadProviders:1"] = "spotiflac";
+        config["MusicEnricher:DownloadProviders:2"] = "";
+        config["MusicEnricher:EnableWishlistDownloads"] = "true";
+        config["StreamingFlac:Enabled"] = "true";
+        config["StreamingFlac:SidecarUrl"] = "http://localhost:8085";
+        config["Slskd:Enabled"] = "true";
+        config["Slskd:BaseUrl"] = "http://localhost:5030";
+        config["Slskd:ApiKey"] = "test-key";
+        config["Slskd:DownloadsDirectory"] = "/tmp/slskd-downloads";
+        config.Reload();
+
+        await AssertPairsMatchAsync(new()
+        {
+            [ProviderModuleIds.DownloadYtDlp] = (100, true, true),
+            [ProviderModuleIds.DownloadSpotiFlac] = (200, true, true),
+            [ProviderModuleIds.DownloadSlskd] = (1200, false, true),
+        });
+    }
+
+    [Fact]
     public void EnvExample_LeavesAllInstanceSettingsUnpinnedAndDocumentsComposeVariables()
     {
         var repoRoot = FindRepoRoot();

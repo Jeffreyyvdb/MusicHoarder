@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, Check, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
@@ -35,6 +35,7 @@
     type SortKey,
     type TrackListView
   } from '#lib/track-list-view.svelte.ts';
+  import type { TrackSelection } from '#lib/track-selection.svelte.ts';
   import type { PlaybackSource } from '#lib/player-snapshot.ts';
   import { trackSortAnnouncement } from '#lib/announcements.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -52,6 +53,8 @@
     playbackSource: PlaybackSource;
     isLoading: boolean;
     selectedId?: number | null;
+    /** Shared multi-select controller operating on `view.sorted`. */
+    selection?: TrackSelection;
     /** A row click on desktop: the page toggles the song-detail overlay. */
     onSelect: (song: ApiSong) => void;
     /**
@@ -73,6 +76,7 @@
     playbackSource,
     isLoading,
     selectedId = null,
+    selection,
     onSelect,
     onActivate,
     header,
@@ -253,11 +257,20 @@
 
   // Desktop table columns. The header and row templates must stay identical per tier; the last
   // column is the row's ⋯ menu. From @4xl the artist line under the title becomes its own column.
-  const GRID = [
-    'grid-cols-[40px_40px_minmax(0,1fr)_28px_52px_32px]',
-    '@xl:grid-cols-[44px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
-    '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
-  ].join(' ');
+  const GRID = $derived(
+    (selection
+      ? [
+          'grid-cols-[28px_36px_40px_minmax(0,1fr)_28px_52px_32px]',
+          '@xl:grid-cols-[28px_40px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
+          '@4xl:grid-cols-[28px_40px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
+        ]
+      : [
+          'grid-cols-[40px_40px_minmax(0,1fr)_28px_52px_32px]',
+          '@xl:grid-cols-[44px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
+          '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
+        ]
+    ).join(' ')
+  );
 </script>
 
 {#snippet sortHead(k: SortKey, label: string)}
@@ -309,6 +322,35 @@
           GRID
         )}
       >
+        {#if selection}
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={selection.allSelected ? 'true' : selection.count > 0 ? 'mixed' : 'false'}
+            aria-label="Select all tracks"
+            disabled={sorted.length === 0}
+            onclick={() => (selection.allSelected ? selection.clear() : selection.selectAll())}
+            class={cn(
+              'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              sorted.length === 0 && 'opacity-40'
+            )}
+          >
+            <span
+              class={cn(
+                'grid size-4 place-items-center rounded-[4px] border transition-colors',
+                selection.allSelected || selection.count > 0
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
+              )}
+            >
+              {#if selection.allSelected}
+                <Check class="size-3 stroke-[3]" aria-hidden="true" />
+              {:else if selection.count > 0}
+                <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
+              {/if}
+            </span>
+          </button>
+        {/if}
         <span class="text-nav-xs text-right font-medium">#</span>
         <span></span>
         {@render sortHead('title', 'Title')}
@@ -381,6 +423,8 @@
           {@const isCurrentlyPlaying = isLoaded && playerStore.isPlaying}
           {@const isLiked = Boolean(songsStore.likedAtOf(song))}
           {@const needsReview = awaitsReview(song)}
+          {@const isChecked = selection?.isSelected(song.id) ?? false}
+          {@const selecting = Boolean(selection?.active)}
           {#if compact}
             <!-- Phone row: 48pt art, title over "artist · album", a trailing ⋯. The row is
                  two siblings, never nested controls: the main button (tap rule) and the menu. -->
@@ -388,18 +432,22 @@
               role="listitem"
               aria-setsize={sorted.length}
               aria-posinset={i + 1}
-              use:longpress={{ onlongpress: (p) => openMenu(song.id, p) }}
+              use:longpress={{ onlongpress: (p) => openMenu(song.id, p), disabled: selecting }}
               use:swipeRow={{
                 side: 'leading',
                 tone: 'primary',
                 icon: ADD_TO_QUEUE_ICON,
-                disabled: unavailable,
+                disabled: unavailable || selecting,
                 onswipe: () => queueSong(song)
               }}
-              oncontextmenu={(e) => onRowContextMenu(e, song.id)}
+              oncontextmenu={(e) => {
+                if (selecting) return;
+                onRowContextMenu(e, song.id);
+              }}
               class={cn(
                 'has-[[data-row-main]:active]:bg-accent absolute inset-x-0 flex items-center pr-1 transition-colors duration-100',
-                unavailable && 'cursor-default opacity-50 grayscale',
+                unavailable && !selecting && 'cursor-default opacity-50 grayscale',
+                isChecked && 'bg-primary/12',
                 // Inset separator from the text column (16 margin + 48 art + 12 gap), none after the last.
                 i < sorted.length - 1 &&
                   "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-['']"
@@ -411,12 +459,31 @@
               <button
                 type="button"
                 data-row-main=""
-                disabled={unavailable}
+                disabled={unavailable && !selecting}
                 title={unavailable ? 'Not downloaded' : undefined}
-                onclick={() => (onActivate ?? onSelect)(song)}
+                onclick={(e) => {
+                  if (selection?.handleRowClick(song.id, i, e)) return;
+                  (onActivate ?? onSelect)(song);
+                }}
                 aria-current={isLoaded ? 'true' : undefined}
+                aria-pressed={selecting ? isChecked : undefined}
                 class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
+                {#if selecting}
+                  <span
+                    aria-hidden="true"
+                    class={cn(
+                      'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
+                      isChecked
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-muted-foreground/50 bg-transparent'
+                    )}
+                  >
+                    {#if isChecked}
+                      <Check class="size-3 stroke-[3]" />
+                    {/if}
+                  </span>
+                {/if}
                 <TrackRowCover
                   eager
                   artist={artistOf(song)}
@@ -426,32 +493,68 @@
                   loaded={isLoaded}
                   playing={isCurrentlyPlaying}
                 />
-                <TrackRowText {song} loaded={isLoaded} opensPlayer={isLoaded && !!onActivate} />
+                <TrackRowText
+                  {song}
+                  loaded={isLoaded}
+                  opensPlayer={isLoaded && !!onActivate && !selecting}
+                />
               </button>
-              <TrackRowMenu
-                bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
-                {song}
-                onplay={() => playFrom(song)}
-              />
+              {#if !selecting}
+                <TrackRowMenu
+                  bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
+                  {song}
+                  onplay={() => playFrom(song)}
+                  onselect={selection ? () => selection.enterMode(song.id, i) : undefined}
+                />
+              {/if}
             </div>
           {:else}
             {@const isSelected = selectedId === song.id}
+            {@const isRowHighlighted = isSelected || isChecked}
             <div
               role="listitem"
               aria-setsize={sorted.length}
               aria-posinset={i + 1}
-              use:longpress={{ onlongpress: (p) => openMenu(song.id, p) }}
+              use:longpress={{ onlongpress: (p) => openMenu(song.id, p), disabled: selecting }}
               oncontextmenu={(e) => onRowContextMenu(e, song.id)}
               class={cn(
                 'group border-separator absolute right-0 left-0 grid cursor-pointer items-center gap-3 border-b px-3 transition-colors duration-100 md:inset-x-4',
                 GRID,
                 'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
-                unavailable && 'cursor-default opacity-50 grayscale',
-                isSelected && 'bg-primary/12 hover:bg-primary/12',
+                unavailable && !selecting && 'cursor-default opacity-50 grayscale',
+                isRowHighlighted && 'bg-primary/12 hover:bg-primary/12',
                 isLoaded && 'text-primary'
               )}
               style="top: {i * rowH}px; height: {rowH}px;"
             >
+              {#if selection}
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isChecked}
+                  aria-label="Select {titleOf(song)}"
+                  onclick={(e) => selection.handleCheckboxClick(song.id, i, e)}
+                  class={cn(
+                    'focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
+                    selecting || isChecked
+                      ? 'opacity-100'
+                      : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
+                  )}
+                >
+                  <span
+                    class={cn(
+                      'grid size-4 place-items-center rounded-[4px] border transition-colors',
+                      isChecked
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
+                    )}
+                  >
+                    {#if isChecked}
+                      <Check class="size-3 stroke-[3]" aria-hidden="true" />
+                    {/if}
+                  </span>
+                </button>
+              {/if}
               <!-- # / play -->
               <span
                 class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
@@ -508,11 +611,14 @@
                   <button
                     type="button"
                     data-row-main=""
-                    disabled={unavailable}
+                    disabled={unavailable && !selecting}
                     title={unavailable ? 'Not downloaded' : undefined}
-                    onclick={() => onSelect(song)}
+                    onclick={(e) => {
+                      if (selection?.handleRowClick(song.id, i, e)) return;
+                      onSelect(song);
+                    }}
                     aria-current={isLoaded ? 'true' : undefined}
-                    aria-pressed={isSelected}
+                    aria-pressed={isRowHighlighted}
                     class={cn(
                       "focus-visible:ring-ring text-subheadline flex min-w-0 items-center rounded-sm text-left font-medium after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
                       isLoaded && 'text-primary'
@@ -526,6 +632,7 @@
                   {#if needsReview}
                     <Badge
                       variant="warning"
+                      glass={false}
                       class="min-h-0 shrink-0 px-1.5 py-px"
                       title="Match uncertain — needs review"
                     >
@@ -598,6 +705,7 @@
                 bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
                 {song}
                 onplay={() => playFrom(song)}
+                onselect={selection ? () => selection.enterMode(song.id, i) : undefined}
                 class="relative z-10 size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
               />
             </div>

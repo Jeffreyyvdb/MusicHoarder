@@ -98,7 +98,7 @@
       <button
         type="button"
         aria-label="Possible match, {pct} — open the best guess"
-        class="text-warning-text text-subheadline relative shrink-0 font-medium tabular-nums after:absolute after:-inset-x-1 after:-inset-y-3 focus-visible:underline focus-visible:outline-hidden"
+        class="text-warning-text text-subheadline focus-ring relative shrink-0 rounded-xs font-medium tabular-nums after:absolute after:-inset-x-1 after:-inset-y-3"
         onclick={openInLibrary}
       >
         ~{pct}
@@ -265,7 +265,7 @@
             <button
               type="button"
               onclick={openInLibrary}
-              class="text-primary text-footnote relative inline-flex items-center gap-1 after:absolute after:-inset-x-2 after:-inset-y-3 hover:underline focus-visible:underline focus-visible:outline-hidden md:text-xs"
+              class="text-primary text-footnote focus-ring relative inline-flex items-center gap-1 rounded-xs after:absolute after:-inset-x-2 after:-inset-y-3 hover:underline md:text-xs"
             >
               Open
               <Link2 class="size-3" aria-hidden="true" />

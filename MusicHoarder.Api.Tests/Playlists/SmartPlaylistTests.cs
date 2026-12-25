@@ -316,6 +316,9 @@ public sealed class SmartPlaylistTests : IDisposable
 
         var removeResult = await RemoveSong(created.Id, 1, db, Accessor(Admin), Scope(Admin), Owner, new LibraryPlaylistExportQueue(), default);
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(removeResult));
+
+        var removeManyResult = await RemoveSongs(created.Id, new PlaylistSongsRequest([1]), db, Accessor(Admin), Scope(Admin), Owner, new LibraryPlaylistExportQueue(), default);
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(removeManyResult));
     }
 
     [Fact]

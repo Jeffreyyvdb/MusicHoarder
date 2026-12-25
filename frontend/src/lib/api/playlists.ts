@@ -122,6 +122,12 @@ export interface PlaylistSongsResult {
   playlist: LibraryPlaylist;
 }
 
+export interface PlaylistRemoveSongsResult {
+  removed: number;
+  skipped: number;
+  playlist: LibraryPlaylist;
+}
+
 export type PlaylistImportMatchReason = 'path' | 'filename' | 'metadata';
 
 export interface PlaylistImportMatchedTrack {
@@ -274,4 +280,14 @@ export async function reorderPlaylistSongs(
 
 export async function removePlaylistSong(id: number, songId: number): Promise<LibraryPlaylist> {
   return requestJson<LibraryPlaylist>(`/api/playlists/${id}/songs/${songId}`, { method: 'DELETE' });
+}
+
+export async function removePlaylistSongs(
+  id: number,
+  songIds: number[]
+): Promise<PlaylistRemoveSongsResult> {
+  return requestJson<PlaylistRemoveSongsResult>(`/api/playlists/${id}/songs/remove`, {
+    method: 'POST',
+    body: JSON.stringify({ songIds })
+  });
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    ChartColumnBig,
     Disc3,
     Heart,
     Image as ImageIcon,
@@ -9,6 +10,7 @@
     CircleCheck
   } from '@lucide/svelte';
   import type { Component } from 'svelte';
+  import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -17,6 +19,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { fetchInsights, type LibraryInsights } from '#lib/api-client.ts';
+  import { createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
@@ -46,6 +49,7 @@
   });
 
   const empty = $derived(!!data && data.source.indexed === 0);
+  const emptyController = createEmptyLibraryController('stats');
 
   // Percentages arrive unrounded (77.63157894736842); every one on screen is a whole number.
   function pctLabel(n: number | null | undefined): string {
@@ -231,13 +235,13 @@
         {/if}
 
         {#if empty}
-          <div class="mx-auto max-w-md px-6 py-14 text-center">
-            <p class="text-headline md:text-sm md:font-medium">Nothing indexed yet</p>
-            <p class="text-callout text-muted-foreground mt-1 md:text-sm">
-              Run a scan and let the pipeline enrich and build your library — this page fills in as
-              songs flow through.
-            </p>
-          </div>
+          <EmptyState
+            icon={ChartColumnBig}
+            title={emptyController.copy.title}
+            hint={emptyController.copy.hint}
+            action={emptyController.copy.action}
+            secondaryActions={emptyController.copy.secondaryActions}
+          />
         {:else}
           <!-- ── Highlights ── A phone reads them as rows with the figure trailing; a desktop lays
              the same four out as tiles. -->

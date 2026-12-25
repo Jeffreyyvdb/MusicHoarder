@@ -132,6 +132,7 @@ public sealed partial class MemberWriteGuardMiddleware
         new("PUT", PlaylistRulesPattern(), Capability.None),
         new("POST", PlaylistSongsPattern(), Capability.None),
         new("PUT", PlaylistSongsPattern(), Capability.None),
+        new("POST", PlaylistSongsRemovePattern(), Capability.None),
         new("DELETE", PlaylistSongByIdPattern(), Capability.None),
 
         // Asking for music, for an account the admin has let download. Every one of these reads or
@@ -356,6 +357,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/playlists/\d+/songs/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistSongsPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/songs/remove/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistSongsRemovePattern();
 
     [GeneratedRegex(@"^/api/playlists/\d+/songs/\d+/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistSongByIdPattern();

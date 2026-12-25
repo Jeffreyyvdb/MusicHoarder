@@ -2,9 +2,9 @@ import { fetchPushConfig, removePushSubscription, savePushSubscription } from '#
 import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
 import { isIosDevice } from '#lib/ios-safari.ts';
 import { nativePushChannel } from '#lib/native/push.ts';
-import type { PushChannel, PushState } from './channel.ts';
+import type { PushChannel, PushState, PushStatus } from './channel.ts';
 
-export type { PushState } from './channel.ts';
+export type { PushState, PushStatus } from './channel.ts';
 
 /**
  * Notifications for chat and new releases: this module turns them on and off for the signed-in
@@ -193,6 +193,14 @@ function channel(): PushChannel {
 /** Where this device and this account stand. */
 export async function pushState(userId: string | null | undefined): Promise<PushState> {
   return channel().state(!!userId && pref(userId) === 'on');
+}
+
+/** Where this device and this account stand, along with server-reported app alert eligibility. */
+export async function pushStatus(userId: string | null | undefined): Promise<PushStatus> {
+  const active = channel();
+  const wanted = !!userId && pref(userId) === 'on';
+  if (active.status) return active.status(wanted);
+  return { state: await active.state(wanted), appAlertCategories: null };
 }
 
 /** Turn notifications on for this account on this device. Call it from a tap. */

@@ -1,8 +1,10 @@
 import type {
   PlaylistImportMatchReason,
+  PlaylistImportMatchedTrack,
   PlaylistImportPreview,
   PlaylistImportResult
 } from '#lib/api-client.ts';
+import { playlistImportPreviewAnnouncement } from '#lib/announcements.ts';
 
 export const MAX_M3U_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_LIST_FILE_BYTES = 12 * 1024 * 1024;
@@ -65,6 +67,110 @@ export function toggleImportExclusion(
   if (next.has(sourceIndex)) next.delete(sourceIndex);
   else next.add(sourceIndex);
   return next;
+}
+
+export function clearImportExclusions(): Set<number> {
+  return new Set();
+}
+
+export function excludeAllImportTracks(
+  matched: readonly Pick<PlaylistImportMatchedTrack, 'sourceIndex'>[]
+): Set<number> {
+  return new Set(matched.map((track) => track.sourceIndex));
+}
+
+export function countSelectedImportTracks(matchedCount: number, excludedCount: number): number {
+  return Math.max(0, matchedCount - excludedCount);
+}
+
+export function areAllImportTracksSelected(
+  matched: readonly Pick<PlaylistImportMatchedTrack, 'sourceIndex'>[],
+  excluded: ReadonlySet<number>
+): boolean {
+  return matched.length > 0 && matched.every((track) => !excluded.has(track.sourceIndex));
+}
+
+export interface PlaylistImportPreviewControllerDeps {
+  m3uOnly: boolean;
+  isOpen: () => boolean;
+  setParsing: (value: boolean) => void;
+  setError: (value: string | null) => void;
+  setFile: (value: File | null) => void;
+  setRequest: (value: boolean) => void;
+  setPreview: (value: PlaylistImportPreview | null) => void;
+  setPlaylistName: (value: string) => void;
+  setExcluded: (value: Set<number>) => void;
+  announce: (message: string) => void;
+  previewImport: (file: File, signal: AbortSignal) => Promise<PlaylistImportPreview>;
+  captureFocusHandoff: () => { moveAfterTick: (succeeded: boolean) => void };
+}
+
+/**
+ * Coordinates M3U/list preview requests with an `AbortController` and a monotonic sequence token
+ * so closing, reopening, unmounting, or picking another file can never let a stale preview
+ * overwrite fresh sheet state or trigger stale announcements/focus handoffs.
+ */
+export function createPlaylistImportPreviewController(deps: PlaylistImportPreviewControllerDeps) {
+  let requestSeq = 0;
+  let abortController: AbortController | null = null;
+
+  function cancel(): void {
+    requestSeq += 1;
+    abortController?.abort();
+    abortController = null;
+    deps.setParsing(false);
+  }
+
+  async function processFile(picked: File): Promise<void> {
+    const validationError = validatePlaylistImportFile(picked, deps.m3uOnly);
+    if (validationError) {
+      deps.setError(validationError);
+      return;
+    }
+
+    const seq = ++requestSeq;
+    abortController?.abort();
+    const controller = new AbortController();
+    abortController = controller;
+
+    const isStale = () => seq !== requestSeq || controller.signal.aborted || !deps.isOpen();
+
+    const handoff = deps.captureFocusHandoff();
+    deps.setParsing(true);
+    deps.setError(null);
+    let succeeded = false;
+    deps.announce('Reading the file…');
+    try {
+      const read = await deps.previewImport(picked, controller.signal);
+      if (isStale()) return;
+      deps.setFile(picked);
+      deps.setRequest(requestsByDefault(picked));
+      deps.setPreview(read);
+      deps.setPlaylistName(read.suggestedName ?? '');
+      deps.setExcluded(clearImportExclusions());
+      deps.announce(
+        playlistImportPreviewAnnouncement(
+          read.matchedCount,
+          read.matchedCount + read.unmatchedCount + read.alreadyRequestedCount
+        )
+      );
+      succeeded = true;
+    } catch (err) {
+      if (isStale()) return;
+      deps.setError(err instanceof Error ? err.message : 'Could not read the file.');
+    } finally {
+      if (abortController === controller) {
+        abortController = null;
+      }
+      if (seq === requestSeq) {
+        deps.setParsing(false);
+      }
+    }
+    if (isStale()) return;
+    handoff.moveAfterTick(succeeded);
+  }
+
+  return { cancel, processFile };
 }
 
 export function formatImportActionLabel(selectedCount: number): string {

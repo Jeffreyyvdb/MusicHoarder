@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { panelGlass } from '#lib/glass/surfaces.ts';
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
     ArrowUpDown,
+    Check,
+    CheckSquare,
     ExternalLink,
     FolderDown,
     ListVideo,
@@ -27,6 +31,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import AddTracksSheet from '#lib/components/v2/AddTracksSheet.svelte';
+  import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
@@ -75,6 +80,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { artistOf, titleOf, warmSearchCache } from '#lib/track-list-view.svelte.ts';
+  import { createTrackSelection } from '#lib/track-selection.svelte.ts';
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
   import { createPlaylistPagination } from './playlist-pagination.svelte.ts';
@@ -210,7 +216,18 @@
   const online = $derived(offlineStore.canMutate);
   const trackView = $derived(applyPlaylistTrackView(songs, { query, sortKey, sortDir }));
   const displayedSongs = $derived(trackView.songs);
-  const canReorder = $derived(online && trackView.canReorder);
+
+  let bulkBar = $state<BulkTrackActionBar | undefined>(undefined);
+  const selection = createTrackSelection({
+    tracks: () => displayedSongs,
+    onBeforeEscapeClear: () => bulkBar?.handoffOnDismiss()
+  });
+  $effect(() => {
+    void id;
+    untrack(() => selection.clear({ silent: true }));
+  });
+
+  const canReorder = $derived(online && trackView.canReorder && !selection.active);
 
   useSearchStatusAnnouncer({
     channel: 'playlist-detail-search',
@@ -378,6 +395,79 @@
     suppressRemoveAutoFocusSongId = null;
   }
 
+  function setPendingRemovals(keys: readonly string[], pending: boolean) {
+    const next = new Set(pendingRemoval);
+    for (const key of keys) {
+      if (pending) next.add(key);
+      else next.delete(key);
+    }
+    pendingRemoval = next;
+  }
+
+  const removableSelectedSongs = $derived.by(() => {
+    if (!playlist || isSmart(playlist) || selection.count === 0) return [];
+    const synced = isSynced(playlist);
+    return selection.selectedSongs.filter((song) => !synced || added.has(song.id));
+  });
+
+  function toggleSelectionMode() {
+    if (selection.active) {
+      bulkBar?.handoffOnDismiss();
+      selection.clear();
+    } else {
+      selection.enterMode();
+    }
+  }
+
+  async function commitRemoveSongs(playlistId: number, targets: readonly ApiSong[]) {
+    const pendingTargets = targets.filter((s) => pendingRemoval.has(removalKey(playlistId, s.id)));
+    if (pendingTargets.length === 0) return;
+    const keys = pendingTargets.map((s) => removalKey(playlistId, s.id));
+    try {
+      await playlistsStore.removeSongs(
+        playlistId,
+        pendingTargets.map((s) => s.id)
+      );
+    } catch (err) {
+      toast.error(
+        pendingTargets.length === 1
+          ? `Couldn't remove “${titleOf(pendingTargets[0])}”`
+          : `Couldn't remove ${pendingTargets.length.toLocaleString()} tracks`,
+        {
+          description: err instanceof Error ? err.message : undefined
+        }
+      );
+    } finally {
+      setPendingRemovals(keys, false);
+    }
+  }
+
+  function removeSelectedSongs() {
+    if (!playlist || !online || isSmart(playlist)) return;
+    const targets = removableSelectedSongs.filter(
+      (s) => !pendingRemoval.has(removalKey(playlist.id, s.id))
+    );
+    if (targets.length === 0) return;
+    const playlistId = playlist.id;
+    const playlistName = playlist.name;
+    const keys = targets.map((s) => removalKey(playlistId, s.id));
+    setPendingRemovals(keys, true);
+    selection.clear({ silent: true });
+    scheduleUndoableToast({
+      message:
+        targets.length === 1
+          ? `Removed from ${playlistName}`
+          : `Removed ${targets.length.toLocaleString()} tracks from ${playlistName}`,
+      description: targets.length === 1 ? titleOf(targets[0]) : undefined,
+      onUndo: () => {
+        setPendingRemovals(keys, false);
+      },
+      onCommit: () => {
+        void commitRemoveSongs(playlistId, targets);
+      }
+    });
+  }
+
   async function commitRemoveSong(playlistId: number, song: ApiSong) {
     const key = removalKey(playlistId, song.id);
     if (!pendingRemoval.has(key)) return;
@@ -472,6 +562,8 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => void selection.handleKeydown(e)} />
+
 {#snippet downloadButton()}
   {#if playlist}
     <DownloadButton
@@ -529,30 +621,37 @@
 {#snippet songRow(song: ApiSong, index: number)}
   {@const unavailable = !offlineStore.canPlay(song.id)}
   {@const isLoaded = playerStore.currentSong?.id === song.id}
+  {@const isChecked = selection.isSelected(song.id)}
+  {@const selecting = selection.active}
   {@const isReorderable =
-    reorderBounds !== null && index >= reorderBounds.start && index < reorderBounds.end}
+    !selecting &&
+    reorderBounds !== null &&
+    index >= reorderBounds.start &&
+    index < reorderBounds.end}
   {@const dragging = reorder.activePos === index}
   {@const offset = reorder.offsetFor(index)}
   <li
     data-playlist-song-id={song.id}
     use:longpress={{
       onlongpress: (p) => menus[song.id]?.openAt(p),
-      disabled: reorder.isDragging
+      disabled: reorder.isDragging || selecting
     }}
     use:swipeRow={{
       side: 'leading',
       tone: 'primary',
       icon: ADD_TO_QUEUE_ICON,
       onswipe: () => queueSong(song),
-      disabled: unavailable || reorder.isDragging
+      disabled: unavailable || reorder.isDragging || selecting
     }}
     oncontextmenu={(e) => {
+      if (selecting) return;
       e.preventDefault();
       menus[song.id]?.openAt({ x: e.clientX, y: e.clientY });
     }}
     class={cn(
       'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-16 items-center pr-1 transition-colors duration-100 md:min-h-14 md:rounded-lg',
-      unavailable && 'cursor-default opacity-50 grayscale',
+      unavailable && !selecting && 'cursor-default opacity-50 grayscale',
+      isChecked && 'bg-primary/12 md:hover:bg-primary/12',
       dragging
         ? 'bg-background/95 z-10 rounded-lg shadow-lg backdrop-blur-xl'
         : reorder.isDragging && 'transition-transform duration-200 ease-out',
@@ -562,16 +661,64 @@
         "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-[''] md:after:left-[68px]"
     )}
     style:transform={offset ? `translateY(${offset}px)` : undefined}
+    {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
   >
+    {#if !compact}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={isChecked}
+        aria-label="Select {titleOf(song)}"
+        onclick={(e) => selection.handleCheckboxClick(song.id, index, e)}
+        class={cn(
+          'focus-visible:ring-ring ml-2 grid size-6 shrink-0 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
+          selecting || isChecked
+            ? 'opacity-100'
+            : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
+        )}
+      >
+        <span
+          class={cn(
+            'grid size-4 place-items-center rounded-[4px] border transition-colors',
+            isChecked
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
+          )}
+        >
+          {#if isChecked}
+            <Check class="size-3 stroke-[3]" aria-hidden="true" />
+          {/if}
+        </span>
+      </button>
+    {/if}
     <button
       type="button"
       data-row-main=""
-      disabled={unavailable}
+      disabled={unavailable && !selecting}
       title={unavailable ? 'Not downloaded' : undefined}
-      onclick={() => activate(song, index)}
+      onclick={(e) => {
+        if (selection.handleRowClick(song.id, index, e)) return;
+        activate(song, index);
+      }}
       aria-current={isLoaded ? 'true' : undefined}
+      aria-pressed={selecting ? isChecked : undefined}
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
     >
+      {#if compact && selecting}
+        <span
+          aria-hidden="true"
+          class={cn(
+            'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
+            isChecked
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-muted-foreground/50 bg-transparent'
+          )}
+        >
+          {#if isChecked}
+            <Check class="size-3 stroke-[3]" />
+          {/if}
+        </span>
+      {/if}
       <TrackRowCover
         artist={fallbackArtist(song)}
         title={song.album ?? titleOf(song)}
@@ -584,23 +731,29 @@
       <TrackRowText
         {song}
         loaded={isLoaded}
-        opensPlayer={isLoaded && compact}
+        opensPlayer={isLoaded && compact && !selecting}
         secondary={`${artistOf(song)}${song.album ? ` · ${song.album}` : ''}`}
       />
       <span class="text-muted-foreground hidden text-xs tabular-nums md:inline">
         {formatDuration(song.durationSeconds)}
       </span>
     </button>
-    <TrackRowMenu
-      bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
-      {song}
-      onplay={() => playQueue(displayedSongs, index)}
-      onremove={online && playlist && !smartPlaylist && (added.has(song.id) || !isSynced(playlist))
-        ? () => void removeSong(song)
-        : undefined}
-      triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
-      onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
-    />
+    {#if !selecting}
+      <TrackRowMenu
+        bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
+        {song}
+        onplay={() => playQueue(displayedSongs, index)}
+        onselect={() => selection.enterMode(song.id, index)}
+        onremove={online &&
+        playlist &&
+        !smartPlaylist &&
+        (added.has(song.id) || !isSynced(playlist))
+          ? () => void removeSong(song)
+          : undefined}
+        triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
+        onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
+      />
+    {/if}
     {#if isReorderable}
       <button
         type="button"
@@ -666,6 +819,29 @@
       more={online ? moreItems : undefined}
     >
       {#snippet actions()}
+        {#if displayedSongs.length > 0}
+          {#if compact}
+            <Button
+              variant={selection.active ? 'secondary' : 'ghost'}
+              size="sm"
+              onclick={toggleSelectionMode}
+              class="h-9 rounded-full px-3 text-xs font-medium"
+            >
+              {selection.active ? 'Done' : 'Select'}
+            </Button>
+          {:else}
+            <Button
+              variant={selection.active ? 'secondary' : 'ghost'}
+              size="icon"
+              aria-pressed={selection.active}
+              aria-label="Select tracks"
+              title="Select tracks"
+              onclick={toggleSelectionMode}
+            >
+              <CheckSquare />
+            </Button>
+          {/if}
+        {/if}
         {#if smartPlaylist}
           <Button
             variant="ghost"
@@ -936,6 +1112,15 @@
       {/if}
     </div>
   </ScrollArea>
+
+  <BulkTrackActionBar
+    bind:this={bulkBar}
+    {selection}
+    totalCount={displayedSongs.length}
+    removableCount={removableSelectedSongs.length}
+    onRemove={smartPlaylist ? undefined : removeSelectedSongs}
+    fallbackFocus={() => heroTitleEl}
+  />
 
   <AddTracksSheet bind:open={addTracksOpen} {playlist} />
 

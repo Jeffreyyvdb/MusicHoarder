@@ -22,9 +22,12 @@
   } from '#lib/api-client.ts';
   import { formatCount, formatRelativeTime } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { emptyListeningState } from '#lib/library/empty-library-actions.ts';
+  import { createLibraryScanController } from '#lib/library/library-route.svelte.ts';
   import {
     activityBuckets,
     activityBucketUnit,
+    buildPlayableQueue,
     dayKeyAt,
     DEFAULT_LISTENING_RANGE,
     formatDayKey,
@@ -101,6 +104,13 @@
   }
 
   const songs = $derived(songsStore.songsById);
+  const scanController = createLibraryScanController();
+  const emptyCopy = $derived(
+    emptyListeningState(page.data.user, songsStore.songs.length > 0, {
+      onScan: scanController.scan,
+      scanning: scanController.scanning
+    })
+  );
   const isEmpty = $derived(
     stats !== null &&
       stats.totals.streams === 0 &&
@@ -135,13 +145,13 @@
 
   /** Plays the library's copies of `ids` from `from`, the tap rule on a phone and a plain play at md+. */
   function playFrom(ids: number[], from: number) {
-    const playable = ids.map((id) => songs.get(id)).filter((s): s is ApiSong => s !== undefined);
-    const target = songs.get(ids[from]);
-    if (!target) return;
+    const queue = buildPlayableQueue(ids, from, songs);
+    if (!queue) return;
+    const target = queue.items[queue.startIndex];
     const start = () =>
       void playerStore.startQueue(
-        playable.map((s) => toPlayerSong(s, fallbackArtist(s))),
-        playable.indexOf(target),
+        queue.items.map((s) => toPlayerSong(s, fallbackArtist(s))),
+        queue.startIndex,
         {
           source: { label: 'Listening', href: '/listening', shuffleScope: shuffleScopes.library }
         }
@@ -236,32 +246,56 @@
   {#if playable}
     <button
       type="button"
-      class="focus-visible:ring-ring active:bg-accent flex min-h-14 w-full items-center gap-3 rounded-lg text-left focus-visible:ring-2 focus-visible:outline-hidden md:min-h-12"
+      class="focus-visible:ring-ring hover:bg-accent active:bg-accent flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-lg px-2 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden md:min-h-12"
       {onclick}
     >
-      {@render rowBody(songId, title, line, trailing)}
+      {@render rowBody(songId, title, line, trailing, true)}
     </button>
   {:else}
-    <div class="flex min-h-14 w-full items-center gap-3 md:min-h-12">
-      {@render rowBody(songId, title, line, trailing)}
+    <div class="flex min-h-14 w-full items-center gap-3 px-2 md:min-h-12">
+      {@render rowBody(songId, title, line, trailing, false)}
     </div>
   {/if}
 {/snippet}
 
-{#snippet rowBody(songId: number, title: string, line: string, trailing: string)}
+{#snippet rowBody(songId: number, title: string, line: string, trailing: string, playable: boolean)}
   <Cover
     artist={line}
     {title}
     coverUrl={coverOf(songId)}
     size={44}
-    class="size-11! shrink-0 rounded-md!"
+    class={playable
+      ? 'size-11! shrink-0 rounded-md!'
+      : 'size-11! shrink-0 rounded-md! opacity-50 grayscale'}
   />
   <span class="min-w-0 flex-1">
-    <span class="text-body block truncate md:text-sm">{title}</span>
-    <span class="text-footnote text-muted-foreground block truncate md:text-xs">{line}</span>
+    <span
+      class={playable
+        ? 'text-body block truncate md:text-sm'
+        : 'text-body text-muted-foreground block truncate md:text-sm'}
+    >
+      {title}
+    </span>
+    {#if playable}
+      <span class="text-footnote text-muted-foreground block truncate md:text-xs">{line}</span>
+    {:else}
+      <span
+        class="text-footnote text-muted-foreground-dim flex min-w-0 items-center gap-1 md:text-xs"
+      >
+        {#if line}
+          <span class="truncate">{line}</span>
+          <span aria-hidden="true" class="shrink-0">·</span>
+        {/if}
+        <span class="shrink-0">Not in library</span>
+      </span>
+    {/if}
   </span>
   {#if trailing}
-    <span class="text-footnote text-muted-foreground shrink-0 text-right tabular-nums md:text-xs">
+    <span
+      class={playable
+        ? 'text-footnote text-muted-foreground shrink-0 text-right tabular-nums md:text-xs'
+        : 'text-footnote text-muted-foreground-dim shrink-0 text-right tabular-nums md:text-xs'}
+    >
       {trailing}
     </span>
   {/if}
@@ -320,8 +354,10 @@
       {#if isEmpty}
         <EmptyState
           icon={AudioLines}
-          title="No streams recorded yet"
-          hint="MusicHoarder keeps a history of what you play from now on. Play a few tracks and your stats show up here."
+          title={emptyCopy.title}
+          hint={emptyCopy.hint}
+          action={emptyCopy.action}
+          secondaryActions={emptyCopy.secondaryActions}
         />
       {:else}
         <section aria-label="Totals">
@@ -373,7 +409,9 @@
               {#each stats.topTracks as track, i (track.songId)}
                 <li class="flex items-center gap-2">
                   <span
-                    class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
+                    class={songs.has(track.songId)
+                      ? 'text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums'
+                      : 'text-footnote text-muted-foreground-dim w-6 shrink-0 text-center tabular-nums'}
                   >
                     {i + 1}
                   </span>
@@ -472,7 +510,9 @@
                 {#each skips.topTracks as track, i (track.songId)}
                   <li class="flex items-center gap-2">
                     <span
-                      class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
+                      class={songs.has(track.songId)
+                        ? 'text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums'
+                        : 'text-footnote text-muted-foreground-dim w-6 shrink-0 text-center tabular-nums'}
                     >
                       {i + 1}
                     </span>
@@ -550,14 +590,14 @@
                     {group.label}
                   </h3>
                   <ul class="flex flex-col">
-                    {#each group.items as item, i (`${item.songId}-${item.playedAtUtc}-${i}`)}
+                    {#each group.items as item (`${item.songId}-${item.playedAtUtc}-${item.index}`)}
                       <li>
                         {@render trackRow(
                           item.songId,
                           item.title,
-                          [item.artist, item.album].filter(Boolean).join(' • '),
+                          [item.artist, item.album].filter(Boolean).join(' · '),
                           formatRelativeTime(item.playedAtUtc),
-                          () => playFrom(recentIds, recentIds.indexOf(item.songId))
+                          () => playFrom(recentIds, item.index)
                         )}
                       </li>
                     {/each}
