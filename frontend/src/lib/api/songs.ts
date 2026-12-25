@@ -1039,6 +1039,11 @@ export function rememberSongs(songs: readonly ApiSong[], sharedBy?: Grantor[]): 
   rememberFolderCovers(songs);
 }
 
+/** Keep updated grantors when the song rows themselves did not need to be replaced. */
+export function rememberGrantors(sharedBy: Grantor[]): void {
+  grantors = sharedBy;
+}
+
 /** `held` with the changes counted from it applied. */
 export function applySongChanges(held: readonly ApiSong[], changes: SongChanges): ApiSong[] {
   const gone = new Set(changes.removed);

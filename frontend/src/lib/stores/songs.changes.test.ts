@@ -165,6 +165,71 @@ describe('changes since the rows held', () => {
     expect(server.whole).toBe(1);
   });
 
+  it('refreshes row cover URLs when a patched cover replacement converges with the server delta', async () => {
+    server.rows = [
+      server.row(1, {
+        destinationPath: '/dest/a/1.flac',
+        hasCoverArt: true,
+        coverVersion: 'old-v1'
+      }),
+      server.row(2, {
+        destinationPath: '/dest/a/2.flac',
+        hasCoverArt: true,
+        coverVersion: 'old-v1'
+      })
+    ];
+    const { store, refresh } = await loaded();
+    const { rowCoverUrlForSong } = await import('#lib/api/songs.ts');
+    expect(rowCoverUrlForSong(store.songs[0])).toContain('v=old-v1');
+
+    // Matches EditTrackSheet / EditAlbumSheet: patch locally first, then silent reload.
+    store.applySongPatch(1, { hasCoverArt: true, coverVersion: 'new-v2' });
+    store.applySongPatch(2, { hasCoverArt: true, coverVersion: 'new-v2' });
+    server.edit(1, { hasCoverArt: true, coverVersion: 'new-v2' });
+    server.edit(2, { hasCoverArt: true, coverVersion: 'new-v2' });
+    await refresh();
+
+    expect(rowCoverUrlForSong(store.songs[0])).toContain('v=new-v2');
+    expect(rowCoverUrlForSong(store.songs[1])).toContain('v=new-v2');
+  });
+
+  it('updates api grantors on a grantor-rename-only delta', async () => {
+    server.grantors = [{ userId: 'g1', displayName: 'Before', songCount: 1 }];
+    const { store, refresh } = await loaded();
+    const { currentGrantors } = await import('#lib/api/songs.ts');
+    const rows = store.songs;
+    expect(currentGrantors()).toEqual([{ userId: 'g1', displayName: 'Before', songCount: 1 }]);
+
+    server.version += 1;
+    server.grantors = [{ userId: 'g1', displayName: 'After', songCount: 1 }];
+    await refresh();
+
+    expect(store.songs).toBe(rows);
+    expect(store.grantors).toEqual([{ userId: 'g1', displayName: 'After', songCount: 1 }]);
+    expect(currentGrantors()).toEqual([{ userId: 'g1', displayName: 'After', songCount: 1 }]);
+  });
+
+  it('re-asks when an in-flight delta was started before a local play or patch', async () => {
+    const { store, refresh, shown } = await loaded();
+    server.edit(1, { playCount: 1, lastPlayedAtUtc: 'P1' });
+    let release = () => {};
+    server.hold = new Promise((r) => (release = r));
+    const stale = refresh();
+
+    // A local edit + play land while `stale` (which still has the old song 2) is in flight.
+    store.applySongPatch(2, { title: 'Saved' });
+    store.notePlayed(2);
+    vi.runAllTimers();
+    server.edit(2, { title: 'Saved', playCount: 1, lastPlayedAtUtc: 'P2' });
+    server.hold = null;
+    release();
+    await stale;
+
+    expect(store.songs[1].title).toBe('Saved');
+    expect(store.playStatsOf(store.songs[1]).playCount).toBe(1);
+    expect(shown()).toEqual(server.rows);
+  });
+
   it('keeps the rows and their tag when the answer is cut off halfway, and catches up next time', async () => {
     const { store, refresh, shown } = await loaded();
     const before = plain(server.rows);

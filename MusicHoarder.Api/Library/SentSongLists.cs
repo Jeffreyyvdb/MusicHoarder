@@ -135,5 +135,11 @@ internal sealed class SentSongLists
         ExtraRows = outdated + list.Rows.Count(r => r is SharedSongRowDto);
     }
 
-    public void Forget(string tag) => _lists.RemoveAll(l => l.Tag == tag);
+    public void Forget(string tag)
+    {
+        if (_lists.RemoveAll(l => l.Tag == tag) > 0)
+            ExtraRows = _lists.Count == 0
+                ? 0
+                : _lists.Sum(l => l.Outdated) + _lists[^1].Rows.Count(r => r is SharedSongRowDto);
+    }
 }

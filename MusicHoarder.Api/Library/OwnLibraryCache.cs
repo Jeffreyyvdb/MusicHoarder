@@ -52,7 +52,14 @@ public sealed class OwnLibraryCache
     internal SentSongList? FindSent(Guid caller, string tag)
     {
         lock (_gate)
-            return _slots.GetValueOrDefault(caller)?.Sent.Find(tag);
+        {
+            if (!_slots.TryGetValue(caller, out var slot))
+                return null;
+            var found = slot.Sent.Find(tag);
+            if (found is not null)
+                slot.LastUsed = ++_clock;
+            return found;
+        }
     }
 
     internal void NoteSent(Guid caller, SentSongList list)
@@ -64,6 +71,12 @@ public sealed class OwnLibraryCache
             slot.Sent.Add(list);
             Trim(slot);
         }
+    }
+
+    internal void ConfirmSent(SentSongList list)
+    {
+        lock (_gate)
+            list.Confirmed = true;
     }
 
     internal void ForgetSent(Guid caller, string tag)

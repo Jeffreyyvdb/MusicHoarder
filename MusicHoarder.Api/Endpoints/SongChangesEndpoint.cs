@@ -77,14 +77,17 @@ internal static class SongChangesEndpoint
         // Two requests that read the same stamp share this ETag, and a write between their reads gives
         // them different rows. A stamp never comes back, so one that still stands after the read
         // vouches for the rows; otherwise nobody's changes may be counted from this ETag.
+        var confirmed = false;
         try
         {
-            sent.Confirmed = feature.Stamp == await services.GetRequiredService<ILibraryChangeStamp>()
+            confirmed = feature.Stamp == await services.GetRequiredService<ILibraryChangeStamp>()
                 .ComputeAsync(http.RequestAborted);
+            if (confirmed)
+                lists.ConfirmSent(sent);
         }
         finally
         {
-            if (!sent.Confirmed)
+            if (!confirmed)
                 lists.ForgetSent(caller, tag);
         }
         return result;

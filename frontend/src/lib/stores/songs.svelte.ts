@@ -24,6 +24,7 @@ import {
   hydrateAlbums,
   likeSong,
   mapEnrichmentStatus,
+  rememberGrantors,
   rememberSongs,
   unlikeSong,
   type AlbumQuery,
@@ -174,7 +175,7 @@ async function askForLists() {
 function stillApply({ loaded, grouped, asked }: Awaited<ReturnType<typeof askForLists>>): boolean {
   if (grouped.notModified && grouped.etag !== albumsEtag) return false;
   if (loaded.notModified) return loaded.etag === songsEtag && asked === localChanges;
-  return !('changes' in loaded) || loaded.changes.since === songsEtag;
+  return !('changes' in loaded) || (loaded.changes.since === songsEtag && asked === localChanges);
 }
 
 /** The rows as the server sent them under {@link songsEtag}. */
@@ -218,6 +219,10 @@ function applyChanges(changes: SongChanges): void {
   const sameRows =
     removed.length === 0 &&
     changed.every((row, i) => songs[at[i]]?.id === row.id) &&
+    [...serverRows].every(([id, before]) => {
+      const song = shown.get(id);
+      return song !== undefined && shownFromRow(song) === shownFromRow(before);
+    }) &&
     [...latest].every(([id, row]) => {
       const song = shown.get(id);
       return song !== undefined && shownFromRow(song) === shownFromRow(row);
@@ -232,6 +237,7 @@ function applyChanges(changes: SongChanges): void {
   if (sameRows) {
     serverRows = latest;
     showServerPlays();
+    if (changes.grantors) rememberGrantors(changes.grantors);
   } else {
     replaceSongs(applySongChanges(rowsAsSent(), changes));
     rememberSongs(songs, changes.grantors);
