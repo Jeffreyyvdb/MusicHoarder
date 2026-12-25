@@ -1204,7 +1204,8 @@ function applyCurrentGain() {
     return;
   }
 
-  el.volume = Math.max(0, Math.min(1, effective));
+  // No audio graph, so no boost to leave headroom for.
+  el.volume = Math.max(0, Math.min(1, volumeState * nextGain));
 }
 
 function onNormalizationSettingsChanged() {
