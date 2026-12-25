@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   affectedDownloadCollections,
-  formatAffectedCollections
+  formatAffectedCollections,
+  removeDownloadDescription
 } from '#lib/components/v2/remove-download-copy.ts';
 import {
   FAVOURITES_COLLECTION_ID,
@@ -53,5 +54,103 @@ describe('formatAffectedCollections', () => {
     expect(
       formatAffectedCollections(['“In Rainbows”', '“Road Trip”', 'Favourites', '“Workout”'])
     ).toBe('“In Rainbows”, “Road Trip”, and 2 other downloads');
+  });
+});
+
+describe('removeDownloadDescription', () => {
+  const picked = col(PICKED_COLLECTION_ID, 'Songs', [1]);
+  const album = col('album:1', 'In Rainbows', [1, 2]);
+  const playlist = col('playlist:1', 'Road Trip', [1]);
+  const favourites = col(FAVOURITES_COLLECTION_ID, 'Favourites', [1]);
+
+  it('uses neutral phone wording for pending downloads without named collections', () => {
+    const copy = removeDownloadDescription({
+      songId: 1,
+      songTitle: 'Nude',
+      state: 'waiting',
+      collections: [picked]
+    });
+
+    expect(copy).toBe(
+      'Removes the pending download of “Nude” from this phone. It stays in your library and requires Wi-Fi to download again.'
+    );
+  });
+
+  it('names affected collections for pending downloads', () => {
+    const copy = removeDownloadDescription({
+      songId: 1,
+      songTitle: 'Nude',
+      state: 'waiting',
+      collections: [picked, album]
+    });
+
+    expect(copy).toBe(
+      'Removes the pending download of “Nude” from “In Rainbows”. It stays in your library and requires Wi-Fi to download again.'
+    );
+  });
+
+  it('uses neutral phone wording for failed downloads without named collections', () => {
+    const copy = removeDownloadDescription({
+      songId: 1,
+      songTitle: 'Nude',
+      state: 'failed',
+      collections: [picked]
+    });
+
+    expect(copy).toBe(
+      'Removes the failed download of “Nude” from this phone. It stays in your library and requires Wi-Fi to download again.'
+    );
+  });
+
+  it('names affected collections for failed downloads', () => {
+    const copy = removeDownloadDescription({
+      songId: 1,
+      songTitle: 'Nude',
+      state: 'failed',
+      collections: [album]
+    });
+
+    expect(copy).toBe(
+      'Removes the failed download of “Nude” from “In Rainbows”. It stays in your library and requires Wi-Fi to download again.'
+    );
+  });
+
+  it('uses neutral phone wording for ready downloads in named collections', () => {
+    const copy = removeDownloadDescription({
+      songId: 1,
+      songTitle: 'Nude',
+      state: 'ready',
+      collections: [album, playlist, favourites]
+    });
+
+    expect(copy).toBe(
+      'Removes “Nude” from “In Rainbows”, “Road Trip”, and 1 other download on this phone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.'
+    );
+  });
+
+  it('uses neutral phone wording for ready downloads without named collections', () => {
+    const copy = removeDownloadDescription({
+      songId: 1,
+      songTitle: 'Nude',
+      state: 'ready',
+      collections: [picked]
+    });
+
+    expect(copy).toBe(
+      'Removes “Nude” from this phone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.'
+    );
+  });
+
+  it('uses neutral phone wording when state is null', () => {
+    const copy = removeDownloadDescription({
+      songId: 1,
+      songTitle: 'Nude',
+      state: null,
+      collections: []
+    });
+
+    expect(copy).toBe(
+      'Removes “Nude” from this phone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.'
+    );
   });
 });
