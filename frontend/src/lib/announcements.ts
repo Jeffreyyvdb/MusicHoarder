@@ -141,6 +141,20 @@ export function playlistImportPreviewAnnouncement(matched: number, total: number
   return `${matched.toLocaleString()} of ${safeTotal.toLocaleString()} ${noun} matched your library`;
 }
 
+export function playlistImportBulkSelectionAnnouncement(
+  selectedCount: number,
+  totalCount: number
+): string {
+  if (selectedCount <= 0) {
+    return 'All matched tracks deselected.';
+  }
+  if (selectedCount >= totalCount) {
+    const noun = totalCount === 1 ? 'track' : 'tracks';
+    return `All ${totalCount.toLocaleString()} matched ${noun} selected.`;
+  }
+  return `${selectedCount.toLocaleString()} of ${totalCount.toLocaleString()} matched tracks selected.`;
+}
+
 export function videoVolumeAnnouncement(level: number): string {
   const pct = Math.round(Math.max(0, Math.min(1, level)) * 100);
   return `Volume ${pct}%`;

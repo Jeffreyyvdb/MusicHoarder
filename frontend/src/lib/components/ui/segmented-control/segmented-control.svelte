@@ -16,13 +16,16 @@
   import { untrack } from 'svelte';
   import { cn } from '#lib/utils.js';
   import { glassControlsOn, glassSegments } from '#lib/glass/glass-controls.svelte.ts';
-  import { findTablistWiringWarning, segmentedPanelId, segmentedTabId } from './ids.ts';
+  import {
+    findTablistWiringWarning,
+    resolveSegmentedKeyTarget,
+    segmentedPanelId,
+    segmentedTabId
+  } from './ids.ts';
 
-  type Props = {
-    items: SegmentedControlItem<T>[];
+  type BaseProps = {
+    items: readonly SegmentedControlItem<T>[];
     value?: T;
-    /** Accessible name of the control. */
-    label: string;
     /** Use "radiogroup" for value pickers and "tablist" for panel switchers. */
     role?: 'radiogroup' | 'tablist';
     /**
@@ -30,22 +33,43 @@
      * `tabpanelProps(idPrefix, activeValue)` on the controlled panel container.
      */
     idPrefix?: string;
+    /** Disables the entire control and all segment buttons. */
+    disabled?: boolean;
     onValueChange?: (value: T) => void;
     class?: string;
   };
+
+  type Props = BaseProps &
+    (
+      | {
+          /** Accessible name of the control. */
+          label: string;
+          /** ID of an element labelling the control (applied as aria-labelledby instead of aria-label). */
+          labelledBy?: string;
+        }
+      | {
+          /** Accessible name of the control. */
+          label?: string;
+          /** ID of an element labelling the control (applied as aria-labelledby instead of aria-label). */
+          labelledBy: string;
+        }
+    );
 
   let {
     items,
     value = $bindable(),
     label,
+    labelledBy,
     role = 'tablist',
     idPrefix,
+    disabled = false,
     onValueChange,
     class: className
   }: Props = $props();
 
   const fallbackId = $props.id();
   const prefix = $derived(idPrefix ?? fallbackId);
+  const accessibleName = $derived(label ?? labelledBy ?? '');
 
   // iOS's rule for a segmented control: two to five short, equal-weight choices. More than that
   // (Settings' seven sections, say) wants a list or a tab strip — say so loudly while developing.
@@ -53,7 +77,7 @@
   // linked role="tabpanel".
   if (import.meta.env.DEV && typeof window === 'undefined') {
     untrack(() => {
-      const warning = findTablistWiringWarning(label, role, items, idPrefix);
+      const warning = findTablistWiringWarning(accessibleName, role, items, idPrefix);
       if (warning) console.error(warning);
     });
   }
@@ -62,10 +86,10 @@
     if (!import.meta.env.DEV) return;
     if (items.length > 5) {
       console.error(
-        `SegmentedControl "${label}": ${items.length} segments — use at most 5 (a list or SectionTabsV2 for more).`
+        `SegmentedControl "${accessibleName}": ${items.length} segments — use at most 5 (a list or SectionTabsV2 for more).`
       );
     }
-    const warning = findTablistWiringWarning(label, role, items, idPrefix);
+    const warning = findTablistWiringWarning(accessibleName, role, items, idPrefix);
     if (warning) console.error(warning);
   });
 
@@ -74,6 +98,7 @@
   let buttons: HTMLButtonElement[] = $state([]);
 
   function select(index: number, focus = false): void {
+    if (disabled) return;
     const item = items[index];
     if (!item || item.disabled) return;
     if (focus) buttons[index]?.focus();
@@ -86,27 +111,8 @@
   // Home/End jump to the ends. Disabled segments are skipped. Only the selected segment is in
   // the Tab order.
   function onkeydown(event: KeyboardEvent): void {
-    const n = items.length;
-    const enabled = (i: number) => !items[i]?.disabled;
-    const steps: Record<string, number> = {
-      ArrowRight: 1,
-      ArrowDown: 1,
-      ArrowLeft: -1,
-      ArrowUp: -1
-    };
-    const step = steps[event.key] ?? 0;
-    let target = -1;
-    if (step !== 0) {
-      const from = Math.max(0, selectedIndex);
-      for (let i = 1; i <= n && target < 0; i++) {
-        const candidate = (((from + step * i) % n) + n) % n;
-        if (enabled(candidate)) target = candidate;
-      }
-    } else if (event.key === 'Home') {
-      for (let i = 0; i < n && target < 0; i++) if (enabled(i)) target = i;
-    } else if (event.key === 'End') {
-      for (let i = n - 1; i >= 0 && target < 0; i--) if (enabled(i)) target = i;
-    }
+    if (disabled) return;
+    const target = resolveSegmentedKeyTarget(event.key, selectedIndex, items, disabled);
     if (target < 0) return;
     event.preventDefault();
     select(target, true);
@@ -120,7 +126,9 @@
 	-->
   <div
     {role}
-    aria-label={label}
+    aria-label={labelledBy ? undefined : label}
+    aria-labelledby={labelledBy}
+    aria-disabled={disabled ? 'true' : undefined}
     data-slot="segmented-control"
     class={cn(
       'bg-muted relative grid min-h-8 w-full auto-cols-fr grid-flow-col rounded-[9px] p-0.5 select-none forced-colors:border',
@@ -151,11 +159,11 @@
             (idPrefix && selected ? segmentedPanelId(prefix, item.value) : undefined))
           : undefined}
         tabindex={selected || (selectedIndex < 0 && i === 0) ? 0 : -1}
-        disabled={item.disabled}
+        disabled={disabled || item.disabled}
         data-state={selected ? 'active' : 'inactive'}
         class={cn(
-          'focus-visible:ring-ring text-subheadline md:text-nav relative z-10 flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[7px] px-2 font-semibold transition-colors after:absolute after:inset-x-0 after:inset-y-0 focus-visible:ring-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:leading-4 md:font-medium pointer-coarse:after:-inset-y-2',
-          selected ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+          'focus-ring text-subheadline md:text-nav relative z-10 flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[7px] px-2 font-semibold transition-colors after:absolute after:inset-x-0 after:inset-y-0 focus-visible:z-20 disabled:cursor-not-allowed disabled:opacity-50 md:leading-4 md:font-medium pointer-coarse:after:-inset-y-2',
+          selected ? 'text-foreground' : 'text-muted-foreground enabled:hover:text-foreground'
         )}
         onclick={() => select(i)}
         {onkeydown}

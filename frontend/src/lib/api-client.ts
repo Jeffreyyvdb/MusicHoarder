@@ -128,6 +128,7 @@ import {
   removePushSubscription,
   savePushDevice,
   savePushSubscription,
+  type AppAlertCategory,
   type PushConfig,
   type PushDevice
 } from '#lib/api/push.ts';
@@ -319,6 +320,7 @@ export {
   type PlaylistSourceType,
   type PlaylistsResponse,
   type ProgressSnapshot,
+  type AppAlertCategory,
   type PushConfig,
   type PushDevice,
   type QualityProgress,
@@ -3367,12 +3369,16 @@ export async function regenerateExportedPlaylists(): Promise<PlaylistExportQueue
 // Playlists API (MusicHoarder's own playlists, and one per collected Spotify/Deezer/YouTube playlist)
 // ---------------------------------------------------------------------------
 
-export async function previewPlaylistImport(file: File): Promise<PlaylistImportPreview> {
+export async function previewPlaylistImport(
+  file: File,
+  signal?: AbortSignal
+): Promise<PlaylistImportPreview> {
   const form = new FormData();
   form.append('file', file, file.name);
   return requestJson<PlaylistImportPreview>('/api/playlists/import/preview', {
     method: 'POST',
-    body: form
+    body: form,
+    signal
   });
 }
 

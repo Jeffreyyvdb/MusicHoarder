@@ -2,7 +2,9 @@ import {
   Compass,
   FileUp,
   FolderOpen,
+  Library,
   Link2,
+  ListMusic,
   MessageCircle,
   Music2,
   ScanLine,
@@ -15,7 +17,13 @@ import type { SessionUser } from '#lib/auth/session-types.ts';
 import type { EmptyStateAction } from '#lib/components/ui/empty-state/index.ts';
 import { offersChats, offersMusicSources } from '#lib/native/ios-limits.ts';
 
-export type EmptyLibrarySurface = 'overview' | 'tracks' | 'albums' | 'artists';
+export type EmptyLibrarySurface =
+  | 'overview'
+  | 'tracks'
+  | 'albums'
+  | 'artists'
+  | 'stats'
+  | 'directories';
 
 export type EmptyLibraryAudience =
   | Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'>
@@ -46,12 +54,14 @@ const SURFACE_TITLES: Record<EmptyLibrarySurface, string> = {
   overview: 'Your library is empty',
   tracks: 'No tracks yet',
   albums: 'No albums yet',
-  artists: 'No artists yet'
+  artists: 'No artists yet',
+  stats: 'Nothing indexed yet',
+  directories: 'No tracks indexed yet'
 };
 
 /**
  * Resolves the role-aware empty-library title, hint, primary action, and secondary links for
- * `/overview`, `/library`, `/tracks`, and `/artists`.
+ * `/overview`, `/library`, `/tracks`, `/artists`, `/stats`, and `/directories`.
  *
  * Every link emitted here matches `isPathAllowedFor` in `#lib/nav.ts`, and mutating actions
  * (`Scan library`, `Add from link`) are hidden for the read-only demo account.
@@ -102,12 +112,46 @@ export function emptyLibraryState(
           href: '/pipeline'
         };
 
+    const isManageSurface = surface === 'stats' || surface === 'directories';
+    const pipelineLink: EmptyStateAction[] = handlers.onScan
+      ? [{ label: 'Open Pipeline', icon: Workflow, href: '/pipeline' }]
+      : [];
+
     if (!offersMusicSources()) {
       return {
         title,
-        hint: 'Scan your source folders to build your library.',
+        hint:
+          surface === 'stats'
+            ? 'Scan your source folders to build your library, or open Pipeline to follow progress.'
+            : surface === 'directories'
+              ? 'Folders appear here once a scan has read your source library, or open Pipeline to follow progress.'
+              : 'Scan your source folders to build your library.',
         action,
-        secondaryActions: []
+        secondaryActions: isManageSurface ? pipelineLink : []
+      };
+    }
+
+    if (isManageSurface) {
+      return {
+        title,
+        hint:
+          surface === 'stats'
+            ? 'Scan your source folders to build your library, or open Pipeline to follow progress.'
+            : 'Folders appear here once a scan has read your source library, or open Pipeline to follow progress.',
+        action,
+        secondaryActions: [
+          {
+            label: 'Check source folders',
+            icon: FolderOpen,
+            href: '/settings?tab=sources'
+          },
+          ...pipelineLink,
+          {
+            label: 'Connect Spotify',
+            icon: Music2,
+            href: '/spotify'
+          }
+        ]
       };
     }
 
@@ -194,4 +238,40 @@ export function emptyLibraryState(
     },
     secondaryActions: []
   };
+}
+
+/**
+ * Resolves the role-aware empty-listening title, hint, primary action, and secondary links for
+ * `/listening`. When playable tracks already exist in the library, guides the user to play from
+ * Library or My tracks; when the library itself is empty, delegates to `emptyLibraryState`.
+ */
+export function emptyListeningState(
+  user: EmptyLibraryAudience,
+  hasTracks: boolean,
+  handlers: EmptyLibraryHandlers = {}
+): EmptyLibraryCopy {
+  const title = 'No streams recorded yet';
+
+  if (hasTracks) {
+    return {
+      title,
+      hint: 'MusicHoarder keeps a history of what you play from now on. Play a few tracks and your stats show up here.',
+      action: {
+        label: 'Browse Library',
+        icon: Library,
+        variant: 'default',
+        href: '/library'
+      },
+      secondaryActions: [
+        {
+          label: 'Browse My tracks',
+          icon: ListMusic,
+          href: '/tracks'
+        }
+      ]
+    };
+  }
+
+  const base = emptyLibraryState(user, 'overview', handlers);
+  return { ...base, title };
 }
