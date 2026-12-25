@@ -1022,12 +1022,12 @@ public class LibraryBuilderService(
         CancellationToken ct)
     {
         // Only the logical albums this batch actually touches (Matched, released tracks) get an election.
-        var batchKeys = batchCandidates
+        var electing = batchCandidates
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched && !s.IsUnreleased)
-            .Select(AlbumGroupKey.For)
-            .Where(k => k is not null)
-            .Select(k => k!)
-            .ToHashSet();
+            .Select(s => (Song: s, Key: AlbumGroupKey.For(s)))
+            .Where(x => x.Key is not null)
+            .ToList();
+        var batchKeys = electing.Select(x => x.Key!).ToHashSet();
 
         var map = new Dictionary<AlbumGroupKey, AlbumIdentity>();
         if (batchKeys.Count == 0)
@@ -1035,9 +1035,15 @@ public class LibraryBuilderService(
             return map;
         }
 
-        var allMembers = await db.Songs
+        // Every member of a logical album has the same NormalizedAlbumKey (AlbumGroupKey.ComputeAlbumKey
+        // starts with it), so read only those titles: reading the library here made a first build quadratic.
+        // Never narrow by NormalizedArtistKey: AlbumGroupKey folds collaborators and compilations.
+        var ownerIds = batchKeys.Select(k => k.OwnerUserId).Distinct().ToList();
+        var albumKeys = electing.Select(x => x.Song.NormalizedAlbumKey).Distinct().ToList();
+        var members = await db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
+            .Where(s => ownerIds.Contains(s.OwnerUserId) && albumKeys.Contains(s.NormalizedAlbumKey))
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
             // AlbumGroupKey carries OwnerUserId, so a demo album can't cross into an owner's election;
             // excluded anyway since demo rows never build.
@@ -1047,7 +1053,7 @@ public class LibraryBuilderService(
             .WithOnly(db, AlbumElectionColumns)
             .ToListAsync(ct);
 
-        var grouped = allMembers
+        var grouped = members
             .Select(s => (Key: AlbumGroupKey.For(s), Song: s))
             .Where(x => x.Key is not null && batchKeys.Contains(x.Key!))
             .GroupBy(x => x.Key!, x => x.Song);
