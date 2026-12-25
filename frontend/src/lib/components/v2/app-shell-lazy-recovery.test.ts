@@ -238,4 +238,76 @@ describe('AppShellV2 lazy chrome recovery fallbacks', () => {
 
     expect(body).not.toContain('data-mh-mini-error');
   });
+
+  it('hides the MiniPlayer fallback bar when no song is active or the panel is mounted', () => {
+    currentSong = null;
+    miniPlayerMode = 'fallback';
+
+    const noSongRender = render(AppShellV2, { props: { children: emptyChildren } });
+    expect(noSongRender.body).not.toContain('data-mh-mini-fallback');
+
+    currentSong = { id: 42, title: 'Midnight City', artist: 'M83' };
+    isPanelMounted = true;
+
+    const mountedRender = render(AppShellV2, { props: { children: emptyChildren } });
+    expect(mountedRender.body).not.toContain('data-mh-mini-fallback');
+  });
+
+  it('omits the artist separator in the fallback subtitle when the song has no artist', () => {
+    currentSong = { id: 42, title: 'Untitled Demo', artist: '' };
+    playbackStatus = 'paused';
+    miniPlayerMode = 'fallback';
+
+    const { body } = render(AppShellV2, { props: { children: emptyChildren } });
+
+    expect(body).toContain('data-mh-mini-fallback');
+    expect(body).toContain('role="status"');
+    expect(body).toContain('aria-live="polite"');
+    expect(body).toContain('Untitled Demo');
+    expect(body).toContain('Loading player…');
+    expect(body).not.toContain('· Loading player…');
+  });
+
+  it('renders non-chunk MiniPlayer error copy without Reload app or aria-live', () => {
+    currentSong = { id: 42, title: 'Midnight City', artist: 'M83' };
+    playbackStatus = 'paused';
+    miniPlayerMode = 'error';
+    simulatedErrorInfo = {
+      error: new Error('Offline'),
+      isChunkError: false,
+      updateReady: false,
+      reload: vi.fn()
+    };
+
+    const { body } = render(AppShellV2, { props: { children: emptyChildren } });
+
+    expect(body).toContain('data-mh-mini-error');
+    expect(body).toContain('role="alert"');
+    expect(body).not.toContain('aria-live="polite"');
+    expect(body).toContain('Couldn’t load full player');
+    expect(body).toContain('Retry');
+    expect(body).not.toContain('Reload app');
+  });
+
+  it('applies mobile safe-area positioning and variant padding on mobile viewports', () => {
+    mobileFlag = true;
+    currentSong = { id: 42, title: 'Midnight City', artist: 'M83' };
+
+    miniPlayerMode = 'fallback';
+    const fallbackRender = render(AppShellV2, { props: { children: emptyChildren } });
+    expect(fallbackRender.body).toContain('data-mh-mini-fallback');
+    expect(fallbackRender.body).toContain('gap-3');
+    expect(fallbackRender.body).toContain('px-3.5');
+    expect(fallbackRender.body).toContain('bottom-(--mh-player-bottom)');
+    expect(fallbackRender.body).toContain('rounded-full');
+
+    miniPlayerMode = 'error';
+    const errorRender = render(AppShellV2, { props: { children: emptyChildren } });
+    expect(errorRender.body).toContain('data-mh-mini-error');
+    expect(errorRender.body).toContain('gap-2');
+    expect(errorRender.body).toContain('px-3');
+    expect(errorRender.body).not.toContain('px-3.5');
+    expect(errorRender.body).toContain('bottom-(--mh-player-bottom)');
+    expect(errorRender.body).toContain('rounded-full');
+  });
 });

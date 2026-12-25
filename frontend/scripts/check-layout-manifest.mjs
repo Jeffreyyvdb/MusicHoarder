@@ -30,7 +30,6 @@ while (queue.length > 0) {
 
 const expectedDynamicModules = [
   'src/lib/components/v2/AccountPanel.svelte',
-  'src/lib/components/v2/AccountButtonDesktopMenu.svelte',
   'src/lib/components/v2/AppSidebarV2.svelte',
   'src/lib/components/v2/ChangeServerDialogs.svelte',
   'src/lib/components/v2/SongDetailHost.svelte',
@@ -47,7 +46,7 @@ const expectedDynamicModules = [
 
 const forbiddenInStaticGraph = [
   'AccountPanel.svelte',
-  'AccountButtonDesktopMenu.svelte',
+  'dropdown-menu/index.ts',
   'AppSidebarV2.svelte',
   'ChangeServerDialogs.svelte',
   'SongDetailHost.svelte',

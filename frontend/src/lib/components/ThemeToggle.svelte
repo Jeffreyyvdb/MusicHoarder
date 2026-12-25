@@ -36,7 +36,7 @@
 
   const variantClasses = $derived(
     variant === 'outline'
-      ? 'border-border bg-background/80 backdrop-blur-sm shadow-sm hover:bg-accent'
+      ? 'border-control-border bg-background/80 backdrop-blur-sm shadow-sm hover:bg-accent'
       : 'border-transparent hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground'
   );
 
