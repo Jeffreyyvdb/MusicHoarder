@@ -83,7 +83,15 @@ jobs:
           cutoff=$(date -u -d "-${COOLDOWN_DAYS} days" +%s)
           summary=()
 
-          current() { grep -m1 -E "^ARG $1=" Dockerfile | cut -d= -f2; }
+          arg_in_file() {
+            local file="$1" key="$2"
+            grep -m1 -E "^ARG ${key}=" "$file" | cut -d= -f2 || true
+          }
+
+          arg_in_ref() {
+            local ref="$1" file="$2" key="$3"
+            git show "${ref}:${file}" 2>/dev/null | grep -m1 -E "^ARG ${key}=" | cut -d= -f2 || true
+          }
 
           # Prints the newest release tag older than the cooldown, or nothing.
           settled_tag() {
@@ -110,27 +118,79 @@ jobs:
             done
           }
 
+          fetch_checksum() {
+            local tool="$1" version="$2" sha=""
+            case "$tool" in
+              yt-dlp)
+                sha=$(curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${version}/SHA2-256SUMS" | awk '$2 == "yt-dlp_linux" { print $1 }')
+                ;;
+              deno)
+                sha=$(curl -fsSL "https://github.com/denoland/deno/releases/download/${version}/deno-x86_64-unknown-linux-gnu.zip.sha256sum" | awk '{ print $1 }')
+                ;;
+            esac
+            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::No checksum for ${tool} ${version}"; exit 1; }
+            printf '%s\n' "$sha"
+          }
+
+          # Reconciles both Dockerfiles for a single tool: advances to a settled release when newer
+          # than both files, or reconciles cross-file drift up to the newer hand-set pin without
+          # downgrading it.
+          sync_tool() {
+            local tool="$1" ver_key="$2" sha_key="$3" settled="$4"
+            local v1 s1 v2 s2 highest_ver highest_sha target_ver target_sha
+            v1=$(arg_in_file Dockerfile "$ver_key")
+            s1=$(arg_in_file Dockerfile "$sha_key")
+            v2=$(arg_in_file Dockerfile.api-base "$ver_key")
+            s2=$(arg_in_file Dockerfile.api-base "$sha_key")
+
+            if [ -z "$v1" ] && [ -z "$v2" ]; then
+              highest_ver=""
+              highest_sha=""
+            elif [ -z "$v2" ] || newer "$v1" "$v2"; then
+              highest_ver="$v1"
+              highest_sha="$s1"
+            elif [ -z "$v1" ] || newer "$v2" "$v1"; then
+              highest_ver="$v2"
+              highest_sha="$s2"
+            else
+              highest_ver="$v1"
+              if [ "$s1" = "$s2" ]; then
+                highest_sha="$s1"
+              else
+                highest_sha=""
+              fi
+            fi
+
+            if [ -n "$settled" ] && { [ -z "$highest_ver" ] || newer "$settled" "$highest_ver"; }; then
+              target_ver="$settled"
+              target_sha=$(fetch_checksum "$tool" "$target_ver")
+              set_arg "$ver_key" "$target_ver"
+              set_arg "$sha_key" "$target_sha"
+              summary+=("$tool $target_ver")
+            elif [ "$v1" != "$v2" ] || [ "$s1" != "$s2" ]; then
+              target_ver="$highest_ver"
+              if [[ "$highest_sha" =~ ^[0-9a-f]{64}$ ]]; then
+                target_sha="$highest_sha"
+              else
+                target_sha=$(fetch_checksum "$tool" "$target_ver")
+              fi
+              set_arg "$ver_key" "$target_ver"
+              set_arg "$sha_key" "$target_sha"
+              summary+=("$tool $target_ver")
+            fi
+          }
+
           ytdlp=$(settled_tag yt-dlp/yt-dlp)
           if [ -n "$ytdlp" ]; then
             [[ "$ytdlp" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]] || { echo "::error::Unexpected yt-dlp tag: $ytdlp"; exit 1; }
-            if newer "$ytdlp" "$(current YTDLP_VERSION)"; then
-              sha=$(curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${ytdlp}/SHA2-256SUMS" | awk '$2 == "yt-dlp_linux" { print $1 }')
-              [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for yt-dlp_linux in $ytdlp"; exit 1; }
-              set_arg YTDLP_VERSION "$ytdlp"; set_arg YTDLP_SHA256 "$sha"
-              summary+=("yt-dlp $ytdlp")
-            fi
           fi
+          sync_tool yt-dlp YTDLP_VERSION YTDLP_SHA256 "$ytdlp"
 
           deno=$(settled_tag denoland/deno)
           if [ -n "$deno" ]; then
             [[ "$deno" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected deno tag: $deno"; exit 1; }
-            if newer "$deno" "$(current DENO_VERSION)"; then
-              sha=$(curl -fsSL "https://github.com/denoland/deno/releases/download/${deno}/deno-x86_64-unknown-linux-gnu.zip.sha256sum" | awk '{ print $1 }')
-              [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for deno $deno"; exit 1; }
-              set_arg DENO_VERSION "$deno"; set_arg DENO_SHA256 "$sha"
-              summary+=("deno $deno")
-            fi
           fi
+          sync_tool deno DENO_VERSION DENO_SHA256 "$deno"
 
           if [ ${#summary[@]} -eq 0 ]; then
             echo "Pins are current."
@@ -141,20 +201,29 @@ jobs:
           joined=$(IFS=,; echo "${summary[*]}")
           joined=${joined//,/ and }
           branch="$ROLLING_BRANCH"
-          desired_ytdlp=$(current YTDLP_VERSION)
-          desired_deno=$(current DENO_VERSION)
+          desired_ytdlp=$(arg_in_file Dockerfile YTDLP_VERSION)
+          desired_deno=$(arg_in_file Dockerfile DENO_VERSION)
           open_pr=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // empty')
 
           if [ -n "$open_pr" ]; then
             git fetch --no-tags --depth=1 origin "$branch"
-            pr_ytdlp=$(git show FETCH_HEAD:Dockerfile | grep -m1 -E '^ARG YTDLP_VERSION=' | cut -d= -f2 || true)
-            pr_deno=$(git show FETCH_HEAD:Dockerfile | grep -m1 -E '^ARG DENO_VERSION=' | cut -d= -f2 || true)
-            if [ "$pr_ytdlp" = "$desired_ytdlp" ] && [ "$pr_deno" = "$desired_deno" ]; then
-              echo "Open PR #${open_pr} on ${branch} already pins yt-dlp ${desired_ytdlp} and deno ${desired_deno}; skipping."
+            pr_matches=true
+            for f in "${files[@]}"; do
+              for key in YTDLP_VERSION YTDLP_SHA256 DENO_VERSION DENO_SHA256; do
+                desired_val=$(arg_in_file "$f" "$key")
+                pr_val=$(arg_in_ref FETCH_HEAD "$f" "$key")
+                if [ "$pr_val" != "$desired_val" ]; then
+                  pr_matches=false
+                  break 2
+                fi
+              done
+            done
+            if [ "$pr_matches" = "true" ]; then
+              echo "Open PR #${open_pr} on ${branch} already pins yt-dlp ${desired_ytdlp} and deno ${desired_deno} in both Dockerfiles; skipping."
               echo "changed=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "Open PR #${open_pr} on ${branch} has older pins (yt-dlp ${pr_ytdlp}, deno ${pr_deno}); updating to yt-dlp ${desired_ytdlp} and deno ${desired_deno}."
+            echo "Open PR #${open_pr} on ${branch} differs from desired pins (yt-dlp ${desired_ytdlp}, deno ${desired_deno}); updating."
           fi
 
           {
