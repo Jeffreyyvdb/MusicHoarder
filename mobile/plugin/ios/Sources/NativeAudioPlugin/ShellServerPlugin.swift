@@ -3,8 +3,8 @@ import Foundation
 
 /// Which MusicHoarder server the app loads. The app ships without one (a build may still name a
 /// default, `MH_SERVER_URL`), so the bundled page asks for an address and hands it here. The app
-/// itself reads the choice when it builds its web view (`CapacitorView.swift`), under the same
-/// key: change both together.
+/// itself reads and validates the choice when it builds its web view (`CapacitorView.swift`)
+/// using `ShellServerPlugin.storageKey` and `ShellServerPlugin.isAllowedServerURL(_:)`.
 ///
 /// The web side is `mobile/www/index.html` and `frontend/src/lib/native/shell.ts`.
 @objc(ShellServerPlugin)
@@ -19,7 +19,7 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     /// UserDefaults key of the chosen server's origin. Read by the app's ServerBridgeViewController (CapacitorView.swift).
-    static let storageKey = "MusicHoarderServerURL"
+    public static let storageKey = "MusicHoarderServerURL"
     /// Posted (after the call resolves) to make the app build its web view again for the choice.
     static let changedNotification = Notification.Name("MusicHoarderServerChanged")
 
@@ -147,6 +147,16 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         parts.host = host.contains(":") ? "[\(host)]" : host
         parts.port = url.port
         return parts.url
+    }
+
+    /// Matches `parse(_:)`: https for any host, or plain http for private LAN hosts (RFC 1918,
+    /// RFC 4193, link-local, Tailscale CGNAT, loopback, and `.local` names).
+    public static func isAllowedServerURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        if scheme == "https" { return true }
+        guard scheme == "http" else { return false }
+        return isPrivateLanHost(host)
     }
 
     static func isPrivateLanHost(_ host: String) -> Bool {
