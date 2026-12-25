@@ -243,7 +243,7 @@
   const CHIP_TITLE = $derived<Record<ChipKey, string>>({
     'spotify-liked': 'Tracks you own that are saved in your Spotify Liked Songs, newest save first',
     'mh-liked': 'Tracks you added to your favourites here — independent of Spotify',
-    downloaded: 'Tracks downloaded to this iPhone for offline listening',
+    downloaded: 'Tracks downloaded to this phone for offline listening',
     local:
       'Files a scan found already sitting in your source library, rather than something MusicHoarder downloaded. Includes ones still waiting on review.',
     added: 'Tracks you imported yourself from a URL',
@@ -544,7 +544,7 @@
     <EmptyState
       icon={ArrowDownToLine}
       title="No downloaded tracks"
-      hint="Download an album, playlist, or song to play it on this iPhone without a connection."
+      hint="Download an album, playlist, or song to play it on this phone without a connection."
       action={{ label: 'Show My tracks', onclick: () => listView.clearFilters() }}
     />
   {:else if listView.hasFilters}
