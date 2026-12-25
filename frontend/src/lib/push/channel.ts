@@ -5,6 +5,8 @@
  * else goes through its functions, so no caller asks which it is.
  */
 
+import type { AppAlertCategory } from '#lib/api/push.ts';
+
 export type PushState =
   /** This browser cannot receive push at all. */
   | 'unsupported'
@@ -17,12 +19,23 @@ export type PushState =
   | 'off'
   | 'on';
 
+export interface PushStatus {
+  state: PushState;
+  /**
+   * Alert categories the server reports this account can receive in the native iOS app, or `null`
+   * when the channel does not filter by app categories (Web Push) or an older server omitted them.
+   */
+  appAlertCategories: AppAlertCategory[] | null;
+}
+
 export interface PushChannel {
   /**
    * Where this device stands. `wanted` is whether the signed-in account turned notifications on
    * here: without it the answer is never `'on'`.
    */
   state(wanted: boolean): Promise<PushState>;
+  /** Where this device stands alongside server-reported app alert eligibility when available. */
+  status?(wanted: boolean): Promise<PushStatus>;
   /**
    * Ask for permission if needed, register this device and save it for `userId`. The server
    * refuses the save when another account is signed in by the time it arrives (an account switch

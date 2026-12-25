@@ -38,7 +38,7 @@
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
-  import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
+  import { canTogglePlaybackWithSpace, resolveGlobalPlaybackShortcut } from '#lib/keyboard.ts';
   import { can, canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
   import { fetchCurrentUser } from '#lib/api/auth.ts';
@@ -168,6 +168,11 @@
     if (!offlineStore.active) sessionWatch.poke();
   });
 
+  const SEEK_STEP_SECONDS = 10;
+  const VOLUME_STEP = 0.05;
+
+  let shortcutHelpOpen = $state(false);
+
   // Space plays and pauses, as it does in every media app — but only when nothing else claims the
   // key (shared guard in `#lib/keyboard.ts`). Scrolling the page with Space is given up only while
   // something is loaded to play.
@@ -177,7 +182,9 @@
 
   // Global Cmd/Ctrl+K opens the "search everywhere" command palette; Cmd/Ctrl+I
   // toggles the song-detail overlay for the now-playing track (mirrors the nav
-  // sidebar's Cmd/Ctrl+B, which is desktop-only).
+  // sidebar's Cmd/Ctrl+B, which is desktop-only). Single-key playback shortcuts,
+  // Shift+Arrow volume steps, `/` search, and `?` / `Cmd/Ctrl+/` shortcut help
+  // are resolved via `resolveGlobalPlaybackShortcut`.
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey) {
@@ -185,15 +192,76 @@
         if (key === 'k') {
           e.preventDefault();
           commandPalette.toggle();
-        } else if (key === 'i') {
+          return;
+        }
+        if (key === 'i') {
           e.preventDefault();
           songDetail.toggle();
+          return;
         }
-        return;
       }
       if (spaceTogglesPlayback(e)) {
         e.preventDefault();
         playerStore.togglePlay();
+        return;
+      }
+
+      const action = resolveGlobalPlaybackShortcut(e);
+      if (!action) return;
+
+      switch (action) {
+        case 'nextTrack':
+          if (!playerStore.hasNext) return;
+          e.preventDefault();
+          playerStore.playNext();
+          break;
+        case 'previousTrack':
+          if (!playerStore.hasPrevious) return;
+          e.preventDefault();
+          playerStore.playPrevious();
+          break;
+        case 'seekBackward':
+        case 'seekForward': {
+          if (playerStore.currentSong == null) return;
+          e.preventDefault();
+          const max = Number.isFinite(playerStore.duration) ? Math.max(0, playerStore.duration) : 0;
+          const delta = action === 'seekForward' ? SEEK_STEP_SECONDS : -SEEK_STEP_SECONDS;
+          const target = Math.max(0, Math.min(max, playerStore.currentTime + delta));
+          playerStore.seek(target);
+          break;
+        }
+        case 'volumeUp':
+        case 'volumeDown': {
+          if (!playerStore.speedAdjustable) return;
+          e.preventDefault();
+          const delta = action === 'volumeUp' ? VOLUME_STEP : -VOLUME_STEP;
+          const nextVolume = Math.round((playerStore.volume + delta) * 100) / 100;
+          playerStore.setVolume(nextVolume);
+          break;
+        }
+        case 'toggleMute':
+          if (!playerStore.speedAdjustable) return;
+          e.preventDefault();
+          playerStore.toggleMute();
+          break;
+        case 'toggleShuffle':
+          if (!playerStore.shuffleAvailable) return;
+          e.preventDefault();
+          playerStore.toggleShuffle();
+          break;
+        case 'cycleRepeat':
+          if (!playerStore.repeatAvailable) return;
+          e.preventDefault();
+          playerStore.cycleRepeat();
+          break;
+        case 'openSearch':
+          e.preventDefault();
+          commandPalette.setOpen(true);
+          break;
+        case 'toggleShortcutHelp':
+          e.preventDefault();
+          shortcutHelpOpen = !shortcutHelpOpen;
+          break;
       }
     }
     window.addEventListener('keydown', onKeydown);
@@ -547,6 +615,15 @@
   load={loadCommandPalette}
   onError={() => commandPalette.setOpen(false)}
 />
+<LazyOverlay
+  active={shortcutHelpOpen}
+  load={() => import('#lib/components/ShortcutHelpDialog.svelte')}
+  onError={() => (shortcutHelpOpen = false)}
+>
+  {#snippet children(ShortcutHelpDialog)}
+    <ShortcutHelpDialog bind:open={shortcutHelpOpen} />
+  {/snippet}
+</LazyOverlay>
 <LazyOverlay
   active={sendTo.open}
   load={() => import('#lib/components/chat/SendToSheet.svelte')}
