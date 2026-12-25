@@ -20,7 +20,9 @@ const NOT_REPORTED = [
   'POST /api/playlists/import/preview',
   // The first half of a passkey ceremony
   'POST /api/auth/webauthn/register/begin',
-  'POST /api/auth/webauthn/authenticate/begin'
+  'POST /api/auth/webauthn/authenticate/begin',
+  // Background polling while waiting for Quick Connect approval
+  'POST /api/auth/quick-connect/poll'
 ];
 
 /** Calls whose path comes in as an argument: `METHOD` and the function that makes them. */

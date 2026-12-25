@@ -80,6 +80,7 @@ interface HarnessOptions {
   allowLocalNetworkGranted?: boolean;
   fetchResult?: 'resolve' | 'reject';
   setServerResult?: { ok: true } | { ok: false; code: string };
+  pendingPairing?: { url: string | null; token: string | null } | null;
 }
 
 async function mountShell(options: HarnessOptions = {}) {
@@ -92,7 +93,8 @@ async function mountShell(options: HarnessOptions = {}) {
     checkServerStatus = 'ok',
     allowLocalNetworkGranted = true,
     fetchResult = 'resolve',
-    setServerResult = { ok: true }
+    setServerResult = { ok: true },
+    pendingPairing = null
   } = options;
 
   const elements = {
@@ -107,6 +109,17 @@ async function mountShell(options: HarnessOptions = {}) {
     error: makeElement('error', false),
     submit: makeElement('submit', false),
     cancel: makeElement('cancel', true),
+    'pairing-section': makeElement('pairing-section', false),
+    'scan-qr': makeElement('scan-qr', false),
+    'quick-connect': makeElement('quick-connect', false),
+    'qr-panel': makeElement('qr-panel', true),
+    'qr-video-wrap': makeElement('qr-video-wrap', true),
+    'qr-video': makeElement('qr-video', false),
+    'qr-status': makeElement('qr-status', false),
+    'qr-link-input': makeElement('qr-link-input', false),
+    'qr-error': makeElement('qr-error', false),
+    'qr-link-apply': makeElement('qr-link-apply', false),
+    'qr-close': makeElement('qr-close', false),
     retry: makeElement('retry', false),
     other: makeElement('other', false),
     'offline-reason': makeElement('offline-reason', false),
@@ -125,7 +138,8 @@ async function mountShell(options: HarnessOptions = {}) {
     { name: 'getServer' },
     { name: 'setServer' },
     { name: 'clearServer' },
-    ...(hasCheckServer ? [{ name: 'checkServer' }] : [])
+    ...(hasCheckServer ? [{ name: 'checkServer' }] : []),
+    ...(pendingPairing ? [{ name: 'takePendingPairing' }] : [])
   ];
   const headers: { name: string; methods?: { name: string }[] }[] = [
     { name: 'ShellServer', methods: shellMethods },
@@ -150,6 +164,9 @@ async function mountShell(options: HarnessOptions = {}) {
           return setServerResult.ok
             ? Promise.resolve({})
             : Promise.reject({ code: setServerResult.code });
+        }
+        if (pluginName === 'ShellServer' && method === 'takePendingPairing') {
+          return Promise.resolve(pendingPairing ?? { url: null, token: null });
         }
         return Promise.resolve({});
       }
@@ -435,5 +452,80 @@ describe('mobile/www/index.html server verification', () => {
     expect(elements.error.textContent).toContain('https');
     expect(elements.submit.disabled).toBe(false);
     expect(elements.submit.textContent).toBe('Continue');
+  });
+
+  test('pending private-LAN HTTP pairing shows local HTTP notice before calling setServer with /auth/pair', async () => {
+    const { elements, calls } = await mountShell({
+      server: null,
+      hasDownloads: false,
+      pendingPairing: { url: 'http://192.168.1.50:3000', token: 'tok-lan-123' }
+    });
+
+    expect(elements['local-http-notice'].hidden).toBe(false);
+    expect(elements.address.value).toBe('http://192.168.1.50:3000');
+    expect(calls.some((c) => c.method === 'setServer')).toBe(false);
+
+    elements.connect.dispatch('submit', { preventDefault() {} });
+    await flush();
+
+    expect(calls).toContainEqual({
+      plugin: 'ShellServer',
+      method: 'setServer',
+      options: {
+        url: 'http://192.168.1.50:3000',
+        startPath: '/auth/pair?token=tok-lan-123&source=native'
+      }
+    });
+  });
+
+  test('QR pairing link rejects public http and accepts https with /auth/pair startPath', async () => {
+    const { elements, calls } = await mountShell({ server: null, hasDownloads: false });
+
+    elements['scan-qr'].click();
+    expect(elements['qr-panel'].hidden).toBe(false);
+
+    // Public plain HTTP is rejected without calling setServer.
+    elements['qr-link-input'].value =
+      'musichoarder://pair?url=http%3A%2F%2Fmusic.example.com&token=bad-tok';
+    elements['qr-link-apply'].click();
+    await flush();
+    expect(elements['qr-error'].textContent).toContain('https');
+    expect(calls.some((c) => c.method === 'setServer')).toBe(false);
+
+    // HTTPS pairing link connects directly with /auth/pair startPath.
+    elements['qr-link-input'].value =
+      'musichoarder://pair?url=https%3A%2F%2Fmusic.example.com&token=good-tok';
+    elements['qr-link-apply'].click();
+    await flush();
+    expect(calls).toContainEqual({
+      plugin: 'ShellServer',
+      method: 'setServer',
+      options: {
+        url: 'https://music.example.com',
+        startPath: '/auth/pair?token=good-tok&source=native'
+      }
+    });
+  });
+
+  test('Sign in with Quick Connect passes /auth/quick-connect and preserves local HTTP confirmation', async () => {
+    const { elements, calls } = await mountShell({ server: null, hasDownloads: false });
+
+    // Private LAN HTTP requires confirmation first.
+    elements.address.value = 'http://192.168.1.50:3000';
+    elements['quick-connect'].click();
+    await flush();
+    expect(elements['local-http-notice'].hidden).toBe(false);
+    expect(calls.some((c) => c.method === 'setServer')).toBe(false);
+
+    elements.connect.dispatch('submit', { preventDefault() {} });
+    await flush();
+    expect(calls).toContainEqual({
+      plugin: 'ShellServer',
+      method: 'setServer',
+      options: {
+        url: 'http://192.168.1.50:3000',
+        startPath: '/auth/quick-connect'
+      }
+    });
   });
 });

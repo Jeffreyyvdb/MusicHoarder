@@ -24,12 +24,15 @@
             </intent-filter>
 
             <!-- musichoarder://auth: the hand-off from the page an emailed sign-in link opens in
-                 the browser when it was asked for from this app. See MainActivity. -->
+                 the browser when it was asked for from this app.
+                 musichoarder://pair: QR code pairing link with server URL and single-use token.
+                 See MainActivity. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="musichoarder" android:host="auth" />
+                <data android:scheme="musichoarder" android:host="pair" />
             </intent-filter>
 
         </activity>
