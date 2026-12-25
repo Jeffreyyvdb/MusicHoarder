@@ -47,26 +47,27 @@ sw.addEventListener('activate', (event) => {
 });
 
 sw.addEventListener('fetch', (event) => {
-  // WebKit never looks in its HTTP cache for a request a worker leaves alone. A `no-cache` request
-  // (the library lists on an app open) asks for exactly that, so the worker sends it itself.
-  if (event.request.cache === 'no-cache' && event.request.method === 'GET') {
-    event.respondWith(fetch(event.request));
+  if (event.request.method !== 'GET') return;
+
+  // Checked before `no-cache`, because reloading a page is a navigation with that cache mode.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).catch(async (err: unknown) => {
+        // Only a *network* failure lands here; a server response (5xx included) went through above,
+        // so the app's own error page keeps handling those.
+        const offline = await caches.match(OFFLINE_URL);
+        if (offline) return offline;
+        throw err;
+      })
+    );
     return;
   }
 
-  // Otherwise only top-level navigations. Everything else — other API calls, SSE streams, audio
-  // range requests, build chunks, the `_app/version.json` poll — never passes through this worker.
-  if (event.request.mode !== 'navigate' || event.request.method !== 'GET') return;
-
-  event.respondWith(
-    fetch(event.request).catch(async (err: unknown) => {
-      // Only a *network* failure lands here; a server response (5xx included) went through above,
-      // so the app's own error page keeps handling those.
-      const offline = await caches.match(OFFLINE_URL);
-      if (offline) return offline;
-      throw err;
-    })
-  );
+  // WebKit never looks in its HTTP cache for a request a worker leaves alone. A `no-cache` request
+  // (the library lists on an app open) asks for exactly that, so the worker sends it itself.
+  // Everything else — other API calls, SSE streams, audio range requests, build chunks, the
+  // `_app/version.json` poll — never passes through this worker.
+  if (event.request.cache === 'no-cache') event.respondWith(fetch(event.request));
 });
 
 // ── Notifications ──────────────────────────────────────────────────────────────────────────────
