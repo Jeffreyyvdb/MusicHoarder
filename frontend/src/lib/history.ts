@@ -242,10 +242,107 @@ export function isDefaultHistoryFilter(f: HistoryFilterState): boolean {
   return f.range === '7' && !f.problemsOnly && [...f.categories].length === 0;
 }
 
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Parses a `YYYY-MM-DD` calendar date string in the viewer's local timezone using explicit
+ * year/month/day components, rejecting malformed strings and calendar rollovers (e.g. Feb 30).
+ */
+function parseLocalCalendarDate(
+  value: string,
+  hours: number,
+  minutes: number,
+  seconds: number,
+  milliseconds: number
+): Date | null {
+  const match = ISO_DATE_RE.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day, hours, minutes, seconds, milliseconds);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+export type HistoryDateWindowInput = {
+  range: HistoryRangeKey;
+  customFrom: string;
+  customTo: string;
+  now?: Date;
+};
+
+export type HistoryDateWindowInvalidReason = 'reversed' | 'malformed';
+
+export type HistoryDateWindowResult =
+  | { status: 'valid'; window: { from: string; to: string } }
+  | { status: 'incomplete' }
+  | { status: 'invalid'; reason: HistoryDateWindowInvalidReason; message: string };
+
+/**
+ * Resolves the active History range into a UTC ISO-8601 `{ from, to }` window anchored to the
+ * viewer's local calendar boundaries. Custom ranges validate both inputs and reject malformed or
+ * reversed dates without emitting a query window.
+ */
+export function resolveHistoryDateWindow(input: HistoryDateWindowInput): HistoryDateWindowResult {
+  if (input.range === 'custom') {
+    const fromRaw = input.customFrom.trim();
+    const toRaw = input.customTo.trim();
+    if (!fromRaw || !toRaw) {
+      return { status: 'incomplete' };
+    }
+    const fromDate = parseLocalCalendarDate(fromRaw, 0, 0, 0, 0);
+    const toDate = parseLocalCalendarDate(toRaw, 23, 59, 59, 999);
+    if (!fromDate || !toDate) {
+      return {
+        status: 'invalid',
+        reason: 'malformed',
+        message: 'Enter valid start and end dates.'
+      };
+    }
+    if (fromDate.getTime() > toDate.getTime()) {
+      return {
+        status: 'invalid',
+        reason: 'reversed',
+        message: 'Start date must be on or before the end date.'
+      };
+    }
+    return {
+      status: 'valid',
+      window: {
+        from: fromDate.toISOString(),
+        to: toDate.toISOString()
+      }
+    };
+  }
+
+  const to = input.now ? new Date(input.now) : new Date();
+  const from = new Date(to);
+  if (input.range === '1') {
+    from.setHours(0, 0, 0, 0);
+  } else {
+    from.setDate(from.getDate() - Number(input.range));
+  }
+  return {
+    status: 'valid',
+    window: {
+      from: from.toISOString(),
+      to: to.toISOString()
+    }
+  };
+}
+
 /** "12 Aug" for a yyyy-mm-dd date input value, in the viewer's own locale. */
 function shortDate(value: string): string {
-  const d = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return value;
+  const d = parseLocalCalendarDate(value, 0, 0, 0, 0);
+  if (!d) return value;
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
@@ -258,11 +355,18 @@ function shortDate(value: string): string {
 export function historyFilterSummary(f: HistoryFilterState): string {
   const parts: string[] = [];
   if (f.range === 'custom') {
-    parts.push(
-      f.customFrom && f.customTo
-        ? `${shortDate(f.customFrom)} – ${shortDate(f.customTo)}`
-        : 'Custom range'
-    );
+    const resolved = resolveHistoryDateWindow({
+      range: 'custom',
+      customFrom: f.customFrom,
+      customTo: f.customTo
+    });
+    if (resolved.status === 'valid') {
+      parts.push(`${shortDate(f.customFrom)} – ${shortDate(f.customTo)}`);
+    } else if (resolved.status === 'invalid') {
+      parts.push('Invalid range');
+    } else {
+      parts.push('Custom range');
+    }
   } else {
     parts.push(f.range === '1' ? 'Today' : `Last ${f.range} days`);
   }

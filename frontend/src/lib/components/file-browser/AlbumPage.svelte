@@ -101,6 +101,7 @@
     ListPlus,
     Loader2,
     Pause,
+    Pencil,
     Play,
     RefreshCw,
     Search,
@@ -393,6 +394,8 @@
   let addToPlaylistOpen = $state(false);
   // The admin status row's sheet: link state, completeness, the AI grade.
   let infoOpen = $state(false);
+  // Album batch metadata + cover editor, opened from the ⋯ menu (owner-only).
+  let editAlbumOpen = $state(false);
 
   async function gradeNow() {
     if (!album || grading) return;
@@ -785,6 +788,12 @@
           </DropdownMenu.Group>
           <DropdownMenu.Separator />
           <DropdownMenu.Group>
+            <DropdownMenu.Item
+              onSelect={() => (editAlbumOpen = true)}
+              disabled={tracks.length === 0}
+            >
+              <Pencil /> Edit album
+            </DropdownMenu.Item>
             {#if destinationFolder}
               <!-- What Re-tag does used to be a hover tooltip; it is the item's second line now. -->
               <DropdownMenu.Item onSelect={retagAlbum} disabled={retagState === 'loading'}>
@@ -1569,6 +1578,16 @@
   </LazyOverlay>
 
   {#if isOwner}
+    <LazyOverlay
+      active={editAlbumOpen}
+      load={() => import('#lib/components/v2/EditAlbumSheet.svelte')}
+      onError={() => (editAlbumOpen = false)}
+    >
+      {#snippet children(EditAlbumSheetView)}
+        <EditAlbumSheetView bind:open={editAlbumOpen} {album} />
+      {/snippet}
+    </LazyOverlay>
+
     <!-- Album info: what the status row summarises. Provider link, completeness, the AI grade
          (tap to re-grade), and the explanations that used to live in hover tooltips. -->
     <BottomSheet.Root bind:open={infoOpen} title="Album info">
