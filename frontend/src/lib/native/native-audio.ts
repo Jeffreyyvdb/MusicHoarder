@@ -74,6 +74,12 @@ export type RemoteCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 
 /** Repeat mode forwarded to the native player (`one` loops the current track in place). */
 export type NativeRepeatMode = 'off' | 'all' | 'one';
 
+/** Sleep timer configuration forwarded to the native player for background pausing. */
+export type NativeSleepTimer =
+  | { mode: 'off' }
+  | { mode: 'end_of_track' }
+  | { mode: 'duration'; endsAtMs: number };
+
 interface NativeState {
   loadId: number;
   seq: number;
@@ -146,6 +152,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   private commandsDirty = false;
   private repeatMode: NativeRepeatMode = 'off';
   private repeatDirty = false;
+  private sleepTimer: NativeSleepTimer = { mode: 'off' };
+  private sleepTimerDirty = false;
   private equalizerEnabled = false;
   private equalizerBands: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   private equalizerDirty = false;
@@ -295,6 +303,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       // Nothing to load: the store's `stop()`.
       this.pending = null;
       this.adoptedNow = false;
+      this.sleepTimer = { mode: 'off' };
+      this.sleepTimerDirty = false;
       this.resetTrail('');
       this.send('stop');
       return;
@@ -387,6 +397,14 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.scheduleFlush();
   }
 
+  /** Schedule or clear a background sleep timer on the native audio engine. */
+  setSleepTimer(timer: NativeSleepTimer): void {
+    if (sameSleepTimer(this.sleepTimer, timer)) return;
+    this.sleepTimer = timer;
+    this.sleepTimerDirty = true;
+    this.scheduleFlush();
+  }
+
   /** Real-time 10-band ISO equalizer state forwarded to iOS and Android audio engines. */
   setEqualizer(enabled: boolean, bands: readonly number[]): void {
     if (!equalizerAvailable()) return;
@@ -465,6 +483,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.upcomingDirty = true;
       this.commandsDirty = true;
       this.repeatDirty = true;
+      this.sleepTimerDirty = true;
     } else if (this.adoptedNow) {
       this.adoptedNow = false;
       if (this.adopted < this.trail.length) queueMicrotask(() => this.catchUp());
@@ -481,6 +500,15 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     if (this.repeatDirty) {
       this.repeatDirty = false;
       this.send('setRepeatMode', { mode: this.repeatMode });
+    }
+    if (this.sleepTimerDirty) {
+      this.sleepTimerDirty = false;
+      this.send(
+        'setSleepTimer',
+        this.sleepTimer.mode === 'duration'
+          ? { mode: 'duration', endsAtMs: this.sleepTimer.endsAtMs }
+          : { mode: this.sleepTimer.mode }
+      );
     }
     if (this.equalizerDirty) {
       this.equalizerDirty = false;
@@ -551,6 +579,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.upcomingDirty = true;
     this.commandsDirty = true;
     this.repeatDirty = true;
+    this.sleepTimerDirty = true;
     this.onState(state);
     this.scheduleFlush();
   }
@@ -749,6 +778,12 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
 
 /** Whether two URLs stream the same song, in whatever quality. */
 const sameStream = (a: string, b: string) => a.split('?')[0] === b.split('?')[0];
+
+function sameSleepTimer(a: NativeSleepTimer, b: NativeSleepTimer): boolean {
+  if (a.mode !== b.mode) return false;
+  if (a.mode === 'duration' && b.mode === 'duration') return a.endsAtMs === b.endsAtMs;
+  return true;
+}
 
 function absolute(url: string): string {
   try {

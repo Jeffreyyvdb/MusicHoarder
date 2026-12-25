@@ -94,8 +94,29 @@ final class AudioEngine: NSObject {
     private var loadId = 0
     private var seq = 0
     private var wantsPlay = false
+    private enum SleepTimerMode: Equatable {
+        case off
+        case endOfTrack
+        case duration(endsAtMs: Double)
+    }
+
     private var rate: Float = 1
     private var repeatMode: String = "off"
+    private var sleepTimerMode: SleepTimerMode = .off
+    private var sleepTimerWorkItem: DispatchWorkItem?
+
+    var sleepTimerModeName: String {
+        switch sleepTimerMode {
+        case .off: return "off"
+        case .endOfTrack: return "end_of_track"
+        case .duration: return "duration"
+        }
+    }
+
+    var sleepTimerEndsAtMs: Double? {
+        if case .duration(let endsAtMs) = sleepTimerMode { return endsAtMs }
+        return nil
+    }
     /// The item the page asked for, so its arrival is not taken for the queue moving by itself.
     private var expectedItem: AVPlayerItem?
     /// The last item played to its end with nothing after it.
@@ -298,6 +319,11 @@ final class AudioEngine: NSObject {
             reloadCurrent(current.track, position: 0, autoplay: true)
             return
         }
+        if endedAtTail {
+            // The sleep timer held a finished song here: Play starts it over.
+            endedAtTail = false
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         startPlayback()
         emitState()
     }
@@ -322,6 +348,7 @@ final class AudioEngine: NSObject {
             reloadCurrent(current.track, position: time, autoplay: wantsPlay)
             return
         }
+        endedAtTail = false
         player.seek(to: CMTime(seconds: max(0, time), preferredTimescale: 1000),
                     toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async {
@@ -368,6 +395,7 @@ final class AudioEngine: NSObject {
         loadId += 1
         loadPending = false
         wantsPlay = false
+        clearSleepTimer()
         player.pause()
         player.removeAllItems()
         if let current { forget(current) }
@@ -400,7 +428,66 @@ final class AudioEngine: NSObject {
         let normalized = (mode == "all" || mode == "one") ? mode : "off"
         guard repeatMode != normalized else { return }
         repeatMode = normalized
-        player.actionAtItemEnd = (normalized == "one") ? .none : .advance
+        updateActionAtItemEnd()
+    }
+
+    /// Schedule or clear a background sleep timer (`duration`, `end_of_track`, or `off`).
+    func setSleepTimer(mode: String, endsAtMs: Double? = nil) {
+        clearSleepTimer()
+        if mode == "end_of_track" {
+            sleepTimerMode = .endOfTrack
+            updateActionAtItemEnd()
+            return
+        }
+        guard mode == "duration", let endsAtMs, endsAtMs.isFinite else { return }
+        let delay = (endsAtMs / 1000.0) - Date().timeIntervalSince1970
+        if delay <= 0 {
+            pauseForSleepTimer()
+            return
+        }
+        sleepTimerMode = .duration(endsAtMs: endsAtMs)
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.sleepTimerWorkItem = nil
+            self.sleepTimerMode = .off
+            self.updateActionAtItemEnd()
+            self.pauseForSleepTimer()
+        }
+        sleepTimerWorkItem = workItem
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + delay, execute: workItem)
+    }
+
+    func clearSleepTimer() {
+        sleepTimerWorkItem?.cancel()
+        sleepTimerWorkItem = nil
+        if sleepTimerMode != .off {
+            sleepTimerMode = .off
+            updateActionAtItemEnd()
+        }
+    }
+
+    private func updateActionAtItemEnd() {
+        player.actionAtItemEnd = (repeatMode == "one" || sleepTimerMode == .endOfTrack) ? .none : .advance
+    }
+
+    /// The sleep timer's track played out. Reported as the end of the queue, which is what the page
+    /// takes for a song's end: it clears its own timer there and stays on this song.
+    private func finishAtEndOfTrack() {
+        wantsPlay = false
+        endedAtTail = true
+        player.pause() // before the timer goes: without it the queue may move on again
+        clearSleepTimer()
+        emit("ended", ["loadId": loadId, "index": max(0, trail.count - 1)])
+        emitState()
+        updateNowPlaying()
+    }
+
+    private func pauseForSleepTimer() {
+        wantsPlay = false
+        guard !loadPending else { return }
+        player.pause()
+        emitState()
+        updateNowPlaying()
     }
 
     /// The page picked a lock-screen command up, so it is not carried out here as well. False
@@ -538,11 +625,15 @@ final class AudioEngine: NSObject {
     @objc private func itemDidPlayToEnd(_ notification: Notification) {
         guard let item = notification.object as? AVPlayerItem else { return }
         DispatchQueue.main.async {
-            guard self.repeatMode == "one",
-                  let current = self.current,
+            guard let current = self.current,
                   current.item === item,
                   !Self.hasFailed(current)
             else { return }
+            if self.sleepTimerMode == .endOfTrack {
+                self.finishAtEndOfTrack()
+                return
+            }
+            guard self.repeatMode == "one" else { return }
             item.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
                 guard finished else { return }
                 DispatchQueue.main.async {
@@ -586,12 +677,22 @@ final class AudioEngine: NSObject {
             upcoming.removeFirst()
             forget(previous)
             current = next
+            endedAtTail = false
             trail.append(next.track.url.absoluteString)
+            if sleepTimerMode == .endOfTrack {
+                clearSleepTimer()
+                wantsPlay = false
+                player.pause()
+            }
             trackChanged()
             return
         }
 
         if item == nil, !Self.hasFailed(previous), !endedAtTail {
+            if sleepTimerMode == .endOfTrack {
+                finishAtEndOfTrack()
+                return
+            }
             // Nothing follows in the queue. The page supplies what does (a station's next batch),
             // and it gets a moment in the background to do so.
             endedAtTail = true
