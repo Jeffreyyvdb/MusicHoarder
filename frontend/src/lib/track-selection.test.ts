@@ -172,4 +172,42 @@ describe('createTrackSelection', () => {
     expect(selection.handleKeydown(esc)).toBe(false);
     expect(selection.count).toBe(1);
   });
+
+  describe('when the visible tracks change', () => {
+    const all = [1, 2, 3, 4, 5, 6].map((id) => makeSong(id));
+
+    it('drops tracks a search has hidden once the selection changes', () => {
+      let visible = all;
+      const selection = createTrackSelection({ tracks: () => visible });
+      selection.toggle(1, 0);
+      selection.toggle(2, 1);
+
+      visible = all.slice(3);
+      expect(selection.count).toBe(0);
+      selection.toggle(5, 1);
+
+      visible = all;
+      expect(selection.selectedSongIds).toEqual([5]);
+    });
+
+    it('does not count hidden tracks towards the limit', () => {
+      let visible = all.slice(0, 2);
+      const selection = createTrackSelection({ tracks: () => visible, maxSelection: 2 });
+      selection.selectAll();
+
+      visible = all.slice(3);
+      selection.toggle(4, 0);
+      expect(selection.selectedSongIds).toEqual([4]);
+    });
+
+    it('extends a range from the same song after a sort', () => {
+      let visible = all;
+      const selection = createTrackSelection({ tracks: () => visible });
+      selection.toggle(2, 1);
+
+      visible = all.toReversed();
+      selection.selectRange(2);
+      expect(selection.selectedSongIds).toEqual([4, 3, 2]);
+    });
+  });
 });

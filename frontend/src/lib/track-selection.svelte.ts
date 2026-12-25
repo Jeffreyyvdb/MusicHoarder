@@ -81,7 +81,8 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
 
   let selectedIds = $state(new Set<number>());
   let modeActive = $state(false);
-  let anchorIndex = $state<number | null>(null);
+  /** Where a Shift+click range starts: a song, since sorting and filtering move positions. */
+  let anchorId = $state<number | null>(null);
 
   const selectedSongs = $derived.by(() => {
     if (selectedIds.size === 0) return [] as ApiSong[];
@@ -105,6 +106,8 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     return count >= targetCount;
   });
 
+  // Every change below starts from `selectedSongIds`, not `selectedIds`: a track the current search
+  // or filter hides is not in the count, so it must not come back into the selection later.
   function announce(nextCount: number, capped = false): void {
     liveAnnouncer.announce(
       trackSelectionAnnouncement(nextCount, capped ? maxSelection : undefined),
@@ -119,18 +122,18 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
   function enterMode(initialSongId?: number, initialIndex?: number): void {
     modeActive = true;
     if (initialSongId !== undefined) {
-      const next = new Set(selectedIds);
+      const next = new Set(selectedSongIds);
       if (!next.has(initialSongId) && next.size < maxSelection) {
         next.add(initialSongId);
       }
       selectedIds = next;
-      if (initialIndex !== undefined) anchorIndex = initialIndex;
+      if (initialIndex !== undefined) anchorId = initialSongId;
       announce(next.size, next.size >= maxSelection);
     }
   }
 
   function toggle(songId: number, index?: number): void {
-    const next = new Set(selectedIds);
+    const next = new Set(selectedSongIds);
     let capped = false;
     if (next.has(songId)) {
       next.delete(songId);
@@ -141,7 +144,7 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
       capped = true;
     }
     selectedIds = next;
-    if (index !== undefined) anchorIndex = index;
+    if (index !== undefined) anchorId = songId;
     if (next.size > 0) modeActive = true;
     announce(next.size, capped);
   }
@@ -149,11 +152,11 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
   function selectRange(index: number): void {
     const list = options.tracks();
     if (list.length === 0 || index < 0 || index >= list.length) return;
-    const anchor =
-      anchorIndex !== null && anchorIndex >= 0 && anchorIndex < list.length ? anchorIndex : index;
+    const anchorAt = anchorId === null ? -1 : list.findIndex((song) => song.id === anchorId);
+    const anchor = anchorAt === -1 ? index : anchorAt;
     const start = Math.min(anchor, index);
     const end = Math.max(anchor, index);
-    const next = new Set(selectedIds);
+    const next = new Set(selectedSongIds);
     let capped = false;
     for (let i = start; i <= end; i++) {
       const id = list[i].id;
@@ -165,7 +168,7 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
       next.add(id);
     }
     selectedIds = next;
-    if (anchorIndex === null) anchorIndex = index;
+    if (anchorAt === -1) anchorId = list[index].id;
     if (next.size > 0) modeActive = true;
     announce(next.size, capped || next.size >= maxSelection);
   }
@@ -179,7 +182,7 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
       next.add(list[i].id);
     }
     selectedIds = next;
-    anchorIndex = 0;
+    anchorId = list[0].id;
     modeActive = true;
     announce(next.size, list.length > maxSelection);
   }
@@ -188,7 +191,7 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     const hadAny = selectedIds.size > 0 || modeActive;
     selectedIds = new Set();
     modeActive = false;
-    anchorIndex = null;
+    anchorId = null;
     if (hadAny && !opts?.silent) {
       announce(0);
     }
