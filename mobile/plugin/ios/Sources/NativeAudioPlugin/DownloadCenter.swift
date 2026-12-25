@@ -22,8 +22,11 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     /// An error of the server's own (a restart, a slow disk), or a file the phone could not save
     /// though it has room, is tried again this often per song.
     private static let serverRetries = 2
-    /// Coalesce dirty manifest flushes over a short debounce window (or every 25 songs in `DownloadStore`).
-    private static let manifestFlushDelay: TimeInterval = 1.0
+    /// How long finished songs wait for one manifest write (or for `DownloadStore`'s count). Their
+    /// files are on disk already, and the store finds them after a kill.
+    private static let manifestFlushDelay: TimeInterval = 30
+    /// A failed song leaves no file to find, so it is written down soon.
+    private static let failureFlushDelay: TimeInterval = 1
     /// Coalesce rapid song-completion `filesChanged` notifications matching `DownloadsPlugin.announceChange()`.
     private static let filesChangedDelay: TimeInterval = 0.3
 
@@ -90,6 +93,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     private let deltaAccumulator = DownloadDeltaAccumulator()
     /// Pending coalesced manifest flush scheduled on `queue`.
     private var manifestFlushWorkItem: DispatchWorkItem?
+    private var manifestFlushDue = DispatchTime.distantFuture
     /// Background task keeping the process alive while flushing `manifest.json` on background entry.
     private var backgroundFlushTask: UIBackgroundTaskIdentifier = .invalid
     /// Coalesces rapid `filesChanged` notifications on the main thread during bulk completions.
@@ -580,19 +584,22 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     // MARK: - Coalesced Manifest Persistence
 
     /// Schedules a coalesced manifest flush on `queue` when the store has unflushed mutations,
-    /// or cancels any pending timer if the store already flushed (for example at the 25-song threshold).
+    /// or cancels any pending timer if the store already flushed.
     private func scheduleManifestFlushIfNeeded() {
-        guard store?.isDirty == true else {
+        guard let store, store.isDirty else {
             manifestFlushWorkItem?.cancel()
             manifestFlushWorkItem = nil
             return
         }
-        guard manifestFlushWorkItem == nil else { return }
+        let due = DispatchTime.now() + (store.hasUnsavedFailure ? Self.failureFlushDelay : Self.manifestFlushDelay)
+        if manifestFlushWorkItem != nil, manifestFlushDue <= due { return }
+        manifestFlushWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             self?.flushManifestIfNeeded()
         }
         manifestFlushWorkItem = workItem
-        queue.asyncAfter(deadline: .now() + Self.manifestFlushDelay, execute: workItem)
+        manifestFlushDue = due
+        queue.asyncAfter(deadline: due, execute: workItem)
     }
 
     /// Cancels any scheduled debounce timer and immediately flushes dirty manifest state on `queue`.

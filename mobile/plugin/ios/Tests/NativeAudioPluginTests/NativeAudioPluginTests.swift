@@ -686,4 +686,160 @@ final class NativeAudioPluginTests: XCTestCase {
             XCTAssertEqual(ShellServerPlugin.parse(url), .invalid, url)
         }
     }
+
+    func testShellServerStorageKey() {
+        XCTAssertEqual(ShellServerPlugin.storageKey, "MusicHoarderServerURL")
+    }
+
+    func testShellServerIsAllowedServerURLAllowsHTTPS() throws {
+        let httpsURLs = [
+            "https://music.example.com",
+            "https://MUSIC.example.com:8443/overview",
+            "https://192.168.1.50:3000",
+            "https://[2606:4700::1111]:8443",
+        ]
+        for raw in httpsURLs {
+            let url = try XCTUnwrap(URL(string: raw), raw)
+            XCTAssertTrue(ShellServerPlugin.isAllowedServerURL(url), raw)
+        }
+    }
+
+    func testShellServerIsAllowedServerURLAllowsPrivateLanHTTP() throws {
+        let privateHTTPURLs = [
+            "http://10.0.0.5:3000",
+            "http://172.16.0.1:3000",
+            "http://172.31.255.254:3000",
+            "http://192.168.1.50:3000/overview",
+            "http://169.254.10.1:3000",
+            "http://100.64.0.1:3000",
+            "http://100.127.255.254:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3000",
+            "http://music.localhost:3000",
+            "http://nas.local:3000",
+            "HTTP://NAS.LOCAL:3000/login",
+            "http://[::1]:3000",
+            "http://[fc00::1]:3000",
+            "http://[fd7a:115c:a1e0::1]:3000",
+            "http://[fe80::1]:3000",
+            "http://[::ffff:192.168.1.50]:3000",
+        ]
+        for raw in privateHTTPURLs {
+            let url = try XCTUnwrap(URL(string: raw), raw)
+            XCTAssertTrue(ShellServerPlugin.isAllowedServerURL(url), raw)
+        }
+    }
+
+    func testShellServerIsAllowedServerURLRejectsPublicHTTPNonHTTPAndEmptyHost() throws {
+        let disallowedURLs = [
+            "http://music.example.com",
+            "http://music.example.com:3000",
+            "http://8.8.8.8:3000",
+            "http://93.184.216.34",
+            "http://172.15.255.255:3000",
+            "http://172.32.0.1:3000",
+            "http://100.63.255.255:3000",
+            "http://100.128.0.1:3000",
+            "http://[2606:4700::1111]:3000",
+            "http://[::ffff:8.8.8.8]:3000",
+            "http://local:3000",
+            "http://.local:3000",
+            "ftp://192.168.1.50",
+            "javascript://music.example.com/%0aalert(1)",
+            "file:///tmp/index.html",
+            "musichoarder://auth",
+            "https:///overview",
+            "http:///overview",
+            "/overview",
+        ]
+        for raw in disallowedURLs {
+            let url = try XCTUnwrap(URL(string: raw), raw)
+            XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(url), raw)
+        }
+
+        var emptyHTTPS = URLComponents()
+        emptyHTTPS.scheme = "https"
+        emptyHTTPS.host = ""
+        XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(try XCTUnwrap(emptyHTTPS.url)))
+
+        var emptyHTTP = URLComponents()
+        emptyHTTP.scheme = "http"
+        emptyHTTP.host = ""
+        XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(try XCTUnwrap(emptyHTTP.url)))
+    }
+
+    // MARK: - EqualizerDSP & EqualizerProcessor
+
+    func testEqualizerClampsBandsAndComputesHeadroom() {
+        let snapshot = EqualizerDSP.makeSnapshot(
+            version: 1,
+            enabled: true,
+            bands: [20, -25, 3.26, Float.nan, 6, 0, 0, 0, 0, 0]
+        )
+        XCTAssertEqual(snapshot.gain(at: 0), 12)
+        XCTAssertEqual(snapshot.gain(at: 1), -12)
+        XCTAssertEqual(snapshot.gain(at: 2), 3.5)
+        XCTAssertEqual(snapshot.gain(at: 3), 0)
+        XCTAssertEqual(snapshot.gain(at: 4), 6)
+        XCTAssertTrue(snapshot.hasActiveBands)
+        XCTAssertEqual(snapshot.headroomLinear, powf(10.0, -12.0 / 20.0), accuracy: 0.0001)
+
+        let disabled = EqualizerDSP.makeSnapshot(version: 2, enabled: false, bands: [6, 6, 0, 0, 0, 0, 0, 0, 0, 0])
+        XCTAssertEqual(disabled.headroomLinear, 1.0, accuracy: 0.0001)
+    }
+
+    func testEqualizerBiquadCoefficientsAndUnityBypass() {
+        XCTAssertEqual(
+            EqualizerDSP.computeCoefficients(type: .peaking, frequency: 1000, sampleRate: 48000, gainDb: 0),
+            .unity
+        )
+        let peak = EqualizerDSP.computeCoefficients(type: .peaking, frequency: 1000, sampleRate: 48000, gainDb: 6)
+        let w = (2.0 * Double.pi * 1000.0) / 48000.0
+        let numRe = peak.b0 + peak.b1 * cos(w) + peak.b2 * cos(2 * w)
+        let numIm = -(peak.b1 * sin(w) + peak.b2 * sin(2 * w))
+        let denRe = 1.0 + peak.a1 * cos(w) + peak.a2 * cos(2 * w)
+        let denIm = -(peak.a1 * sin(w) + peak.a2 * sin(2 * w))
+        let mag = hypot(numRe, numIm) / hypot(denRe, denIm)
+        XCTAssertEqual(mag, pow(10.0, 6.0 / 20.0), accuracy: 0.001)
+    }
+
+    func testEqualizerProcessorBypassAndClippingSafety() {
+        let processor = EqualizerProcessor(sampleRate: 48000, channels: 1)
+        processor.prepare(sampleRate: 48000, channels: 1)
+
+        // Disabled EQ with unity ReplayGain must leave samples untouched
+        let disabledSnap = EqualizerDSP.makeSnapshot(version: 1, enabled: false, bands: [12, 12, 0, 0, 0, 0, 0, 0, 0, 0])
+        processor.syncSnapshot(disabledSnap)
+        var samples: [Float] = [0.25, -0.5, 0.75, -0.125]
+        let original = samples
+        samples.withUnsafeMutableBufferPointer { buf in
+            processor.process(
+                samples: buf.baseAddress!,
+                sampleCount: buf.count,
+                channelsInBuffer: 1,
+                channelOffset: 0,
+                replayGain: 1.0
+            )
+        }
+        XCTAssertEqual(samples, original)
+
+        // Enabled EQ with +12 dB boost and +6 dB ReplayGain must stay clamped within [-1, 1]
+        let boostedSnap = EqualizerDSP.makeSnapshot(version: 2, enabled: true, bands: [0, 0, 0, 0, 0, 12, 0, 0, 0, 0])
+        processor.syncSnapshot(boostedSnap)
+        var sine = (0..<512).map { i in Float(sin(2.0 * Double.pi * 1000.0 * Double(i) / 48000.0)) }
+        sine.withUnsafeMutableBufferPointer { buf in
+            processor.process(
+                samples: buf.baseAddress!,
+                sampleCount: buf.count,
+                channelsInBuffer: 1,
+                channelOffset: 0,
+                replayGain: 2.0
+            )
+        }
+        for sample in sine {
+            XCTAssertGreaterThanOrEqual(sample, -1.0)
+            XCTAssertLessThanOrEqual(sample, 1.0)
+            XCTAssertTrue(sample.isFinite)
+        }
+    }
 }

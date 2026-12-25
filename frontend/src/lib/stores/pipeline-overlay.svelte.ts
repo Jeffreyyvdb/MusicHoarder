@@ -388,10 +388,6 @@ function setOpen(value: boolean, options?: SetOpenOptions): void {
   reconcileLifecycle();
 }
 
-function toggle(options?: SetOpenOptions): void {
-  setOpen(!isOpen, options);
-}
-
 function consumeFocusOnOpen(): boolean {
   const shouldFocus = pendingFocusOnOpen;
   pendingFocusOnOpen = false;
@@ -496,7 +492,6 @@ export const pipelineOverlay = {
   cancelRunning,
   needsConfirm,
   setOpen,
-  toggle,
   consumeFocusOnOpen,
   consumeOpener,
   mount,

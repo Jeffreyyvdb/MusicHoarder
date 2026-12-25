@@ -1,7 +1,5 @@
 import { useSidebar } from './context.svelte.js';
 import Footer from './sidebar-footer.svelte';
-import GroupContent from './sidebar-group-content.svelte';
-import Group from './sidebar-group.svelte';
 import Header from './sidebar-header.svelte';
 import Inset from './sidebar-inset.svelte';
 import MenuButton from './sidebar-menu-button.svelte';
@@ -13,8 +11,6 @@ import Root from './sidebar.svelte';
 
 export {
   Footer,
-  Group,
-  GroupContent,
   Header,
   Inset,
   Menu,
@@ -25,8 +21,6 @@ export {
   //
   Root as Sidebar,
   Footer as SidebarFooter,
-  Group as SidebarGroup,
-  GroupContent as SidebarGroupContent,
   Header as SidebarHeader,
   Inset as SidebarInset,
   Menu as SidebarMenu,

@@ -3,8 +3,9 @@
 // local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
+// local/no-underline-only-focus,
 // local/no-generic-aria-label, local/no-static-button-aria-label, local/no-input-border-override,
-// local/no-low-contrast-option-focus,
+// local/no-decorative-control-border, local/no-low-contrast-option-focus,
 // local/no-dynamic-aria-label-with-pressed, and local/no-positive-tabindex for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
@@ -180,6 +181,171 @@ export const undersizedSliderMessage =
   'Elements with `role="slider"` must guarantee at least a 24px pointer target via `h-6`/`min-h-6` (or >=24px height) or resting `after:` vertical hit-area expansion for WCAG 2.2 SC 2.5.8.';
 export const undersizedButtonMessage =
   'Standalone `<button>` elements must guarantee at least a 24px pointer target via `mh-target-min`, an explicit >=24px height/padding class, or resting `after:` hit-area expansion for WCAG 2.2 SC 2.5.8.';
+export const undersizedLinkMessage =
+  'Standalone `<a>` elements must guarantee at least a 24px pointer target via `mh-target-min`, `mh-inline-link`, an explicit >=24px height/padding class, or resting `after:` hit-area expansion for WCAG 2.2 SC 2.5.8.';
+export const underlineOnlyFocusMessage =
+  'Do not combine `focus-visible:outline-hidden` with `focus-visible:underline` without a visible focus outline (WCAG 2.2 SC 2.4.7 / Technique G195 / C45). Use the shared `focus-ring` (or `focus-ring-inset` / `focus-ring-destructive`) utility instead.';
+
+const EMPTY_CONSTANTS = new Map();
+const FOCUS_OUTLINE_HIDDEN = /(?:^|:)focus-visible:outline-(?:hidden|none|0)$/;
+const FOCUS_VISIBLE_UNDERLINE = /(?:^|:)focus-visible:underline$/;
+const VISIBLE_FOCUS_OUTLINE =
+  /^(?:(?:dark|light):)?(?:focus-ring(?:-(?:inset|destructive))?|mh-inline-link|focus-visible:outline(?:-(?:[1-9]\d*|\[[^\]]+\]))?)$/;
+const INTERACTIVE_ROLES = new Set([
+  'button',
+  'link',
+  'tab',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'switch',
+  'checkbox',
+  'radio'
+]);
+const PROSE_TARGET_CONTAINERS = new Set(['p', 'blockquote', 'figcaption', 'dd', 'dt']);
+const BLOCK_LINK_CHILDREN = new Set([
+  'div',
+  'article',
+  'section',
+  'header',
+  'footer',
+  'figure',
+  'img',
+  'picture',
+  'p',
+  'ul',
+  'ol',
+  'table',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6'
+]);
+
+function resolveStaticClassExpr(expr, constants) {
+  if (!expr || typeof expr !== 'object') return null;
+  if (expr.type === 'Literal' && typeof expr.value === 'string') return expr.value;
+  if (expr.type === 'Identifier') return constants.get(expr.name)?.text ?? null;
+  if (expr.type === 'TemplateLiteral') {
+    const parts = [];
+    for (let i = 0; i < expr.quasis.length; i++) {
+      parts.push(expr.quasis[i].value.cooked ?? expr.quasis[i].value.raw);
+      if (i < expr.expressions.length) {
+        const inner = resolveStaticClassExpr(expr.expressions[i], constants);
+        if (inner === null) return null;
+        parts.push(inner);
+      }
+    }
+    return parts.join('');
+  }
+  if (expr.type === 'BinaryExpression' && expr.operator === '+') {
+    const left = resolveStaticClassExpr(expr.left, constants);
+    const right = resolveStaticClassExpr(expr.right, constants);
+    if (left !== null && right !== null) return `${left} ${right}`;
+    return null;
+  }
+  if (expr.type === 'CallExpression' && expr.callee?.name === 'cn') {
+    const parts = [];
+    for (const arg of expr.arguments ?? []) {
+      const inner = resolveStaticClassExpr(arg, constants);
+      if (inner === null) return null;
+      parts.push(inner);
+    }
+    return parts.join(' ');
+  }
+  return null;
+}
+
+function collectScriptClassConstants(ast) {
+  const constants = new Map();
+  for (const script of [ast.module, ast.instance]) {
+    for (const stmt of script?.content?.body ?? []) {
+      const decl =
+        stmt.type === 'VariableDeclaration'
+          ? stmt
+          : stmt.type === 'ExportNamedDeclaration' &&
+              stmt.declaration?.type === 'VariableDeclaration'
+            ? stmt.declaration
+            : null;
+      if (!decl || decl.kind !== 'const') continue;
+      for (const declarator of decl.declarations ?? []) {
+        if (declarator.id?.type !== 'Identifier' || !declarator.init) continue;
+        const text = resolveStaticClassExpr(declarator.init, constants);
+        if (text !== null) {
+          constants.set(declarator.id.name, { text, start: declarator.start });
+        }
+      }
+    }
+  }
+  return constants;
+}
+
+function collectResolvedClassStrings(node, scriptConstants, found, referencedConstants) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      collectResolvedClassStrings(child, scriptConstants, found, referencedConstants);
+    }
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (node.type === 'Text') {
+    found.push(node.data);
+    return found;
+  }
+  if (node.type === 'ExpressionTag') {
+    collectResolvedClassStrings(node.expression, scriptConstants, found, referencedConstants);
+    return found;
+  }
+  if (node.type === 'Literal' && typeof node.value === 'string') {
+    found.push(node.value);
+    return found;
+  }
+  if (node.type === 'TemplateLiteral') {
+    for (const quasi of node.quasis ?? []) found.push(quasi.value.cooked ?? quasi.value.raw);
+    for (const expr of node.expressions ?? []) {
+      collectResolvedClassStrings(expr, scriptConstants, found, referencedConstants);
+    }
+    return found;
+  }
+  if (node.type === 'Identifier') {
+    const entry = scriptConstants.get(node.name);
+    if (entry) {
+      found.push(entry.text);
+      referencedConstants?.add(node.name);
+    }
+    return found;
+  }
+  if (node.type === 'ConditionalExpression') {
+    collectResolvedClassStrings(node.consequent, scriptConstants, found, referencedConstants);
+    collectResolvedClassStrings(node.alternate, scriptConstants, found, referencedConstants);
+    return found;
+  }
+  if (node.type === 'LogicalExpression') {
+    collectResolvedClassStrings(node.right, scriptConstants, found, referencedConstants);
+    return found;
+  }
+  if (node.type === 'BinaryExpression' && node.operator === '+') {
+    collectResolvedClassStrings(node.left, scriptConstants, found, referencedConstants);
+    collectResolvedClassStrings(node.right, scriptConstants, found, referencedConstants);
+    return found;
+  }
+  if (node.type === 'ArrayExpression') {
+    for (const el of node.elements ?? []) {
+      collectResolvedClassStrings(el, scriptConstants, found, referencedConstants);
+    }
+    return found;
+  }
+  if (node.type === 'CallExpression' && node.callee?.name === 'cn') {
+    for (const arg of node.arguments ?? []) {
+      collectResolvedClassStrings(arg, scriptConstants, found, referencedConstants);
+    }
+    return found;
+  }
+  return found;
+}
 
 function stripImportant(utility) {
   return utility.endsWith('!') ? utility.slice(0, -1) : utility;
@@ -247,44 +413,65 @@ function staticAttributeValue(elementNode, attrName) {
     .trim();
 }
 
-function exprHasExternalClassSource(expr) {
+function exprHasExternalClassSource(expr, scriptConstants = EMPTY_CONSTANTS) {
   if (!expr || typeof expr !== 'object') return false;
   if (expr.type === 'Literal') return false;
+  if (expr.type === 'Identifier') return !scriptConstants.has(expr.name);
   if (expr.type === 'TemplateLiteral') {
-    return expr.expressions.some(exprHasExternalClassSource);
+    return expr.expressions.some((e) => exprHasExternalClassSource(e, scriptConstants));
   }
   if (expr.type === 'ConditionalExpression') {
     return (
-      exprHasExternalClassSource(expr.consequent) || exprHasExternalClassSource(expr.alternate)
+      exprHasExternalClassSource(expr.consequent, scriptConstants) ||
+      exprHasExternalClassSource(expr.alternate, scriptConstants)
     );
   }
   if (expr.type === 'LogicalExpression') {
-    return exprHasExternalClassSource(expr.right);
+    return exprHasExternalClassSource(expr.right, scriptConstants);
+  }
+  if (expr.type === 'BinaryExpression' && expr.operator === '+') {
+    return (
+      exprHasExternalClassSource(expr.left, scriptConstants) ||
+      exprHasExternalClassSource(expr.right, scriptConstants)
+    );
   }
   if (expr.type === 'CallExpression' && expr.callee?.name === 'cn') {
-    return expr.arguments.some(exprHasExternalClassSource);
+    return expr.arguments.some((a) => exprHasExternalClassSource(a, scriptConstants));
   }
   return true;
 }
 
-function classAttrHasDynamicSource(classAttr) {
+function classAttrHasDynamicSource(classAttr, scriptConstants = EMPTY_CONSTANTS) {
   const value = classAttr.value;
   if (!Array.isArray(value)) {
-    return value?.type === 'ExpressionTag' ? exprHasExternalClassSource(value.expression) : false;
+    return value?.type === 'ExpressionTag'
+      ? exprHasExternalClassSource(value.expression, scriptConstants)
+      : false;
   }
   return value.some(
-    (part) => part?.type === 'ExpressionTag' && exprHasExternalClassSource(part.expression)
+    (part) =>
+      part?.type === 'ExpressionTag' && exprHasExternalClassSource(part.expression, scriptConstants)
   );
 }
 
-function getElementClassInfo(elementNode) {
+function getElementClassInfo(elementNode, scriptConstants = EMPTY_CONSTANTS) {
   const classAttr = (elementNode.attributes ?? []).find(
     (attr) => attr.type === 'Attribute' && attr.name === 'class'
   );
   if (!classAttr) return null;
-  const strings = collectStrings(classAttr.value, true, false, []);
-  const tokens = strings.flatMap(([, text]) => text.split(/\s+/).filter(Boolean));
-  return { tokens, hasDynamicSource: classAttrHasDynamicSource(classAttr) };
+  const referencedConstants = new Set();
+  const strings = collectResolvedClassStrings(
+    classAttr.value,
+    scriptConstants,
+    [],
+    referencedConstants
+  );
+  const tokens = strings.flatMap((text) => text.split(/\s+/).filter(Boolean));
+  return {
+    tokens,
+    hasDynamicSource: classAttrHasDynamicSource(classAttr, scriptConstants),
+    referencedConstants
+  };
 }
 
 function isGridContainer(elementNode) {
@@ -296,10 +483,145 @@ function isGridContainer(elementNode) {
   });
 }
 
+function isFlexOrGridContainer(elementNode) {
+  const info = getElementClassInfo(elementNode);
+  if (!info) return false;
+  return info.tokens.some((token) => {
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
+    return (
+      utility === 'flex' ||
+      utility === 'inline-flex' ||
+      utility === 'grid' ||
+      utility === 'inline-grid'
+    );
+  });
+}
+
+function hasInlineLinkUtility(tokens) {
+  return tokens.some((token) => {
+    if (NON_RESTING_VARIANT.test(token)) return false;
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
+    return (
+      utility === 'mh-inline-link' || utility === 'mh-inline-link-touch' || utility === 'sr-only'
+    );
+  });
+}
+
+function hasBlockDisplayClass(elementNode) {
+  const info = getElementClassInfo(elementNode);
+  if (!info) return false;
+  return info.tokens.some((token) => {
+    if (NON_RESTING_VARIANT.test(token)) return false;
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
+    return utility === 'block' || utility === 'flex' || utility === 'grid';
+  });
+}
+
+function hasBlockOrComponentChild(nodes, lucideNames, lucideNamespaces) {
+  if (!Array.isArray(nodes)) return false;
+  let blockDisplayChildren = 0;
+  for (const child of nodes) {
+    if (!child || typeof child !== 'object') continue;
+    if (child.type === 'RegularElement') {
+      if (BLOCK_LINK_CHILDREN.has(child.name)) return true;
+      if (hasBlockDisplayClass(child)) {
+        blockDisplayChildren++;
+        if (blockDisplayChildren >= 2) return true;
+      }
+      if (hasBlockOrComponentChild(child.fragment?.nodes, lucideNames, lucideNamespaces)) {
+        return true;
+      }
+    } else if (child.type === 'Component') {
+      if (!isLucideOrSvg(child, lucideNames, lucideNamespaces)) return true;
+    } else if (child.type === 'IfBlock') {
+      if (
+        hasBlockOrComponentChild(child.consequent?.nodes, lucideNames, lucideNamespaces) ||
+        hasBlockOrComponentChild(child.alternate?.nodes, lucideNames, lucideNamespaces)
+      ) {
+        return true;
+      }
+    } else if (child.type === 'EachBlock') {
+      if (
+        hasBlockOrComponentChild(child.body?.nodes, lucideNames, lucideNamespaces) ||
+        hasBlockOrComponentChild(child.fallback?.nodes, lucideNames, lucideNamespaces)
+      ) {
+        return true;
+      }
+    } else if (child.type === 'KeyBlock' || child.type === 'SnippetBlock') {
+      if (hasBlockOrComponentChild(child.fragment?.nodes, lucideNames, lucideNamespaces)) {
+        return true;
+      }
+    } else if (child.type === 'RenderTag') {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasRestingNonFocusStyle(tokens) {
   return tokens.some(
     (token) => !NON_RESTING_VARIANT.test(token) && !FOCUS_OR_RING_ONLY.test(token)
   );
+}
+
+function hasUnderlineOnlyFocus(tokens) {
+  const normalized = tokens.map(stripImportant);
+  const hidesOutline = normalized.some((token) => FOCUS_OUTLINE_HIDDEN.test(token));
+  const hasFocusUnderline = normalized.some((token) => FOCUS_VISIBLE_UNDERLINE.test(token));
+  if (!hidesOutline || !hasFocusUnderline) return false;
+  return !normalized.some((token) => VISIBLE_FOCUS_OUTLINE.test(token));
+}
+
+/**
+ * Adds [start offset, message] for `<script>` class constants and interactive markup elements
+ * combining `focus-visible:outline-hidden` with `focus-visible:underline` without a visible focus
+ * outline utility (`focus-ring`, `focus-ring-inset`, `focus-ring-destructive`, `mh-inline-link`,
+ * or an explicit `focus-visible:outline-*`).
+ */
+function collectUnderlineOnlyFocus(fragment, scriptConstants, found) {
+  const reportedConstants = new Set();
+  for (const [name, entry] of scriptConstants.entries()) {
+    const tokens = entry.text.split(/\s+/).filter(Boolean);
+    if (hasUnderlineOnlyFocus(tokens)) {
+      reportedConstants.add(name);
+      found.push([entry.start, `local(no-underline-only-focus): ${underlineOnlyFocusMessage}`]);
+    }
+  }
+
+  function walk(node) {
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'RegularElement') {
+      const role = staticAttributeValue(node, 'role');
+      const isInteractive =
+        INTERACTIVE_ELEMENTS.has(node.name) || (role != null && INTERACTIVE_ROLES.has(role));
+      if (isInteractive) {
+        const classInfo = getElementClassInfo(node, scriptConstants);
+        if (classInfo && hasUnderlineOnlyFocus(classInfo.tokens)) {
+          const fromReportedConstant = [...classInfo.referencedConstants].some((c) =>
+            reportedConstants.has(c)
+          );
+          const inlineInfo = getElementClassInfo(node, EMPTY_CONSTANTS);
+          if (!fromReportedConstant || (inlineInfo && hasUnderlineOnlyFocus(inlineInfo.tokens))) {
+            found.push([
+              node.start,
+              `local(no-underline-only-focus): ${underlineOnlyFocusMessage}`
+            ]);
+          }
+        }
+      }
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (key === 'metadata' || key === 'parent') continue;
+      walk(child);
+    }
+  }
+
+  walk(fragment);
+  return found;
 }
 
 /**
@@ -309,18 +631,43 @@ function hasRestingNonFocusStyle(tokens) {
  *    inside `<p>` are exempt under WCAG 2.2 SC 2.5.8's Inline exception.
  * 2. `role="slider"` elements without a resting >=24px height, resting `after:` vertical
  *    expansion, inline `style` height, or vertical stretch (`local(no-undersized-target)`).
- * 3. Standalone `<button>` elements with statically analyzable styling classes that omit
- *    `mh-target-min`, explicit >=24px height/padding, resting `after:` expansion, and intentional
- *    layout-wrapper sizing (`local(no-undersized-target)`).
+ * 3. Standalone `<button>` and `<a>` elements with statically analyzable styling classes that omit
+ *    `mh-target-min`, `mh-inline-link` (for `<a>`), explicit >=24px height/padding, resting
+ *    `after:` expansion, and intentional layout-wrapper sizing (`local(no-undersized-target)`).
  */
-function collectTargetSizeViolations(node, inParagraph, parentIsGrid, found) {
+function collectTargetSizeViolations(
+  node,
+  inProse,
+  hasProseSibling,
+  parentIsGrid,
+  parentIsFlexOrGrid,
+  scriptConstants,
+  lucideNames,
+  lucideNamespaces,
+  found
+) {
   if (Array.isArray(node)) {
-    for (const child of node) collectTargetSizeViolations(child, inParagraph, parentIsGrid, found);
+    const arrayHasProseText =
+      !parentIsFlexOrGrid &&
+      node.some((child) => child?.type === 'Text' && /\S/.test(child.data ?? ''));
+    for (const child of node) {
+      collectTargetSizeViolations(
+        child,
+        inProse,
+        arrayHasProseText,
+        parentIsGrid,
+        parentIsFlexOrGrid,
+        scriptConstants,
+        lucideNames,
+        lucideNamespaces,
+        found
+      );
+    }
     return found;
   }
   if (!node || typeof node !== 'object') return found;
   if (node.type === 'RegularElement') {
-    const classInfo = getElementClassInfo(node);
+    const classInfo = getElementClassInfo(node, scriptConstants);
     const tokens = classInfo?.tokens ?? [];
     const role = staticAttributeValue(node, 'role');
     let reportedCoarseOnly = false;
@@ -328,7 +675,7 @@ function collectTargetSizeViolations(node, inParagraph, parentIsGrid, found) {
     if (
       classInfo &&
       INTERACTIVE_ELEMENTS.has(node.name) &&
-      !(node.name === 'a' && inParagraph) &&
+      !(node.name === 'a' && (inProse || hasProseSibling)) &&
       tokens.some((token) => COARSE_TARGET_EXPANSION.test(token)) &&
       !hasDesktopTargetMin(tokens)
     ) {
@@ -361,22 +708,61 @@ function collectTargetSizeViolations(node, inParagraph, parentIsGrid, found) {
       !hasInlineStyleHeight(node)
     ) {
       found.push([node.start, `local(no-undersized-target): ${undersizedButtonMessage}`]);
+    } else if (
+      !reportedCoarseOnly &&
+      node.name === 'a' &&
+      !inProse &&
+      !hasProseSibling &&
+      classInfo &&
+      !classInfo.hasDynamicSource &&
+      !parentIsGrid &&
+      hasRestingNonFocusStyle(tokens) &&
+      !hasInlineLinkUtility(tokens) &&
+      !hasDesktopTargetMin(tokens) &&
+      !hasRestingAfterVerticalExpansion(tokens) &&
+      !hasLayoutSizedTokens(tokens) &&
+      !hasInlineStyleHeight(node) &&
+      !hasBlockOrComponentChild(node.fragment?.nodes, lucideNames, lucideNamespaces)
+    ) {
+      found.push([node.start, `local(no-undersized-target): ${undersizedLinkMessage}`]);
     }
   }
-  const childInParagraph = inParagraph || (node.type === 'RegularElement' && node.name === 'p');
+  const childInProse =
+    inProse ||
+    (node.type === 'RegularElement' &&
+      (PROSE_TARGET_CONTAINERS.has(node.name) ||
+        (node.name === 'li' && !isFlexOrGridContainer(node))));
+  const transparentContainer =
+    node.type === 'Fragment' ||
+    node.type === 'IfBlock' ||
+    node.type === 'EachBlock' ||
+    node.type === 'SnippetBlock' ||
+    node.type === 'KeyBlock';
   const childParentIsGrid =
     node.type === 'RegularElement'
       ? isGridContainer(node)
-      : node.type === 'Fragment' ||
-          node.type === 'IfBlock' ||
-          node.type === 'EachBlock' ||
-          node.type === 'SnippetBlock' ||
-          node.type === 'KeyBlock'
+      : transparentContainer
         ? parentIsGrid
+        : false;
+  const childParentIsFlexOrGrid =
+    node.type === 'RegularElement'
+      ? isFlexOrGridContainer(node)
+      : transparentContainer
+        ? parentIsFlexOrGrid
         : false;
   for (const [key, child] of Object.entries(node)) {
     if (key === 'metadata' || key === 'parent') continue;
-    collectTargetSizeViolations(child, childInParagraph, childParentIsGrid, found);
+    collectTargetSizeViolations(
+      child,
+      childInProse,
+      false,
+      childParentIsGrid,
+      childParentIsFlexOrGrid,
+      scriptConstants,
+      lucideNames,
+      lucideNamespaces,
+      found
+    );
   }
   return found;
 }
@@ -1019,10 +1405,16 @@ function collectStaticButtonAriaLabels(node, found) {
 
 const INPUT_BORDER_OVERRIDE_COMPONENTS = new Set(['Input', 'Textarea']);
 const LOW_CONTRAST_INPUT_BORDER_TOKEN = /^(?:(?:dark|light):)?border-(?:transparent|border)$/;
+const DECORATIVE_CONTROL_BORDER_TOKEN = /^(?:(?:dark|light):)?border-(?:border|separator)$/;
+const FULL_BORDER_TOKEN = /^(?:(?:dark|light):)?border(?:-(?:[1-9]\d*|\[[^\]]+\]))?$/;
+const INTERACTIVE_CONTROL_ROLES = new Set(['radio', 'button']);
 const TRANSLUCENT_OPTION_RING_TOKEN = /(?:^|:)ring-primary\/[\d[]/;
 
 export const inputBorderOverrideMessage =
   'Do not override `<Input>` or `<Textarea>` borders with `border-transparent` or `border-border` (WCAG 2.2 SC 1.4.11). Keep the primitive default `border-control-border` (>= 3:1 contrast against light and dark surfaces).';
+
+export const decorativeControlBorderMessage =
+  'Interactive controls (`<button>`, `role="radio"`, `role="button"`, or drag-and-drop targets) must not use decorative `border-border` or `border-separator` with a full `border` stroke (WCAG 2.2 SC 1.4.11). Use `border-control-border` (>= 3:1 contrast against light and dark surfaces).';
 
 export const lowContrastOptionFocusMessage =
   'Interactive `role="option"` elements must not use translucent focus rings (`ring-primary/...`) or `focus-visible:ring-2` without `focus-visible:ring-ring` or `focus-ring` (WCAG 2.2 SC 1.4.11 / SC 2.4.7). Use the shared `focus-ring` utility.';
@@ -1049,6 +1441,52 @@ function collectInputBorderOverrides(node, found) {
   for (const [key, child] of Object.entries(node)) {
     if (key === 'metadata' || key === 'parent') continue;
     collectInputBorderOverrides(child, found);
+  }
+  return found;
+}
+
+function isDecorativeBorderControlNode(node) {
+  if (!ELEMENT_NODE_TYPES.has(node.type)) return false;
+  if (node.type === 'RegularElement' && node.name === 'button') return true;
+  const role = staticAttributeValue(node, 'role');
+  if (role && INTERACTIVE_CONTROL_ROLES.has(role)) return true;
+  return (node.attributes ?? []).some(
+    (attr) =>
+      (attr.type === 'Attribute' && (attr.name === 'ondrop' || attr.name === 'ondragover')) ||
+      (attr.type === 'OnDirective' && (attr.name === 'drop' || attr.name === 'dragover'))
+  );
+}
+
+/**
+ * Adds [start offset, message] for each interactive control (`<button>`, `role="radio"`,
+ * `role="button"`, or drag-and-drop container with `ondrop`/`ondragover`) that pairs a full
+ * `border` utility with decorative `border-border` or `border-separator`.
+ */
+function collectDecorativeControlBorders(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectDecorativeControlBorders(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (isDecorativeBorderControlNode(node)) {
+    const info = getElementClassInfo(node);
+    if (info) {
+      const normalized = info.tokens.map(stripImportant);
+      const hasFullBorder = normalized.some((token) => FULL_BORDER_TOKEN.test(token));
+      const hasDecorativeBorder = normalized.some((token) =>
+        DECORATIVE_CONTROL_BORDER_TOKEN.test(token)
+      );
+      if (hasFullBorder && hasDecorativeBorder) {
+        found.push([
+          node.start,
+          `local(no-decorative-control-border): ${decorativeControlBorderMessage}`
+        ]);
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectDecorativeControlBorders(child, found);
   }
   return found;
 }
@@ -1189,7 +1627,8 @@ export function checkSvelteMarkup(path, source) {
   const targetSize =
     /pointer-coarse:/.test(source) ||
     /role\s*=\s*["']slider["']/.test(source) ||
-    /<button\b/.test(source);
+    /<(?:button|a)\b/.test(source);
+  const underlineOnlyFocus = /focus-visible:underline/.test(source);
   const ariaControls = /\baria-controls\s*=/.test(source);
   const ariaExpanded = /\baria-expanded\s*=/.test(source);
   const genericAriaLabel = /\baria-label(?:ledby)?\s*=/.test(source);
@@ -1199,6 +1638,7 @@ export function checkSvelteMarkup(path, source) {
     /\baria-label(?:ledby)?\s*=/.test(source) &&
     (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
   const inputBorderOverride = /<(?:Input|Textarea)\b/.test(source);
+  const decorativeControlBorder = /\bborder-(?:border|separator)\b/.test(source);
   const optionFocusRing = /role\s*=\s*["']option["']/.test(source);
   const positiveTabindex = /\btabindex\s*=/i.test(source);
   const dynamicAriaLabelWithPressed =
@@ -1212,12 +1652,14 @@ export function checkSvelteMarkup(path, source) {
     !emptyStateError &&
     !inlineLink &&
     !targetSize &&
+    !underlineOnlyFocus &&
     !ariaControls &&
     !ariaExpanded &&
     !genericAriaLabel &&
     !staticButtonAriaLabel &&
     !svgAriaLabel &&
     !inputBorderOverride &&
+    !decorativeControlBorder &&
     !optionFocusRing &&
     !dynamicAriaLabelWithPressed &&
     !positiveTabindex &&
@@ -1237,8 +1679,26 @@ export function checkSvelteMarkup(path, source) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
+  const scriptConstants =
+    targetSize || underlineOnlyFocus ? collectScriptClassConstants(ast) : EMPTY_CONSTANTS;
+  const lucideImports = targetSize || svgAriaLabel ? collectLucideImports(ast) : null;
   if (targetSize)
-    for (const [start, message] of collectTargetSizeViolations(fragment, false, false, [])) {
+    for (const [start, message] of collectTargetSizeViolations(
+      fragment,
+      false,
+      false,
+      false,
+      false,
+      scriptConstants,
+      lucideImports.names,
+      lucideImports.namespaces,
+      []
+    )) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (underlineOnlyFocus)
+    for (const [start, message] of collectUnderlineOnlyFocus(fragment, scriptConstants, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
@@ -1263,7 +1723,7 @@ export function checkSvelteMarkup(path, source) {
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
   if (svgAriaLabel) {
-    const { names, namespaces } = collectLucideImports(ast);
+    const { names, namespaces } = lucideImports;
     for (const [start, message] of collectBareSvgAriaLabels(fragment, names, namespaces, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
@@ -1271,6 +1731,11 @@ export function checkSvelteMarkup(path, source) {
   }
   if (inputBorderOverride)
     for (const [start, message] of collectInputBorderOverrides(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (decorativeControlBorder)
+    for (const [start, message] of collectDecorativeControlBorders(fragment, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Guards repository Dockerfiles against mutable external image references.
+# Guards repository Dockerfiles against mutable external image references and tool pin drift.
 #
 # Every external image reference in `FROM`, `COPY --from=`, and `RUN --mount=...,from=` must pin
 # to a human-readable tag followed by a full 64-character lowercase hexadecimal SHA256 digest (e.g.
@@ -8,6 +8,10 @@
 # `FROM scratch`, references to earlier `AS <stage>` aliases in the same Dockerfile, and earlier
 # 0-based numeric stage indices (for `COPY --from=` and `RUN --mount=...,from=`) are allowed
 # without a digest.
+#
+# Whenever both `Dockerfile` and `Dockerfile.api-base` appear in the same directory among the
+# checked targets, `YTDLP_VERSION`, `YTDLP_SHA256`, `DENO_VERSION`, and `DENO_SHA256` `ARG`
+# defaults must be present, non-empty, and identical in both files.
 #
 # Usage:
 #   bash scripts/check-dockerfile-pinning.sh [dockerfile-or-dir ...]
@@ -52,6 +56,10 @@ fi
 fail=0
 checked_files=0
 checked_refs=0
+checked_parity_pairs=0
+readonly TOOL_PIN_ARGS=(YTDLP_VERSION YTDLP_SHA256 DENO_VERSION DENO_SHA256)
+declare -A tool_pin_vals=()
+declare -A tool_pin_lines=()
 
 strip_quotes() {
   local val="$1"
@@ -113,7 +121,7 @@ check_file() {
       continue
     fi
 
-    if [[ ! "$stripped" =~ ^([Ff][Rr][Oo][Mm]|[Cc][Oo][Pp][Yy]|[Rr][Uu][Nn])[[:space:]]+(.*)$ ]]; then
+    if [[ ! "$stripped" =~ ^([Ff][Rr][Oo][Mm]|[Cc][Oo][Pp][Yy]|[Rr][Uu][Nn]|[Aa][Rr][Gg])[[:space:]]+(.*)$ ]]; then
       continue
     fi
 
@@ -256,6 +264,30 @@ check_file() {
           done
         done
         ;;
+      ARG)
+        for token in "${tokens[@]}"; do
+          if [[ "$token" == *=* ]]; then
+            key="${token%%=*}"
+            val="$(strip_quotes "${token#*=}")"
+            case "$key" in
+              YTDLP_VERSION|YTDLP_SHA256|DENO_VERSION|DENO_SHA256)
+                tool_pin_vals["${file}|${key}"]="$val"
+                tool_pin_lines["${file}|${key}"]="$start_line"
+                ;;
+            esac
+          else
+            key="$token"
+            case "$key" in
+              YTDLP_VERSION|YTDLP_SHA256|DENO_VERSION|DENO_SHA256)
+                if [[ -z "${tool_pin_vals["${file}|${key}"]+x}" ]]; then
+                  tool_pin_vals["${file}|${key}"]=""
+                  tool_pin_lines["${file}|${key}"]="$start_line"
+                fi
+                ;;
+            esac
+          fi
+        done
+        ;;
     esac
   done < "$file"
 
@@ -265,9 +297,79 @@ check_file() {
   checked_files=$((checked_files + 1))
 }
 
+check_tool_pin_parity() {
+  local dockerfile="$1"
+  local api_base="$2"
+  local rel_df="${dockerfile#"$ROOT"/}"
+  local rel_base="${api_base#"$ROOT"/}"
+  local arg_name val_df val_base line_df line_base
+  local pair_fail=0
+
+  for arg_name in "${TOOL_PIN_ARGS[@]}"; do
+    local df_ok=1
+    local base_ok=1
+
+    if [[ -z "${tool_pin_vals["${dockerfile}|${arg_name}"]+x}" ]]; then
+      echo "::error file=${rel_df}::Missing required tool pin ARG ${arg_name} in ${rel_df} (must match ${rel_base})"
+      pair_fail=1
+      df_ok=0
+    else
+      val_df="${tool_pin_vals["${dockerfile}|${arg_name}"]}"
+      line_df="${tool_pin_lines["${dockerfile}|${arg_name}"]}"
+      if [[ -z "$val_df" ]]; then
+        echo "::error file=${rel_df},line=${line_df}::Empty tool pin ARG ${arg_name} in ${rel_df} (must match ${rel_base})"
+        pair_fail=1
+        df_ok=0
+      fi
+    fi
+
+    if [[ -z "${tool_pin_vals["${api_base}|${arg_name}"]+x}" ]]; then
+      echo "::error file=${rel_base}::Missing required tool pin ARG ${arg_name} in ${rel_base} (must match ${rel_df})"
+      pair_fail=1
+      base_ok=0
+    else
+      val_base="${tool_pin_vals["${api_base}|${arg_name}"]}"
+      line_base="${tool_pin_lines["${api_base}|${arg_name}"]}"
+      if [[ -z "$val_base" ]]; then
+        echo "::error file=${rel_base},line=${line_base}::Empty tool pin ARG ${arg_name} in ${rel_base} (must match ${rel_df})"
+        pair_fail=1
+        base_ok=0
+      fi
+    fi
+
+    if [[ "$df_ok" -eq 1 && "$base_ok" -eq 1 && "$val_df" != "$val_base" ]]; then
+      echo "::error file=${rel_base},line=${line_base}::Tool pin ARG ${arg_name} mismatch between ${rel_df} ('${val_df}') and ${rel_base} ('${val_base}'). Keep YTDLP_VERSION, YTDLP_SHA256, DENO_VERSION, and DENO_SHA256 identical in both files."
+      pair_fail=1
+    fi
+  done
+
+  if [[ "$pair_fail" -ne 0 ]]; then
+    fail=1
+  fi
+  checked_parity_pairs=$((checked_parity_pairs + 1))
+}
+
+declare -A dir_has_dockerfile=()
+declare -A dir_has_api_base=()
+
 for file in "${files[@]}"; do
   check_file "$file"
+  base="$(basename "$file")"
+  dir="$(cd "$(dirname "$file")" && pwd)"
+  if [[ "$base" == "Dockerfile" ]]; then
+    dir_has_dockerfile["$dir"]="$file"
+  elif [[ "$base" == "Dockerfile.api-base" ]]; then
+    dir_has_api_base["$dir"]="$file"
+  fi
 done
+
+if [[ "${#dir_has_dockerfile[@]}" -gt 0 ]]; then
+  while IFS= read -r dir; do
+    if [[ -n "${dir_has_api_base[$dir]+x}" ]]; then
+      check_tool_pin_parity "${dir_has_dockerfile[$dir]}" "${dir_has_api_base[$dir]}"
+    fi
+  done < <(printf '%s\n' "${!dir_has_dockerfile[@]}" | sort)
+fi
 
 if [[ "$fail" -ne 0 ]]; then
   exit 1
@@ -275,3 +377,6 @@ fi
 
 echo "Dockerfile pinning check passed ✓"
 echo "  - all ${checked_refs} external image references across ${checked_files} Dockerfiles are pinned to tag@sha256 digests"
+if [[ "$checked_parity_pairs" -gt 0 ]]; then
+  echo "  - tool pin ARGs match across ${checked_parity_pairs} Dockerfile / Dockerfile.api-base pair(s)"
+fi

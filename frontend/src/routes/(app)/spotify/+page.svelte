@@ -583,7 +583,7 @@
       <Button
         size="icon"
         onclick={addLikedToWishlist}
-        disabled={addingLiked}
+        busy={addingLiked}
         aria-label="Add liked songs to the wishlist"
       >
         {#if addingLiked}<Loader2 class="animate-spin" />{:else}<Gift />{/if}
@@ -593,7 +593,7 @@
         size="sm"
         class="h-8 gap-1.5 rounded-full px-3"
         onclick={addLikedToWishlist}
-        disabled={addingLiked}
+        busy={addingLiked}
         title="Add liked songs to the wishlist"
       >
         {#if addingLiked}<Loader2 class="animate-spin" />{:else}<Gift />{/if}
@@ -712,7 +712,7 @@
               size="pill"
               class="bg-[#1DB954] px-8 text-black hover:bg-[#1DB954]/90 md:h-10 md:text-sm"
               onclick={handleConnect}
-              disabled={isConnecting}
+              busy={isConnecting}
             >
               {#if isConnecting}
                 <Loader2 class="animate-spin" />
@@ -816,7 +816,7 @@
               variant="gray"
               class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
               onclick={handleConnect}
-              disabled={isConnecting}
+              busy={isConnecting}
             >
               {#if isConnecting}<Loader2 class="animate-spin" />{/if}
               Reconnect Spotify
