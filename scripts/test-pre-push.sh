@@ -273,6 +273,10 @@ run_hook_case "route-sync-ruleset-drift-issue" \
   "scripts/sync-ruleset-drift-issue.sh" \
   "scripts/test-sync-ruleset-drift-issue.sh"
 
+run_hook_case "route-sync-dependabot-app-secrets-issue" \
+  "scripts/sync-dependabot-app-secrets-issue.sh" \
+  "scripts/test-sync-dependabot-app-secrets-issue.sh"
+
 run_hook_case "route-dockerfile-pinning-script" \
   "scripts/check-dockerfile-pinning.sh" \
   "scripts/check-dockerfile-pinning.sh,scripts/test-check-dockerfile-pinning.sh"

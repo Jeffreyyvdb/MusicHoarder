@@ -9,6 +9,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 POLICY_SCRIPT="$ROOT/scripts/dependabot-auto-merge-policy.sh"
 WAIT_SCRIPT="$ROOT/scripts/dependabot-wait-for-ci.sh"
 WORKFLOW_FILE="$ROOT/.github/workflows/dependabot-auto-merge.yml"
+SECRETS_ISSUE_WORKFLOW_FILE="$ROOT/.github/workflows/dependabot-app-secrets.yml"
 RULESET_FILE="$ROOT/.github/rulesets/main.json"
 
 tmp_dir="$(mktemp -d)"
@@ -636,17 +637,18 @@ check_workflow_invariant() {
   local name="$1"
   local mode="$2"
   local pattern="$3"
+  local target_file="${4:-$WORKFLOW_FILE}"
 
   if [ "$mode" = "must-contain" ]; then
-    if grep -Eq "$pattern" "$WORKFLOW_FILE"; then
+    if grep -Eq "$pattern" "$target_file"; then
       passed=$((passed + 1))
     else
-      echo "FAIL [workflow:${name}]: ${WORKFLOW_FILE} missing expected pattern '${pattern}'" >&2
+      echo "FAIL [workflow:${name}]: ${target_file} missing expected pattern '${pattern}'" >&2
       failed=$((failed + 1))
     fi
   elif [ "$mode" = "must-not-contain" ]; then
-    if grep -Eq "$pattern" "$WORKFLOW_FILE"; then
-      echo "FAIL [workflow:${name}]: ${WORKFLOW_FILE} must not match '${pattern}'" >&2
+    if grep -Eq "$pattern" "$target_file"; then
+      echo "FAIL [workflow:${name}]: ${target_file} must not match '${pattern}'" >&2
       failed=$((failed + 1))
     else
       passed=$((passed + 1))
@@ -663,6 +665,158 @@ check_workflow_invariant "uses-wait-for-ci-script" "must-contain" 'scripts/depen
 check_workflow_invariant "uses-match-head-commit" "must-contain" 'gh pr merge .*--match-head-commit'
 check_workflow_invariant "checkout-base-sha" "must-contain" 'ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.pull_request\.base\.sha[[:space:]]*\}\}'
 check_workflow_invariant "checkout-no-persist-creds" "must-contain" 'persist-credentials:[[:space:]]*false'
+check_workflow_invariant "uploads-readiness-artifact" "must-contain" 'name:[[:space:]]*dependabot-app-secrets-status'
+
+# Companion workflow_run invariants for Dependabot App secrets tracking issue.
+check_workflow_invariant "secrets-wf-workflow-run" "must-contain" 'workflows:[[:space:]]*\["Dependabot auto-merge"\]' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-top-permissions" "must-contain" '^permissions:[[:space:]]*(\{\}|$)' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-job-issues-write" "must-contain" '^[[:space:]]+issues:[[:space:]]*write' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-no-contents-write" "must-not-contain" '^[[:space:]]+contents:[[:space:]]*write' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-no-pr-checkout" "must-not-contain" '^[[:space:]]+ref:[[:space:]]*.*(head_sha|head_branch|pull_request)' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-persist-creds-false" "must-contain" 'persist-credentials:[[:space:]]*false' "$SECRETS_ISSUE_WORKFLOW_FILE"
+check_workflow_invariant "secrets-wf-uses-sync-script" "must-contain" 'scripts/sync-dependabot-app-secrets-issue\.sh' "$SECRETS_ISSUE_WORKFLOW_FILE"
+
+# --- Behavioral tests for the `Check GitHub App credentials` step ---
+
+app_creds_script="$tmp_dir/app-creds-step.sh"
+awk '
+  /^[[:space:]]*- name: Check GitHub App credentials$/ { in_step = 1; next }
+  in_step && /^[[:space:]]*run: \|$/ { in_run = 1; next }
+  in_run {
+    if ($0 ~ /^[[:space:]]*$/) { print ""; next }
+    if ($0 ~ /^          /) { sub(/^          /, ""); print; next }
+    exit
+  }
+' "$WORKFLOW_FILE" > "$app_creds_script"
+
+if [ ! -s "$app_creds_script" ]; then
+  echo "FAIL [app-creds:extract]: failed to extract Check GitHub App credentials step script" >&2
+  failed=$((failed + 1))
+else
+  passed=$((passed + 1))
+fi
+
+assert_app_creds_step() {
+  local name="$1"
+  local policy_eligible="$2"
+  local policy_category="$3"
+  local pr_number="$4"
+  local app_id="$5"
+  local private_key="$6"
+  local expected_configured="$7"
+  local expected_has_id="$8"
+  local expected_has_key="$9"
+  local expected_warning="${10}"
+  local expected_summary="${11}"
+
+  local case_dir="$tmp_dir/app-creds-${name}"
+  local gh_out="$case_dir/github_output"
+  local gh_sum="$case_dir/github_summary"
+  local stdout_out=""
+  local status_json=""
+  mkdir -p "$case_dir"
+  : > "$gh_out"
+  : > "$gh_sum"
+
+  if ! stdout_out="$(
+    AUTO_MERGE_APP_ID="$app_id" \
+    AUTO_MERGE_APP_PRIVATE_KEY="$private_key" \
+    POLICY_ELIGIBLE="$policy_eligible" \
+    POLICY_CATEGORY="$policy_category" \
+    PR_NUMBER="$pr_number" \
+    GITHUB_OUTPUT="$gh_out" \
+    GITHUB_STEP_SUMMARY="$gh_sum" \
+    RUNNER_TEMP="$case_dir" \
+    bash "$app_creds_script" 2>&1
+  )"; then
+    echo "FAIL [app-creds:${name}]: step exited non-zero" >&2
+    echo "$stdout_out" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  status_json="$case_dir/dependabot-app-secrets-status.json"
+  if [ ! -s "$status_json" ]; then
+    echo "FAIL [app-creds:${name}]: missing status JSON artifact" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  if ! jq -e \
+    --argjson configured "$expected_configured" \
+    --argjson has_app_id "$expected_has_id" \
+    --argjson has_private_key "$expected_has_key" \
+    --arg category "$policy_category" \
+    --argjson pr_number "$pr_number" \
+    '
+      .configured == $configured
+      and .has_app_id == $has_app_id
+      and .has_private_key == $has_private_key
+      and .category == $category
+      and .pr_number == $pr_number
+      and (.configured | type) == "boolean"
+      and (.has_app_id | type) == "boolean"
+      and (.has_private_key | type) == "boolean"
+    ' "$status_json" >/dev/null; then
+    echo "FAIL [app-creds:${name}]: unexpected status JSON: $(cat "$status_json")" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  if [ -n "$expected_warning" ]; then
+    if [[ "$stdout_out" != *"::warning::"* || "$stdout_out" != *"$expected_warning"* ]]; then
+      echo "FAIL [app-creds:${name}]: expected ::warning:: containing '${expected_warning}', got '${stdout_out}'" >&2
+      failed=$((failed + 1))
+      return
+    fi
+  elif [[ "$stdout_out" == *"::warning::"* ]]; then
+    echo "FAIL [app-creds:${name}]: unexpected ::warning:: in '${stdout_out}'" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  local summary_text=""
+  summary_text="$(<"$gh_sum")"
+  if [ -n "$expected_summary" ]; then
+    if [[ "$summary_text" != *"$expected_summary"* ]]; then
+      echo "FAIL [app-creds:${name}]: expected summary containing '${expected_summary}', got '${summary_text}'" >&2
+      failed=$((failed + 1))
+      return
+    fi
+  elif [ -n "$summary_text" ]; then
+    echo "FAIL [app-creds:${name}]: expected empty summary when configured, got '${summary_text}'" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  # Verify secret values are never leaked into stdout, GITHUB_OUTPUT, summary, or status JSON.
+  local combined=""
+  combined="${stdout_out}$(<"$gh_out")${summary_text}$(<"$status_json")"
+  if [ -n "$app_id" ] && [[ "$combined" == *"$app_id"* ]]; then
+    echo "FAIL [app-creds:${name}]: AUTO_MERGE_APP_ID value leaked!" >&2
+    failed=$((failed + 1))
+    return
+  fi
+  if [ -n "$private_key" ] && [[ "$combined" == *"$private_key"* ]]; then
+    echo "FAIL [app-creds:${name}]: AUTO_MERGE_APP_PRIVATE_KEY value leaked!" >&2
+    failed=$((failed + 1))
+    return
+  fi
+
+  passed=$((passed + 1))
+}
+
+assert_app_creds_step "eligible-missing-both" "true" "eligible" "1513" "" "" "false" "false" "false" \
+  "skipping auto-merge" "### Auto-merge skipped (missing GitHub App secrets)"
+
+assert_app_creds_step "breaking-missing-both" "false" "breaking" "1536" "" "" "false" "false" "false" \
+  "skipping the breaking-change manual-review notice comment" "### Breaking-change notice skipped (missing GitHub App secrets)"
+
+assert_app_creds_step "eligible-partial-no-leak" "true" "eligible" "1540" "Iv1.SECRET_APP_ID_TEST" "" "false" "true" "false" \
+  "skipping auto-merge" "### Auto-merge skipped (missing GitHub App secrets)"
+
+assert_app_creds_step "eligible-configured-no-leak" "true" "eligible" "1541" "Iv1.SECRET_APP_ID_TEST" "SECRET_PRIVATE_KEY_MATERIAL" "true" "true" "true" \
+  "" ""
 
 if [ "$failed" -ne 0 ]; then
   echo "dependabot auto-merge regression tests: ${passed} passed, ${failed} failed" >&2
