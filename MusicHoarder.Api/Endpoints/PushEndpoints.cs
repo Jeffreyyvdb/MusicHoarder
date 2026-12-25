@@ -5,6 +5,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Notifications;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -74,16 +75,36 @@ public static class PushEndpoints
     public sealed record ApnsConfig(string BundleId);
 
     /// <param name="Apns">Null when the server cannot push to any app.</param>
-    public sealed record PushConfig(bool Enabled, string? PublicKey, ApnsConfig? Apns);
+    /// <param name="AppAlertCategories">Alert categories the signed-in account can receive in the iOS app. Optional for older clients.</param>
+    public sealed record PushConfig(
+        bool Enabled,
+        string? PublicKey,
+        ApnsConfig? Apns,
+        IReadOnlyList<string>? AppAlertCategories = null);
+
+    public static class AppAlertCategory
+    {
+        public const string Releases = "releases";
+        public const string Admin = "admin";
+    }
 
     internal static async Task<IResult> GetConfig(
-        IVapidKeyStore keys, IOptions<WebPushOptions> options, IOptions<ApnsOptions> apns, CancellationToken ct)
+        ICurrentUserAccessor accessor,
+        MusicHoarderDbContext db,
+        IVapidKeyStore keys,
+        IOptions<WebPushOptions> options,
+        IOptions<ApnsOptions> apns,
+        IOptions<MusicEnricherOptions> storageOptions,
+        CancellationToken ct)
     {
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         var identity = await keys.GetAsync(ct);
+        var categories = await EligibleAppAlertCategoriesAsync(me, db, storageOptions.Value.StorageMode, ct);
         return Results.Ok(new PushConfig(
             identity is not null,
             identity?.PublicKey,
-            options.Value.Enabled && apns.Value.IsConfigured ? new ApnsConfig(apns.Value.Topic) : null));
+            options.Value.Enabled && apns.Value.IsConfigured ? new ApnsConfig(apns.Value.Topic) : null,
+            categories));
     }
 
     internal static async Task<IResult> Subscribe(
@@ -204,7 +225,12 @@ public static class PushEndpoints
     }
 
     internal static async Task<IResult> SendTest(
-        ICurrentUserAccessor accessor, IPushDispatcher dispatcher, PushTestLimiter limiter, CancellationToken ct)
+        ICurrentUserAccessor accessor,
+        MusicHoarderDbContext db,
+        IOptions<MusicEnricherOptions> storageOptions,
+        IPushDispatcher dispatcher,
+        PushTestLimiter limiter,
+        CancellationToken ct)
     {
         if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         if (!limiter.TryAcquire(me.Id))
@@ -212,6 +238,7 @@ public static class PushEndpoints
                 new { error = "push_test_rate_limited", message = "Too many test notifications. Wait a moment before trying again." },
                 statusCode: StatusCodes.Status429TooManyRequests);
 
+        var categories = await EligibleAppAlertCategoriesAsync(me, db, storageOptions.Value.StorageMode, ct);
         var result = await dispatcher.SendAsync(
             new PushNotification(
                 "test",
@@ -223,11 +250,38 @@ public static class PushEndpoints
                 TimeSpan.FromMinutes(10),
                 Urgent: true)
             {
-                AppBody = "You’ll hear from MusicHoarder here when an artist you follow releases something.",
+                AppBody = TestAppBody(categories),
                 AppUrl = "/overview",
             },
             ct);
         return Results.Ok(new { Subscriptions = result.Targets, result.Delivered });
+    }
+
+    internal static async Task<IReadOnlyList<string>> EligibleAppAlertCategoriesAsync(
+        CurrentUser user,
+        MusicHoarderDbContext db,
+        StorageMode storageMode,
+        CancellationToken ct)
+    {
+        var categories = new List<string>(2);
+        if (await DownloadOwners.IsEligibleAsync(db, storageMode, user.Id, ct))
+            categories.Add(AppAlertCategory.Releases);
+        if (user.IsAdmin)
+            categories.Add(AppAlertCategory.Admin);
+        return categories;
+    }
+
+    private static string TestAppBody(IReadOnlyList<string> categories)
+    {
+        var hasReleases = categories.Contains(AppAlertCategory.Releases);
+        var hasAdmin = categories.Contains(AppAlertCategory.Admin);
+        return (hasAdmin, hasReleases) switch
+        {
+            (true, true) => "You’ll hear from MusicHoarder here about account alerts and new releases from artists you follow on the web.",
+            (true, false) => "You’ll hear from MusicHoarder here about account deletion requests and server alerts.",
+            (false, true) => "You’ll hear from MusicHoarder here when an artist you follow on the web releases something.",
+            (false, false) => "Notifications are on for this device.",
+        };
     }
 
     private static async Task<IResult> SaveRegistrationAsync<T>(

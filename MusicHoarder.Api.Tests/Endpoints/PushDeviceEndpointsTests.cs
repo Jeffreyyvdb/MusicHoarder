@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Notifications;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Chat;
@@ -33,6 +34,46 @@ public class PushDeviceEndpointsTests
         Assert.Equal(BundleId, configured.Body!.Value.GetProperty("apns").GetProperty("bundleId").GetString());
         Assert.Equal(System.Text.Json.JsonValueKind.Null, withoutKey.Body!.Value.GetProperty("apns").ValueKind);
         Assert.Equal(System.Text.Json.JsonValueKind.Null, switchedOff.Body!.Value.GetProperty("apns").ValueKind);
+    }
+
+    [Fact]
+    public async Task The_config_reports_eligible_app_alert_categories_in_folders_mode()
+    {
+        var options = TestChat.NewOptions();
+        var secondAdmin = new CurrentUser(Guid.NewGuid(), "admin2@example.com", UserRole.Admin, "Second Admin");
+        var downloader = new CurrentUser(
+            Guid.NewGuid(), "dl@example.com", UserRole.Member, "Downloader", Capability.DownloadMusic);
+        await SeedUsersAsync(options, secondAdmin, downloader, Friend);
+
+        var owner = await RouteHarness.SendAsync(Owner, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Folders));
+        var admin = await RouteHarness.SendAsync(secondAdmin, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Folders));
+        var downloadMember = await RouteHarness.SendAsync(downloader, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Folders));
+        var member = await RouteHarness.SendAsync(Friend, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Folders));
+
+        Assert.Equal(["releases", "admin"], Categories(owner));
+        Assert.Equal(["admin"], Categories(admin));
+        Assert.Empty(Categories(downloadMember));
+        Assert.Empty(Categories(member));
+    }
+
+    [Fact]
+    public async Task The_config_reports_eligible_app_alert_categories_in_hosted_mode()
+    {
+        var options = TestChat.NewOptions();
+        var secondAdmin = new CurrentUser(Guid.NewGuid(), "admin2@example.com", UserRole.Admin, "Second Admin");
+        var downloader = new CurrentUser(
+            Guid.NewGuid(), "dl@example.com", UserRole.Member, "Downloader", Capability.DownloadMusic);
+        await SeedUsersAsync(options, secondAdmin, downloader, Friend);
+
+        var owner = await RouteHarness.SendAsync(Owner, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Hosted));
+        var admin = await RouteHarness.SendAsync(secondAdmin, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Hosted));
+        var downloadMember = await RouteHarness.SendAsync(downloader, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Hosted));
+        var member = await RouteHarness.SendAsync(Friend, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Hosted));
+
+        Assert.Equal(["releases", "admin"], Categories(owner));
+        Assert.Equal(["releases", "admin"], Categories(admin));
+        Assert.Equal(["releases"], Categories(downloadMember));
+        Assert.Empty(Categories(member));
     }
 
     [Fact]
@@ -159,6 +200,56 @@ public class PushDeviceEndpointsTests
         var sent = Assert.Single(apns.Sent);
         Assert.Equal(TestPush.Token('a'), sent.Token);
         Assert.Equal(("test", "/overview"), (sent.Notification.Type, sent.Notification.Url));
+        Assert.Equal(
+            "You’ll hear from MusicHoarder here about account alerts and new releases from artists you follow on the web.",
+            sent.Notification.Body);
+    }
+
+    [Fact]
+    public async Task The_test_notification_app_body_matches_the_callers_eligible_categories()
+    {
+        var options = TestChat.NewOptions();
+        var secondAdmin = new CurrentUser(Guid.NewGuid(), "admin2@example.com", UserRole.Admin, "Second Admin");
+        var downloader = new CurrentUser(
+            Guid.NewGuid(), "dl@example.com", UserRole.Member, "Downloader", Capability.DownloadMusic);
+        await SeedUsersAsync(options, secondAdmin, downloader, Friend);
+        await using (var seed = TestChat.Db(options))
+        {
+            seed.AddRange(
+                TestPush.Device(secondAdmin.Id, TestPush.Token('a')),
+                TestPush.Device(downloader.Id, TestPush.Token('b')),
+                TestPush.Device(Friend.Id, TestPush.Token('c')));
+            await seed.SaveChangesAsync();
+        }
+
+        async Task<string> SendAndCaptureAppBody(CurrentUser caller, StorageMode mode)
+        {
+            var apns = new RecordingApnsSender();
+            var outcome = await RouteHarness.SendAsync(caller, "POST", "/api/push/test", services =>
+            {
+                Services(options, storageMode: mode)(services);
+                services.AddSingleton<IPushDispatcher>(sp =>
+                    TestPush.Dispatcher(sp.GetRequiredService<MusicHoarderDbContext>(), apns: apns));
+            });
+            Assert.Equal(StatusCodes.Status200OK, outcome.Status);
+            return Assert.Single(apns.Sent).Notification.Body;
+        }
+
+        Assert.Equal(
+            "You’ll hear from MusicHoarder here about account deletion requests and server alerts.",
+            await SendAndCaptureAppBody(secondAdmin, StorageMode.Folders));
+        Assert.Equal(
+            "You’ll hear from MusicHoarder here about account alerts and new releases from artists you follow on the web.",
+            await SendAndCaptureAppBody(secondAdmin, StorageMode.Hosted));
+        Assert.Equal(
+            "You’ll hear from MusicHoarder here when an artist you follow on the web releases something.",
+            await SendAndCaptureAppBody(downloader, StorageMode.Hosted));
+        Assert.Equal(
+            "Notifications are on for this device.",
+            await SendAndCaptureAppBody(downloader, StorageMode.Folders));
+        Assert.Equal(
+            "Notifications are on for this device.",
+            await SendAndCaptureAppBody(Friend, StorageMode.Hosted));
     }
 
     [Fact]
@@ -307,12 +398,46 @@ public class PushDeviceEndpointsTests
             caller, "POST", "/api/push/devices", Services(options),
             new PushEndpoints.RegisterDeviceRequest(token, environment, BundleId));
 
+    private static string[] Categories(RouteOutcome outcome)
+    {
+        Assert.Equal(StatusCodes.Status200OK, outcome.Status);
+        return outcome.Body!.Value
+            .GetProperty("appAlertCategories")
+            .EnumerateArray()
+            .Select(item => item.GetString()!)
+            .ToArray();
+    }
+
+    private static async Task SeedUsersAsync(
+        DbContextOptions<MusicHoarderDbContext> options, params CurrentUser[] users)
+    {
+        await using var db = TestChat.Db(options);
+        foreach (var user in users)
+        {
+            db.Users.Add(new User
+            {
+                Id = user.Id,
+                Email = user.Email,
+                DisplayName = user.DisplayName,
+                Role = user.Role,
+                Capabilities = user.Capabilities,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
     private static Action<IServiceCollection> Services(
-        DbContextOptions<MusicHoarderDbContext> options, bool apns = true, bool enabled = true, PushTestLimiter? limiter = null) => services =>
+        DbContextOptions<MusicHoarderDbContext> options,
+        bool apns = true,
+        bool enabled = true,
+        PushTestLimiter? limiter = null,
+        StorageMode storageMode = StorageMode.Folders) => services =>
     {
         services.AddSingleton(_ => TestChat.Db(options));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WebPushOptions { Enabled = enabled }));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(TestPush.Apns(apns)));
+        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StorageMode = storageMode }));
         services.AddSingleton<IVapidKeyStore, NoVapidKeys>();
         if (limiter is not null)
             services.AddSingleton(limiter);

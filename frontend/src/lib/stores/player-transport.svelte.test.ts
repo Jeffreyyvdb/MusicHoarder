@@ -408,6 +408,98 @@ describe('repeat mode', () => {
     await settle();
     expect(radioMock).toHaveBeenCalledTimes(1);
   });
+
+  it('exposes repeatLoop only during Repeat All without altering upNext', async () => {
+    const player = await freshStore();
+    expect(player.repeatLoop).toEqual([]);
+
+    await player.startQueue(QUEUE, 2);
+    await settle();
+
+    // Repeat Off: empty upNext and empty repeatLoop on the last track.
+    expect(player.upNext).toEqual([]);
+    expect(player.repeatLoop).toEqual([]);
+
+    // Repeat All on the last track: upNext stays empty, repeatLoop has tracks 0..queueIndex-1.
+    player.cycleRepeat(); // all
+    expect(player.upNext).toEqual([]);
+    expect(player.repeatLoop.map((s) => s.id)).toEqual([1, 2]);
+
+    // Repeat One: repeatLoop is empty.
+    player.cycleRepeat(); // one
+    expect(player.repeatLoop).toEqual([]);
+
+    // Single-track queue under Repeat All projects [currentSong].
+    await player.startQueue([QUEUE[0]], 0);
+    await settle();
+    while (player.repeat !== 'all') player.cycleRepeat();
+    expect(player.upNext).toEqual([]);
+    expect(player.repeatLoop.map((s) => s.id)).toEqual([1]);
+  });
+
+  it('jumps to a wrapped track via skipToRepeatLoop without mutating queuedBlock or shuffle order', async () => {
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 0);
+    await settle();
+
+    // Enable shuffle and add a song by hand, then advance past it to the tail.
+    player.toggleShuffle();
+    expect(player.shuffle).toBe(true);
+    const added = {
+      ...QUEUE[0],
+      id: 99,
+      title: 'Hand Added',
+      streamUrl: '/api/songs/99/stream'
+    };
+    player.addToQueue(added, 'next');
+    expect(player.upNextAdded).toBe(1);
+
+    // Enable Repeat All and jump to the last track in the queue.
+    player.cycleRepeat(); // all
+    player.skipToInQueue(player.upNext.length - 1);
+    await settle();
+    expect(player.upNext).toEqual([]);
+    expect(player.repeatLoop.length).toBe(3);
+
+    // Out-of-bounds indices are ignored.
+    const beforeId = player.currentSong?.id;
+    player.skipToRepeatLoop(-1);
+    player.skipToRepeatLoop(player.repeatLoop.length);
+    expect(player.currentSong?.id).toBe(beforeId);
+
+    // Jumping to index 0 plays the first track in the queue and preserves shuffle & queuedBlock.
+    const expectedFirstId = player.repeatLoop[0].id;
+    player.skipToRepeatLoop(0);
+    await settle();
+    expect(player.currentSong?.id).toBe(expectedFirstId);
+    expect(player.shuffle).toBe(true);
+    expect(player.upNextAdded).toBe(1);
+    expect(player.upNext[player.upNextAddedFrom]?.id).toBe(99);
+    expect(player.repeatLoop).toEqual([]);
+
+    // Turning shuffle off still restores the original unshuffled order cleanly.
+    player.toggleShuffle();
+    expect(player.shuffle).toBe(false);
+  });
+
+  it('restarts a single-track queue via skipToRepeatLoop(0) and ignores calls outside Repeat All', async () => {
+    const player = await freshStore();
+    await player.startQueue([QUEUE[0]], 0);
+    await settle();
+
+    // Repeat Off: skipToRepeatLoop is a no-op.
+    player.skipToRepeatLoop(0);
+    await settle();
+    expect(player.currentSong?.id).toBe(1);
+
+    player.cycleRepeat(); // all
+    expect(player.repeatLoop.map((s) => s.id)).toEqual([1]);
+    audio.currentTime = 45;
+    player.skipToRepeatLoop(0);
+    await settle();
+    expect(player.currentSong?.id).toBe(1);
+    expect(player.currentTime).toBe(0);
+  });
 });
 
 describe('sleep timer', () => {

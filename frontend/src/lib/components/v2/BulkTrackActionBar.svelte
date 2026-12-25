@@ -1,0 +1,244 @@
+<script lang="ts">
+  import { CheckCheck, ListEnd, ListMinus, ListPlus, ListStart, X } from '@lucide/svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
+  import { captureBannerDismissHandoff, type FocusTargetCandidate } from '#lib/focus-handoff.ts';
+  import { queueSongs } from '#lib/queue/queue-actions.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
+  import { titleOf } from '#lib/track-list-view.svelte.ts';
+  import type { TrackSelection } from '#lib/track-selection.svelte.ts';
+  import { cn } from '#lib/utils.ts';
+
+  type Props = {
+    selection: TrackSelection;
+    /** Total tracks available in the current view (for Select all visibility). */
+    totalCount: number;
+    /** Optional playlist batch removal handler. When provided, renders the Remove button. */
+    onRemove?: () => void;
+    /** Number of currently selected tracks that are removable (for mixed synced/added playlists). */
+    removableCount?: number;
+    /** Fallback focus target(s) when the floating bar closes while holding keyboard focus. */
+    fallbackFocus?: FocusTargetCandidate | readonly FocusTargetCandidate[];
+    class?: string;
+  };
+
+  const {
+    selection,
+    totalCount,
+    onRemove,
+    removableCount,
+    fallbackFocus,
+    class: className
+  }: Props = $props();
+
+  let barEl = $state<HTMLDivElement | null>(null);
+  let playlistOpen = $state(false);
+
+  const selectedCount = $derived(selection.count);
+  const playableSongs = $derived(
+    selection.selectedSongs.filter((song) => offlineStore.canPlay(song.id))
+  );
+  const canQueue = $derived(playableSongs.length > 0);
+  const online = $derived(offlineStore.canMutate);
+  const canAddToPlaylist = $derived(online && selectedCount > 0);
+  const effectiveRemovableCount = $derived(removableCount ?? selectedCount);
+  const canRemove = $derived(online && selectedCount > 0 && effectiveRemovableCount > 0);
+  const hasMixedRemovable = $derived(
+    onRemove !== undefined &&
+      selectedCount > 0 &&
+      effectiveRemovableCount > 0 &&
+      effectiveRemovableCount < selectedCount
+  );
+  const playlistLabel = $derived(
+    selectedCount === 1 && selection.selectedSongs[0]
+      ? titleOf(selection.selectedSongs[0])
+      : `${selectedCount.toLocaleString()} tracks`
+  );
+
+  function resolvedFallbacks(): readonly FocusTargetCandidate[] {
+    if (!fallbackFocus) return [];
+    if (Array.isArray(fallbackFocus)) return fallbackFocus as readonly FocusTargetCandidate[];
+    return [fallbackFocus as FocusTargetCandidate];
+  }
+
+  /** Capture focus before the bar unmounts (e.g. Escape or Clear) and hand it to fallbacks. */
+  export function handoffOnDismiss(): void {
+    const handoff = captureBannerDismissHandoff({
+      containers: barEl,
+      fallbacks: resolvedFallbacks(),
+      fallbackToMain: true
+    });
+    void handoff.complete();
+  }
+
+  function handleClear(): void {
+    handoffOnDismiss();
+    selection.clear();
+  }
+
+  function handleQueue(where: 'next' | 'last'): void {
+    if (!canQueue) return;
+    queueSongs(playableSongs, where);
+    handoffOnDismiss();
+    selection.clear({ silent: true });
+  }
+
+  function handleRemove(): void {
+    if (!onRemove || !canRemove) return;
+    handoffOnDismiss();
+    onRemove();
+  }
+
+  const removeTitle = $derived.by(() => {
+    if (!online) return 'Requires connection';
+    if (selectedCount === 0) return 'Select tracks to remove';
+    if (effectiveRemovableCount === 0) {
+      return 'Only synced tracks selected — remove them in their source playlist';
+    }
+    if (hasMixedRemovable) {
+      return `Remove ${effectiveRemovableCount.toLocaleString()} of ${selectedCount.toLocaleString()} selected tracks (synced tracks are kept)`;
+    }
+    return `Remove ${effectiveRemovableCount.toLocaleString()} ${effectiveRemovableCount === 1 ? 'track' : 'tracks'} from playlist`;
+  });
+
+  const queueDisabledTitle = $derived(
+    selectedCount === 0
+      ? 'Select tracks to queue'
+      : !canQueue
+        ? 'Selected tracks are not downloaded for offline playback'
+        : undefined
+  );
+</script>
+
+{#if selection.active}
+  <div
+    bind:this={barEl}
+    role="toolbar"
+    aria-label="Track selection actions"
+    data-mh-bulk-action-bar=""
+    class={cn(
+      'mh-glass border-border/80 fixed inset-x-3 z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_12px_32px_rgb(0_0_0/0.24)] md:inset-x-6 md:px-4',
+      'bottom-[calc(var(--mh-content-pad,80px))] md:bottom-[max(1rem,var(--mh-content-pad,0px))]',
+      className
+    )}
+  >
+    <div class="flex min-w-0 items-center gap-1.5">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onclick={handleClear}
+        aria-label="Clear selection"
+        title="Clear selection (Esc)"
+        class="size-8 shrink-0 rounded-full"
+      >
+        <X class="size-4" aria-hidden="true" />
+      </Button>
+      <span class="text-subheadline truncate font-semibold tabular-nums md:text-sm">
+        {#if selectedCount === 0}
+          Select tracks
+        {:else}
+          {selectedCount.toLocaleString()} selected
+        {/if}
+      </span>
+      {#if totalCount > 0 && !selection.allSelected}
+        <Button
+          variant="ghost"
+          size="sm"
+          onclick={() => selection.selectAll()}
+          class="text-primary h-8 shrink-0 px-2 text-xs font-medium"
+          title={totalCount > selection.maxSelection
+            ? `Select first ${selection.maxSelection.toLocaleString()} tracks`
+            : 'Select all visible tracks'}
+        >
+          <CheckCheck class="size-3.5" aria-hidden="true" />
+          <span>Select all</span>
+        </Button>
+      {:else if selectedCount > 0}
+        <Button
+          variant="ghost"
+          size="sm"
+          onclick={handleClear}
+          class="text-muted-foreground hover:text-foreground h-8 shrink-0 px-2 text-xs font-medium"
+        >
+          Clear
+        </Button>
+      {/if}
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1.5">
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={!canQueue}
+        title={queueDisabledTitle ?? 'Play selected tracks next'}
+        onclick={() => handleQueue('next')}
+        class="h-8 gap-1.5 rounded-full px-3 text-xs font-medium"
+      >
+        <ListStart class="size-3.5 shrink-0" aria-hidden="true" />
+        <span>Play next</span>
+      </Button>
+
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={!canQueue}
+        title={queueDisabledTitle ?? 'Add selected tracks to queue'}
+        onclick={() => handleQueue('last')}
+        class="h-8 gap-1.5 rounded-full px-3 text-xs font-medium"
+      >
+        <ListEnd class="size-3.5 shrink-0" aria-hidden="true" />
+        <span>Add to queue</span>
+      </Button>
+
+      <Button
+        variant="default"
+        size="sm"
+        disabled={!canAddToPlaylist}
+        title={!online
+          ? 'Requires connection'
+          : selectedCount === 0
+            ? 'Select tracks to add to a playlist'
+            : 'Add selected tracks to a playlist'}
+        onclick={() => (playlistOpen = true)}
+        class="h-8 gap-1.5 rounded-full px-3 text-xs font-medium"
+      >
+        <ListPlus class="size-3.5 shrink-0" aria-hidden="true" />
+        <span>Add to playlist</span>
+      </Button>
+
+      {#if onRemove}
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={!canRemove}
+          title={removeTitle}
+          onclick={handleRemove}
+          class="h-8 gap-1.5 rounded-full px-3 text-xs font-medium"
+        >
+          <ListMinus class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {#if hasMixedRemovable}
+              Remove ({effectiveRemovableCount.toLocaleString()})
+            {:else}
+              Remove
+            {/if}
+          </span>
+        </Button>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<LazyOverlay
+  active={playlistOpen}
+  load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
+  onError={() => (playlistOpen = false)}
+>
+  {#snippet children(AddToPlaylistSheetView)}
+    <AddToPlaylistSheetView
+      bind:open={playlistOpen}
+      songIds={selection.selectedSongIds}
+      label={playlistLabel}
+    />
+  {/snippet}
+</LazyOverlay>

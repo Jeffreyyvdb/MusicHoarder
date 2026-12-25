@@ -137,6 +137,7 @@ final class AudioEngine implements Player.Listener {
 
     private final ExoPlayer player;
     private final Player sessionPlayer;
+    private final EqualizerAudioProcessor equalizerProcessor = new EqualizerAudioProcessor();
     private final ReplayGainAudioProcessor gainProcessor = new ReplayGainAudioProcessor();
     private final DataSource.Factory dataSourceFactory;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -200,7 +201,7 @@ final class AudioEngine implements Player.Listener {
                 return new DefaultAudioSink.Builder(ctx)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(new AudioProcessor[] { gainProcessor })
+                    .setAudioProcessors(new AudioProcessor[] { equalizerProcessor, gainProcessor })
                     .build();
             }
         };
@@ -401,6 +402,10 @@ final class AudioEngine implements Player.Listener {
 
     void setRate(float rate) {
         player.setPlaybackSpeed(rate); // speed only: a slowed song keeps its pitch
+    }
+
+    void setEqualizer(boolean enabled, float[] bands) {
+        equalizerProcessor.setEqualizer(enabled, bands);
     }
 
     void setVolume(float volume) {

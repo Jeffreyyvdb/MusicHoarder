@@ -27,7 +27,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import LazyEditTrackSheet from '#lib/components/v2/LazyEditTrackSheet.svelte';
   import TimelineList from '#lib/components/v2/TimelineList.svelte';
   import {
     albumKeyForSong,
@@ -59,6 +59,12 @@
   import { isBuiltSong } from '#lib/album-sections.ts';
   import { cn } from '#lib/utils.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
+  import { copyToClipboardWithToast } from '#lib/clipboard-toast.ts';
+  import {
+    formatUpgradeActiveLabel,
+    formatUpgradeTerminalNote,
+    probeSoulseekConfigured
+  } from '#lib/soulseek-upgrade.ts';
 
   type Props = { songId: number };
   const { songId }: Props = $props();
@@ -278,54 +284,20 @@
   let requestingUpgrade = $state(false);
   let upgradeRequestError = $state<string | null>(null);
 
-  $effect(() => {
-    if (!isOwner || !offersMusicSources()) return;
-    let cancelled = false;
-    void soulseek
-      .getStatus()
-      .then((s) => {
-        if (!cancelled) soulseekConfigured = s.configured;
-      })
-      .catch(() => {
-        // Endpoint unavailable — keep the action hidden.
-      });
-    return () => {
-      cancelled = true;
-    };
-  });
+  $effect(() =>
+    probeSoulseekConfigured(isOwner, (configured) => {
+      soulseekConfigured = configured;
+    })
+  );
 
   // Label for the disabled button while an upgrade is in flight.
-  const upgradeActiveLabel = $derived.by(() => {
-    const u = detail?.upgrade;
-    if (!u?.active) return null;
-    switch (u.status) {
-      case 'Searching':
-        return 'Searching…';
-      case 'Downloading':
-        return 'Downloading…';
-      case 'AwaitingIngest':
-        return 'Waiting to scan…';
-      default:
-        return 'Queued…';
-    }
-  });
+  const upgradeActiveLabel = $derived(formatUpgradeActiveLabel(detail?.upgrade));
 
-  // Terminal failure note — shown muted, the button stays enabled for a retry.
-  const upgradeTerminalNote = $derived.by(() => {
-    const u = detail?.upgrade;
-    if (!u || u.active) return null;
-    if (u.status === 'NotFound')
-      return u.error ? `No better copy found — ${u.error}` : 'No better copy found on Soulseek.';
-    if (u.status === 'Failed') return u.error ? `Upgrade failed — ${u.error}` : 'Upgrade failed.';
-    if (u.status === 'Deferred')
-      return u.error
-        ? `Provider was unavailable — ${u.error}. Will retry automatically.`
-        : 'Provider was unavailable. Will retry automatically.';
-    return null;
-  });
+  // Terminal outcome note — shown muted, the button stays enabled for a retry.
+  const upgradeTerminalNote = $derived(formatUpgradeTerminalNote(detail?.upgrade));
 
   async function handleFindBetterQuality() {
-    if (!song || requestingUpgrade || detail?.upgrade?.active) return;
+    if (!song || requestingUpgrade || detail?.upgrade?.active || !offersMusicSources()) return;
     requestingUpgrade = true;
     upgradeRequestError = null;
     try {
@@ -360,15 +332,6 @@
   const syncError = $derived(
     detail?.trackSync?.status === 'Failed' ? (detail.trackSync.lastError ?? null) : null
   );
-
-  async function copy(label: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      toast.success(`${label} copied`);
-    } catch {
-      toast.error('Could not copy to the clipboard');
-    }
-  }
 
   // The name the Back label and the browser-tab title use for this page.
   $effect(() => {
@@ -682,37 +645,23 @@
   </div>
 </ScrollArea>
 
-{#if isOwner && song}
-  <LazyOverlay
-    active={editOpen}
-    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
-    onError={() => (editOpen = false)}
-  >
-    {#snippet children(EditTrackSheetView)}
-      <EditTrackSheetView
-        bind:open={editOpen}
-        songId={song.id}
-        initial={{
-          title: song.title,
-          artist: song.artist,
-          albumArtist: song.albumArtist,
-          album: song.album,
-          year: song.year,
-          trackNumber: song.trackNumber,
-          discNumber: detail?.current?.discNumber,
-          genre: song.genre,
-          destinationPath: song.destinationPath,
-          fileName: song.fileName
-        }}
-        onsaved={() => void loadDetail(song.id)}
-      />
-    {/snippet}
-  </LazyOverlay>
-{/if}
+<LazyEditTrackSheet
+  bind:open={editOpen}
+  {isOwner}
+  {song}
+  {detail}
+  onsaved={() => {
+    if (song) void loadDetail(song.id);
+  }}
+/>
 
 {#snippet copyRow(label: string, shown: string, full: string)}
   <!-- Stacked, so a long id or path reads whole; the row is the copy button. -->
-  <GroupedList.Row onclick={() => copy(label, full)} {label} aria-label={`Copy ${label}`}>
+  <GroupedList.Row
+    onclick={() => copyToClipboardWithToast(label, full)}
+    {label}
+    aria-label={`Copy ${label}`}
+  >
     <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs">
       {shown}
     </span>

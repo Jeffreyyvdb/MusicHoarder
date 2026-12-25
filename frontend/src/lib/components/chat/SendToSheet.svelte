@@ -1,8 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { Disc3, Loader2, Music } from '@lucide/svelte';
+  import { Loader2 } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import Cover from '#lib/components/file-browser/Cover.svelte';
+  import ShareItemPreviewRow from '#lib/components/shares/ShareItemPreviewRow.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { fetchChatPeople, sendChatToPeople, type ChatPerson } from '#lib/api-client.ts';
@@ -98,32 +98,7 @@
   <div class="flex flex-col gap-5 pb-6 md:px-4">
     {#if item}
       <GroupedList.Section>
-        <GroupedList.Row
-          label={item.title}
-          sublabel={[isAlbum ? 'Album' : 'Song', item.subtitle].filter(Boolean).join(' · ')}
-        >
-          {#snippet leading()}
-            {#if item.coverUrl}
-              <Cover
-                artist={item.subtitle ?? ''}
-                title={item.title}
-                coverUrl={item.coverUrl}
-                size={44}
-                corner={6}
-                dprCap={3}
-              />
-            {:else}
-              <span
-                class="bg-muted text-muted-foreground grid size-11 place-items-center rounded-md"
-              >
-                {#if isAlbum}<Disc3 class="size-5" aria-hidden="true" />{:else}<Music
-                    class="size-5"
-                    aria-hidden="true"
-                  />{/if}
-              </span>
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
+        <ShareItemPreviewRow {item} />
         <GroupedList.Row>
           <ChatComposerField
             bind:value={note}

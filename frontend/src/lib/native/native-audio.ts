@@ -1,5 +1,12 @@
+import { normalizeEqualizerBands } from '#lib/audio/equalizer.ts';
 import { offlineStore } from '#lib/stores/offline.svelte.ts';
-import { nativePlatform, nativePlugin, type NativePlatform, type NativePlugin } from './shell.ts';
+import {
+  hasMethod,
+  nativePlatform,
+  nativePlugin,
+  type NativePlatform,
+  type NativePlugin
+} from './shell.ts';
 
 /**
  * The native player of the app shell, wearing the part of an audio element the player store uses.
@@ -147,6 +154,10 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   private repeatDirty = false;
   private sleepTimer: NativeSleepTimer = { mode: 'off' };
   private sleepTimerDirty = false;
+  private equalizerEnabled = false;
+  private equalizerBands: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  private equalizerDirty = false;
+  private equalizerSent = false;
 
   private last: NativeState | null = null;
   private lastError: { index: number; kind: string } | null = null;
@@ -394,6 +405,21 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.scheduleFlush();
   }
 
+  /** Real-time 10-band ISO equalizer state forwarded to iOS and Android audio engines. */
+  setEqualizer(enabled: boolean, bands: readonly number[]): void {
+    if (!equalizerAvailable()) return;
+    const normalized = normalizeEqualizerBands(bands);
+    const same =
+      this.equalizerSent &&
+      this.equalizerEnabled === enabled &&
+      normalized.every((gain, i) => this.equalizerBands[i] === gain);
+    if (same) return;
+    this.equalizerEnabled = enabled;
+    this.equalizerBands = normalized;
+    this.equalizerDirty = true;
+    this.scheduleFlush();
+  }
+
   /**
    * Whether there is a route sheet to open. Android's output switcher sits on the media
    * notification instead, where the system puts it.
@@ -483,6 +509,14 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
           ? { mode: 'duration', endsAtMs: this.sleepTimer.endsAtMs }
           : { mode: this.sleepTimer.mode }
       );
+    }
+    if (this.equalizerDirty) {
+      this.equalizerDirty = false;
+      this.equalizerSent = true;
+      this.send('setEqualizer', {
+        enabled: this.equalizerEnabled,
+        bands: [...this.equalizerBands]
+      });
     }
     // While the store is behind, its idea of what follows is behind too.
     if (this.upcomingDirty && this.url && !this.catchingUp && !this.stale) {
@@ -761,6 +795,14 @@ function absolute(url: string): string {
 }
 
 /** The shell's player, or null in a browser: the store then uses an audio element as ever. */
+/**
+ * Whether what plays here can be equalized. An installed app older than the equalizer has a player
+ * without the method, and the web audio graph is not in its path; a browser always can.
+ */
+export function equalizerAvailable(): boolean {
+  return !nativePlugin('NativeAudio') || hasMethod('NativeAudio', 'setEqualizer');
+}
+
 export function createNativeAudio(): NativeAudio | null {
   const plugin = nativePlugin('NativeAudio');
   return plugin ? new NativeAudio(plugin, nativePlatform() ?? 'ios') : null;
