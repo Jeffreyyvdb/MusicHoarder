@@ -180,6 +180,14 @@ export function summarizeCollectionFailures(
 /** How a track or a collection is marked. `ready` alone plays without a connection. */
 export type DownloadMarkState = 'ready' | 'waiting' | 'waiting-wifi' | 'failed';
 
+/** Spoken labels for a collection's download status icon. */
+export const COLLECTION_DOWNLOAD_LABELS: Record<DownloadMarkState, string> = {
+  ready: 'Downloaded',
+  waiting: 'Downloading',
+  'waiting-wifi': 'Waiting for Wi-Fi to download',
+  failed: 'Not fully downloaded'
+};
+
 /**
  * The mark of every collection on the phone. One that only got some of its songs is `failed`: it
  * needs a look before it can be counted on without a connection.
