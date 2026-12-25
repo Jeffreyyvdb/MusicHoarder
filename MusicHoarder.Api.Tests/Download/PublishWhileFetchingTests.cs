@@ -322,7 +322,8 @@ public sealed class PublishWhileFetchingTests : IDisposable
         PostgresTestDatabase database, Guid account, Func<Task>? afterEach = null, int loseParkedFileOf = 0)
     {
         var groups = 0;
-        var source = new GatedProvider { WaitFor = n => Volatile.Read(ref groups) >= n - (loseParkedFileOf > 0 && n > loseParkedFileOf ? 1 : 0) };
+        // A group that published nothing is not heard of.
+        var source = new GatedProvider { WaitFor = n => Volatile.Read(ref groups) >= n - (loseParkedFileOf > 0 && n >= loseParkedFileOf ? 1 : 0) };
         await using var db = loseParkedFileOf > 0
             ? database.NewContext(null, new LosesParkedFile(loseParkedFileOf))
             : database.NewContext();
