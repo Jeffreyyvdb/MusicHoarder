@@ -277,22 +277,75 @@ describe('changes since the rows held', () => {
     expect(server.whole).toBe(2);
   });
 
-  it('a whole list that lands after a sign-out is not shown to the next account', async () => {
+  it('a whole list that lands after sign-out does not leak into the next account or overwrite its covers/grantors', async () => {
     const { songsStore: store } = await import('./songs.svelte');
-    let release = () => {};
-    server.hold = new Promise((r) => (release = r));
-    const late = store.loadSongs({ silent: true });
+    const { currentGrantors, rowCoverUrlForSong } = await import('#lib/api/songs.ts');
+    server.rows = [
+      server.row(1, { destinationPath: '/dest/a/1.flac', hasCoverArt: true, coverVersion: 'acctA' })
+    ];
+    server.grantors = [{ userId: 'ga', displayName: 'Account A', songCount: 1 }];
+    let releaseA = () => {};
+    server.hold = new Promise((r) => (releaseA = r));
+    const lateA = store.loadSongs({ silent: true });
+
+    // Sign out while Account A's cold GET /songs is in flight, then sign in as Account B.
     store.reset();
     server.hold = null;
-    server.rows = [server.row(50)];
+    server.rows = [
+      server.row(1, { destinationPath: '/dest/b/1.flac', hasCoverArt: true, coverVersion: 'acctB' })
+    ];
+    server.grantors = [{ userId: 'gb', displayName: 'Account B', songCount: 1 }];
     server.version += 1;
-    release();
-    await late;
+    await store.loadSongs({ silent: true });
+
+    expect(store.grantors).toEqual([{ userId: 'gb', displayName: 'Account B', songCount: 1 }]);
+    expect(currentGrantors()).toEqual([{ userId: 'gb', displayName: 'Account B', songCount: 1 }]);
+    expect(rowCoverUrlForSong(store.songs[0])).toContain('v=acctB');
+
+    // Now Account A's slow response resolves: it must be ignored completely.
+    releaseA();
+    await lateA;
+
     expect(store.songs).toEqual(server.rows);
+    expect(store.grantors).toEqual([{ userId: 'gb', displayName: 'Account B', songCount: 1 }]);
+    expect(currentGrantors()).toEqual([{ userId: 'gb', displayName: 'Account B', songCount: 1 }]);
+    expect(rowCoverUrlForSong(store.songs[0])).toContain('v=acctB');
+    expect(store.error).toBeNull();
   });
 
-  it('a change that lands after a sign-out is not applied to the next account', async () => {
-    const { store, refresh, shown } = await loaded();
+  it('an in-flight refreshAlbums does not write Account A albums back after reset', async () => {
+    const { songsStore: store } = await import('./songs.svelte');
+    const albumsA = [
+      {
+        key: 'a',
+        title: 'Secret A',
+        artist: 'Artist A',
+        songIds: [1],
+        trackCount: 1
+      }
+    ];
+    let resolveAlbums: (res: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAlbums = resolve;
+        })
+    );
+
+    const pending = store.refreshAlbums();
+    store.reset();
+    resolveAlbums(
+      new Response(JSON.stringify({ albums: albumsA }), {
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    await pending;
+
+    expect(store.albums).toEqual([]);
+  });
+
+  it('a change that lands after a sign-out is not applied and does not retry while signed out', async () => {
+    const { store, refresh } = await loaded();
     server.edit(2, { title: 'New' });
     let release = () => {};
     server.hold = new Promise((r) => (release = r));
@@ -303,8 +356,9 @@ describe('changes since the rows held', () => {
     server.version += 1;
     release();
     await late;
-    expect(shown()).toEqual(server.rows);
-    expect(server.whole).toBe(2);
+    expect(store.songs).toEqual([]);
+    expect(store.error).toBeNull();
+    expect(server.whole).toBe(1);
   });
 
   it.each([1, 2, 3, 4, 5, 6])(

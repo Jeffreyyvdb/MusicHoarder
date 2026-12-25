@@ -298,25 +298,29 @@ function applySongs(loaded: Awaited<ReturnType<typeof fetchSongsIfChanged>>): bo
       return false;
     }
   } else {
+    if (loaded.grantors !== undefined) rememberSongs(loaded.data, loaded.grantors);
     replaceSongs(loaded.data);
     songsEtag = loaded.etag;
-    // Read AFTER the await: the fetch populates the api-client's copy as it resolves.
-    grantors = currentGrantors();
+    grantors = loaded.grantors ?? currentGrantors();
   }
   return true;
 }
 
 async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
   if (offlineStore.bundled) return;
+  const session = resetGen;
   loadsInFlight += 1;
   try {
     if (!opts?.silent) isLoading = true;
     let answer = await askForLists();
-    // An answer that no longer applies is asked for again, naming whatever is held by now: nothing,
-    // after a sign-out, which can only come back as rows, so nothing below can mark the library
-    // loaded without any. No await separates this check from the assignments, so it cannot go
-    // stale in between.
-    while (!stillApply(answer) || !applySongs(answer.loaded)) answer = await askForLists();
+    if (session !== resetGen || offlineStore.bundled) return;
+    // An answer that no longer applies is asked for again, naming whatever is held by now.
+    // After a sign-out or offline restore, stop instead of fetching while signed out.
+    while (!stillApply(answer) || !applySongs(answer.loaded)) {
+      if (session !== resetGen || offlineStore.bundled) return;
+      answer = await askForLists();
+      if (session !== resetGen || offlineStore.bundled) return;
+    }
     const { grouped } = answer;
     if (!grouped.notModified) {
       albumDtos = grouped.data;
@@ -328,10 +332,14 @@ async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
     loadedAt = Date.now();
     error = null;
   } catch (err) {
-    error = err instanceof Error ? err.message : 'Failed to load library';
+    if (session === resetGen) {
+      error = err instanceof Error ? err.message : 'Failed to load library';
+    }
   } finally {
-    loadsInFlight -= 1;
-    if (!opts?.silent) isLoading = false;
+    if (session === resetGen) {
+      loadsInFlight -= 1;
+      if (!opts?.silent) isLoading = false;
+    }
   }
 }
 
@@ -544,8 +552,11 @@ async function toggleLike(id: number): Promise<void> {
 
 /** Re-fetch just the album cards, leaving the song rows (and their overlays) alone. */
 async function refreshAlbums(): Promise<void> {
+  const gen = resetGen;
   try {
-    albumDtos = await fetchAlbums();
+    const fresh = await fetchAlbums();
+    if (gen !== resetGen || offlineStore.bundled) return;
+    albumDtos = fresh;
     // Fetched without a validator; the one held came with the cards this just replaced.
     albumsEtag = null;
     if (detailAlbumsRequested) await loadDetailAlbums();
@@ -630,6 +641,7 @@ function reset(): void {
   detailAlbumsPromise = null;
   grantors = [];
   isLoading = false;
+  loadsInFlight = 0;
   error = null;
   hasLoaded = false;
   loadedSignal = false;

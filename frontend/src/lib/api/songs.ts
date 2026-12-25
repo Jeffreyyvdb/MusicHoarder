@@ -1008,7 +1008,9 @@ export interface SongChanges {
  */
 export async function fetchSongsIfChanged(
   etag: string | null
-): Promise<Revalidated<ApiSong[]> | { notModified: false; changes: SongChanges }> {
+): Promise<
+  (Revalidated<ApiSong[]> & { grantors?: Grantor[] }) | { notModified: false; changes: SongChanges }
+> {
   if (etag) {
     try {
       const answer = await requestJson<SongChangesResponse>(
@@ -1040,8 +1042,7 @@ export async function fetchSongsIfChanged(
 
 function wholeList(list: Pick<SongsResponse, 'songs' | 'grantors'>, etag: string | null) {
   const songs = list.songs ?? [];
-  rememberSongs(songs, list.grantors ?? []);
-  return { notModified: false as const, data: songs, etag };
+  return { notModified: false as const, data: songs, grantors: list.grantors ?? [], etag };
 }
 
 /** Keep the grantors (when given) and the folder covers that belong to `songs`. */
@@ -1072,7 +1073,7 @@ export function applySongChanges(held: readonly ApiSong[], changes: SongChanges)
 
 /** Whether `songs` are the server's list after the changes: the same songs, in the same order. */
 export function isListOf(songs: readonly ApiSong[], { check }: SongChanges): boolean {
-  if (check === undefined) return true;
+  if (check == null) return true;
   let own = 0;
   // A change that does not fit the rows held leaves gaps, so an entry can be missing here.
   for (const song of songs as readonly (ApiSong | undefined)[]) {
