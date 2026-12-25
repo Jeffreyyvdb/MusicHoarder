@@ -4,6 +4,7 @@
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import ShareItemPreviewRow from './ShareItemPreviewRow.svelte';
   import { can, isAdmin } from '#lib/auth/capabilities.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
@@ -26,18 +27,33 @@
 
   const item = $derived(shareSheet.item);
   const isAlbum = $derived(item?.scope === 'album');
+  const isPlaylist = $derived(item?.scope === 'playlist');
   const nested = $derived(item?.nested ?? false);
   const canShareWithPeople = $derived(
     isAdmin(page.data.user) && can(page.data.user, 'ManageOwnShares')
   );
   const albumTarget = $derived(canShareWithPeople ? (item?.album ?? null) : null);
 
+  type ExpirationPreset = 'never' | '24h' | '7d' | '30d';
+  const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string; ms: number | null }[] = [
+    { value: 'never', label: 'Never', ms: null },
+    { value: '24h', label: '24h', ms: 24 * 60 * 60 * 1000 },
+    { value: '7d', label: '7 days', ms: 7 * 24 * 60 * 60 * 1000 },
+    { value: '30d', label: '30 days', ms: 30 * 24 * 60 * 60 * 1000 }
+  ];
+
+  let expiration = $state<ExpirationPreset>('never');
+  let expirationTouched = $state(false);
   let prefetched = $state<{ key: string; link: ShareLink | null } | null>(null);
-  const targetKey = $derived(item ? `${item.scope}:${item.songId}` : null);
+  const targetKey = $derived(
+    item ? `${item.scope}:${item.scope === 'playlist' ? item.playlistId : item.songId}` : null
+  );
 
   $effect(() => {
     const current = item;
     const key = targetKey;
+    expiration = 'never';
+    expirationTouched = false;
     if (!shareSheet.open || !current || !key) {
       prefetched = null;
       return;
@@ -112,15 +128,26 @@
     const current = item;
     if (!current) return;
     const known = prefetched?.key === targetKey ? prefetched.link : null;
+    const preset = EXPIRATION_OPTIONS.find((opt) => opt.value === expiration);
+    const expiresAtUtc =
+      preset?.ms != null ? new Date(Date.now() + preset.ms).toISOString() : undefined;
+    const clearExpiration = expirationTouched && expiration === 'never' ? true : undefined;
     // Call shareLink synchronously inside the click gesture so navigator.share keeps activation.
-    shareLink({ known, songId: current.songId, scope: current.scope });
+    shareLink({
+      known,
+      songId: current.songId,
+      playlistId: current.playlistId,
+      scope: current.scope,
+      expiresAtUtc,
+      clearExpiration
+    });
     prefetched = null;
     shareSheet.open = false;
   }
 
   function handleSendInChat() {
     const current = item;
-    if (!current) return;
+    if (!current || current.scope === 'playlist' || current.songId == null) return;
     const opener = shareSheet.opener;
     const isNested = current.nested ?? false;
     suppressCloseAutoFocus = true;
@@ -170,19 +197,39 @@
 
       <GroupedList.Section
         header="Public link"
-        footer={isAlbum
-          ? 'Creates a public web link for the full album. Anyone with the URL can stream it and read lyrics.'
-          : 'Creates a public web link for this song only. Anyone with the URL can stream it and read lyrics.'}
+        footer={isPlaylist
+          ? 'Creates a public web link for this live playlist. Anyone with the URL can stream your tracks in playlist order and read lyrics.'
+          : isAlbum
+            ? 'Creates a public web link for the full album. Anyone with the URL can stream it and read lyrics.'
+            : 'Creates a public web link for this song only. Anyone with the URL can stream it and read lyrics.'}
       >
         <GroupedList.Row
           icon={Link2}
-          label={isAlbum ? 'Public link (full album)' : 'Public link (this song)'}
+          label={isPlaylist
+            ? 'Public link (live playlist)'
+            : isAlbum
+              ? 'Public link (full album)'
+              : 'Public link (this song)'}
           sublabel="Anyone with the URL can stream and read lyrics"
           onclick={handlePublicLink}
         />
+        <GroupedList.Row label="Link expires">
+          {#snippet trailing()}
+            <SegmentedControl
+              label="Link expiration"
+              role="radiogroup"
+              items={EXPIRATION_OPTIONS}
+              value={expiration}
+              onValueChange={(next) => {
+                expiration = next;
+                expirationTouched = true;
+              }}
+            />
+          {/snippet}
+        </GroupedList.Row>
       </GroupedList.Section>
 
-      {#if offersChats()}
+      {#if offersChats() && !isPlaylist}
         <GroupedList.Section
           header="Direct chat"
           footer={isAlbum

@@ -16,14 +16,16 @@ export type ShareAlbumInfo = {
 export type ShareTarget = {
   scope: ShareScope;
   /** The song id (or first song id for an album) used when minting links or sending in chat. */
-  songId: number;
-  /** Song ids searched by `findShareLink` (all album tracks for album scope). */
+  songId?: number;
+  /** The playlist id used when minting a live playlist share link. */
+  playlistId?: number;
+  /** Target ids searched by `findShareLink` (all album tracks for album scope, `[playlistId]` for playlist scope). */
   lookupSongIds: number[];
-  /** Song or album title shown in the sheet header card. */
+  /** Song, album, or playlist title shown in the sheet header card. */
   title: string;
   subtitle?: string | null;
   coverUrl?: string | null;
-  /** Album info for library grants; null when a single track has no album. */
+  /** Album info for library grants; null when a single track has no album or for playlists. */
   album?: ShareAlbumInfo | null;
   /** Opened from inside Now Playing (z-60): lifts the sheet and its child sheets to z-70. */
   nested?: boolean;
@@ -118,6 +120,34 @@ export function shareAlbumTarget(
     subtitle: album.artist || null,
     coverUrl: first.hasCoverArt ? getSongCoverUrl(first.id, 120) : (album.coverUrl ?? null),
     album: { title: album.title, artist: album.artist },
+    nested: opts.nested
+  };
+}
+
+/** Builds a ShareTarget for a live playlist. Returns null if the playlist has no playable tracks. */
+export function sharePlaylistTarget(
+  playlist: {
+    id: number;
+    name: string;
+    songs: readonly ApiSong[];
+    subtitle?: string | null;
+    coverUrl?: string | null;
+  },
+  opts: { nested?: boolean } = {}
+): ShareTarget | null {
+  const first = playlist.songs[0];
+  if (!first) return null;
+  const coverSong = playlist.songs.find((s) => s.hasCoverArt) ?? first;
+  return {
+    scope: 'playlist',
+    playlistId: playlist.id,
+    lookupSongIds: [playlist.id],
+    title: playlist.name,
+    subtitle: playlist.subtitle ?? null,
+    coverUrl: coverSong.hasCoverArt
+      ? getSongCoverUrl(coverSong.id, 120)
+      : (playlist.coverUrl ?? null),
+    album: null,
     nested: opts.nested
   };
 }

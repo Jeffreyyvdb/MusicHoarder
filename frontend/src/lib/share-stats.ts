@@ -31,15 +31,21 @@ export function isRevoked(row: Pick<ShareStatsRow, 'revokedAtUtc'>): boolean {
   return row.revokedAtUtc != null;
 }
 
+export function isExpired(row: Pick<ShareStatsRow, 'expiresAtUtc'>, now = Date.now()): boolean {
+  if (!row.expiresAtUtc) return false;
+  const parsed = Date.parse(row.expiresAtUtc);
+  return Number.isFinite(parsed) && parsed <= now;
+}
+
 /** An album link is named by its album — the track it was made from is an implementation detail. */
 export function shareTitle(row: Pick<ShareStatsRow, 'scope' | 'title' | 'album'>): string {
   if (row.scope === 'Album') return row.album?.trim() || row.title;
   return row.title;
 }
 
-/** "Song · Daft Punk", "Album · Daft Punk", or just the kind when the artist is unknown. */
+/** "Song · Daft Punk", "Album · Daft Punk", "Playlist", or just the kind when the artist is unknown. */
 export function shareKindLine(row: Pick<ShareStatsRow, 'scope' | 'artist'>): string {
-  const kind = row.scope === 'Album' ? 'Album' : 'Song';
+  const kind = row.scope === 'Playlist' ? 'Playlist' : row.scope === 'Album' ? 'Album' : 'Song';
   const artist = row.artist?.trim();
   return artist ? `${kind} · ${artist}` : kind;
 }

@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224211024_AddPairingAndQuickConnect";
+    public override string LastMigrationId => "20261224211043_AddPlaylistShareAndExpiration";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3270,8 +3270,14 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<DateTime?>("ExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
+
+                b.Property<int?>("PlaylistId")
+                    .HasColumnType("integer");
 
                 b.Property<DateTime?>("RevokedAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -3283,7 +3289,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(32)
                     .HasColumnType("character varying(32)");
 
-                b.Property<int>("SongId")
+                b.Property<int?>("SongId")
                     .HasColumnType("integer");
 
                 b.Property<string>("Token")
@@ -3293,14 +3299,21 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("PlaylistId");
+
                 b.HasIndex("SongId");
 
                 b.HasIndex("Token")
                     .IsUnique();
 
+                b.HasIndex("OwnerUserId", "PlaylistId");
+
                 b.HasIndex("OwnerUserId", "RevokedAtUtc");
 
-                b.ToTable("SongShares");
+                b.ToTable("SongShares", t =>
+                    {
+                        t.HasCheckConstraint("CK_SongShares_Target", "(\"Scope\" = 2 AND \"PlaylistId\" IS NOT NULL AND \"SongId\" IS NULL) OR (\"Scope\" IN (0, 1) AND \"SongId\" IS NOT NULL AND \"PlaylistId\" IS NULL)");
+                    });
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.SongSkip", b =>
@@ -4466,11 +4479,17 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.SongShare", b =>
             {
+                b.HasOne("MusicHoarder.Api.Persistence.Playlist", "Playlist")
+                    .WithMany()
+                    .HasForeignKey("PlaylistId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("MusicHoarder.Api.Persistence.SongMetadata", "Song")
                     .WithMany()
                     .HasForeignKey("SongId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("Playlist");
 
                 b.Navigation("Song");
             });
