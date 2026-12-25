@@ -1,5 +1,8 @@
+using System.IO.Abstractions;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Contracts;
@@ -53,6 +56,19 @@ public static class AlbumsEndpoints
             .WithSummary("Queue one missing canonical album track for download (the manual counterpart to the album-completion sweep).")
             .WithTags("Library")
             .RequireAdmin();
+
+        app.MapPatch("/api/albums/metadata", UpdateAlbumMetadata)
+            .WithName("UpdateAlbumMetadata")
+            .WithSummary("Batch-update shared metadata tags across all target album tracks and lock manual approval.")
+            .WithTags("Library")
+            .RequireAdmin();
+
+        app.MapPut("/api/albums/cover", UploadAlbumCover)
+            .WithName("UploadAlbumCover")
+            .WithSummary("Upload a custom cover image for all destination folders of an album's target tracks.")
+            .WithTags("Library")
+            .RequireAdmin()
+            .DisableAntiforgery();
 
         return app;
     }
@@ -841,6 +857,360 @@ public static class AlbumsEndpoints
                 inWinningCluster = s.InWinningCluster,
             })
             .ToArray();
+
+    internal static async Task<IResult> UpdateAlbumMetadata(
+        UpdateAlbumMetadataRequest request,
+        MusicHoarderDbContext db,
+        CancellationToken ct = default)
+    {
+        if (request.SongIds is null || request.SongIds.Count == 0)
+            return Results.BadRequest(new { message = "At least one song id is required." });
+
+        if (request.SongIds.Any(id => id <= 0))
+            return Results.BadRequest(new { message = "Song ids must be positive integers." });
+
+        if (request.Year is <= 0)
+            return Results.BadRequest(new { message = "Year must be a positive integer." });
+
+        if (request.ClearYear && request.Year.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both year and clearYear." });
+
+        var distinctIds = request.SongIds.Distinct().ToList();
+
+        async Task<IResult> ExecuteAsync()
+        {
+            var songs = await db.Songs
+                .Where(s => distinctIds.Contains(s.Id))
+                .ToListAsync(ct);
+
+            if (songs.Count != distinctIds.Count)
+            {
+                var foundIds = songs.Select(s => s.Id).ToHashSet();
+                var missingIds = distinctIds.Where(id => !foundIds.Contains(id)).ToList();
+                return Results.NotFound(new
+                {
+                    message = $"Song(s) not found: {string.Join(", ", missingIds)}.",
+                });
+            }
+
+            if (songs.Any(s => !LibraryOwner.Owns(s.OwnerUserId)))
+            {
+                return Results.Json(
+                    new { error = RouteHandlerBuilderExtensions.AdminRequired },
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            if (songs.Any(s => s.IsDeleted))
+                return Results.UnprocessableEntity(new { message = "Cannot edit a deleted song." });
+
+            var songsById = songs.ToDictionary(s => s.Id);
+            var orderedSongs = distinctIds.Select(id => songsById[id]).ToList();
+
+            foreach (var song in orderedSongs)
+            {
+                song.CaptureOriginalMetadata();
+
+                if (request.Artist is not null)
+                {
+                    var artist = NormalizeOptionalTag(request.Artist);
+                    if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
+                    {
+                        song.Artist = artist;
+                        // The ARTISTS tag is written from this list, so the old names would live on in players
+                        // that read it. Not cleared: the credit healer refills an empty list from the old match.
+                        song.Artists = artist;
+                        song.ArtistMusicBrainzIds = null;
+                    }
+                }
+                if (request.AlbumArtist is not null)
+                    song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
+                if (request.Album is not null)
+                    song.Album = NormalizeOptionalTag(request.Album);
+                if (request.ClearYear)
+                    song.Year = null;
+                else if (request.Year.HasValue)
+                    song.Year = request.Year.Value;
+                if (request.Genre is not null)
+                    song.Genre = NormalizeOptionalTag(request.Genre);
+
+                if (song.EnrichmentStatus != EnrichmentStatus.Matched)
+                {
+                    song.EnrichmentStatus = EnrichmentStatus.Matched;
+                    song.EnrichmentError = null;
+                    song.ResetLibraryBuild();
+                }
+                song.LockManualApproval();
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            return Results.Ok(new
+            {
+                UpdatedCount = orderedSongs.Count,
+                Songs = orderedSongs.Select(song => new
+                {
+                    song.Id,
+                    song.FileName,
+                    song.Title,
+                    song.Artist,
+                    song.AlbumArtist,
+                    song.Album,
+                    song.Year,
+                    song.TrackNumber,
+                    song.DiscNumber,
+                    song.Genre,
+                    song.EnrichmentStatus,
+                    song.LibraryBuildStatus,
+                    song.IsManuallyApproved,
+                    song.ManuallyApprovedAtUtc,
+                    song.HasCoverArt,
+                    CoverVersion = song.HasCoverArt
+                        ? CoverVersionStamp.ForSong(
+                            song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
+                            song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc)
+                        : null,
+                }).ToList(),
+            });
+        }
+
+        if (db.Database.IsRelational())
+        {
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                var result = await ExecuteAsync();
+                if (result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK })
+                    await tx.CommitAsync(ct);
+                return result;
+            });
+        }
+
+        return await ExecuteAsync();
+    }
+
+    internal static async Task<IResult> UploadAlbumCover(
+        HttpRequest httpRequest,
+        MusicHoarderDbContext db,
+        IAlbumCoverWriter coverWriter,
+        IFileSystem fileSystem,
+        CancellationToken ct = default)
+    {
+        if (httpRequest.ContentLength is > SongsEndpoints.MaxCoverUploadBytes + 1024 * 64)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+            bodySizeFeature.MaxRequestBodySize = SongsEndpoints.MaxCoverUploadBytes + 1024 * 64;
+        if (!httpRequest.HasFormContentType)
+            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
+
+        IFormCollection form;
+        try
+        {
+            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
+            {
+                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
+                {
+                    MultipartBodyLengthLimit = SongsEndpoints.MaxCoverUploadBytes + 1024 * 64,
+                }));
+            }
+            form = await httpRequest.ReadFormAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
+        {
+            return Results.Json(
+                new { message = "Cover image is too large or malformed." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        if (!TryParseSongIds(form["songIds"], out var distinctIds))
+            return Results.BadRequest(new { message = "At least one valid positive song id is required." });
+
+        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+        if (file is null || file.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is required." });
+
+        if (file.Length > SongsEndpoints.MaxCoverUploadBytes)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        byte[] bytes;
+        await using (var stream = file.OpenReadStream())
+        using (var ms = new MemoryStream((int)Math.Min(file.Length, SongsEndpoints.MaxCoverUploadBytes)))
+        {
+            var buffer = new byte[81920];
+            int totalRead = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > SongsEndpoints.MaxCoverUploadBytes)
+                {
+                    return Results.Json(
+                        new { message = "Cover image must be 10 MB or smaller." },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+                ms.Write(buffer, 0, read);
+            }
+            bytes = ms.ToArray();
+        }
+
+        if (bytes.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is empty." });
+
+        var contentType = CoverArtResolver.SniffImageMime(bytes);
+        if (contentType is null)
+            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+
+        var songs = await db.Songs
+            .Where(s => distinctIds.Contains(s.Id))
+            .ToListAsync(ct);
+
+        if (songs.Count != distinctIds.Count)
+        {
+            var foundIds = songs.Select(s => s.Id).ToHashSet();
+            var missingIds = distinctIds.Where(id => !foundIds.Contains(id)).ToList();
+            return Results.NotFound(new
+            {
+                message = $"Song(s) not found: {string.Join(", ", missingIds)}.",
+            });
+        }
+
+        if (songs.Any(s => !LibraryOwner.Owns(s.OwnerUserId)))
+        {
+            return Results.Json(
+                new { error = RouteHandlerBuilderExtensions.AdminRequired },
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        if (songs.Any(s => s.IsDeleted))
+            return Results.UnprocessableEntity(new { message = "Cannot update cover for a deleted song." });
+
+        var songsByFolder = new Dictionary<string, SongMetadata>(StringComparer.Ordinal);
+        foreach (var song in songs)
+        {
+            if (string.IsNullOrWhiteSpace(song.DestinationPath))
+                continue;
+            var dir = fileSystem.Path.GetDirectoryName(song.DestinationPath);
+            if (string.IsNullOrWhiteSpace(dir))
+                continue;
+            songsByFolder.TryAdd(dir, song);
+        }
+
+        if (songsByFolder.Count == 0)
+            return Results.UnprocessableEntity(new { message = "Album has no destination folder yet. Build the library before uploading custom cover art." });
+
+        var writtenFolders = new List<string>();
+        foreach (var folder in songsByFolder.Keys)
+        {
+            var writeResult = await coverWriter.WriteCustomCover(folder, bytes, contentType, ct);
+            if (writeResult.Written)
+                writtenFolders.Add(folder);
+        }
+
+        if (writtenFolders.Count == 0)
+            return Results.UnprocessableEntity(new { message = "Destination folder does not exist on disk." });
+
+        var separator = fileSystem.Path.DirectorySeparatorChar;
+        var runId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+
+        foreach (var folder in writtenFolders)
+        {
+            await DestinationCoverFlagger.FlagFolderAsync(db, folder, separator, ct);
+
+            var staleAttempt = await db.AlbumCoverFetchAttempts
+                .FirstOrDefaultAsync(a => a.AlbumFolder == folder, ct);
+            if (staleAttempt is not null)
+                db.AlbumCoverFetchAttempts.Remove(staleAttempt);
+
+            var representative = songsByFolder[folder];
+            db.LibraryWriteEvents.Add(new LibraryWriteEvent
+            {
+                OwnerUserId = representative.OwnerUserId,
+                RunId = runId,
+                SongId = representative.Id,
+                Kind = LibraryWriteEventKind.AlbumCoverWritten,
+                WrittenAtUtc = now,
+                AlbumFolder = folder,
+                AlbumArtist = representative.AlbumArtist,
+                Album = representative.Album,
+                FieldName = "Cover",
+                NewValue = "manual",
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        var prefixes = writtenFolders
+            .Select(f => f.EndsWith(separator) ? f : f + separator)
+            .ToList();
+
+        var affectedSongs = await db.Songs
+            .IgnoreQueryFilters()
+            .OnlyLibraryOwner()
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && s.DestinationPath != null)
+            .ToListAsync(ct);
+
+        var updatedTracks = affectedSongs
+            .Where(s => prefixes.Any(p => s.DestinationPath!.StartsWith(p, StringComparison.Ordinal)))
+            .OrderBy(s => s.Id)
+            .Select(s => new
+            {
+                s.Id,
+                s.HasCoverArt,
+                s.CoverUpdatedAtUtc,
+                CoverVersion = CoverVersionStamp.ForSong(
+                    s.Id, s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt,
+                    s.DestinationPath, s.SourcePath, s.CoverUpdatedAtUtc),
+            })
+            .ToList();
+
+        return Results.Ok(new
+        {
+            FoldersUpdated = writtenFolders.Count,
+            ContentType = contentType,
+            Songs = updatedTracks,
+        });
+    }
+
+    private static bool TryParseSongIds(
+        Microsoft.Extensions.Primitives.StringValues rawValues,
+        out List<int> distinctIds)
+    {
+        distinctIds = [];
+        if (rawValues.Count == 0)
+            return false;
+
+        var seen = new HashSet<int>();
+        foreach (var raw in rawValues)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+            foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!int.TryParse(part, out var id) || id <= 0)
+                {
+                    distinctIds.Clear();
+                    return false;
+                }
+                if (seen.Add(id))
+                    distinctIds.Add(id);
+            }
+        }
+
+        return distinctIds.Count > 0;
+    }
+
+    private static string? NormalizeOptionalTag(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
 }
 
 /// <summary>
