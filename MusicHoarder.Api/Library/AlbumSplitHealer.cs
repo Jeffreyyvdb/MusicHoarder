@@ -67,7 +67,8 @@ public sealed class AlbumSplitHealer(
     /// keys on, what <see cref="IAlbumIdentityReconciler.Reconcile"/> votes over and
     /// <see cref="SongMetadata.ApplyIdentityCorrection"/> compares, what the destination path is
     /// built from, and what the album-artist restore checks. A property read on that path that is
-    /// not in this list is always blank. <see cref="HealAsync"/> loads whole rows — it saves them.
+    /// not in this list is always blank. <see cref="HealAsync"/> decides on these too, then loads
+    /// whole rows of the albums it will change, because it saves them.
     /// <para>
     /// <see cref="SongMetadata.CaptureOriginalMetadata"/> also copies the ISRC, the recording and
     /// Spotify ids and the track total into the row's <c>Original*</c> fields. Nothing in the dry
@@ -131,16 +132,11 @@ public sealed class AlbumSplitHealer(
     {
         var canonicalAlbums = await LoadCanonicalAlbumsAsync(ct);
         var artistAliases = await ArtistAliasMap.LoadAsync(db, ct);
-        var (restored, _) = await RestoreForeignAlbumArtistsAsync(songs, canonicalAlbums, DateTime.UtcNow, persist: false, ct);
-
-        var candidates = PrepareGroups(songs, canonicalAlbums);
-        var healHistory = await LoadHealHistoryBatchAsync(candidates, ct);
+        var (groups, restored, _) = await ElectAsync(songs, canonicalAlbums, artistAliases, DateTime.UtcNow, persist: false, ct);
 
         var report = new List<AlbumSplitGroup>();
-        foreach (var (key, members, overlaidIdentity) in candidates)
+        foreach (var (key, members, identity) in groups)
         {
-            var identity = FreezeOscillatingAlbumArtist(overlaidIdentity, members, healHistory);
-            identity = ApplyArtistAlias(identity, key.OwnerUserId, artistAliases);
             var needingCorrection = members.Count(s => s.NeedsIdentityCorrection(identity) || restored.Contains(s.Id));
             if (needingCorrection == 0)
             {
@@ -182,27 +178,21 @@ public sealed class AlbumSplitHealer(
 
     public async Task<AlbumSplitHealResult> HealAsync(CancellationToken ct = default)
     {
-        var songs = await QueryEligible().ToListAsync(ct);
         var canonicalAlbums = await LoadCanonicalAlbumsAsync(ct);
         var artistAliases = await ArtistAliasMap.LoadAsync(db, ct);
 
+        var songs = await LoadSongsToHealAsync(canonicalAlbums, artistAliases, ct);
+        if (songs.Count == 0)
+            return new AlbumSplitHealResult(0, 0, 0);
+
         var now = DateTime.UtcNow;
         var groupsHealed = 0;
-        var requeued = 0;
 
-        // Before grouping: AlbumGroupKey reads AlbumArtist, so a restored song must join its real
-        // album's group, not the wrong album's.
-        var (restored, restoredRequeued) = await RestoreForeignAlbumArtistsAsync(songs, canonicalAlbums, now, persist: true, ct);
+        var (groups, restored, requeued) = await ElectAsync(songs, canonicalAlbums, artistAliases, now, persist: true, ct);
         var correctedIds = new HashSet<int>(restored);
-        requeued += restoredRequeued;
 
-        var candidates = PrepareGroups(songs, canonicalAlbums);
-        var healHistory = await LoadHealHistoryBatchAsync(candidates, ct);
-
-        foreach (var (key, members, overlaidIdentity) in candidates)
+        foreach (var (key, members, identity) in groups)
         {
-            var identity = FreezeOscillatingAlbumArtist(overlaidIdentity, members, healHistory);
-            identity = ApplyArtistAlias(identity, key.OwnerUserId, artistAliases);
             var groupTouched = members.Any(m => restored.Contains(m.Id));
 
             foreach (var song in members)
@@ -260,6 +250,51 @@ public sealed class AlbumSplitHealer(
         }
 
         return new AlbumSplitHealResult(groupsHealed, corrected, requeued);
+    }
+
+    /// <summary>
+    /// Tracked rows of every album title with something to heal, found on <see cref="DetectColumns"/>.
+    /// The unit is the whole normalized title, not the group: groups and the restore's owned titles
+    /// both stay within one title, so electing over these rows gives what the whole library would.
+    /// </summary>
+    private async Task<List<SongMetadata>> LoadSongsToHealAsync(
+        CanonicalAlbums canonicalAlbums, ArtistAliasMap artistAliases, CancellationToken ct)
+    {
+        var library = await QueryEligible().WithOnly(db, DetectColumns).ToListAsync(ct);
+        var (groups, restored, _) = await ElectAsync(library, canonicalAlbums, artistAliases, DateTime.UtcNow, persist: false, ct);
+
+        var titles = library.Where(s => restored.Contains(s.Id))
+            .Concat(groups.Where(g => g.Members.Any(m => m.NeedsIdentityCorrection(g.Identity))).Select(g => g.Members[0]))
+            .Select(s => TitleNormalizer.NormalizeForSearch(s.Album))
+            .ToHashSet(StringComparer.Ordinal);
+        if (titles.Count == 0)
+            return [];
+
+        var ids = library.Where(s => titles.Contains(TitleNormalizer.NormalizeForSearch(s.Album))).Select(s => s.Id).ToList();
+        var songs = await QueryEligible().Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+        // A song retitled since the first read may now belong to an album that is not loaded whole,
+        // and must not be elected over as a fragment of it. The next pass sees it in full.
+        return songs.Where(s => titles.Contains(TitleNormalizer.NormalizeForSearch(s.Album))).ToList();
+    }
+
+    private async Task<(List<PreparedGroup> Groups, IReadOnlySet<int> Restored, int Requeued)> ElectAsync(
+        IReadOnlyList<SongMetadata> songs, CanonicalAlbums canonicalAlbums, ArtistAliasMap artistAliases,
+        DateTime now, bool persist, CancellationToken ct)
+    {
+        // Before grouping: AlbumGroupKey reads AlbumArtist, so a restored song must join its real
+        // album's group, not the wrong album's.
+        var (restored, requeued) = await RestoreForeignAlbumArtistsAsync(songs, canonicalAlbums, now, persist, ct);
+
+        var candidates = PrepareGroups(songs, canonicalAlbums);
+        var healHistory = await LoadHealHistoryBatchAsync(candidates, ct);
+        var groups = candidates
+            .Select(g => g with
+            {
+                Identity = ApplyArtistAlias(
+                    FreezeOscillatingAlbumArtist(g.Identity, g.Members, healHistory), g.Key.OwnerUserId, artistAliases),
+            })
+            .ToList();
+        return (groups, restored, requeued);
     }
 
     private sealed record PreparedGroup(AlbumGroupKey Key, List<SongMetadata> Members, AlbumIdentity Identity);

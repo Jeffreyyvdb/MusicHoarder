@@ -1,5 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -11,6 +13,30 @@ namespace MusicHoarder.Api.Tests.Library;
 public class AlbumIdentityReconcilerTests
 {
     private readonly AlbumIdentityReconciler reconciler = new();
+
+    [Fact]
+    public void TheColumnsTheBuildLoads_ElectWhatWholeRowsElect()
+    {
+        using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        // Tied on release, so the lowest disc, then track, decides against the ordinal-lowest id.
+        string[] anchor = [nameof(SongMetadata.MusicBrainzReleaseId), nameof(SongMetadata.DiscNumber), nameof(SongMetadata.TrackNumber)];
+        var songs = new[] { ("rel-a", 2, 1), ("rel-b", 1, 2), ("rel-c", 1, 1) }.Select((x, seed) =>
+        {
+            var song = SongColumnFill.Blank();
+            (song.MusicBrainzReleaseId, song.DiscNumber, song.TrackNumber) = x;
+            return song.FillExcept(db, seed, anchor);
+        }).ToList();
+        var loaded = LibraryBuilderService.AlbumElectionColumns.Copy(songs);
+
+        var elected = reconciler.Reconcile(loaded);
+        Assert.Equal("rel-c", elected.MusicBrainzReleaseId);
+        Assert.Equal(reconciler.Reconcile(songs), elected);
+        Assert.Equal(songs.Select(AlbumGroupKey.For), loaded.Select(AlbumGroupKey.For));
+        foreach (var song in songs.Concat(loaded))
+            song.IsCompilation = false;
+        Assert.Equal(songs.Select(AlbumGroupKey.For), loaded.Select(AlbumGroupKey.For));
+    }
 
     [Fact]
     public void Reconcile_MixedReleaseIds_ElectsTheMajorityIdForAll()

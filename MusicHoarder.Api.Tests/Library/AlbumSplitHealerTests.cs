@@ -47,6 +47,68 @@ public class AlbumSplitHealerTests
     }
 
     [Fact]
+    public async Task HealAsync_LoadsWholeRowsOnlyOfTheAlbumsItHeals()
+    {
+        await using var db = NewContext();
+        db.Songs.AddRange(
+            Song("/a1.flac", title: "Track 1", trackNumber: 1, year: 2007),
+            Song("/a2.flac", title: "Track 2", trackNumber: 2, year: 2007),
+            Song("/a3.flac", title: "Track 3", trackNumber: 3, year: 2008),
+            Song("/b1.flac", title: "Track 1", trackNumber: 1, year: 2005, album: "Late Registration"),
+            Song("/b2.flac", title: "Track 2", trackNumber: 2, year: 2005, album: "Late Registration"));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(new AlbumSplitHealResult(1, 1, 1), await Healer(db).HealAsync());
+        Assert.Equal(["/a1.flac", "/a2.flac", "/a3.flac"],
+            db.ChangeTracker.Entries<SongMetadata>().Select(e => e.Entity.SourcePath).Order());
+
+        db.ChangeTracker.Clear();
+        Assert.Equal(new AlbumSplitHealResult(0, 0, 0), await Healer(db).HealAsync());
+        Assert.Empty(db.ChangeTracker.Entries<SongMetadata>());
+    }
+
+    [PostgresFact]
+    public async Task HealAsync_SongsRetitledBetweenTheReads_AreNotElectedOverAsAFragmentOfTheirNewAlbum()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using (var seed = database.NewContext())
+        {
+            seed.Songs.AddRange(
+                Song("/a1.flac", title: "Track 1", trackNumber: 1, year: 2007),
+                Song("/a2.flac", title: "Track 2", trackNumber: 2, year: 2007),
+                Song("/a3.flac", title: "Track 3", trackNumber: 3, year: 2008),
+                Song("/a4.flac", title: "Track 4", trackNumber: 4, year: 2008),
+                Song("/a5.flac", title: "Track 5", trackNumber: 5, year: 2009),
+                Song("/b1.flac", title: "Track 1", trackNumber: 1, year: 2005, album: "Late Registration"),
+                Song("/b2.flac", title: "Track 2", trackNumber: 2, year: 2005, album: "Late Registration"),
+                Song("/b3.flac", title: "Track 3", trackNumber: 3, year: 2005, album: "Late Registration"));
+            await seed.SaveChangesAsync();
+        }
+
+        async Task<string> Years()
+        {
+            await using var read = database.NewContext();
+            return string.Join(' ', await read.Songs.OrderBy(s => s.SourcePath).Select(s => s.Year).ToListAsync());
+        }
+
+        // Only the read of whole rows names this column.
+        var retitle = new RunOnceBefore("\"PlayCount\"", async () =>
+        {
+            await using var other = database.NewContext();
+            await other.Database.ExecuteSqlRawAsync(
+                "UPDATE \"Songs\" SET \"Album\" = 'Late Registration' WHERE \"SourcePath\" IN ('/a4.flac', '/a5.flac')");
+        });
+        await using (var db = database.NewContext(null, retitle))
+            Assert.Equal(new AlbumSplitHealResult(1, 1, 1), await Healer(db).HealAsync());
+        Assert.Equal("2007 2007 2007 2008 2009 2005 2005 2005", await Years());
+
+        await using (var db = database.NewContext())
+            Assert.Equal(new AlbumSplitHealResult(1, 2, 2), await Healer(db).HealAsync());
+        Assert.Equal("2007 2007 2007 2005 2005 2005 2005 2005", await Years());
+    }
+
+    [Fact]
     public async Task HealAsync_YearAndReleaseSplit_ConvergesMinorityOntoElectedIdentity()
     {
         await using var db = NewContext();
