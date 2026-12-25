@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
@@ -54,6 +55,13 @@ public class WishlistDownloadProcessor(
     }
 
     /// <summary>
+    /// How long finished downloads of a batch may wait to be recorded together. The first is recorded at
+    /// once. Every group makes the pipeline look at the library and open pages refresh, so the number of
+    /// groups follows the length of a run and not its number of songs.
+    /// </summary>
+    internal TimeSpan CommitInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Where providers write. The scanner skips folders whose name starts with a dot, so a download is
     /// never indexed from here; it reaches a scanned folder only through <see cref="DownloadPublication"/>.
     /// </summary>
@@ -65,6 +73,8 @@ public class WishlistDownloadProcessor(
     /// exact already-owned tracks, downloads the rest via the resolved provider, and persists the resulting
     /// status transitions. Returns the number of items processed and how many produced a new file.
     /// <paramref name="take"/> lowers the batch size for a round shared between accounts.
+    /// <paramref name="onPublished"/> hears of each group of files that reached its place while the rest of
+    /// the batch is still being fetched.
     /// <para>
     /// The library owner's files become songs through the scan. Anyone else's get their song row here,
     /// linked in the save that marks the item Downloaded, and only while <see cref="DownloadOwners"/> still
@@ -73,7 +83,8 @@ public class WishlistDownloadProcessor(
     /// </para>
     /// </summary>
     public async Task<(int Processed, int Downloaded)> ProcessBatchAsync(
-        MusicHoarderDbContext db, Guid ownerId, CancellationToken ct, int? take = null)
+        MusicHoarderDbContext db, Guid ownerId, CancellationToken ct, int? take = null,
+        Func<PublishedDownloads, Task>? onPublished = null)
     {
         var opts = options.Value;
         var hosted = opts.StorageMode == StorageMode.Hosted;
@@ -176,8 +187,8 @@ public class WishlistDownloadProcessor(
 
         // Surface in-flight work: persist Downloading before the (slow) fetch so the UI's Downloading
         // tab/badge reflects what's actually running, instead of items jumping straight to a terminal
-        // state. Unresolved items (run cancelled mid-batch) are reverted to Pending below, and a crash
-        // leaves them Downloading until ResetStaleDownloadingAsync reclaims them on the next run.
+        // state. A cancel or a crash leaves the unfinished ones Downloading until
+        // ResetStaleDownloadingAsync reclaims them before the next run.
         if (toDownload.Count > 0)
         {
             if (!forLibraryOwner && !await DownloadOwners.IsEligibleAsync(db, opts.StorageMode, ownerId, ct))
@@ -218,15 +229,15 @@ public class WishlistDownloadProcessor(
         // Downloads hit the network/disk only — no DB access — so the parallel section is EF-safe.
         // Parallel.ForEachAsync already bounds in-flight bodies to MaxDegreeOfParallelism, so no extra
         // semaphore is needed.
-        var results = new Dictionary<int, DownloadBatchEntry>();
-        var resultsLock = new Lock();
-        if (toDownload.Count > 0)
+        var finished = Channel.CreateUnbounded<(WishlistItem Item, DownloadBatchEntry Entry)>();
+        using var fetchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        async Task FetchAsync()
         {
             if (hosted)
                 Directory.CreateDirectory(destinationDir);
             await Parallel.ForEachAsync(
                 toDownload,
-                new ParallelOptions { MaxDegreeOfParallelism = opts.DownloadConcurrency, CancellationToken = ct },
+                new ParallelOptions { MaxDegreeOfParallelism = opts.DownloadConcurrency, CancellationToken = fetchCts.Token },
                 async (item, token) =>
                 {
                     var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner,
@@ -335,13 +346,73 @@ public class WishlistDownloadProcessor(
                     SongMetadata? read = null;
                     if (staged is not null && !forLibraryOwner)
                         read = await songRows.ReadAsync(staged.Path, token);
-                    lock (resultsLock) results[item.Id] = new DownloadBatchEntry(
-                        result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read);
+                    finished.Writer.TryWrite((item, new DownloadBatchEntry(
+                        result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read)));
                 });
         }
 
-        // Re-read the clock after the (potentially minutes-long, throttled) fetch so terminal
-        // UpdatedAtUtc stamps reflect when each item actually finished, not when the batch started.
+        if (toDownload.Count == 0)
+            return (batch.Count, reusedCount);
+
+        // The fetches run beside this loop, which alone touches the context. A finished download is kept
+        // whatever ends the batch, so recording it is not cancellable.
+        var downloadedCount = reusedCount;
+        var waiting = toDownload.ToHashSet();
+        var fetching = Task.Run(async () =>
+        {
+            try { await FetchAsync(); }
+            finally { finished.Writer.Complete(); }
+        }, CancellationToken.None);
+        try
+        {
+            while (await finished.Reader.WaitToReadAsync(CancellationToken.None))
+            {
+                var results = new Dictionary<int, DownloadBatchEntry>();
+                var group = new List<WishlistItem>();
+                while (finished.Reader.TryRead(out var next))
+                {
+                    group.Add(next.Item);
+                    results[next.Item.Id] = next.Entry;
+                }
+
+                var published = await CommitAsync(db, ownerId, forLibraryOwner, group, results, opts);
+                downloadedCount += published;
+                waiting.ExceptWith(group);
+
+                // What this group saved may change before the next one: a song is removed, a stored file
+                // purged. The next group reads it again.
+                db.ChangeTracker.Clear();
+                foreach (var item in waiting)
+                    db.Entry(item).State = EntityState.Unchanged;
+
+                if (published > 0 && onPublished is not null)
+                    await onPublished(new PublishedDownloads(
+                        forLibraryOwner,
+                        [.. group.Where(i => i.Status == WishlistItemStatus.Downloaded).Select(i => i.DownloadedFilePath).OfType<string>()]));
+                if (waiting.Count > 0)
+                    await Task.WhenAny(fetching, Task.Delay(CommitInterval, fetchCts.Token));
+            }
+        }
+        catch
+        {
+            // Report this error, not the cancellation it causes in the fetches.
+            await fetchCts.CancelAsync();
+            await fetching.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw;
+        }
+
+        await fetching;
+        return (batch.Count, downloadedCount);
+    }
+
+    /// <summary>
+    /// Records finished downloads and puts their files where a scan finds them, in that order. Returns how
+    /// many produced a new file.
+    /// </summary>
+    private async Task<int> CommitAsync(
+        MusicHoarderDbContext db, Guid ownerId, bool forLibraryOwner, List<WishlistItem> group,
+        Dictionary<int, DownloadBatchEntry> results, MusicEnricherOptions opts)
+    {
         var finishedAt = DateTime.UtcNow;
         var downloadedCount = 0;
         var parked = new List<(WishlistItem Item, string Path)>();
@@ -353,8 +424,8 @@ public class WishlistDownloadProcessor(
         var deletedPreviousSongIds = new HashSet<int>();
         if (forLibraryOwner)
         {
-            var prevSongIds = toDownload
-                .Where(i => i.DownloadedSongId is not null && results.TryGetValue(i.Id, out var r) && r.Result.Success)
+            var prevSongIds = group
+                .Where(i => i.DownloadedSongId is not null && results[i.Id].Result.Success)
                 .Select(i => i.DownloadedSongId!.Value)
                 .Distinct()
                 .ToList();
@@ -369,26 +440,14 @@ public class WishlistDownloadProcessor(
             }
         }
 
-        if (hosted && results.Count > 0)
-        {
-            var (attempted, downloaded) = await CommitHostedBatchAsync(
-                db, ownerId, forLibraryOwner, batch.Count, toDownload, results,
-                deletedPreviousSongIds, opts, finishedAt, ct);
-            return (attempted, downloaded + reusedCount);
-        }
+        if (opts.StorageMode == StorageMode.Hosted)
+            return await CommitHostedAsync(
+                db, ownerId, forLibraryOwner, group, results, deletedPreviousSongIds, opts, finishedAt);
 
-        foreach (var item in toDownload)
+        var destinationDir = StagingDirectory(opts);
+        foreach (var item in group)
         {
-            if (!results.TryGetValue(item.Id, out var entry))
-            {
-                // Cancelled before this item ran — revert the optimistic Downloading mark to Pending
-                // so the next run retries it (without inflating AttemptCount).
-                item.Status = WishlistItemStatus.Pending;
-                item.UpdatedAtUtc = finishedAt;
-                continue;
-            }
-
-            var (result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read) = entry;
+            var (result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read) = results[item.Id];
             item.DownloadProvider = providerName;
             item.UpdatedAtUtc = finishedAt;
 
@@ -449,7 +508,7 @@ public class WishlistDownloadProcessor(
 
         if (failedPaths.Count > 0 || memberToFinalize.Count > 0)
             await db.SaveChangesAsync(CancellationToken.None);
-        return (batch.Count, downloadedCount + reusedCount - unpublishedOwner);
+        return downloadedCount - unpublishedOwner;
     }
 
     private sealed record DownloadBatchEntry(
@@ -489,29 +548,26 @@ public class WishlistDownloadProcessor(
         bool ExistingVerified);
 
     /// <summary>
-    /// Commits a hosted download batch while holding <see cref="AudioAssetRegistry.ClaimAsync"/> only
+    /// Commits hosted downloads while holding <see cref="AudioAssetRegistry.ClaimAsync"/> only
     /// for the short metadata transitions: pre-verification (<see cref="AudioAssetRegistry.StillHoldsAsync"/>),
     /// file parking (<see cref="DownloadPublication.Park"/>), duplicate staged deletion, and publication
     /// (<see cref="DownloadPublication.Publish"/>) all execute outside the global lock.
     /// </summary>
-    private async Task<(int Attempted, int Downloaded)> CommitHostedBatchAsync(
+    private async Task<int> CommitHostedAsync(
         MusicHoarderDbContext db,
         Guid ownerId,
         bool forLibraryOwner,
-        int batchCount,
-        List<WishlistItem> toDownload,
+        List<WishlistItem> group,
         Dictionary<int, DownloadBatchEntry> results,
         HashSet<int> deletedPreviousSongIds,
         MusicEnricherOptions opts,
-        DateTime finishedAt,
-        CancellationToken ct)
+        DateTime finishedAt)
     {
         var stagedToDelete = new List<string>();
         var candidateEntries = new List<(WishlistItem Item, AudioFileFacts Staged)>();
-        foreach (var item in toDownload)
+        foreach (var item in group)
         {
-            if (!results.TryGetValue(item.Id, out var entry))
-                continue;
+            var entry = results[item.Id];
             if (!entry.Result.Success || entry.Result.FilePath is null || entry.Staged is null)
                 continue;
             if (!forLibraryOwner && entry.Read is null)
@@ -532,12 +588,12 @@ public class WishlistDownloadProcessor(
                 .AsNoTracking()
                 .Where(a => a.PurgedAtUtc == null && candidateShas.Contains(a.Sha256))
                 .Select(a => new { a.Sha256, a.StoragePath })
-                .ToListAsync(ct)
+                .ToListAsync(CancellationToken.None)
             : [];
         var verifiedStorage = await assetRegistry.VerifyStorageAsync(
             existingSnapshot.Select(a => (a.StoragePath, a.Sha256)),
             opts.DownloadConcurrency,
-            ct);
+            CancellationToken.None);
         var existingBySha = existingSnapshot.ToDictionary(a => a.Sha256, a => a.StoragePath, StringComparer.Ordinal);
 
         // 2. Park new files in the content store outside Claims.
@@ -592,20 +648,13 @@ public class WishlistDownloadProcessor(
         var memberToFinalize = new List<(WishlistItem Item, string Path, SongMetadata Read)>();
         var deferredForPark = new List<(WishlistItem Item, DownloadBatchEntry Entry, string StoredPath)>();
 
-        using (await AudioAssetRegistry.ClaimAsync(ct))
+        using (await AudioAssetRegistry.ClaimAsync(CancellationToken.None))
         {
-            ct.ThrowIfCancellationRequested();
             var knownAssets = await AudioAssetRegistry.FindManyAsync(db, candidateShas, CancellationToken.None);
 
-            foreach (var item in toDownload)
+            foreach (var item in group)
             {
-                if (!results.TryGetValue(item.Id, out var entry))
-                {
-                    item.Status = WishlistItemStatus.Pending;
-                    item.UpdatedAtUtc = finishedAt;
-                    continue;
-                }
-
+                var entry = results[item.Id];
                 var (result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read) = entry;
                 item.DownloadProvider = providerName;
                 item.UpdatedAtUtc = finishedAt;
@@ -760,7 +809,7 @@ public class WishlistDownloadProcessor(
             }
         }
 
-        return (batchCount, downloadedCount - unpublishedOwner);
+        return downloadedCount - unpublishedOwner;
     }
 
     /// <summary>
@@ -959,7 +1008,8 @@ public class WishlistDownloadProcessor(
     /// no bigger than what it has left. A single account takes the whole batch, as before there were others.
     /// </summary>
     public async Task<DownloadRoundResult> ProcessRoundAsync(
-        MusicHoarderDbContext db, IReadOnlyList<Guid> owners, long round, CancellationToken ct)
+        MusicHoarderDbContext db, IReadOnlyList<Guid> owners, long round, CancellationToken ct,
+        Func<PublishedDownloads, Task>? onPublished = null)
     {
         var batchSize = Math.Clamp(options.Value.WishlistDownloadBatchSize, 1, 500);
         var left = await DownloadsLeftTodayAsync(db, owners, ct);
@@ -971,7 +1021,7 @@ public class WishlistDownloadProcessor(
         var result = new DownloadRoundResult();
         foreach (var (ownerId, take) in shares)
         {
-            var (processed, downloaded) = await ProcessBatchAsync(db, ownerId, ct, take);
+            var (processed, downloaded) = await ProcessBatchAsync(db, ownerId, ct, take, onPublished);
             result = LibraryOwner.Owns(ownerId)
                 ? result with { Processed = result.Processed + processed, DownloadedForLibraryOwner = result.DownloadedForLibraryOwner + downloaded }
                 : result with { Processed = result.Processed + processed, DownloadedForOthers = result.DownloadedForOthers + downloaded };
@@ -1598,3 +1648,6 @@ public class WishlistDownloadProcessor(
     /// <summary>Normalize to forward slashes to match how the scanner stores <see cref="SongMetadata.SourcePath"/>.</summary>
     private static string NormalizePath(string path) => path.Replace('\\', '/');
 }
+
+/// <summary>Files that reached their place, and whether they are the library owner's (whose songs the index makes).</summary>
+public sealed record PublishedDownloads(bool ForLibraryOwner, IReadOnlyList<string> Paths);
