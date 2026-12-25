@@ -555,8 +555,10 @@
     tracks: () => ownedTracks,
     onBeforeEscapeClear: () => bulkBar?.handoffOnDismiss()
   });
+  // A string, so a background refresh of the same album keeps the selection.
+  const selectionAlbumKey = $derived(album?.key);
   $effect(() => {
-    void album?.key;
+    void selectionAlbumKey;
     untrack(() => selection.clear({ silent: true }));
   });
 
