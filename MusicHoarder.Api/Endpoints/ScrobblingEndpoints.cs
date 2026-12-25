@@ -236,46 +236,30 @@ public static class ScrobblingEndpoints
         if (body is null)
             return Results.BadRequest(new { message = "Request body required." });
 
-        if (!ListenBrainzScrobbleClient.TryNormalizeBaseUrl(body.BaseUrl, out var normalizedUrl, out var urlError))
-            return Results.BadRequest(new { message = urlError });
-        if (!MayUseServer(currentUser, normalizedUrl))
-            return Results.BadRequest(new { message = CustomServerRefused });
-        if (HasControlCharacters(body.Token))
-            return Results.BadRequest(new { message = InvalidToken });
+        var resolved = await ResolveListenBrainzAsync(
+            body.BaseUrl,
+            body.Token,
+            fallbackToSavedBaseUrl: false,
+            missingTokenError: "A ListenBrainz user token is required.",
+            originChangedError: "Enter a user token when changing the ListenBrainz server URL.",
+            db,
+            currentUser,
+            ct);
+        if (resolved.Error is not null)
+            return Results.BadRequest(new { message = resolved.Error });
 
-        var existing = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
-        var hasNewToken = !string.IsNullOrWhiteSpace(body.Token);
-
-        string tokenToValidate;
-        if (hasNewToken)
-        {
-            tokenToValidate = body.Token!.Trim();
-        }
-        else
-        {
-            if (existing is null || !existing.IsListenBrainzConnected)
-                return Results.BadRequest(new { message = "A ListenBrainz user token is required." });
-
-            var currentOrigin = ListenBrainzScrobbleClient.OriginOf(existing.EffectiveListenBrainzBaseUrl);
-            var nextOrigin = ListenBrainzScrobbleClient.OriginOf(normalizedUrl);
-            if (!string.Equals(currentOrigin, nextOrigin, StringComparison.OrdinalIgnoreCase))
-                return Results.BadRequest(new { message = "Enter a user token when changing the ListenBrainz server URL." });
-
-            tokenToValidate = existing.ListenBrainzToken!;
-        }
-
-        var validation = await listenBrainz.ValidateTokenAsync(normalizedUrl, tokenToValidate, ct);
+        var validation = await listenBrainz.ValidateTokenAsync(resolved.BaseUrl, resolved.Token, ct);
         if (!validation.Ok)
             return Results.BadRequest(new { message = validation.Error ?? "Could not validate ListenBrainz token." });
 
-        var settings = existing ?? CreateSettings(db, currentUser.UserId);
-        var persistedBaseUrl = string.Equals(normalizedUrl, UserScrobbleSettings.DefaultListenBrainzBaseUrl, StringComparison.OrdinalIgnoreCase)
+        var settings = resolved.ExistingSettings ?? CreateSettings(db, currentUser.UserId);
+        var persistedBaseUrl = string.Equals(resolved.BaseUrl, UserScrobbleSettings.DefaultListenBrainzBaseUrl, StringComparison.OrdinalIgnoreCase)
             ? null
-            : normalizedUrl;
+            : resolved.BaseUrl;
 
-        if (hasNewToken)
+        if (!resolved.UsingSavedToken)
         {
-            settings.ListenBrainzToken = tokenToValidate;
+            settings.ListenBrainzToken = resolved.Token;
             settings.ListenBrainzConnectedAtUtc ??= DateTime.UtcNow;
             settings.ListenBrainzUsername = string.IsNullOrWhiteSpace(validation.Username) ? null : validation.Username;
         }
@@ -294,6 +278,68 @@ public static class ScrobblingEndpoints
     private const string CustomServerRefused = "Only an admin can use a different ListenBrainz server.";
     private const string InvalidToken = "The ListenBrainz token contains invalid characters.";
 
+    private readonly record struct ListenBrainzResolution(
+        string BaseUrl,
+        string Token,
+        bool UsingSavedToken,
+        UserScrobbleSettings? ExistingSettings,
+        string? Error)
+    {
+        public static ListenBrainzResolution Fail(string error) =>
+            new(string.Empty, string.Empty, false, null, error);
+    }
+
+    private static async Task<ListenBrainzResolution> ResolveListenBrainzAsync(
+        string? rawBaseUrl,
+        string? rawToken,
+        bool fallbackToSavedBaseUrl,
+        string missingTokenError,
+        string originChangedError,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        CancellationToken ct)
+    {
+        if (HasControlCharacters(rawToken))
+            return ListenBrainzResolution.Fail(InvalidToken);
+
+        string? effectiveUrl = null;
+        if (rawBaseUrl is not null || !fallbackToSavedBaseUrl)
+        {
+            if (!ListenBrainzScrobbleClient.TryNormalizeBaseUrl(rawBaseUrl, out effectiveUrl, out var urlError))
+                return ListenBrainzResolution.Fail(urlError ?? "Invalid ListenBrainz server URL.");
+        }
+
+        UserScrobbleSettings? existing = null;
+        var settingsLoaded = false;
+
+        if (effectiveUrl is null)
+        {
+            existing = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
+            settingsLoaded = true;
+            effectiveUrl = existing?.EffectiveListenBrainzBaseUrl ?? UserScrobbleSettings.DefaultListenBrainzBaseUrl;
+        }
+
+        if (!MayUseServer(currentUser, effectiveUrl))
+            return ListenBrainzResolution.Fail(CustomServerRefused);
+
+        if (!settingsLoaded)
+            existing = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
+
+        var hasProvidedToken = !string.IsNullOrWhiteSpace(rawToken);
+        if (hasProvidedToken)
+            return new ListenBrainzResolution(effectiveUrl, rawToken!.Trim(), UsingSavedToken: false, existing, Error: null);
+
+        if (existing is null || !existing.IsListenBrainzConnected)
+            return ListenBrainzResolution.Fail(missingTokenError);
+
+        var savedOrigin = ListenBrainzScrobbleClient.OriginOf(existing.EffectiveListenBrainzBaseUrl);
+        var targetOrigin = ListenBrainzScrobbleClient.OriginOf(effectiveUrl);
+        if (!string.Equals(savedOrigin, targetOrigin, StringComparison.OrdinalIgnoreCase))
+            return ListenBrainzResolution.Fail(originChangedError);
+
+        return new ListenBrainzResolution(effectiveUrl, existing.ListenBrainzToken!, UsingSavedToken: true, existing, Error: null);
+    }
+
     /// <summary>
     /// The API itself calls this address, from inside the instance's network, and reports what came
     /// back. So only an admin chooses it: a member could otherwise probe internal services.
@@ -311,51 +357,23 @@ public static class ScrobblingEndpoints
         IListenBrainzScrobbleClient listenBrainz,
         CancellationToken ct)
     {
-        if (HasControlCharacters(body?.Token))
-            return Results.BadRequest(new { ok = false, error = InvalidToken });
+        var resolved = await ResolveListenBrainzAsync(
+            body?.BaseUrl,
+            body?.Token,
+            fallbackToSavedBaseUrl: true,
+            missingTokenError: "Enter a ListenBrainz user token to test.",
+            originChangedError: "Enter a user token when testing a different server URL.",
+            db,
+            currentUser,
+            ct);
+        if (resolved.Error is not null)
+            return Results.BadRequest(new { ok = false, error = resolved.Error });
 
-        var settings = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
-        var hasDraftToken = !string.IsNullOrWhiteSpace(body?.Token);
-        var hasDraftUrl = body?.BaseUrl is not null;
-
-        string effectiveUrl;
-        if (hasDraftUrl)
+        var result = await listenBrainz.ValidateTokenAsync(resolved.BaseUrl, resolved.Token, ct);
+        if (result.Ok && resolved.UsingSavedToken && resolved.ExistingSettings is not null && !string.IsNullOrWhiteSpace(result.Username))
         {
-            if (!ListenBrainzScrobbleClient.TryNormalizeBaseUrl(body!.BaseUrl, out effectiveUrl, out var urlError))
-                return Results.BadRequest(new { ok = false, error = urlError });
-        }
-        else
-        {
-            effectiveUrl = settings?.EffectiveListenBrainzBaseUrl ?? UserScrobbleSettings.DefaultListenBrainzBaseUrl;
-        }
-
-        if (!MayUseServer(currentUser, effectiveUrl))
-            return Results.BadRequest(new { ok = false, error = CustomServerRefused });
-
-        string effectiveToken;
-        var usingSavedToken = !hasDraftToken;
-        if (hasDraftToken)
-        {
-            effectiveToken = body!.Token!.Trim();
-        }
-        else
-        {
-            if (settings is null || !settings.IsListenBrainzConnected)
-                return Results.BadRequest(new { ok = false, error = "Enter a ListenBrainz user token to test." });
-
-            var savedOrigin = ListenBrainzScrobbleClient.OriginOf(settings.EffectiveListenBrainzBaseUrl);
-            var targetOrigin = ListenBrainzScrobbleClient.OriginOf(effectiveUrl);
-            if (!string.Equals(savedOrigin, targetOrigin, StringComparison.OrdinalIgnoreCase))
-                return Results.BadRequest(new { ok = false, error = "Enter a user token when testing a different server URL." });
-
-            effectiveToken = settings.ListenBrainzToken!;
-        }
-
-        var result = await listenBrainz.ValidateTokenAsync(effectiveUrl, effectiveToken, ct);
-        if (result.Ok && usingSavedToken && settings is not null && !string.IsNullOrWhiteSpace(result.Username))
-        {
-            settings.ListenBrainzUsername = result.Username;
-            settings.UpdatedAtUtc = DateTime.UtcNow;
+            resolved.ExistingSettings.ListenBrainzUsername = result.Username;
+            resolved.ExistingSettings.UpdatedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
         }
 
