@@ -901,10 +901,18 @@ export interface CleanEditReference {
   correlation: number;
 }
 
-/** The latest automatic search for a found song's explicit version. */
+/** The latest search or eligibility state for a found song's explicit version. */
 export interface ExplicitVersionSearch {
-  /** `waiting` is due for a search; `ownFile` was not downloaded by the app, so it is never replaced. */
-  state: 'waiting' | 'searching' | 'replacing' | 'retrying' | 'notFound' | 'ownFile';
+  state:
+    | 'waiting'
+    | 'searching'
+    | 'replacing'
+    | 'retrying'
+    | 'notFound'
+    | 'ownFile'
+    | 'noProvider'
+    | 'needsLosslessProvider'
+    | 'kept';
   detail?: string | null;
   triedAtUtc?: string | null;
 }
@@ -920,17 +928,40 @@ export interface CleanEditItem {
   references: CleanEditReference[];
   mutedAtSeconds: number[];
   checkedAtUtc: string;
-  /** Absent when automatic replacement is switched off. */
+  /** Absent when automatic replacement is switched off and no search or keep state applies. */
   explicitVersion?: ExplicitVersionSearch | null;
+  kept?: boolean;
+  keptAtUtc?: string | null;
+  canRetry?: boolean;
+  extension?: string | null;
 }
 
 export interface CleanEditList {
   counts: Record<CleanEditVerdict, number>;
   /** Built songs that can be checked. */
   eligible: number;
-  /** Songs found clean or muted, over every page. */
+  /** Songs matching the active filter, over every page. */
   foundTotal: number;
   items: CleanEditItem[];
+  automaticReplacementEnabled?: boolean;
+  hasUpgradeProvider?: boolean;
+  hasLosslessUpgradeProvider?: boolean;
+  activeTotal?: number;
+  keptTotal?: number;
+}
+
+export interface SetCleanEditKeptResponse {
+  songId: number;
+  kept: boolean;
+  keptAtUtc?: string | null;
+  explicitVersion?: ExplicitVersionSearch | null;
+  canRetry: boolean;
+}
+
+export interface RetryCleanEditResponse {
+  songId: number;
+  requestId: number;
+  explicitVersion: ExplicitVersionSearch;
 }
 
 export interface CleanEditProgress {
@@ -947,12 +978,33 @@ export interface CleanEditProgress {
   completedAtUtc?: string | null;
 }
 
-export async function fetchCleanEdits(limit?: number, offset?: number): Promise<CleanEditList> {
+export async function fetchCleanEdits(
+  limit?: number,
+  offset?: number,
+  kept?: boolean
+): Promise<CleanEditList> {
   const qs = new URLSearchParams();
   if (limit !== undefined) qs.set('limit', String(limit));
   if (offset !== undefined) qs.set('offset', String(offset));
+  if (kept !== undefined) qs.set('kept', String(kept));
   const query = qs.toString();
   return requestJson<CleanEditList>(`/api/clean-edits${query ? `?${query}` : ''}`);
+}
+
+export async function setCleanEditKept(
+  songId: number,
+  kept: boolean
+): Promise<SetCleanEditKeptResponse> {
+  return requestJson<SetCleanEditKeptResponse>(`/api/clean-edits/${songId}/keep`, {
+    method: 'PUT',
+    body: JSON.stringify({ kept })
+  });
+}
+
+export async function retryCleanEditSearch(songId: number): Promise<RetryCleanEditResponse> {
+  return requestJson<RetryCleanEditResponse>(`/api/clean-edits/${songId}/retry`, {
+    method: 'POST'
+  });
 }
 
 export async function startCleanEditCheck(): Promise<CleanEditProgress> {
@@ -3690,6 +3742,7 @@ export interface SettingsUpdateRequest {
     albumCompletion?: boolean;
     releaseStagedSources?: boolean;
     autoDownloadMusicVideos?: boolean;
+    automaticExplicitUpgrades?: boolean;
   };
   lyricsTranscription?: { autoSync?: boolean };
 }

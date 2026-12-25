@@ -96,10 +96,11 @@ public class UpgradeMergeServiceTests : IDisposable
 
     [Theory]
     [InlineData(UpgradeGoal.ExplicitEdition, ".flac", UpgradeRequestStatus.Completed)]
+    [InlineData(UpgradeGoal.ExplicitEdition, ".flac", UpgradeRequestStatus.Failed, true)] // marked "Keep" while it waited
     [InlineData(UpgradeGoal.ExplicitEdition, ".mp3", UpgradeRequestStatus.Failed)]
     [InlineData(UpgradeGoal.BetterQuality, ".flac", UpgradeRequestStatus.Failed)]
     public async Task Merge_AnExplicitOriginalReplacesACleanFlac_OfTheSameTierButNeverALowerOne(
-        UpgradeGoal goal, string extension, UpgradeRequestStatus expected)
+        UpgradeGoal goal, string extension, UpgradeRequestStatus expected, bool kept = false)
     {
         await using var db = CreateDbContext();
         var oldSource = WriteStagingFile("clean.flac");
@@ -110,7 +111,7 @@ public class UpgradeMergeServiceTests : IDisposable
         var request = AwaitingIngest(1, songId: 10, downloadedPath: newFile);
         request.Goal = goal;
         db.UpgradeRequests.Add(request);
-        db.CleanEditChecks.Add(new CleanEditCheck { SongId = 10, OwnerUserId = Owner, Verdict = CleanEditVerdict.CleanMaster });
+        db.CleanEditChecks.Add(new CleanEditCheck { SongId = 10, OwnerUserId = Owner, Verdict = CleanEditVerdict.CleanMaster, KeptClean = kept });
         await db.SaveChangesAsync();
 
         await CreateService(db).SweepAsync(default);

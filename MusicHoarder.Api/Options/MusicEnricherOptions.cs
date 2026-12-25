@@ -1445,6 +1445,7 @@ public class MusicEnricherOptions
     /// downloaded with the explicit original (<see cref="Download.ExplicitUpgradeSweep"/>). Default ON, but
     /// inert, the library check included, unless a provider is configured. yt-dlp
     /// counts as one, but only replaces lossy files. Shares the quality upgrades' sweep interval, batch size and cooldown.
+    /// Overlaid at runtime by <see cref="Persistence.RuntimeSettings.AutomaticExplicitUpgradesEnabled"/>.
     /// </summary>
     public bool EnableAutomaticExplicitUpgrades { get; set; } = true;
 
