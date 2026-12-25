@@ -32,17 +32,19 @@ fail=0
 checked_files=0
 checked_jobs=0
 
+# Sets the variable named by $1. The per-line calls use this instead of $(trim ...), because a
+# command substitution forks a subshell and thousands of forks made this check take seconds.
+trim_into() {
+  local s="$2"
+  s="${s#"${s%%[![:space:]]*}"}"
+  printf -v "$1" '%s' "${s%"${s##*[![:space:]]}"}"
+}
+
 trim() {
   local s="$1"
   s="${s#"${s%%[![:space:]]*}"}"
   s="${s%"${s##*[![:space:]]}"}"
   printf '%s' "$s"
-}
-
-leading_spaces() {
-  local s="$1"
-  local rest="${s#"${s%%[^ ]*}"}"
-  printf '%d' $(( ${#s} - ${#rest} ))
 }
 
 check_file() {
@@ -64,12 +66,13 @@ check_file() {
     line="${line%$'\r'}"
 
     # Skip blank lines and full-line comments.
-    stripped="$(trim "$line")"
+    trim_into stripped "$line"
     if [ -z "$stripped" ] || [[ "$stripped" == \#* ]]; then
       continue
     fi
 
-    indent="$(leading_spaces "$line")"
+    indent="${line%%[^ ]*}"
+    indent="${#indent}"
 
     if [ "$in_block_scalar" -eq 1 ]; then
       if [ "$indent" -gt "$block_scalar_indent" ]; then
@@ -100,7 +103,7 @@ check_file() {
             echo "::error file=${rel}::Job '${current_job}' is missing 'timeout-minutes'. Set a positive integer between 1 and ${MAX_TIMEOUT_MINUTES}."
             file_fail=1
           fi
-          entry="$(trim "${stripped%%#*}")"
+          trim_into entry "${stripped%%#*}"
           current_job="$(trim "${entry%%:*}")"
           job_has_timeout=0
           prop_indent=-1
@@ -115,7 +118,7 @@ check_file() {
           fi
 
           if [ "$indent" -eq "$prop_indent" ]; then
-            no_comment="$(trim "${stripped%%#*}")"
+            trim_into no_comment "${stripped%%#*}"
             if [[ "$no_comment" =~ :[[:space:]]*[\|\>][+-]?[0-9]*$ ]]; then
               in_block_scalar=1
               block_scalar_indent="$indent"
