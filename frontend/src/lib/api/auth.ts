@@ -10,6 +10,7 @@ export interface AuthMe {
   displayName: string | null;
   hasPassword?: boolean;
   emailDeliveryConfigured?: boolean;
+  downloadsEnabled?: boolean;
 }
 
 export async function fetchCurrentUser(): Promise<AuthMe | null> {

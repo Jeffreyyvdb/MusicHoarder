@@ -176,6 +176,9 @@
   import { createTrackSelection } from '#lib/track-selection.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
+  import { getAlbumDownloadUrl } from '#lib/media-urls.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = {
@@ -763,6 +766,13 @@
   }
 
   const albumArtistLower = $derived(album?.artist.toLowerCase() ?? '');
+  const browserDownloadsEnabled = $derived(
+    canBrowserDownload(page.data.user, offlineStore.canMutate)
+  );
+  function downloadAlbumZip() {
+    if (!album) return;
+    triggerBrowserDownload(getAlbumDownloadUrl(album.key));
+  }
   /** A track's own artist, only where it differs from the album's (features, compilations). */
   function trackArtist(s: ApiSong): string | null {
     const artist = (s.artist ?? '').trim();
@@ -793,6 +803,18 @@
       }}
       songs={tracks}
     />
+    {#if !downloadsStore.available && browserDownloadsEnabled && tracks.length > 0}
+      <Button
+        variant="gray"
+        size="icon-lg"
+        class="size-11 shrink-0 rounded-full"
+        aria-label="Download {album.title} as ZIP"
+        title="Download ZIP"
+        onclick={downloadAlbumZip}
+      >
+        <Download class="size-5" aria-hidden="true" />
+      </Button>
+    {/if}
   {/if}
 {/snippet}
 
@@ -813,6 +835,11 @@
           >
             <ListPlus /> Add to playlist…
           </DropdownMenu.Item>
+          {#if browserDownloadsEnabled && tracks.length > 0}
+            <DropdownMenu.Item onSelect={downloadAlbumZip}>
+              <Download /> Download ZIP
+            </DropdownMenu.Item>
+          {/if}
         </DropdownMenu.Group>
         {#if isOwner}
           <DropdownMenu.Separator />

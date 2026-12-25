@@ -234,6 +234,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<EnrichmentProgressTracker>();
         services.AddSingleton<LibraryBuilderProgressTracker>();
         services.AddSingleton<DownloadProgressTracker>();
+        services.AddSingleton<Downloads.ZipDownloadConcurrencyGate>();
         services.AddSingleton<PurgeStatusTracker>();
         services.AddSingleton<IFpcalcService, FpcalcService>();
         services.AddSingleton<IAcoustIdMatchValidator, AcoustIdMatchValidator>();
