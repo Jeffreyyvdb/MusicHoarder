@@ -6,7 +6,7 @@ This repo is public. Never commit secrets, personal data (emails, hostnames, IPs
 
 ## Checks
 
-- `dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"` matches CI's main test run and skips the `[PostgresFact]` tests unless `MUSICHOARDER_TEST_POSTGRES="Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres"` names a server. Set it for anything touching persistence or SQL.
+- `dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release -p:RunAnalyzers=false --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"` matches CI's main test run and skips the `[PostgresFact]` tests unless `MUSICHOARDER_TEST_POSTGRES="Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres"` names a server. Set it for anything touching persistence or SQL. Keep both flags on narrower filters too: in Debug the suite takes about three times as long. The analyzers run in the pre-push hook's Debug build and in CI.
 - In `frontend/`, `mobile/` and `perf/`: `bun run check`, `bun run lint`, `bun run test`.
 - In `sidecars/spotiflac/`: `ruff check sidecars/spotiflac`, `ruff format --check sidecars/spotiflac`, `mypy sidecars/spotiflac`, `python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v`.
 - The `invariants`, `z3-invariants` and `mobile.yml` jobs do not block a merge. Run them yourself when you touch what they cover (`invariants/README.md`, `.github/workflows/mobile.yml`).
