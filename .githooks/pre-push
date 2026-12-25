@@ -207,6 +207,9 @@ for file in "${changed[@]}"; do
         .github/workflows/pr-preview.yml)
           add_script_test "scripts/test-pr-preview-ghcr-prune.sh"
           ;;
+        .github/workflows/aspire-deploy.yml)
+          add_script_test "scripts/test-aspire-deploy-paths.sh"
+          ;;
       esac
       ;;
     scripts/check-workflow-permissions.sh)
@@ -288,6 +291,9 @@ for file in "${changed[@]}"; do
       ;;
     scripts/dokploy-preview.sh|scripts/test-dokploy-preview-room.sh)
       add_script_test "scripts/test-dokploy-preview-room.sh"
+      ;;
+    scripts/check-aspire-deploy-paths.sh|scripts/test-aspire-deploy-paths.sh)
+      add_script_test "scripts/test-aspire-deploy-paths.sh"
       ;;
     .githooks/pre-push|scripts/lint-shell-and-workflows.sh|scripts/check-pre-push-parity.sh)
       check_pre_push_parity=1

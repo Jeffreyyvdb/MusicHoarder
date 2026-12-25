@@ -128,4 +128,7 @@ bash "$ROOT/scripts/check-pre-push-parity.sh"
 echo "Running pre-push hook regression tests..."
 bash "$ROOT/scripts/test-pre-push.sh"
 
-echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, ci-gate lists, triage validation, budget action, looping verdict, looping verify parity, mobile native paths, Dependabot auto-merge, ruleset drift, PR preview GHCR prune, and pre-push parity checks passed"
+echo "Running Aspire deploy path filter regression tests..."
+bash "$ROOT/scripts/test-aspire-deploy-paths.sh"
+
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, ci-gate lists, triage validation, budget action, looping verdict, looping verify parity, mobile native paths, Dependabot auto-merge, ruleset drift, PR preview GHCR prune, pre-push parity, and Aspire deploy path checks passed"
