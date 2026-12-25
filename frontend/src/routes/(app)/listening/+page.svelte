@@ -22,6 +22,8 @@
   } from '#lib/api-client.ts';
   import { formatCount, formatRelativeTime } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { emptyListeningState } from '#lib/library/empty-library-actions.ts';
+  import { createLibraryScanController } from '#lib/library/library-route.svelte.ts';
   import {
     activityBuckets,
     activityBucketUnit,
@@ -102,6 +104,13 @@
   }
 
   const songs = $derived(songsStore.songsById);
+  const scanController = createLibraryScanController();
+  const emptyCopy = $derived(
+    emptyListeningState(page.data.user, songsStore.songs.length > 0, {
+      onScan: scanController.scan,
+      scanning: scanController.scanning
+    })
+  );
   const isEmpty = $derived(
     stats !== null &&
       stats.totals.streams === 0 &&
@@ -345,8 +354,10 @@
       {#if isEmpty}
         <EmptyState
           icon={AudioLines}
-          title="No streams recorded yet"
-          hint="MusicHoarder keeps a history of what you play from now on. Play a few tracks and your stats show up here."
+          title={emptyCopy.title}
+          hint={emptyCopy.hint}
+          action={emptyCopy.action}
+          secondaryActions={emptyCopy.secondaryActions}
         />
       {:else}
         <section aria-label="Totals">
