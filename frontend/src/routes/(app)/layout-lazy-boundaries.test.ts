@@ -24,6 +24,7 @@ const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/CommandPalette.svelte',
   'src/lib/components/chat/SendToSheet.svelte',
   'src/lib/components/shares/ShareSheet.svelte',
+  'src/lib/components/shares/ShareItemPreviewRow.svelte',
   'src/lib/components/pipeline/ImportPipelineDrawer.svelte',
   'src/lib/components/v2/StorageBreakdownDialog.svelte',
   'src/lib/components/LyricsAutoSyncPrompt.svelte',
