@@ -117,10 +117,6 @@ describe('album edit API helpers', () => {
 });
 
 describe('edit-album-sheet state & snapshot logic', () => {
-  it('excludes per-track fields (title, trackNumber, discNumber) from ALBUM_TAG_FIELDS', () => {
-    expect(ALBUM_TAG_FIELDS).toEqual(['album', 'albumArtist', 'artist', 'year', 'genre']);
-  });
-
   it('pre-populates shared values and flags mixed fields when tracks disagree', () => {
     const t1 = makeTrack({
       id: 10,

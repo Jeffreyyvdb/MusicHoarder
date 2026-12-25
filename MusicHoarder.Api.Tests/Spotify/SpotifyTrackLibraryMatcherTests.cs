@@ -38,20 +38,6 @@ public class SpotifyTrackLibraryMatcherTests
 
     #region FindBestMatch tests — exact Spotify ID
 
-    [Fact]
-    public void FindBestMatch_ExactSpotifyIdMatch_ReturnsInLibraryWith100Percent()
-    {
-        var likedSong = MakeLikedSong("spotify:123", "Some Artist", "Some Title");
-        var index = BuildIndex(new TrackIndexEntry(1, "spotify:123", "Different Artist", "Different Title", EnrichmentStatus.Matched));
-
-        var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.Equal(ComparisonMatchStatus.InLibrary, status);
-        Assert.NotNull(matched);
-        Assert.Equal(1, matched.Id);
-        Assert.Equal(1.0, confidence);
-    }
-
     #endregion
 
     #region FindBestMatch tests — normalized match

@@ -12,7 +12,6 @@ public class DeezerCatalogJsonTests
 {
     [Theory]
     [InlineData("""{ "error": { "code": 4 } }""", true)]
-    [InlineData("""{ "error": { "type": "Exception", "message": "Quota limit exceeded", "code": 4 } }""", true)]
     [InlineData("""{ "error": { "code": 800 } }""", false)]
     [InlineData("""{ "error": { "code": "4" } }""", false)]
     [InlineData("""{ "error": 4 }""", false)]

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.AppleMusic;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
@@ -16,6 +17,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Tests.AppleMusic;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.CleanEdits;
 
@@ -26,8 +28,12 @@ namespace MusicHoarder.Api.Tests.Providers;
 /// toggles AND fallback priority reordering via <see cref="IProviderRegistry"/>, and never poisons
 /// cooldown/NotFound state when all modules in a category are turned off.
 /// </summary>
+[Collection(ITunesThrottleCollection.Name)]
 public class ProviderModulesIntegrationTests
 {
+    // Its backoff window is process-wide, and a test that opened one leaves it open.
+    public ProviderModulesIntegrationTests() => ITunesThrottle.ResetBackoffForTests();
+
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
 
     // ── Lyrics ─────────────────────────────────────────────────────────────────

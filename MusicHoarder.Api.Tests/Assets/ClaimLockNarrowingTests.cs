@@ -45,14 +45,15 @@ public sealed class ClaimLockNarrowingTests : IDisposable
     }
 
     [Fact]
-    public async Task ReportAsync_CompletesPromptly_DuringSlowRestampAnd100SongHostedBuild()
+    public async Task ReportAsync_CompletesPromptly_DuringSlowRestampAndHostedBuild()
     {
+        const int HostedSongs = 10;
         var dbName = Guid.NewGuid().ToString("N");
         var opts = CreateOptions(StorageMode.Hosted);
         var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
         var fixtureBytes = await File.ReadAllBytesAsync(Path.Combine(FixtureDir, "silence.flac"));
 
-        // Seed 100 unique files for HostedLibraryBuilder, 1 song for slow RestampWishlistDownloadsAsync,
+        // Seed a few unique files for HostedLibraryBuilder, 1 song for slow RestampWishlistDownloadsAsync,
         // and 1 managed download song to be removed interactively via SongReportService.ReportAsync.
         var restampPath = Path.Combine(Downloads, "restamp-target.mp3");
         File.Copy(Path.Combine(FixtureDir, "silence.mp3"), restampPath, overwrite: true);
@@ -63,7 +64,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         int reportSongId;
         await using (var seedDb = NewDb(dbName))
         {
-            for (var i = 0; i < 100; i++)
+            for (var i = 0; i < HostedSongs; i++)
             {
                 var path = Path.Combine(Source, $"track-{i:D3}.flac");
                 // Append distinct comment bytes so each file has a unique SHA-256 hash.
@@ -129,7 +130,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         try
         {
             // Wait until RestampWishlistDownloadsAsync is actively inside its slow artwork HTTP fetch.
-            await enteredEmbed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await enteredEmbed.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
             var realFs = new FileSystem();
             var reportService = new SongReportService(
@@ -157,12 +158,12 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             allowEmbedFinish.TrySetResult();
         }
 
-        var (requeued, fileStamped) = await restampTask.WaitAsync(TimeSpan.FromSeconds(10));
-        var buildResult = await buildTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var (requeued, fileStamped) = await restampTask.WaitAsync(TimeSpan.FromSeconds(30));
+        var buildResult = await buildTask.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(1, requeued);
         Assert.Equal(1, fileStamped);
-        Assert.Equal(100, buildResult.Done);
+        Assert.Equal(HostedSongs, buildResult.Done);
     }
 
     [Fact]

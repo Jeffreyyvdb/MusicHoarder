@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -59,12 +60,13 @@ public class MusicBrainzWebServiceThrottlingTests
         var service = CreateService(handler);
 
         // Concurrent callers share the one gate, as parallel enrichment workers do.
+        var clock = Stopwatch.StartNew();
         await Task.WhenAll(Enumerable.Range(0, 3).Select(i => service.SearchAsync("Artist", $"Song {i}", 5)));
 
-        var times = handler.Requests.Select(r => r.AtUtc).Order().ToList();
-        Assert.Equal(3, times.Count);
-        for (var i = 1; i < times.Count; i++)
-            Assert.True(times[i] - times[i - 1] >= TimeSpan.FromSeconds(1.05), $"gap {i} was {times[i] - times[i - 1]}");
+        // The whole run, not each gap: a busy machine can record one request late and so shorten the
+        // gap after it, but it can only make the run longer.
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.True(clock.Elapsed >= TimeSpan.FromSeconds(2.1), $"three requests took {clock.Elapsed}");
     }
 
     [Fact]

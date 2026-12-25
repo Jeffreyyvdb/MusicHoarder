@@ -122,26 +122,6 @@ describe('PeopleCard grant revocation confirmation, busy guard, and error handli
     ).toContain('maya@example.com');
   });
 
-  it('does not call revokeFriendGrant when opening and cancelling the grant confirmation', () => {
-    const friend = makeFriend();
-    const grant = friend.grants[0];
-    const revokeGrant = vi.fn<() => Promise<void>>();
-    let open = false;
-    let pending: PendingGrantRevocation | null = null;
-
-    // Request revocation opens dialog without invoking the mutation.
-    pending = { friend, grant };
-    open = true;
-    expect(open).toBe(true);
-    expect(pending.grant.id).toBe(1);
-    expect(revokeGrant).not.toHaveBeenCalled();
-
-    // Cancelling closes dialog without invoking the mutation.
-    open = false;
-    expect(open).toBe(false);
-    expect(revokeGrant).not.toHaveBeenCalled();
-  });
-
   it('closes the dialog before starting the request, guards duplicate clicks while busy, shows a success toast, and completes focus handoff', async () => {
     const friend = makeFriend();
     const grant = friend.grants[0];
@@ -256,22 +236,6 @@ describe('PeopleCard pending invite revocation confirmation, busy guard, and err
       cancelLabel: 'Cancel',
       confirmLabel: 'Revoke invite'
     });
-  });
-
-  it('does not call revokeFriendInvite when cancelling the invite confirmation', () => {
-    const invite = makeInvite();
-    const revokeInvite = vi.fn<() => Promise<void>>();
-    let open = false;
-    let pending: FriendInviteView | null = null;
-
-    pending = invite;
-    open = true;
-    expect(open).toBe(true);
-    expect(pending.id).toBe('invite-1');
-
-    open = false;
-    expect(open).toBe(false);
-    expect(revokeInvite).not.toHaveBeenCalled();
   });
 
   it('closes the dialog before starting the request, guards duplicate revocations while busy, shows a success toast, and completes focus handoff', async () => {

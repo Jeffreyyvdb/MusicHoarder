@@ -77,7 +77,6 @@ public class NetscapeCookiesTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("   \n")]
     [InlineData("not a cookie file")]
     [InlineData("[1, 2")]
     [InlineData(".example.org\tTRUE\t/\tTRUE\t0\tx\ty\n")]

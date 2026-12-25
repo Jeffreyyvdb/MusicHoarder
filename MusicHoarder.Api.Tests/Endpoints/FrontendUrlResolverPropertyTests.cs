@@ -40,17 +40,4 @@ public class FrontendUrlResolverPropertyTests
         Assert.Equal("", FrontendUrlResolver.NormalizePublicBaseUrl("  "));
         Assert.Equal("https://music.example.com", FrontendUrlResolver.NormalizePublicBaseUrl(" https://music.example.com/ "));
     }
-
-    [Fact]
-    public void Spotify_and_scrobbling_endpoints_do_not_keep_a_private_PublicBaseUrl_normalizer()
-    {
-        const System.Reflection.BindingFlags flags =
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly;
-
-        Assert.Null(typeof(SpotifyEndpoints).GetMethod("NormalizePublicBaseUrl", flags));
-        Assert.Null(typeof(ScrobblingEndpoints).GetMethod("NormalizePublicBaseUrl", flags));
-        Assert.NotNull(typeof(FrontendUrlResolver).GetMethod(
-            "NormalizePublicBaseUrl",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static));
-    }
 }

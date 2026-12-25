@@ -257,20 +257,6 @@ public class HistoryFeedIndexPostgresTests
         Assert.Equal(seqResult.NextCursor, parResult.NextCursor);
         Assert.Equal(seqResult.CategoryCounts, parResult.CategoryCounts);
         Assert.Equal(seqResult.Summaries.Select(s => s.Id), parResult.Summaries.Select(s => s.Id));
-
-        // Verify a warm timing comparison runs cleanly.
-        var swSeq = Stopwatch.StartNew();
-        for (var i = 0; i < 3; i++)
-            await HistoryEndpoints.GetHistory(factory, sources, from, to, null, null, null, null, null, 50, default, maxConcurrency: 1);
-        swSeq.Stop();
-
-        var swPar = Stopwatch.StartNew();
-        for (var i = 0; i < 3; i++)
-            await HistoryEndpoints.GetHistory(factory, sources, from, to, null, null, null, null, null, 50, default,
-                maxConcurrency: HistoryEndpoints.DefaultMaxSourceConcurrency);
-        swPar.Stop();
-
-        Assert.True(swPar.ElapsedMilliseconds >= 0 && swSeq.ElapsedMilliseconds >= 0);
     }
 
     private static async Task SeedLargeCatalogAsync(PostgresTestDatabase pg, int songCount)

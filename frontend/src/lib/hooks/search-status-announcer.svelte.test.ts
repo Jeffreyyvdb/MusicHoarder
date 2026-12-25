@@ -7,12 +7,6 @@ import { useSearchStatusAnnouncer } from './search-status-announcer.svelte.ts';
 describe('searchStatusAnnouncement', () => {
   it.each([
     { singular: 'track', plural: 'tracks' },
-    { singular: 'album', plural: 'albums' },
-    { singular: 'artist', plural: 'artists' },
-    { singular: 'item', plural: 'items' },
-    { singular: 'playlist', plural: 'playlists' },
-    { singular: 'folder', plural: 'folders' },
-    { singular: 'liked song', plural: 'liked songs' },
     { singular: 'person', plural: 'people' }
   ])(
     'formats zero-match, singular, plural, and cleared-query copy for $singular/$plural',

@@ -6,6 +6,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
+using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Playlists;
@@ -15,6 +16,8 @@ namespace MusicHoarder.Api.Tests.Playlists;
 /// in playlist order, the library owner's playlists only, sharing the folder with Playlist sync
 /// without ever taking one of its file names.
 /// </summary>
+// PlaylistFolder.Lock is process-wide, so this must not run beside the other class that takes it.
+[Collection(nameof(PlaylistExportService))]
 public sealed class LibraryPlaylistExporterTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "mh-library-playlists-" + Guid.NewGuid().ToString("N"));
