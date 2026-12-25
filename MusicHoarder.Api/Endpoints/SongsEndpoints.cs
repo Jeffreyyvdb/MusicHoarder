@@ -26,7 +26,9 @@ public static class SongsEndpoints
 {
     public static IEndpointRouteBuilder MapSongsEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/songs", ListSongs).WithName("ListSongs").WithLibraryChangeEtag();
+        app.MapGet("/songs", ListSongs).WithName("ListSongs").WithLibraryChangeEtag()
+            .AddEndpointFilter(SongChangesEndpoint.RememberSentListAsync);
+        app.MapGet("/songs/changes", SongChangesEndpoint.ListSongChanges).WithName("ListSongChanges");
         app.MapGet("/songs/{id:int}/enrichment-detail", GetEnrichmentDetail)
             .WithName("GetEnrichmentDetail")
             .WithSummary("Dev: source vs current metadata + every provider attempt for one song.")

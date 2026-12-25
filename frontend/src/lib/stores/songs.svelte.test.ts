@@ -567,17 +567,20 @@ describe('revalidating against the server', () => {
     expect(store.songs.map((s) => s.id)).toEqual([3]);
   });
 
-  it('drops the songs validator when a play is counted here, so a refresh still overwrites it', async () => {
-    const { store } = await loadedStore();
+  it('keeps the songs validator when a play is counted here, and "unchanged" brings the server\'s count back', async () => {
+    const { store, songs } = await loadedStore([song(1, { playCount: 0 }), song(2)]);
+    vi.useFakeTimers();
     store.notePlayed(1);
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(store.playStatsOf(store.songs[0]).playCount).toBe(1);
 
-    // The server never heard of that play (a demo account's report is refused): the next refresh
-    // must bring its own count back, which "unchanged" would not.
-    fetchSongsIfChanged.mockResolvedValueOnce(rows([song(1, { playCount: 0 }), song(2)], 's1'));
+    // The server never heard of that play: a demo account's report is refused.
+    fetchSongsIfChanged.mockResolvedValueOnce(unchanged('s1'));
     fetchAlbumsIfChanged.mockResolvedValueOnce(unchanged('a1'));
     await store.loadSongs({ silent: true });
-    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith(null);
-    expect(fetchAlbumsIfChanged).toHaveBeenLastCalledWith({}, 'a1');
+    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith('s1');
+    expect(store.songs).toBe(songs);
     expect(store.playStatsOf(store.songs[0]).playCount).toBe(0);
   });
 
@@ -631,7 +634,7 @@ describe('revalidating against the server', () => {
     fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a3'));
     answer(unchanged('s1'));
     await early;
-    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith(null);
+    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith('s2');
     expect(store.songs).toBe(newest);
   });
 

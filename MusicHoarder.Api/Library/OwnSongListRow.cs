@@ -27,6 +27,9 @@ internal sealed class OwnSongListRow
     /// <summary>What this row was made with, beside the song's columns. Not part of the response.</summary>
     internal OwnSongContext Context { get; }
 
+    /// <summary>The row as JSON, as <see cref="RenderedConverter"/> writes it.</summary>
+    internal byte[] Rendered => _rendered ??= JsonSerializer.SerializeToUtf8Bytes(this, RenderedConverter.Plain);
+
     public required int Id { get; init; }
     public required string SourcePath { get; init; }
     public required string FileName { get; init; }
@@ -223,7 +226,7 @@ internal sealed class OwnSongListRow
     internal sealed class RenderedConverter : JsonConverter<OwnSongListRow>
     {
         // As SongsEndpoints.SongsListJson, minus this converter.
-        private static readonly JsonSerializerOptions Plain = new(JsonSerializerDefaults.Web)
+        internal static readonly JsonSerializerOptions Plain = new(JsonSerializerDefaults.Web)
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         };
@@ -232,7 +235,6 @@ internal sealed class OwnSongListRow
             throw new NotSupportedException("A list row is only ever written.");
 
         public override void Write(Utf8JsonWriter writer, OwnSongListRow value, JsonSerializerOptions options) =>
-            writer.WriteRawValue(
-                value._rendered ??= JsonSerializer.SerializeToUtf8Bytes(value, Plain), skipInputValidation: true);
+            writer.WriteRawValue(value.Rendered, skipInputValidation: true);
     }
 }
