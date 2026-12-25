@@ -130,6 +130,8 @@ internal static class PlaylistProjection
         new(
             playlist.Id,
             source is not null && !string.IsNullOrWhiteSpace(source.Name) ? source.Name : playlist.Name,
+            playlist.Description,
+            CoverUrlOf(playlist),
             source is null ? null : ToSourceDto(source),
             tracks.SongIds,
             tracks.AddedSongIds,
@@ -138,6 +140,13 @@ internal static class PlaylistProjection
             playlist.ExportedAtUtc,
             playlist.CreatedAtUtc,
             playlist.UpdatedAtUtc);
+
+    private static string? CoverUrlOf(Playlist playlist) =>
+        string.IsNullOrWhiteSpace(playlist.CoverImagePath)
+            ? null
+            : playlist.CoverUpdatedAtUtc is { } updatedAt
+                ? $"/api/playlists/{playlist.Id}/cover?v={updatedAt.Ticks}"
+                : $"/api/playlists/{playlist.Id}/cover";
 
     private static PlaylistSourceDto ToSourceDto(WishlistSource source)
     {

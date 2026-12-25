@@ -42,6 +42,7 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
+  import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
   import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
   import { toPlayerSong } from '#lib/media-urls.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
@@ -511,9 +512,24 @@
     });
   }
 
-  async function rename(name: string) {
+  async function saveDetails(name: string, description?: string) {
     if (!playlist) return;
-    await playlistsStore.rename(playlist.id, name);
+    await playlistsStore.updateDetails(playlist.id, {
+      name,
+      description: description ?? ''
+    });
+  }
+
+  async function uploadCover(file: File) {
+    if (!playlist) return;
+    await playlistsStore.uploadCover(playlist.id, file);
+    toast.success('Updated playlist cover');
+  }
+
+  async function removeCover() {
+    if (!playlist) return;
+    await playlistsStore.removeCover(playlist.id);
+    toast.success('Removed playlist cover');
   }
 
   async function setExport(on: boolean) {
@@ -559,7 +575,9 @@
         id: `playlist:${playlist.id}`,
         title: playlist.name,
         subtitle: playlistKindLabel(playlist),
-        artwork: songs[0] ? rowCoverUrlForSong(songs[0]) : null
+        artwork:
+          resolvePlaylistCoverUrl(playlist.coverUrl) ??
+          (songs[0] ? rowCoverUrlForSong(songs[0]) : null)
       }}
       {songs}
     />
@@ -573,7 +591,7 @@
     </DropdownMenu.Item>
     {#if !isSynced(playlist)}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
-        <Pencil /> Rename…
+        <Pencil /> Edit details…
       </DropdownMenu.Item>
     {/if}
     {#if playlist.source?.url}
@@ -871,6 +889,14 @@
           </p>
         {/if}
         <p class="text-footnote text-muted-foreground mt-1">{heroMeta}</p>
+        {#if playlist.description}
+          <p
+            data-playlist-description=""
+            class="text-subheadline text-muted-foreground mt-1.5 max-w-prose whitespace-pre-line md:text-sm"
+          >
+            {playlist.description}
+          </p>
+        {/if}
         {#if missing}
           <p class="text-footnote text-muted-foreground">{missing}</p>
         {/if}
@@ -1078,10 +1104,15 @@
 
   <PlaylistNameSheet
     bind:open={renameOpen}
-    title="Rename Playlist"
+    title="Edit Playlist"
     actionLabel="Save"
     initialName={playlist.name}
-    onsubmit={rename}
+    allowDescription
+    initialDescription={playlist.description ?? ''}
+    coverUrl={playlist.coverUrl ?? null}
+    onUploadCover={uploadCover}
+    onRemoveCover={playlist.coverUrl ? removeCover : undefined}
+    onsubmit={saveDetails}
   />
 
   <AlertDialog.Root bind:open={deleteOpen}>

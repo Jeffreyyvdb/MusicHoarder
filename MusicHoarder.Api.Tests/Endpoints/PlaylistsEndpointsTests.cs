@@ -228,12 +228,16 @@ public class PlaylistsEndpointsTests
         row.ExportFilePath = "/music/Playlists/Mix.m3u8";
         await db.SaveChangesAsync();
         var exporter = new RecordingExporter();
+        var coverStore = new RecordingCoverStore();
+        row.CoverImagePath = "/covers/playlist-1.jpg";
+        await db.SaveChangesAsync();
 
-        var result = await PlaylistsEndpoints.DeletePlaylist(id, db, exporter, default);
+        var result = await PlaylistsEndpoints.DeletePlaylist(id, db, exporter, coverStore, default);
 
         Assert.Equal(StatusCodes.Status200OK, StatusOf(result));
         Assert.Empty(await db.Playlists.ToListAsync());
         Assert.Equal(["/music/Playlists/Mix.m3u8"], exporter.Removed);
+        Assert.Equal(["/covers/playlist-1.jpg"], coverStore.Deleted);
     }
 
     [Fact]
@@ -321,7 +325,7 @@ public class PlaylistsEndpointsTests
             road.Id, new UpdatePlaylistRequest("Renamed", null), db, Accessor(Admin), Scope(Admin), Owner,
             new RecordingExporter(), new LibraryPlaylistExportQueue(), default)));
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.DeletePlaylist(
-            road.Id, db, new RecordingExporter(), default)));
+            road.Id, db, new RecordingExporter(), new RecordingCoverStore(), default)));
     }
 
     [Fact]
@@ -834,6 +838,170 @@ public class PlaylistsEndpointsTests
         return http.Request;
     }
 
+    // --- Description and custom cover ------------------------------------------------------------
+
+    [Fact]
+    public async Task Create_and_update_description_normalizes_caps_and_clears_when_blank()
+    {
+        var options = NewOptions();
+        await using var db = Context(options, Admin);
+
+        var created = Value<PlaylistDto>(await PlaylistsEndpoints.CreatePlaylist(
+            new CreatePlaylistRequest("Road trip", [], "  Late night highway songs  "),
+            db, Accessor(Admin), Scope(Admin), Owner, new LibraryPlaylistExportQueue(), default));
+        Assert.Equal("Late night highway songs", created.Description);
+
+        // Exceeding 500 chars is capped.
+        var longText = new string('a', 600);
+        var capped = Value<PlaylistDto>(await PlaylistsEndpoints.UpdatePlaylist(
+            created.Id, new UpdatePlaylistRequest(null, null, longText),
+            db, Accessor(Admin), Scope(Admin), Owner, new RecordingExporter(), new LibraryPlaylistExportQueue(), default));
+        Assert.Equal(500, capped.Description!.Length);
+
+        // Blank string clears description to null.
+        var cleared = Value<PlaylistDto>(await PlaylistsEndpoints.UpdatePlaylist(
+            created.Id, new UpdatePlaylistRequest(null, null, "   "),
+            db, Accessor(Admin), Scope(Admin), Owner, new RecordingExporter(), new LibraryPlaylistExportQueue(), default));
+        Assert.Null(cleared.Description);
+    }
+
+    [Fact]
+    public async Task Synced_playlist_rejects_description_and_cover_mutations()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.WishlistSources.Add(Source(WishlistSourceType.Playlist, "Spotify Mix", recorded: true, spotifyPlaylistId: "sp1"));
+            await seed.SaveChangesAsync();
+        }
+        await using var db = Context(options, Admin);
+        var synced = Assert.Single(Value<PlaylistsResponse>(await List(db, Admin)).Playlists);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.UpdatePlaylist(
+            synced.Id, new UpdatePlaylistRequest(null, null, "Custom note"),
+            db, Accessor(Admin), Scope(Admin), Owner, new RecordingExporter(), new LibraryPlaylistExportQueue(), default)));
+
+        var coverStore = new RecordingCoverStore();
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
+            synced.Id, CoverUploadRequest(JpegBytes, "cover.jpg"), db, Scope(Admin), coverStore, default)));
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.DeletePlaylistCover(
+            synced.Id, db, Scope(Admin), coverStore, default)));
+    }
+
+    [Fact]
+    public async Task Upload_replace_get_and_delete_cover_manages_files_and_versioned_urls()
+    {
+        var options = NewOptions();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mh-playlist-covers-{Guid.NewGuid():N}");
+        var coverStore = new PlaylistCoverStore(tempDir, Microsoft.Extensions.Logging.Abstractions.NullLogger<PlaylistCoverStore>.Instance);
+        try
+        {
+            await using var db = Context(options, Admin);
+            var created = Value<PlaylistDto>(await Create(db, Admin, "Night Drive"));
+            Assert.Null(created.CoverUrl);
+
+            // GET before upload returns 404.
+            var missingCtx = new DefaultHttpContext();
+            Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await PlaylistsEndpoints.GetPlaylistCover(
+                created.Id, missingCtx, db, coverStore, default)));
+
+            // Upload JPEG.
+            var uploaded = Value<PlaylistDto>(await PlaylistsEndpoints.UploadPlaylistCover(
+                created.Id, CoverUploadRequest(JpegBytes, "art.jpg"), db, Scope(Admin), coverStore, default));
+            Assert.StartsWith($"/api/playlists/{created.Id}/cover?v=", uploaded.CoverUrl);
+            var jpgPath = (await db.Playlists.AsNoTracking().SingleAsync(p => p.Id == created.Id)).CoverImagePath!;
+            Assert.EndsWith(".jpg", jpgPath);
+            Assert.True(File.Exists(jpgPath));
+
+            // GET with ?v= serves file with immutable cache header.
+            var getCtx = new DefaultHttpContext();
+            getCtx.Request.QueryString = new QueryString("?v=123");
+            var fileResult = await PlaylistsEndpoints.GetPlaylistCover(created.Id, getCtx, db, coverStore, default);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(fileResult));
+            Assert.Equal("private, max-age=31536000, immutable", getCtx.Response.Headers.CacheControl.ToString());
+
+            // Replace with PNG deletes the previous .jpg file.
+            var replaced = Value<PlaylistDto>(await PlaylistsEndpoints.UploadPlaylistCover(
+                created.Id, CoverUploadRequest(PngBytes, "art.png"), db, Scope(Admin), coverStore, default));
+            var pngPath = (await db.Playlists.AsNoTracking().SingleAsync(p => p.Id == created.Id)).CoverImagePath!;
+            Assert.EndsWith(".png", pngPath);
+            Assert.True(File.Exists(pngPath));
+            Assert.False(File.Exists(jpgPath));
+            Assert.NotEqual(uploaded.CoverUrl, replaced.CoverUrl);
+
+            // DELETE removes the cover file and clears CoverUrl.
+            var deleted = Value<PlaylistDto>(await PlaylistsEndpoints.DeletePlaylistCover(
+                created.Id, db, Scope(Admin), coverStore, default));
+            Assert.Null(deleted.CoverUrl);
+            Assert.False(File.Exists(pngPath));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Upload_cover_rejects_invalid_mime_and_oversized_files()
+    {
+        var options = NewOptions();
+        await using var db = Context(options, Admin);
+        var created = Value<PlaylistDto>(await Create(db, Admin, "Mix"));
+        var coverStore = new RecordingCoverStore();
+
+        var nonImage = Encoding.UTF8.GetBytes("definitely not an image");
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
+            created.Id, CoverUploadRequest(nonImage, "notes.txt"), db, Scope(Admin), coverStore, default)));
+
+        var tooLarge = new byte[PlaylistsEndpoints.MaxCoverUploadBytes + 1];
+        tooLarge[0] = 0xFF;
+        tooLarge[1] = 0xD8;
+        tooLarge[2] = 0xFF;
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
+            created.Id, CoverUploadRequest(tooLarge, "huge.jpg"), db, Scope(Admin), coverStore, default)));
+    }
+
+    [Fact]
+    public async Task Member_can_manage_own_playlist_cover_and_cannot_touch_admins_playlist()
+    {
+        var options = NewOptions();
+        var coverStore = new RecordingCoverStore();
+        int adminPlaylistId, memberPlaylistId;
+
+        await using (var adminDb = Context(options, Admin))
+            adminPlaylistId = Value<PlaylistDto>(await Create(adminDb, Admin, "Admin Mix")).Id;
+
+        await using (var memberDb = Context(options, Member))
+        {
+            memberPlaylistId = Value<PlaylistDto>(await Create(memberDb, Member, "Member Mix")).Id;
+
+            // Member can upload & delete cover on own playlist.
+            var uploaded = Value<PlaylistDto>(await PlaylistsEndpoints.UploadPlaylistCover(
+                memberPlaylistId, CoverUploadRequest(PngBytes, "art.png"), memberDb, Scope(Member), coverStore, default));
+            Assert.NotNull(uploaded.CoverUrl);
+
+            // Member gets 404 on admin's playlist.
+            Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
+                adminPlaylistId, CoverUploadRequest(PngBytes, "art.png"), memberDb, Scope(Member), coverStore, default)));
+            Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await PlaylistsEndpoints.DeletePlaylistCover(
+                adminPlaylistId, memberDb, Scope(Member), coverStore, default)));
+        }
+    }
+
+    private static readonly byte[] JpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+    private static readonly byte[] PngBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    private static HttpRequest CoverUploadRequest(byte[] bytes, string fileName)
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Request.ContentType = "multipart/form-data; boundary=----test";
+        var formFile = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", fileName);
+        var files = new FormFileCollection { formFile };
+        ctx.Request.Form = new FormCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>(), files);
+        return ctx.Request;
+    }
+
     // --- helpers -----------------------------------------------------------------------------------
 
     private static CurrentUser Admin => new(TestUsers.OwnerId, "admin@test.local", UserRole.Admin, "Admin");
@@ -940,5 +1108,31 @@ public class PlaylistsEndpointsTests
             if (filePath is not null) Removed.Add(filePath);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class RecordingCoverStore : IPlaylistCoverStore
+    {
+        public List<string> Deleted { get; } = [];
+        public HashSet<string> Stored { get; } = [];
+
+        public Task<string> SaveAsync(int playlistId, byte[] bytes, string contentType, CancellationToken ct)
+        {
+            var ext = Api.Artwork.CoverArtResolver.ExtensionForContentType(contentType);
+            var path = $"/covers/playlist-{playlistId}{ext}";
+            Stored.Add(path);
+            return Task.FromResult(path);
+        }
+
+        public Task DeleteAsync(string? path, CancellationToken ct)
+        {
+            if (path is not null)
+            {
+                Deleted.Add(path);
+                Stored.Remove(path);
+            }
+            return Task.CompletedTask;
+        }
+
+        public bool Exists(string? path) => path is not null && Stored.Contains(path);
     }
 }

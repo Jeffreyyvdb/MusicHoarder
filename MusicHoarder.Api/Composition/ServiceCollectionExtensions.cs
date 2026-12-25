@@ -313,6 +313,14 @@ public static class ServiceCollectionExtensions
                 "cover-thumbs");
             return new CoverThumbnailService(dir.FullName, sp.GetRequiredService<ILogger<CoverThumbnailService>>());
         });
+        // Persistent on-disk storage for user-uploaded custom playlist covers.
+        services.AddSingleton<Playlists.IPlaylistCoverStore>(sp =>
+        {
+            var dir = ResolveWritableDirectory(
+                Environment.GetEnvironmentVariable("Artwork__PlaylistCoversDir") ?? "/data/playlist-covers",
+                "playlist-covers");
+            return new Playlists.PlaylistCoverStore(dir.FullName, sp.GetRequiredService<ILogger<Playlists.PlaylistCoverStore>>());
+        });
         // Decodes a song to PCM for clients that cannot play the file as it is (?format=wav on the
         // stream endpoints), through a disposable on-disk cache of decoded songs.
         services.AddSingleton<IPcmSource, FfmpegPcmDecoder>();
