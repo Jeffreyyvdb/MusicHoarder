@@ -178,7 +178,7 @@
         </button>
         <a
           href="/login"
-          class="text-muted-foreground hover:text-foreground inline-block text-sm underline underline-offset-4"
+          class="mh-target-min text-muted-foreground hover:text-foreground inline-block text-sm underline underline-offset-4"
         >
           Sign in another way
         </a>
@@ -201,7 +201,7 @@
         </PublicButton>
         <a
           href="/login"
-          class="text-muted-foreground hover:text-foreground inline-block text-sm underline underline-offset-4"
+          class="mh-target-min text-muted-foreground hover:text-foreground inline-block text-sm underline underline-offset-4"
         >
           Back to sign in
         </a>
