@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Sharing;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -315,12 +316,15 @@ public static class DataExportEndpoints
             var playlists = await Own(db.Playlists)
                 .Where(p => p.OwnerUserId == _me)
                 .OrderBy(p => p.Id)
-                .Select(p => new { p.Id, p.Name, p.WishlistSourceId, p.CreatedAtUtc, p.UpdatedAtUtc })
+                .Select(p => new { p.Id, p.Name, p.Description, p.SmartRulesJson, p.WishlistSourceId, p.CreatedAtUtc, p.UpdatedAtUtc })
                 .ToListAsync(ct);
             foreach (var playlist in playlists)
             {
                 writer.WriteStartObject();
                 Write("name", playlist.Name);
+                if (playlist.Description is not null) Write("description", playlist.Description);
+                // A smart playlist has no songs of its own: its rules are what it is.
+                if (SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson) is { } rules) Write("smartRules", rules);
                 Write("createdAtUtc", playlist.CreatedAtUtc);
                 Write("updatedAtUtc", playlist.UpdatedAtUtc);
                 writer.WriteStartArray("songs");

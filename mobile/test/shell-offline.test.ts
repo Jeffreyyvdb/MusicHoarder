@@ -473,8 +473,29 @@ describe('mobile/www/index.html server verification', () => {
       method: 'setServer',
       options: {
         url: 'http://192.168.1.50:3000',
-        startPath: '/auth/pair?token=tok-lan-123&source=native'
+        startPath: '/auth/pair?token=tok-lan-123'
       }
+    });
+  });
+
+  test('an https pairing link from outside asks before the app takes its server', async () => {
+    const { elements, calls } = await mountShell({
+      server: null,
+      hasDownloads: false,
+      pendingPairing: { url: 'https://music.example.com', token: 'tok-1' }
+    });
+
+    expect(elements.address.value).toBe('https://music.example.com');
+    expect(elements.error.textContent).toContain('scanned its QR code yourself');
+    expect(calls.some((c) => c.method === 'setServer')).toBe(false);
+
+    elements.connect.dispatch('submit', { preventDefault() {} });
+    await flush();
+
+    expect(calls).toContainEqual({
+      plugin: 'ShellServer',
+      method: 'setServer',
+      options: { url: 'https://music.example.com', startPath: '/auth/pair?token=tok-1' }
     });
   });
 
@@ -502,7 +523,7 @@ describe('mobile/www/index.html server verification', () => {
       method: 'setServer',
       options: {
         url: 'https://music.example.com',
-        startPath: '/auth/pair?token=good-tok&source=native'
+        startPath: '/auth/pair?token=good-tok'
       }
     });
   });
