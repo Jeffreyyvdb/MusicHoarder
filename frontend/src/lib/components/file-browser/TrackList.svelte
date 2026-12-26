@@ -276,6 +276,7 @@
 {#snippet sortHead(k: SortKey, label: string)}
   <button
     type="button"
+    data-picks
     aria-pressed={view.sortKey === k}
     onclick={() => handleSort(k, label)}
     class={cn(
@@ -360,6 +361,7 @@
         <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- column sort header keeps static "Sort by duration" prefix and appends sort direction -->
         <button
           type="button"
+          data-picks
           aria-pressed={view.sortKey === 'dur'}
           onclick={() => handleSort('dur', 'Duration')}
           class={cn(

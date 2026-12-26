@@ -56,7 +56,7 @@
   import { page } from '$app/state';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
-  import { formatBytesShort } from '#lib/formatters.ts';
+  import { computeInitials, formatBytesShort } from '#lib/formatters.ts';
   import { inboxCounts, publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
@@ -214,10 +214,12 @@
   const duplicateCount = $derived(duplicates?.totalDuplicates ?? null);
 
   // Consensus "Decide" count — files that reached a terminal enrichment verdict
-  // (matched or sent to review). Live from the SSE snapshot while enriching,
+  // (matched or sent to review). Live from the SSE snapshot while enriching (any other job leaves
+  // those two figures at an earlier run's, or at 0),
   // otherwise from the DB-backed overview (tracksEnriched = Matched || NeedsReview).
   const decidedCount = $derived.by(() => {
-    if (anyRunning && snap) return (snap.enriched ?? 0) + (snap.needsReview ?? 0);
+    if (snap && pipelineOverlay.isStageRunning('enrich'))
+      return (snap.enriched ?? 0) + (snap.needsReview ?? 0);
     return overview?.job.tracksEnriched ?? null;
   });
 
@@ -417,18 +419,6 @@
     if (!libraryReady) return [];
     return sortAlbumsByRecency(songsStore.albums).slice(0, 6);
   });
-
-  function albumInitials(title: string): string {
-    return (
-      title
-        .split(/\s+/)
-        .filter((w) => /[a-z0-9]/i.test(w[0] ?? ''))
-        .map((w) => w[0])
-        .slice(0, 2)
-        .join('')
-        .toUpperCase() || '??'
-    );
-  }
 
   // ── helpers ──────────────────────────────────────────────────────────────────
   function fmtNum(n: number | null | undefined): string {
@@ -1218,7 +1208,7 @@
                       class="bg-muted text-muted-foreground text-nav-xs grid size-10 shrink-0 place-items-center rounded-sm font-semibold"
                       aria-hidden="true"
                     >
-                      {albumInitials(album.title)}
+                      {computeInitials(album.title)}
                     </span>
                   {/if}
                 {/snippet}

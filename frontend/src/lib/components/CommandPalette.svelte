@@ -184,6 +184,8 @@
   let dialogOpen = $state(false);
   $effect(() => {
     dialogOpen = commandPalette.open;
+    // However it closes, a reopen must not search the catalog again.
+    if (!commandPalette.open) catalogQuery = null;
   });
 
   // The page behind the palette leaves the accessibility tree while it is open (inert-app.ts).
@@ -192,8 +194,6 @@
   function handleOpenChange(value: boolean) {
     dialogOpen = value;
     commandPalette.setOpen(value);
-    // Escape and the backdrop close without dismiss(); a reopen must not search the catalog again.
-    if (!value) catalogQuery = null;
   }
 
   let query = $state('');
@@ -448,7 +448,8 @@
   // Suggestions, not the whole map: recent searches, recently played tracks and a short "Go to"
   // (the tab roots and Settings). Listing every destination here only repeated the tab bar and the
   // hubs; typing still finds any page ("Pages" below).
-  const RECENT_KEY = 'mh:palette-recent';
+  // Per account: the next one signed in here must not see what this one searched for.
+  const RECENT_KEY = `mh:palette-recent:${untrack(() => page.data.user?.id) ?? ''}`;
   const MAX_RECENT = 5;
   function readRecent(): string[] {
     try {

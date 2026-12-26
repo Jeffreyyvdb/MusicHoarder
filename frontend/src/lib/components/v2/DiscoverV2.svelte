@@ -166,7 +166,8 @@
   $effect(() => {
     void (async () => {
       try {
-        downloadsEnabled = (await fetchSettings()).downloads.enabled;
+        const { downloads } = await fetchSettings();
+        downloadsEnabled = downloads.enabled && downloads.autoDownload;
       } catch {
         // Non-fatal — we just omit the auto-download note.
       }

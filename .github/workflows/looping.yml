@@ -17,6 +17,7 @@
 #   4. publish      (contents/issues/prs: w) – downloads immutable triage-output directly from triage, validates the
 #                                              verify verdict (downgrading to issue-only on failure), re-validates,
 #                                              creates issue + optional draft PR, updates Looping.
+#   5. reopen       (permissions: {})        – only when a job failed: sets the report back to new in Looping.
 #
 # Secrets needed in this repo:
 #   CLAUDE_CODE_OAUTH_TOKEN  – from `claude setup-token` (runs on the maintainer's Claude subscription)
@@ -796,6 +797,107 @@ jobs:
           if pr_url:
               args["prUrl"] = pr_url
 
+          res = mcp_request("tools/call", {"name": "update_report", "arguments": args})
+          if "error" in res or res.get("result", {}).get("isError"):
+              raise RuntimeError(f"MCP update_report failed: {res}")
+          PY
+
+  # A run that failed anywhere would leave the report on "triaging" in the inbox: put it back to new.
+  reopen:
+    needs: [fetch-report, triage, verify, publish]
+    if: ${{ failure() || cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      REPORT_ID: ${{ github.event.client_payload.report_id || inputs.report_id }}
+    steps:
+      - name: Validate report id
+        run: |
+          [[ "$REPORT_ID" =~ ^lp_[a-z2-9]{10}$ ]] || { echo "invalid report id"; exit 1; }
+
+      - name: Set the report back to new
+        env:
+          LOOPING_URL: ${{ secrets.LOOPING_URL }}
+          LOOPING_ADMIN_TOKEN: ${{ secrets.LOOPING_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          base_url = os.environ["LOOPING_URL"].rstrip("/")
+          token = os.environ["LOOPING_ADMIN_TOKEN"]
+          mcp_url = f"{base_url}/mcp"
+          session_id = None
+          req_id = 0
+
+
+          def parse_mcp_body(raw: bytes, content_type: str) -> dict:
+              text = raw.decode("utf-8", errors="replace").strip()
+              if not text:
+                  return {}
+              if "text/event-stream" in content_type.lower():
+                  last_data = None
+                  for line in text.splitlines():
+                      if line.startswith("data:"):
+                          payload = line[len("data:"):].strip()
+                          if payload:
+                              last_data = payload
+                  if last_data is None:
+                      return {}
+                  return json.loads(last_data)
+              return json.loads(text)
+
+
+          def mcp_request(method: str, params: dict | None = None, is_notification: bool = False) -> dict:
+              global session_id, req_id
+              body: dict = {"jsonrpc": "2.0", "method": method}
+              if not is_notification:
+                  req_id += 1
+                  body["id"] = req_id
+              if params is not None:
+                  body["params"] = params
+
+              headers = {
+                  "Content-Type": "application/json",
+                  "Accept": "application/json, text/event-stream",
+                  "Authorization": f"Bearer {token}",
+              }
+              if session_id:
+                  headers["Mcp-Session-Id"] = session_id
+
+              request = urllib.request.Request(
+                  mcp_url,
+                  data=json.dumps(body).encode("utf-8"),
+                  headers=headers,
+                  method="POST",
+              )
+              with urllib.request.urlopen(request, timeout=30) as resp:
+                  sid = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
+                  if sid:
+                      session_id = sid
+                  raw = resp.read()
+                  return parse_mcp_body(raw, resp.headers.get("Content-Type", ""))
+
+
+          mcp_request(
+              "initialize",
+              {
+                  "protocolVersion": "2025-03-26",
+                  "capabilities": {},
+                  "clientInfo": {"name": "musichoarder-looping-reopen", "version": "1.0.0"},
+              },
+          )
+          try:
+              mcp_request("notifications/initialized", is_notification=True)
+          except urllib.error.HTTPError as exc:
+              if exc.code not in (200, 202, 204):
+                  raise
+
+          args = {"id": os.environ["REPORT_ID"], "status": "new"}
           res = mcp_request("tools/call", {"name": "update_report", "arguments": args})
           if "error" in res or res.get("result", {}).get("isError"):
               raise RuntimeError(f"MCP update_report failed: {res}")

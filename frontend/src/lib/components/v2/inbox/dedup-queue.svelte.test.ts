@@ -23,7 +23,9 @@ describe('DedupQueueController', () => {
       controller = new DedupQueueController({
         fetch: async () => {
           await req.promise;
-          count = 3;
+          return () => {
+            count = 3;
+          };
         },
         total: () => count,
         oncount,
@@ -59,9 +61,9 @@ describe('DedupQueueController', () => {
     const oncount = vi.fn();
     let count = $state(0);
     const fetcher = vi
-      .fn<() => Promise<void>>()
+      .fn<() => Promise<() => void>>()
       .mockRejectedValueOnce(new Error('Network down'))
-      .mockImplementationOnce(async () => {
+      .mockImplementationOnce(async () => () => {
         count = 4;
       });
 
@@ -100,11 +102,11 @@ describe('DedupQueueController', () => {
 
   it('records refreshError on refresh failure without flashing loading, setting error, or clearing oncount', async () => {
     const oncount = vi.fn();
-    const quietReq = deferred();
-    const retryReq = deferred();
+    const quietReq = deferred<() => void>();
+    const retryReq = deferred<() => void>();
     const fetcher = vi
-      .fn<() => Promise<void>>()
-      .mockResolvedValueOnce(undefined)
+      .fn<() => Promise<() => void>>()
+      .mockResolvedValueOnce(() => {})
       .mockReturnValueOnce(quietReq.promise)
       .mockRejectedValueOnce('string failure')
       .mockReturnValueOnce(retryReq.promise);
@@ -148,7 +150,7 @@ describe('DedupQueueController', () => {
 
       const retrying = controller.retry();
       expect(controller.refreshing).toBe(true);
-      retryReq.resolve();
+      retryReq.resolve(() => {});
       await retrying;
       expect(controller.refreshing).toBe(false);
       expect(controller.refreshError).toBeNull();
@@ -158,11 +160,12 @@ describe('DedupQueueController', () => {
   });
 
   it('ignores stale overlapping refresh completions and rejections', async () => {
-    const staleReq = deferred();
-    const freshReq = deferred();
+    const applied: string[] = [];
+    const staleReq = deferred<() => void>();
+    const freshReq = deferred<() => void>();
     const fetcher = vi
-      .fn<() => Promise<void>>()
-      .mockResolvedValueOnce(undefined)
+      .fn<() => Promise<() => void>>()
+      .mockResolvedValueOnce(() => {})
       .mockReturnValueOnce(staleReq.promise)
       .mockReturnValueOnce(freshReq.promise);
 
@@ -184,13 +187,14 @@ describe('DedupQueueController', () => {
       const p2 = controller.refresh();
       expect(controller.refreshing).toBe(true);
 
-      freshReq.resolve();
+      freshReq.resolve(() => applied.push('fresh'));
       await p2;
       expect(controller.refreshing).toBe(false);
       expect(controller.refreshError).toBeNull();
 
       staleReq.reject(new Error('Stale failure'));
       await p1;
+      expect(applied).toEqual(['fresh']);
       expect(controller.refreshing).toBe(false);
       expect(controller.refreshError).toBeNull();
       expect(controller.error).toBeNull();
@@ -200,7 +204,7 @@ describe('DedupQueueController', () => {
   });
 
   it('serializes run() calls, forwards focusOpts, increments historyVersion, and restores focus', async () => {
-    const fetcher = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const fetcher = vi.fn<() => Promise<() => void>>().mockResolvedValue(() => {});
     const firstAction = deferred();
     const secondAction = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
@@ -252,7 +256,7 @@ describe('DedupQueueController', () => {
   });
 
   it('records actionError, skips reloadAll, clears actingKey, and restores focus on failure', async () => {
-    const fetcher = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const fetcher = vi.fn<() => Promise<() => void>>().mockResolvedValue(() => {});
 
     let controller!: InstanceType<typeof DedupQueueController>;
     const cleanup = $effect.root(() => {

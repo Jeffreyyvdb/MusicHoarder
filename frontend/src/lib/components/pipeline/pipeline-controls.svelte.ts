@@ -79,9 +79,12 @@ export function createPipelineConfirm(): PipelineConfirmController {
 
 /**
  * Announces coarse pipeline state transitions (`running`, `paused`, `idle`) through
- * `liveAnnouncer` on channel `pipeline-status` with a 1000ms throttle so simultaneous
- * mounted surfaces (drawer + pipeline page) coalesce duplicate announcements.
+ * `liveAnnouncer`. The drawer and the pipeline page can both be mounted, so the same message
+ * within a second is spoken once; a different one always is, or the last state heard is wrong.
  */
+const REPEAT_WINDOW_MS = 1000;
+let lastStateSpoken: { message: string; at: number } | null = null;
+
 export function usePipelineStateAnnouncements(): void {
   const coarseState = $derived<PipelineCoarseState>(
     STAGE_KEYS.some((k) => pipelineOverlay.isStageRunning(k) && !pipelineOverlay.isStagePaused(k))
@@ -96,13 +99,11 @@ export function usePipelineStateAnnouncements(): void {
     const next = coarseState;
     const message = pipelineStateAnnouncement(previousCoarseState, next);
     previousCoarseState = next;
-    if (message) {
-      liveAnnouncer.announce(message, {
-        politeness: 'polite',
-        channel: 'pipeline-status',
-        throttleMs: 1000
-      });
-    }
+    if (!message) return;
+    const now = Date.now();
+    if (lastStateSpoken?.message === message && now - lastStateSpoken.at < REPEAT_WINDOW_MS) return;
+    lastStateSpoken = { message, at: now };
+    liveAnnouncer.announce(message, { politeness: 'polite', channel: 'pipeline-status' });
   });
 }
 

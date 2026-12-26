@@ -527,9 +527,10 @@
   }
 
   const redirectUri = $derived(
-    settingsState.settings?.spotify.oAuthRedirectBaseUrl
-      ? `${settingsState.settings.spotify.oAuthRedirectBaseUrl.replace(/\/$/, '')}/api/spotify/callback`
-      : 'http://127.0.0.1:5142/api/spotify/callback'
+    settingsState.settings?.spotify.redirectUri ??
+      (settingsState.settings?.spotify.oAuthRedirectBaseUrl
+        ? `${settingsState.settings.spotify.oAuthRedirectBaseUrl.replace(/\/$/, '')}/api/spotify/callback`
+        : 'http://127.0.0.1:5142/api/spotify/callback')
   );
 
   const spotifyNotice = $derived(spotifyLoginNotice(spotifyStatus));

@@ -187,7 +187,11 @@
   );
   const aiTone = $derived(verdictTone(verdict));
   const marker = $derived(
-    bucket === 'silent' ? 'disagree' : bucket === 'flagged' ? 'neutral' : 'agree'
+    bucket === 'silent'
+      ? 'disagree'
+      : bucket === 'flagged' || verdict === 'Ungradeable'
+        ? 'neutral'
+        : 'agree'
   );
 
   function fmtDate(iso: string | null | undefined): string {

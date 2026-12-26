@@ -61,6 +61,8 @@
 
   let conversation = $state<ChatConversation | null>(null);
   let messages = $state<ChatMessage[]>([]);
+  /** The newest message the server has listed, which one just sent from here may be ahead of. */
+  let fetchedUpTo: number | null = null;
   let hasMore = $state(false);
   let loading = $state(true);
   let loadingOlder = $state(false);
@@ -91,6 +93,7 @@
   async function openConversation(id: string) {
     conversation = null;
     messages = [];
+    fetchedUpTo = null;
     hasMore = false;
     loading = true;
     loadingOlder = false;
@@ -107,6 +110,7 @@
       if (id !== conversationId) return;
       conversation = conv;
       messages = firstPage.messages;
+      fetchedUpTo = firstPage.messages.at(-1)?.id ?? 0;
       hasMore = firstPage.hasMore;
       chatStore.upsert({ ...conv, unreadCount: 0 });
       // The list renders only once loading is off: scrolling before that scrolls the skeleton.
@@ -140,13 +144,17 @@
     void chatStore.markRead(conversationId);
   }
 
-  /** What arrived after the newest message shown. */
+  /** The server's page size for messages after an id. */
+  const CATCH_UP_PAGE = 50;
+
+  /** What arrived after the newest message the server has given this thread. */
   async function catchUp() {
     const id = conversationId;
-    const last = messages.at(-1)?.id;
+    const last = fetchedUpTo;
     const stick = nearBottom();
     const next = await fetchChatMessages(id, last != null ? { after: last } : {});
     if (id !== conversationId || next.messages.length === 0) return;
+    fetchedUpTo = Math.max(fetchedUpTo ?? 0, ...next.messages.map((m) => m.id));
     const existingIds = new Set(messages.map((m) => m.id));
     const incomingPeer = next.messages.filter((m) => !m.mine && !existingIds.has(m.id));
     messages = mergeMessages(messages, next.messages);
@@ -163,6 +171,7 @@
       scrollToBottom();
     }
     if (next.messages.some((m) => !m.mine)) markRead();
+    if (last != null && next.messages.length >= CATCH_UP_PAGE) return catchUp();
   }
 
   $effect(() =>

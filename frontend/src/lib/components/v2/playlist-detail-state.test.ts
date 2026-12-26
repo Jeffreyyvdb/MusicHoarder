@@ -311,7 +311,7 @@ describe('playlist reorder helpers', () => {
     expect(playlistReorderBounds(syncedTwoAdded, songs)).toEqual({ start: 1, end: 3 });
   });
 
-  it('calculates move-up, move-down, and move-to-top orders while preserving unloaded addedSongIds', () => {
+  it('calculates move-up, move-down, and move-to-top orders and keeps songs that are not on screen in their place', () => {
     const custom = { source: null, addedSongIds: [1, 2, 99, 3, 4] };
     const loadedSongs = [makeSong(1, 'A'), makeSong(2, 'B'), makeSong(3, 'C'), makeSong(4, 'D')];
     // Simulate pagination where only the first 3 rows are rendered.
@@ -320,19 +320,19 @@ describe('playlist reorder helpers', () => {
     // Move up: index 2 -> 1
     expect(computePlaylistReorder(custom, loadedSongs, 2, 1, bounds)).toEqual({
       nextDisplayedIds: [1, 3, 2, 4],
-      payloadSongIds: [1, 3, 2, 4, 99]
+      payloadSongIds: [1, 3, 99, 2, 4]
     });
 
     // Move down: index 0 -> 1
     expect(computePlaylistReorder(custom, loadedSongs, 0, 1, bounds)).toEqual({
       nextDisplayedIds: [2, 1, 3, 4],
-      payloadSongIds: [2, 1, 3, 4, 99]
+      payloadSongIds: [2, 1, 99, 3, 4]
     });
 
     // Move to top: index 2 -> 0
     expect(computePlaylistReorder(custom, loadedSongs, 2, 0, bounds)).toEqual({
       nextDisplayedIds: [3, 1, 2, 4],
-      payloadSongIds: [3, 1, 2, 4, 99]
+      payloadSongIds: [3, 1, 99, 2, 4]
     });
 
     // Synced playlist: remote tracks [10, 11] stay untouched; only added tracks + unloaded [88] are sent.
@@ -356,7 +356,7 @@ describe('playlist reorder helpers', () => {
     const syncedBounds = playlistReorderBounds(synced, syncedSongs);
     expect(computePlaylistReorder(synced, syncedSongs, 4, 2, syncedBounds)).toEqual({
       nextDisplayedIds: [10, 11, 3, 1, 2],
-      payloadSongIds: [3, 1, 2, 88]
+      payloadSongIds: [3, 88, 1, 2]
     });
   });
 

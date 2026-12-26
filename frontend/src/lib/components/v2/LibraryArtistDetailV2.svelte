@@ -286,9 +286,9 @@
   const ownsNothing = $derived(!ownsArtistInLibrary && !artistPending && !albumFilterError);
   /** The hero's line: what you have of them (or that you have nothing yet), and the follow. */
   const heroMeta = $derived.by(() => {
-    const following = showCatalog && artistPage.data?.follow ? 'Following' : null;
+    const following = showCatalog && artistPage.follow ? 'Following' : null;
     const have = ownsNothing ? 'Not in your library yet' : artistMeta;
-    return [have, following].filter(Boolean).join(' · ');
+    return [have.trim(), following].filter(Boolean).join(' · ') || '\u00a0';
   });
 </script>
 

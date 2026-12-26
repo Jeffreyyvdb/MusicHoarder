@@ -469,7 +469,7 @@
       ext ? (song.bitRate ? `${ext} ${song.bitRate}` : ext) : null,
       formatDuration(song.durationSeconds),
       formatFileSize(song.fileSizeBytes),
-      song.hasSyncedLyrics || song.lrclibId ? 'Synced lyrics' : null
+      song.hasSyncedLyrics ? 'Synced lyrics' : null
     ]
       .filter((part) => part && part !== '—')
       .join(' · ')

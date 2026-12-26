@@ -90,13 +90,15 @@
   let listenBrainzEditBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
 
   function applyStatus(next: ScrobblingStatusResponse) {
+    // A refresh must not replace the address being typed in the open form.
+    const typing = loaded && (lbEditing || !status?.listenBrainzConnected);
+    if (!typing) lbBaseUrl = next.listenBrainzBaseUrl || DEFAULT_LB_URL;
     status = next;
     loaded = true;
     failed = false;
     settingsState.account.scrobblingStatus = next;
     settingsState.account.scrobblingLoaded = true;
     settingsState.account.scrobblingFailed = false;
-    lbBaseUrl = next.listenBrainzBaseUrl || DEFAULT_LB_URL;
   }
 
   function loadStatus(force = false) {
@@ -108,6 +110,7 @@
         const res = await fetchScrobblingStatus();
         applyStatus(res);
       } catch {
+        if (loaded) return; // what is on screen is still good
         failed = true;
         settingsState.account.scrobblingFailed = true;
       } finally {
@@ -131,6 +134,7 @@
   $effect(() => {
     if (failed) return;
     if (!loaded) {
+      refreshedActiveQueueOnMount = true; // this load is the refresh
       loadStatus();
       return;
     }
@@ -292,6 +296,7 @@
         token: lbToken.trim() || null
       });
       applyStatus(next);
+      lbBaseUrl = next.listenBrainzBaseUrl || DEFAULT_LB_URL;
       lbToken = '';
       lbEditing = false;
       const msg = next.listenBrainzUsername
@@ -318,6 +323,7 @@
     try {
       const next = await disconnectListenBrainz();
       applyStatus(next);
+      lbBaseUrl = next.listenBrainzBaseUrl || DEFAULT_LB_URL;
       lbToken = '';
       lbEditing = false;
       toast.success('ListenBrainz disconnected');

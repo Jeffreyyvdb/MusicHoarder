@@ -1,6 +1,6 @@
 import { baseSongLikedAt, seededOrder, topSongsByRecentlyLiked } from '#lib/api/album-order.ts';
 import type { LibraryPlaylist } from '#lib/api/playlists.ts';
-import type { AlbumSummary, ApiSong } from '#lib/api/songs.ts';
+import { songLikedTime, type AlbumSummary, type ApiSong } from '#lib/api/songs.ts';
 import {
   compareLibraryItems,
   type LibraryCollectionItem,
@@ -103,11 +103,10 @@ export function buildFavoriteTracksBase(
   for (let idx = 0; idx < builtSongs.length; idx++) {
     const song = builtSongs[idx];
     builtIndexById.set(song.id, idx);
-    const likedAt = baseSongLikedAt(song);
-    if (!likedAt) continue;
+    if (!baseSongLikedAt(song)) continue;
     totalBaseLiked += 1;
     if (cacheLimit <= 0) continue;
-    const at = Date.parse(likedAt);
+    const at = songLikedTime(song, baseSongLikedAt);
     if (topLiked.length === cacheLimit && !(at > topLiked[cacheLimit - 1].at)) continue;
     let pos = topLiked.length;
     while (pos > 0 && at > topLiked[pos - 1].at) pos--;
@@ -160,7 +159,8 @@ export function applyFavoriteTracksOverlay(
     if (!override) continue;
     const idx = base.builtIndexById.get(id);
     if (idx === undefined) continue;
-    merged.push({ song: builtSongs[idx], at: Date.parse(override), idx });
+    const song = builtSongs[idx];
+    merged.push({ song, at: songLikedTime(song, () => override), idx });
   }
 
   merged.sort((a, b) => b.at - a.at || a.idx - b.idx);

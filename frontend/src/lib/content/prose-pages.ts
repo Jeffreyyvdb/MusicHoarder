@@ -7,7 +7,7 @@ export const aboutPage: ProsePage = {
   title: 'About MusicHoarder',
   description:
     'MusicHoarder is a free, MIT-licensed, self-hosted app that fingerprints, identifies, enriches and reorganizes a messy music library into clean files on your own disk — and then plays it, on your phone and your desktop.',
-  updated: '2026-09-25',
+  updated: '2026-12-26',
   sections: [
     {
       heading: 'What MusicHoarder is',
@@ -22,7 +22,7 @@ export const aboutPage: ProsePage = {
         },
         {
           kind: 'paragraph',
-          text: 'Once the library is clean, MusicHoarder is also the app you listen in: a music player in the style of Apple Music, with a full-screen Now Playing, time-synced lyrics, music videos, likes and play history, and a radio that keeps going when the queue runs out. It is built to feel native on an iPhone — add it to the Home Screen — and there is a native Android app too. You can share an album with a link, or invite people to their own listen-only account over whatever you choose to share.'
+          text: 'Once the library is clean, MusicHoarder is also the app you listen in: a music player in the style of Apple Music, with a full-screen Now Playing, time-synced lyrics, music videos, likes and play history, and a radio that keeps going when the queue runs out. It is built to feel native on a phone: add it to the iPhone Home Screen, or use the MusicHoarder app for iPhone and Android, which wraps the same pages around a native player that keeps going on a locked phone. You can share an album with a link, or invite people to their own listen-only account over whatever you choose to share.'
         }
       ]
     },
@@ -169,7 +169,7 @@ export const privacyPage: ProsePage = {
   title: 'Privacy at MusicHoarder',
   description:
     'What musichoarder.app collects from visitors and stores for an invited account, and what a self-hosted MusicHoarder instance does with your music, metadata and credentials.',
-  updated: '2026-12-24',
+  updated: '2026-12-26',
   sections: [
     {
       heading: 'The short version',
@@ -252,9 +252,9 @@ export const privacyPage: ProsePage = {
           items: [
             'No tracking, analytics, crash-reporting or advertising SDK of its own.',
             'Music plays through the phone’s own media player, which shows what is playing on the lock screen and in the notification. Audio streams straight from your server and goes nowhere else.',
-            'Kept on the phone: on an iPhone, the songs you choose to keep for offline listening, and what the Home Screen widgets show (the last track, recently played albums and their covers). None of it is sent anywhere, and signing out removes it.',
+            'Kept on the phone: the songs you choose to keep for offline listening, and what the Home Screen widgets show (the last track, recently played albums and their covers). None of it is sent anywhere, and signing out removes it.',
             'Notifications, on an iPhone only and only if you turn them on: Apple gives the app a device token, which your server stores with your account and uses to send notifications through Apple. It is deleted when you turn notifications off or sign out.',
-            'Permissions: internet access, plus what Android needs to keep music playing in the background (a media-playback foreground service and a wake lock). No location, contacts, microphone or file access.',
+            'Permissions: internet access, plus what Android needs to keep music playing in the background (a media-playback foreground service and a wake lock), access to the local network (for a server in your home), the network state (to download over Wi-Fi only), and the camera, which it asks for when you scan a pairing code. No location, contacts, microphone or file access.',
             'Signing in with an email link hands a one-time token to the app through a musichoarder:// link; it is used only to sign you in.'
           ]
         }
@@ -323,7 +323,7 @@ export const deleteAccountPage: ProsePage = {
   title: 'Delete your MusicHoarder account',
   description:
     'How to ask for your MusicHoarder account, or some of its data, to be deleted: what to send, what is removed, what is kept, and how long it takes.',
-  updated: '2026-12-24',
+  updated: '2026-12-26',
   sections: [
     {
       heading: 'How to ask',
@@ -385,7 +385,7 @@ export const deleteAccountPage: ProsePage = {
             'Your playlists, your song requests, the artists you follow, and your playback-sync state (the queue and position shared between your devices).',
             'Your connections to Spotify, Last.fm and ListenBrainz, and what was imported from them.',
             'Notification subscriptions for your devices.',
-            'Songs you saved for offline listening on an iPhone: the app removes them the next time it is opened and reaches the server, even if you were signed out by then.',
+            'Songs you saved for offline listening in the phone app: the app removes them the next time it is opened and reaches the server, even if you were signed out by then.',
             'Share links you created, with their visit counts.',
             'Invites tied to your email address, and any access to a library that you had or gave.'
           ]

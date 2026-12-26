@@ -18,6 +18,8 @@ export interface SettingsProvidersView {
 export interface SettingsSpotifyView {
   oAuthRedirectBaseUrl: string;
   scopes: string[];
+  /** The redirect URI the server sends to Spotify. Missing from an older server. */
+  redirectUri?: string;
 }
 
 export interface SettingsQualityGradingView {

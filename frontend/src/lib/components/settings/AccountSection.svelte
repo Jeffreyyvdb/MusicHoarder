@@ -298,6 +298,10 @@
 
   const hasPassword = $derived(Boolean(user?.hasPassword));
   const emailDeliveryConfigured = $derived(user?.emailDeliveryConfigured);
+  // The server refuses to remove a passkey that is the only way in.
+  const onlySignInWay = $derived(
+    passkeys.length === 1 && !hasPassword && emailDeliveryConfigured === false
+  );
   const canRemovePassword = $derived(
     Boolean(emailDeliveryConfigured) || (passkeysLoaded && passkeys.length > 0)
   );
@@ -933,16 +937,16 @@
                       <AlertDialog.Title>Remove this passkey?</AlertDialog.Title>
                       <AlertDialog.Description>
                         “{passkey.displayName}” will no longer sign you in to this account.
-                        {#if passkeys.length === 1}
+                        {#if onlySignInWay}
+                          It's your only way to sign in. Set a password or add another passkey
+                          first.
+                        {:else if passkeys.length === 1}
                           {#if hasPassword && emailDeliveryConfigured}
                             It's your only passkey: after this you can still sign in with your
                             password or an emailed link.
                           {:else if hasPassword}
                             It's your only passkey: after this you can still sign in with your local
                             password.
-                          {:else if emailDeliveryConfigured === false}
-                            It's your only passkey and this server has no email service configured:
-                            after this you'll need a sign-in link from the server logs.
                           {:else}
                             It's your only passkey: after this you sign in with an emailed link.
                           {/if}
@@ -953,6 +957,7 @@
                       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
                       <AlertDialog.Action
                         variant="destructive"
+                        disabled={onlySignInWay}
                         onclick={() => void handleRemovePasskey(passkey.id)}
                       >
                         Remove passkey

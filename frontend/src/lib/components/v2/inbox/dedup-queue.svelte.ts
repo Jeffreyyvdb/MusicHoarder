@@ -13,8 +13,11 @@ export type DedupQueueFocusOptions = {
 };
 
 export type DedupQueueOptions = {
-  /** Loads the queue's backing data and updates caller-owned state. */
-  fetch: () => Promise<void>;
+  /**
+   * Loads the queue's backing data and returns what puts it into the caller's state. That runs only
+   * when no newer load has started, so a slow older answer never replaces a newer one.
+   */
+  fetch: () => Promise<() => void>;
   /** Total remaining items in the queue (drives `oncount` and empty-state detection). */
   total: () => number;
   /** Optional callback reporting the current queue count (`null` while loading or errored). */
@@ -39,12 +42,13 @@ export class DedupQueueController {
   readonly queueFocus: QueueFocus;
 
   #opts: DedupQueueOptions;
-  #loader: InboxQueueLoader;
+  #loader: InboxQueueLoader<() => void>;
 
   constructor(opts: DedupQueueOptions) {
     this.#opts = opts;
     this.#loader = createInboxQueueLoader({
       fetch: () => this.#opts.fetch(),
+      onSuccess: (apply) => apply(),
       loadErrorMessage: opts.loadErrorMessage,
       reloadErrorMessage: opts.reloadErrorMessage
     });
@@ -88,25 +92,25 @@ export class DedupQueueController {
     return this.#opts.total();
   }
 
-  load(quiet = false): Promise<void> {
-    return quiet ? this.#loader.refresh() : this.#loader.load();
+  async load(quiet = false): Promise<void> {
+    await (quiet ? this.#loader.refresh() : this.#loader.load());
   }
 
-  refresh(): Promise<void> {
-    return this.#loader.refresh();
+  async refresh(): Promise<void> {
+    await this.#loader.refresh();
   }
 
-  retry(): Promise<void> {
-    return this.#loader.retry();
+  async retry(): Promise<void> {
+    await this.#loader.retry();
   }
 
   dismissRefreshError(): void {
     this.#loader.dismissRefreshError();
   }
 
-  reloadAll(): Promise<void> {
+  async reloadAll(): Promise<void> {
     this.historyVersion += 1;
-    return this.#loader.refresh();
+    await this.#loader.refresh();
   }
 
   async run(

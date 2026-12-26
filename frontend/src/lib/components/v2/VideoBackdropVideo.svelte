@@ -57,6 +57,9 @@
   $effect(() => {
     showing = showVideo && videoReady;
   });
+  $effect(() => () => {
+    showing = false;
+  });
 
   // New song, or a refetch settled: the new file deserves a clean slate even when the old one had
   // failed or ended.

@@ -257,7 +257,7 @@
             spellcheck={false}
             enterkeyhint="go"
             class={cellInput}
-            placeholder="Spotify, Deezer, or YouTube link"
+            placeholder="Spotify or YouTube link, or a Deezer playlist"
             onkeydown={onKeydown}
             disabled={resolving}
             aria-label="Track or playlist link"

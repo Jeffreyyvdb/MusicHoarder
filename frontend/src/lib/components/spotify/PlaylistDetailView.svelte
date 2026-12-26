@@ -96,7 +96,10 @@
     }
   }
 
+  let requestedOffset = 0;
+
   async function loadTracks(newOffset: number) {
+    requestedOffset = newOffset;
     isLoading = true;
     error = null;
     try {
@@ -278,7 +281,7 @@
         detail={error}
         retrying={isLoading}
         announceChannel="spotify-playlist-tracks-error"
-        onRetry={() => loadTracks(offset)}
+        onRetry={() => loadTracks(requestedOffset)}
       />
     {:else if isLoading}
       <TrackListSkeleton />

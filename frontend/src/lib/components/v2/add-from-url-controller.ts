@@ -93,7 +93,7 @@ export function createAddFromUrlController(deps: AddFromUrlControllerDeps) {
     settingsLoading = true;
     try {
       const settings = await deps.fetchSettings();
-      deps.setDownloadsEnabled(settings.downloads.enabled);
+      deps.setDownloadsEnabled(settings.downloads.enabled && settings.downloads.autoDownload);
       settingsLoaded = true;
     } catch {
       // Non-fatal — fall back to wishlist wording and retry on a future open.

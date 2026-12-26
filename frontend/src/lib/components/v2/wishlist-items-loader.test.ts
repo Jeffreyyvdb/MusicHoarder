@@ -204,7 +204,7 @@ describe('createWishlistItemsLoader', () => {
     expect(error).toBeNull();
   });
 
-  it('ignores stale errors and quiet poll failures while still clearing loading', async () => {
+  it('ignores a stale error, but reports a poll failure that took over a load the person asked for', async () => {
     let loading = false;
     let error: string | null = null;
     const onErrorAnnounce = vi.fn();
@@ -249,9 +249,13 @@ describe('createWishlistItemsLoader', () => {
     quietReq.reject(new Error('Transient poll failure'));
     await quietLoad;
 
-    expect(error).toBeNull();
-    expect(onErrorAnnounce).not.toHaveBeenCalled();
+    expect(error).toBe('Transient poll failure');
+    expect(onErrorAnnounce).toHaveBeenCalledTimes(1);
     expect(loading).toBe(false);
+
+    // Nobody waits for the next poll, so its failure stays quiet.
+    await loader.loadItems(true);
+    expect(onErrorAnnounce).toHaveBeenCalledTimes(1);
   });
 
   it('advances offset on loadMore for user and albumfill and deduplicates by item id', async () => {

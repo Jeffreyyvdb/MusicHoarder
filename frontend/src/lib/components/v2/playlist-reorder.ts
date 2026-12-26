@@ -94,12 +94,12 @@ export function computePlaylistReorder(
 
   const payloadSongIds = nextDisplayedIds.slice(bounds.start);
   const included = new Set(payloadSongIds);
-  for (const id of playlist.addedSongIds) {
-    if (!included.has(id)) {
-      payloadSongIds.push(id);
-      included.add(id);
-    }
-  }
+  // A song not on screen is one whose removal can still be undone: it keeps its place.
+  playlist.addedSongIds.forEach((id, index) => {
+    if (included.has(id)) return;
+    payloadSongIds.splice(Math.min(index, payloadSongIds.length), 0, id);
+    included.add(id);
+  });
 
   return { nextDisplayedIds, payloadSongIds };
 }

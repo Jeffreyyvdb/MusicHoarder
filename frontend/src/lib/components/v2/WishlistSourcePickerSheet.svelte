@@ -148,17 +148,18 @@
   }
 
   async function handleDownload(candidate: WishlistCandidate) {
-    if (!item || downloadingId) return;
+    const picked = item;
+    if (!picked || downloadingId) return;
     downloadingId = candidate.videoId;
     try {
       await runMutation(
-        () => retryWishlistItem(item.id, { sourceUrl: candidate.url, provider: 'yt-dlp' }),
+        () => retryWishlistItem(picked.id, { sourceUrl: candidate.url, provider: 'yt-dlp' }),
         {
-          fallbackError: `Failed to queue “${item.title}”`,
+          fallbackError: `Failed to queue “${picked.title}”`,
           onSuccess: () => {
-            toast.success(`Queued “${item.title}” from selected source`);
-            onPicked?.(item.id);
-            open = false;
+            toast.success(`Queued “${picked.title}” from selected source`);
+            onPicked?.(picked.id);
+            if (item?.id === picked.id) open = false;
           }
         }
       );

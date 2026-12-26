@@ -70,7 +70,7 @@
   useSearchStatusAnnouncer({
     channel: 'playlists-search',
     query: () => query,
-    shown: () => matching.length,
+    shown: () => matching.length + Number(showOffline),
     total: () => total,
     singular: 'playlist',
     plural: 'playlists',

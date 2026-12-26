@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FastForward, Pause, Play, Rewind, RotateCw, Shuffle } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
+  import { formatElapsed } from '#lib/formatters.ts';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatSpeedTriggerAriaLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import {
@@ -96,13 +97,6 @@
     if (event.detail > 0) (event.currentTarget as HTMLElement | null)?.blur();
   }
 
-  function formatTime(seconds: number): string {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
-  }
-
   const glyphButtonBase =
     'focus-ring text-foreground hover:text-foreground inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-transparent transition-transform duration-100 ease-out select-none hover:bg-transparent active:scale-90 focus-visible:border-transparent disabled:pointer-events-none disabled:opacity-30 dark:hover:bg-transparent [&_svg]:pointer-events-none [&_svg]:shrink-0';
 </script>
@@ -145,7 +139,7 @@
   <div
     class="text-caption-1 text-muted-foreground mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-medium tabular-nums"
   >
-    <span class="min-w-0 shrink-0">{formatTime(elapsed)}</span>
+    <span class="min-w-0 shrink-0">{formatElapsed(elapsed)}</span>
     <span
       data-mh-capsules
       class="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-1.5"
@@ -176,8 +170,8 @@
       {/if}
     </span>
     <span class="min-w-0 shrink-0 text-right">
-      <span aria-hidden="true">−{formatTime(remaining)}</span>
-      <span class="sr-only">{formatTime(remaining)} remaining</span>
+      <span aria-hidden="true">−{formatElapsed(remaining)}</span>
+      <span class="sr-only">{formatElapsed(remaining)} remaining</span>
     </span>
   </div>
 {/snippet}

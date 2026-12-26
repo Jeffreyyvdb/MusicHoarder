@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { ListPlus, Loader2 } from '@lucide/svelte';
@@ -35,7 +36,7 @@
       mode = 'pick';
       name = '';
       busyId = null;
-      playlistsStore.revalidate();
+      untrack(() => playlistsStore.revalidate());
     }
   });
 

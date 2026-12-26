@@ -63,6 +63,7 @@
   // liveAnnouncer while keeping the raw DOM log list aria-live="off" to prevent speech flooding.
   let seenActivityIds: Set<string> | null = null;
   $effect(() => {
+    if (!overview) return; // the first list that loads is what was there already
     const list = recent;
     if (seenActivityIds === null) {
       seenActivityIds = new Set(list.map((a) => a.id));

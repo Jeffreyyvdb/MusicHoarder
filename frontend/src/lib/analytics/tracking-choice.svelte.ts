@@ -1,6 +1,6 @@
 import {
   analyticsAvailable,
-  applyChoice,
+  followStoredChoice,
   OPT_IN_KEY,
   OPT_OUT_KEY,
   setTrackingAllowed,
@@ -14,7 +14,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   // Switched in another tab.
   window.addEventListener('storage', (e) => {
     if (e.key !== OPT_OUT_KEY && e.key !== OPT_IN_KEY && e.key !== null) return;
-    applyChoice();
+    followStoredChoice();
     allowed = trackingAllowed();
   });
 }

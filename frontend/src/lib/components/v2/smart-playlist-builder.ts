@@ -418,7 +418,9 @@ function validateDraftGroup(group: SmartRuleGroup, depth: number): string | null
         return `Enter a value for ${fieldDefinition(field).label}.`;
       }
     } else if (opDef.valueMode === 'number') {
-      const n = typeof node.value === 'number' ? node.value : Number(node.value);
+      // An emptied field is null or '', and Number() makes 0 of both.
+      const blank = node.value == null || String(node.value).trim() === '';
+      const n = blank ? NaN : Number(node.value);
       if (!Number.isInteger(n) || n < 0) {
         return `Enter a whole number for ${fieldDefinition(field).label}.`;
       }

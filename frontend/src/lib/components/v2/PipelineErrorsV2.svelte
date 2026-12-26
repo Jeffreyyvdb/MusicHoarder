@@ -110,6 +110,7 @@
   const totalCount = $derived(failedEnrichment.length + quarantined.length);
   const metaText = $derived.by(() => {
     if (loading) return 'Loading pipeline errors…';
+    if (loadError) return 'Could not load';
     if (totalCount === 0) return 'All clear';
     const parts: string[] = [];
     if (failedEnrichment.length > 0) parts.push(`${failedEnrichment.length} failed enrichment`);
@@ -324,7 +325,7 @@
           {:else}
             <RotateCw class="size-4" aria-hidden="true" />
           {/if}
-          <span>Retry all failed</span>
+          <span class="max-md:sr-only">Retry all failed</span>
         </Button>
         <Button
           bind:ref={rebuildAllBtn}
@@ -339,7 +340,7 @@
           {:else}
             <Wrench class="size-4" aria-hidden="true" />
           {/if}
-          <span>Rebuild quarantined</span>
+          <span class="max-md:sr-only">Rebuild quarantined</span>
         </Button>
       {/snippet}
     </PageToolbarV2>

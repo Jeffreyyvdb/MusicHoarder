@@ -30,8 +30,11 @@
 
   const controller = new DedupQueueController({
     fetch: async () => {
-      report = await fetchArtistDuplicates();
-      canonicalPick = {};
+      const next = await fetchArtistDuplicates();
+      return () => {
+        report = next;
+        canonicalPick = {};
+      };
     },
     total: () => total,
     oncount: (n) => oncount?.(n),

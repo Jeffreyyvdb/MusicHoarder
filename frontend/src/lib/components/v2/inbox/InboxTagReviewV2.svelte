@@ -407,7 +407,7 @@
       error = null;
       await submitManualReview(track.id, { decision: 'approve', ...buildOverrides(track.id) });
       decisions = { ...decisions, [track.id]: 'accept' };
-      advanceAfter(track.id, true);
+      if (selectedId === track.id) advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
       void songsStore.loadSongs({ silent: true });
       const title = editedMetadata[track.id]?.title || track.title || track.fileName;
@@ -450,7 +450,7 @@
       error = null;
       await submitManualReview(track.id, { decision: isMember ? 'approve' : 'reject' });
       decisions = { ...decisions, [track.id]: 'reject' };
-      advanceAfter(track.id, true);
+      if (selectedId === track.id) advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
       void songsStore.loadSongs({ silent: true });
       const title = track.title || track.fileName;

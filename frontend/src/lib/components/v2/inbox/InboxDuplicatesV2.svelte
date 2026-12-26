@@ -41,7 +41,7 @@
 
   let groups = $state<DuplicateGroup[]>([]);
   let acting = $state(false);
-  let actionError = $state<string | null>(null);
+  let failed = $state<{ groupId: number; message: string } | null>(null);
   let queueContainer = $state<HTMLElement | null>(null);
   const queueFocus = new QueueFocus({
     container: () => queueContainer,
@@ -79,6 +79,9 @@
     ready: () => !loader.loading
   });
   const selectedGroup = $derived(groups.find((g) => g.groupId === selection.selectedId) ?? null);
+  const actionError = $derived(
+    failed && failed.groupId === selectedGroup?.groupId ? failed.message : null
+  );
 
   // A decision advances to the next cluster (a replace — Back still returns to the list), or back
   // to the list on a phone when it was the last one.
@@ -93,7 +96,7 @@
     queueFocus.capture({ itemKey: group.groupId });
     try {
       acting = true;
-      actionError = null;
+      failed = null;
       const snapshot = await action();
       selection.select(nextAfterDecision(group.groupId, groupIds));
       await loader.refresh();
@@ -118,7 +121,10 @@
         }
       });
     } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Failed to resolve the duplicate group';
+      failed = {
+        groupId: group.groupId,
+        message: err instanceof Error ? err.message : 'Failed to resolve the duplicate group'
+      };
     } finally {
       acting = false;
       await queueFocus.restore();
@@ -214,7 +220,9 @@
     'Keeping a copy excludes the others from the library build — source files are never touched.';
 
   const meta = $derived(
-    loader.loading ? null : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`
+    loader.loading || loader.error
+      ? null
+      : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`
   );
 </script>
 

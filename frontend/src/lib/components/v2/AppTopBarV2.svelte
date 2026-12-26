@@ -105,7 +105,7 @@
         class="h-8 gap-1.5 rounded-full px-3"
         onclick={() => addLinkDialog.open()}
         {...prefetchOnIntent(loadAddFromUrlDialog)}
-        title="Add a track or playlist from a Spotify, Deezer, or YouTube link"
+        title="Add a track or playlist from a Spotify or YouTube link, or a Deezer playlist"
       >
         <Link class="size-4" />
         <span class="text-nav-sm">Add from link</span>

@@ -129,12 +129,18 @@
   async function refresh(opts?: { retrying?: boolean }) {
     const seq = ++refreshSeq;
     const openPersonId = personId;
+    const writesBefore = new Map(capabilityWrites);
     if (opts?.retrying) isRetrying = true;
     try {
       const [i, f] = await Promise.all([listFriendInvites(), listFriends()]);
       if (seq !== refreshSeq) return;
       invites = i;
-      friends = f;
+      // This list may have been read before a permission was changed here: keep that change.
+      friends = f.map((p) =>
+        capabilityWrites.get(p.id) !== writesBefore.get(p.id) || isSavingCapability(p.id)
+          ? { ...p, capabilities: capabilitiesOf(p.id) }
+          : p
+      );
       hasLoaded = true;
       loadError = null;
       checkedPersonId = openPersonId;
@@ -587,6 +593,13 @@
     return (friend.capabilities ?? []).includes(capability);
   }
 
+  /** How many permission changes each person has had here, to tell a list read before the last. */
+  const capabilityWrites = new Map<string, number>();
+
+  function isSavingCapability(id: string): boolean {
+    return Object.entries(capabilityBusy).some(([key, busy]) => busy && key.startsWith(`${id}:`));
+  }
+
   function capabilitiesOf(id: string): Capability[] {
     return friends.find((f) => f.id === id)?.capabilities ?? [];
   }
@@ -602,6 +615,7 @@
 
     const key = `${friend.id}:${capability}`;
     capabilityBusy = { ...capabilityBusy, [key]: true };
+    capabilityWrites.set(friend.id, (capabilityWrites.get(friend.id) ?? 0) + 1);
     const run = capabilityQueue.then(async () => {
       const updated = await updatePersonCapabilities(friend.id, desired);
       // Patched in place (no reload flicker), all but the switches: an answer to an earlier flip
@@ -624,12 +638,12 @@
       next: desired,
       save: () => run
     });
+    capabilityBusy = { ...capabilityBusy, [key]: false };
     if (err) {
       toast.error(describePeopleError(err, 'Could not change that.'));
       // The server refused, so re-read rather than trusting the local revert alone.
       await refresh();
     }
-    capabilityBusy = { ...capabilityBusy, [key]: false };
   }
 </script>
 

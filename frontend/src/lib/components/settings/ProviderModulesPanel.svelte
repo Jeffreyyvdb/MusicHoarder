@@ -152,9 +152,17 @@
     update();
   }
 
+  // What the server last said is overridden. The screen marks a provider overridden as soon as it
+  // is changed, so a refused save has to put that back too. Set before the first write in flight.
+  const enabledOverrides = new Map<string, boolean>();
+  const orderOverrides = new Map<string, Map<string, boolean>>();
+
   async function toggleModule(categoryId: string, moduleId: string, nextValue: boolean) {
     if (!categories || resettingCategory[categoryId]) return;
     categoryErrors = { ...categoryErrors, [categoryId]: null };
+    if (!savingModules[moduleId]) {
+      enabledOverrides.set(moduleId, findModule(moduleId)?.enabledOverridden ?? false);
+    }
     savingModules = { ...savingModules, [moduleId]: (savingModules[moduleId] ?? 0) + 1 };
 
     const confirmation: { value?: ProviderModuleDto } = {};
@@ -173,6 +181,7 @@
     });
 
     const confirmedModule = confirmation.value;
+    if (confirmedModule) enabledOverrides.set(moduleId, confirmedModule.enabledOverridden);
     if (confirmedModule && categories) {
       const current = findModule(moduleId);
       if (current) {
@@ -190,6 +199,11 @@
       onModuleUpdated?.(confirmedModule);
     }
     if (err) {
+      const current = findModule(moduleId);
+      if (current && categories) {
+        const enabledOverridden = enabledOverrides.get(moduleId) ?? false;
+        onCategoriesChange(replaceModuleInCatalog(categories, { ...current, enabledOverridden }));
+      }
       categoryErrors = {
         ...categoryErrors,
         [categoryId]: err instanceof Error ? err.message : 'Could not save provider setting.'
@@ -216,6 +230,12 @@
 
     const movedProvider = orderable[fromIndex];
     categoryErrors = { ...categoryErrors, [categoryId]: null };
+    if (!savingOrder[categoryId]) {
+      orderOverrides.set(
+        categoryId,
+        new Map(cat.providers.map((p) => [p.id, p.priorityOverridden]))
+      );
+    }
     savingOrder = { ...savingOrder, [categoryId]: (savingOrder[categoryId] ?? 0) + 1 };
 
     const applyUpdate = (ids: string[]) => {
@@ -260,17 +280,17 @@
       const confirmedCategory = confirmation.value;
       if (confirmedCategory && categories) {
         const current = findCategory(categoryId);
+        const confirmed = new Map(
+          confirmedCategory.providers.map((provider) => [provider.id, provider.priorityOverridden])
+        );
+        orderOverrides.set(categoryId, confirmed);
         if (current) {
-          const confirmed = new Map(
-            confirmedCategory.providers.map((provider) => [provider.id, provider])
-          );
           onCategoriesChange(
             replaceCategoryInCatalog(categories, {
               ...current,
               providers: current.providers.map((provider) => ({
                 ...provider,
-                priorityOverridden:
-                  confirmed.get(provider.id)?.priorityOverridden ?? provider.priorityOverridden
+                priorityOverridden: confirmed.get(provider.id) ?? provider.priorityOverridden
               }))
             })
           );
@@ -280,6 +300,19 @@
         `${movedProvider.displayName} moved to priority ${toIndex + 1} of ${orderable.length} in ${cat.label}.`
       );
     } else {
+      const current = findCategory(categoryId);
+      const held = orderOverrides.get(categoryId);
+      if (current && categories && held) {
+        onCategoriesChange(
+          replaceCategoryInCatalog(categories, {
+            ...current,
+            providers: current.providers.map((provider) => ({
+              ...provider,
+              priorityOverridden: held.get(provider.id) ?? false
+            }))
+          })
+        );
+      }
       categoryErrors = {
         ...categoryErrors,
         [categoryId]: err instanceof Error ? err.message : 'Could not save fallback order.'

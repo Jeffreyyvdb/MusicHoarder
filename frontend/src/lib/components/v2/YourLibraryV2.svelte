@@ -487,7 +487,10 @@
     hasDownloaded && downloadsStore.readySongIds.some((id) => songsStore.songsById.has(id))
   );
   const totalUnfiltered = $derived(
-    feed.pinned.length + feed.items.length + (hasOfflineSongs ? 1 : 0)
+    feed.pinned.length +
+      // Genres and decades are listed only under their own pill.
+      feed.items.filter((i) => i.kind !== 'genre' && i.kind !== 'decade').length +
+      (hasOfflineSongs ? 1 : 0)
   );
 
   useSearchStatusAnnouncer({

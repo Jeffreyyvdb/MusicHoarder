@@ -127,6 +127,9 @@ export function createWishlistItemsLoader<TFilter extends string>(
     };
   }
 
+  /** The person asked for a list and has seen neither it nor an error: a poll may have taken over. */
+  let unanswered = false;
+
   async function loadItems(quiet = false, announceFilter = false): Promise<void> {
     // A poll would cancel the page the person asked for; it runs once that page is in.
     if (quiet && (loadMoreInFlight.user || loadMoreInFlight.albumfill)) {
@@ -134,6 +137,7 @@ export function createWishlistItemsLoader<TFilter extends string>(
       return;
     }
     quietLoadOwed = false;
+    if (!quiet) unanswered = true;
     const seq = ++reqSeq;
     inFlight?.abort();
     abortLoadMore('user');
@@ -183,6 +187,7 @@ export function createWishlistItemsLoader<TFilter extends string>(
             })
       ]);
       if (seq !== reqSeq) return;
+      unanswered = false;
       deps.onErrorChange(null, false);
       deps.onLoadMoreErrorChange('user', null);
       deps.onLoadMoreErrorChange('albumfill', null);
@@ -204,7 +209,8 @@ export function createWishlistItemsLoader<TFilter extends string>(
       );
     } catch (err) {
       if (seq !== reqSeq || isAbortError(err)) return;
-      if (!quiet) {
+      if (unanswered) {
+        unanswered = false;
         const message = err instanceof Error ? err.message : 'Failed to load wishlist';
         deps.onErrorChange(message, deps.isPermissionError(err));
         deps.onErrorAnnounce(message);

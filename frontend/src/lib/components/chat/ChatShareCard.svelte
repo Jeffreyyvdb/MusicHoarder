@@ -4,7 +4,7 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { getSongCoverUrl, type ChatShare } from '#lib/api-client.ts';
   import { playChatShare } from '#lib/chat/play-shared.ts';
-  import { shareCoverUrl } from '#lib/share-client.ts';
+  import { shareCoverUrl, shareStreamUrl } from '#lib/share-client.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -27,7 +27,15 @@
       .join(' · ')
   );
 
-  const loaded = $derived(playerStore.currentSong?.id === share.songId);
+  const loaded = $derived.by(() => {
+    const current = playerStore.currentSong;
+    if (!current) return false;
+    if (current.id === share.songId) return true;
+    // A later track of the album: it plays through the same link.
+    return (
+      isAlbum && !!share.token && current.streamUrl === shareStreamUrl(share.token, current.id)
+    );
+  });
   const playing = $derived(loaded && playerStore.isPlaying);
   let starting = $state(false);
 

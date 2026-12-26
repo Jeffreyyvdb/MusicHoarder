@@ -2005,7 +2005,7 @@ export async function resetSongVideoOffset(songId: number): Promise<SongVideoInf
 
 /** Remove the song's music video (deletes the downloaded file). */
 export async function deleteSongVideo(songId: number): Promise<void> {
-  await apiFetch(`/songs/${songId}/video`, { method: 'DELETE', cache: 'no-store' });
+  await requestVoid(`/songs/${songId}/video`, { method: 'DELETE' });
 }
 
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────

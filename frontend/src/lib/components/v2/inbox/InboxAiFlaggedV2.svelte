@@ -257,7 +257,9 @@
     ];
   }
 
-  const meta = $derived(loader.loading ? null : `${offenders.length} flagged by AI`);
+  const meta = $derived(
+    loader.loading || loader.error ? null : `${offenders.length} flagged by AI`
+  );
 </script>
 
 <!-- One line of text after the dot, so the separators are evenly spaced (a second flex item

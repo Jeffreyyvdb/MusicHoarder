@@ -15,10 +15,15 @@ export function playerSwipe(node: HTMLElement, options: PlayerSwipeOptions) {
   let swallowClick = false;
   let expiry: ReturnType<typeof setTimeout> | undefined;
 
+  function drop() {
+    if (gesture?.dragged) options.onsettle?.();
+    gesture = null;
+  }
+
   function down(e: PointerEvent) {
     if (e.pointerType === 'mouse' || options.disabled) return;
     if (!e.isPrimary || gesture) {
-      gesture = null;
+      drop();
       return;
     }
     clearTimeout(expiry);
@@ -87,7 +92,7 @@ export function playerSwipe(node: HTMLElement, options: PlayerSwipeOptions) {
   return {
     update(next: PlayerSwipeOptions) {
       options = next;
-      if (options.disabled) gesture = null;
+      if (options.disabled) drop();
     },
     destroy() {
       clearTimeout(expiry);

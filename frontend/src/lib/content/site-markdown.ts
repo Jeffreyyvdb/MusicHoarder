@@ -49,7 +49,7 @@ library.
 
 - Price: free. MIT licensed. No hosted tier, no paid plan, no account required.
 - Deployment: Docker Compose (prebuilt images on GHCR) or build from source; PostgreSQL for state.
-- Stack: ASP.NET Core minimal API, SvelteKit 5 frontend, .NET Aspire orchestration, Chromaprint/fpcalc.
+- Stack: ASP.NET Core minimal API, SvelteKit (Svelte 5) frontend, .NET Aspire orchestration, Chromaprint/fpcalc.
 - Clients: web app (installable on iPhone and desktop), plus the MusicHoarder app for iPhone and Android: the same pages, connected to your server by its address, with a native audio player.
 - Telemetry: none. Installed instances send nothing back to the maintainer.
 

@@ -146,6 +146,7 @@ const presses: [string, Haptic | 'none' | ((el: Element) => Haptic | 'none')][] 
       '[data-kit="navbar-link"]',
       '[role="menuitem"]',
       '[role="menuitemcheckbox"]',
+      '[role="menuitemradio"]',
       '[role="option"]',
       '[role="gridcell"]'
     ].join(', '),

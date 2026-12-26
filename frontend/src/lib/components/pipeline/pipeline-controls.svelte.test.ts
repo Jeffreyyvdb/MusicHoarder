@@ -127,7 +127,7 @@ describe('usePipelineStateAnnouncements', () => {
     vi.useRealTimers();
   });
 
-  it('announces coarse state transitions on pipeline-status with a 1000ms throttle', () => {
+  it('announces every coarse state change, and one only once from two mounted surfaces', () => {
     const stages = $state<Record<StageKey, { running: boolean; paused: boolean }>>({
       scan: { running: false, paused: false },
       fingerprint: { running: false, paused: false },
@@ -140,6 +140,7 @@ describe('usePipelineStateAnnouncements', () => {
 
     const cleanup = $effect.root(() => {
       usePipelineStateAnnouncements();
+      usePipelineStateAnnouncements();
     });
 
     flushSync();
@@ -151,24 +152,21 @@ describe('usePipelineStateAnnouncements', () => {
     expect(announceSpy).toHaveBeenCalledTimes(1);
     expect(announceSpy).toHaveBeenLastCalledWith('Import pipeline running.', {
       politeness: 'polite',
-      channel: 'pipeline-status',
-      throttleMs: 1000
+      channel: 'pipeline-status'
     });
     expect(liveAnnouncer.politeMessage).toBe('Import pipeline running.');
 
-    // Within 1000ms throttle window, liveAnnouncer drops rapid follow-ups.
+    // A quick follow-up is a different state, so it is spoken too.
     vi.advanceTimersByTime(400);
     stages.scan.paused = true;
     flushSync();
     expect(announceSpy).toHaveBeenCalledTimes(2);
     expect(announceSpy).toHaveBeenLastCalledWith('Import pipeline paused.', {
       politeness: 'polite',
-      channel: 'pipeline-status',
-      throttleMs: 1000
+      channel: 'pipeline-status'
     });
-    expect(liveAnnouncer.politeMessage).toBe('Import pipeline running.');
+    expect(liveAnnouncer.politeMessage).toBe('Import pipeline paused.');
 
-    // After the 1000ms window elapses, the next transition is accepted.
     vi.advanceTimersByTime(600);
     stages.scan.running = false;
     stages.scan.paused = false;
@@ -176,8 +174,7 @@ describe('usePipelineStateAnnouncements', () => {
     expect(announceSpy).toHaveBeenCalledTimes(3);
     expect(announceSpy).toHaveBeenLastCalledWith('Import pipeline idle.', {
       politeness: 'polite',
-      channel: 'pipeline-status',
-      throttleMs: 1000
+      channel: 'pipeline-status'
     });
     expect(liveAnnouncer.politeMessage).toBe('Import pipeline idle.');
 

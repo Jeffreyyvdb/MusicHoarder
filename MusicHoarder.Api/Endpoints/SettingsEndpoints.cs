@@ -23,6 +23,7 @@ public static class SettingsEndpoints
                 ILyricsTranscriptionService lyricsTranscriber,
                 ILyricsTranslationService lyricsTranslator,
                 ICurrentUserAccessor currentUser,
+                HttpContext context,
                 CancellationToken ct) =>
             {
                 var effective = await runtimeSettings.GetAsync(ct);
@@ -53,7 +54,9 @@ public static class SettingsEndpoints
                         AppleMusic: effective.EnableAppleMusicProvider),
                     Spotify: new SpotifyView(
                         OAuthRedirectBaseUrl: spotifyOptions.Value.OAuthRedirectBaseUrl,
-                        Scopes: SpotifyOAuthService.Scopes),
+                        Scopes: SpotifyOAuthService.Scopes,
+                        RedirectUri: SpotifyRedirectUriResolver.Resolve(
+                            spotifyOptions.Value, context.Request.Scheme, context.Request.Host.ToString())),
                     QualityGrading: new QualityGradingView(
                         Enabled: effective.QualityGradingEnabled,
                         Configured: qualityConfigured),
@@ -264,7 +267,7 @@ public sealed record SettingsResponse(
 
 public sealed record PathsView(string SourceDirectory, string DestinationDirectory, string FpcalcPath);
 public sealed record ProvidersView(bool AcoustId, bool MusicBrainzWeb, bool SpotifyApi, bool Tracker, bool Deezer, bool AppleMusic);
-public sealed record SpotifyView(string OAuthRedirectBaseUrl, IReadOnlyList<string> Scopes);
+public sealed record SpotifyView(string OAuthRedirectBaseUrl, IReadOnlyList<string> Scopes, string RedirectUri);
 public sealed record QualityGradingView(bool Enabled, bool Configured);
 public sealed record LyricsTranscriptionView(bool Enabled, bool AutoSync, bool AutoSyncChosen);
 public sealed record LyricsTranslationView(bool Enabled);

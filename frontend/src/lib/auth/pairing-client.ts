@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/core.ts';
+import { throwIfServerDown } from '#lib/auth/login-client.ts';
 
 export type PairingCreateResult =
   | {
@@ -72,6 +73,7 @@ export async function exchangePairingToken(token: string): Promise<PairingExchan
     cache: 'no-store'
   });
   if (response.ok) return { ok: true };
+  throwIfServerDown(response);
   const body = (await response.json().catch(() => ({}))) as { error?: string };
   return {
     ok: false,
@@ -133,6 +135,8 @@ export async function pollQuickConnect(secret: string): Promise<QuickConnectPoll
   if (response.ok && body.status === 'pending') {
     return { status: 'pending', expiresAtUtc: body.expiresAtUtc };
   }
+  // The server is restarting or stalled: the code may still be good, so the caller asks again.
+  if (response.status >= 500) throw new Error(`Quick Connect poll failed (${response.status}).`);
   if (response.status === 403 || body.status === 'denied') {
     return { status: 'denied' };
   }
