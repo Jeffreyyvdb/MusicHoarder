@@ -298,7 +298,7 @@ describe('unsaved text survives leaving a section', () => {
     settingsState.drafts.clientId = 'typed-client-id';
     settingsState.drafts.clientSecret = 'typed-secret';
 
-    const { body } = render(SourcesSection, { props: { admin: true, settingsState } });
+    const { body } = render(SourcesSection, { props: { settingsState } });
     expect(body).toContain('typed-client-id');
     expect(body).toContain('typed-secret');
   });
@@ -527,7 +527,7 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
     settingsState.sources.stagedStatusFailed = true;
     settingsState.sources.stagedPreviewFailed = true;
 
-    const { body } = render(SourcesSection, { props: { admin: true, settingsState } });
+    const { body } = render(SourcesSection, { props: { settingsState } });
 
     expect(body).toContain('Couldn’t load Spotify status');
     expect(body).toContain('Couldn’t load Soulseek status');

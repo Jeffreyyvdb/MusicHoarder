@@ -122,22 +122,7 @@
     playlistsStore.revalidate();
   });
 
-  // Optional `?filter=` deep-link (e.g. from Home shelf "See all") seeds the active pill once.
-  const VALID_FILTERS = new Set<LibraryFilter>([
-    'playlists',
-    'albums',
-    'artists',
-    'genres',
-    'decades',
-    'downloaded',
-    'local',
-    'synced'
-  ]);
   // The filter lives in ?filter= so Back from an album lands on the same pill.
-  const activeFilter = $derived.by<LibraryFilter | null>(() => {
-    const raw = page.url.searchParams.get('filter');
-    return raw && VALID_FILTERS.has(raw as LibraryFilter) ? (raw as LibraryFilter) : null;
-  });
   function setFilter(next: LibraryFilter | null) {
     const url = new URL(page.url.href);
     if (next) url.searchParams.set('filter', next);
@@ -204,7 +189,7 @@
 
   // If the active filter is no longer available (e.g. non-admin deep-linking `?filter=local`), drop it.
   const effectiveFilter = $derived(
-    activeFilter && filterPills.includes(activeFilter) ? activeFilter : null
+    filterPills.find((pill) => pill === page.url.searchParams.get('filter')) ?? null
   );
 
   // What each collection's row says about being on the phone.

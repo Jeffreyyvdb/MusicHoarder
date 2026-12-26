@@ -313,12 +313,7 @@ export function resetGrantors(): void {
   grantors = [];
 }
 
-export type NormalizedEnrichmentStatus =
-  | 'pending'
-  | 'processing'
-  | 'complete'
-  | 'failed'
-  | 'needsreview';
+export type NormalizedEnrichmentStatus = 'pending' | 'complete' | 'failed' | 'needsreview';
 
 /** True for a song of your own whose match is uncertain: it plays, and waits in Tag review. */
 export function awaitsReview(song: Pick<ApiSong, 'enrichmentStatus' | 'sharedByUserId'>): boolean {
@@ -344,9 +339,6 @@ export function mapEnrichmentStatus(status?: string | number | null): Normalized
     if (normalized === 'failed') return 'failed';
     if (normalized === 'matched' || normalized === 'complete') return 'complete';
     if (normalized === 'needsreview') return 'needsreview';
-    if (normalized === 'running' || normalized === 'processing') {
-      return 'processing';
-    }
   }
 
   return 'pending';
@@ -354,7 +346,6 @@ export function mapEnrichmentStatus(status?: string | number | null): Normalized
 
 const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
   pending: 'Pending',
-  processing: 'Processing',
   complete: 'Matched',
   needsreview: 'Needs review',
   failed: 'Failed'

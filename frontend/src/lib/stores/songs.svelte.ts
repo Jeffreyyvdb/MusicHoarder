@@ -718,7 +718,6 @@ const decadeGroups = $derived(buildDecadeGroups(builtSongs));
 const enrichmentStatusCounts = $derived.by(() => {
   const counts: Record<NormalizedEnrichmentStatus, number> = {
     pending: 0,
-    processing: 0,
     complete: 0,
     needsreview: 0,
     failed: 0

@@ -275,40 +275,29 @@
     const running = anyRunning;
     const job = overview?.job;
     const paused = (key: StageKey) => pipelineOverlay.isStagePaused(key);
+    const isRunning = pipelineOverlay.isStageRunning;
     return [
       {
         id: 'scan',
         label: 'Scan',
-        count: stageCount(
-          s?.scanned,
-          job?.tracksProcessed,
-          running && s?.scan?.status === 'Running'
-        ),
-        live: running && flowing('scan'),
+        count: stageCount(s?.scanned, job?.tracksProcessed, isRunning('scan')),
+        live: flowing('scan'),
         paused: paused('scan'),
         rate: running && rates.scan > 0 ? rates.scan : null
       },
       {
         id: 'fingerprint',
         label: 'Fingerprint',
-        count: stageCount(
-          s?.fingerprinted,
-          job?.tracksFingerprinted,
-          running && s?.fingerprint?.status === 'Running'
-        ),
-        live: running && flowing('fingerprint'),
+        count: stageCount(s?.fingerprinted, job?.tracksFingerprinted, isRunning('fingerprint')),
+        live: flowing('fingerprint'),
         paused: paused('fingerprint'),
         rate: running && rates.fingerprint > 0 ? rates.fingerprint : null
       },
       {
         id: 'match',
         label: 'Match',
-        count: stageCount(
-          s?.enriched,
-          job?.tracksBuildEligible,
-          running && s?.enrich?.status === 'Running'
-        ),
-        live: running && flowing('enrich'),
+        count: stageCount(s?.enriched, job?.tracksBuildEligible, isRunning('enrich')),
+        live: flowing('enrich'),
         paused: paused('enrich'),
         rate: running && rates.enrich > 0 ? rates.enrich : null
       },
@@ -316,7 +305,7 @@
         id: 'decide',
         label: 'Decide',
         count: decidedCount,
-        live: running && flowing('enrich'),
+        live: flowing('enrich'),
         paused: false,
         rate: null
       },
@@ -332,19 +321,15 @@
         id: 'dedupe',
         label: 'Dedupe',
         count: duplicateCount,
-        live: running && flowing('fingerprint'),
+        live: flowing('fingerprint'),
         paused: false,
         rate: null
       },
       {
         id: 'library',
         label: 'Library',
-        count: stageCount(
-          s?.built,
-          job?.tracksCopied ?? inLibrary,
-          running && s?.build?.status === 'Running'
-        ),
-        live: running && flowing('build'),
+        count: stageCount(s?.built, job?.tracksCopied ?? inLibrary, isRunning('build')),
+        live: flowing('build'),
         paused: paused('build'),
         rate: running && rates.build > 0 ? rates.build : null
       }

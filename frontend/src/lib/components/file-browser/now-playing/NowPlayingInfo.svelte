@@ -34,7 +34,7 @@
     type ProvenanceGroup,
     type SongQualityGradeView,
     type QualityVerdict,
-    type NormalizedEnrichmentStatus
+    formatEnrichmentStatusLabel
   } from '#lib/api-client.ts';
   import { fingerprintBars, fingerprintHash, providerAttemptRows } from '#lib/review-helpers.ts';
   import {
@@ -471,15 +471,6 @@
 
   const enrichmentNormalized = $derived(mapEnrichmentStatus(song.enrichmentStatus));
 
-  // The labels are the backend's EnrichmentStatus words.
-  const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
-    pending: 'Pending',
-    processing: 'Processing',
-    complete: 'Matched',
-    needsreview: 'Needs review',
-    failed: 'Failed'
-  };
-
   // The enrich action also builds the track into the library, so the label reflects the outcome:
   // "Add to library" for a track not yet built, "Update in library" once it has a destination.
   const inLibrary = $derived(!!song.destinationPath);
@@ -694,7 +685,7 @@
     },
     { label: 'Duration', value: formatDuration(song.durationSeconds) },
     { label: 'File size', value: formatFileSize(song.fileSizeBytes) },
-    { label: 'Status', value: ENRICHMENT_STATUS_LABELS[enrichmentNormalized] }
+    { label: 'Status', value: formatEnrichmentStatusLabel(song.enrichmentStatus) }
   ]);
 
   // Reset clears matches, lyrics and the AI documents — destructive, so it asks first.

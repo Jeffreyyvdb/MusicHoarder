@@ -188,7 +188,11 @@ describe('PeopleCard grant revocation confirmation, busy guard, and error handli
         captureHandoff: () => ({ shouldMove: () => true, complete }),
         restoreOnError,
         revokeGrant: vi.fn(async () => {
-          throw new ApiError('raw server internals', 'invite_state_changed', 409);
+          throw new ApiError(
+            'This invite was already accepted, revoked, or replaced. Refresh and try again.',
+            'invite_state_changed',
+            409
+          );
         }),
         refresh: vi.fn(async () => {}),
         toast: toastSpy
@@ -298,7 +302,11 @@ describe('PeopleCard pending invite revocation confirmation, busy guard, and err
       captureHandoff: () => ({ shouldMove: () => true, complete }),
       restoreOnError,
       revokeInvite: vi.fn(async () => {
-        throw new ApiError('raw server error', 'invite_state_changed', 409);
+        throw new ApiError(
+          'This invite was already accepted, revoked, or replaced. Refresh and try again.',
+          'invite_state_changed',
+          409
+        );
       }),
       refresh: vi.fn(async () => {}),
       toast: toastSpy

@@ -620,7 +620,7 @@
               error={panelLoadError}
             >
               {#snippet children(SourcesSection)}
-                <SourcesSection {admin} {settingsState} />
+                <SourcesSection {settingsState} />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'output'}

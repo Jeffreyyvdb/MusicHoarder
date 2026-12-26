@@ -200,7 +200,6 @@ describe('shared cuts', () => {
     await store.loadSongs();
     expect(store.enrichmentStatusCounts).toEqual({
       pending: 1,
-      processing: 0,
       complete: 1,
       needsreview: 2,
       failed: 1

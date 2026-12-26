@@ -168,12 +168,6 @@ const KNOWN_ERROR_MESSAGES: Record<string, string> = {
   album_required: 'Enter the album title.'
 };
 
-/** Look up the plain-language user message for a known API error code, if one is cataloged. */
-export function knownErrorMessage(code: string | null | undefined): string | null {
-  if (!code || !Object.hasOwn(KNOWN_ERROR_MESSAGES, code)) return null;
-  return KNOWN_ERROR_MESSAGES[code];
-}
-
 function statusFallbackMessage(status: number): string {
   switch (status) {
     case 400:

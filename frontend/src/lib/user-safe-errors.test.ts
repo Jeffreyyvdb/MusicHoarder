@@ -302,7 +302,6 @@ describe('formatEnrichmentStatusLabel', () => {
     expect(formatEnrichmentStatusLabel(1)).toBe('Matched');
     expect(formatEnrichmentStatusLabel('Failed')).toBe('Failed');
     expect(formatEnrichmentStatusLabel(3)).toBe('Failed');
-    expect(formatEnrichmentStatusLabel('Running')).toBe('Processing');
     expect(formatEnrichmentStatusLabel('Pending')).toBe('Pending');
     expect(formatEnrichmentStatusLabel(0)).toBe('Pending');
     expect(formatEnrichmentStatusLabel(null)).toBe('—');
