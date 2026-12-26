@@ -86,13 +86,16 @@ public class SongMetadataLyricsOriginTests
         Assert.Null(song.GeniusSongId);
     }
 
-    [Fact]
-    public void ApplePlain_DoesNotReplaceLrclibPlain()
+    [Theory]
+    [InlineData(LyricsOrigin.AppleMusic, null)]
+    [InlineData(LyricsOrigin.Genius, 8)]
+    [Trait("Regression", "#752")]
+    public void OtherPlain_DoesNotReplaceLrclibPlain(LyricsOrigin offered, int? geniusSongId)
     {
         var song = NewSong();
         song.ApplyLyricsResult(null, "lrclib words", false, lrclibId: 5);
 
-        Assert.False(song.TryApplyLyricsUpgrade(null, "apple words", false, origin: LyricsOrigin.AppleMusic));
+        Assert.False(song.TryApplyLyricsUpgrade(null, "other words", false, origin: offered, geniusSongId: geniusSongId));
 
         Assert.Equal(LyricsOrigin.Lrclib, song.LyricsOrigin);
         Assert.Equal("lrclib words", song.PlainLyrics);
