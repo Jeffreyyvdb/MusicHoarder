@@ -208,10 +208,6 @@ jobs:
       - name: Test the shared modules
         timeout-minutes: 15
         uses: ./.github/actions/run-ios-plugin-tests
-        with:
-          working-directory: mobile/plugin
-          derived-data-path: ${{ runner.temp }}/plugin-derived
-          result-bundle-path: ${{ runner.temp }}/plugin-tests.xcresult
 
       - name: Compress iOS plugin test result bundle on failure
         if: failure()

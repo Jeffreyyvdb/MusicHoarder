@@ -132,65 +132,27 @@ jobs:
             printf '%s\n' "$sha"
           }
 
-          # Reconciles both Dockerfiles for a single tool: advances to a settled release when newer
-          # than both files, or reconciles cross-file drift up to the newer hand-set pin without
-          # downgrading it.
-          sync_tool() {
-            local tool="$1" ver_key="$2" sha_key="$3" settled="$4"
-            local v1 s1 v2 s2 highest_ver highest_sha target_ver target_sha
-            v1=$(arg_in_file Dockerfile "$ver_key")
-            s1=$(arg_in_file Dockerfile "$sha_key")
-            v2=$(arg_in_file Dockerfile.api-base "$ver_key")
-            s2=$(arg_in_file Dockerfile.api-base "$sha_key")
-
-            if [ -z "$v1" ] && [ -z "$v2" ]; then
-              highest_ver=""
-              highest_sha=""
-            elif [ -z "$v2" ] || newer "$v1" "$v2"; then
-              highest_ver="$v1"
-              highest_sha="$s1"
-            elif [ -z "$v1" ] || newer "$v2" "$v1"; then
-              highest_ver="$v2"
-              highest_sha="$s2"
-            else
-              highest_ver="$v1"
-              if [ "$s1" = "$s2" ]; then
-                highest_sha="$s1"
-              else
-                highest_sha=""
-              fi
-            fi
-
-            if [ -n "$settled" ] && { [ -z "$highest_ver" ] || newer "$settled" "$highest_ver"; }; then
-              target_ver="$settled"
-              target_sha=$(fetch_checksum "$tool" "$target_ver")
-              set_arg "$ver_key" "$target_ver"
-              set_arg "$sha_key" "$target_sha"
-              summary+=("$tool $target_ver")
-            elif [ "$v1" != "$v2" ] || [ "$s1" != "$s2" ]; then
-              target_ver="$highest_ver"
-              if [[ "$highest_sha" =~ ^[0-9a-f]{64}$ ]]; then
-                target_sha="$highest_sha"
-              else
-                target_sha=$(fetch_checksum "$tool" "$target_ver")
-              fi
-              set_arg "$ver_key" "$target_ver"
-              set_arg "$sha_key" "$target_sha"
-              summary+=("$tool $target_ver")
-            fi
+          # Moves both Dockerfiles, which required CI keeps on the same pins, to a newer settled release.
+          bump_tool() {
+            local tool="$1" ver_key="$2" sha_key="$3" settled="$4" sha
+            [ -n "$settled" ] && newer "$settled" "$(arg_in_file Dockerfile "$ver_key")" || return 0
+            sha=$(fetch_checksum "$tool" "$settled")
+            set_arg "$ver_key" "$settled"
+            set_arg "$sha_key" "$sha"
+            summary+=("$tool $settled")
           }
 
           ytdlp=$(settled_tag yt-dlp/yt-dlp)
           if [ -n "$ytdlp" ]; then
             [[ "$ytdlp" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]] || { echo "::error::Unexpected yt-dlp tag: $ytdlp"; exit 1; }
           fi
-          sync_tool yt-dlp YTDLP_VERSION YTDLP_SHA256 "$ytdlp"
+          bump_tool yt-dlp YTDLP_VERSION YTDLP_SHA256 "$ytdlp"
 
           deno=$(settled_tag denoland/deno)
           if [ -n "$deno" ]; then
             [[ "$deno" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected deno tag: $deno"; exit 1; }
           fi
-          sync_tool deno DENO_VERSION DENO_SHA256 "$deno"
+          bump_tool deno DENO_VERSION DENO_SHA256 "$deno"
 
           if [ ${#summary[@]} -eq 0 ]; then
             echo "Pins are current."

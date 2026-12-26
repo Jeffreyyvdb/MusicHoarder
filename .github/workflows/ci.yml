@@ -256,8 +256,9 @@ jobs:
           warn_seconds: 90
           seconds: 150
 
-  invariants-changes:
-    # Which invariant checks a pull request can affect. Pushes to main and merge groups run them all.
+  changes:
+    # What a pull request can affect: the invariant checks, the Docker images and the semantic-release
+    # dry-run. Pushes to main and merge groups run them all.
     # The Z3 proofs work on formulas written out in invariants/ and read no other source, so only a
     # change there (or to this file) can change their answer.
     runs-on: ubuntu-latest
@@ -266,6 +267,8 @@ jobs:
       api: ${{ steps.changes.outputs.api }}
       frontend: ${{ steps.changes.outputs.frontend }}
       z3: ${{ steps.changes.outputs.z3 }}
+      docker_targets: ${{ steps.changes.outputs.docker_targets }}
+      semantic_release: ${{ steps.changes.outputs.semantic_release }}
     steps:
       # A pull request is checked out as its merge commit, so depth 2 brings the base as HEAD^1.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -274,7 +277,7 @@ jobs:
           fetch-depth: 2
       - uses: ./.github/actions/budget
 
-      - name: Detect affected invariant checks
+      - name: Detect affected checks
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -283,7 +286,7 @@ jobs:
           affected() {
             [ "$EVENT_NAME" != pull_request ] || ! git diff --quiet --no-renames HEAD^1 HEAD -- "$@"
           }
-          api=false frontend=false z3=false
+          api=false frontend=false z3=false semantic_release=false
           if affected .github/workflows/ci.yml .github/actions/setup-dotnet-cached invariants MusicHoarder.Api \
             MusicHoarder.Api.Tests MusicHoarder.ServiceDefaults 'Directory.*' global.json .editorconfig; then
             api=true
@@ -294,7 +297,29 @@ jobs:
           if affected .github/workflows/ci.yml invariants; then
             z3=true
           fi
-          printf 'api=%s\nfrontend=%s\nz3=%s\n' "$api" "$frontend" "$z3" | tee -a "$GITHUB_OUTPUT"
+          if affected .github/workflows/ci.yml .github/workflows/release.yml frontend/package.json frontend/bun.lock \
+            frontend/.releaserc frontend/scripts/verify-semantic-release.sh; then
+            semantic_release=true
+          fi
+
+          targets=()
+          if affected .github/workflows/ci.yml Dockerfile .dockerignore docker/api-entrypoint.sh Directory.Build.props \
+            MusicHoarder.Api MusicHoarder.ServiceDefaults; then
+            targets+=('{"name":"api","context":".","file":"Dockerfile"}')
+          fi
+          if affected .github/workflows/ci.yml Dockerfile.api-base .dockerignore docker/api-entrypoint.sh; then
+            targets+=('{"name":"api-base","context":".","file":"Dockerfile.api-base"}')
+          fi
+          if affected .github/workflows/ci.yml frontend; then
+            targets+=('{"name":"frontend","context":"./frontend","file":"frontend/Dockerfile"}')
+          fi
+          if affected .github/workflows/ci.yml sidecars/spotiflac; then
+            targets+=('{"name":"spotiflac","context":"./sidecars/spotiflac","file":"sidecars/spotiflac/Dockerfile"}')
+          fi
+          docker_targets="[$(IFS=,; echo "${targets[*]}")]"
+
+          printf '%s=%s\n' api "$api" frontend "$frontend" z3 "$z3" semantic_release "$semantic_release" \
+            docker_targets "$docker_targets" | tee -a "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/budget
         with:
@@ -305,8 +330,8 @@ jobs:
     # frontend's *.invariants.test.ts). They need more time than the dotnet and frontend budgets
     # leave, so they run here, beside those jobs. Not a required check: a failure leaves the run
     # successful, so it does not hold back the deploy that follows.
-    needs: invariants-changes
-    if: needs.invariants-changes.outputs.api == 'true' || needs.invariants-changes.outputs.frontend == 'true'
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.frontend == 'true'
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -317,25 +342,25 @@ jobs:
       - uses: ./.github/actions/budget
 
       - name: Setup .NET
-        if: needs.invariants-changes.outputs.api == 'true'
+        if: needs.changes.outputs.api == 'true'
         uses: ./.github/actions/setup-dotnet-cached
         with:
           read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: API invariants
-        if: needs.invariants-changes.outputs.api == 'true'
+        if: needs.changes.outputs.api == 'true'
         run: >-
           dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release -p:RunAnalyzers=false
           --filter "FullyQualifiedName~MusicHoarder.Api.Tests.Invariants"
 
       - uses: ./.github/actions/setup-bun-cached
-        if: needs.invariants-changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.frontend == 'true'
         with:
           working-directory: frontend
           read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Frontend invariants
-        if: needs.invariants-changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.frontend == 'true'
         working-directory: frontend
         run: bun run test:invariants
 
@@ -348,8 +373,8 @@ jobs:
     # spotiflac (60s budget) and invariants (480s budget) because floor_draw.py takes ~195s.
     # Not a required check: a failure leaves the run successful, so it does not hold back the
     # deploy that follows.
-    needs: invariants-changes
-    if: needs.invariants-changes.outputs.z3 == 'true'
+    needs: changes
+    if: needs.changes.outputs.z3 == 'true'
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -508,116 +533,19 @@ jobs:
           warn_seconds: 60
           seconds: 180
 
-  docker-changes:
-    # Maps changed files on pull_request and merge_group events to affected Docker build targets; on
-    # pushes to main, emits all four targets so Buildx GHA layer caches stay warm for PRs and forks.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      matrix: ${{ steps.changes.outputs.matrix }}
-      has_targets: ${{ steps.changes.outputs.has_targets }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: ./.github/actions/budget
-
-      - name: Detect affected Docker targets
-        id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: |
-          set -euo pipefail
-          build_api=false
-          build_api_base=false
-          build_frontend=false
-          build_spotiflac=false
-
-          if [ "$EVENT_NAME" = "push" ]; then
-            build_api=true
-            build_api_base=true
-            build_frontend=true
-            build_spotiflac=true
-          else
-            if [ -z "$BASE_SHA" ]; then
-              echo "::error::${EVENT_NAME} base SHA is empty."
-              exit 1
-            fi
-            if ! git cat-file -e "${BASE_SHA}^{commit}"; then
-              echo "::error::${EVENT_NAME} base commit ${BASE_SHA} is missing from git history."
-              exit 1
-            fi
-            changed_files="${RUNNER_TEMP}/docker-changed-files.bin"
-            git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
-            while IFS= read -r -d '' file; do
-              [ -n "$file" ] || continue
-              case "$file" in
-                Dockerfile|.dockerignore|docker/api-entrypoint.sh|Directory.Build.props|.github/workflows/ci.yml|MusicHoarder.Api/*|MusicHoarder.ServiceDefaults/*)
-                  build_api=true
-                  ;;
-              esac
-              case "$file" in
-                Dockerfile.api-base|.dockerignore|docker/api-entrypoint.sh|.github/workflows/ci.yml)
-                  build_api_base=true
-                  ;;
-              esac
-              case "$file" in
-                frontend/*|.github/workflows/ci.yml)
-                  build_frontend=true
-                  ;;
-              esac
-              case "$file" in
-                sidecars/spotiflac/*|.github/workflows/ci.yml)
-                  build_spotiflac=true
-                  ;;
-              esac
-            done < "$changed_files"
-          fi
-
-          targets=()
-          if [ "$build_api" = true ]; then
-            targets+=('{"name":"api","context":".","file":"Dockerfile"}')
-          fi
-          if [ "$build_api_base" = true ]; then
-            targets+=('{"name":"api-base","context":".","file":"Dockerfile.api-base"}')
-          fi
-          if [ "$build_frontend" = true ]; then
-            targets+=('{"name":"frontend","context":"./frontend","file":"frontend/Dockerfile"}')
-          fi
-          if [ "$build_spotiflac" = true ]; then
-            targets+=('{"name":"spotiflac","context":"./sidecars/spotiflac","file":"sidecars/spotiflac/Dockerfile"}')
-          fi
-
-          if [ "${#targets[@]}" -eq 0 ]; then
-            echo "matrix=[]" >> "$GITHUB_OUTPUT"
-            echo "has_targets=false" >> "$GITHUB_OUTPUT"
-            echo "No Docker build targets affected."
-          else
-            matrix=$(printf '%s\n' "${targets[@]}" | jq -cs '.')
-            echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
-            echo "has_targets=true" >> "$GITHUB_OUTPUT"
-            echo "Selected Docker build targets: ${matrix}"
-          fi
-
-      - uses: ./.github/actions/budget
-        with:
-          seconds: 30
-
   docker-build:
     # Validates affected Dockerfiles with Buildx (push: false) using read-only permissions and
     # zero secrets so fork PRs execute safely against warm main GHA layer caches; only pushes to
     # main export (cache-to) GHA caches, keeping PR and merge_group runs read-only.
     name: docker-build (${{ matrix.target.name }})
-    needs: docker-changes
-    if: needs.docker-changes.outputs.has_targets == 'true'
+    needs: changes
+    if: needs.changes.outputs.docker_targets != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJson(needs.docker-changes.outputs.matrix) }}
+        target: ${{ fromJson(needs.changes.outputs.docker_targets) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -645,19 +573,19 @@ jobs:
     # or when no Docker targets changed (matrix skipped); fails if detection or any build fails or cancels.
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [docker-changes, docker-build]
+    needs: [changes, docker-build]
     if: always()
     steps:
       - name: Check Docker build results
         env:
-          CHANGES_RESULT: ${{ needs.docker-changes.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
           BUILD_RESULT: ${{ needs.docker-build.result }}
         run: |
           set -euo pipefail
-          echo "docker-changes: ${CHANGES_RESULT}"
+          echo "changes: ${CHANGES_RESULT}"
           echo "docker-build: ${BUILD_RESULT}"
           if [ "${CHANGES_RESULT}" != "success" ]; then
-            echo "::error::docker-changes did not succeed (result: ${CHANGES_RESULT})."
+            echo "::error::changes did not succeed (result: ${CHANGES_RESULT})."
             exit 1
           fi
           if [ "${BUILD_RESULT}" != "success" ] && [ "${BUILD_RESULT}" != "skipped" ]; then
@@ -665,67 +593,12 @@ jobs:
             exit 1
           fi
 
-  semantic-release-changes:
-    # Detects changes to release dependencies, .releaserc, or release/CI workflows on pull_request
-    # and merge_group events; always runs on pushes to main so release health stays continuously
-    # verified without adding Node 26 or full-history checkout cost to the `frontend` job.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      should_run: ${{ steps.changes.outputs.should_run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: ./.github/actions/budget
-
-      - name: Detect semantic-release relevant changes
-        id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: |
-          set -euo pipefail
-          should_run=false
-
-          if [ "$EVENT_NAME" = "push" ]; then
-            should_run=true
-          else
-            if [ -z "$BASE_SHA" ]; then
-              echo "::error::${EVENT_NAME} base SHA is empty."
-              exit 1
-            fi
-            if ! git cat-file -e "${BASE_SHA}^{commit}"; then
-              echo "::error::${EVENT_NAME} base commit ${BASE_SHA} is missing from git history."
-              exit 1
-            fi
-            changed_files="${RUNNER_TEMP}/semantic-release-changed-files.bin"
-            git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
-            while IFS= read -r -d '' file; do
-              [ -n "$file" ] || continue
-              case "$file" in
-                frontend/package.json|frontend/bun.lock|frontend/.releaserc|frontend/scripts/verify-semantic-release.sh|.github/workflows/release.yml|.github/workflows/ci.yml)
-                  should_run=true
-                  break
-                  ;;
-              esac
-            done < "$changed_files"
-          fi
-
-          echo "should_run=${should_run}" >> "$GITHUB_OUTPUT"
-          echo "semantic-release dry-run needed: ${should_run}"
-
-      - uses: ./.github/actions/budget
-        with:
-          seconds: 30
-
   semantic-release-dry-run:
     # Runs `npx semantic-release --dry-run --no-ci` under Node 26 (matching release.yml) against an
     # ephemeral local branch with a synthetic `fix:` commit, and asserts non-empty release notes.
     # Kept separate from `frontend` to preserve its shallow checkout and 90s/150s budget.
-    needs: semantic-release-changes
-    if: needs.semantic-release-changes.outputs.should_run == 'true'
+    needs: changes
+    if: needs.changes.outputs.semantic_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -759,19 +632,19 @@ jobs:
     # cleanly on unrelated PRs; fails if change detection or dry-run fails or cancels.
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [semantic-release-changes, semantic-release-dry-run]
+    needs: [changes, semantic-release-dry-run]
     if: always()
     steps:
       - name: Check semantic-release dry-run results
         env:
-          CHANGES_RESULT: ${{ needs.semantic-release-changes.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
           DRY_RUN_RESULT: ${{ needs.semantic-release-dry-run.result }}
         run: |
           set -euo pipefail
-          echo "semantic-release-changes: ${CHANGES_RESULT}"
+          echo "changes: ${CHANGES_RESULT}"
           echo "semantic-release-dry-run: ${DRY_RUN_RESULT}"
           if [ "${CHANGES_RESULT}" != "success" ]; then
-            echo "::error::semantic-release-changes did not succeed (result: ${CHANGES_RESULT})."
+            echo "::error::changes did not succeed (result: ${CHANGES_RESULT})."
             exit 1
           fi
           if [ "${DRY_RUN_RESULT}" != "success" ] && [ "${DRY_RUN_RESULT}" != "skipped" ]; then

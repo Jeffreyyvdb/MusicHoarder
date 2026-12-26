@@ -53,8 +53,14 @@ jobs:
         run: |
           [[ "$REPORT_ID" =~ ^lp_[a-z2-9]{10}$ ]] || { echo "invalid report id"; exit 1; }
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
       - name: Mark report triaging and fetch report data
         env:
+          PYTHONPATH: scripts
           LOOPING_URL: ${{ secrets.LOOPING_URL }}
           LOOPING_ADMIN_TOKEN: ${{ secrets.LOOPING_ADMIN_TOKEN }}
           OUT_DIR: ${{ runner.temp }}/looping-report
@@ -66,90 +72,18 @@ jobs:
           import json
           import os
           import sys
-          import urllib.request
 
-          base_url = os.environ["LOOPING_URL"].rstrip("/")
-          token = os.environ["LOOPING_ADMIN_TOKEN"]
+          from looping_mcp import LoopingClient
+
           report_id = os.environ["REPORT_ID"]
           out_dir = os.environ["OUT_DIR"]
-          mcp_url = f"{base_url}/mcp"
-          session_id = None
-          req_id = 0
-
-
-          def parse_mcp_body(raw: bytes, content_type: str) -> dict:
-              text = raw.decode("utf-8", errors="replace").strip()
-              if not text:
-                  return {}
-              if "text/event-stream" in content_type.lower():
-                  last_data = None
-                  for line in text.splitlines():
-                      if line.startswith("data:"):
-                          payload = line[len("data:"):].strip()
-                          if payload:
-                              last_data = payload
-                  if last_data is None:
-                      return {}
-                  return json.loads(last_data)
-              return json.loads(text)
-
-
-          def mcp_request(method: str, params: dict | None = None, is_notification: bool = False) -> dict:
-              global session_id, req_id
-              body: dict = {"jsonrpc": "2.0", "method": method}
-              if not is_notification:
-                  req_id += 1
-                  body["id"] = req_id
-              if params is not None:
-                  body["params"] = params
-
-              headers = {
-                  "Content-Type": "application/json",
-                  "Accept": "application/json, text/event-stream",
-                  "Authorization": f"Bearer {token}",
-              }
-              if session_id:
-                  headers["Mcp-Session-Id"] = session_id
-
-              request = urllib.request.Request(
-                  mcp_url,
-                  data=json.dumps(body).encode("utf-8"),
-                  headers=headers,
-                  method="POST",
-              )
-              with urllib.request.urlopen(request, timeout=30) as resp:
-                  sid = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
-                  if sid:
-                      session_id = sid
-                  raw = resp.read()
-                  return parse_mcp_body(raw, resp.headers.get("Content-Type", ""))
-
-
-          def call_tool(name: str, arguments: dict) -> dict:
-              res = mcp_request("tools/call", {"name": name, "arguments": arguments})
-              if "error" in res:
-                  raise RuntimeError(f"MCP tool {name} failed: {res['error']}")
-              result = res.get("result", {})
-              if result.get("isError"):
-                  raise RuntimeError(f"MCP tool {name} returned error: {result}")
-              return result
-
-
-          mcp_request(
-              "initialize",
-              {
-                  "protocolVersion": "2025-03-26",
-                  "capabilities": {},
-                  "clientInfo": {"name": "musichoarder-looping-fetch", "version": "1.0.0"},
-              },
-          )
-          mcp_request("notifications/initialized", is_notification=True)
+          looping = LoopingClient("musichoarder-looping-fetch")
 
           # Mark report as triaging before fetching.
-          call_tool("update_report", {"id": report_id, "status": "triaging"})
+          looping.call_tool("update_report", {"id": report_id, "status": "triaging"})
 
           # Fetch report payload (text + optional screenshot image).
-          report_result = call_tool("get_report", {"id": report_id})
+          report_result = looping.call_tool("get_report", {"id": report_id})
           text_chunks = []
           screenshot_file = None
           ext_map = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
@@ -173,7 +107,7 @@ jobs:
 
           # Fetch backend logs; degrade gracefully if the app has no containers configured.
           try:
-              logs_result = call_tool("get_logs", {"id": report_id})
+              logs_result = looping.call_tool("get_logs", {"id": report_id})
               log_chunks = [
                   item.get("text", "")
                   for item in logs_result.get("content", [])
@@ -700,85 +634,27 @@ jobs:
           PR_URL: ${{ steps.pr.outputs.pr_url }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
+          # From the workflow's own commit: the checkout may hold the untrusted fix, which must not
+          # get to run with the admin token.
+          client_dir=$(mktemp -d)
+          git show "$GITHUB_SHA:scripts/looping_mcp.py" > "$client_dir/looping_mcp.py"
+          PYTHONPATH="$client_dir" PYTHONSAFEPATH=1 python3 - <<'PY'
           import json
           import os
-          import urllib.request
 
-          base_url = os.environ["LOOPING_URL"].rstrip("/")
-          token = os.environ["LOOPING_ADMIN_TOKEN"]
-          report_id = os.environ["REPORT_ID"]
+          from looping_mcp import LoopingClient
+
           out_dir = os.environ["OUT_DIR"]
           issue_url = os.environ.get("ISSUE_URL", "").strip()
           pr_url = os.environ.get("PR_URL", "").strip()
-          mcp_url = f"{base_url}/mcp"
-          session_id = None
-          req_id = 0
 
           with open(os.path.join(out_dir, "triage-result.json"), "r", encoding="utf-8") as fp:
               triage_data = json.load(fp)
 
-
-          def parse_mcp_body(raw: bytes, content_type: str) -> dict:
-              text = raw.decode("utf-8", errors="replace").strip()
-              if not text:
-                  return {}
-              if "text/event-stream" in content_type.lower():
-                  last_data = None
-                  for line in text.splitlines():
-                      if line.startswith("data:"):
-                          payload = line[len("data:"):].strip()
-                          if payload:
-                              last_data = payload
-                  if last_data is None:
-                      return {}
-                  return json.loads(last_data)
-              return json.loads(text)
-
-
-          def mcp_request(method: str, params: dict | None = None, is_notification: bool = False) -> dict:
-              global session_id, req_id
-              body: dict = {"jsonrpc": "2.0", "method": method}
-              if not is_notification:
-                  req_id += 1
-                  body["id"] = req_id
-              if params is not None:
-                  body["params"] = params
-
-              headers = {
-                  "Content-Type": "application/json",
-                  "Accept": "application/json, text/event-stream",
-                  "Authorization": f"Bearer {token}",
-              }
-              if session_id:
-                  headers["Mcp-Session-Id"] = session_id
-
-              request = urllib.request.Request(
-                  mcp_url,
-                  data=json.dumps(body).encode("utf-8"),
-                  headers=headers,
-                  method="POST",
-              )
-              with urllib.request.urlopen(request, timeout=30) as resp:
-                  sid = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
-                  if sid:
-                      session_id = sid
-                  raw = resp.read()
-                  return parse_mcp_body(raw, resp.headers.get("Content-Type", ""))
-
-
-          mcp_request(
-              "initialize",
-              {
-                  "protocolVersion": "2025-03-26",
-                  "capabilities": {},
-                  "clientInfo": {"name": "musichoarder-looping-publish", "version": "1.0.0"},
-              },
-          )
-          mcp_request("notifications/initialized", is_notification=True)
+          looping = LoopingClient("musichoarder-looping-publish")
 
           args: dict = {
-              "id": report_id,
+              "id": os.environ["REPORT_ID"],
               "status": triage_data["status"],
               "summary": triage_data["summary"],
           }
@@ -787,9 +663,7 @@ jobs:
           if pr_url:
               args["prUrl"] = pr_url
 
-          res = mcp_request("tools/call", {"name": "update_report", "arguments": args})
-          if "error" in res or res.get("result", {}).get("isError"):
-              raise RuntimeError(f"MCP update_report failed: {res}")
+          looping.call_tool("update_report", args)
           PY
 
   # A run that failed anywhere would leave the report on "triaging" in the inbox: put it back to new.
@@ -806,84 +680,24 @@ jobs:
         run: |
           [[ "$REPORT_ID" =~ ^lp_[a-z2-9]{10}$ ]] || { echo "invalid report id"; exit 1; }
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
       - name: Set the report back to new
         env:
+          PYTHONPATH: scripts
           LOOPING_URL: ${{ secrets.LOOPING_URL }}
           LOOPING_ADMIN_TOKEN: ${{ secrets.LOOPING_ADMIN_TOKEN }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json
           import os
-          import urllib.request
 
-          base_url = os.environ["LOOPING_URL"].rstrip("/")
-          token = os.environ["LOOPING_ADMIN_TOKEN"]
-          mcp_url = f"{base_url}/mcp"
-          session_id = None
-          req_id = 0
+          from looping_mcp import LoopingClient
 
+          looping = LoopingClient("musichoarder-looping-reopen")
 
-          def parse_mcp_body(raw: bytes, content_type: str) -> dict:
-              text = raw.decode("utf-8", errors="replace").strip()
-              if not text:
-                  return {}
-              if "text/event-stream" in content_type.lower():
-                  last_data = None
-                  for line in text.splitlines():
-                      if line.startswith("data:"):
-                          payload = line[len("data:"):].strip()
-                          if payload:
-                              last_data = payload
-                  if last_data is None:
-                      return {}
-                  return json.loads(last_data)
-              return json.loads(text)
-
-
-          def mcp_request(method: str, params: dict | None = None, is_notification: bool = False) -> dict:
-              global session_id, req_id
-              body: dict = {"jsonrpc": "2.0", "method": method}
-              if not is_notification:
-                  req_id += 1
-                  body["id"] = req_id
-              if params is not None:
-                  body["params"] = params
-
-              headers = {
-                  "Content-Type": "application/json",
-                  "Accept": "application/json, text/event-stream",
-                  "Authorization": f"Bearer {token}",
-              }
-              if session_id:
-                  headers["Mcp-Session-Id"] = session_id
-
-              request = urllib.request.Request(
-                  mcp_url,
-                  data=json.dumps(body).encode("utf-8"),
-                  headers=headers,
-                  method="POST",
-              )
-              with urllib.request.urlopen(request, timeout=30) as resp:
-                  sid = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
-                  if sid:
-                      session_id = sid
-                  raw = resp.read()
-                  return parse_mcp_body(raw, resp.headers.get("Content-Type", ""))
-
-
-          mcp_request(
-              "initialize",
-              {
-                  "protocolVersion": "2025-03-26",
-                  "capabilities": {},
-                  "clientInfo": {"name": "musichoarder-looping-reopen", "version": "1.0.0"},
-              },
-          )
-          mcp_request("notifications/initialized", is_notification=True)
-
-          args = {"id": os.environ["REPORT_ID"], "status": "new"}
-          res = mcp_request("tools/call", {"name": "update_report", "arguments": args})
-          if "error" in res or res.get("result", {}).get("isError"):
-              raise RuntimeError(f"MCP update_report failed: {res}")
+          looping.call_tool("update_report", {"id": os.environ["REPORT_ID"], "status": "new"})
           PY

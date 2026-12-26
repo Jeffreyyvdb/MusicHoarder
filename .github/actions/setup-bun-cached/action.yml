@@ -1,8 +1,8 @@
 name: Setup Bun (cached)
 # Installs Bun, restores a per-project install cache (isolated via BUN_INSTALL_CACHE_DIR so a job
 # installing multiple Bun projects never overwrites one project's cache with another's), and
-# optionally runs `bun install --frozen-lockfile`.
-description: Set up Bun, restore its per-project install cache, and optionally install dependencies.
+# runs `bun install --frozen-lockfile`.
+description: Set up Bun, restore its per-project install cache, and install dependencies.
 inputs:
   working-directory:
     description: Directory containing bun.lock and package.json.
@@ -12,10 +12,6 @@ inputs:
     description: Pinned Bun version passed to oven-sh/setup-bun (and used by the retrying fallback).
     required: false
     default: '1.4.5'
-  install:
-    description: Whether to run `bun install --frozen-lockfile` inside working-directory.
-    required: false
-    default: 'true'
   read-only-cache:
     description: When 'true', restore existing caches without saving new entries post-job (non-main runs are always read-only).
     required: false
@@ -39,12 +35,7 @@ runs:
       run: |
         set -euo pipefail
 
-        version="${BUN_VERSION#bun-}"
-        version="${version#v}"
-        if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-          echo "::error::Fallback Bun download requires an exact semver bun-version (got '${BUN_VERSION}')."
-          exit 1
-        fi
+        version="$BUN_VERSION"
 
         case "$(uname -s)" in
           Linux) os="linux" ;;
@@ -130,7 +121,6 @@ runs:
       run: echo "BUN_INSTALL_CACHE_DIR=$HOME/.bun/install/cache/$WORKING_DIR" >> "$GITHUB_ENV"
 
     - name: Install dependencies
-      if: inputs.install == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: bun install --frozen-lockfile
