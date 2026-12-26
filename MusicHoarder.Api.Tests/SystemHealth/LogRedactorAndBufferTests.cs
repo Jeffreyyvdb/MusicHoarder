@@ -53,6 +53,34 @@ public class LogRedactorAndBufferTests
         Assert.Contains(LogRedactor.RedactedPlaceholder, redacted);
     }
 
+    [Theory]
+    [InlineData("Login link sent to someone.else+tag@mail.example.org", "someone.else+tag@mail.example.org")]
+    [InlineData("Host=db;Username=app;Password=hunter2hunter2;Database=music", "hunter2hunter2")]
+    [InlineData("Host=db;Pwd='two words; here';Database=music", "two words; here")]
+    [InlineData("{\"password\": \"json-hunter2\"}", "json-hunter2")]
+    public void Redactor_scrubs_emails_and_connection_string_passwords(string line, string secret)
+    {
+        var redacted = new LogRedactor().Redact(line);
+
+        Assert.DoesNotContain(secret, redacted);
+        Assert.Contains(LogRedactor.RedactedPlaceholder, redacted);
+    }
+
+    [Fact]
+    public void Redactor_picks_up_a_secret_that_changes_at_runtime()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Slskd:ApiKey"] = "first-value-123" })
+            .Build();
+        var redactor = new LogRedactor(config);
+        Assert.DoesNotContain("first-value-123", redactor.Redact("key first-value-123"));
+
+        config["Slskd:ApiKey"] = "second-value-456";
+        config.Reload();
+
+        Assert.DoesNotContain("second-value-456", redactor.Redact("key second-value-456"));
+    }
+
     [Fact]
     public void Buffer_provider_excludes_ConsoleMagicLinkSender_and_HostingDiagnostics()
     {

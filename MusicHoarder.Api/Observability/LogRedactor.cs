@@ -1,10 +1,11 @@
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Primitives;
 
 namespace MusicHoarder.Api.Observability;
 
 /// <summary>
-/// Scrubs credentials, API keys, cookies, authorization headers, and magic-link / invite / share
-/// tokens from log messages and diagnostic exports before they are stored in memory or written
+/// Scrubs credentials, API keys, cookies, authorization headers, magic-link / invite / share
+/// tokens, and email addresses from log messages and diagnostic exports before they are stored in memory or written
 /// into a support bundle.
 /// </summary>
 public sealed partial class LogRedactor
@@ -45,7 +46,7 @@ public sealed partial class LogRedactor
     private readonly Func<IEnumerable<string>>? _dynamicSecretSource;
 
     public LogRedactor(IConfiguration? configuration = null)
-        : this(configuration is null ? null : () => ExtractConfiguredSecrets(configuration))
+        : this(configuration is null ? null : CachedSecrets(configuration))
     {
     }
 
@@ -88,6 +89,7 @@ public sealed partial class LogRedactor
         result = UrlCredentialsRegex().Replace(result, $"$1{RedactedPlaceholder}@");
         result = YouTubeCookieRegex().Replace(result, $"$1={RedactedPlaceholder}");
         result = KnownSecretPrefixRegex().Replace(result, RedactedPlaceholder);
+        result = EmailAddressRegex().Replace(result, RedactedPlaceholder);
 
         return result;
     }
@@ -111,6 +113,27 @@ public sealed partial class LogRedactor
         }
 
         return UrlCredentialsRegex().Replace(url.Trim(), $"$1{RedactedPlaceholder}@");
+    }
+
+    /// <summary>Reads the secrets again only after the configuration reloads: this runs for every log line.</summary>
+    private static Func<IEnumerable<string>> CachedSecrets(IConfiguration configuration)
+    {
+        (IChangeToken Reloaded, string[] Secrets)? cached = null;
+        var gate = new Lock();
+        return () =>
+        {
+            lock (gate)
+            {
+                if (cached is not { } current || current.Reloaded.HasChanged)
+                {
+                    // The token comes first, so a reload during the read is noticed on the next line.
+                    var reloaded = configuration.GetReloadToken();
+                    current = (reloaded, ExtractConfiguredSecrets(configuration).ToArray());
+                    cached = current;
+                }
+                return current.Secrets;
+            }
+        };
     }
 
     private static IEnumerable<string> ExtractConfiguredSecrets(IConfiguration configuration)
@@ -161,7 +184,7 @@ public sealed partial class LogRedactor
     [GeneratedRegex(@"(?i)([?&](?:token|code|api[_-]?key|apikey|key|secret|password|client_secret|access_token|refresh_token|sig|signature))=([^&\s""'<>]+)")]
     private static partial Regex SensitiveQueryParamRegex();
 
-    [GeneratedRegex(@"(?i)\b(api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|resend[_-]?key|acoustid[_-]?key|slskd[_-]?api[_-]?key)(\s*[=:]\s*""?)([^\s&""',;}\]]+)")]
+    [GeneratedRegex(@"(?i)\b(api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|resend[_-]?key|acoustid[_-]?key|slskd[_-]?api[_-]?key|password|passwd|pwd)(""?\s*[=:]\s*)(""[^""]*""|'[^']*'|[^\s&""',;}\]]+)")]
     private static partial Regex SensitiveKeyValueRegex();
 
     [GeneratedRegex(@"(?i)(/(?:api/)?(?:invite|share|magic|auth/verify|auth/consume))/([A-Za-z0-9._~-]{6,})")]
@@ -175,4 +198,7 @@ public sealed partial class LogRedactor
 
     [GeneratedRegex(@"\b(?:re_[A-Za-z0-9_]{12,}|sk-(?:or-v1-|proj-)?[A-Za-z0-9_-]{16,})\b")]
     private static partial Regex KnownSecretPrefixRegex();
+
+    [GeneratedRegex(@"(?i)(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+")]
+    private static partial Regex EmailAddressRegex();
 }
