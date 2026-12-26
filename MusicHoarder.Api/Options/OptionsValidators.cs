@@ -41,6 +41,9 @@ public sealed class MusicEnricherOptionsValidator : IValidateOptions<MusicEnrich
                 errors.Add("MusicEnricher:DownloadDirectory must lie inside the configured AllowedPathRoots.");
         }
 
+        if (!Library.LibraryPathTemplate.TryParse(o.LibraryPathTemplate, out _, out var templateError))
+            errors.Add($"MusicEnricher:LibraryPathTemplate is not valid. {templateError}");
+
         if (o.StorageMode == StorageMode.Hosted)
             errors.AddRange(HostedStorageErrors(o));
 

@@ -110,6 +110,41 @@ export async function findShareLink(
   return hit ? toLink(hit) : null;
 }
 
+/**
+ * Persists an expiration change on an existing active share link via `POST /api/shares` and updates
+ * the in-memory share link cache so subsequent lookups see the saved expiration immediately.
+ */
+export async function updateShareLinkExpiration(opts: {
+  known: ShareLink;
+  songId?: number;
+  playlistId?: number;
+  scope: ShareScope;
+  expiresAtUtc?: string | null;
+  clearExpiration?: boolean;
+}): Promise<ShareLink> {
+  const expiration: ShareExpirationOptions = opts.clearExpiration
+    ? { clearExpiration: true }
+    : { expiresAtUtc: opts.expiresAtUtc ?? null };
+  const share =
+    opts.scope === 'playlist'
+      ? await createPlaylistShare(opts.known.playlistId ?? opts.playlistId!, undefined, expiration)
+      : await createSongShare(opts.known.songId ?? opts.songId!, opts.scope, undefined, expiration);
+  if (listed) {
+    const prev = listed.promise;
+    listed = {
+      at: Date.now(),
+      promise: prev.then((items) => {
+        const idx = items.findIndex((s) => s.id === share.id || s.token === share.token);
+        if (idx === -1) return [...items, share];
+        const next = items.slice();
+        next[idx] = share;
+        return next;
+      })
+    };
+  }
+  return toLink(share);
+}
+
 async function mint(
   target: { songId?: number; playlistId?: number; scope: ShareScope },
   skin: 'hardware' | 'default',

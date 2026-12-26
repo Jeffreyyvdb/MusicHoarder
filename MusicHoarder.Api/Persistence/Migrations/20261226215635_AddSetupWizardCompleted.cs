@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261226171343_AddSetupWizardCompleted : Migration
+public partial class _20261226215635_AddSetupWizardCompleted : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

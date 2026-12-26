@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Settings;
@@ -30,7 +31,12 @@ public sealed record EffectiveSettings(
     bool LyricsAutoSyncChosen = false,
     bool AutoDownloadMusicVideos = false,
     bool AutomaticExplicitUpgradesEnabled = true,
-    bool SetupWizardCompleted = false);
+    bool SetupWizardCompleted = false,
+    LibraryPathTemplate? ChosenLibraryPath = null)
+{
+    /// <summary>How folders and files in the destination are named.</summary>
+    public LibraryPathTemplate LibraryPath => ChosenLibraryPath ?? LibraryPathTemplate.Default;
+}
 
 /// <summary>
 /// All fields optional; null means "leave the existing override in place". Callers that need to
@@ -52,4 +58,5 @@ public sealed record RuntimeSettingsUpdate
     public bool? AutoDownloadMusicVideos { get; init; }
     public bool? AutomaticExplicitUpgradesEnabled { get; init; }
     public bool? SetupWizardCompleted { get; init; }
+    public LibraryPathTemplate? LibraryPath { get; init; }
 }

@@ -471,6 +471,8 @@ public class PipelinePurgeServiceTests
     /// <summary>Asks for a stop at the first file it deletes.</summary>
     private sealed class StoppingCleaner(ILibraryDestinationCleaner inner, CancellationTokenSource stop) : ILibraryDestinationCleaner
     {
+        public void PruneFolder(string folder, string destinationRoot) => throw new NotSupportedException();
+
         public void DeleteManagedPathAndPrune(string path, string destinationRoot)
         {
             stop.Cancel();
@@ -481,6 +483,8 @@ public class PipelinePurgeServiceTests
     private sealed class RecordingCleaner(MusicHoarderDbContext db, AudioAsset asset) : ILibraryDestinationCleaner
     {
         public (bool RowsSaved, bool ClaimHeld)? AtDelete { get; private set; }
+
+        public void PruneFolder(string folder, string destinationRoot) => throw new NotSupportedException();
 
         public void DeleteManagedPathAndPrune(string path, string destinationRoot)
         {
@@ -501,6 +505,8 @@ public class PipelinePurgeServiceTests
 
     private sealed class ThrowingCleaner : ILibraryDestinationCleaner
     {
+        public void PruneFolder(string folder, string destinationRoot) => throw new NotSupportedException();
+
         public void DeleteManagedPathAndPrune(string path, string destinationRoot)
             => throw new IOException("simulated permission error");
     }
@@ -508,6 +514,8 @@ public class PipelinePurgeServiceTests
     private sealed class PauseRecordingCleaner(JobManager jobs) : ILibraryDestinationCleaner
     {
         public bool AllPausedAtDelete { get; private set; }
+
+        public void PruneFolder(string folder, string destinationRoot) => throw new NotSupportedException();
 
         public void DeleteManagedPathAndPrune(string path, string destinationRoot)
             => AllPausedAtDelete = new[] { JobType.Scan, JobType.Fingerprint, JobType.Enrich, JobType.Build }

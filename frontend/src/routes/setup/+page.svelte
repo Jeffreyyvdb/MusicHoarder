@@ -471,7 +471,7 @@
         class="border-destructive/40 bg-destructive/10 mx-auto max-w-lg rounded-2xl border p-6 text-center"
         role="alert"
       >
-        <XCircle class="text-destructive mx-auto mb-3 size-8" aria-hidden="true" />
+        <XCircle class="text-destructive-text mx-auto mb-3 size-8" aria-hidden="true" />
         <h1 class="text-lg font-semibold">Unable to load setup wizard</h1>
         <p class="text-muted-foreground mt-1 text-sm">{loadError}</p>
         <div class="mt-4 flex justify-center gap-2">
@@ -506,7 +506,7 @@
 
       {#if preflight?.overlapError}
         <div
-          class="border-destructive/40 bg-destructive/10 text-destructive mb-5 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm"
+          class="border-destructive/40 bg-destructive/10 text-destructive-text mb-5 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm"
           role="alert"
         >
           <XCircle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -583,7 +583,7 @@
                   <span
                     class={pill.ok
                       ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
-                      : 'bg-destructive/15 text-destructive inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
+                      : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
                   >
                     {#if pill.ok}
                       <CheckCircle2 class="size-3" aria-hidden="true" />
@@ -659,7 +659,7 @@
                 <span
                   class={pill.ok
                     ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
-                    : 'bg-destructive/15 text-destructive inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
+                    : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
                 >
                   {#if pill.ok}
                     <CheckCircle2 class="size-3" aria-hidden="true" />
@@ -733,7 +733,7 @@
                 <span
                   class={pill.ok
                     ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
-                    : 'bg-destructive/15 text-destructive inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
+                    : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
                 >
                   {#if pill.ok}
                     <CheckCircle2 class="size-3" aria-hidden="true" />

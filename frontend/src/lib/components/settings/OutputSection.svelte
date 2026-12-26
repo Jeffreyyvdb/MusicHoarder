@@ -15,6 +15,7 @@
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
   import SettingsFailedBanner from '#lib/components/settings/SettingsFailedBanner.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
+  import LibraryPathCard from '#lib/components/settings/LibraryPathCard.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -206,7 +207,7 @@
   {#snippet outputFooter()}
     <p>
       Where your organized music library is saved after tracks are matched and tagged, arranged by
-      artist, album, and track number.
+      artist and album.
     </p>
     <p class="mt-1">
       Unpinned folders can be changed live without restarting the server while no scan or library
@@ -224,6 +225,10 @@
       onSaved={() => void settingsState.retrySettings(true)}
     />
   </GroupedList.Section>
+
+  {#if settingsState.settings?.libraryOutput}
+    <LibraryPathCard {settingsState} saved={settingsState.settings.libraryOutput} />
+  {/if}
 
   <!-- An API too old to report the setting would ignore the switch, so it is not offered there. -->
   {#if offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}

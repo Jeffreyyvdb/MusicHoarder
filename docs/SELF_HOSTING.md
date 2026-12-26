@@ -115,6 +115,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `SCAN_SETTLE_SECONDS` | `60` | How long a file must sit untouched before a scan will index it, so a scan landing mid-copy doesn't index a half-written file. `0` disables the guard. |
 | `STREAM_CACHE_MAX_MB` | `8192` | Most disk space, in MB, for songs decoded for players that cannot play the original file (Opus on an iPhone). A four-minute song takes 46 MB until it is evicted, least recently played first. It lives inside the API container, always leaves 5 GB of the disk free, and is emptied on restart. `0` turns it off, which limits how many people can listen that way at once. |
 | `ENABLE_BUILD_NEEDS_REVIEW` | `false` | When `true`, also writes "needs review" tracks into the destination folder. |
+| `LIBRARY_PATH_TEMPLATE` | — (`Artist/2024 - Album/01 - Title.flac`) | How folders and files in the destination are named. See [Folder and file names](#folder-and-file-names). |
 | `STORAGE_MODE` | `Folders` | `Folders` writes tagged copies into `MUSIC_DESTINATION_PATH`; `Hosted` stores each download once in the content store with tags in Postgres (for instances without a folder-reading media server). In `Hosted`, accounts share stored files: a song also moves to a better file of the same recording once the instance has one. |
 | `ENABLE_AUDIO_ASSET_ADOPTION` | `false` | When `true`, adopts existing source files into the content store without moving or modifying them. |
 | `AUDIO_ASSET_ADOPTION_CONCURRENCY` | `2` | Worker concurrency for audio asset adoption. |
@@ -141,6 +142,25 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_HEADERS` | — / `grpc` / — | Optional OpenTelemetry export to any OTLP receiver. Blank endpoint → off. |
 | `PUBLIC_LOOPING_URL` | — | Optional [Looping](https://github.com/Jeffreyyvdb/looping) problem-report inbox origin. Blank loads nothing. |
 | `WEBMCP_ORIGIN_TRIAL_TOKEN` | — | Optional Chrome origin-trial token for WebMCP, registered for your instance's origin. Lets an AI agent in Chrome search, play and manage playlists in an open MusicHoarder tab. |
+
+#### Folder and file names
+
+`LIBRARY_PATH_TEMPLATE` is one template for the whole path below the destination folder. Each `/` starts a new folder, the last part is the file name, and the extension is added for you. An admin can also set it under **Settings → Library output**, with a live preview and without a restart. That choice overrides the variable.
+
+| Template | Result |
+|---|---|
+| `{albumartist}/[{year} - ]{album}/[[{disc}-]{track} - ]{title}` (the default) | `Artist/2024 - Album/01 - Title.flac` |
+| `{albumartist}/[{year} - ]{album}/{title}` | `Artist/2024 - Album/Title.flac` |
+| `{albumartist}/{album}[ ({year})]/[{track:000}. ]{artist} - {title}` | `Artist/Album (2024)/001. Artist - Title.flac` |
+
+- The placeholders are `{albumartist}`, `{album}`, `{year}`, `{disc}`, `{track}`, `{title}` and `{artist}` (the track's own artist). `{disc}` has a value only on albums with more than one disc.
+- A part in `[ ]` is left out when a value in it is missing. `{year}`, `{disc}` and `{track}` must be in `[ ]`, because not every track has them.
+- `{track}` has two digits. `{track:000}` has three. `{disc}` takes the same form.
+- `\[`, `\]`, `\{` and `\}` write those characters themselves.
+- The folders need `{albumartist}` and `{album}`, and can also use `{year}`. The other placeholders work only in the file name, so that an album stays in one folder. The file name needs `{title}`.
+- When two tracks would get the same path, one of them gets its track number in front, or a counter such as `(2)`.
+
+After a change, the next library build moves the files already in the destination to their new paths. It takes an album's cover along, removes folders that are then empty, and does not change or overwrite any file. Other files you put in an album folder stay where they are. A newly built track does replace a file that is already at its exact path and that MusicHoarder does not know, as it always has, so that a new database can take over an existing library folder.
 
 ### Tier 2: Runtime integrations (Settings UI, with optional `.env` pinning)
 

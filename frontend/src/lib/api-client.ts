@@ -3303,12 +3303,46 @@ export interface SettingsUpdateRequest {
   };
   lyricsTranscription?: { autoSync?: boolean };
   setupWizardCompleted?: boolean;
+  libraryOutput?: { pathTemplate?: string };
 }
 
 export async function updateSettings(update: SettingsUpdateRequest): Promise<void> {
   await requestJson<unknown>('/api/settings', {
     method: 'PUT',
     body: JSON.stringify(update)
+  });
+}
+
+/** What a path template makes of a few made-up tracks, or why it cannot be used. */
+export interface LibraryPathExample {
+  error: string | null;
+  paths: string[];
+}
+
+export async function fetchLibraryPathExample(
+  pathTemplate: string,
+  signal?: AbortSignal
+): Promise<LibraryPathExample> {
+  return requestJson<LibraryPathExample>('/api/settings/library-path/example', {
+    method: 'POST',
+    body: JSON.stringify({ pathTemplate }),
+    signal
+  });
+}
+
+export interface LibraryPathChanges {
+  /** How many library files get another path. */
+  files: number;
+  /** How many of those get a number or counter, because another track has the name. */
+  separated: number;
+  examples: { from: string; to: string }[];
+}
+
+/** What saving a path template would move. Moves nothing. */
+export async function fetchLibraryPathChanges(pathTemplate: string): Promise<LibraryPathChanges> {
+  return requestJson<LibraryPathChanges>('/api/settings/library-path/changes', {
+    method: 'POST',
+    body: JSON.stringify({ pathTemplate })
   });
 }
 

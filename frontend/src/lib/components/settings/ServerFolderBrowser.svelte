@@ -169,7 +169,7 @@
   <!-- Warning / error notice -->
   {#if error}
     <div
-      class="border-destructive/30 bg-destructive/10 text-destructive flex items-start gap-2 border-b px-3.5 py-2.5 text-xs"
+      class="border-destructive/30 bg-destructive/10 text-destructive-text flex items-start gap-2 border-b px-3.5 py-2.5 text-xs"
       role="alert"
     >
       <AlertCircle class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

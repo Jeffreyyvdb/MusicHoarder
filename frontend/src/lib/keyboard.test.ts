@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ALLOW_GLOBAL_SHORTCUTS_ATTR,
   canTogglePlaybackWithSpace,
   canTriggerCharacterShortcut,
   isApplePlatform,
@@ -39,7 +40,9 @@ function fakeElement(opts: {
   isContentEditable?: boolean;
   matchesClosest?: Record<string, Element | null>;
   containsEl?: Element | null;
+  attributes?: string[];
 }) {
+  const attrs = new Set(opts.attributes);
   return {
     tagName: opts.tagName ?? 'DIV',
     isContentEditable: opts.isContentEditable ?? false,
@@ -49,7 +52,8 @@ function fakeElement(opts: {
       }
       return null;
     },
-    contains: (el: Element | null) => opts.containsEl != null && el === opts.containsEl
+    contains: (el: Element | null) => opts.containsEl != null && el === opts.containsEl,
+    hasAttribute: (name: string) => attrs.has(name)
   } as unknown as Element;
 }
 
@@ -178,6 +182,61 @@ describe('canTriggerCharacterShortcut', () => {
       querySelectorAll: () => [hostingDialog]
     });
     expect(canTriggerCharacterShortcut(keydown({ key: 'k' }), { owner })).toBe(false);
+  });
+
+  it('ignores exempt dialogs only when allowExemptDialogs is true and still blocks nested non-exempt dialogs', () => {
+    const exemptDialog = fakeElement({ attributes: [ALLOW_GLOBAL_SHORTCUTS_ATTR] });
+    const nestedDialog = fakeElement({});
+    const targetInExempt = fakeElement({ matchesClosest: { '[role="dialog"]': exemptDialog } });
+    const targetInNested = fakeElement({ matchesClosest: { '[role="dialog"]': nestedDialog } });
+
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) =>
+        selector.includes('[role="dialog"]') ? exemptDialog : null,
+      querySelectorAll: () => [exemptDialog]
+    });
+
+    // View-scoped callers (default allowExemptDialogs: false) stay blocked by Now Playing.
+    expect(canTriggerCharacterShortcut(keydown({ key: 's', target: targetInExempt }))).toBe(false);
+    expect(canTriggerCharacterShortcut(keydown({ key: 'h' }))).toBe(false);
+
+    // Callers that opt in allow shortcuts when only the exempt dialog is open.
+    expect(
+      canTriggerCharacterShortcut(keydown({ key: 'n', target: targetInExempt }), {
+        allowExemptDialogs: true
+      })
+    ).toBe(true);
+    expect(canTriggerCharacterShortcut(keydown({ key: 'n' }), { allowExemptDialogs: true })).toBe(
+      true
+    );
+
+    // A non-exempt dialog opened over the exempt dialog blocks shortcuts again.
+    vi.stubGlobal('document', {
+      querySelector: () => null,
+      querySelectorAll: () => [exemptDialog, nestedDialog]
+    });
+    expect(
+      canTriggerCharacterShortcut(keydown({ key: 'n', target: targetInExempt }), {
+        allowExemptDialogs: true
+      })
+    ).toBe(false);
+    expect(
+      canTriggerCharacterShortcut(keydown({ key: 'n', target: targetInNested }), {
+        allowExemptDialogs: true
+      })
+    ).toBe(false);
+
+    // An open menu over an exempt dialog still blocks.
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) =>
+        selector.includes('[role="menu"]') ? ({} as Element) : null,
+      querySelectorAll: () => [exemptDialog]
+    });
+    expect(
+      canTriggerCharacterShortcut(keydown({ key: 'n', target: targetInExempt }), {
+        allowExemptDialogs: true
+      })
+    ).toBe(false);
   });
 });
 
@@ -466,5 +525,64 @@ describe('resolveGlobalPlaybackShortcut', () => {
     ).toBeNull();
     expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', metaKey: true }))).toBeNull();
     expect(resolveGlobalPlaybackShortcut(keydown({ key: 'r', ctrlKey: true }))).toBeNull();
+  });
+
+  it('resolves all global shortcuts inside an exempt dialog and blocks when a secondary dialog opens over it', () => {
+    const nowPlayingDialog = fakeElement({ attributes: [ALLOW_GLOBAL_SHORTCUTS_ATTR] });
+    const secondaryDialog = fakeElement({});
+    const target = fakeElement({ matchesClosest: { '[role="dialog"]': nowPlayingDialog } });
+
+    vi.stubGlobal('document', {
+      querySelector: () => null,
+      querySelectorAll: () => [nowPlayingDialog]
+    });
+
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', target }))).toBe('nextTrack');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'p', target }))).toBe('previousTrack');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'j', target }))).toBe('seekBackward');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'l', target }))).toBe('seekForward');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'm', target }))).toBe('toggleMute');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'S', shiftKey: true, target }))).toBe(
+      'toggleShuffle'
+    );
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'r', target }))).toBe('cycleRepeat');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true, target }))).toBe(
+      'volumeUp'
+    );
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowDown', shiftKey: true, target }))
+    ).toBe('volumeDown');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', target }))).toBe('openSearch');
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '?', shiftKey: true, target }))).toBe(
+      'toggleShortcutHelp'
+    );
+
+    // Still respects defaultPrevented (e.g. VideoWatchTab capture-phase M handler) inside Now Playing.
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'm', target, defaultPrevented: true }))
+    ).toBeNull();
+
+    // Still respects shortcutPrefs.enabled inside Now Playing (WCAG 2.2 SC 2.1.4).
+    shortcutPrefs.setEnabled(false);
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', target }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true, target }))).toBe(
+      'volumeUp'
+    );
+    shortcutPrefs.setEnabled(true);
+
+    // Secondary modal opened over Now Playing blocks single-character and Shift+Arrow shortcuts.
+    vi.stubGlobal('document', {
+      querySelector: () => null,
+      querySelectorAll: () => [nowPlayingDialog, secondaryDialog]
+    });
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: 'n', target }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', target }))).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '?', target }))).toBeNull();
+    expect(
+      resolveGlobalPlaybackShortcut(keydown({ key: 'ArrowUp', shiftKey: true, target }))
+    ).toBeNull();
+    expect(resolveGlobalPlaybackShortcut(keydown({ key: '/', metaKey: true, target }))).toBe(
+      'toggleShortcutHelp'
+    );
   });
 });

@@ -130,6 +130,14 @@ public interface ILibraryScopeResolver
         MusicHoarderDbContext db, int songId, CancellationToken ct);
 
     /// <summary>
+    /// Resolves song media authorization for an explicit <paramref name="userId"/> (used by
+    /// short-lived signed Cast stream/cover URLs where no browser session cookie is sent).
+    /// </summary>
+    Task<SongMediaRef?> ResolveSongMediaForUserAsync(
+        MusicHoarderDbContext db, Guid userId, int songId, CancellationToken ct) =>
+        Task.FromResult<SongMediaRef?>(null);
+
+    /// <summary>
     /// Lightweight point lookup for endpoints that only need authorization and ownership slice
     /// (such as video info/stream and like/unlike) — avoids fetching any song content columns on
     /// owned rows and projects only grant-matching fields on shared rows.
@@ -206,6 +214,43 @@ public sealed class LibraryScopeResolver(
             s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
             s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
             s.Extension, s.Bitrate), ct);
+
+    public async Task<SongMediaRef?> ResolveSongMediaForUserAsync(
+        MusicHoarderDbContext db, Guid userId, int songId, CancellationToken ct)
+    {
+        if (userId == Guid.Empty)
+            return null;
+
+        var own = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == songId && s.OwnerUserId == userId && s.DeletedAtUtc == null)
+            .Select(s => new SongMediaRef(
+                s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
+                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
+                s.Extension, s.Bitrate))
+            .FirstOrDefaultAsync(ct);
+        if (own is not null)
+            return own;
+
+        var sets = await grants.ResolveAsync(db, userId, ct);
+        if (sets.Count == 0)
+            return null;
+
+        var row = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null && !s.IsDuplicate && !s.IsSynthetic)
+            .Select(WithGrantColumns(s => new SongMediaRef(
+                s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
+                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
+                s.Extension, s.Bitrate)))
+            .FirstOrDefaultAsync(ct);
+        if (row is null)
+            return null;
+
+        var set = sets.FirstOrDefault(x => x.OwnerUserId == row.OwnerUserId);
+        if (set is null || !SharedLibraryGrantResolver.Matches(set, row.LibraryBuildStatus, row.AlbumArtist, row.Artist, row.Album))
+            return null;
+
+        return row.Song;
+    }
 
     public async Task<LibrarySlice?> ResolveSongSliceAsync(
         MusicHoarderDbContext db, int songId, CancellationToken ct) =>

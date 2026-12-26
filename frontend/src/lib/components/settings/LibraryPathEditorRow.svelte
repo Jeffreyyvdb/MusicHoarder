@@ -215,7 +215,7 @@
       {:else if roleHealth}
         <div class="flex flex-wrap items-center gap-2 text-xs">
           {#if roleHealth.error}
-            <span class="text-destructive inline-flex items-center gap-1">
+            <span class="text-destructive-text inline-flex items-center gap-1">
               <XCircle class="size-3.5 shrink-0" aria-hidden="true" />
               {roleHealth.error}
             </span>
