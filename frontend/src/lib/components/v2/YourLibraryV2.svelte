@@ -39,6 +39,7 @@
     Plus,
     Search,
     Shuffle,
+    UsersRound,
     X,
     FileUp
   } from '@lucide/svelte';
@@ -539,7 +540,9 @@
 
   // ── quick-play & shared context menu ───────────────────────────────────────
   function isPinnedItem(item: LibraryFeedItem): item is LibraryPinnedItem {
-    return item.kind === 'pinned-liked' || item.kind === 'pinned-local';
+    return (
+      item.kind === 'pinned-liked' || item.kind === 'pinned-local' || item.kind === 'pinned-shared'
+    );
   }
 
   function isPlayable(item: LibraryFeedItem): boolean {
@@ -678,6 +681,17 @@
       )}
     >
       <Heart class={iconClass} fill="currentColor" />
+    </div>
+  {:else if item.kind === 'pinned-shared'}
+    <div
+      aria-hidden="true"
+      class={cn(
+        'grid shrink-0 place-items-center bg-linear-to-br from-sky-400 via-sky-600 to-sky-950 text-white shadow-sm',
+        sizeClass,
+        roundedClass
+      )}
+    >
+      <UsersRound class={iconClass} />
     </div>
   {:else}
     <div

@@ -36,6 +36,7 @@ describe('pagePath', () => {
     ['/library?artist=Some%20Artist', '/library/artist'],
     ['/library?artist=Some%20Artist&album=Some%20Album', '/library/album'],
     ['/tracks?f=mh-liked&q=love', '/tracks/favourites'],
+    ['/tracks?from=0b7c3f4e&f=mh-liked', '/tracks/shared'],
     ['/tracks?song=12', '/tracks/song'],
     ['/overview/', '/overview'],
     ['/settings?tab=someone@example.com', '/settings'],

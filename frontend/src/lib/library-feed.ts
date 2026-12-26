@@ -9,10 +9,12 @@ import {
   songAddedTime,
   type AlbumSummary,
   type ApiSong,
+  type Grantor,
   type GroupSummary
 } from '#lib/api/songs.ts';
 import { albumHref } from '#lib/library/last-played.ts';
 import { playlistSubtitle, sourceLabel, isSynced } from '#lib/playlists.ts';
+import { formatGrantorNames, grantorName, SHARED_WITH_ME_PATH } from '#lib/shared-with-me.ts';
 import {
   filterBySearch,
   indexForSearch,
@@ -82,6 +84,15 @@ export type LibraryPinnedItem =
       href: '/tracks?f=local';
       trackCount: number;
       needsReviewCount: number;
+      searchTerms: string[];
+    }
+  | {
+      kind: 'pinned-shared';
+      id: 'pinned:shared';
+      title: 'Shared with me';
+      subtitle: string;
+      href: typeof SHARED_WITH_ME_PATH;
+      trackCount: number;
       searchTerms: string[];
     };
 
@@ -569,11 +580,13 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
 }
 
 /**
- * Builds the pinned virtual rows (Liked Songs, plus Local Files for admins) in O(1) time.
+ * Builds the pinned virtual rows: Liked Songs, Local Files for admins, and Shared with me once
+ * somebody shares music with this account.
  */
 export function buildLibraryPinned(
   base: Pick<LibraryFeedBase, 'isAdmin' | 'localTrackCount' | 'localNeedsReviewCount'>,
-  likedCount: number
+  likedCount: number,
+  grantors: readonly Grantor[] = []
 ): LibraryPinnedItem[] {
   const pinned: LibraryPinnedItem[] = [
     {
@@ -597,6 +610,18 @@ export function buildLibraryPinned(
       trackCount: base.localTrackCount,
       needsReviewCount: base.localNeedsReviewCount,
       searchTerms: ['Local Files', 'Watched folder', 'Scanned', 'Folder', 'Local']
+    });
+  }
+
+  if (grantors.length > 0) {
+    pinned.push({
+      kind: 'pinned-shared',
+      id: 'pinned:shared',
+      title: 'Shared with me',
+      subtitle: `From ${formatGrantorNames(grantors)}`,
+      href: SHARED_WITH_ME_PATH,
+      trackCount: grantors.reduce((sum, g) => sum + g.songCount, 0),
+      searchTerms: ['Shared with me', 'Shared', 'Friends', ...grantors.map(grantorName)]
     });
   }
 

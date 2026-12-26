@@ -145,8 +145,8 @@ const FETCHED_FOR_A_COLLECTION: Record<SongOriginSource, boolean> = {
  * playable file (the stream endpoint falls back to the source path), and the Inbox is where you act
  * on it, not where you find it.
  *
- * A row shared with you keeps the older rule, every built song, because the shared projection
- * carries no origin and no Spotify date to sort it by (#758).
+ * A row shared with you counts once you heart it: somebody else chose the rest (#758). Everything
+ * they share is under Shared with me, one list per person (`/tracks?from=`).
  *
  * Doing all of this here, rather than letting a chip add or remove rows, is what keeps every chip a
  * pure narrowing of one stated base. It lives here (not in LibraryV2) so the Overview's Library rows
@@ -156,7 +156,7 @@ export function isTrackListSong(
   s: ApiSong,
   likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
 ): boolean {
-  if (s.sharedByUserId) return isBuiltSong(s);
+  if (s.sharedByUserId) return isBuiltSong(s) && Boolean(likedAtOf(s));
   if (isLocalFile(s)) {
     return isBuiltSong(s) || mapEnrichmentStatus(s.enrichmentStatus) === 'needsreview';
   }
