@@ -83,6 +83,12 @@
        * `document.body` while the request runs.
        */
       busy?: boolean;
+      /**
+       * Visually hidden context appended after the visible label (e.g. `"for Midnight Drive"`)
+       * so repeated buttons expose unique accessible names while keeping the visible label first
+       * (WCAG 2.2 SC 2.4.6, 2.5.3, 4.1.2).
+       */
+      srContext?: string;
     };
 </script>
 
@@ -99,10 +105,13 @@
     type = 'button',
     disabled,
     busy = false,
+    srContext,
     onclick,
     children,
     ...restProps
   }: ButtonProps = $props();
+
+  const trimmedSrContext = $derived(srContext?.trim() || undefined);
 
   // Under the Glass theme a filled button is tinted glass (its colour is its own background) and a
   // grey or translucent one is clear glass. Ghost and link buttons have no surface to make glass.
@@ -143,6 +152,9 @@
     {@attach surface}
   >
     {@render children?.()}
+    {#if trimmedSrContext}
+      <span class="sr-only">{` ${trimmedSrContext}`}</span>
+    {/if}
   </a>
 {:else}
   <button
@@ -159,5 +171,8 @@
     {@attach surface}
   >
     {@render children?.()}
+    {#if trimmedSrContext}
+      <span class="sr-only">{` ${trimmedSrContext}`}</span>
+    {/if}
   </button>
 {/if}

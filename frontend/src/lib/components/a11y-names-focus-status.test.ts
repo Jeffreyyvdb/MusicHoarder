@@ -1,9 +1,17 @@
+import { createRawSnippet } from 'svelte';
 import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DirectoryMatchNode } from '#lib/api-client.ts';
+import type {
+  DirectoryMatchNode,
+  FailedEnrichmentItem,
+  QuarantinedBuildItem,
+  ScrobblingStatusResponse
+} from '#lib/api-client.ts';
 import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
+import { SettingsState } from './settings/settings-state.svelte.ts';
+import { Button } from './ui/button/index.ts';
 
 const midnightDrive = {
   id: 42,
@@ -147,6 +155,8 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 const { default: MiniPlayer } = await import('./MiniPlayer.svelte');
 const { default: SongTransport } = await import('./file-browser/SongTransport.svelte');
 const { default: InboxPreviewButton } = await import('./v2/inbox/InboxPreviewButton.svelte');
+const { default: PipelineErrorsV2 } = await import('./v2/PipelineErrorsV2.svelte');
+const { default: ScrobblingCard } = await import('./settings/ScrobblingCard.svelte');
 
 function isAriaHidden(element: AST.RegularElement): boolean {
   return element.attributes.some(
@@ -160,12 +170,30 @@ function isAriaHidden(element: AST.RegularElement): boolean {
   );
 }
 
-function collectVisibleText(nodes: AST.Fragment['nodes'], parts: string[]): void {
+function isSrOnly(element: AST.RegularElement): boolean {
+  return element.attributes.some(
+    (attr) =>
+      attr.type === 'Attribute' &&
+      attr.name === 'class' &&
+      Array.isArray(attr.value) &&
+      attr.value.some((v) => v.type === 'Text' && /\bsr-only\b/.test(v.data))
+  );
+}
+
+function collectVisibleText(
+  nodes: AST.Fragment['nodes'],
+  parts: string[],
+  skipSrOnly = false
+): void {
   for (const node of nodes) {
     if (node.type === 'Text') {
       parts.push(node.data);
-    } else if (node.type === 'RegularElement' && !isAriaHidden(node)) {
-      collectVisibleText(node.fragment.nodes, parts);
+    } else if (
+      node.type === 'RegularElement' &&
+      !isAriaHidden(node) &&
+      (!skipSrOnly || !isSrOnly(node))
+    ) {
+      collectVisibleText(node.fragment.nodes, parts, skipSrOnly);
     }
   }
 }
@@ -180,6 +208,25 @@ function textFromHtml(fragment: string): string {
   const parts: string[] = [];
   collectVisibleText(ast.fragment.nodes, parts);
   return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Computes accessible text by concatenating text nodes directly without inserting
+ * synthetic spaces, so missing whitespace before `<span class="sr-only">` is caught.
+ */
+function exactAccessibleName(fragment: string): string {
+  const ast = parse(fragment, { modern: true });
+  const parts: string[] = [];
+  collectVisibleText(ast.fragment.nodes, parts);
+  return parts.join('').replace(/\s+/g, ' ').trim();
+}
+
+/** Computes only the visible label text (excluding `aria-hidden="true"` and `.sr-only`). */
+function visibleLabelFromHtml(fragment: string): string {
+  const ast = parse(fragment, { modern: true });
+  const parts: string[] = [];
+  collectVisibleText(ast.fragment.nodes, parts, true);
+  return parts.join('').replace(/\s+/g, ' ').trim();
 }
 
 describe('MiniPlayer accessible names, phrasing markup, and slider focus rings', () => {
@@ -472,5 +519,241 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(playingAttrs).not.toContain('aria-pressed');
     expect(playingVisible).toBe('Pause');
     expect(playingLabel).toBe('Pause preview of Night Drive');
+  });
+});
+
+describe('Button srContext, PipelineErrorsV2, and ScrobblingCard contextual names and headings', () => {
+  const textSnippet = (label: string) =>
+    createRawSnippet(() => ({
+      render: () => `<span>${label}</span>`
+    }));
+
+  it('Button appends a spaced sr-only suffix in both <button> and <a> branches and omits it when empty', () => {
+    const btnHtml = render(Button, {
+      props: { srContext: 'for Midnight Drive', children: textSnippet('Retry') }
+    }).body;
+    const btnMatch = btnHtml.match(/<button\b[^>]*>([\s\S]*?)<\/button>/);
+    expect(btnMatch).not.toBeNull();
+    expect(btnMatch![1]).toContain('<span class="sr-only"> for Midnight Drive</span>');
+    expect(visibleLabelFromHtml(btnMatch![1])).toBe('Retry');
+    expect(exactAccessibleName(btnMatch![1])).toBe('Retry for Midnight Drive');
+
+    const linkHtml = render(Button, {
+      props: {
+        href: '/track/42',
+        srContext: 'for Midnight Drive',
+        children: textSnippet('Open track')
+      }
+    }).body;
+    const linkMatch = linkHtml.match(/<a\b[^>]*>([\s\S]*?)<\/a>/);
+    expect(linkMatch).not.toBeNull();
+    expect(linkMatch![1]).toContain('<span class="sr-only"> for Midnight Drive</span>');
+    expect(visibleLabelFromHtml(linkMatch![1])).toBe('Open track');
+    expect(exactAccessibleName(linkMatch![1])).toBe('Open track for Midnight Drive');
+
+    const plainHtml = render(Button, {
+      props: { children: textSnippet('Save') }
+    }).body;
+    expect(plainHtml).not.toContain('sr-only');
+
+    const blankHtml = render(Button, {
+      props: { srContext: '   ', children: textSnippet('Save') }
+    }).body;
+    expect(blankHtml).not.toContain('sr-only');
+  });
+
+  it('PipelineErrorsV2 exposes unique track-qualified accessible names starting with the visible label for all row actions', () => {
+    const failedItems: FailedEnrichmentItem[] = [
+      {
+        id: 101,
+        title: 'Midnight Drive',
+        artist: 'The Neon Echoes',
+        album: 'Night Tapes',
+        fileName: '01-midnight-drive.flac',
+        hasCoverArt: false,
+        enrichmentError: 'No match found',
+        lastAttemptedAtUtc: '2026-12-20T00:00:00Z'
+      },
+      {
+        id: 102,
+        title: 'Solstice in Oslo',
+        artist: 'Kiasmos',
+        album: 'II',
+        fileName: '02-solstice.flac',
+        hasCoverArt: false,
+        enrichmentError: 'Timeout',
+        lastAttemptedAtUtc: '2026-12-20T00:00:00Z'
+      }
+    ];
+    const quarantinedItems: QuarantinedBuildItem[] = [
+      {
+        id: 201,
+        title: 'Tape Loop No. 9',
+        artist: 'Ryuichi Sakamoto',
+        album: '12',
+        fileName: '09-tape-loop.flac',
+        hasCoverArt: false,
+        libraryBuildError: 'Tag write failed',
+        libraryBuildAttempts: 2,
+        lastAttemptedAtUtc: '2026-12-20T00:00:00Z'
+      },
+      {
+        id: 202,
+        title: 'Sub-Zero Resonance',
+        artist: 'Alva Noto',
+        album: 'Xerrox',
+        fileName: '03-sub-zero.flac',
+        hasCoverArt: false,
+        libraryBuildError: 'Checksum mismatch',
+        libraryBuildAttempts: 1,
+        lastAttemptedAtUtc: '2026-12-20T00:00:00Z'
+      }
+    ];
+
+    const { body } = render(PipelineErrorsV2, {
+      props: {
+        initialData: {
+          failedEnrichment: failedItems,
+          quarantined: quarantinedItems
+        }
+      }
+    });
+
+    const rowMatches = [...body.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)];
+    expect(rowMatches).toHaveLength(4);
+
+    const rowButtons = rowMatches.flatMap(([, rowInner]) =>
+      [...rowInner.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map(([, inner]) => ({
+        visible: visibleLabelFromHtml(inner),
+        accessible: exactAccessibleName(inner)
+      }))
+    );
+
+    expect(rowButtons).toEqual([
+      { visible: 'Edit tags', accessible: 'Edit tags for Midnight Drive' },
+      { visible: 'Retry', accessible: 'Retry for Midnight Drive' },
+      { visible: 'Edit tags', accessible: 'Edit tags for Solstice in Oslo' },
+      { visible: 'Retry', accessible: 'Retry for Solstice in Oslo' },
+      { visible: 'Edit tags', accessible: 'Edit tags for Tape Loop No. 9' },
+      { visible: 'Rebuild', accessible: 'Rebuild for Tape Loop No. 9' },
+      { visible: 'Edit tags', accessible: 'Edit tags for Sub-Zero Resonance' },
+      { visible: 'Rebuild', accessible: 'Rebuild for Sub-Zero Resonance' }
+    ]);
+
+    for (const btn of rowButtons) {
+      expect(btn.accessible.startsWith(btn.visible)).toBe(true);
+    }
+    expect(new Set(rowButtons.map((b) => b.accessible)).size).toBe(rowButtons.length);
+  });
+
+  function renderScrobbling(
+    overrides: Partial<ScrobblingStatusResponse> = {},
+    options: { admin?: boolean; initialLbEditing?: boolean } = {}
+  ): string {
+    const settingsState = new SettingsState();
+    settingsState.account.scrobblingLoaded = true;
+    settingsState.account.scrobblingStatus = {
+      lastFmAppConfigured: true,
+      lastFmConnected: true,
+      lastFmUsername: 'alex_fm',
+      listenBrainzConnected: true,
+      listenBrainzBaseUrl: 'https://api.listenbrainz.org',
+      listenBrainzUsername: 'alex_lb',
+      sendNowPlaying: true,
+      queue: {
+        pendingCount: 0,
+        failedCount: 0,
+        lastScrobbledAtUtc: null,
+        lastError: null
+      },
+      ...overrides
+    };
+    return render(ScrobblingCard, {
+      props: {
+        admin: options.admin ?? true,
+        settingsState,
+        initialLbEditing: options.initialLbEditing ?? false
+      }
+    }).body;
+  }
+
+  it('ScrobblingCard renders h2 -> h3 heading hierarchy and role="group" service containers linked via aria-labelledby', () => {
+    const html = renderScrobbling();
+
+    const scrobblingHeading = html.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/);
+    expect(scrobblingHeading).not.toBeNull();
+    expect(exactAccessibleName(scrobblingHeading![1])).toBe('Scrobbling');
+
+    const lastFmHeading = html.match(/<h3\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/h3>/g);
+    expect(lastFmHeading).toHaveLength(2);
+
+    const lastFmMatch = html.match(/<h3\b[^>]*\bid="([^"]+)"[^>]*>\s*Last\.fm\s*<\/h3>/);
+    const lbMatch = html.match(/<h3\b[^>]*\bid="([^"]+)"[^>]*>\s*ListenBrainz\s*<\/h3>/);
+    expect(lastFmMatch).not.toBeNull();
+    expect(lbMatch).not.toBeNull();
+    expect(lastFmMatch![1]).not.toBe(lbMatch![1]);
+
+    expect(html).toMatch(
+      new RegExp(`<div\\b[^>]*role="group"[^>]*aria-labelledby="${lastFmMatch![1]}"[^>]*>`)
+    );
+    expect(html).toMatch(
+      new RegExp(`<div\\b[^>]*role="group"[^>]*aria-labelledby="${lbMatch![1]}"[^>]*>`)
+    );
+  });
+
+  it('ScrobblingCard exposes service-qualified accessible names starting with visible labels for Test, Disconnect, Connect, Edit, Cancel, and Save', () => {
+    const extractButtons = (html: string) =>
+      [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)]
+        .filter((match) => !match[1].includes('aria-label='))
+        .map((match) => ({
+          visible: visibleLabelFromHtml(match[2]),
+          accessible: exactAccessibleName(match[2])
+        }));
+
+    // Connected state: Last.fm (Test, Disconnect) + ListenBrainz (Test, Edit, Disconnect)
+    const connectedButtons = extractButtons(renderScrobbling());
+    expect(connectedButtons).toEqual([
+      { visible: 'Test', accessible: 'Test for Last.fm' },
+      { visible: 'Disconnect', accessible: 'Disconnect for Last.fm' },
+      { visible: 'Test', accessible: 'Test for ListenBrainz' },
+      { visible: 'Edit', accessible: 'Edit for ListenBrainz' },
+      { visible: 'Disconnect', accessible: 'Disconnect for ListenBrainz' }
+    ]);
+    for (const btn of connectedButtons) {
+      expect(btn.accessible.startsWith(btn.visible)).toBe(true);
+    }
+    expect(new Set(connectedButtons.map((b) => b.accessible)).size).toBe(connectedButtons.length);
+
+    // Disconnected state: Last.fm (Connect) + ListenBrainz (Test, Save)
+    const disconnectedButtons = extractButtons(
+      renderScrobbling({
+        lastFmConnected: false,
+        lastFmUsername: null,
+        listenBrainzConnected: false,
+        listenBrainzUsername: null
+      })
+    );
+    expect(disconnectedButtons).toEqual([
+      { visible: 'Connect', accessible: 'Connect for Last.fm' },
+      { visible: 'Test', accessible: 'Test for ListenBrainz' },
+      { visible: 'Save', accessible: 'Save for ListenBrainz' }
+    ]);
+    for (const btn of disconnectedButtons) {
+      expect(btn.accessible.startsWith(btn.visible)).toBe(true);
+    }
+
+    // Connected + editing ListenBrainz: includes Cancel, Test, and Save for ListenBrainz
+    const editingButtons = extractButtons(renderScrobbling({}, { initialLbEditing: true }));
+    expect(editingButtons).toEqual([
+      { visible: 'Test', accessible: 'Test for Last.fm' },
+      { visible: 'Disconnect', accessible: 'Disconnect for Last.fm' },
+      { visible: 'Disconnect', accessible: 'Disconnect for ListenBrainz' },
+      { visible: 'Cancel', accessible: 'Cancel for ListenBrainz' },
+      { visible: 'Test', accessible: 'Test for ListenBrainz' },
+      { visible: 'Save', accessible: 'Save for ListenBrainz' }
+    ]);
+    for (const btn of editingButtons) {
+      expect(btn.accessible.startsWith(btn.visible)).toBe(true);
+    }
   });
 });
