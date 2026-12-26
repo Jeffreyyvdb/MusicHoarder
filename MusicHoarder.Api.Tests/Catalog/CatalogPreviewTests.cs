@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.IO.Pipelines;
 using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -71,8 +73,9 @@ public class CatalogPreviewTests
         var oversized = new byte[CatalogPreviewService.MaxClipBytes + 10];
         var (service, _, _) = Build(_ =>
         {
-            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(oversized)) };
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(PipeReader.Create(new ReadOnlySequence<byte>(oversized)).AsStream()) };
             response.Headers.TransferEncodingChunked = true;
+            Assert.Null(response.Content.Headers.ContentLength);
             return response;
         });
 

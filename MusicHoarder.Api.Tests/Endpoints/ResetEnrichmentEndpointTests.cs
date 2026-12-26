@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Contracts;
 using MusicHoarder.Api.Endpoints;
@@ -42,7 +43,7 @@ public class ResetEnrichmentEndpointTests
         await using (var db = CreateDb(dbName))
         {
             var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
-            Assert.IsNotType<Microsoft.AspNetCore.Http.HttpResults.NotFound>(result);
+            Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
         }
 
         await using (var verify = CreateDb(dbName))
@@ -77,7 +78,10 @@ public class ResetEnrichmentEndpointTests
 
         var (channel, _, _) = NewChannel();
         await using (var db = CreateDb(dbName))
-            await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
+        {
+            var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
+            Assert.Equal(StatusCodes.Status422UnprocessableEntity, ((IStatusCodeHttpResult)result).StatusCode);
+        }
 
         await using (var verify = CreateDb(dbName))
         {

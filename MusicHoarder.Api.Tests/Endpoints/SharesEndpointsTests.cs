@@ -509,12 +509,13 @@ public class SharesEndpointsTests
             {
                 seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "One More Time", trackNumber: 1, sourcePath: audio1, syncedLyrics: "[00:01.00] one"));
                 seed.Songs.Add(Song(2, TestUsers.OwnerId, "discovery", "daft punk", title: "Aerodynamic", trackNumber: 2, sourcePath: audio2, syncedLyrics: "[00:02.00] aero"));
-                seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Dup", trackNumber: 3, duplicate: true, syncedLyrics: "[00:03.00] dup"));
-                seed.Songs.Add(Song(4, TestUsers.OwnerId, "Homework", "Daft Punk", title: "Da Funk", trackNumber: 1, syncedLyrics: "[00:04.00] funk"));
-                seed.Songs.Add(Song(5, OtherOwnerId, "Discovery", "Daft Punk", title: "Other", trackNumber: 1, syncedLyrics: "[00:05.00] other"));
+                seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Dup", trackNumber: 3, duplicate: true, sourcePath: audio2, syncedLyrics: "[00:03.00] dup"));
+                seed.Songs.Add(Song(4, TestUsers.OwnerId, "Homework", "Daft Punk", title: "Da Funk", trackNumber: 1, sourcePath: audio2, syncedLyrics: "[00:04.00] funk"));
+                seed.Songs.Add(Song(5, OtherOwnerId, "Discovery", "Daft Punk", title: "Other", trackNumber: 1, sourcePath: audio2, syncedLyrics: "[00:05.00] other"));
                 seed.Songs.Add(Song(6, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Anchor", sourcePath: audio1, syncedLyrics: "[00:06.00] blank"));
                 seed.Songs.Add(Song(7, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Other", sourcePath: audio2, syncedLyrics: "[00:07.00] blank2"));
-                seed.SongMusicVideos.Add(new SongMusicVideo { SongId = 2, Status = MusicVideoStatus.Ready, FilePath = video2 });
+                foreach (var songId in new[] { 2, 3, 4, 5 })
+                    seed.SongMusicVideos.Add(new SongMusicVideo { SongId = songId, Status = MusicVideoStatus.Ready, FilePath = video2 });
                 seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "album-tok"));
                 seed.SongShares.Add(Share(2, songId: 1, ShareScope.Song, "song-tok"));
                 seed.SongShares.Add(Share(3, songId: 6, ShareScope.Album, "blank-album-tok"));
@@ -1247,6 +1248,8 @@ public class SharesEndpointsTests
                     Song(1, TestUsers.OwnerId, "Album A", "Artist A", title: "In Playlist", sourcePath: tempFile, syncedLyrics: "[00:01.00] hello"),
                     Song(2, TestUsers.OwnerId, "Album B", "Artist B", title: "Not In Playlist", sourcePath: tempFile, syncedLyrics: "[00:01.00] nope"),
                     Song(3, OtherOwnerId, "Album C", "Artist C", title: "Other Owner Song", sourcePath: tempFile, syncedLyrics: "[00:01.00] foreign"));
+                foreach (var songId in new[] { 1, 2, 3 })
+                    seed.SongMusicVideos.Add(new SongMusicVideo { SongId = songId, Status = MusicVideoStatus.Ready, FilePath = tempFile });
 
                 seed.Playlists.Add(new Playlist
                 {

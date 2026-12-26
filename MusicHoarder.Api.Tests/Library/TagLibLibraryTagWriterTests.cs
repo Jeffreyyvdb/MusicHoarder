@@ -19,11 +19,13 @@ public class TagLibLibraryTagWriterTests : IDisposable
     {
         var path = CopyFixture("silence.mp3");
         var song = BasicSong();
+        var bytes = await File.ReadAllBytesAsync(path);
+        bytes[3] = 3; // the ID3v2 major version
+        await File.WriteAllBytesAsync(path, bytes);
+
         await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
 
-        using var file = TagLib.File.Create(path);
-        var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
-        Assert.Equal(4, id3.Version);
+        Assert.Equal(4, (await File.ReadAllBytesAsync(path))[3]);
     }
 
     [Fact]

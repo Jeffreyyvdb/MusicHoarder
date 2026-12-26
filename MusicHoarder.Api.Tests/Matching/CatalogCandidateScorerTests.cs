@@ -42,12 +42,13 @@ public class CatalogCandidateScorerTests
     {
         var song = Song("Juice WRLD", "Lucid Dreams", "Goodbye & Good Riddance", 239, isrc: "USUM71807840");
         var source = Source("Juice WRLD", "Goodbye & Good Riddance", "Lucid Dreams");
-        var candidate = Candidate("Juice WRLD", "Lucid Dreams", "Goodbye & Good Riddance", 239_000, isrc: "us-um7-18-07840");
+        var candidate = Candidate("Juice WRLD", "Lucid Dream", "Goodbye & Good Riddance", 239_000, isrc: "us-um7-18-07840");
 
         var (score, warnings) = CatalogCandidateScorer.Score(song, source, candidate, SpotifyLikeTuning);
+        var (baseScore, _) = CatalogCandidateScorer.Score(song, source, candidate, NoIsrcTuning);
 
-        // The hyphenated/lowercased candidate ISRC normalizes to the same value and boosts (clamped ≤ 1.0).
-        Assert.True(score >= 1.0, $"expected ISRC boost to reach 1.0, got {score}");
+        // The hyphenated/lowercased candidate ISRC normalizes to the same value and boosts.
+        Assert.True(score > baseScore, $"expected ISRC boost over {baseScore}, got {score}");
         Assert.DoesNotContain("isrc_mismatch", warnings);
     }
 
@@ -84,9 +85,10 @@ public class CatalogCandidateScorerTests
         var source = Source("Juice WRLD", "Goodbye & Good Riddance", "Lucid Dreams");
         var candidate = Candidate("Juice WRLD", "Lucid Dreams", "Goodbye & Good Riddance", durationMs: 60_000);
 
-        var (_, warnings) = CatalogCandidateScorer.Score(song, source, candidate, NoIsrcTuning);
+        var (score, warnings) = CatalogCandidateScorer.Score(song, source, candidate, NoIsrcTuning);
 
         Assert.Contains("duration_mismatch", warnings);
+        Assert.Equal(0.55, score, 3);
     }
 
     [Fact]
@@ -97,9 +99,10 @@ public class CatalogCandidateScorerTests
         var source = Source("Juice WRLD", "Goodbye & Good Riddance", "Lucid Dreams");
         var candidate = Candidate("Juice WRLD", "Lucid Dreams (Live)", "Goodbye & Good Riddance", 239_000);
 
-        var (_, warnings) = CatalogCandidateScorer.Score(song, source, candidate, NoIsrcTuning);
+        var (score, warnings) = CatalogCandidateScorer.Score(song, source, candidate, NoIsrcTuning);
 
         Assert.Contains("version_mismatch", warnings);
+        Assert.Equal(0.65, score, 3);
     }
 
     [Fact]

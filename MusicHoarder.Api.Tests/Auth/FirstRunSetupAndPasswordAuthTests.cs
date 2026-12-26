@@ -143,15 +143,21 @@ public class FirstRunSetupAndPasswordAuthTests
     {
         var (svc, _) = MakeService();
 
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tasks = Enumerable.Range(0, 6)
-            .Select(i => svc.CompleteInitialSetupAsync(
-                $"admin{i}@myhome.lan",
-                $"Admin {i}",
-                "valid-long-password-12345",
-                null,
-                null,
-                default))
+            .Select(i => Task.Run(async () =>
+            {
+                await start.Task;
+                return await svc.CompleteInitialSetupAsync(
+                    $"admin{i}@myhome.lan",
+                    $"Admin {i}",
+                    "valid-long-password-12345",
+                    null,
+                    null,
+                    default);
+            }))
             .ToArray();
+        start.SetResult();
 
         var results = await Task.WhenAll(tasks);
 

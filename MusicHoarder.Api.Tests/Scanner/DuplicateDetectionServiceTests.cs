@@ -160,7 +160,8 @@ public class DuplicateDetectionServiceTests
         await using var db = CreateDbContext();
         db.Songs.AddRange(
             CreateSong(1, "/a/track_small.mp3", ".mp3", "FP_G", bitrate: 320, size: 9_000_000),
-            CreateSong(2, "/b/track_large.mp3", ".mp3", "FP_G", bitrate: 320, size: 10_000_000));
+            CreateSong(2, "/b/track_large.mp3", ".mp3", "FP_G", bitrate: 320, size: 10_000_000),
+            CreateSong(3, "/c/track_copy.mp3", ".mp3", "FP_G", bitrate: 320, size: 10_000_000));
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
@@ -170,6 +171,8 @@ public class DuplicateDetectionServiceTests
         Assert.True(songs[0].IsDuplicate);
         Assert.Equal(2, songs[0].DuplicateOfId);
         Assert.False(songs[1].IsDuplicate);
+        Assert.True(songs[2].IsDuplicate);
+        Assert.Equal(2, songs[2].DuplicateOfId);
     }
 
     [Fact]

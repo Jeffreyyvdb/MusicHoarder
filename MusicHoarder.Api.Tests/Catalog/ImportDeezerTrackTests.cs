@@ -255,7 +255,7 @@ public class ImportDeezerTrackTests
     {
         await using var db = NewContext();
 
-        var result = await Import(Body("3135556"), db, DeezerWith(), downloads: false);
+        var result = await Import(Body("3135556"), db, new FakeDeezerCatalogService { LookupFailure = new InvalidOperationException("must not be called") }, downloads: false);
 
         Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)result).StatusCode);
     }
