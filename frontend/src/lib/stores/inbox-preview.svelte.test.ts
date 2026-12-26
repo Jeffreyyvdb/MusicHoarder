@@ -37,7 +37,8 @@ class FakeAudio extends EventTarget {
   error: { code: number } | null = null;
   play = vi.fn(async () => {
     if (FakeAudio.nextPlayImpl) {
-      return FakeAudio.nextPlayImpl(this);
+      await FakeAudio.nextPlayImpl(this);
+      return;
     }
     this.paused = false;
   });

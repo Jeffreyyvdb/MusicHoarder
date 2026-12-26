@@ -55,7 +55,6 @@ export const GROUPED_PAGES: readonly string[] = [
   '/quality',
   '/album-quality',
   '/clean-edits',
-  '/grader-trial',
   '/performance',
   '/stats',
   '/history',

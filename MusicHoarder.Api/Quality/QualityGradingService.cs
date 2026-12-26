@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Quality.Jev;
 
 namespace MusicHoarder.Api.Quality;
 
@@ -11,8 +10,7 @@ public class QualityGradingService(
     IChatCompletionClient chatClient,
     IQualityDossierFactory dossierFactory,
     IOptionsMonitor<QualityGradingOptions> options,
-    ILogger<QualityGradingService> logger,
-    IGraderTrialRecorder? trialRecorder = null) : IQualityGradingService
+    ILogger<QualityGradingService> logger) : IQualityGradingService
 {
     public async Task<GradeSongResult> GradeSongAsync(int songId, bool force = false, CancellationToken ct = default)
     {
@@ -21,20 +19,27 @@ public class QualityGradingService(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-        var loaded = await LoadDossierAsync(db, dossierFactory, songId, ct);
-        if (loaded is null || !LibraryOwner.Owns(loaded.Value.Song.OwnerUserId))
+        var song = await db.Songs
+            .IgnoreQueryFilters()
+            .OnlyLibraryOwner()
+            .Include(s => s.ProviderAttempts)
+            .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
+        if (song is null)
             return new GradeSongResult(GradeOutcome.NotFound, null);
-        var (song, dossier) = loaded.Value;
+
+        var changes = await db.SongMetadataChanges
+            .IgnoreQueryFilters()
+            .Where(c => c.SongId == songId)
+            .ToListAsync(ct);
+
+        var dossier = dossierFactory.Build(song, changes);
 
         return await GradingPipeline.ExecuteAsync(
             db,
             chatClient,
             opts,
             logger,
-            trialRecorder,
-            GraderSubjectKind.Song,
-            song.Id,
-            song.OwnerUserId,
+            $"song {song.Id}",
             QualityGradingPrompt.Version,
             dossier,
             force,
@@ -65,28 +70,5 @@ public class QualityGradingService(
             },
             createResult: (outcome, grade, error, errorCode) => new GradeSongResult(outcome, grade, error, errorCode),
             ct);
-    }
-
-    /// <summary>
-    /// Loads a live song with what its dossier needs and builds the dossier — the one way to build
-    /// it, so the grader trial hashes exactly what the grade hashed. Null when the song is gone.
-    /// </summary>
-    internal static async Task<(SongMetadata Song, SongGradingDossier Dossier)?> LoadDossierAsync(
-        MusicHoarderDbContext db, IQualityDossierFactory dossierFactory, int songId, CancellationToken ct)
-    {
-        var song = await db.Songs
-            .IgnoreQueryFilters()
-            .OnlyLibraryOwner()
-            .Include(s => s.ProviderAttempts)
-            .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
-        if (song is null)
-            return null;
-
-        var changes = await db.SongMetadataChanges
-            .IgnoreQueryFilters()
-            .Where(c => c.SongId == songId)
-            .ToListAsync(ct);
-
-        return (song, dossierFactory.Build(song, changes));
     }
 }

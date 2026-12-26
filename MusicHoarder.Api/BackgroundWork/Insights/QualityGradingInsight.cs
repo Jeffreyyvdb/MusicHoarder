@@ -600,9 +600,6 @@ public sealed class QualityGradingInsight(
         var albumsGraded = await gradeableAlbums
             .CountAsync(a => db.CanonicalAlbumQualityGrades.Any(g => g.CanonicalAlbumId == a.Id), ct);
         var albums = await gradeableAlbums.CountAsync(ct);
-        var weekAgo = d.Summary.Now.AddDays(-RateWindowDays);
-        var shadowRuns = await db.GraderComparisonRuns.AsNoTracking()
-            .CountAsync(r => r.Arm == GraderArm.Decision && r.CreatedAtUtc > weekAgo, ct);
 
         var panels = new List<BackgroundPanelDto>
         {
@@ -624,7 +621,6 @@ public sealed class QualityGradingInsight(
                 BackgroundPanels.Count(
                     "Grades from an older prompt or model", d.Outdated,
                     "kept as they are; regraded only when you ask", d.Outdated > 0 ? BackgroundTone.Warning : BackgroundTone.Neutral),
-                BackgroundPanels.Count("Decision-model shadow grades, last 7 days", shadowRuns, "the grader trial, which never changes a grade"),
             ]),
         };
 

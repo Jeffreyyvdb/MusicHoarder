@@ -110,13 +110,6 @@
           group: 'Settings'
         },
         {
-          label: 'Grader trial',
-          href: '/grader-trial',
-          icon: FlaskConical,
-          keywords: 'settings diagnostics jev decision model ai grader benchmark compare label',
-          group: 'Diagnostics'
-        },
-        {
           label: 'Performance',
           href: '/performance',
           icon: TrendingUp,
