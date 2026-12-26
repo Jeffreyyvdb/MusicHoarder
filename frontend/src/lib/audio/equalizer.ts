@@ -95,6 +95,7 @@ export interface EqualizerSettings {
   enabled: boolean;
   preset: EqualizerPresetId;
   bands: EqualizerBands;
+  customBands: EqualizerBands;
 }
 
 export const FLAT_EQUALIZER_BANDS: EqualizerBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -102,7 +103,8 @@ export const FLAT_EQUALIZER_BANDS: EqualizerBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 
 export const DEFAULT_EQUALIZER_SETTINGS: EqualizerSettings = {
   enabled: false,
   preset: 'flat',
-  bands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands
+  bands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands,
+  customBands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands
 };
 
 export function clampBandGainDb(value: number): number {

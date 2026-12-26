@@ -514,6 +514,26 @@ public class SongMetadata
     public string? PreviousDestinationPath { get; set; }
 
     /// <summary>
+    /// The <see cref="Library.LibraryPathTemplate"/> that named the library file, or null for the default one.
+    /// Files are moved only when this differs from the chosen template, so a file at a path that no template
+    /// gives (an older layout, tags changed since) stays where it is.
+    /// </summary>
+    public string? LibraryPathTemplate { get; set; }
+
+    /// <summary>
+    /// The last move of the library file to another name (<see cref="Library.LibraryFileMover"/>), saved before
+    /// the file moves and kept until the next build. If the move is never saved, or a request that read the
+    /// song before it writes the old path back, this still says where the file went.
+    /// </summary>
+    public string? RenamedFromPath { get; private set; }
+
+    /// <inheritdoc cref="RenamedFromPath"/>
+    public string? RenamedToPath { get; private set; }
+
+    /// <summary>When that move was saved. Null while it is only planned, so the file can be at either path.</summary>
+    public DateTime? RenamedAtUtc { get; private set; }
+
+    /// <summary>
     /// When the staged copy under <c>MusicEnricher:DownloadDirectory</c> was deleted after the
     /// destination copy had been verified (see <c>Download.StagedSourceReleaseService</c>). From then
     /// on <see cref="DestinationPath"/> — or <see cref="PreviousDestinationPath"/> while a rebuild is
@@ -1336,6 +1356,7 @@ public class SongMetadata
         LibraryBuildAttempts = 0;
         DestinationPath = destinationPath;
         PreviousDestinationPath = null;
+        ForgetLibraryFileMove();
     }
 
     /// <summary>
@@ -1430,6 +1451,44 @@ public class SongMetadata
         LibraryBuildAttempts = 0;
         LibraryBuildError = null;
         PreviousDestinationPath = DestinationPath;
+    }
+
+    /// <summary>Saved before the library file moves; <see cref="MarkLibraryFileMoved"/> follows once it has.</summary>
+    public void PlanLibraryFileMove(string destinationPath)
+    {
+        RenamedFromPath = DestinationPath;
+        RenamedToPath = destinationPath;
+        RenamedAtUtc = null;
+    }
+
+    /// <summary>
+    /// Follows the library file to <see cref="RenamedToPath"/>. Nothing in the file changed, so a built song
+    /// stays built and one waiting for a rebuild keeps waiting.
+    /// </summary>
+    public void MarkLibraryFileMoved()
+    {
+        if (DestinationPath == RenamedFromPath)
+            DestinationPath = RenamedToPath;
+        if (PreviousDestinationPath == RenamedFromPath)
+            PreviousDestinationPath = RenamedToPath;
+        RenamedAtUtc = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Undoes a request that read the song before its file moved and wrote the old path back since. Another
+    /// song's file can be at the old path by now.
+    /// </summary>
+    public void FollowSavedLibraryFileMove()
+    {
+        if (RenamedAtUtc is not null && RenamedFromPath is { } from && (DestinationPath == from || PreviousDestinationPath == from))
+            MarkLibraryFileMoved();
+    }
+
+    public void ForgetLibraryFileMove()
+    {
+        RenamedFromPath = null;
+        RenamedToPath = null;
+        RenamedAtUtc = null;
     }
 
     /// <summary>

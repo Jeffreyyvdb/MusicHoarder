@@ -90,6 +90,8 @@ export interface SmartPlaylistPreviewTrack {
 
 export interface SmartPlaylistPreviewResponse {
   matchCount: number;
+  totalMatchCount: number;
+  includedCount: number;
   sampleTracks: SmartPlaylistPreviewTrack[];
 }
 

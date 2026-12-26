@@ -121,7 +121,7 @@ public sealed class LibraryManifestTests : IDisposable
             StorageMode = StorageMode.Hosted,
         });
         return new LibraryManifestWriter(
-            db, new DestinationPathResolver(options), new AlbumIdentityReconciler(), new OwnerLookupService(), options,
+            db, new DestinationPathResolver(options), new AlbumIdentityReconciler(), new OwnerLookupService(), options, new Download.FakeRuntimeSettings(),
             NullLogger<LibraryManifestWriter>.Instance);
     }
 

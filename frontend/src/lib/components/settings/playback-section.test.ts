@@ -78,17 +78,19 @@ describe('PlaybackSection accessibility and reflow', () => {
     });
   });
 
-  it('uses a responsive 5-column mobile / 10-column desktop grid and wrapping band labels', () => {
+  it('uses a scrollable 44px touch strip on mobile and a 10-column desktop grid with vertical dB axis', () => {
     playbackSettingsStore.setEqualizerEnabled(true);
     playbackSettingsStore.setEqualizerBand(0, -11.5);
 
     const { body } = render(PlaybackSection);
 
-    expect(body).toContain('grid grid-cols-5 gap-x-2 gap-y-4 sm:grid-cols-10 sm:gap-2');
+    expect(body).toContain('overflow-x-auto overflow-y-hidden');
+    expect(body).toContain('sm:grid sm:grid-cols-10');
     expect(body).not.toContain('grid-cols-10 gap-0.5');
+    expect(body).toContain('data-testid="eq-db-axis"');
+    expect(body).toContain('data-testid="eq-zero-line"');
     expect(body).toContain('data-testid="eq-band-value-31"');
-    expect(body).toContain('leading-tight');
-    expect(body).toContain('wrap-break-word');
+    expect(body).toContain('touch-none');
   });
 
   it('resolves Arrow, Home, and End navigation for built-in and custom equalizer presets', () => {

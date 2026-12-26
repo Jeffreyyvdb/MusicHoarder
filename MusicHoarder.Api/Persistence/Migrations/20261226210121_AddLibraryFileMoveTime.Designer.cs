@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226171415_AddSongRatings")]
-partial class _20261226171415_AddSongRatings
+[Migration("20261226210121_AddLibraryFileMoveTime")]
+partial class _20261226210121_AddLibraryFileMoveTime
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1959,6 +1959,9 @@ partial class _20261226171415_AddSongRatings
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
 
@@ -2364,6 +2367,9 @@ partial class _20261226171415_AddSongRatings
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");
 
@@ -2559,9 +2565,6 @@ partial class _20261226171415_AddSongRatings
                 b.Property<string>("PreviousDestinationPath")
                     .HasColumnType("text");
 
-                b.Property<int?>("Rating")
-                    .HasColumnType("integer");
-
                 b.Property<string>("ReleaseDate")
                     .HasColumnType("text");
 
@@ -2569,6 +2572,15 @@ partial class _20261226171415_AddSongRatings
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RenamedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")
@@ -2775,10 +2787,7 @@ partial class _20261226171415_AddSongRatings
                 b.HasIndex(new[] { "Id" }, "IX_Songs_PendingFingerprint")
                     .HasFilter("\"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\" AND NOT \"HasFingerprint\"");
 
-                b.ToTable("Songs", t =>
-                    {
-                        t.HasCheckConstraint("CK_Songs_Rating_Range", "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 5)");
-                    });
+                b.ToTable("Songs");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.SongMetadataChange", b =>
@@ -3667,9 +3676,6 @@ partial class _20261226171415_AddSongRatings
                 b.Property<int>("PlayCount")
                     .HasColumnType("integer");
 
-                b.Property<int?>("Rating")
-                    .HasColumnType("integer");
-
                 b.Property<int>("SongId")
                     .HasColumnType("integer");
 
@@ -3685,10 +3691,7 @@ partial class _20261226171415_AddSongRatings
                 b.HasIndex("UserId", "SongId")
                     .IsUnique();
 
-                b.ToTable("UserSongStates", t =>
-                    {
-                        t.HasCheckConstraint("CK_UserSongStates_Rating_Range", "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 5)");
-                    });
+                b.ToTable("UserSongStates");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.WebPushKeys", b =>
