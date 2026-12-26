@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check } from '@lucide/svelte';
+  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
   import type { TrackSelection } from '#lib/track-selection.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -23,18 +23,8 @@
     disabled && 'opacity-40'
   )}
 >
-  <span
-    class={cn(
-      'grid size-4 place-items-center rounded-[4px] border transition-colors',
-      selection.allSelected || selection.count > 0
-        ? 'border-primary bg-primary text-primary-foreground'
-        : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-    )}
-  >
-    {#if selection.allSelected}
-      <Check class="size-3 stroke-[3]" aria-hidden="true" />
-    {:else if selection.count > 0}
-      <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
-    {/if}
-  </span>
+  <SelectionCheckbox
+    checked={selection.allSelected}
+    indeterminate={!selection.allSelected && selection.count > 0}
+  />
 </button>

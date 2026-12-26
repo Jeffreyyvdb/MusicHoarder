@@ -4,6 +4,10 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { Input } from '#lib/components/ui/input/index.ts';
+  import { nativeSelectVariants } from '#lib/components/ui/native-select/index.ts';
+  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
+  import { cn } from '#lib/utils.js';
   import {
     previewSmartPlaylist,
     type SmartPlaylistPreviewResponse,
@@ -263,7 +267,7 @@
           aria-label={`Match mode for ${groupLabel}`}
           value={group.match}
           onchange={(e) => onMatchChange(path, e.currentTarget.value as SmartRuleMatch)}
-          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs font-medium focus-visible:ring-2 focus-visible:outline-hidden"
+          class={cn(nativeSelectVariants({ size: 'sm' }), 'font-medium')}
         >
           <option value="all">all (AND)</option>
           <option value="any">any (OR)</option>
@@ -352,7 +356,7 @@
                 const next = e.currentTarget.value as SmartRuleField;
                 changeCondition(path, idx, (node) => changeConditionField(node, next));
               }}
-              class="border-input bg-background focus-visible:ring-ring h-9 min-w-[120px] flex-1 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden sm:flex-none"
+              class={cn(nativeSelectVariants({ size: 'sm' }), 'min-w-[120px] flex-1 sm:flex-none')}
             >
               {#each SMART_FIELDS as f (f.value)}
                 <option value={f.value}>{f.label}</option>
@@ -366,7 +370,7 @@
                 const next = e.currentTarget.value as SmartRuleOperator;
                 changeCondition(path, idx, (node) => changeConditionOperator(node, next));
               }}
-              class="border-input bg-background focus-visible:ring-ring h-9 min-w-[130px] flex-1 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden sm:flex-none"
+              class={cn(nativeSelectVariants({ size: 'sm' }), 'min-w-[130px] flex-1 sm:flex-none')}
             >
               {#each ops as o (o.value)}
                 <option value={o.value}>{o.label}</option>
@@ -375,7 +379,7 @@
 
             {#if opDef.needsValue && opDef.valueMode}
               {@const mode = opDef.valueMode}
-              <input
+              <Input
                 type={mode === 'date'
                   ? 'date'
                   : mode === 'number' || mode === 'days'
@@ -391,7 +395,7 @@
                   const value = parseValue(e.currentTarget.value, mode);
                   changeCondition(path, idx, (node) => ({ ...node, value }));
                 }}
-                class="border-input bg-background placeholder:text-muted-foreground focus-visible:ring-ring h-9 min-w-[120px] flex-1 rounded-md border px-2.5 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+                class="h-9 w-auto min-w-[120px] flex-1 rounded-md px-2.5 text-xs md:h-9 md:text-xs"
               />
               {#if fieldError && fieldError !== draftValidationError}
                 <span id={fieldErrorId} class="sr-only">{fieldError}</span>
@@ -488,7 +492,7 @@
           id="smart-sort-field"
           value={rules.sortBy ?? 'acquiredAtUtc'}
           onchange={(e) => (rules = { ...rules, sortBy: e.currentTarget.value as SmartRuleField })}
-          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+          class={nativeSelectVariants({ size: 'sm' })}
         >
           {#each SMART_FIELDS as f (f.value)}
             <option value={f.value}>{f.label}</option>
@@ -500,7 +504,7 @@
           value={rules.sortDirection ?? 'desc'}
           onchange={(e) =>
             (rules = { ...rules, sortDirection: e.currentTarget.value as SmartRuleSortDirection })}
-          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+          class={nativeSelectVariants({ size: 'sm' })}
         >
           <option value="desc">Descending</option>
           <option value="asc">Ascending</option>
@@ -509,15 +513,21 @@
 
       <div class="flex flex-wrap items-center gap-2">
         <label class="flex min-h-9 cursor-pointer items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            bind:checked={limitEnabled}
-            class="border-input accent-primary size-4 rounded"
-          />
+          <span class="relative inline-flex size-4 shrink-0 items-center justify-center">
+            <input
+              type="checkbox"
+              bind:checked={limitEnabled}
+              class="focus-ring peer absolute inset-0 cursor-pointer appearance-none rounded-[4px]"
+            />
+            <SelectionCheckbox
+              checked={limitEnabled}
+              class={cn('pointer-events-none', !limitEnabled && 'peer-hover:border-foreground')}
+            />
+          </span>
           <span>Limit tracks</span>
         </label>
         {#if limitEnabled}
-          <input
+          <Input
             type="number"
             min={1}
             max={MAX_SMART_RESULT_LIMIT}
@@ -525,7 +535,7 @@
             aria-label="Maximum number of tracks"
             aria-invalid={limitValidationError ? 'true' : undefined}
             aria-describedby={limitDescribedBy}
-            class="border-input bg-background focus-visible:ring-ring h-9 w-24 rounded-md border px-2.5 text-xs tabular-nums focus-visible:ring-2 focus-visible:outline-hidden"
+            class="h-9 w-24 rounded-md px-2.5 text-xs tabular-nums md:h-9 md:text-xs"
           />
           {#if limitValidationError && limitValidationError !== draftValidationError}
             <span id={limitErrorId} class="sr-only">{limitValidationError}</span>
