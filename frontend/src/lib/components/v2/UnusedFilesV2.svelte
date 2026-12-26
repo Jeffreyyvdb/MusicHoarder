@@ -175,7 +175,7 @@
         {outcome}
       </p>
       {#if deleteError}
-        <p role="alert" class="text-destructive text-subheadline px-8 md:px-4 md:text-sm">
+        <p role="alert" class="text-destructive-text text-subheadline px-8 md:px-4 md:text-sm">
           {deleteError}
         </p>
       {/if}

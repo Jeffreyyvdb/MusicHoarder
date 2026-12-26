@@ -264,7 +264,7 @@
                   size="sm"
                   onclick={() => onRemoveNode(path, idx)}
                   aria-label={`Remove nested group ${idx + 1}`}
-                  class="text-muted-foreground hover:text-destructive h-9 gap-1 px-2 text-xs"
+                  class="text-muted-foreground hover:text-destructive-text h-9 gap-1 px-2 text-xs"
                 >
                   <Trash2 class="size-3.5" aria-hidden="true" />
                   Remove group
@@ -335,7 +335,7 @@
                 onclick={() => onRemoveNode(path, idx)}
                 aria-label={`Remove rule ${idx + 1}`}
                 title="Remove rule"
-                class="text-muted-foreground hover:text-destructive size-9 shrink-0"
+                class="text-muted-foreground hover:text-destructive-text size-9 shrink-0"
               >
                 <Trash2 class="size-4" aria-hidden="true" />
               </Button>
@@ -372,7 +372,7 @@
     {#if saveError}
       <p
         role="alert"
-        class="bg-destructive/10 text-destructive rounded-lg px-3 py-2 text-xs font-medium"
+        class="bg-destructive/10 dark:bg-destructive/12 text-destructive-text rounded-lg px-3 py-2 text-xs font-medium"
       >
         {saveError}
       </p>
@@ -458,7 +458,7 @@
       </div>
     </div>
 
-    <div class="border-border bg-muted flex flex-col gap-2.5 rounded-xl border p-3">
+    <div class="border-border bg-card flex flex-col gap-2.5 rounded-xl border p-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 text-xs font-semibold">
           <Sparkles class="text-primary size-3.5" aria-hidden="true" />
@@ -482,7 +482,7 @@
       {#if draftValidationError}
         <p class="text-footnote text-muted-foreground">{draftValidationError}</p>
       {:else if previewError}
-        <p role="alert" class="text-destructive text-xs">{previewError}</p>
+        <p role="alert" class="text-destructive-text text-xs">{previewError}</p>
       {:else if preview && preview.sampleTracks.length > 0}
         <ul class="divide-border/60 divide-y" aria-label="Sample matching tracks">
           {#each preview.sampleTracks.slice(0, 6) as track (track.songId)}
