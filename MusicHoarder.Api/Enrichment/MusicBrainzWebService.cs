@@ -77,6 +77,14 @@ public interface IMusicBrainzWebService
     /// <summary>Fetches a release's full canonical tracklist by release MBID. Null if not found.</summary>
     Task<MusicBrainzRelease?> LookupReleaseAsync(string releaseId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Fetches a release's recordings with artist-credits, release-group, ISRCs, genres, and label info
+    /// so sibling tracks on the same album can enrich from one cached release lookup. Null if not found
+    /// or the request failed.
+    /// </summary>
+    Task<IReadOnlyList<MusicBrainzRecording>?> LookupReleaseRecordingsAsync(string releaseId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<MusicBrainzRecording>?>(null);
+
     /// <summary>Searches releases by artist + album (to resolve a release id when none is stored).</summary>
     Task<IReadOnlyList<MusicBrainzReleaseSearchResult>> SearchReleasesAsync(
         string artist, string album, int limit, CancellationToken ct = default);
@@ -183,6 +191,14 @@ public sealed class MusicBrainzWebService(
         var dto = await GetAsync<MusicBrainzReleaseDetailDto>(
             $"release/{Uri.EscapeDataString(releaseId)}?inc=artist-credits+recordings+media&fmt=json", ct);
         return dto is null ? null : MusicBrainzResponseMapper.MapRelease(dto);
+    }
+
+    public async Task<IReadOnlyList<MusicBrainzRecording>?> LookupReleaseRecordingsAsync(
+        string releaseId, CancellationToken ct = default)
+    {
+        var dto = await GetAsync<MusicBrainzReleaseDetailDto>(
+            $"release/{Uri.EscapeDataString(releaseId)}?inc=artist-credits+recordings+release-groups+isrcs+genres+labels&fmt=json", ct);
+        return dto is null ? null : MusicBrainzResponseMapper.MapReleaseRecordings(dto);
     }
 
     public async Task<IReadOnlyList<MusicBrainzReleaseSearchResult>> SearchReleasesAsync(

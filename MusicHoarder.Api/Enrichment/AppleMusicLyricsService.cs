@@ -35,7 +35,8 @@ public sealed partial class AppleMusicLyricsService(
     IAppleMusicCatalogService catalog,
     IOptions<MusicEnricherOptions> options,
     ILogger<AppleMusicLyricsService> logger,
-    TimeProvider time) : IAppleMusicLyricsService
+    TimeProvider time,
+    AppleMusicAlbumIndex? albumIndex = null) : IAppleMusicLyricsService
 {
     private readonly ReconfigurableRateLimiter _rateLimiter = new();
     private readonly ExponentialCooldownGate _backoff = new(
@@ -102,11 +103,35 @@ public sealed partial class AppleMusicLyricsService(
     {
         var opts = options.Value;
         var primary = ArtistCreditNormalizer.GetPrimaryArtist(song.Artist) ?? song.Artist;
-        var ourTitle = GeniusHitMatcher.WithoutFeaturing(song.Title!);
-        var query = $"{primary} {ourTitle}";
         var ourKey = TitleKey(song.Title!);
 
+        // Reuse the shared per-album iTunes tracklist cache when the track carries an album tag:
+        // enrichment has usually already populated it (zero iTunes calls), and even standalone lyrics
+        // backfills pay 2 requests per album instead of 1 per track against the 4-second iTunes gate.
+        if (albumIndex is not null && !string.IsNullOrWhiteSpace(song.Album))
+        {
+            var albumArtist = string.IsNullOrWhiteSpace(song.AlbumArtist) ? primary : song.AlbumArtist.Trim();
+            var albumTracks = await albumIndex.GetTracksAsync(albumArtist, song.Album, ct);
+            var fromAlbum = RankCandidates(song, albumTracks, opts, ourKey);
+            if (fromAlbum.Count > 0)
+                return fromAlbum;
+        }
+
+        var ourTitle = GeniusHitMatcher.WithoutFeaturing(song.Title!);
+        var query = $"{primary} {ourTitle}";
         var tracks = await catalog.SearchTracksAsync(query, ct);
+        return RankCandidates(song, tracks, opts, ourKey);
+    }
+
+    private static List<AppleMusicCatalogTrack> RankCandidates(
+        SongMetadata song,
+        IReadOnlyList<AppleMusicCatalogTrack> tracks,
+        MusicEnricherOptions opts,
+        string ourKey)
+    {
+        if (tracks.Count == 0)
+            return [];
+
         var candidates = tracks
             .Select((track, rank) => (track, rank))
             // iTunes credits every artist ("Luis Fonsi & Daddy Yankee") where Genius names only the primary
