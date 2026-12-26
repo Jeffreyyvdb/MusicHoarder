@@ -10,10 +10,9 @@
     song: PlayerSong;
     size?: ButtonSize;
     compact?: boolean;
-    class?: string;
   };
 
-  const { song, size = 'sm', compact = false, class: className }: Props = $props();
+  const { song, size = 'sm', compact = false }: Props = $props();
 
   const status = $derived(
     previewStatusForSong(song, inboxPreviewStore.currentSong, inboxPreviewStore.status)
@@ -43,7 +42,7 @@
 <Button
   {variant}
   size={compact ? 'default' : size}
-  class={cn('gap-1.5', compact && 'h-9 shrink-0 rounded-full px-3.5 text-sm', className)}
+  class={cn('gap-1.5', compact && 'h-9 shrink-0 rounded-full px-3.5 text-sm')}
   aria-label={accessibleLabel}
   aria-busy={loading ? 'true' : undefined}
   title={errorMessage ?? undefined}

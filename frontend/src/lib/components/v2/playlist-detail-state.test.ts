@@ -63,8 +63,6 @@ const mockPlaylistsState = {
 
 type CapturedMenuProps = {
   groups: RowAction[][];
-  triggerProps?: Record<string, unknown>;
-  onCloseAutoFocus?: (e: Event) => void;
 };
 
 const capturedMenus: CapturedMenuProps[] = [];
@@ -109,9 +107,7 @@ vi.mock('#lib/components/ui/row-action-menu/index.ts', async () => {
     ...actual,
     RowActionMenuShell: (renderer: unknown, props: CapturedMenuProps) => {
       capturedMenus.push({
-        groups: props.groups,
-        triggerProps: props.triggerProps,
-        onCloseAutoFocus: props.onCloseAutoFocus
+        groups: props.groups
       });
       return realShell(renderer, props);
     }
@@ -124,7 +120,6 @@ beforeEach(() => {
   capturedMenus.length = 0;
   playlistSortPrefs.init('u1');
   playlistSortPrefs.set(42, { key: 'custom', dir: 'asc' });
-  playlistSortPrefs.set(98, { key: 'custom', dir: 'asc' });
   playlistSortPrefs.set(99, { key: 'custom', dir: 'asc' });
   mockSongsState.songs = [];
   mockSongsState.songsById = new Map();

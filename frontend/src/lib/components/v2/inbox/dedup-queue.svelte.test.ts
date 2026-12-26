@@ -83,7 +83,6 @@ describe('DedupQueueController', () => {
       await vi.waitFor(() => expect(controller.loading).toBe(false));
       flushSync();
 
-      expect(controller.hasLoaded).toBe(false);
       expect(controller.error).toBe('Network down');
       expect(controller.refreshError).toBeNull();
       expect(oncount).toHaveBeenLastCalledWith(null);
@@ -91,7 +90,6 @@ describe('DedupQueueController', () => {
 
       await controller.retry();
       flushSync();
-      expect(controller.hasLoaded).toBe(true);
       expect(controller.loading).toBe(false);
       expect(controller.error).toBeNull();
       expect(oncount).toHaveBeenLastCalledWith(4);

@@ -6,7 +6,7 @@
 import { getVersion } from '#lib/api/version.ts';
 
 let current = $state<string | null>(null);
-let loaded = $state(false);
+let loaded = false;
 let inFlight = false;
 
 async function load(): Promise<void> {
@@ -26,10 +26,7 @@ export const appVersionStore = {
   get current() {
     return current;
   },
-  get loaded() {
-    return loaded;
-  },
-  /** First load only. Reads reactive state, so call it under `untrack` from an effect. */
+  /** First load only. */
   ensureLoaded(): void {
     if (!loaded && !inFlight) void load();
   }

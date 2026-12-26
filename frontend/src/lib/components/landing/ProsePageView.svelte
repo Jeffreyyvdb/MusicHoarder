@@ -4,8 +4,8 @@
   import type { ProsePage } from '#lib/content/types.ts';
   import type { Snippet } from 'svelte';
 
-  type Props = { page: ProsePage; eyebrow?: string; children?: Snippet };
-  const { page, eyebrow, children }: Props = $props();
+  type Props = { page: ProsePage; children?: Snippet };
+  const { page, children }: Props = $props();
 
   /** Markdown sibling of this page, for readers who would rather have the plain-text version. */
   const markdownPath = $derived(`${page.path}.md`);
@@ -17,13 +17,8 @@
      footer, the tint only on links. -->
 <PublicPageShell>
   <article class="mx-auto max-w-[760px] px-4 pt-14 pb-20 md:px-10 md:pt-20 md:pb-28">
-    {#if eyebrow}
-      <p class="text-muted-foreground text-body font-semibold">{eyebrow}</p>
-    {/if}
     <h1
-      class={eyebrow
-        ? 'mt-2 text-[2.125rem] leading-[1.08] font-bold tracking-[-0.03em] text-balance md:text-[3rem]'
-        : 'text-[2.125rem] leading-[1.08] font-bold tracking-[-0.03em] text-balance md:text-[3rem]'}
+      class="text-[2.125rem] leading-[1.08] font-bold tracking-[-0.03em] text-balance md:text-[3rem]"
     >
       {page.title}
     </h1>

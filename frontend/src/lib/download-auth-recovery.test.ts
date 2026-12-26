@@ -42,9 +42,8 @@ describe('recoverDownloadAuth', () => {
     });
     openMock.mockResolvedValue(undefined);
 
-    const result = await recoverDownloadAuth();
+    await recoverDownloadAuth();
 
-    expect(result).toBe('resumed');
     expect(openMock).toHaveBeenCalledWith('user-1', { force: true });
     expect(gotoMock).not.toHaveBeenCalled();
     expect(toastFn).toHaveBeenCalledWith('Resuming downloads', {
@@ -57,9 +56,8 @@ describe('recoverDownloadAuth', () => {
     fetchCurrentUserMock.mockResolvedValue(null);
     gotoMock.mockResolvedValue(undefined);
 
-    const result = await recoverDownloadAuth();
+    await recoverDownloadAuth();
 
-    expect(result).toBe('login');
     expect(gotoMock).toHaveBeenCalledWith('/login?reauth=1');
     expect(openMock).not.toHaveBeenCalled();
     expect(toastFn).not.toHaveBeenCalled();
@@ -69,9 +67,8 @@ describe('recoverDownloadAuth', () => {
   it('shows a plain-language error toast when the session probe fails', async () => {
     fetchCurrentUserMock.mockRejectedValue(new Error('502 Bad Gateway'));
 
-    const result = await recoverDownloadAuth();
+    await recoverDownloadAuth();
 
-    expect(result).toBe('error');
     expect(openMock).not.toHaveBeenCalled();
     expect(gotoMock).not.toHaveBeenCalled();
     expect(toastFn).not.toHaveBeenCalled();

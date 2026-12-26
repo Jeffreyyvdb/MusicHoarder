@@ -446,14 +446,8 @@ describe('artist signals', () => {
   });
 });
 
-describe('compareLibraryItems & search cache regressions', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  function collectionItem(
-    id: string,
-    title: string,
-    overrides: { lastPlayedAtMs?: number; addedAtMs?: number } = {}
-  ): LibraryCollectionItem {
+describe('compareLibraryItems', () => {
+  function collectionItem(id: string, title: string): LibraryCollectionItem {
     return {
       kind: 'artist',
       id,
@@ -463,8 +457,8 @@ describe('compareLibraryItems & search cache regressions', () => {
       artist: artist({ key: id, label: title }),
       isSynced: false,
       hasLocal: false,
-      lastPlayedAtMs: overrides.lastPlayedAtMs ?? 0,
-      addedAtMs: overrides.addedAtMs ?? 0,
+      lastPlayedAtMs: 0,
+      addedAtMs: 0,
       searchTerms: [title]
     };
   }

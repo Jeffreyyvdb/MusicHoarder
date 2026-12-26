@@ -15,7 +15,6 @@ type FakeElementOptions = {
   inert?: boolean;
   attrs?: Record<string, string>;
   closestHidden?: boolean;
-  closestMatch?: (selector: string) => Element | null;
 };
 
 function fakeElement(options: FakeElementOptions = {}) {
@@ -31,10 +30,7 @@ function fakeElement(options: FakeElementOptions = {}) {
     focus: vi.fn(),
     getAttribute: (name: string) => attrs.get(name) ?? null,
     hasAttribute: (name: string) => attrs.has(name),
-    closest: (selector: string) => {
-      if (options.closestMatch) return options.closestMatch(selector);
-      return options.closestHidden && selector ? ({} as Element) : null;
-    }
+    closest: (selector: string) => (options.closestHidden && selector ? ({} as Element) : null)
   };
   return el as unknown as HTMLElement & { focus: ReturnType<typeof vi.fn> };
 }
@@ -308,7 +304,6 @@ describe('captureListRemovalHandoff', () => {
       resolveItem: (key) => rows.get(key)
     });
     doc.activeElement = doc.body;
-    await Promise.resolve();
     const focusedA = await handoffA.complete();
     expect(focusedA).toBe(nextTrigger);
     expect(nextTrigger.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
@@ -323,7 +318,6 @@ describe('captureListRemovalHandoff', () => {
       resolveItem: (key) => rows.get(key)
     });
     doc.activeElement = outsideInput;
-    await Promise.resolve();
     const focusedB = await handoffB.complete();
     expect(focusedB).toBeNull();
     expect(nextTrigger.focus).not.toHaveBeenCalled();

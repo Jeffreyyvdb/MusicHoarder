@@ -30,7 +30,6 @@ describe('appVersionStore', () => {
 
     const { appVersionStore } = await freshStore();
     expect(appVersionStore.current).toBeNull();
-    expect(appVersionStore.loaded).toBe(false);
 
     appVersionStore.ensureLoaded();
     appVersionStore.ensureLoaded();
@@ -40,7 +39,6 @@ describe('appVersionStore', () => {
     await flushMicrotasks();
 
     expect(appVersionStore.current).toBe('3.1.4');
-    expect(appVersionStore.loaded).toBe(true);
 
     appVersionStore.ensureLoaded();
     expect(getVersion).toHaveBeenCalledTimes(1);
@@ -54,7 +52,6 @@ describe('appVersionStore', () => {
     await flushMicrotasks();
 
     expect(appVersionStore.current).toBeNull();
-    expect(appVersionStore.loaded).toBe(true);
 
     appVersionStore.ensureLoaded();
     expect(getVersion).toHaveBeenCalledTimes(1);

@@ -309,8 +309,6 @@ export interface BestGuess {
   title: string;
   /** "Artist · Album" subtitle. */
   subtitle: string;
-  /** True while the match is still unconfirmed (NeedsReview) — render "(best guess)". */
-  isGuess: boolean;
 }
 
 /** Header title + subtitle, from the top candidate or the current metadata. */
@@ -325,8 +323,7 @@ export function bestGuess(
   const artist = top?.artist || cur?.artist || track.artist || '';
   const album = top?.album || cur?.album || track.album || '';
   const subtitle = [artist, album].filter(Boolean).join(' · ');
-  const isGuess = (detail?.enrichmentStatus ?? '').toLowerCase() === 'needsreview';
-  return { title, subtitle, isGuess };
+  return { title, subtitle };
 }
 
 export interface OriginalInfo {
@@ -679,7 +676,6 @@ export interface MatrixColumn {
   key: string;
   label: string;
   color: string;
-  isEmbedded: boolean;
 }
 
 export interface MatrixCell {
@@ -721,12 +717,11 @@ export function buildOriginMatrix(detail: EnrichmentDetail | null | undefined): 
   const contributors = detail.providerAttempts.filter((a) => a.candidate != null);
 
   const columns: MatrixColumn[] = [
-    { key: '__embedded', label: 'Embedded tags', color: providerColor(null), isEmbedded: true },
+    { key: '__embedded', label: 'Embedded tags', color: providerColor(null) },
     ...contributors.map((a) => ({
       key: a.provider,
       label: providerLabel(a.candidate?.matchedBy ?? a.provider),
-      color: providerColor(a.candidate?.matchedBy ?? a.provider),
-      isEmbedded: false
+      color: providerColor(a.candidate?.matchedBy ?? a.provider)
     }))
   ];
 
