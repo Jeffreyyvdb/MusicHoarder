@@ -20,7 +20,6 @@
     addSubgroupToGroup,
     changeConditionField,
     changeConditionOperator,
-    cloneSmartRules,
     countConditions,
     createDefaultSmartRules,
     fieldDefinition,
@@ -71,7 +70,7 @@
   $effect(() => {
     if (open) {
       name = initialName;
-      const seed = initialRules ? cloneSmartRules(initialRules) : createDefaultSmartRules();
+      const seed = initialRules ? $state.snapshot(initialRules) : createDefaultSmartRules();
       rules = seed;
       limitEnabled = seed.limit != null;
       limitText = seed.limit != null ? String(seed.limit) : '50';

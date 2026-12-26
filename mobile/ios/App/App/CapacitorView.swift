@@ -21,6 +21,8 @@ struct CapacitorView: UIViewControllerRepresentable {
 /// it shows the bundled page, which asks for one.
 final class ServerBridgeViewController: CAPBridgeViewController {
     private var themeObservation: NSKeyValueObservation?
+    private var firstLoadObservation: NSKeyValueObservation?
+    private var pendingStartPath: String?
 
     override func instanceDescriptor() -> InstanceDescriptor {
         let descriptor = super.instanceDescriptor()
@@ -30,12 +32,12 @@ final class ServerBridgeViewController: CAPBridgeViewController {
             if let pendingPath = UserDefaults.standard.string(forKey: ShellServerPlugin.pendingStartPathKey),
                ShellServerPlugin.isSafeStartPath(pendingPath) {
                 UserDefaults.standard.removeObject(forKey: ShellServerPlugin.pendingStartPathKey)
-                descriptor.appStartPath = pendingPath
-            } else {
-                // The signed-in home, as for a build's own server (capacitor.config.ts). iOS also
-                // wants the file at this path in the bundle (www/overview).
-                descriptor.appStartPath = "/overview"
+                pendingStartPath = pendingPath
             }
+            // The signed-in home, as for a build's own server (capacitor.config.ts). Capacitor exits
+            // the app when the bundle has no file at this path (www/overview), so a pairing path
+            // cannot start here: it is loaded after this page (openPendingStartPath).
+            descriptor.appStartPath = "/overview"
         }
         return descriptor
     }
@@ -43,6 +45,22 @@ final class ServerBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         followThemeColor()
+        openPendingStartPath()
+    }
+
+    /// Loads the pairing or Quick Connect page once the first page is in. Not sooner: Capacitor
+    /// answers an interrupted load with the "cannot be reached" page.
+    private func openPendingStartPath() {
+        guard let path = pendingStartPath, let webView,
+              let server = bridge?.config.serverURL,
+              let target = URL(string: path, relativeTo: server)?.absoluteURL,
+              target.host == server.host else { return }
+        pendingStartPath = nil
+        firstLoadObservation = webView.observe(\.isLoading) { [weak self] webView, _ in
+            guard !webView.isLoading, webView.url?.host == server.host else { return }
+            self?.firstLoadObservation = nil
+            DispatchQueue.main.async { webView.load(URLRequest(url: target)) }
+        }
     }
 
     /// The status bar's text follows the page under it: white over a dark page, black over a light

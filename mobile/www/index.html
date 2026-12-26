@@ -638,8 +638,9 @@
         var pendingStartPath = null;
         var qrStream = null;
         var qrScanTimer = null;
-        // Loaded only where there can be downloads. The rest of this page has to work without it:
-        // Android serves this one file when a server cannot be reached, and no script beside it.
+        // Loaded only where there can be downloads. Android serves this one file when a server cannot
+        // be reached, and no script beside it, so the build puts the script inside this page
+        // (scripts/inline-offline.mjs).
         var music = null;
         function loadMusic() {
           var headers = (cap && cap.PluginHeaders) || [];

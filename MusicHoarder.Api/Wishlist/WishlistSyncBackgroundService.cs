@@ -70,7 +70,8 @@ public class WishlistSyncBackgroundService(
                 await SyncOnceAsync(full: doFull, stoppingToken);
                 if (doFull) lastFullSweepUtc = now;
             }
-            catch (OperationCanceledException)
+            // An HTTP timeout is also an OperationCanceledException; only a shutdown ends the loop.
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
@@ -188,7 +189,7 @@ public class WishlistSyncBackgroundService(
                     {
                         // Sibling source hit SpotifyRateLimitException; stop the sweep and retry next tick.
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException || !itemCt.IsCancellationRequested)
                     {
                         logger.LogWarning(ex, "Wishlist sync failed for source {SourceId} ({Name})", item.SourceId, LogSanitizer.ForLog(item.Name));
                     }

@@ -237,10 +237,6 @@ export function createDefaultSmartRules(): SmartPlaylistRules {
   };
 }
 
-export function cloneSmartRules(rules: SmartPlaylistRules): SmartPlaylistRules {
-  return structuredClone(rules);
-}
-
 export function countConditions(group: Pick<SmartRuleGroup, 'rules'>): number {
   let count = 0;
   for (const node of group.rules) {

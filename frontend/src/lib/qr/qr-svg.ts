@@ -355,7 +355,7 @@ function applyFormatBits(modules: boolean[][], isFunction: boolean[][], mask: nu
     modules[size - 1 - i][8] = ((bits >>> (14 - i)) & 1) === 1;
     isFunction[size - 1 - i][8] = true;
   }
-  for (let i = 8; i < 15; i += 1) {
+  for (let i = 7; i < 15; i += 1) {
     modules[8][size - 15 + i] = ((bits >>> (14 - i)) & 1) === 1;
     isFunction[8][size - 15 + i] = true;
   }
@@ -483,9 +483,11 @@ export function generateQrMatrix(text: string): boolean[][] {
 
   // Alignment patterns
   const centers = spec.alignment;
-  for (const r of centers) {
-    for (const c of centers) {
-      if (isFunction[r][c]) continue;
+  const last = centers.length - 1;
+  for (const [i, r] of centers.entries()) {
+    for (const [j, c] of centers.entries()) {
+      // Only the three corners are taken by finders. The marks on the timing lines are drawn.
+      if ((i === 0 && (j === 0 || j === last)) || (i === last && j === 0)) continue;
       placeAlignment(baseModules, isFunction, r, c);
     }
   }

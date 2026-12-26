@@ -201,9 +201,12 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
 
     private static string Truncate(string value)
     {
-        return value.Length <= MaxSegmentLength
-            ? value
-            : value[..MaxSegmentLength];
+        if (value.Length <= MaxSegmentLength)
+            return value;
+
+        // Never split a surrogate pair: Postgres refuses the lone half, which fails the whole batch.
+        var length = char.IsHighSurrogate(value[MaxSegmentLength - 1]) ? MaxSegmentLength - 1 : MaxSegmentLength;
+        return value[..length];
     }
 
     private static string ResolveAlbumArtistSegment(string? albumArtist, string? trackArtist)
