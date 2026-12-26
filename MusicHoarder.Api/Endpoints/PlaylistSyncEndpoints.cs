@@ -40,30 +40,8 @@ public static class PlaylistSyncEndpoints
                     return Results.BadRequest(new { message = ex.Message });
                 }
 
-                // Write this subscription's .m3u8 off the request path: a full export is dozens of
-                // sequential Spotify calls and would blow past the gateway timeout. The export
-                // self-serializes, so it safely folds into any in-flight run.
                 if (options.Value.EnablePlaylistExport)
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        using var scope = scopeFactory.CreateScope();
-                        var logger = loggerFactory.CreateLogger("PlaylistSubscribeTrigger");
-                        try
-                        {
-                            var svc = scope.ServiceProvider.GetRequiredService<IPlaylistExportService>();
-                            await svc.RunExportAsync(CancellationToken.None);
-                        }
-                        catch (SpotifyNotConnectedException)
-                        {
-                            logger.LogInformation("Subscribe export skipped: Spotify not connected");
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(ex, "Subscribe-triggered playlist export failed");
-                        }
-                    }, CancellationToken.None);
-                }
+                    StartExport(scopeFactory, loggerFactory.CreateLogger("PlaylistSubscribeTrigger"), "Subscribe");
 
                 return Results.Json(new { id = row.Id, subscribed = true, queued = true, requestedAtUtc }, statusCode: StatusCodes.Status202Accepted);
             })
@@ -90,27 +68,7 @@ public static class PlaylistSyncEndpoints
 
                 var requestedAtUtc = DateTime.UtcNow;
 
-                // Run off the request path: a full export is dozens of sequential Spotify calls and
-                // would blow past the gateway timeout. The export service self-serializes, so a second
-                // click while one is running is a safe no-op.
-                _ = Task.Run(async () =>
-                {
-                    using var scope = scopeFactory.CreateScope();
-                    var logger = loggerFactory.CreateLogger("PlaylistExportTrigger");
-                    try
-                    {
-                        var export = scope.ServiceProvider.GetRequiredService<IPlaylistExportService>();
-                        await export.RunExportAsync(CancellationToken.None);
-                    }
-                    catch (SpotifyNotConnectedException)
-                    {
-                        logger.LogInformation("Playlist export trigger skipped: Spotify not connected");
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogWarning(ex, "Manual playlist export run failed");
-                    }
-                });
+                StartExport(scopeFactory, loggerFactory.CreateLogger("PlaylistExportTrigger"), "Manual");
 
                 return Results.Json(new { queued = true, requestedAtUtc }, statusCode: StatusCodes.Status202Accepted);
             })
@@ -230,6 +188,30 @@ public static class PlaylistSyncEndpoints
                 string.IsNullOrWhiteSpace(r.FilePath) ? null : r.FilePath,
                 r.LastGeneratedAtUtc))
             .ToList();
+
+    /// <summary>
+    /// Writes the .m3u8 files off the request path: a full export is dozens of sequential Spotify calls and
+    /// would blow past the gateway timeout. The export service self-serializes, so starting one while
+    /// another runs is safe.
+    /// </summary>
+    private static void StartExport(IServiceScopeFactory scopeFactory, ILogger logger, string trigger) =>
+        _ = Task.Run(async () =>
+        {
+            using var scope = scopeFactory.CreateScope();
+            try
+            {
+                var export = scope.ServiceProvider.GetRequiredService<IPlaylistExportService>();
+                await export.RunExportAsync(CancellationToken.None);
+            }
+            catch (SpotifyNotConnectedException)
+            {
+                logger.LogInformation("{Trigger} playlist export skipped: Spotify not connected", trigger);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "{Trigger} playlist export failed", trigger);
+            }
+        });
 }
 
 public sealed record PlaylistCollectionDto(

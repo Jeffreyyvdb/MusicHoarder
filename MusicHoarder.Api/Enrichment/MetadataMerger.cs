@@ -166,14 +166,8 @@ public static class MetadataMerger
             return; // same value, just spelled differently — keep the curated form
 
         if (mayUpgrade)
-        {
             set(incoming);
-            changes.Add(new FieldChange(field, existing, incoming, Applied: true));
-        }
-        else
-        {
-            changes.Add(new FieldChange(field, existing, incoming, Applied: false)); // proposed
-        }
+        changes.Add(new FieldChange(field, existing, incoming, Applied: mayUpgrade));
     }
 
     /// <summary>
@@ -214,14 +208,8 @@ public static class MetadataMerger
 
         // Genuinely different year: defer to the standard upgrade gate.
         if (mayUpgrade)
-        {
             set(incoming);
-            changes.Add(new FieldChange(field, existing, incoming, Applied: true));
-        }
-        else
-        {
-            changes.Add(new FieldChange(field, existing, incoming, Applied: false));
-        }
+        changes.Add(new FieldChange(field, existing, incoming, Applied: mayUpgrade));
     }
 
     private static void MergeNumber(
@@ -242,13 +230,7 @@ public static class MetadataMerger
             return;
 
         if (mayUpgrade)
-        {
             set(incoming);
-            changes.Add(new FieldChange(field, existing.ToString(), incoming.ToString(), Applied: true));
-        }
-        else
-        {
-            changes.Add(new FieldChange(field, existing.ToString(), incoming.ToString(), Applied: false));
-        }
+        changes.Add(new FieldChange(field, existing.ToString(), incoming.ToString(), Applied: mayUpgrade));
     }
 }

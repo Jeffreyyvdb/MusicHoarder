@@ -1171,16 +1171,7 @@ public static class PlaylistsEndpoints
                 : Results.NotFound(new { message = "That song is not on this playlist." });
         }
 
-        foreach (var entry in entries)
-            playlist.Entries.Remove(entry);
-        if (itemIds.Count > 0)
-            db.WishlistSourceTracks.RemoveRange(await db.WishlistSourceTracks
-                .Where(t => t.WishlistSourceId == source!.Id && itemIds.Contains(t.WishlistItemId))
-                .ToListAsync(ct));
-        playlist.UpdatedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-        if (IsLibraryOwner(currentUser, ownerLookup))
-            exportQueue.Request();
+        await RemoveTracksAsync(db, playlist, entries, source, itemIds, currentUser, ownerLookup, exportQueue, ct);
 
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
     }
@@ -1266,24 +1257,35 @@ public static class PlaylistsEndpoints
         var skipped = requestedSet.Count - removed;
 
         if (entriesToRemove.Count > 0 || itemIdsToRemove.Count > 0)
-        {
-            foreach (var entry in entriesToRemove)
-                playlist.Entries.Remove(entry);
-            if (itemIdsToRemove.Count > 0)
-            {
-                var sourceTracks = await db.WishlistSourceTracks
-                    .Where(t => t.WishlistSourceId == source!.Id && itemIdsToRemove.Contains(t.WishlistItemId))
-                    .ToListAsync(ct);
-                db.WishlistSourceTracks.RemoveRange(sourceTracks);
-            }
-            playlist.UpdatedAtUtc = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct);
-            if (IsLibraryOwner(currentUser, ownerLookup))
-                exportQueue.Request();
-        }
+            await RemoveTracksAsync(
+                db, playlist, entriesToRemove, source, itemIdsToRemove, currentUser, ownerLookup, exportQueue, ct);
 
         var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
         return Results.Ok(new PlaylistRemoveSongsResult(removed, skipped, dto));
+    }
+
+    /// <summary>Drops the playlist's own entries and the imported source's tracks, then saves.</summary>
+    private static async Task RemoveTracksAsync(
+        MusicHoarderDbContext db,
+        Playlist playlist,
+        IReadOnlyList<PlaylistEntry> entries,
+        WishlistSource? source,
+        IReadOnlyCollection<int> wishlistItemIds,
+        ICurrentUserAccessor currentUser,
+        IOwnerLookupService ownerLookup,
+        LibraryPlaylistExportQueue exportQueue,
+        CancellationToken ct)
+    {
+        foreach (var entry in entries)
+            playlist.Entries.Remove(entry);
+        if (wishlistItemIds.Count > 0)
+            db.WishlistSourceTracks.RemoveRange(await db.WishlistSourceTracks
+                .Where(t => t.WishlistSourceId == source!.Id && wishlistItemIds.Contains(t.WishlistItemId))
+                .ToListAsync(ct));
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        if (IsLibraryOwner(currentUser, ownerLookup))
+            exportQueue.Request();
     }
 
     internal static async Task<IResult> ReorderSongs(
