@@ -196,33 +196,25 @@ public class DownloadsPlugin extends Plugin {
             songIds
         );
         boolean append = Boolean.TRUE.equals(call.getBoolean("append", false));
-        boolean compact = Boolean.TRUE.equals(call.getBoolean("compact", false));
-        PortablePathResolver resolver = makePortablePathResolver();
-        DownloadCenter.get(getContext()).keep(collection, songs, append, finish(call, compact, resolver));
+        DownloadCenter.get(getContext()).keep(collection, songs, append, finish(call));
     }
 
     @PluginMethod
     public void removeCollection(PluginCall call) {
         String id = call.getString("id", "");
-        boolean compact = Boolean.TRUE.equals(call.getBoolean("compact", false));
-        PortablePathResolver resolver = makePortablePathResolver();
-        DownloadCenter.get(getContext()).removeCollection(id, finish(call, compact, resolver));
+        DownloadCenter.get(getContext()).removeCollection(id, finish(call));
     }
 
     @PluginMethod
     public void removeSong(PluginCall call) {
         Integer rawId = call.getInt("id", -1);
         int id = rawId == null ? -1 : rawId;
-        boolean compact = Boolean.TRUE.equals(call.getBoolean("compact", false));
-        PortablePathResolver resolver = makePortablePathResolver();
-        DownloadCenter.get(getContext()).removeSong(id, finish(call, compact, resolver));
+        DownloadCenter.get(getContext()).removeSong(id, finish(call));
     }
 
     @PluginMethod
     public void removeAll(PluginCall call) {
-        boolean compact = Boolean.TRUE.equals(call.getBoolean("compact", false));
-        PortablePathResolver resolver = makePortablePathResolver();
-        DownloadCenter.get(getContext()).removeAll(finish(call, compact, resolver));
+        DownloadCenter.get(getContext()).removeAll(finish(call));
     }
 
     @PluginMethod
@@ -245,9 +237,7 @@ public class DownloadsPlugin extends Plugin {
 
     @PluginMethod
     public void retryFailed(PluginCall call) {
-        boolean compact = Boolean.TRUE.equals(call.getBoolean("compact", false));
-        PortablePathResolver resolver = makePortablePathResolver();
-        DownloadCenter.get(getContext()).retryFailed(songsOf(call), finish(call, compact, resolver));
+        DownloadCenter.get(getContext()).retryFailed(songsOf(call), finish(call));
     }
 
     /** The room left on the phone, for the page to show before a long download. Mirrors iOS. */
@@ -276,7 +266,9 @@ public class DownloadsPlugin extends Plugin {
         };
     }
 
-    private DownloadCenter.ResultCallback finish(PluginCall call, boolean compact, PortablePathResolver resolver) {
+    private DownloadCenter.ResultCallback finish(PluginCall call) {
+        boolean compact = Boolean.TRUE.equals(call.getBoolean("compact", false));
+        PortablePathResolver resolver = makePortablePathResolver();
         return new DownloadCenter.ResultCallback() {
             @Override
             public void onSuccess(DownloadStore.Snapshot snapshot) {
@@ -299,15 +291,6 @@ public class DownloadsPlugin extends Plugin {
         PortablePathResolver resolver
     ) {
         JSObject result = new JSObject();
-        if (snapshot.owner == null) {
-            result.put("songs", new JSArray());
-            result.put("collections", new JSArray());
-            result.put("bytes", 0);
-            result.put("waitsForWifi", false);
-            result.put("version", snapshot.version);
-            return result;
-        }
-
         Map<String, String> portableCoverCache = new HashMap<>();
 
         JSArray songs = new JSArray();

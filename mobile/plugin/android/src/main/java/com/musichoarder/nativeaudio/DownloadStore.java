@@ -1,7 +1,6 @@
 package com.musichoarder.nativeaudio;
 
 import androidx.annotation.Nullable;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -92,19 +91,6 @@ final class DownloadStore {
         }
     }
 
-    static final class LookupIndex {
-
-        final String owner;
-        final Map<String, File> readyAudioByUrl;
-        final Map<String, File> artByCoverUrl;
-
-        LookupIndex(String owner, Map<String, File> readyAudioByUrl, Map<String, File> artByCoverUrl) {
-            this.owner = owner;
-            this.readyAudioByUrl = readyAudioByUrl;
-            this.artByCoverUrl = artByCoverUrl;
-        }
-    }
-
     private final String owner;
     private final File root;
     private final File audioDir;
@@ -142,7 +128,7 @@ final class DownloadStore {
             for (File file : leftovers) file.delete();
         }
 
-        this.manifest = DownloadManifest.fromJson(readText(new File(root, "manifest.json")));
+        this.manifest = DownloadManifest.fromJson(WidgetStore.read(new File(root, "manifest.json")));
 
         String[] artNames = artDir.list();
         if (artNames != null) {
@@ -221,8 +207,9 @@ final class DownloadStore {
         return null;
     }
 
-    LookupIndex lookupIndex() {
-        return new LookupIndex(owner, new HashMap<>(readyAudioByUrl), new HashMap<>(artByCoverUrl));
+    void copyLookupTo(Map<String, File> audio, Map<String, File> art) {
+        audio.putAll(readyAudioByUrl);
+        art.putAll(artByCoverUrl);
     }
 
     Snapshot snapshot(boolean waitsForWifi, int version) {
@@ -572,20 +559,6 @@ final class DownloadStore {
     private static void ensureDir(File dir) throws IOException {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("Could not create directory: " + dir.getAbsolutePath());
-        }
-    }
-
-    @Nullable
-    private static String readText(File file) {
-        if (!file.isFile()) return null;
-        try (InputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
-            return out.toString(StandardCharsets.UTF_8.name());
-        } catch (IOException e) {
-            return null;
         }
     }
 
