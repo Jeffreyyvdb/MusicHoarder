@@ -2,6 +2,10 @@
   import { CheckCheck, ListEnd, ListMinus, ListPlus, ListStart, X } from '@lucide/svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import {
+    observeBulkBarStickyPad,
+    selectAllWithFocusHandoff
+  } from '#lib/components/v2/bulk-track-action-bar.ts';
   import { captureBannerDismissHandoff, type FocusTargetCandidate } from '#lib/focus-handoff.ts';
   import { queueSongs } from '#lib/queue/queue-actions.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
@@ -23,7 +27,15 @@
   const { selection, totalCount, onRemove, removableCount, fallbackFocus }: Props = $props();
 
   let barEl = $state<HTMLDivElement | null>(null);
+  let dismissBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let selectAllBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let clearBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let playlistOpen = $state(false);
+
+  $effect(() => {
+    if (!selection.active || !barEl) return;
+    return observeBulkBarStickyPad(barEl);
+  });
 
   const selectedCount = $derived(selection.count);
   const playableSongs = $derived(
@@ -59,6 +71,16 @@
   function handleClear(): void {
     handoffOnDismiss();
     selection.clear();
+  }
+
+  function handleSelectAll(): void {
+    void selectAllWithFocusHandoff({
+      container: selectAllBtn ?? barEl,
+      selectAll: () => selection.selectAll(),
+      getClearButton: () => clearBtn,
+      getSelectAllButton: () => selectAllBtn,
+      getDismissButton: () => dismissBtn
+    });
   }
 
   function handleQueue(where: 'next' | 'last'): void {
@@ -101,10 +123,11 @@
     role="toolbar"
     aria-label="Track selection actions"
     data-mh-bulk-action-bar=""
-    class="mh-glass border-border/80 fixed inset-x-3 bottom-[calc(var(--mh-content-pad,80px))] z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_12px_32px_rgb(0_0_0/0.24)] md:inset-x-6 md:bottom-[max(1rem,var(--mh-content-pad,0px))] md:px-4"
+    class="mh-glass mh-chrome border-control-border fixed inset-x-3 bottom-[calc(var(--mh-content-pad,80px))] z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_12px_32px_rgb(0_0_0/0.24)] md:inset-x-6 md:bottom-[max(1rem,var(--mh-content-pad,0px))] md:px-4"
   >
     <div class="flex min-w-0 items-center gap-1.5">
       <Button
+        bind:ref={dismissBtn}
         variant="ghost"
         size="icon-sm"
         onclick={handleClear}
@@ -123,9 +146,10 @@
       </span>
       {#if totalCount > 0 && !selection.allSelected}
         <Button
+          bind:ref={selectAllBtn}
           variant="ghost"
           size="sm"
-          onclick={() => selection.selectAll()}
+          onclick={handleSelectAll}
           class="text-primary h-8 shrink-0 px-2 text-xs font-medium"
           title={totalCount > selection.maxSelection
             ? `Select first ${selection.maxSelection.toLocaleString()} tracks`
@@ -136,6 +160,7 @@
         </Button>
       {:else if selectedCount > 0}
         <Button
+          bind:ref={clearBtn}
           variant="ghost"
           size="sm"
           onclick={handleClear}
