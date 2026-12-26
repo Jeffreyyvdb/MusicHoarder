@@ -17,16 +17,16 @@ WORKFLOW="$ROOT/.github/workflows/aspire-deploy.yml"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-passed=0
-failed=0
+# shellcheck source=scripts/lib/test-cases.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/test-cases.sh"
 
 assert_paths() {
   local name="$1"
   local expected_exit="$2"
   shift 2
   local input_file="$tmp_dir/${name}.bin"
-  local output=""
-  local status=0
+  local before=$failed
 
   : > "$input_file"
   local path
@@ -34,43 +34,22 @@ assert_paths() {
     printf '%s\0' "$path" >> "$input_file"
   done
 
-  if output="$(bash "$CHECKER" "$input_file" 2>&1)"; then
-    status=0
-  else
-    status=$?
+  run_expect "$name" "$expected_exit" "" bash "$CHECKER" "$input_file"
+  if [[ "$failed" -eq "$before" ]]; then
+    echo "PASS [$name]"
   fi
-
-  if [[ "$status" -ne "$expected_exit" ]]; then
-    echo "FAIL [$name]: expected exit ${expected_exit}, got ${status} (output: ${output})" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  echo "PASS [$name]"
-  passed=$((passed + 1))
 }
 
 assert_stdin_paths() {
   local name="$1"
   local expected_exit="$2"
   shift 2
-  local output=""
-  local status=0
+  local before=$failed
 
-  if output="$(printf '%s\0' "$@" | bash "$CHECKER" 2>&1)"; then
-    status=0
-  else
-    status=$?
+  run_expect "$name" "$expected_exit" "" bash -c 'checker=$1; shift; printf "%s\0" "$@" | bash "$checker"' _ "$CHECKER" "$@"
+  if [[ "$failed" -eq "$before" ]]; then
+    echo "PASS [$name]"
   fi
-
-  if [[ "$status" -ne "$expected_exit" ]]; then
-    echo "FAIL [$name]: expected exit ${expected_exit}, got ${status} (output: ${output})" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  echo "PASS [$name]"
-  passed=$((passed + 1))
 }
 
 # --- Non-deployable inputs (should_deploy=false -> exit 1) ---

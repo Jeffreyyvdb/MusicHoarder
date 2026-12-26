@@ -15,8 +15,9 @@ CHECKER="$ROOT/scripts/check-dependabot-labels.sh"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-passed=0
-failed=0
+# shellcheck source=scripts/lib/test-cases.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/test-cases.sh"
 
 run_case() {
   local name="$1"
@@ -27,34 +28,11 @@ run_case() {
   local case_dir="$tmp_dir/$name"
   local dependabot_file="$case_dir/dependabot.yml"
   local labels_file="$case_dir/labels.json"
-  local output=""
-  local status=0
 
   mkdir -p "$case_dir"
   printf '%s\n' "$dependabot_content" > "$dependabot_file"
   printf '%s\n' "$labels_content" > "$labels_file"
-
-  if output="$(bash "$CHECKER" "$dependabot_file" "$labels_file" 2>&1)"; then
-    status=0
-  else
-    status=$?
-  fi
-
-  if [[ "$status" -ne "$expected_exit" ]]; then
-    echo "FAIL [$name]: expected exit ${expected_exit}, got ${status}" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  if [[ -n "$expected_pattern" && "$output" != *"$expected_pattern"* ]]; then
-    echo "FAIL [$name]: output did not contain '${expected_pattern}'" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  passed=$((passed + 1))
+  run_expect "$name" "$expected_exit" "$expected_pattern" bash "$CHECKER" "$dependabot_file" "$labels_file"
 }
 
 VALID_LABELS='[

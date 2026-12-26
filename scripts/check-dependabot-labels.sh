@@ -44,17 +44,9 @@ if ! jq -e '
   exit 1
 fi
 
-trim() {
-  REPLY="$1"
-  REPLY="${REPLY#"${REPLY%%[![:space:]]*}"}"
-  REPLY="${REPLY%"${REPLY##*[![:space:]]}"}"
-}
-
-leading_spaces() {
-  local s="$1"
-  local rest="${s#"${s%%[^ ]*}"}"
-  REPLY=$(( ${#s} - ${#rest} ))
-}
+# shellcheck source=scripts/lib/yaml-text.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/yaml-text.sh"
 
 # Strip an optional YAML inline comment (# preceded by whitespace when outside quotes)
 # and unwrap matching single or double quotes.

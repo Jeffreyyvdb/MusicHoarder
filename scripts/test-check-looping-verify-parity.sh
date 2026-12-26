@@ -20,8 +20,9 @@ LIVE_RELEASE="$ROOT/.github/workflows/release.yml"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-passed=0
-failed=0
+# shellcheck source=scripts/lib/test-cases.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/test-cases.sh"
 
 run_case() {
   local name="$1"
@@ -31,29 +32,12 @@ run_case() {
   local ci_file="$5"
   local apply_file="$6"
   local release_file="$7"
-  local output=""
-  local status=0
+  local before=$failed
 
-  if output="$(bash "$CHECKER" "$looping_file" "$ci_file" "$apply_file" "$release_file" 2>&1)"; then
-    status=0
-  else
-    status=$?
+  run_expect "$name" "$expected_exit" "$expected_pattern" bash "$CHECKER" "$looping_file" "$ci_file" "$apply_file" "$release_file"
+  if [[ "$failed" -eq "$before" ]]; then
+    echo "PASS [$name]"
   fi
-
-  if [[ "$status" -ne "$expected_exit" ]]; then
-    echo "FAIL [$name]: expected exit ${expected_exit}, got ${status}" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-  if [[ -n "$expected_pattern" ]] && ! grep -Eq "$expected_pattern" <<< "$output"; then
-    echo "FAIL [$name]: output did not match /$expected_pattern/" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-  echo "PASS [$name]"
-  passed=$((passed + 1))
 }
 
 # Copy <src> to <dst> with the first <old> replaced by <new>.
@@ -70,7 +54,7 @@ Path(dst).write_text(text.replace(old, new, 1))
 PY
 }
 
-run_case "live-repo" 0 "Release and Looping \.NET verify match" "$LIVE_LOOPING" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
+run_case "live-repo" 0 "Release and Looping .NET verify match" "$LIVE_LOOPING" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
 
 old_looping="$tmp_dir/looping-old.yml"
 mutate "$LIVE_LOOPING" "$old_looping" \
@@ -102,16 +86,16 @@ mutate "$LIVE_RELEASE" "$unfiltered_release" \
   '      - name: API tests
         if: inputs.android_version == '\'\''
         run: dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release'
-run_case "release-unfiltered-dotnet" 1 "without .*FullyQualifiedName!~MusicHoarder\.Api\.Tests\.Invariants" "$LIVE_LOOPING" "$LIVE_CI" "$LIVE_APPLY" "$unfiltered_release"
+run_case "release-unfiltered-dotnet" 1 "without \`--filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"\`" "$LIVE_LOOPING" "$LIVE_CI" "$LIVE_APPLY" "$unfiltered_release"
 
 unfiltered_looping="$tmp_dir/looping-unfiltered-dotnet.yml"
 mutate "$LIVE_LOOPING" "$unfiltered_looping" ' --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"' ''
-run_case "looping-unfiltered-dotnet" 1 "without .*FullyQualifiedName!~MusicHoarder\.Api\.Tests\.Invariants" "$unfiltered_looping" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
+run_case "looping-unfiltered-dotnet" 1 "without \`--filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"\`" "$unfiltered_looping" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
 
 ci_no_dotnet_exclusion="$tmp_dir/ci-no-dotnet-exclusion.yml"
 mutate "$LIVE_CI" "$ci_no_dotnet_exclusion" 'bash scripts/dotnet-test-shard.sh' \
   'dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release'
-run_case "ci-missing-invariant-exclusion" 1 "no longer excludes MusicHoarder\.Api\.Tests\.Invariants" "$LIVE_LOOPING" "$ci_no_dotnet_exclusion" "$LIVE_APPLY" "$LIVE_RELEASE"
+run_case "ci-missing-invariant-exclusion" 1 "no longer excludes MusicHoarder.Api.Tests.Invariants" "$LIVE_LOOPING" "$ci_no_dotnet_exclusion" "$LIVE_APPLY" "$LIVE_RELEASE"
 
 echo
 echo "passed=${passed} failed=${failed}"

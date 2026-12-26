@@ -64,29 +64,9 @@ checked_files=0
 checked_pr_jobs=0
 checked_pr_workflows=0
 
-# In-place string helpers (set REPLY to avoid per-line subshell forks).
-trim() {
-  REPLY="$1"
-  REPLY="${REPLY#"${REPLY%%[![:space:]]*}"}"
-  REPLY="${REPLY%"${REPLY##*[![:space:]]}"}"
-}
-
-leading_spaces() {
-  local s="$1"
-  local rest="${s#"${s%%[^ ]*}"}"
-  REPLY=$(( ${#s} - ${#rest} ))
-}
-
-strip_quotes() {
-  REPLY="$1"
-  if [[ "$REPLY" == \"*\" && "${#REPLY}" -ge 2 ]]; then
-    REPLY="${REPLY#\"}"
-    REPLY="${REPLY%\"}"
-  elif [[ "$REPLY" == \'*\' && "${#REPLY}" -ge 2 ]]; then
-    REPLY="${REPLY#\'}"
-    REPLY="${REPLY%\'}"
-  fi
-}
+# shellcheck source=scripts/lib/yaml-text.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/yaml-text.sh"
 
 is_pr_only_if() {
   local cond
@@ -146,8 +126,8 @@ is_non_pr_if() {
   return 1
 }
 
-is_pr_gated_cache_to() {
-  local val inner after_or
+gated_cache_to() {
+  local val inner after_or regex
 
   trim "$1"
   val="$REPLY"
@@ -166,9 +146,12 @@ is_pr_gated_cache_to() {
 
   trim "${BASH_REMATCH[1]}"
   inner="$REPLY"
-  if ! [[ "$inner" =~ github\.event_name[[:space:]]*==[[:space:]]*[\'\"]pull_request[\'\"][[:space:]]*\&\& ]]; then
-    return 1
-  fi
+  shift
+  for regex in "$@"; do
+    if ! [[ "$inner" =~ $regex ]]; then
+      return 1
+    fi
+  done
 
   # If a fallback branch is provided with ||, it must evaluate to an empty string.
   if [[ "$inner" == *"||"* ]]; then
@@ -182,45 +165,15 @@ is_pr_gated_cache_to() {
   return 0
 }
 
+is_pr_gated_cache_to() {
+  gated_cache_to "$1" "github\\.event_name[[:space:]]*==[[:space:]]*['\\\"]pull_request['\\\"][[:space:]]*&&"
+}
+
 is_main_push_gated_cache_to() {
-  local val inner after_or
-
-  trim "$1"
-  val="$REPLY"
-  if [ -z "$val" ] || [ "$val" = "''" ] || [ "$val" = '""' ]; then
-    return 0
-  fi
-  if [ "$val" = "<block-scalar>" ]; then
-    return 1
-  fi
-
-  strip_quotes "$val"
-  val="$REPLY"
-  if ! [[ "$val" =~ ^\$\{\{(.*)\}\}$ ]]; then
-    return 1
-  fi
-
-  trim "${BASH_REMATCH[1]}"
-  inner="$REPLY"
-  if ! [[ "$inner" =~ github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"] ]]; then
-    return 1
-  fi
-  if ! [[ "$inner" =~ github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"] ]]; then
-    return 1
-  fi
-  if [[ "$inner" != *"&&"* ]]; then
-    return 1
-  fi
-
-  if [[ "$inner" == *"||"* ]]; then
-    trim "${inner##*\|\|}"
-    after_or="$REPLY"
-    if [ "$after_or" != "''" ] && [ "$after_or" != '""' ]; then
-      return 1
-    fi
-  fi
-
-  return 0
+  gated_cache_to "$1" \
+    "github\\.event_name[[:space:]]*==[[:space:]]*['\\\"]push['\\\"]" \
+    "github\\.ref[[:space:]]*==[[:space:]]*['\\\"]refs/heads/main['\\\"]" \
+    "&&"
 }
 
 is_main_only_read_only_expr() {
@@ -231,21 +184,11 @@ is_main_only_read_only_expr() {
     return 0
   fi
 
-  # !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-  if [[ "$inner" =~ ^!\([[:space:]]*(github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"][[:space:]]*\&\&[[:space:]]*github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"]|github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"][[:space:]]*\&\&[[:space:]]*github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"])[[:space:]]*\)([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
-    return 0
-  fi
-
-  # github.event_name == 'push' && github.ref == 'refs/heads/main' && 'false' || 'true'
-  if [[ "$inner" =~ ^\(?(github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"][[:space:]]*\&\&[[:space:]]*github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"]|github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"][[:space:]]*\&\&[[:space:]]*github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"])\)?[[:space:]]*\&\&[[:space:]]*[\'\"]?false[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?true[\'\"]?$ ]]; then
-    return 0
-  fi
-
   return 1
 }
 
-is_safe_read_only_cache() {
-  local val unquoted val_lc inner
+safe_read_only_cache() {
+  local val unquoted val_lc inner regex
 
   trim "$1"
   val="$REPLY"
@@ -269,19 +212,20 @@ is_safe_read_only_cache() {
     return 0
   fi
 
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]pull_request[\'\"]$ ]]; then
-    return 0
-  fi
-
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]pull_request[\'\"][[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?$ ]]; then
-    return 0
-  fi
-
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*==[[:space:]]*[\'\"]pull_request[\'\"][[:space:]]*\&\&[[:space:]]*[\'\"]?false[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?true[\'\"]?$ ]]; then
-    return 0
-  fi
+  shift
+  for regex in "$@"; do
+    if [[ "$inner" =~ $regex ]]; then
+      return 0
+    fi
+  done
 
   return 1
+}
+
+is_safe_read_only_cache() {
+  safe_read_only_cache "$1" \
+    "^github\\.event_name[[:space:]]*!=[[:space:]]*['\\\"]pull_request['\\\"]$" \
+    "^github\\.event_name[[:space:]]*!=[[:space:]]*['\\\"]pull_request['\\\"][[:space:]]*&&[[:space:]]*['\\\"]?true['\\\"]?[[:space:]]*\\|\\|[[:space:]]*['\\\"]?false['\\\"]?$"
 }
 
 is_yaml_true() {
@@ -312,39 +256,8 @@ is_setup_cache_enabled() {
 }
 
 is_pr_read_only_cache() {
-  local val unquoted val_lc inner
-
-  trim "$1"
-  val="$REPLY"
-  [ -n "$val" ] || return 1
-
-  strip_quotes "$val"
-  unquoted="$REPLY"
-  val_lc="${unquoted,,}"
-  if [ "$val_lc" = "true" ]; then
-    return 0
-  fi
-
-  if ! [[ "$unquoted" =~ ^\$\{\{(.*)\}\}$ ]]; then
-    return 1
-  fi
-
-  trim "${BASH_REMATCH[1]}"
-  inner="$REPLY"
-
-  if is_main_only_read_only_expr "$inner"; then
-    return 0
-  fi
-
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*==[[:space:]]*[\'\"]pull_request[\'\"]([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
-    return 0
-  fi
-
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]push[\'\"]([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
-    return 0
-  fi
-
-  return 1
+  safe_read_only_cache "$1" \
+    "^github\\.event_name[[:space:]]*==[[:space:]]*['\\\"]pull_request['\\\"]([[:space:]]*&&[[:space:]]*['\\\"]?true['\\\"]?[[:space:]]*\\|\\|[[:space:]]*['\\\"]?false['\\\"]?)?$"
 }
 
 check_file() {

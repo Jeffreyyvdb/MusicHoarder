@@ -98,7 +98,6 @@ validate_external_image_ref() {
 check_file() {
   local file="$1"
   local rel="${file#"$ROOT"/}"
-  local file_fail=0
   local line_no=0
   local start_line=0
   local stage_count=0
@@ -162,7 +161,7 @@ check_file() {
         # Validate against scratch and earlier stage aliases before registering this stage's alias.
         if [[ "$image_lower" != "scratch" && -z "${stage_aliases[$image_lower]+x}" ]]; then
           if ! validate_external_image_ref "$rel" "$start_line" "FROM" "$image_ref"; then
-            file_fail=1
+            fail=1
           fi
         fi
 
@@ -202,7 +201,7 @@ check_file() {
           fi
 
           if ! validate_external_image_ref "$rel" "$start_line" "COPY --from" "$from_ref"; then
-            file_fail=1
+            fail=1
           fi
         done
         ;;
@@ -243,7 +242,7 @@ check_file() {
             fi
 
             if ! validate_external_image_ref "$rel" "$start_line" "RUN --mount" "$val"; then
-              file_fail=1
+              fail=1
             fi
           done
         done
@@ -253,31 +252,20 @@ check_file() {
           if [[ "$token" == *=* ]]; then
             key="${token%%=*}"
             val="$(strip_quotes "${token#*=}")"
-            case "$key" in
-              YTDLP_VERSION|YTDLP_SHA256|DENO_VERSION|DENO_SHA256)
-                tool_pin_vals["${file}|${key}"]="$val"
-                tool_pin_lines["${file}|${key}"]="$start_line"
-                ;;
-            esac
+            tool_pin_vals["${file}|${key}"]="$val"
+            tool_pin_lines["${file}|${key}"]="$start_line"
           else
             key="$token"
-            case "$key" in
-              YTDLP_VERSION|YTDLP_SHA256|DENO_VERSION|DENO_SHA256)
-                if [[ -z "${tool_pin_vals["${file}|${key}"]+x}" ]]; then
-                  tool_pin_vals["${file}|${key}"]=""
-                  tool_pin_lines["${file}|${key}"]="$start_line"
-                fi
-                ;;
-            esac
+            if [[ -z "${tool_pin_vals["${file}|${key}"]+x}" ]]; then
+              tool_pin_vals["${file}|${key}"]=""
+              tool_pin_lines["${file}|${key}"]="$start_line"
+            fi
           fi
         done
         ;;
     esac
   done < "$file"
 
-  if [[ "$file_fail" -ne 0 ]]; then
-    fail=1
-  fi
   checked_files=$((checked_files + 1))
 }
 

@@ -19,8 +19,9 @@ CHECKER="$ROOT/scripts/check-workflow-concurrency.sh"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-passed=0
-failed=0
+# shellcheck source=scripts/lib/test-cases.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/test-cases.sh"
 
 run_case() {
   local name="$1"
@@ -29,33 +30,10 @@ run_case() {
   local content="$4"
   local case_dir="$tmp_dir/$name"
   local workflow="$case_dir/test.yml"
-  local output=""
-  local status=0
 
   mkdir -p "$case_dir"
   printf '%s\n' "$content" > "$workflow"
-
-  if output="$(bash "$CHECKER" "$case_dir" 2>&1)"; then
-    status=0
-  else
-    status=$?
-  fi
-
-  if [[ "$status" -ne "$expected_exit" ]]; then
-    echo "FAIL [$name]: expected exit ${expected_exit}, got ${status}" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  if [[ -n "$expected_pattern" && "$output" != *"$expected_pattern"* ]]; then
-    echo "FAIL [$name]: output did not contain '${expected_pattern}'" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  passed=$((passed + 1))
+  run_expect "$name" "$expected_exit" "$expected_pattern" bash "$CHECKER" "$case_dir"
 }
 
 # --- Cases that MUST fail ---

@@ -78,28 +78,14 @@ pattern_matches_main() {
 
 workflow_run_group_is_safe() {
   local group="$1"
-  local has_expr=0
-  local has_run_id=0
-  local has_conditional=0
-  local has_wf_run_filter=0
 
-  if [[ "$group" == *"\${{"* && "$group" == *"}}"* ]]; then
-    has_expr=1
-  fi
-  if [ "$has_expr" -eq 1 ] && [[ "$group" =~ (github\.run_id|github\.event\.workflow_run\.id) ]]; then
-    has_run_id=1
-  fi
-  if [[ "$group" == *'&&'* || "$group" == *'||'* ]]; then
-    has_conditional=1
-  fi
-  if [ "$has_expr" -eq 1 ] && [[ "$group" =~ github\.event\.workflow_run\.conclusion ]]; then
-    has_wf_run_filter=1
-  fi
-
-  if [ "$has_run_id" -eq 0 ]; then
+  if [[ "$group" != *"\${{"* || "$group" != *"}}"* ]]; then
     return 1
   fi
-  if [ "$has_conditional" -eq 1 ] && [ "$has_wf_run_filter" -eq 0 ]; then
+  if ! [[ "$group" =~ (github\.run_id|github\.event\.workflow_run\.id) ]]; then
+    return 1
+  fi
+  if [[ "$group" == *'&&'* || "$group" == *'||'* ]] && ! [[ "$group" =~ github\.event\.workflow_run\.conclusion ]]; then
     return 1
   fi
   return 0
@@ -129,7 +115,6 @@ check_file() {
   local unconditional_cancel=0
   local in_block_scalar=0
   local block_scalar_indent=-1
-  local file_fail=0
   local line stripped indent no_comment rhs inner key val val_lc item sub_rhs reasons
   local -a reason_list=()
 
@@ -162,9 +147,31 @@ check_file() {
         triggers_push_main=1
       fi
       in_push=0
-      push_sub_indent=-1
-      push_subkey=""
     fi
+  }
+
+  note_push_branch() {
+    local item="$1"
+    if [ "$push_subkey" = "branches" ]; then
+      if [ "$item" = "!main" ]; then
+        push_branches_ignore_main=1
+      elif pattern_matches_main "$item"; then
+        push_branches_match_main=1
+      fi
+    elif [ "$push_subkey" = "branches-ignore" ]; then
+      if pattern_matches_main "$item"; then
+        push_branches_ignore_main=1
+      fi
+    fi
+  }
+
+  note_trigger() {
+    local name="$1"
+    case "$name" in
+      push) triggers_push_main=1 ;;
+      schedule) triggers_schedule=1 ;;
+      workflow_run) triggers_workflow_run=1 ;;
+    esac
   }
 
   while IFS= read -r line || [ -n "$line" ]; do
@@ -193,7 +200,6 @@ check_file() {
         continue
       fi
       in_top_group_block=0
-      top_group_block_indent=-1
     fi
 
     if [ "$in_block_scalar" -eq 1 ]; then
@@ -201,14 +207,12 @@ check_file() {
         continue
       fi
       in_block_scalar=0
-      block_scalar_indent=-1
     fi
 
     if [ "$in_on" -eq 1 ]; then
       if [ "$indent" -eq 0 ]; then
         finalize_push
         in_on=0
-        on_indent=-1
       else
         if [ "$on_indent" -eq -1 ]; then
           on_indent="$indent"
@@ -233,13 +237,7 @@ check_file() {
             fi
           elif [[ "$no_comment" =~ ^-[[:space:]]*(.+)$ ]]; then
             item="$(strip_quotes "$(trim "${BASH_REMATCH[1]}")")"
-            if [ "$item" = "push" ]; then
-              triggers_push_main=1
-            elif [ "$item" = "schedule" ]; then
-              triggers_schedule=1
-            elif [ "$item" = "workflow_run" ]; then
-              triggers_workflow_run=1
-            fi
+            note_trigger "$item"
           fi
         elif [ "$in_push" -eq 1 ] && [ "$indent" -gt "$on_indent" ]; then
           if [ "$push_sub_indent" -eq -1 ]; then
@@ -253,52 +251,24 @@ check_file() {
               case "$push_subkey" in
                 branches)
                   push_has_branches=1
-                  if [[ "$sub_rhs" =~ ^\[(.*)\]$ ]]; then
-                    inner="${BASH_REMATCH[1]}"
-                    IFS=',' read -r -a items <<< "$inner"
-                    for item in "${items[@]}"; do
-                      item="$(strip_quotes "$(trim "$item")")"
-                      [ -n "$item" ] || continue
-                      if [ "$item" = "!main" ]; then
-                        push_branches_ignore_main=1
-                      elif pattern_matches_main "$item"; then
-                        push_branches_match_main=1
-                      fi
-                    done
-                  fi
-                  ;;
-                branches-ignore)
-                  if [[ "$sub_rhs" =~ ^\[(.*)\]$ ]]; then
-                    inner="${BASH_REMATCH[1]}"
-                    IFS=',' read -r -a items <<< "$inner"
-                    for item in "${items[@]}"; do
-                      item="$(strip_quotes "$(trim "$item")")"
-                      [ -n "$item" ] || continue
-                      if pattern_matches_main "$item"; then
-                        push_branches_ignore_main=1
-                      fi
-                    done
-                  fi
                   ;;
                 tags|tags-ignore)
                   push_has_tags=1
                   ;;
               esac
+              if [[ "$push_subkey" = "branches" || "$push_subkey" = "branches-ignore" ]] && [[ "$sub_rhs" =~ ^\[(.*)\]$ ]]; then
+                inner="${BASH_REMATCH[1]}"
+                IFS=',' read -r -a items <<< "$inner"
+                for item in "${items[@]}"; do
+                  item="$(strip_quotes "$(trim "$item")")"
+                  note_push_branch "$item"
+                done
+              fi
             fi
           elif [ "$indent" -gt "$push_sub_indent" ]; then
             if [[ "$no_comment" =~ ^-[[:space:]]*(.+)$ ]]; then
               item="$(strip_quotes "$(trim "${BASH_REMATCH[1]}")")"
-              if [ "$push_subkey" = "branches" ]; then
-                if [ "$item" = "!main" ]; then
-                  push_branches_ignore_main=1
-                elif pattern_matches_main "$item"; then
-                  push_branches_match_main=1
-                fi
-              elif [ "$push_subkey" = "branches-ignore" ]; then
-                if pattern_matches_main "$item"; then
-                  push_branches_ignore_main=1
-                fi
-              fi
+              note_push_branch "$item"
             fi
           fi
         fi
@@ -314,7 +284,6 @@ check_file() {
     if [ "$in_concurrency" -eq 1 ]; then
       if [ "$indent" -le "$concurrency_indent" ]; then
         in_concurrency=0
-        concurrency_indent=-1
       else
         if [[ "$no_comment" =~ ^cancel-in-progress:[[:space:]]*(.*)$ ]]; then
           val="$(strip_quotes "$(trim "${BASH_REMATCH[1]}")")"
@@ -347,29 +316,16 @@ check_file() {
       rhs="$(trim "${BASH_REMATCH[1]}")"
       if [ -z "$rhs" ]; then
         in_on=1
-        on_indent=-1
       elif [[ "$rhs" =~ ^\[(.*)\]$ ]]; then
         inner="${BASH_REMATCH[1]}"
         IFS=',' read -r -a items <<< "$inner"
         for item in "${items[@]}"; do
           item="$(strip_quotes "$(trim "$item")")"
-          if [ "$item" = "push" ]; then
-            triggers_push_main=1
-          elif [ "$item" = "schedule" ]; then
-            triggers_schedule=1
-          elif [ "$item" = "workflow_run" ]; then
-            triggers_workflow_run=1
-          fi
+          note_trigger "$item"
         done
       else
         item="$(strip_quotes "$rhs")"
-        if [ "$item" = "push" ]; then
-          triggers_push_main=1
-        elif [ "$item" = "schedule" ]; then
-          triggers_schedule=1
-        elif [ "$item" = "workflow_run" ]; then
-          triggers_workflow_run=1
-        fi
+        note_trigger "$item"
       fi
       continue
     fi
@@ -429,19 +385,16 @@ check_file() {
       reasons="${reason_list[0]}, ${reason_list[1]}, and ${reason_list[2]}"
     fi
     printf "::error file=%s::Workflow triggers on %s and sets unconditional 'cancel-in-progress: true'. Restrict cancellation to pull requests (e.g. \"cancel-in-progress: \${{ github.event_name == 'pull_request' }}\") or set 'cancel-in-progress: false'.\n" "$rel" "$reasons"
-    file_fail=1
+    fail=1
   fi
 
   if [ "$triggers_workflow_run" -eq 1 ] && [ "$has_top_level_group" -eq 1 ]; then
     if ! workflow_run_group_is_safe "$top_level_group"; then
       printf "::error file=%s::Workflow triggers on workflow_run and uses an unfiltered shared top-level concurrency.group ('%s'). Isolate non-matching workflow_run completions into a unique per-run group (e.g. using github.event.workflow_run.conclusion and github.run_id) so failed, cancelled, non-push, or fork-PR runs cannot evict queued runs.\n" "$rel" "$top_level_group"
-      file_fail=1
+      fail=1
     fi
   fi
 
-  if [ "$file_fail" -ne 0 ]; then
-    fail=1
-  fi
   checked=$((checked + 1))
 }
 

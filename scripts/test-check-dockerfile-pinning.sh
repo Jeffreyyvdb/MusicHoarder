@@ -15,8 +15,9 @@ DIGEST="sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-passed=0
-failed=0
+# shellcheck source=scripts/lib/test-cases.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/test-cases.sh"
 
 run_case() {
   local name="$1"
@@ -24,32 +25,9 @@ run_case() {
   local expected_pattern="$3"
   local content="$4"
   local dockerfile="$tmp_dir/${name}.Dockerfile"
-  local output=""
-  local status=0
 
   printf '%s\n' "$content" > "$dockerfile"
-
-  if output="$(bash "$CHECKER" "$dockerfile" 2>&1)"; then
-    status=0
-  else
-    status=$?
-  fi
-
-  if [[ "$status" -ne "$expected_exit" ]]; then
-    echo "FAIL [$name]: expected exit ${expected_exit}, got ${status}" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  if [[ -n "$expected_pattern" && "$output" != *"$expected_pattern"* ]]; then
-    echo "FAIL [$name]: output did not contain '${expected_pattern}'" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  passed=$((passed + 1))
+  run_expect "$name" "$expected_exit" "$expected_pattern" bash "$CHECKER" "$dockerfile"
 }
 
 run_dir_case() {
@@ -59,36 +37,13 @@ run_dir_case() {
   local dockerfile_content="$4"
   local api_base_content="$5"
   local case_dir="$tmp_dir/${name}"
-  local output=""
-  local status=0
 
   mkdir -p "$case_dir"
   printf '%s\n' "$dockerfile_content" > "$case_dir/Dockerfile"
   if [[ -n "$api_base_content" ]]; then
     printf '%s\n' "$api_base_content" > "$case_dir/Dockerfile.api-base"
   fi
-
-  if output="$(bash "$CHECKER" "$case_dir" 2>&1)"; then
-    status=0
-  else
-    status=$?
-  fi
-
-  if [[ "$status" -ne "$expected_exit" ]]; then
-    echo "FAIL [$name]: expected exit ${expected_exit}, got ${status}" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  if [[ -n "$expected_pattern" && "$output" != *"$expected_pattern"* ]]; then
-    echo "FAIL [$name]: output did not contain '${expected_pattern}'" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-
-  passed=$((passed + 1))
+  run_expect "$name" "$expected_exit" "$expected_pattern" bash "$CHECKER" "$case_dir"
 }
 
 # --- Cases that MUST fail ---

@@ -17,8 +17,9 @@ LIVE_WAIT="$ROOT/scripts/dependabot-wait-for-ci.sh"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-passed=0
-failed=0
+# shellcheck source=scripts/lib/test-cases.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/test-cases.sh"
 
 run_case() {
   local name="$1"
@@ -26,29 +27,12 @@ run_case() {
   local expected_pattern="$3"
   local ci_file="$4"
   local wait_file="$5"
-  local output=""
-  local status=0
+  local before=$failed
 
-  if output="$(bash "$CHECKER" "$ci_file" "$wait_file" 2>&1)"; then
-    status=0
-  else
-    status=$?
+  run_expect "$name" "$expected_exit" "$expected_pattern" bash "$CHECKER" "$ci_file" "$wait_file"
+  if [[ "$failed" -eq "$before" ]]; then
+    echo "PASS [$name]"
   fi
-
-  if [[ "$status" -ne "$expected_exit" ]]; then
-    echo "FAIL [$name]: expected exit ${expected_exit}, got ${status}" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-  if [[ -n "$expected_pattern" ]] && ! grep -Eq "$expected_pattern" <<< "$output"; then
-    echo "FAIL [$name]: output did not match /$expected_pattern/" >&2
-    echo "$output" >&2
-    failed=$((failed + 1))
-    return
-  fi
-  echo "PASS [$name]"
-  passed=$((passed + 1))
 }
 
 run_case "live-repo" 0 "ci-gate lists match" "$LIVE_CI" "$LIVE_WAIT"
