@@ -375,6 +375,122 @@ assert_policy "root-nuget-grouped-pinned-non-semver-blocked" "false" "breaking" 
 Pinned [Some.NonSemver.Pin](https://github.com/example/pin) at latest." \
   PR_DRAFT="false"
 
+# 4-segment versions, PEP 440 suffixes, bare-name transitive pins, and fail-closed unparseable semver.
+assert_policy "root-nuget-single-4seg-0x-minor-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump detected for Some.FourPart.Pkg" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="0.1.0.0" \
+  DEPENDABOT_NEW_VERSION="0.2.0.0" \
+  DEPENDABOT_DEPENDENCY_NAMES="Some.FourPart.Pkg" \
+  PR_TITLE="chore(deps): bump Some.FourPart.Pkg from 0.1.0.0 to 0.2.0.0" \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-single-5seg-unparseable-blocked" "false" "breaking" "Unable to parse semver versions for Some.FivePart.Pkg" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1.2.3.4.5" \
+  DEPENDABOT_NEW_VERSION="1.2.3.4.6" \
+  DEPENDABOT_DEPENDENCY_NAMES="Some.FivePart.Pkg" \
+  PR_DRAFT="false"
+
+assert_policy "spotiflac-pip-single-malformed-unparseable-blocked" "false" "breaking" "Unable to parse semver versions for some-pkg" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1.2.foo" \
+  DEPENDABOT_NEW_VERSION="1.2.bar" \
+  DEPENDABOT_DEPENDENCY_NAMES="some-pkg" \
+  PR_DRAFT="false"
+
+assert_policy "spotiflac-pip-single-previous-only-unparseable-blocked" "false" "breaking" "Unable to parse semver version for some-pkg" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1.2.foo" \
+  DEPENDABOT_DEPENDENCY_NAMES="some-pkg" \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-4seg-safe" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="Some.FourPart.Pkg" \
+  PR_TITLE="chore: Bump the nuget-deps group with 1 update" \
+  PR_BODY="Updated [Some.FourPart.Pkg](https://github.com/example/pkg) from 1.2.3.4 to 1.2.3.5." \
+  PR_DRAFT="false"
+
+assert_policy "spotiflac-pip-grouped-pep440-safe" "true" "eligible" "Eligible pip update in /sidecars/spotiflac" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="python-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="httpx, pydantic, uvicorn, starlette" \
+  PR_TITLE="chore(deps): bump the python-deps group in /sidecars/spotiflac with 4 updates" \
+  PR_BODY="| Package | From | To |
+| --- | --- | --- |
+| [httpx](https://github.com/encode/httpx) | 0.168.0 | 0.168.0.post1 |
+| [pydantic](https://github.com/pydantic/pydantic) | 2.11.0 | 2.11.0.dev0 |
+| [uvicorn](https://github.com/encode/uvicorn) | 1.2.0a1 | 1.2.0b1 |
+| [starlette](https://github.com/encode/starlette) | 1.3.0rc1 | 1.3.0rc2 |" \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-bare-pinned-safe" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, YamlDotNet" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+
+Pinned YamlDotNet at 18.1.2." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-bare-pinned-0x-blocked" "false" "breaking" "Pre-1.0 (0.x) pinned package detected for Some.PreRelease.Pin" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Some.PreRelease.Pin" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+Pinned Some.PreRelease.Pin at 0.9.1." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-bare-pinned-non-semver-blocked" "false" "breaking" "does not show which versions Some.NonSemver.Pin" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Some.NonSemver.Pin" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+Pinned Some.NonSemver.Pin at latest." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-malformed-version-blocked" "false" "breaking" "does not show which versions Some.Bad.Pkg" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="Some.Bad.Pkg" \
+  PR_TITLE="chore: Bump the nuget-deps group with 1 update" \
+  PR_BODY="Updated [Some.Bad.Pkg](https://github.com/example/pkg) from 1.2.3.4.5 to 1.2.3.4.6." \
+  PR_DRAFT="false"
+
 assert_policy "root-docker-patch" "true" "eligible" "Eligible docker update in /" \
   DEPENDABOT_ECOSYSTEM="docker" \
   DEPENDABOT_DIRECTORY="/" \
