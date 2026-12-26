@@ -8,7 +8,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
   import { DISMISS_VELOCITY, EASE_PRESENT, prefersReducedMotion } from '#lib/motion.js';
   import { cn, type WithoutChildrenOrChild } from '#lib/utils.js';
-  import { keepOpenForToasts } from '#lib/components/ui/sonner/index.js';
+  import { keepOpenForToasts } from '#lib/components/ui/sonner/keep-open.ts';
   import {
     glassOverlay,
     glassSheet,
