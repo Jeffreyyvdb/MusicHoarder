@@ -314,5 +314,6 @@ public class DemoSeederRealMediaTests : IDisposable
     {
         public List<string> Deleted { get; } = [];
         public void DeleteManagedPathAndPrune(string path, string destinationRoot) => Deleted.Add(path);
+        public void PruneFolder(string folder, string destinationRoot) => throw new NotSupportedException();
     }
 }

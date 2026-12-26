@@ -19,6 +19,9 @@ public sealed class MusicEnricherOptionsValidator : IValidateOptions<MusicEnrich
         if (o.DownloadMaxSleepSeconds > 0 && o.DownloadMaxSleepSeconds < o.DownloadSleepSeconds)
             errors.Add("MusicEnricher:DownloadMaxSleepSeconds must be >= DownloadSleepSeconds (it's the upper bound of the randomized pre-download wait).");
 
+        if (!Library.LibraryPathTemplate.TryParse(o.LibraryPathTemplate, out _, out var templateError))
+            errors.Add($"MusicEnricher:LibraryPathTemplate is not valid. {templateError}");
+
         if (o.StorageMode == StorageMode.Hosted)
             errors.AddRange(HostedStorageErrors(o));
 

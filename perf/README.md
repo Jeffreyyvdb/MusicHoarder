@@ -38,7 +38,8 @@ a control or a column head is there without the skin and gone with it (a skin ch
 what is reachable). It also checks that, once a newer build is known, Back to a page already loaded
 lands without a reload while requests hang and while the network is off. It prints one PASS/FAIL
 line per check and exits 1 when any fails. The PR preview workflow runs it after every preview
-deploy.
+deploy; automatic previews are off by default (see the header of `.github/workflows/pr-preview.yml`),
+so run it by hand when a change touches what it checks.
 
 ```bash
 cd perf && bun install

@@ -392,7 +392,7 @@ public class TrackEditEndpointsTests
         await using var db = CreateDbContext();
         var song = await SeedBuiltTrack(db, destDir);
 
-        var oversized = new byte[SongsEndpoints.MaxCoverUploadBytes + 1];
+        var oversized = new byte[CoverUploadHelper.MaxCoverUploadBytes + 1];
         PngBytes.CopyTo(oversized, 0);
         var httpRequest = CreateMultipartFileRequest("huge.png", oversized, "image/png");
         var result = await SongsEndpoints.UploadSongCover(song.Id, httpRequest, db, writer, fs, default);

@@ -250,6 +250,107 @@ assert_policy "breaking-change-body-blocked" "false" "breaking" "BREAKING CHANGE
 
 BREAKING CHANGE: removes deprecated prop."
 
+assert_policy "breaking-change-html-heading-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="5.0.0" \
+  DEPENDABOT_NEW_VERSION="5.0.1" \
+  DEPENDABOT_DEPENDENCY_NAMES="fast-check" \
+  PR_TITLE="chore(deps-dev): bump fast-check from 5.0.0 to 5.0.1 in /frontend" \
+  PR_BODY="<details>
+<summary>Release notes</summary>
+<blockquote>
+<h2>Breaking changes</h2>
+<ul>
+<li>Only accept jumpable random generators from pure-rand</li>
+</ul>
+</blockquote>
+</details>"
+
+assert_policy "breaking-change-html-heading-with-attrs-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.2.0" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.2.0" \
+  PR_BODY="<h3 id=\"breaking-changes\" dir=\"auto\">⚠️ Breaking Change</h3>"
+
+assert_policy "breaking-change-markdown-heading-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.2.0" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.2.0" \
+  PR_BODY="  ### ⚠️ Breaking Changes
+- Removed legacy option"
+
+assert_policy "breaking-change-markdown-hyphenated-heading-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="## Breaking-Changes
+- Changed return type"
+
+assert_policy "breaking-change-mixed-negated-and-real-heading-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="<h2>No breaking changes</h2>
+<p>In package A.</p>
+<h3>Breaking changes</h3>
+<p>In package B.</p>"
+
+assert_policy "non-breaking-html-no-breaking-heading-allowed" "true" "eligible" "Eligible bun update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.1.1" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="<h2>No breaking changes</h2>
+<p>Safe patch release.</p>"
+
+assert_policy "non-breaking-html-without-breaking-heading-allowed" "true" "eligible" "Eligible bun update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="<h3>Without breaking changes</h3>"
+
+assert_policy "non-breaking-markdown-non-breaking-heading-allowed" "true" "eligible" "Eligible bun update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.2.0" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.2.0" \
+  PR_BODY="### Non-breaking changes
+- Added helper"
+
+assert_policy "breaking-change-prose-mention-allowed" "true" "eligible" "Eligible bun update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.1.1" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="<h3>Release notes</h3>
+<p>This release avoids breaking changes and remains backwards compatible with v2. See docs for previous breaking changes in v1.</p>"
+
 assert_policy "empty-update-type-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
   DEPENDABOT_ECOSYSTEM="bun" \
   DEPENDABOT_DIRECTORY="/frontend" \
@@ -376,6 +477,122 @@ assert_policy "root-nuget-grouped-pinned-non-semver-blocked" "false" "breaking" 
   PR_TITLE="chore: Bump aspire.cli and 1 other" \
   PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
 Pinned [Some.NonSemver.Pin](https://github.com/example/pin) at latest." \
+  PR_DRAFT="false"
+
+# 4-segment versions, PEP 440 suffixes, bare-name transitive pins, and fail-closed unparseable semver.
+assert_policy "root-nuget-single-4seg-0x-minor-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump detected for Some.FourPart.Pkg" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="0.1.0.0" \
+  DEPENDABOT_NEW_VERSION="0.2.0.0" \
+  DEPENDABOT_DEPENDENCY_NAMES="Some.FourPart.Pkg" \
+  PR_TITLE="chore(deps): bump Some.FourPart.Pkg from 0.1.0.0 to 0.2.0.0" \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-single-5seg-unparseable-blocked" "false" "breaking" "Unable to parse semver versions for Some.FivePart.Pkg" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1.2.3.4.5" \
+  DEPENDABOT_NEW_VERSION="1.2.3.4.6" \
+  DEPENDABOT_DEPENDENCY_NAMES="Some.FivePart.Pkg" \
+  PR_DRAFT="false"
+
+assert_policy "spotiflac-pip-single-malformed-unparseable-blocked" "false" "breaking" "Unable to parse semver versions for some-pkg" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1.2.foo" \
+  DEPENDABOT_NEW_VERSION="1.2.bar" \
+  DEPENDABOT_DEPENDENCY_NAMES="some-pkg" \
+  PR_DRAFT="false"
+
+assert_policy "spotiflac-pip-single-previous-only-unparseable-blocked" "false" "breaking" "Unable to parse semver version for some-pkg" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1.2.foo" \
+  DEPENDABOT_DEPENDENCY_NAMES="some-pkg" \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-4seg-safe" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="Some.FourPart.Pkg" \
+  PR_TITLE="chore: Bump the nuget-deps group with 1 update" \
+  PR_BODY="Updated [Some.FourPart.Pkg](https://github.com/example/pkg) from 1.2.3.4 to 1.2.3.5." \
+  PR_DRAFT="false"
+
+assert_policy "spotiflac-pip-grouped-pep440-safe" "true" "eligible" "Eligible pip update in /sidecars/spotiflac" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="python-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="httpx, pydantic, uvicorn, starlette" \
+  PR_TITLE="chore(deps): bump the python-deps group in /sidecars/spotiflac with 4 updates" \
+  PR_BODY="| Package | From | To |
+| --- | --- | --- |
+| [httpx](https://github.com/encode/httpx) | 0.168.0 | 0.168.0.post1 |
+| [pydantic](https://github.com/pydantic/pydantic) | 2.11.0 | 2.11.0.dev0 |
+| [uvicorn](https://github.com/encode/uvicorn) | 1.2.0a1 | 1.2.0b1 |
+| [starlette](https://github.com/encode/starlette) | 1.3.0rc1 | 1.3.0rc2 |" \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-bare-pinned-safe" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, YamlDotNet" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+
+Pinned YamlDotNet at 18.1.2." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-bare-pinned-0x-blocked" "false" "breaking" "Pre-1.0 (0.x) pinned package detected for Some.PreRelease.Pin" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Some.PreRelease.Pin" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+Pinned Some.PreRelease.Pin at 0.9.1." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-bare-pinned-non-semver-blocked" "false" "breaking" "does not show which versions Some.NonSemver.Pin" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Some.NonSemver.Pin" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+Pinned Some.NonSemver.Pin at latest." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-malformed-version-blocked" "false" "breaking" "does not show which versions Some.Bad.Pkg" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="Some.Bad.Pkg" \
+  PR_TITLE="chore: Bump the nuget-deps group with 1 update" \
+  PR_BODY="Updated [Some.Bad.Pkg](https://github.com/example/pkg) from 1.2.3.4.5 to 1.2.3.4.6." \
   PR_DRAFT="false"
 
 assert_policy "root-docker-patch" "true" "eligible" "Eligible docker update in /" \
@@ -618,6 +835,14 @@ assert_wait_ci "non-advisory-codeql-failed" 1 "Non-advisory CI checks failed: An
 # Advisory check (invariants / z3-invariants) failed must NOT block merge.
 assert_wait_ci "advisory-invariants-failed-allowed" 0 "All 2 required CI checks passed" \
   "$(jq '.check_runs += [{"id": 21, "name": "invariants", "status": "completed", "conclusion": "failure"}, {"id": 22, "name": "z3-invariants", "status": "completed", "conclusion": "failure"}]' <<< "$ALL_GREEN_CHECKS")"
+
+# Cancelled non-required check (e.g. CodeQL Detect changed languages) must NOT block merge.
+assert_wait_ci "non-required-check-cancelled-allowed" 0 "All 2 required CI checks passed" \
+  "$(jq '.check_runs += [{"id": 23, "name": "Detect changed languages", "status": "completed", "conclusion": "cancelled"}]' <<< "$ALL_GREEN_CHECKS")"
+
+# Cancelled required check must still fail fast.
+assert_wait_ci "required-check-cancelled-fails" 1 "Required CI checks did not succeed: ci-gate (cancelled)" \
+  "$(jq '.check_runs |= map(if .name == "ci-gate" then .conclusion = "cancelled" else . end)' <<< "$ALL_GREEN_CHECKS")"
 
 # Re-run: older failed ci-gate (id 9) superseded by newer passing ci-gate (id 99).
 assert_wait_ci "rerun-latest-wins" 0 "All 2 required CI checks passed" \

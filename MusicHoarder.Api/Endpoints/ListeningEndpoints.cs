@@ -56,6 +56,9 @@ public static class ListeningEndpoints
     private static async Task<ListeningStats> ReadStatsAsync(
         MusicHoarderDbContext db, DateTime now, ListeningRange parsed, TimeSpan offset, CancellationToken ct)
     {
+        if (db.Database.IsNpgsql())
+            return await PostgresListeningStatsReader.ReadAsync(db, now, parsed, offset, ct);
+
         var from = parsed.FromUtc(now);
         var artistCache = new ArtistCreditCache();
 

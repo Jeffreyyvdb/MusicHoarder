@@ -48,9 +48,12 @@ public struct DownloadSong: Codable, Equatable, Sendable {
     public var state: State
     public var failure: Failure?
     public var bytes: Int64
+    /// Epoch milliseconds when this track was last downloaded, queued, or played.
+    public var lastUsedAt: Int64
 
     public init(id: Int, url: String, title: String, artist: String, album: String,
-                artwork: String?, duration: Double?, fileExtension: String, source: String? = nil) {
+                artwork: String?, duration: Double?, fileExtension: String, source: String? = nil,
+                lastUsedAt: Int64 = 0) {
         self.id = id
         self.url = url
         self.source = source
@@ -63,6 +66,28 @@ public struct DownloadSong: Codable, Equatable, Sendable {
         state = .waiting
         failure = nil
         bytes = 0
+        self.lastUsedAt = lastUsedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, url, source, title, artist, album, artwork, duration, fileExtension, state, failure, bytes, lastUsedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        url = try container.decode(String.self, forKey: .url)
+        source = try container.decodeIfPresent(String.self, forKey: .source)
+        title = try container.decode(String.self, forKey: .title)
+        artist = try container.decode(String.self, forKey: .artist)
+        album = try container.decode(String.self, forKey: .album)
+        artwork = try container.decodeIfPresent(String.self, forKey: .artwork)
+        duration = try container.decodeIfPresent(Double.self, forKey: .duration)
+        fileExtension = try container.decode(String.self, forKey: .fileExtension)
+        state = try container.decode(State.self, forKey: .state)
+        failure = try container.decodeIfPresent(Failure.self, forKey: .failure)
+        bytes = try container.decode(Int64.self, forKey: .bytes)
+        lastUsedAt = try container.decodeIfPresent(Int64.self, forKey: .lastUsedAt) ?? 0
     }
 
     /// What a transfer asks for, and answers to.
@@ -112,12 +137,16 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
         songs.values.filter { $0.state == .waiting }.sorted { $0.id < $1.id }
     }
 
+    public static func nowMs() -> Int64 {
+        Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
     /// Keep `collection`, holding exactly these songs, or these as well when `appending`. Asking
     /// again is how a changed playlist is brought up to date and a failed song retried: what is
     /// here already stays, in the quality it was downloaded in. Returns the files nothing names any
     /// more.
     public mutating func keep(_ collection: DownloadCollection, songs wanted: [DownloadSong],
-                              appending: Bool) -> [String] {
+                              appending: Bool, now: Int64 = DownloadManifest.nowMs()) -> [String] {
         var obsolete: [String] = []
         for song in wanted {
             guard let held = songs[song.id], held.url == song.url,
@@ -125,7 +154,9 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
                       ? held.fileExtension == song.fileExtension
                       : held.state == .ready) else {
                 if let old = songs[song.id] { obsolete.append(old.fileName) }
-                songs[song.id] = song
+                var inserted = song
+                if inserted.lastUsedAt == 0 { inserted.lastUsedAt = now }
+                songs[song.id] = inserted
                 continue
             }
             var updated = song
@@ -133,6 +164,7 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
             updated.fileExtension = held.fileExtension
             updated.state = held.state == .ready ? .ready : .waiting
             updated.bytes = held.bytes
+            updated.lastUsedAt = max(held.lastUsedAt, now)
             songs[song.id] = updated
         }
 
@@ -158,12 +190,27 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
         return dropUnnamed()
     }
 
-    public mutating func arrived(song id: Int, from url: String, bytes: Int64) {
+    public mutating func arrived(song id: Int, from url: String, bytes: Int64, now: Int64 = DownloadManifest.nowMs()) {
         guard var song = songs[id], song.address == url else { return }
         song.state = .ready
         song.failure = nil
         song.bytes = bytes
+        song.lastUsedAt = max(song.lastUsedAt, now)
         songs[id] = song
+    }
+
+    /// Marks the song matching `url` as recently used. Returns `true` if a song was updated.
+    @discardableResult
+    public mutating func touch(url: String, at now: Int64 = DownloadManifest.nowMs()) -> Bool {
+        var touched = false
+        for (id, var song) in songs where song.url == url {
+            if now > song.lastUsedAt {
+                song.lastUsedAt = now
+                songs[id] = song
+                touched = true
+            }
+        }
+        return touched
     }
 
     public mutating func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) {

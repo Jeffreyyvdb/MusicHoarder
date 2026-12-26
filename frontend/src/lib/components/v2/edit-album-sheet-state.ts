@@ -1,4 +1,5 @@
 import type { ApiSong, UpdateAlbumMetadataRequest } from '#lib/api-client.ts';
+import { parsePositiveIntTag } from './metadata-edit-helpers.ts';
 
 export const ALBUM_TAG_FIELDS = ['album', 'albumArtist', 'artist', 'year', 'genre'] as const;
 
@@ -106,11 +107,7 @@ export class AlbumNumericTagError extends Error {
 }
 
 function parseYear(raw: string): number | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  const parsed = /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : Number.NaN;
-  if (!Number.isFinite(parsed) || parsed <= 0) throw new AlbumNumericTagError();
-  return parsed;
+  return parsePositiveIntTag(raw, () => new AlbumNumericTagError());
 }
 
 /**
