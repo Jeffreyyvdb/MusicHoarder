@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WishlistItemStatus } from '#lib/api-client.ts';
+import { useFakeVisibility } from '#lib/testing/fake-visibility.ts';
 import {
   FIRST_SYNC_WAIT_MS,
   hasRequestsInFlight,
@@ -52,24 +53,7 @@ describe('hasSourcesSyncing', () => {
 });
 
 describe('watchRequestsInFlight', () => {
-  type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
-  let doc: FakeDocument;
-
-  function setVisibility(state: 'visible' | 'hidden') {
-    doc.visibilityState = state;
-    doc.dispatchEvent(new Event('visibilitychange'));
-  }
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as const });
-    vi.stubGlobal('document', doc);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
+  const setVisibility = useFakeVisibility();
 
   it('reloads on a timer while a request is on its way, and stops when told to', () => {
     const reload = vi.fn();

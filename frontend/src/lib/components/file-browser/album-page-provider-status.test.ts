@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlbumDetailResult } from '#lib/api-client.ts';
 import {
   albumSheetStatusValue,
@@ -108,13 +108,17 @@ describe('AlbumPage provider status presentation', () => {
 });
 
 describe('runAlbumDetailLoad transitions', () => {
-  it('transitions pending -> error on failure, then retries into linked', async () => {
-    let loadingDetail = false;
-    let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
+  let loadingDetail = false;
+  let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
 
-    const first = Promise.withResolvers<AlbumDetailResult>();
-    runAlbumDetailLoad({
-      fetchDetail: () => first.promise,
+  beforeEach(() => {
+    loadingDetail = false;
+    linkStatus = 'pending';
+  });
+
+  function start(promise: Promise<AlbumDetailResult>) {
+    return runAlbumDetailLoad({
+      fetchDetail: () => promise,
       onStart: () => {
         loadingDetail = true;
       },
@@ -128,6 +132,11 @@ describe('runAlbumDetailLoad transitions', () => {
         loadingDetail = false;
       }
     });
+  }
+
+  it('transitions pending -> error on failure, then retries into linked', async () => {
+    const first = Promise.withResolvers<AlbumDetailResult>();
+    start(first.promise);
 
     expect(loadingDetail).toBe(true);
     expect(linkStatus).toBe('pending');
@@ -142,21 +151,7 @@ describe('runAlbumDetailLoad transitions', () => {
     // Retry resets to pending and enters loadingDetail before fetching again.
     linkStatus = 'pending';
     const retry = Promise.withResolvers<AlbumDetailResult>();
-    runAlbumDetailLoad({
-      fetchDetail: () => retry.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
-      onSuccess: (d: AlbumDetailResult) => {
-        linkStatus = d.status;
-      },
-      onError: () => {
-        linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
-      }
-    });
+    start(retry.promise);
 
     expect(loadingDetail).toBe(true);
     expect(linkStatus).toBe('pending');
@@ -170,45 +165,14 @@ describe('runAlbumDetailLoad transitions', () => {
   });
 
   it('drops stale success, error, and finally callbacks when cancelled on navigation', async () => {
-    let loadingDetail = false;
-    let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
-
     const staleReq = Promise.withResolvers<AlbumDetailResult>();
-    const cancelStale = runAlbumDetailLoad({
-      fetchDetail: () => staleReq.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
-      onSuccess: (d: AlbumDetailResult) => {
-        linkStatus = d.status;
-      },
-      onError: () => {
-        linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
-      }
-    });
+    const cancelStale = start(staleReq.promise);
 
     // Navigate to another album while the previous request is still in flight.
     cancelStale();
     linkStatus = 'pending';
     const nextReq = Promise.withResolvers<AlbumDetailResult>();
-    runAlbumDetailLoad({
-      fetchDetail: () => nextReq.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
-      onSuccess: (d: AlbumDetailResult) => {
-        linkStatus = d.status;
-      },
-      onError: () => {
-        linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
-      }
-    });
+    start(nextReq.promise);
 
     // Stale request rejects while the new request is still in flight — must not set error or clear loadingDetail.
     staleReq.reject(new Error('stale failure'));

@@ -1,16 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { QualityProgress } from '#lib/api-client.ts';
 import { createQualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
+import { useFakeVisibility } from '#lib/testing/fake-visibility.ts';
 import { createGradingRunController, type GradingUser } from './grading-run.svelte.ts';
 
-type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
-
-let doc: FakeDocument;
-
-function setVisibility(state: 'visible' | 'hidden') {
-  doc.visibilityState = state;
-  doc.dispatchEvent(new Event('visibilitychange'));
-}
+const setVisibility = useFakeVisibility();
 
 function progress(active: boolean, processed?: number, total?: number): QualityProgress {
   return {
@@ -26,17 +20,6 @@ function progress(active: boolean, processed?: number, total?: number): QualityP
 const ADMIN_USER: GradingUser = { role: 'Admin', isAdmin: true };
 const DEMO_USER: GradingUser = { role: 'Demo', isAdmin: false };
 const MEMBER_USER: GradingUser = { role: 'Member', isAdmin: false };
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as const });
-  vi.stubGlobal('document', doc);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
 
 describe('createGradingRunController', () => {
   it('hydrates active run on initial load, polls until completion, and calls onComplete', async () => {

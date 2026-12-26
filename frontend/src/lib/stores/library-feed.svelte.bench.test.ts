@@ -1,104 +1,27 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AlbumSummaryDto, ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
 import { decadeKeyForYear } from '#lib/api/songs.ts';
 import * as libraryFeedModule from '#lib/library-feed.ts';
+import { makeLibrary } from '#lib/testing/bench-library.ts';
 
 const SONG_COUNT = 10_000;
 
-function makeLibrary(count: number): {
-  songs: ApiSong[];
-  albums: AlbumSummaryDto[];
-  playlists: LibraryPlaylist[];
-} {
-  const songs: ApiSong[] = [];
-  const albums: AlbumSummaryDto[] = [];
-  const albumSongIds = new Map<string, number[]>();
-
-  for (let i = 1; i <= count; i++) {
-    const artistIdx = i % 250;
-    const albumIdx = i % 800;
-    const artist =
-      artistIdx % 5 === 0 ? `Artist ${artistIdx};Guest ${artistIdx}` : `Artist ${artistIdx}`;
-    const album = `Album ${albumIdx}`;
-    const key = `/music/Artist ${artistIdx}/${album}`;
-    songs.push({
-      id: i,
-      fileName: `${i}.flac`,
-      sourcePath: `/src/${i}.flac`,
-      destinationPath: `${key}/${i}.flac`,
-      fileSizeBytes: 30_000_000,
-      durationSeconds: 210,
-      title: `Track ${i}`,
-      artist: `Artist ${artistIdx}`,
-      albumArtist: `Artist ${artistIdx}`,
-      artists: artist,
-      album,
-      year: 2000 + (albumIdx % 26),
-      isBuilt: true,
-      originKind: 'Scanned',
-      enrichmentStatus: 'Matched',
-      likedAtUtc: i % 10 === 0 ? '2026-01-01T00:00:00Z' : null,
-      spotifyLikedAtUtc: i <= 100 ? '2026-01-02T00:00:00Z' : null,
-      lastPlayedAtUtc: i % 4 === 0 ? '2026-01-15T12:00:00Z' : null,
-      playCount: i % 4 === 0 ? 2 : 0
-    } as ApiSong);
-
-    let ids = albumSongIds.get(key);
-    if (!ids) {
-      ids = [];
-      albumSongIds.set(key, ids);
-    }
-    ids.push(i);
-  }
-
-  for (const [key, songIds] of albumSongIds) {
-    const first = songs[songIds[0] - 1];
-    albums.push({
-      key,
-      folderKeys: [key],
-      title: first.album ?? 'Album',
-      artist: first.albumArtist ?? 'Artist',
-      year: first.year ?? 2020,
-      trackIds: songIds,
-      trackCount: songIds.length,
-      discCount: 1,
-      byteSize: songIds.length * 30_000_000,
-      durationSeconds: songIds.length * 210,
-      addedAtUtc: '2026-01-01T00:00:00Z',
-      coverSongId: songIds[0]
-    } as unknown as AlbumSummaryDto);
-  }
-
-  const playlists: LibraryPlaylist[] = [
-    {
-      id: 1,
-      name: 'Heavy Rotation',
-      source: null,
-      songIds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-      addedSongIds: [],
-      missingCount: 0,
-      exportToLibrary: false,
-      createdAtUtc: '2026-01-01T00:00:00Z',
-      updatedAtUtc: '2026-01-05T00:00:00Z'
-    },
-    {
-      id: 2,
-      name: 'Unrelated Mix',
-      source: null,
-      songIds: [500, 501, 502],
-      addedSongIds: [],
-      missingCount: 0,
-      exportToLibrary: false,
-      createdAtUtc: '2026-01-01T00:00:00Z',
-      updatedAtUtc: '2026-01-05T00:00:00Z'
-    }
-  ];
-
-  return { songs, albums, playlists };
-}
-
-const dataset = makeLibrary(SONG_COUNT);
+const dataset = makeLibrary(SONG_COUNT, (i) => ({
+  spotifyLikedAtUtc: i <= 100 ? '2026-01-02T00:00:00Z' : null,
+  lastPlayedAtUtc: i % 4 === 0 ? '2026-01-15T12:00:00Z' : null,
+  playCount: i % 4 === 0 ? 2 : 0
+}));
+dataset.playlists.push({
+  id: 2,
+  name: 'Unrelated Mix',
+  source: null,
+  songIds: [500, 501, 502],
+  addedSongIds: [],
+  missingCount: 0,
+  exportToLibrary: false,
+  createdAtUtc: '2026-01-01T00:00:00Z',
+  updatedAtUtc: '2026-01-05T00:00:00Z'
+});
 
 vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),

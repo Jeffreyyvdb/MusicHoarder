@@ -164,7 +164,7 @@ describe('muted foreground token contrast on surfaces and fills (WCAG 2.2 SC 1.4
     ['light prefers-contrast: more', tokens.lightHighContrast],
     ['dark prefers-contrast: more', tokens.darkHighContrast]
   ])(
-    'clears 4.5:1 for --muted-foreground directly on all base and elevated surfaces in %s',
+    'clears 4.5:1 for --muted-foreground on all base and elevated surfaces, and on --muted and --secondary fills over them, in %s',
     (label, themeTokens) => {
       const mutedFg = toOpaqueRgb(themeTokens['--muted-foreground']);
 
@@ -174,22 +174,6 @@ describe('muted foreground token contrast on surfaces and fills (WCAG 2.2 SC 1.4
           contrastRatio(mutedFg, surfaceRgb),
           `${label}: --muted-foreground on ${surface}`
         ).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  );
-
-  it.each([
-    ['light', tokens.light],
-    ['dark', tokens.dark],
-    ['light prefers-contrast: more', tokens.lightHighContrast],
-    ['dark prefers-contrast: more', tokens.darkHighContrast]
-  ])(
-    'clears 4.5:1 for --muted-foreground on --muted and --secondary fills over all surfaces in %s',
-    (label, themeTokens) => {
-      const mutedFg = toOpaqueRgb(themeTokens['--muted-foreground']);
-
-      for (const surface of SURFACES) {
-        const surfaceRgb = toOpaqueRgb(themeTokens[surface]);
         for (const fill of FILLS) {
           const fillBg = compositeOver(parseColor(themeTokens[fill]), surfaceRgb);
           expect(

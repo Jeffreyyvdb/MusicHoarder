@@ -1,15 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { QualityProgress } from '#lib/api-client.ts';
+import { useFakeVisibility } from '#lib/testing/fake-visibility.ts';
 import { createQualityProgressStore, DISABLED_INTERVAL_MS } from './quality-progress.svelte.ts';
 
-type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
-
-let doc: FakeDocument;
-
-function setVisibility(state: 'visible' | 'hidden') {
-  doc.visibilityState = state;
-  doc.dispatchEvent(new Event('visibilitychange'));
-}
+const setVisibility = useFakeVisibility();
 
 function makeProgress(overrides: Partial<QualityProgress> = {}): QualityProgress {
   return {
@@ -20,17 +14,6 @@ function makeProgress(overrides: Partial<QualityProgress> = {}): QualityProgress
     ...overrides
   };
 }
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as const });
-  vi.stubGlobal('document', doc);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
 
 describe('createQualityProgressStore', () => {
   it('checks every 5 minutes while AI grading is off, and notices it switched on elsewhere', async () => {

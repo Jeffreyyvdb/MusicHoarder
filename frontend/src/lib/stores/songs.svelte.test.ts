@@ -63,6 +63,19 @@ async function freshStore() {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+const song = (id: number, extra: Record<string, unknown> = {}) => ({
+  id,
+  fileName: `${id}.mp3`,
+  sourcePath: `/src/${id}.mp3`,
+  fileSizeBytes: 1,
+  title: `Song ${id}`,
+  album: 'Album',
+  artist: 'Nina',
+  isBuilt: true,
+  ...extra
+});
+const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
+
 describe('detailAlbumsState', () => {
   it('is idle until the panel asks, then loading, then loaded', async () => {
     let resolve: (v: unknown[]) => void = () => {};
@@ -102,16 +115,6 @@ describe('detailAlbumsState', () => {
 });
 
 describe('shared cuts', () => {
-  const song = (id: number, extra: Record<string, unknown>) => ({
-    id,
-    fileName: `${id}.mp3`,
-    sourcePath: `/src/${id}.mp3`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    album: 'Album',
-    ...extra
-  });
-
   it('keeps built songs, the Tracks base and the lead artists in step with the rows', async () => {
     fetchSongs.mockResolvedValue([
       song(1, { isBuilt: true, artist: 'Nina', originKind: 'Scanned' }),
@@ -210,17 +213,6 @@ describe('a play', () => {
   // task, before the browser asks for the audio — and a change to the rows re-derives the whole
   // library. So the rows stay as they are, and the play shows a moment later, beside them.
   const NOW = new Date('2026-09-24T10:00:00.000Z');
-  const row = (id: number, extra: Record<string, unknown> = {}) => ({
-    id,
-    fileName: `${id}.mp3`,
-    sourcePath: `/src/${id}.mp3`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    album: 'Album',
-    artist: 'Nina',
-    isBuilt: true,
-    ...extra
-  });
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -238,8 +230,8 @@ describe('a play', () => {
 
   it('shows once the track is under way, not in the task that started it', async () => {
     const store = await loaded([
-      row(1),
-      row(2, { playCount: 2, lastPlayedAtUtc: '2026-01-01T00:00:00Z' })
+      song(1),
+      song(2, { playCount: 2, lastPlayedAtUtc: '2026-01-01T00:00:00Z' })
     ]);
     const [one, two] = store.songs;
 
@@ -259,7 +251,7 @@ describe('a play', () => {
   });
 
   it('counts every play, of one song twice and of two songs skipped through', async () => {
-    const store = await loaded([row(1, { playCount: 1 }), row(2)]);
+    const store = await loaded([song(1, { playCount: 1 }), song(2)]);
     store.notePlayed(1);
     vi.advanceTimersByTime(400);
     store.notePlayed(2);
@@ -277,13 +269,13 @@ describe('a play', () => {
   });
 
   it("gives way to the server's count when the library is fetched again", async () => {
-    const store = await loaded([row(1, { playCount: 4 })]);
+    const store = await loaded([song(1, { playCount: 4 })]);
     store.notePlayed(1);
     vi.advanceTimersByTime(1000);
     store.notePlayed(1); // still waiting to be shown when the fresh rows land
 
     fetchSongs.mockResolvedValue([
-      row(1, { playCount: 6, lastPlayedAtUtc: '2026-09-24T10:00:01Z' })
+      song(1, { playCount: 6, lastPlayedAtUtc: '2026-09-24T10:00:01Z' })
     ]);
     await store.loadSongs({ silent: true });
     vi.advanceTimersByTime(60_000);
@@ -294,7 +286,7 @@ describe('a play', () => {
   });
 
   it('is nothing to show for a song the library does not hold, and is forgotten on sign-out', async () => {
-    const store = await loaded([row(1)]);
+    const store = await loaded([song(1)]);
     store.notePlayed(99); // a share link's track
     vi.advanceTimersByTime(1000);
     expect(store.playStatsOf({ id: 99 })).toEqual({ id: 99 });
@@ -302,7 +294,7 @@ describe('a play', () => {
     store.notePlayed(1);
     store.reset();
     vi.advanceTimersByTime(60_000);
-    expect(store.playStatsOf(row(1)).playCount).toBeUndefined();
+    expect(store.playStatsOf(song(1)).playCount).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
   });
 });
@@ -415,17 +407,6 @@ describe('live stream', () => {
 describe('revalidating against the server', () => {
   afterEach(() => vi.useRealTimers());
 
-  const song = (id: number, extra: Record<string, unknown> = {}) => ({
-    id,
-    fileName: `${id}.mp3`,
-    sourcePath: `/src/${id}.mp3`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    album: 'Album',
-    isBuilt: true,
-    ...extra
-  });
-  const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
   const unchanged = (etag: string) => ({ notModified: true as const, etag });
 
   /** A store that has loaded `songs` and `cards`, holding the validators `s1` and `a1`. */
@@ -671,22 +652,10 @@ describe('revalidating against the server', () => {
 });
 
 describe('like overrides sidecar', () => {
-  const song = (id: number, extra: Record<string, unknown> = {}) => ({
-    id,
-    fileName: `${id}.mp3`,
-    sourcePath: `/src/${id}.mp3`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    album: 'Album',
-    artist: 'Nina',
-    isBuilt: true,
-    originKind: 'Scanned',
-    ...extra
-  });
-  const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
-
   it('keeps songs, songsById, builtSongs, albums, trackListSongs, leadArtistGroups, and enrichmentStatusCounts references stable on a standard track like', async () => {
-    fetchSongsIfChanged.mockResolvedValueOnce(rows([song(1), song(2)], 's1'));
+    fetchSongsIfChanged.mockResolvedValueOnce(
+      rows([song(1, { originKind: 'Scanned' }), song(2, { originKind: 'Scanned' })], 's1')
+    );
     fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));
     const store = await freshStore();
     const release = store.retainViews();

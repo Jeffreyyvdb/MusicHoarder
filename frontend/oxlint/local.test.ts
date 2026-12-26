@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import local from './local.mjs';
 import { checkSvelteMarkup } from './svelte-markup.mjs';
 
+function reported(file: string, source: string) {
+  return checkSvelteMarkup(file, source).map((p) => p.split(': ').slice(0, 2).join(': '));
+}
+
 RuleTester.describe = describe;
 RuleTester.it = it;
 RuleTester.itOnly = it.only;
@@ -301,9 +305,7 @@ describe('search rules in .svelte markup', () => {
   ].join('\n');
 
   it('reports a lowercase-includes search in markup', () => {
-    expect(
-      checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual(['Row.svelte:5:27: local(no-substring-search)']);
+    expect(reported('Row.svelte', source)).toEqual(['Row.svelte:5:27: local(no-substring-search)']);
   });
 });
 
@@ -373,9 +375,7 @@ describe('no-tailwind-v3-utilities in .svelte markup', () => {
   ].join('\n');
 
   it('reports deprecated v3 utilities in class attributes and cn() calls without false positives', () => {
-    expect(
-      checkSvelteMarkup('Tile.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual([
+    expect(reported('Tile.svelte', source)).toEqual([
       'Tile.svelte:5:13: local(no-tailwind-v3-utilities)',
       'Tile.svelte:6:13: local(no-tailwind-v3-utilities)',
       'Tile.svelte:9:28: local(no-tailwind-v3-utilities)',
@@ -417,9 +417,7 @@ describe('no-px-font-size in .svelte markup', () => {
   ].join('\n');
 
   it('reports pixel font-size utilities in class attributes and cn() calls without false positives', () => {
-    expect(
-      checkSvelteMarkup('Chip.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual([
+    expect(reported('Chip.svelte', source)).toEqual([
       'Chip.svelte:5:13: local(no-px-font-size)',
       'Chip.svelte:6:13: local(no-px-font-size)',
       'Chip.svelte:8:24: local(no-px-font-size)',
@@ -463,9 +461,7 @@ describe('no-px-line-height in .svelte markup', () => {
   ].join('\n');
 
   it('reports pixel line-height utilities in class attributes and cn() calls without false positives', () => {
-    expect(
-      checkSvelteMarkup('Card.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual([
+    expect(reported('Card.svelte', source)).toEqual([
       'Card.svelte:5:13: local(no-px-line-height)',
       'Card.svelte:6:13: local(no-px-line-height)',
       'Card.svelte:8:24: local(no-px-line-height)',
@@ -487,9 +483,7 @@ describe('no-empty-state-load-error in .svelte markup', () => {
   ].join('\n');
 
   it('reports EmptyState usages passing TriangleAlert or AlertCircle icons', () => {
-    expect(
-      checkSvelteMarkup('View.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual([
+    expect(reported('View.svelte', source)).toEqual([
       'View.svelte:5:1: local(no-empty-state-load-error)',
       'View.svelte:6:1: local(no-empty-state-load-error)'
     ]);
@@ -507,9 +501,7 @@ describe('no-color-only-inline-link in .svelte markup', () => {
   ].join('\n');
 
   it('reports inline prose <a> links combining text-primary and hover:underline without resting underline', () => {
-    expect(
-      checkSvelteMarkup('Copy.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual([
+    expect(reported('Copy.svelte', source)).toEqual([
       'Copy.svelte:1:15: local(no-color-only-inline-link)',
       'Copy.svelte:2:9: local(no-color-only-inline-link)',
       'Copy.svelte:3:12: local(no-color-only-inline-link)'
@@ -528,8 +520,7 @@ describe('no-unguarded-aria-controls in .svelte markup', () => {
       '{#if expanded}<div id={compareId}>Panel</div>{/if}'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('Disclosure.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('Disclosure.svelte', source)).toEqual([
       'Disclosure.svelte:1:50: local(no-unguarded-aria-controls)',
       'Disclosure.svelte:4:50: local(no-unguarded-aria-controls)'
     ]);
@@ -568,8 +559,7 @@ describe('no-unlinked-aria-expanded and no-static-aria-expanded in .svelte marku
       '<button type="button" aria-haspopup="menu" aria-expanded={false}>Speed</button>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('Disclosure.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('Disclosure.svelte', source)).toEqual([
       'Disclosure.svelte:1:23: local(no-unlinked-aria-expanded)',
       'Disclosure.svelte:2:35: local(no-unlinked-aria-expanded)',
       'Disclosure.svelte:3:30: local(no-static-aria-expanded)',
@@ -607,9 +597,7 @@ describe('no-coarse-only-target-expansion in .svelte markup', () => {
   ].join('\n');
 
   it('reports interactive elements expanding only under pointer-coarse without >=24px desktop target', () => {
-    expect(
-      checkSvelteMarkup('Controls.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual([
+    expect(reported('Controls.svelte', source)).toEqual([
       'Controls.svelte:1:1: local(no-coarse-only-target-expansion)',
       'Controls.svelte:2:1: local(no-coarse-only-target-expansion)',
       'Controls.svelte:8:1: local(no-coarse-only-target-expansion)'
@@ -630,11 +618,7 @@ describe('no-coarse-only-target-expansion in .svelte markup', () => {
       '<a href="/inbox" class="{HEADER_LINK} min-h-6">Overridden</a>'
     ].join('\n');
 
-    expect(
-      checkSvelteMarkup('History.svelte', withConstants).map((p) =>
-        p.split(': ').slice(0, 2).join(': ')
-      )
-    ).toEqual([
+    expect(reported('History.svelte', withConstants)).toEqual([
       'History.svelte:7:1: local(no-coarse-only-target-expansion)',
       'History.svelte:8:1: local(no-coarse-only-target-expansion)'
     ]);
@@ -653,9 +637,7 @@ describe('no-undersized-target in .svelte markup', () => {
       '<div role="slider" class="fixed top-14 right-0 bottom-4 w-11"></div>'
     ].join('\n');
 
-    expect(
-      checkSvelteMarkup('Sliders.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual([
+    expect(reported('Sliders.svelte', source)).toEqual([
       'Sliders.svelte:1:1: local(no-undersized-target)',
       'Sliders.svelte:2:1: local(no-undersized-target)'
     ]);
@@ -678,8 +660,7 @@ describe('no-undersized-target in .svelte markup', () => {
       '<button type="button" class={cn("text-sm", extra)}>Dynamic</button>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('Buttons.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('Buttons.svelte', source)).toEqual([
       'Buttons.svelte:1:1: local(no-undersized-target)',
       'Buttons.svelte:2:1: local(no-undersized-target)',
       'Buttons.svelte:3:1: local(no-undersized-target)'
@@ -711,8 +692,7 @@ describe('no-undersized-target in .svelte markup', () => {
       '<a href="/ext" class="text-primary inline-flex items-center gap-1 text-xs hover:underline">Open <ExternalLink class="size-3" /></a>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('Links.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('Links.svelte', source)).toEqual([
       'Links.svelte:7:22: local(no-undersized-target)',
       'Links.svelte:8:40: local(no-undersized-target)',
       'Links.svelte:9:65: local(no-undersized-target)',
@@ -742,8 +722,7 @@ describe('no-underline-only-focus in .svelte markup', () => {
       '<a href="/track/4" class={cn("text-primary", GOOD_LINK)}>Uses good constant</a>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('FocusLinks.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('FocusLinks.svelte', source)).toEqual([
       'FocusLinks.svelte:2:9: local(no-underline-only-focus)',
       'FocusLinks.svelte:7:1: local(no-underline-only-focus)',
       'FocusLinks.svelte:8:1: local(no-underline-only-focus)',
@@ -765,8 +744,7 @@ describe('no-generic-aria-label in .svelte markup', () => {
       '<div role="none" aria-label="None role">...</div>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('GenericLabel.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('GenericLabel.svelte', source)).toEqual([
       'GenericLabel.svelte:1:7: local(no-generic-aria-label)',
       'GenericLabel.svelte:2:23: local(no-generic-aria-label)',
       'GenericLabel.svelte:3:7: local(no-generic-aria-label)',
@@ -817,8 +795,7 @@ describe('no-bare-svg-aria-label in .svelte markup', () => {
       '<svg aria-labelledby="svg-title" viewBox="0 0 16 16"></svg>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('Icons.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('Icons.svelte', source)).toEqual([
       'Icons.svelte:7:1: local(no-bare-svg-aria-label)',
       'Icons.svelte:8:1: local(no-bare-svg-aria-label)',
       'Icons.svelte:9:1: local(no-bare-svg-aria-label)',
@@ -858,8 +835,7 @@ describe('no-static-button-aria-label in .svelte markup', () => {
       '<Button {...props} aria-label="Sort tracks"><ArrowUpDown aria-hidden="true" /><span>{sortLabel}</span></Button>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('ButtonLabels.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('ButtonLabels.svelte', source)).toEqual([
       'ButtonLabels.svelte:1:23: local(no-static-button-aria-label)',
       'ButtonLabels.svelte:2:9: local(no-static-button-aria-label)',
       'ButtonLabels.svelte:3:23: local(no-static-button-aria-label)',
@@ -892,8 +868,7 @@ describe('no-input-border-override in .svelte markup', () => {
       '<Textarea class="dark:border-border rounded-lg" />'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('SheetInputs.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('SheetInputs.svelte', source)).toEqual([
       'SheetInputs.svelte:1:1: local(no-input-border-override)',
       'SheetInputs.svelte:2:1: local(no-input-border-override)',
       'SheetInputs.svelte:3:1: local(no-input-border-override)',
@@ -924,8 +899,7 @@ describe('no-decorative-control-border in .svelte markup', () => {
       '<div ondrop={onDrop} class={cn("rounded-xl border-2 border-dashed", active ? "border-primary" : "border-separator")}>Upload</div>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('InteractiveBorders.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('InteractiveBorders.svelte', source)).toEqual([
       'InteractiveBorders.svelte:1:1: local(no-decorative-control-border)',
       'InteractiveBorders.svelte:2:1: local(no-decorative-control-border)',
       'InteractiveBorders.svelte:3:1: local(no-decorative-control-border)',
@@ -960,8 +934,7 @@ describe('no-low-contrast-option-focus in .svelte markup', () => {
       '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-primary/40">Item</div>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('OptionList.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('OptionList.svelte', source)).toEqual([
       'OptionList.svelte:1:1: local(no-low-contrast-option-focus)',
       'OptionList.svelte:2:1: local(no-low-contrast-option-focus)',
       'OptionList.svelte:3:1: local(no-low-contrast-option-focus)'
@@ -988,8 +961,7 @@ describe('no-dynamic-aria-label-with-pressed in .svelte markup', () => {
       '<div role="button" aria-pressed={on} aria-label={modeLabel}>Mode</div>'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('ToggleLabels.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('ToggleLabels.svelte', source)).toEqual([
       'ToggleLabels.svelte:1:9: local(no-dynamic-aria-label-with-pressed)',
       'ToggleLabels.svelte:2:9: local(no-dynamic-aria-label-with-pressed)',
       'ToggleLabels.svelte:3:45: local(no-dynamic-aria-label-with-pressed)',
@@ -1025,8 +997,7 @@ describe('no-positive-tabindex in .svelte markup', () => {
       '<input tabindex={-1} />'
     ].join('\n');
 
-    const problems = checkSvelteMarkup('FocusOrder.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+    expect(reported('FocusOrder.svelte', source)).toEqual([
       'FocusOrder.svelte:1:23: local(no-positive-tabindex)',
       'FocusOrder.svelte:2:6: local(no-positive-tabindex)',
       'FocusOrder.svelte:3:9: local(no-positive-tabindex)'

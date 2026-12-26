@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LibraryAvailability } from '#lib/api-client.ts';
+import { useFakeVisibility } from '#lib/testing/fake-visibility.ts';
 import {
   createLibraryOfflinePoller,
   LIBRARY_AVAILABILITY_BACKOFF_MS,
@@ -7,14 +8,7 @@ import {
   LIBRARY_AVAILABILITY_OFFLINE_MS
 } from './library-offline-poll.svelte.ts';
 
-type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
-
-let doc: FakeDocument;
-
-function setVisibility(state: 'visible' | 'hidden') {
-  doc.visibilityState = state;
-  doc.dispatchEvent(new Event('visibilitychange'));
-}
+const setVisibility = useFakeVisibility();
 
 const ONLINE: LibraryAvailability = {
   sourceAvailable: true,
@@ -30,17 +24,6 @@ const OFFLINE: LibraryAvailability = {
   destinationDirectory: '/music/library',
   checkedAtUtc: '2026-12-12T10:00:00Z'
 };
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as const });
-  vi.stubGlobal('document', doc);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
 
 describe('createLibraryOfflinePoller', () => {
   it('polls at 30s by default, backs off to 60s after consecutive healthy checks, and resets to 15s while offline', async () => {

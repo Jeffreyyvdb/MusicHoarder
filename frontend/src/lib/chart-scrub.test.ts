@@ -1,67 +1,28 @@
+import { getEventListeners } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { indexAfterKey, indexAt, scrub } from './chart-scrub.ts';
 
-function createMockNode(opts: { focusVisible?: boolean; left?: number; width?: number } = {}) {
-  const listeners = new Map<string, Set<(event: unknown) => void>>();
-  const docListeners = new Map<string, Set<(event: unknown) => void>>();
-  const docKey = (type: string, capture?: boolean | AddEventListenerOptions) =>
-    `${type}:${typeof capture === 'boolean' ? capture : Boolean(capture?.capture)}`;
-  const ownerDocument = {
-    addEventListener(
-      type: string,
-      fn: (event: unknown) => void,
-      capture?: boolean | AddEventListenerOptions
-    ) {
-      const key = docKey(type, capture);
-      let set = docListeners.get(key);
-      if (!set) {
-        set = new Set();
-        docListeners.set(key, set);
-      }
-      set.add(fn);
-    },
-    removeEventListener(
-      type: string,
-      fn: (event: unknown) => void,
-      capture?: boolean | EventListenerOptions
-    ) {
-      docListeners.get(docKey(type, capture))?.delete(fn);
-    }
-  };
-  const node = {
+function createMockNode(opts: { focusVisible?: boolean } = {}) {
+  const ownerDocument = new EventTarget();
+  const node = Object.assign(new EventTarget(), {
     ownerDocument,
     style: { touchAction: 'manipulation' },
-    matches: (selector: string) => selector === ':focus-visible' && Boolean(opts.focusVisible),
-    getBoundingClientRect: () => ({ left: opts.left ?? 0, width: opts.width ?? 100 }),
-    addEventListener(type: string, fn: (event: unknown) => void) {
-      let set = listeners.get(type);
-      if (!set) {
-        set = new Set();
-        listeners.set(type, set);
-      }
-      set.add(fn);
-    },
-    removeEventListener(type: string, fn: (event: unknown) => void) {
-      listeners.get(type)?.delete(fn);
-    }
-  } as unknown as HTMLElement;
+    matches: (selector: string) => selector === ':focus-visible' && Boolean(opts.focusVisible)
+  }) as unknown as HTMLElement;
 
-  function dispatch(type: string, event: Record<string, unknown> = {}) {
-    for (const fn of listeners.get(type) ?? []) fn(event);
+  function dispatch(type: string, props: Record<string, unknown> = {}) {
+    node.dispatchEvent(Object.assign(new Event(type), props));
   }
 
-  function dispatchDocument(type: string, event: Record<string, unknown> = {}) {
-    for (const fn of docListeners.get(`${type}:true`) ?? []) fn(event);
-    for (const fn of docListeners.get(`${type}:false`) ?? []) fn(event);
+  function dispatchDocument(type: string, props: Record<string, unknown> = {}) {
+    ownerDocument.dispatchEvent(Object.assign(new Event(type), props));
   }
 
   function docListenerCount(type: string): number {
-    return (
-      (docListeners.get(`${type}:true`)?.size ?? 0) + (docListeners.get(`${type}:false`)?.size ?? 0)
-    );
+    return getEventListeners(ownerDocument, type).length;
   }
 
-  return { node, dispatch, listeners, dispatchDocument, docListenerCount };
+  return { node, dispatch, dispatchDocument, docListenerCount };
 }
 
 describe('indexAt', () => {
@@ -134,15 +95,15 @@ describe('indexAfterKey', () => {
 
 describe('scrub', () => {
   it('claims horizontal drags for itself and gives the touch action back on destroy', () => {
-    const { node, listeners } = createMockNode();
+    const { node } = createMockNode();
 
     const action = scrub(node, { count: 3, index: null, onchange: () => {} });
     expect(node.style.touchAction).toBe('pan-y');
 
     action.destroy();
     expect(node.style.touchAction).toBe('manipulation');
-    for (const set of listeners.values()) {
-      expect(set.size).toBe(0);
+    for (const type of ['pointermove', 'pointerdown', 'pointerleave', 'keydown', 'focus', 'blur']) {
+      expect(getEventListeners(node, type)).toHaveLength(0);
     }
   });
 

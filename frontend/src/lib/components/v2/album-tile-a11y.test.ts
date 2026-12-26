@@ -66,6 +66,15 @@ describe('album-tile-a11y helpers', () => {
 });
 
 describe('LibraryAlbumsGridV2 SSR accessible names', () => {
+  const filler = Array.from({ length: 36 }, (_, idx) =>
+    makeAlbum({
+      key: `filler-${idx}`,
+      title: `Album ${idx}`,
+      artist: `Artist ${idx}`,
+      year: 2000 + idx
+    })
+  );
+
   it('renders complete anchor aria-labels and decorative corner dots across album states', () => {
     const normal = makeAlbum({
       key: 'normal',
@@ -135,14 +144,6 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
   });
 
   it('exposes status badges and edition counts on unbuilt placeholder tiles beyond FIRST_FILL', () => {
-    const filler = Array.from({ length: 36 }, (_, idx) =>
-      makeAlbum({
-        key: `filler-${idx}`,
-        title: `Album ${idx}`,
-        artist: `Artist ${idx}`,
-        year: 2000 + idx
-      })
-    );
     const deferredTile = makeAlbum({
       key: 'deferred-37',
       title: 'Deep Cut',
@@ -172,14 +173,6 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
   });
 
   it('renders More actions button on built tiles only when menu is enabled, in grid and shelf layouts', () => {
-    const filler = Array.from({ length: 36 }, (_, idx) =>
-      makeAlbum({
-        key: `filler-${idx}`,
-        title: `Album ${idx}`,
-        artist: `Artist ${idx}`,
-        year: 2000 + idx
-      })
-    );
     const deferredTile = makeAlbum({
       key: 'deferred-37',
       title: 'Deep Cut',

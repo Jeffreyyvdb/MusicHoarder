@@ -30,15 +30,31 @@ function makeStatus(overrides: Partial<ScrobblingStatusResponse> = {}): Scrobbli
   };
 }
 
+const DISCONNECTED_LB = makeStatus({
+  listenBrainzConnected: false,
+  listenBrainzUsername: null
+});
+
+function renderCard({
+  status = makeStatus(),
+  admin,
+  feedback
+}: {
+  status?: ScrobblingStatusResponse;
+  admin: boolean;
+  feedback?: { tone: 'success' | 'error'; message: string };
+}) {
+  const settingsState = createSettingsState();
+  settingsState.account.scrobblingLoaded = true;
+  settingsState.account.scrobblingStatus = status;
+  return render(ScrobblingCard, {
+    props: { admin, settingsState, initialLbFeedback: feedback }
+  }).body;
+}
+
 describe('ScrobblingCard', () => {
   it('renders collapsed ListenBrainz credentials, destructive Disconnect buttons, and Delivery queue recovery controls when connected with failures', () => {
-    const settingsState = createSettingsState();
-    settingsState.account.scrobblingLoaded = true;
-    settingsState.account.scrobblingStatus = makeStatus();
-
-    const html = render(ScrobblingCard, {
-      props: { admin: true, settingsState }
-    }).body;
+    const html = renderCard({ admin: true });
 
     // Connected states
     expect(html).toContain('Connected as alex_fm');
@@ -58,22 +74,19 @@ describe('ScrobblingCard', () => {
   });
 
   it('expands the ListenBrainz form when disconnected and hides Retry/Clear when no failures exist', () => {
-    const settingsState = createSettingsState();
-    settingsState.account.scrobblingLoaded = true;
-    settingsState.account.scrobblingStatus = makeStatus({
-      listenBrainzConnected: false,
-      listenBrainzUsername: null,
-      queue: {
-        pendingCount: 0,
-        failedCount: 0,
-        lastScrobbledAtUtc: null,
-        lastError: null
-      }
+    const html = renderCard({
+      admin: false,
+      status: makeStatus({
+        listenBrainzConnected: false,
+        listenBrainzUsername: null,
+        queue: {
+          pendingCount: 0,
+          failedCount: 0,
+          lastScrobbledAtUtc: null,
+          lastError: null
+        }
+      })
     });
-
-    const html = render(ScrobblingCard, {
-      props: { admin: false, settingsState }
-    }).body;
 
     expect(html).toContain('lb-user-token');
     expect(html).not.toContain('Retry failed');
@@ -89,16 +102,7 @@ describe('ScrobblingCard', () => {
   }
 
   it('omits aria-invalid and aria-describedby on ListenBrainz inputs when feedback is absent', () => {
-    const settingsState = createSettingsState();
-    settingsState.account.scrobblingLoaded = true;
-    settingsState.account.scrobblingStatus = makeStatus({
-      listenBrainzConnected: false,
-      listenBrainzUsername: null
-    });
-
-    const html = render(ScrobblingCard, {
-      props: { admin: true, settingsState }
-    }).body;
+    const html = renderCard({ admin: true, status: DISCONNECTED_LB });
 
     const serverUrlInput = extractInputTag(html, 'lb-server-url');
     const userTokenInput = extractInputTag(html, 'lb-user-token');
@@ -111,20 +115,11 @@ describe('ScrobblingCard', () => {
   });
 
   it('omits aria-invalid and aria-describedby on ListenBrainz inputs when feedback has a success tone', () => {
-    const settingsState = createSettingsState();
-    settingsState.account.scrobblingLoaded = true;
-    settingsState.account.scrobblingStatus = makeStatus({
-      listenBrainzConnected: false,
-      listenBrainzUsername: null
+    const html = renderCard({
+      admin: true,
+      status: DISCONNECTED_LB,
+      feedback: { tone: 'success', message: 'Connected as alex_lb.' }
     });
-
-    const html = render(ScrobblingCard, {
-      props: {
-        admin: true,
-        settingsState,
-        initialLbFeedback: { tone: 'success', message: 'Connected as alex_lb.' }
-      }
-    }).body;
 
     const serverUrlInput = extractInputTag(html, 'lb-server-url');
     const userTokenInput = extractInputTag(html, 'lb-user-token');
@@ -139,20 +134,11 @@ describe('ScrobblingCard', () => {
   });
 
   it('links both ListenBrainz inputs to lb-feedback-error when feedback has an error tone', () => {
-    const settingsState = createSettingsState();
-    settingsState.account.scrobblingLoaded = true;
-    settingsState.account.scrobblingStatus = makeStatus({
-      listenBrainzConnected: false,
-      listenBrainzUsername: null
+    const html = renderCard({
+      admin: true,
+      status: DISCONNECTED_LB,
+      feedback: { tone: 'error', message: 'Invalid ListenBrainz user token.' }
     });
-
-    const html = render(ScrobblingCard, {
-      props: {
-        admin: true,
-        settingsState,
-        initialLbFeedback: { tone: 'error', message: 'Invalid ListenBrainz user token.' }
-      }
-    }).body;
 
     const serverUrlInput = extractInputTag(html, 'lb-server-url');
     const userTokenInput = extractInputTag(html, 'lb-user-token');
@@ -167,20 +153,11 @@ describe('ScrobblingCard', () => {
   });
 
   it('links the user token input to lb-feedback-error for non-admin users when feedback has an error tone', () => {
-    const settingsState = createSettingsState();
-    settingsState.account.scrobblingLoaded = true;
-    settingsState.account.scrobblingStatus = makeStatus({
-      listenBrainzConnected: false,
-      listenBrainzUsername: null
+    const html = renderCard({
+      admin: false,
+      status: DISCONNECTED_LB,
+      feedback: { tone: 'error', message: 'Invalid ListenBrainz user token.' }
     });
-
-    const html = render(ScrobblingCard, {
-      props: {
-        admin: false,
-        settingsState,
-        initialLbFeedback: { tone: 'error', message: 'Invalid ListenBrainz user token.' }
-      }
-    }).body;
 
     const userTokenInput = extractInputTag(html, 'lb-user-token');
 

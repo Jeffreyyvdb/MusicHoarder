@@ -3,7 +3,8 @@ import type { ChatMessage } from '#lib/api-client.ts';
 import {
   createChatThreadActions,
   createShowMessage,
-  type ChatMessageTarget
+  type ChatMessageTarget,
+  type ChatThreadActionDeps
 } from './chat-thread-actions.ts';
 
 function makeMessage(id: number, conversationId: string, text: string): ChatMessage {
@@ -18,6 +19,33 @@ function makeMessage(id: number, conversationId: string, text: string): ChatMess
   };
 }
 
+function makeActions(overrides: Partial<ChatThreadActionDeps> = {}) {
+  return createChatThreadActions({
+    getConversationId: () => 'conv-a',
+    getMessages: () => [],
+    setMessages: () => {},
+    setHasMore: () => {},
+    isLoadingOlder: () => false,
+    setLoadingOlder: () => {},
+    isSending: () => false,
+    setSending: () => {},
+    getText: () => '',
+    setText: () => {},
+    getReplyTo: () => null,
+    setReplyTo: () => {},
+    getScroller: () => null,
+    fetchMessages: async () => ({ messages: [], hasMore: false }),
+    sendMessage: async () => {
+      throw new Error('unused');
+    },
+    refreshConversations: () => {},
+    scrollToBottom: () => {},
+    toastError: () => {},
+    waitTick: async () => {},
+    ...overrides
+  });
+}
+
 describe('createChatThreadActions', () => {
   it('ignores loadOlder response, scroll adjustment, and error after switching threads', async () => {
     let conversationId = 'conv-a';
@@ -29,7 +57,7 @@ describe('createChatThreadActions', () => {
 
     const olderReq = Promise.withResolvers<{ messages: ChatMessage[]; hasMore: boolean }>();
 
-    const actions = createChatThreadActions({
+    const actions = makeActions({
       getConversationId: () => conversationId,
       getMessages: () => messages,
       setMessages: (next) => {
@@ -42,19 +70,9 @@ describe('createChatThreadActions', () => {
       setLoadingOlder: (next) => {
         loadingOlder = next;
       },
-      isSending: () => false,
-      setSending: vi.fn(),
-      getText: () => '',
-      setText: vi.fn(),
-      getReplyTo: () => null,
-      setReplyTo: vi.fn(),
       getScroller: () => scroller,
       fetchMessages: () => olderReq.promise,
-      sendMessage: vi.fn(),
-      refreshConversations: vi.fn(),
-      scrollToBottom: vi.fn(),
-      toastError,
-      waitTick: async () => {}
+      toastError
     });
 
     const p = actions.loadOlder();
@@ -91,15 +109,12 @@ describe('createChatThreadActions', () => {
     const toastError = vi.fn();
     const sendReq = Promise.withResolvers<ChatMessage>();
 
-    const actions = createChatThreadActions({
+    const actions = makeActions({
       getConversationId: () => conversationId,
       getMessages: () => messages,
       setMessages: (next) => {
         messages = next;
       },
-      setHasMore: vi.fn(),
-      isLoadingOlder: () => false,
-      setLoadingOlder: vi.fn(),
       isSending: () => sending,
       setSending: (next) => {
         sending = next;
@@ -112,13 +127,10 @@ describe('createChatThreadActions', () => {
       setReplyTo: (next) => {
         replyTo = next;
       },
-      getScroller: () => null,
-      fetchMessages: vi.fn(),
       sendMessage: () => sendReq.promise,
       refreshConversations,
       scrollToBottom,
-      toastError,
-      waitTick: async () => {}
+      toastError
     });
 
     const p = actions.send();
@@ -156,15 +168,12 @@ describe('createChatThreadActions', () => {
     const toastError = vi.fn();
     const sendReq = Promise.withResolvers<ChatMessage>();
 
-    const actions = createChatThreadActions({
+    const actions = makeActions({
       getConversationId: () => conversationId,
       getMessages: () => messages,
       setMessages: (next) => {
         messages = next;
       },
-      setHasMore: vi.fn(),
-      isLoadingOlder: () => false,
-      setLoadingOlder: vi.fn(),
       isSending: () => sending,
       setSending: (next) => {
         sending = next;
@@ -177,13 +186,10 @@ describe('createChatThreadActions', () => {
       setReplyTo: (next) => {
         replyTo = next;
       },
-      getScroller: () => null,
-      fetchMessages: vi.fn(),
       sendMessage: () => sendReq.promise,
       refreshConversations,
       scrollToBottom,
-      toastError,
-      waitTick: async () => {}
+      toastError
     });
 
     const p = actions.send();
@@ -208,28 +214,15 @@ describe('createChatThreadActions', () => {
     const toastError = vi.fn();
     const sendReq = Promise.withResolvers<ChatMessage>();
 
-    const actions = createChatThreadActions({
+    const actions = makeActions({
       getConversationId: () => conversationId,
-      getMessages: () => [],
-      setMessages: vi.fn(),
-      setHasMore: vi.fn(),
-      isLoadingOlder: () => false,
-      setLoadingOlder: vi.fn(),
       isSending: () => sending,
       setSending: (next) => {
         sending = next;
       },
       getText: () => 'Hello A',
-      setText: vi.fn(),
-      getReplyTo: () => null,
-      setReplyTo: vi.fn(),
-      getScroller: () => null,
-      fetchMessages: vi.fn(),
       sendMessage: () => sendReq.promise,
-      refreshConversations: vi.fn(),
-      scrollToBottom: vi.fn(),
-      toastError,
-      waitTick: async () => {}
+      toastError
     });
 
     const p = actions.send();
@@ -389,8 +382,7 @@ describe('createShowMessage', () => {
     let highlightId: number | null = null;
     const firstPage = Promise.withResolvers<{ messages: ChatMessage[]; hasMore: boolean }>();
 
-    const actions = createChatThreadActions({
-      getConversationId: () => 'conv-a',
+    const actions = makeActions({
       getMessages: () => messages,
       setMessages: (next) => {
         messages = next;
@@ -402,19 +394,8 @@ describe('createShowMessage', () => {
       setLoadingOlder: (next) => {
         loadingOlder = next;
       },
-      isSending: () => false,
-      setSending: vi.fn(),
-      getText: () => '',
-      setText: vi.fn(),
-      getReplyTo: () => null,
-      setReplyTo: vi.fn(),
-      getScroller: () => null,
       fetchMessages: () => firstPage.promise,
-      sendMessage: vi.fn(),
-      refreshConversations: vi.fn(),
-      scrollToBottom: vi.fn(),
-      toastError,
-      waitTick: async () => {}
+      toastError
     });
 
     const showMessage = createShowMessage({

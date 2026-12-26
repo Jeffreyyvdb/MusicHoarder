@@ -230,9 +230,13 @@ describe('describeDevice', () => {
     [UA.androidTablet, 'Chrome on Android tablet', 'tablet'],
     [UA.samsung, 'Samsung Internet on Android', 'phone'],
     [UA.chromebook, 'Chrome on ChromeOS', 'computer'],
-    ['curl/8.0', 'Browser', 'unknown']
+    ['curl/8.0', 'Browser', 'unknown'],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Something/1.0', 'Browser on Mac', 'computer']
   ])('%s → %s', (ua, name, kind) => {
     expect(describeDevice(ua)).toEqual({ name, kind });
+    const platform = name.split(' on ')[1] ?? null;
+    expect(devicePlatform(name)).toBe(platform);
+    expect(devicePlatform(describeDevice(ua, { installed: true }).name)).toBe(platform);
   });
 
   it('names the installed app after the app, not a browser', () => {
@@ -249,23 +253,5 @@ describe('describeDevice', () => {
       kind: 'tablet'
     });
     expect(describeDevice(UA.macSafari, { maxTouchPoints: 0 }).kind).toBe('computer');
-  });
-});
-
-describe('devicePlatform', () => {
-  it('reads back the platform from every name describeDevice makes', () => {
-    const agents = [
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
-      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/131.0.0.0 Mobile Safari/537.36',
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0',
-      'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0',
-      'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Something/1.0'
-    ];
-    const platforms = ['iPhone', 'Android', 'Windows', 'Linux', 'ChromeOS', 'Mac'];
-    agents.forEach((ua, i) => {
-      expect(devicePlatform(describeDevice(ua).name)).toBe(platforms[i]);
-      expect(devicePlatform(describeDevice(ua, { installed: true }).name)).toBe(platforms[i]);
-    });
   });
 });
