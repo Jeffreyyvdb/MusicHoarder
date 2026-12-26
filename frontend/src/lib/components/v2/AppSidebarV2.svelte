@@ -15,6 +15,7 @@
     Link,
     ListPlus,
     MessageCircle,
+    Search,
     Music2,
     Pin,
     Plus,
@@ -138,6 +139,7 @@
   // ── Top nav & route matching ───────────────────────────────────────────────
   const match = $derived(resolveNav(page.url));
   const homeActive = $derived(match?.item?.id === 'overview');
+  const searchActive = $derived(match?.item?.id === 'search');
   const discoverActive = $derived(match?.item?.id === 'discover');
   const chatsActive = $derived(match?.group.id === 'chats');
   const listeningActive = $derived(match?.item?.id === 'listening');
@@ -295,13 +297,21 @@
         </Sidebar.MenuItem>
       </Sidebar.Menu>
 
-      <!-- Top navigation: Home, Discover, Chats, Listening -->
+      <!-- Top navigation: Home, Search, Discover, Chats, Listening -->
       <nav aria-label="Primary" class="flex flex-col gap-0.5">
         {@render navLink({
           href: APP_HOME,
           active: homeActive,
           Icon: House,
           label: 'Home',
+          density: 'primary'
+        })}
+
+        {@render navLink({
+          href: '/search',
+          active: searchActive,
+          Icon: Search,
+          label: 'Search',
           density: 'primary'
         })}
 

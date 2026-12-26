@@ -156,6 +156,7 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     expect(home).toContain('<span class="text-nav flex-1 truncate">Home</span>');
 
     for (const [href, label] of [
+      ['/search', 'Search'],
       ['/discover', 'Discover'],
       ['/chats', 'Chats'],
       ['/listening', 'Listening']
