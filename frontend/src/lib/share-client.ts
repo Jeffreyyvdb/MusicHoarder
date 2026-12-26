@@ -95,7 +95,10 @@ export async function fetchSharePayload(
   }
   if (!response.ok) {
     if (response.status === 404 || response.status === 410) {
-      throw new ShareLoadError('not_found', 'This share link does not exist or has been revoked.');
+      throw new ShareLoadError(
+        'not_found',
+        'This share link does not exist, has expired, or has been revoked.'
+      );
     }
     throw new ShareLoadError('transient', `Could not load this share link (${response.status}).`);
   }

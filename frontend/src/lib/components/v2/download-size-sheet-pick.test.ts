@@ -57,10 +57,11 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
 }));
 
 import DownloadSizeSheet from '#lib/components/v2/DownloadSizeSheet.svelte';
+import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
 const onDownload = vi.fn();
 
-function renderSheet(initialReads: StreamQuality[] = []) {
+function renderSheet(initialReads: StreamQuality[] = [], freeBytes: number | null = null) {
   taps.buttons = [];
   taps.switchRow = null;
   storeState.qualityReads = [...initialReads];
@@ -69,7 +70,7 @@ function renderSheet(initialReads: StreamQuality[] = []) {
       open: true,
       title: 'Favourites',
       plan: { songs: [], bytes: 112 * GB },
-      freeBytes: null,
+      freeBytes,
       onDownload
     }
   }).body;
@@ -78,6 +79,7 @@ function renderSheet(initialReads: StreamQuality[] = []) {
 beforeEach(() => {
   setQuality.mockClear();
   onDownload.mockClear();
+  liveAnnouncer.reset();
   renderSheet();
 });
 
@@ -130,4 +132,32 @@ test('does not save default or download when cancelling after enabling Use for f
   cancel();
   expect(setQuality).not.toHaveBeenCalled();
   expect(onDownload).not.toHaveBeenCalled();
+});
+
+test('announces size updates politely when selection fits or freeBytes is unknown', () => {
+  taps.pick(128);
+  expect(liveAnnouncer.politeMessage).toBe('About 11 GB.');
+  expect(liveAnnouncer.assertiveMessage).toBe('');
+
+  liveAnnouncer.reset();
+  renderSheet([128, 128, 128], 50 * GB);
+  taps.pick(192);
+  expect(liveAnnouncer.politeMessage).toBe('About 14 GB. This phone has 50 GB free.');
+  expect(liveAnnouncer.assertiveMessage).toBe('');
+});
+
+test('announces assertively when picking a quality makes the download exceed free storage', () => {
+  renderSheet([128, 128, 128], 50 * GB);
+
+  taps.pick('original');
+  expect(liveAnnouncer.assertiveMessage).toBe(
+    'About 112 GB. This phone has only 50 GB free, so not every song will fit.'
+  );
+  expect(liveAnnouncer.politeMessage).toBe('');
+
+  // Switching back to a quality that fits announces politely.
+  liveAnnouncer.clear();
+  taps.pick(128);
+  expect(liveAnnouncer.politeMessage).toBe('About 11 GB. This phone has 50 GB free.');
+  expect(liveAnnouncer.assertiveMessage).toBe('');
 });

@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Library;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
@@ -83,6 +84,10 @@ public static class SettingsEndpoints
                         ReleaseStagedSources: effective.ReleaseStagedSourcesEnabled,
                         AutoDownloadMusicVideos: effective.AutoDownloadMusicVideos,
                         AutomaticExplicitUpgrades: effective.AutomaticExplicitUpgradesEnabled),
+                    // Hosted storage keeps files by content hash, so there are no paths to choose there.
+                    LibraryOutput: opts.StorageMode == StorageMode.Hosted
+                        ? null
+                        : new LibraryOutputView(effective.LibraryPath.Source, LibraryPathTemplate.Default.Source),
                     UpdatedAtUtc: effective.UpdatedAtUtc));
             })
             .WithName("GetSettings")
@@ -93,6 +98,10 @@ public static class SettingsEndpoints
                 IRuntimeSettingsService runtimeSettings,
                 CancellationToken ct) =>
             {
+                LibraryPathTemplate? libraryPath = null;
+                if (request.LibraryOutput?.PathTemplate is { } typed && !LibraryPathTemplate.TryParse(typed, out libraryPath, out var problem))
+                    return Results.BadRequest(new { message = problem });
+
                 var update = new RuntimeSettingsUpdate
                 {
                     EnableAcoustIdProvider = request.Providers?.AcoustId,
@@ -108,6 +117,7 @@ public static class SettingsEndpoints
                     AutoDownloadMusicVideos = request.Downloads?.AutoDownloadMusicVideos,
                     AutomaticExplicitUpgradesEnabled = request.Downloads?.AutomaticExplicitUpgrades,
                     LyricsAutoSyncEnabled = request.LyricsTranscription?.AutoSync,
+                    LibraryPath = libraryPath,
                 };
 
                 var effective = await runtimeSettings.UpdateAsync(update, ct);
@@ -134,11 +144,28 @@ public static class SettingsEndpoints
                         autoSync = effective.LyricsAutoSyncEnabled,
                         autoSyncChosen = effective.LyricsAutoSyncChosen,
                     },
+                    libraryOutput = new LibraryOutputView(effective.LibraryPath.Source, LibraryPathTemplate.Default.Source),
                     updatedAtUtc = effective.UpdatedAtUtc,
                 });
             })
             .WithName("UpdateSettings")
-            .WithSummary("Updates the persisted runtime settings overlay (provider toggles, quality grading, downloads and lyrics auto-sync). Takes effect on the next enrichment cycle.")
+            .WithSummary("Updates the persisted runtime settings overlay (provider toggles, quality grading, downloads, lyrics auto-sync and library paths). Takes effect on the next enrichment cycle.")
+            .RequireAdmin();
+
+        group.MapPost("/library-path/example", (LibraryPathRequest request, IDestinationPathResolver paths, IOptions<MusicEnricherOptions> enricher) =>
+                LibraryPathTemplate.TryParse(request.PathTemplate, out var template, out var problem)
+                    ? new LibraryPathExample(null, LibraryPathSamples.Render(template, paths, enricher.Value.DestinationDirectory))
+                    : new LibraryPathExample(problem, []))
+            .WithName("ExampleLibraryPath")
+            .WithSummary("Checks a library path template and shows it on a few made-up tracks.")
+            .RequireAdmin();
+
+        group.MapPost("/library-path/changes", async (LibraryPathRequest request, LibraryFileMover mover, CancellationToken ct) =>
+                LibraryPathTemplate.TryParse(request.PathTemplate, out var template, out var problem)
+                    ? Results.Ok(await mover.PreviewAsync(template, ct))
+                    : Results.BadRequest(new { message = problem }))
+            .WithName("PreviewLibraryPathChanges")
+            .WithSummary("How many library files a path template would move, with examples. Moves nothing.")
             .RequireAdmin();
 
         var providersGroup = group.MapGroup("/providers").RequireAdmin();
@@ -257,6 +284,7 @@ public sealed record SettingsResponse(
     LyricsTranscriptionView LyricsTranscription,
     LyricsTranslationView LyricsTranslation,
     DownloadsView Downloads,
+    LibraryOutputView? LibraryOutput,
     DateTime? UpdatedAtUtc);
 
 public sealed record PathsView(string SourceDirectory, string DestinationDirectory, string FpcalcPath);
@@ -269,11 +297,21 @@ public sealed record DownloadsView(
     bool Enabled, bool AutoDownload, bool AlbumCompletion, bool ReleaseStagedSources, bool AutoDownloadMusicVideos,
     bool AutomaticExplicitUpgrades = true);
 
+/// <param name="PathTemplate">The <see cref="Library.LibraryPathTemplate"/> in use.</param>
+public sealed record LibraryOutputView(string PathTemplate, string DefaultPathTemplate);
+
+/// <param name="Error">Why the template cannot be used, or null.</param>
+/// <param name="Paths">What it makes of a few made-up tracks, without the destination folder.</param>
+public sealed record LibraryPathExample(string? Error, IReadOnlyList<string> Paths);
+public sealed record LibraryPathRequest(string? PathTemplate);
+
 public sealed record SettingsUpdateRequest(
     ProvidersUpdate? Providers,
     QualityGradingUpdate? QualityGrading,
     DownloadsUpdate? Downloads,
-    LyricsTranscriptionUpdate? LyricsTranscription = null);
+    LyricsTranscriptionUpdate? LyricsTranscription = null,
+    LibraryOutputUpdate? LibraryOutput = null);
+public sealed record LibraryOutputUpdate(string? PathTemplate);
 public sealed record LyricsTranscriptionUpdate(bool? AutoSync);
 public sealed record QualityGradingUpdate(bool? Enabled);
 public sealed record DownloadsUpdate(

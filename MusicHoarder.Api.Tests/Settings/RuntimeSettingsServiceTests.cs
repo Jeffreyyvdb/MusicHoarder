@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Library;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -114,11 +115,27 @@ public class RuntimeSettingsServiceTests
         Assert.False((await disabledByDefault.GetAsync()).AutomaticExplicitUpgradesEnabled);
     }
 
+    [Fact]
+    public async Task LibraryPath_FollowsTheConfiguredTemplateUntilTheRowSaysOtherwise()
+    {
+        var db = NewContext();
+        var service = CreateService(db, qualityEnabledDefault: true, libraryPathConfigured: "{albumartist}/{album}/{title}");
+
+        Assert.Equal("{albumartist}/{album}/{title}", (await service.GetAsync()).LibraryPath.Source);
+
+        await service.UpdateAsync(new RuntimeSettingsUpdate { LibraryPath = LibraryPathTemplate.Default });
+        // Saving another setting leaves it alone.
+        await service.UpdateAsync(new RuntimeSettingsUpdate { AutoDownloadWishlist = true });
+
+        Assert.True((await service.GetAsync()).LibraryPath.IsDefault);
+    }
+
     // --- helpers ---
 
     private static RuntimeSettingsService CreateService(
         MusicHoarderDbContext db, bool qualityEnabledDefault, bool? autoSyncConfigured = null,
-        bool autoDownloadMusicVideosConfigured = false, bool automaticExplicitUpgradesConfigured = true) =>
+        bool autoDownloadMusicVideosConfigured = false, bool automaticExplicitUpgradesConfigured = true,
+        string libraryPathConfigured = "") =>
         new(new FixedScopeFactory(db),
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
@@ -126,6 +143,7 @@ public class RuntimeSettingsServiceTests
                 DestinationDirectory = "/dst",
                 AutoDownloadMusicVideos = autoDownloadMusicVideosConfigured,
                 EnableAutomaticExplicitUpgrades = automaticExplicitUpgradesConfigured,
+                LibraryPathTemplate = libraryPathConfigured,
             }),
             new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }),
             new ProviderRegistry(new FixedScopeFactory(db),

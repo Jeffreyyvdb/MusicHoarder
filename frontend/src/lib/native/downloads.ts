@@ -64,8 +64,10 @@ export interface DownloadLibrary {
   songs: ReadonlyMap<number, DownloadLibrarySong>;
   collections: readonly DownloadLibraryCollection[];
   bytes: number;
-  /** Songs are waiting, and the phone is on mobile data, which downloads never use. */
+  /** Songs are waiting, and the phone is on mobile data while cellular downloads are disabled. */
   waitsForWifi: boolean;
+  /** Whether the phone is currently on a metered/cellular connection, when reported by native. */
+  metered?: boolean;
   /** Monotonic version counter from the native store, when reported. */
   version?: number;
 }
@@ -76,10 +78,31 @@ export interface DownloadDelta {
   fullSync: boolean;
   bytes: number;
   waitsForWifi: boolean;
+  metered?: boolean;
   songs: ReadonlyMap<number, DownloadLibrarySong>;
   removedSongIds: readonly number[];
   collections: readonly DownloadLibraryCollection[] | null;
 }
+
+export interface DownloadPolicy {
+  allowCellular: boolean;
+  /** Maximum bytes to retain in the offline download store, or null for unlimited. */
+  storageCapBytes: number | null;
+}
+
+export const DEFAULT_DOWNLOAD_POLICY: DownloadPolicy = {
+  allowCellular: false,
+  storageCapBytes: null
+};
+
+const GIB = 1024 ** 3;
+
+export const STORAGE_CAP_OPTIONS: readonly { label: string; bytes: number | null }[] = [
+  { label: '2 GB', bytes: 2 * GIB },
+  { label: '5 GB', bytes: 5 * GIB },
+  { label: '10 GB', bytes: 10 * GIB },
+  { label: 'Unlimited', bytes: null }
+];
 
 export const EMPTY_DOWNLOADS: DownloadLibrary = {
   songs: new Map(),
@@ -103,6 +126,46 @@ export function canOpenOfflineDownloads(): boolean {
 /** Whether this build's `Downloads` plugin supports `retryFailed`; an older one never answers it. */
 export function canRetryFailedDownloads(): boolean {
   return hasMethod('Downloads', 'retryFailed');
+}
+
+/** Whether this build's `Downloads` plugin supports reading/updating cellular & storage cap policy. */
+export function canSetDownloadPolicy(): boolean {
+  return hasMethod('Downloads', 'setPolicy');
+}
+
+export function parseDownloadPolicy(raw: unknown): DownloadPolicy {
+  const { allowCellular, storageCapBytes } = (raw ?? {}) as Record<string, unknown>;
+  const cap =
+    typeof storageCapBytes === 'number' && Number.isFinite(storageCapBytes) && storageCapBytes > 0
+      ? Math.floor(storageCapBytes)
+      : null;
+  return {
+    allowCellular: allowCellular === true,
+    storageCapBytes: cap
+  };
+}
+
+/** Reads the persisted download policy from native, defaulting safely on older builds. */
+export async function getDownloadPolicy(): Promise<DownloadPolicy> {
+  if (!hasMethod('Downloads', 'policy')) return { ...DEFAULT_DOWNLOAD_POLICY };
+  const answer = await downloadsPlugin()
+    ?.call('policy')
+    .catch(() => null);
+  return parseDownloadPolicy(answer);
+}
+
+/** Updates the persisted download policy on native; returns null on builds without `setPolicy`. */
+export async function setDownloadPolicy(
+  patch: Partial<DownloadPolicy>
+): Promise<DownloadPolicy | null> {
+  if (!canSetDownloadPolicy()) return null;
+  const payload: Record<string, unknown> = {};
+  if (patch.allowCellular !== undefined) payload.allowCellular = patch.allowCellular;
+  if (patch.storageCapBytes !== undefined) {
+    payload.storageCapBytes = patch.storageCapBytes ?? 0;
+  }
+  const answer = await downloadsPlugin()?.call('setPolicy', payload);
+  return parseDownloadPolicy(answer);
 }
 
 export interface DeviceStorage {
@@ -183,7 +246,7 @@ function parseVersion(value: unknown): number | undefined {
 
 /** The boundary: what the app answers is read field by field, never trusted as a shape. */
 export function parseDownloads(raw: unknown): DownloadLibrary {
-  const { songs, collections, bytes, waitsForWifi, version } = (raw ?? {}) as Record<
+  const { songs, collections, bytes, waitsForWifi, metered, version } = (raw ?? {}) as Record<
     string,
     unknown
   >;
@@ -193,6 +256,7 @@ export function parseDownloads(raw: unknown): DownloadLibrary {
     collections: parseCollections(collections),
     bytes: typeof bytes === 'number' && bytes > 0 ? bytes : 0,
     waitsForWifi: waitsForWifi === true,
+    ...(typeof metered === 'boolean' ? { metered } : {}),
     ...(parsedVersion !== undefined ? { version: parsedVersion } : {})
   };
 }
@@ -209,6 +273,7 @@ export function parseDownloadDelta(raw: unknown): DownloadDelta | null {
     fullSync,
     bytes,
     waitsForWifi,
+    metered,
     songs,
     removedSongIds,
     collections
@@ -222,6 +287,7 @@ export function parseDownloadDelta(raw: unknown): DownloadDelta | null {
     fullSync: fullSync === true,
     bytes: typeof bytes === 'number' && bytes > 0 ? bytes : 0,
     waitsForWifi: waitsForWifi === true,
+    ...(typeof metered === 'boolean' ? { metered } : {}),
     songs: parseSongs(songs),
     removedSongIds: Array.isArray(removedSongIds)
       ? removedSongIds.filter((id): id is number => typeof id === 'number')
