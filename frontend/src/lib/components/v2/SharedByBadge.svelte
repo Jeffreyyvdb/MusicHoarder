@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Users } from '@lucide/svelte';
   import type { ApiSong } from '#lib/api-client.ts';
+  import { grantorName } from '#lib/shared-with-me.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
   /**
@@ -22,10 +23,7 @@
   // Reads the STORE (a rune), not the api-client's plain module copy, so this re-renders
   // when the songs fetch resolves rather than only when the `song` prop happens to change.
   const grantor = $derived(songsStore.grantorOf(song));
-  // A grantor who never set a display name reads as "someone", which is honest and, unlike
-  // falling back to their email, does not publish an address to everyone they shared with.
-  const name = $derived(grantor?.displayName?.trim() || 'someone');
-  const label = $derived(`Shared by ${name}`);
+  const label = $derived(`Shared by ${grantorName(grantor)}`);
 </script>
 
 {#if grantor}

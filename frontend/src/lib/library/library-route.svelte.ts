@@ -17,6 +17,7 @@ import { shuffleScopes } from '#lib/shuffle-prefs.ts';
 import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
 import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
 import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
+import { formatGrantorNames } from '#lib/shared-with-me.ts';
 import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
 import { playerStore, type StartQueueOptions } from '#lib/stores/player.svelte.ts';
 import { songDetail } from '#lib/stores/song-detail.svelte.ts';
@@ -326,13 +327,9 @@ export function artistHref(g: GroupSummary): string {
  * own music.
  */
 export function formatSharedBySuffix(
-  grantors: ReadonlyArray<{ displayName?: string | null }>
+  grantors: ReadonlyArray<{ displayName: string | null }>
 ): string {
-  const names = grantors.map((g) => g.displayName?.trim() || 'someone');
-  if (names.length === 0) return '';
-  if (names.length === 1) return ` · Shared by ${names[0]}`;
-  if (names.length === 2) return ` · Shared by ${names[0]} and ${names[1]}`;
-  return ` · Shared by ${names[0]} and ${names.length - 1} others`;
+  return grantors.length === 0 ? '' : ` · Shared by ${formatGrantorNames(grantors)}`;
 }
 
 export type LibraryDesktopMetaInput = {

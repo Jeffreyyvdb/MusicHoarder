@@ -38,7 +38,7 @@ function createLibraryFeedSlice(isAdmin: boolean): {
 
   const items = $derived(applyLibraryFeedPlayStats(base, songsStore.playsShown));
   const likedCount = $derived(songsStore.libraryCounts?.favourites ?? 0);
-  const pinned = $derived(buildLibraryPinned(base, likedCount));
+  const pinned = $derived(buildLibraryPinned(base, likedCount, songsStore.grantors));
 
   return {
     feed: {
