@@ -1,12 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import { updateSongMetadata, uploadSongCover, type ApiSong } from '#lib/api-client.ts';
+import {
+  updateSongLyrics,
+  updateSongMetadata,
+  uploadSongCover,
+  type ApiSong
+} from '#lib/api-client.ts';
 import {
   buildTrackEditInitial,
+  buildUpdateLyricsPayload,
   buildUpdateMetadataPayload,
+  createEmptyLyricsValues,
+  createEmptyTagValues,
+  defaultLyricsMode,
+  hasAnyUnsavedTrackChanges,
+  hasUnsavedLyricsChanges,
   hasUnsavedTagChanges,
   mergeHydratedDetail,
+  mergeHydratedLyrics,
+  seedLyricsValues,
   seedTrackSnapshot,
+  type LyricsField,
   type TagField
 } from './edit-track-sheet-state.ts';
 
@@ -96,16 +110,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const EMPTY_TAGS = {
-  title: '',
-  artist: '',
-  albumArtist: '',
-  album: '',
-  year: '',
-  trackNumber: '',
-  discNumber: '',
-  genre: ''
-};
+const EMPTY_TAGS = createEmptyTagValues();
 
 describe('track edit API helpers', () => {
   it('updateSongMetadata sends PATCH /songs/{id}/metadata with JSON body', async () => {
@@ -172,6 +177,43 @@ describe('track edit API helpers', () => {
     expect(init?.body).toBeInstanceOf(FormData);
     expect(init?.headers).toBeUndefined();
   });
+
+  it('updateSongLyrics sends PUT /api/songs/{id}/lyrics with JSON body', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 42,
+          lyricsStatus: 'Fetched',
+          isInstrumental: false,
+          synced: '[00:15.00] Everything in its right place',
+          plain: 'Everything in its right place',
+          libraryBuildStatus: 0,
+          retagQueued: true
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+
+    const res = await updateSongLyrics(42, {
+      syncedLyrics: '[00:15.00] Everything in its right place',
+      plainLyrics: 'Everything in its right place',
+      isInstrumental: false
+    });
+
+    expect(res.lyricsStatus).toBe('Fetched');
+    expect(res.retagQueued).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toContain('/api/songs/42/lyrics');
+    expect(init?.method).toBe('PUT');
+    expect(init?.body).toBe(
+      JSON.stringify({
+        syncedLyrics: '[00:15.00] Everything in its right place',
+        plainLyrics: 'Everything in its right place',
+        isInstrumental: false
+      })
+    );
+  });
 });
 
 describe('TrackTimelineV2 Edit tags owner visibility', () => {
@@ -237,6 +279,7 @@ describe('edit-track-sheet state & snapshot logic', () => {
 
     expect(snapshot.songId).toBe(42);
     expect(snapshot.values).toEqual({
+      ...EMPTY_TAGS,
       title: 'Midnight City',
       artist: 'M83',
       albumArtist: 'M83',
@@ -250,7 +293,8 @@ describe('edit-track-sheet state & snapshot logic', () => {
     expect(snapshot.hadNumericValue).toEqual({
       year: true,
       trackNumber: true,
-      discNumber: true
+      discNumber: true,
+      totalDiscs: false
     });
     expect(snapshot.snapshotTitle).toBe('Midnight City');
     expect(snapshot.snapshotArtist).toBe('M83');
@@ -275,7 +319,8 @@ describe('edit-track-sheet state & snapshot logic', () => {
     expect(snapshot.hadNumericValue).toEqual({
       year: false,
       trackNumber: false,
-      discNumber: false
+      discNumber: false,
+      totalDiscs: false
     });
   });
 
@@ -330,7 +375,7 @@ describe('edit-track-sheet state & snapshot logic', () => {
     const base = { ...EMPTY_TAGS, title: 'Midnight City' };
     const payload = buildUpdateMetadataPayload(
       { ...base, title: 'Midnight City (Live)' },
-      { year: false, trackNumber: false, discNumber: false },
+      { year: false, trackNumber: false, discNumber: false, totalDiscs: false },
       base
     );
     expect(payload).toEqual({ title: 'Midnight City (Live)' });
@@ -339,6 +384,7 @@ describe('edit-track-sheet state & snapshot logic', () => {
   it('sends explicit clear flags only when previously populated numeric fields are cleared', () => {
     const payload = buildUpdateMetadataPayload(
       {
+        ...EMPTY_TAGS,
         title: 'Midnight City',
         artist: 'M83',
         albumArtist: 'M83',
@@ -346,9 +392,10 @@ describe('edit-track-sheet state & snapshot logic', () => {
         year: '',
         trackNumber: '2',
         discNumber: '   ',
+        totalDiscs: '',
         genre: 'Synthpop'
       },
-      { year: true, trackNumber: true, discNumber: true },
+      { year: true, trackNumber: true, discNumber: true, totalDiscs: true },
       EMPTY_TAGS
     );
 
@@ -360,23 +407,19 @@ describe('edit-track-sheet state & snapshot logic', () => {
       genre: 'Synthpop',
       clearYear: true,
       trackNumber: 2,
-      clearDiscNumber: true
+      clearDiscNumber: true,
+      clearTotalDiscs: true
     });
   });
 
   it('omits clear flags when numeric fields were already empty', () => {
     const payload = buildUpdateMetadataPayload(
       {
+        ...EMPTY_TAGS,
         title: 'Midnight City',
-        artist: 'M83',
-        albumArtist: '',
-        album: '',
-        year: '',
-        trackNumber: '',
-        discNumber: '',
-        genre: ''
+        artist: 'M83'
       },
-      { year: false, trackNumber: false, discNumber: false },
+      { year: false, trackNumber: false, discNumber: false, totalDiscs: false },
       EMPTY_TAGS
     );
 
@@ -386,6 +429,105 @@ describe('edit-track-sheet state & snapshot logic', () => {
     expect(payload.clearTrackNumber).toBeUndefined();
     expect(payload.discNumber).toBeUndefined();
     expect(payload.clearDiscNumber).toBeUndefined();
+    expect(payload.totalDiscs).toBeUndefined();
+    expect(payload.clearTotalDiscs).toBeUndefined();
+  });
+
+  it('hydrates extended tags from EnrichmentDetail and sends only modified extended fields', () => {
+    const snapshot = seedTrackSnapshot(42, makeSong(), {});
+    const merged = mergeHydratedDetail(
+      snapshot.values,
+      snapshot.baseline,
+      new Set<TagField>(),
+      snapshot.hadNumericValue,
+      {
+        current: { title: 'Midnight City', artist: 'M83', discNumber: 1 },
+        destinationPath: '/dest/02.flac',
+        composer: 'Anthony Gonzalez',
+        label: 'Naive',
+        catalogNumber: 'NV823411',
+        releaseDate: '2011-10-18',
+        artistSort: 'M83',
+        albumArtistSort: 'M83',
+        isCompilation: false,
+        totalDiscs: 2
+      },
+      snapshot.snapshotTitle,
+      snapshot.snapshotArtist
+    );
+
+    expect(merged.values.composer).toBe('Anthony Gonzalez');
+    expect(merged.values.label).toBe('Naive');
+    expect(merged.values.catalogNumber).toBe('NV823411');
+    expect(merged.values.releaseDate).toBe('2011-10-18');
+    expect(merged.values.artistSort).toBe('M83');
+    expect(merged.values.albumArtistSort).toBe('M83');
+    expect(merged.values.isCompilation).toBe(false);
+    expect(merged.values.totalDiscs).toBe('2');
+    expect(merged.hadNumericValue.totalDiscs).toBe(true);
+    expect(hasUnsavedTagChanges(merged.values, merged.baseline)).toBe(false);
+
+    const edited = {
+      ...merged.values,
+      label: 'Mute',
+      isCompilation: true,
+      totalDiscs: '3'
+    };
+    expect(hasUnsavedTagChanges(edited, merged.baseline)).toBe(true);
+
+    const payload = buildUpdateMetadataPayload(edited, merged.hadNumericValue, merged.baseline);
+    expect(payload).toEqual({
+      year: 2011,
+      trackNumber: 2,
+      discNumber: 1,
+      totalDiscs: 3,
+      label: 'Mute',
+      isCompilation: true
+    });
+  });
+
+  it('tracks dirty state across Tags and Lyrics tabs and builds manual lyrics payloads', () => {
+    const tagSnapshot = seedTrackSnapshot(42, makeSong(), {});
+    const lyricsBase = seedLyricsValues({
+      id: 42,
+      lyricsStatus: 'Fetched',
+      isInstrumental: false,
+      synced: '[00:01.00] Line 1',
+      plain: 'Line 1'
+    });
+    expect(defaultLyricsMode(lyricsBase)).toBe('synced');
+    expect(
+      hasAnyUnsavedTrackChanges(tagSnapshot.values, tagSnapshot.baseline, lyricsBase, lyricsBase)
+    ).toBe(false);
+
+    // Dirty only in Lyrics tab
+    const editedLyrics = { ...lyricsBase, syncedLyrics: '[00:01.00] Line 1\n[00:05.00] Line 2' };
+    expect(hasUnsavedLyricsChanges(editedLyrics, lyricsBase)).toBe(true);
+    expect(
+      hasAnyUnsavedTrackChanges(tagSnapshot.values, tagSnapshot.baseline, editedLyrics, lyricsBase)
+    ).toBe(true);
+
+    // Preserves dirty lyrics keystrokes when hydration arrives late
+    const hydrated = mergeHydratedLyrics(
+      editedLyrics,
+      createEmptyLyricsValues(),
+      new Set<LyricsField>(['syncedLyrics']),
+      { id: 42, synced: '[00:01.00] Server', plain: 'Server plain', isInstrumental: false }
+    );
+    expect(hydrated.values.syncedLyrics).toBe('[00:01.00] Line 1\n[00:05.00] Line 2');
+    expect(hydrated.values.plainLyrics).toBe('Server plain');
+
+    expect(buildUpdateLyricsPayload(editedLyrics)).toEqual({
+      isInstrumental: false,
+      syncedLyrics: '[00:01.00] Line 1\n[00:05.00] Line 2',
+      plainLyrics: 'Line 1'
+    });
+
+    expect(buildUpdateLyricsPayload({ ...editedLyrics, isInstrumental: true })).toEqual({
+      isInstrumental: true,
+      syncedLyrics: null,
+      plainLyrics: null
+    });
   });
 
   it('rejects non-positive or non-numeric values for Year, Track #, and Disc #', () => {

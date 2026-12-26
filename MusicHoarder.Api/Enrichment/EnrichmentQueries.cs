@@ -98,6 +98,7 @@ internal static class EnrichmentQueries
                 || s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
             .Where(s => !string.IsNullOrWhiteSpace(s.Title))
             .Where(s => !string.IsNullOrWhiteSpace(s.Artist))
+            .Where(s => s.LyricsOrigin != LyricsOrigin.Manual)
             .Where(s => s.LyricsStatus == LyricsStatus.NotFound
                 || s.LyricsStatus == LyricsStatus.Failed
                 || (s.LyricsStatus == LyricsStatus.Fetched
