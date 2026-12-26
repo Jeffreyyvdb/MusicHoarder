@@ -33,6 +33,13 @@ public interface IIndexService
         string directoryPath,
         bool reportProgress = true,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Makes songs of files that just arrived, without looking at the rest of their folder. Leaves a file
+    /// that already is the library owner's song to <see cref="IndexAsync"/>, as it does every other change
+    /// on disk. Returns how many files it read.
+    /// </summary>
+    Task<int> IndexNewFilesAsync(IReadOnlyCollection<string> filePaths, CancellationToken cancellationToken);
 }
 
 public class IndexService(
@@ -365,25 +372,12 @@ public class IndexService(
                                 return;
                             }
 
-                            var metadata = await fileScanner.ScanFileAsync(filePath, tagsOnly: true, ct);
+                            var metadata = await ReadSongAsync(
+                                filePath, ownerId,
+                                directory => folderCoverCache.GetOrAdd(directory, d => coverArtResolver.DirectoryHasCoverImage(d)), ct);
 
                             if (metadata is not null)
                             {
-                                metadata.OwnerUserId = ownerId;
-
-                                // HasCoverArt already reflects embedded art (set by the scanner); OR in a
-                                // sibling cover/folder/front.* image so the grid shows art whether it's in
-                                // the file or in the directory (Navidrome's resolution order).
-                                if (!metadata.HasCoverArt)
-                                {
-                                    var directory = Path.GetDirectoryName(filePath);
-                                    if (!string.IsNullOrEmpty(directory))
-                                    {
-                                        metadata.HasCoverArt = folderCoverCache.GetOrAdd(
-                                            directory, d => coverArtResolver.DirectoryHasCoverImage(d));
-                                    }
-                                }
-
                                 await processedChannel.Writer.WriteAsync(metadata, ct);
 
                                 if (reportProgress)
@@ -458,7 +452,51 @@ public class IndexService(
         return new IndexResult(totalDiscovered, newCount, changedCount, deletedCount, skippedCount, failedCount, duration);
     }
 
+    public async Task<int> IndexNewFilesAsync(IReadOnlyCollection<string> filePaths, CancellationToken cancellationToken)
+    {
+        if (filePaths.Count == 0)
+            return 0;
+
+        var startTime = DateTime.UtcNow;
+        var ownerId = ownerLookup.OwnerUserId;
+        var known = await dbContext.Songs
+            .IgnoreQueryFilters()
+            .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null && filePaths.Contains(s.SourcePath))
+            .Select(s => s.SourcePath)
+            .ToListAsync(cancellationToken);
+
+        var read = new List<SongMetadata>();
+        foreach (var filePath in filePaths.Except(known, StringComparer.Ordinal))
+        {
+            if (!SupportedExtensions.Contains(Path.GetExtension(filePath).ToLowerInvariant()))
+                continue;
+            if (await ReadSongAsync(filePath, ownerId, coverArtResolver.DirectoryHasCoverImage, cancellationToken) is { } metadata)
+                read.Add(metadata);
+        }
+
+        if (read.Count > 0)
+            await FlushBatchAsync(read, startTime, cancellationToken);
+        return read.Count;
+    }
+
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    private async Task<SongMetadata?> ReadSongAsync(
+        string filePath, Guid ownerId, Func<string, bool> directoryHasCover, CancellationToken ct)
+    {
+        var metadata = await fileScanner.ScanFileAsync(filePath, tagsOnly: true, ct);
+        if (metadata is null)
+            return null;
+
+        metadata.OwnerUserId = ownerId;
+
+        // HasCoverArt already reflects embedded art (set by the scanner); OR in a
+        // sibling cover/folder/front.* image so the grid shows art whether it's in
+        // the file or in the directory (Navidrome's resolution order).
+        if (!metadata.HasCoverArt && Path.GetDirectoryName(filePath) is { Length: > 0 } directory)
+            metadata.HasCoverArt = directoryHasCover(directory);
+        return metadata;
+    }
 
     /// <summary>
     /// Links rows this batch creates or revives to the downloaded wishlist items that claim their files,
@@ -683,6 +721,12 @@ public class IndexService(
                 continue;
             if (existing is not { DeletedAtUtc: null }
                 && (purged.Contains(metadata.SourcePath.Replace('\\', '/')) || !File.Exists(metadata.SourcePath)))
+                continue;
+
+            // Another index saved this very file since this one listed it: a scan and the index of a running
+            // import overlap. Doing it again would undo the song's enrichment and build.
+            if (existing is { DeletedAtUtc: null, SourceReleasedAtUtc: null } && existing.FileSizeBytes == metadata.FileSizeBytes
+                && DateTimeIsEqualMicroseconds(existing.LastModifiedUtc, metadata.LastModifiedUtc))
                 continue;
 
             if (existing is not null)

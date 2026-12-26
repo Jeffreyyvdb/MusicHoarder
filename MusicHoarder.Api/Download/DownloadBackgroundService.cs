@@ -178,7 +178,8 @@ public class DownloadBackgroundService(
                 while (!ct.IsCancellationRequested)
                 {
                     var round = await RunInScopeAsync(async (db, processor) =>
-                        await processor.ProcessRoundAsync(db, await EligibleOwnersAsync(db, ct), _round++, ct));
+                        await processor.ProcessRoundAsync(db, await EligibleOwnersAsync(db, ct), _round++, ct,
+                            published => ShowPublishedAsync(published, jobId, stoppingToken)));
                     if (round.DownloadedForLibraryOwner > 0) producedForLibraryOwner = true;
                     if (round.DownloadedForOthers > 0) producedForOthers = true;
                     await MoveReplacedStateAsync(ct);
@@ -189,6 +190,9 @@ public class DownloadBackgroundService(
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
                 jobManager.SignalComplete(JobType.Download, jobId, wasCancelled);
 
+                // ShowPublishedAsync made songs of most files as they arrived. This pass over the whole folder
+                // picks up what it could not, and starts fingerprinting in manual mode.
+                //
                 // New files landed in the staging dir — ingest them NOW instead of queueing a full
                 // scan job. A full scan sweeps the entire (possibly huge, network-mounted) source
                 // library before it reaches the downloads root, and can't even start while another
@@ -286,6 +290,32 @@ public class DownloadBackgroundService(
                 jobManager.MarkForcePipelineCascade(scanJobId);
                 logger.LogInformation("Auto-triggered scan {ScanJobId} after download run {RunId}", scanJobId, downloadRunId);
             }
+        }
+    }
+
+    /// <summary>
+    /// Makes songs of the library owner's files that arrived while the run goes on; anyone else's have
+    /// their rows already. Starts no fingerprinting: the automatic pipeline finds the songs itself, and in
+    /// manual mode a run still busy here would swallow the start at the end of the download run.
+    /// Never fails the run: <see cref="FastIngestDownloadsAsync"/> or the next scan picks up what is missed.
+    /// </summary>
+    private async Task ShowPublishedAsync(PublishedDownloads published, Guid downloadRunId, CancellationToken ct)
+    {
+        if (!published.ForLibraryOwner)
+            return;
+        try
+        {
+            using (var scope = scopeFactory.CreateScope())
+                await scope.ServiceProvider.GetRequiredService<Scanner.IIndexService>()
+                    .IndexNewFilesAsync(published.Paths, ct);
+
+            // The index links only songs it makes; this links a second request for a file that was one already.
+            await RunInScopeAsync((db, processor) =>
+                processor.LinkDownloadedItemsAsync(db, ownerLookup.OwnerUserId, ct));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Showing finished downloads during run {RunId} failed; the end of the run tries again", downloadRunId);
         }
     }
 
