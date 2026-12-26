@@ -57,6 +57,7 @@ checks=(
   scripts/test-sync-dependabot-app-secrets-issue.sh
   scripts/test-pre-push.sh
   scripts/test-aspire-deploy-paths.sh
+  scripts/test-dotnet-test-shard.sh
 )
 for check in "${checks[@]}"; do
   echo "Running ${check}..."
