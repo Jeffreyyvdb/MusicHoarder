@@ -122,6 +122,19 @@ describe('createTrackSelection', () => {
     expect(selection.isSelected(1)).toBe(true);
   });
 
+  it('stays in selection mode when every track is deselected, until it is cleared', () => {
+    const songs = [makeSong(1), makeSong(2)];
+    const selection = createTrackSelection({ tracks: () => songs });
+
+    selection.selectAll();
+    selection.selectNone();
+    expect(selection.count).toBe(0);
+    expect(selection.active).toBe(true);
+
+    selection.clear();
+    expect(selection.active).toBe(false);
+  });
+
   it('handles Cmd+A / Ctrl+A up to the 1000-track batch limit and Escape to clear', () => {
     const announceSpy = vi.spyOn(liveAnnouncer, 'announce').mockImplementation(() => true);
     const onBeforeEscapeClear = vi.fn();

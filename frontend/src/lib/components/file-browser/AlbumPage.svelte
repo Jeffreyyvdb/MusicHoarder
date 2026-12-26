@@ -738,11 +738,21 @@
   // with the sidebar open an iPad or a half-width window is "desktop" with ~530px to spare, where
   // the fixed columns once squeezed the titles out entirely. Title, duration and ⋯ always show;
   // Format joins at @xl, Size and Match at @3xl. Header and rows share this template.
-  const DESKTOP_GRID = [
-    'grid-cols-[28px_36px_minmax(0,1fr)_48px_32px]',
-    '@xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_56px_32px]',
-    '@3xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_80px_140px_60px_32px]'
-  ].join(' ');
+  // The leading checkbox column is there only in selection mode.
+  const DESKTOP_GRID = $derived(
+    (selection.active
+      ? [
+          'grid-cols-[28px_36px_minmax(0,1fr)_48px_32px]',
+          '@xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_56px_32px]',
+          '@3xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_80px_140px_60px_32px]'
+        ]
+      : [
+          'grid-cols-[36px_minmax(0,1fr)_48px_32px]',
+          '@xl:grid-cols-[44px_minmax(0,1fr)_110px_56px_32px]',
+          '@3xl:grid-cols-[44px_minmax(0,1fr)_110px_80px_140px_60px_32px]'
+        ]
+    ).join(' ')
+  );
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -1226,11 +1236,13 @@
         <div
           data-mh-list-head=""
           class={cn(
-            'border-border text-muted-foreground text-nav-xs grid items-center gap-4 border-b px-3 py-2 font-medium',
+            'border-border text-muted-foreground text-nav-xs grid min-h-[41px] items-center gap-4 border-b px-3 py-2 font-medium',
             DESKTOP_GRID
           )}
         >
-          <TrackSelectionHeaderCheckbox {selection} disabled={ownedTracks.length === 0} />
+          {#if selection.active}
+            <TrackSelectionHeaderCheckbox {selection} disabled={ownedTracks.length === 0} />
+          {/if}
           <span class="text-right">#</span>
           <span>Title</span>
           <span class="hidden @xl:block">Format</span>
@@ -1275,13 +1287,15 @@
                   isCurrentlyLoaded && 'text-primary'
                 )}
               >
-                <TrackSelectionRowCheckbox
-                  {selection}
-                  songId={song.id}
-                  index={ownedIndex}
-                  label={(song.title ?? song.fileName).trim() || song.fileName}
-                  class="relative z-10"
-                />
+                {#if selecting}
+                  <TrackSelectionRowCheckbox
+                    {selection}
+                    songId={song.id}
+                    index={ownedIndex}
+                    label={(song.title ?? song.fileName).trim() || song.fileName}
+                    class="relative z-10"
+                  />
+                {/if}
                 <span
                   class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
                 >
@@ -1434,7 +1448,7 @@
                 role="listitem"
                 class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}
               >
-                <span aria-hidden="true"></span>
+                {#if selection.active}<span aria-hidden="true"></span>{/if}
                 <span class="text-muted-foreground-dim text-right text-sm tabular-nums">
                   {numLabel}
                 </span>

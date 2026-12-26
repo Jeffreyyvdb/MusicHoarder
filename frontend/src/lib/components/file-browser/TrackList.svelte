@@ -255,9 +255,10 @@
   });
 
   // Desktop table columns. The header and row templates must stay identical per tier; the last
-  // column is the row's ⋯ menu. From @4xl the artist line under the title becomes its own column.
+  // column is the row's ⋯ menu. The leading checkbox column is there only in selection mode. From
+  // @4xl the artist line under the title becomes its own column.
   const GRID = $derived(
-    (selection
+    (selection?.active
       ? [
           'grid-cols-[28px_36px_40px_minmax(0,1fr)_28px_52px_32px]',
           '@xl:grid-cols-[28px_40px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
@@ -322,7 +323,7 @@
           GRID
         )}
       >
-        {#if selection}
+        {#if selection?.active}
           <TrackSelectionHeaderCheckbox {selection} disabled={sorted.length === 0} />
         {/if}
         <span class="text-nav-xs text-right font-medium">#</span>
@@ -490,7 +491,7 @@
               )}
               style="top: {i * rowH}px; height: {rowH}px;"
             >
-              {#if selection}
+              {#if selection && selecting}
                 <TrackSelectionRowCheckbox
                   {selection}
                   songId={song.id}

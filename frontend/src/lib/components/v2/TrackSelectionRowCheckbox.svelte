@@ -15,7 +15,6 @@
   const { selection, songId, index, label, class: className }: Props = $props();
 
   const checked = $derived(selection.isSelected(songId));
-  const visible = $derived(selection.active || checked);
 </script>
 
 <button
@@ -25,8 +24,7 @@
   aria-label="Select {label}"
   onclick={(e) => selection.handleCheckboxClick(songId, index, e)}
   class={cn(
-    'focus-visible:ring-ring grid size-6 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-    visible ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100',
+    'focus-visible:ring-ring grid size-6 place-items-center rounded focus-visible:ring-2 focus-visible:outline-hidden',
     className
   )}
 >

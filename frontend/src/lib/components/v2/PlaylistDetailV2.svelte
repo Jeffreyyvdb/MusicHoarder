@@ -731,7 +731,7 @@
     style:transform={offset ? `translateY(${offset}px)` : undefined}
     {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
   >
-    {#if !compact}
+    {#if !compact && selecting}
       <TrackSelectionRowCheckbox
         {selection}
         songId={song.id}
