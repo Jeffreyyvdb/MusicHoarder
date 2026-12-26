@@ -36,7 +36,7 @@ public class MusicVideoCandidateCachePropertyTests
             var cache = new MusicVideoCandidateCache(
                 downloader, new NoProbe(),
                 Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }),
-                new FixedClock(), new MusicVideoOutcomeMemo(), NullLogger<MusicVideoCandidateCache>.Instance);
+                new ManualTimeProvider(Now), new MusicVideoOutcomeMemo(), NullLogger<MusicVideoCandidateCache>.Instance);
 
             int? lastFound = null;
             for (var i = 0; i < searches.Length; i++)
@@ -77,11 +77,6 @@ public class MusicVideoCandidateCachePropertyTests
         Title = "Title",
         DurationSeconds = 200,
     };
-
-    private sealed class FixedClock : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
-    }
 
     private sealed class NoProbe : IMusicVideoProbe
     {

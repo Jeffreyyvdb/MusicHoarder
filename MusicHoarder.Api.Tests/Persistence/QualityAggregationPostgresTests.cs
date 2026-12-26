@@ -168,7 +168,7 @@ public class QualityAggregationPostgresTests
 
         var opts = Opts(apiKey: "test-key");
         var settings = new FakeRuntimeSettings { QualityGradingEnabled = true, AutoDownloadWishlist = true };
-        var fakeTime = new FixedTimeProvider(Now);
+        var fakeTime = new ManualTimeProvider(Now);
 
         async Task<BackgroundJobSummaryDto> AssertParityAsync(CurrentUser? user, IOptionsMonitor<QualityGradingOptions>? customOpts = null)
         {
@@ -262,7 +262,7 @@ public class QualityAggregationPostgresTests
 
         var opts = Opts(apiKey: "test-key");
         var settings = new FakeRuntimeSettings { QualityGradingEnabled = true, AutoDownloadWishlist = true };
-        var fakeTime = new FixedTimeProvider(Now);
+        var fakeTime = new ManualTimeProvider(Now);
 
         // 1. GetOverview must transfer bounded rows (1 count + 1 aggregate + 50 worst + 5 dirs = 57 << 150).
         var overviewTracker = new RowCountingCommandInterceptor();
@@ -567,11 +567,6 @@ public class QualityAggregationPostgresTests
     {
         var value = ((IValueHttpResult)result).Value!;
         return JsonSerializer.SerializeToNode(value, value.GetType(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
-    }
-
-    private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(utcNow, TimeSpan.Zero);
     }
 
     private sealed class RowCountingCommandInterceptor : DbCommandInterceptor

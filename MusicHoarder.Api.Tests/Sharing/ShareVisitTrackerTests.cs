@@ -17,7 +17,7 @@ public class ShareVisitTrackerTests
     {
         await using var db = NewDb();
         var share = await SeedShareAsync(db);
-        var tracker = new ShareVisitTracker(new StepClock(Noon), perShareMinuteCap: 100);
+        var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), perShareMinuteCap: 100);
 
         var recorded = await tracker.TryRecordAsync(
             db, share, ShareVisitKind.View, songId: null,
@@ -41,7 +41,7 @@ public class ShareVisitTrackerTests
     {
         await using var db = NewDb();
         var share = await SeedShareAsync(db);
-        var tracker = new ShareVisitTracker(new StepClock(Noon), perShareMinuteCap: 100);
+        var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), perShareMinuteCap: 100);
 
         var recorded = await tracker.TryRecordAsync(
             db, share, ShareVisitKind.View, null, Visitor(userId: TestUsers.OwnerId), CancellationToken.None);
@@ -55,7 +55,7 @@ public class ShareVisitTrackerTests
     {
         await using var db = NewDb();
         var share = await SeedShareAsync(db);
-        var tracker = new ShareVisitTracker(new StepClock(Noon), perShareMinuteCap: 100);
+        var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), perShareMinuteCap: 100);
 
         Assert.True(await tracker.TryRecordAsync(
             db, share, ShareVisitKind.View, null, Visitor(userId: TestUsers.FriendId), CancellationToken.None));
@@ -73,7 +73,7 @@ public class ShareVisitTrackerTests
     {
         await using var db = NewDb();
         var share = await SeedShareAsync(db);
-        var tracker = new ShareVisitTracker(new StepClock(Noon), perShareMinuteCap: 100);
+        var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), perShareMinuteCap: 100);
 
         var recorded = await tracker.TryRecordAsync(
             db, share, ShareVisitKind.View, null, Visitor(userAgent: userAgent), CancellationToken.None);
@@ -86,7 +86,7 @@ public class ShareVisitTrackerTests
     {
         await using var db = NewDb();
         var share = await SeedShareAsync(db);
-        var clock = new StepClock(Noon);
+        var clock = new ManualTimeProvider(Noon);
         var tracker = new ShareVisitTracker(clock, perShareMinuteCap: 100);
         var visitor = Visitor(ip: "198.51.100.1");
 
@@ -111,7 +111,7 @@ public class ShareVisitTrackerTests
     {
         await using var db = NewDb();
         var share = await SeedShareAsync(db);
-        var tracker = new ShareVisitTracker(new StepClock(Noon), perShareMinuteCap: 100);
+        var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), perShareMinuteCap: 100);
         var visitor = Visitor();
 
         Assert.True(await tracker.TryRecordAsync(db, share, ShareVisitKind.View, null, visitor, CancellationToken.None));
@@ -126,7 +126,7 @@ public class ShareVisitTrackerTests
     [Fact]
     public void The_visitor_key_changes_with_the_day_and_the_share()
     {
-        var clock = new StepClock(Noon);
+        var clock = new ManualTimeProvider(Noon);
         var tracker = new ShareVisitTracker(clock, perShareMinuteCap: 100);
         var visitor = Visitor();
 
@@ -141,7 +141,7 @@ public class ShareVisitTrackerTests
     {
         await using var db = NewDb();
         var share = await SeedShareAsync(db);
-        var tracker = new ShareVisitTracker(new StepClock(Noon), perShareMinuteCap: 2);
+        var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), perShareMinuteCap: 2);
 
         Assert.True(await tracker.TryRecordAsync(db, share, ShareVisitKind.View, null, Visitor(ip: "10.0.0.1"), CancellationToken.None));
         Assert.True(await tracker.TryRecordAsync(db, share, ShareVisitKind.View, null, Visitor(ip: "10.0.0.2"), CancellationToken.None));
@@ -159,7 +159,7 @@ public class ShareVisitTrackerTests
             share = await SeedShareAsync(seed);
 
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser));
-        var tracker = new ShareVisitTracker(new StepClock(Noon), perShareMinuteCap: 100);
+        var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), perShareMinuteCap: 100);
         var visitor = Visitor(userId: TestUsers.FriendId);
 
         Assert.True(await tracker.TryRecordAsync(db, share, ShareVisitKind.View, null, visitor, CancellationToken.None));
@@ -197,14 +197,5 @@ public class ShareVisitTrackerTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         return share;
-    }
-
-    private sealed class StepClock(DateTime start) : TimeProvider
-    {
-        private DateTimeOffset _now = new(start);
-
-        public void Advance(TimeSpan by) => _now += by;
-
-        public override DateTimeOffset GetUtcNow() => _now;
     }
 }

@@ -97,7 +97,7 @@ public class ArtistImageCallerScopeTests
 
         private World() => _names = new LibraryArtistNameCache(Clock);
 
-        public ManualClock Clock { get; } = new();
+        public ManualTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
 
         public static async Task<World> CreateAsync(bool cachedPortraits)
         {
@@ -203,12 +203,5 @@ public class ArtistImageCallerScopeTests
             LastModifiedUtc = DateTime.UtcNow,
             IndexedAtUtc = DateTime.UtcNow,
         };
-    }
-
-    private sealed class ManualClock : TimeProvider
-    {
-        private DateTimeOffset _now = DateTimeOffset.UtcNow;
-        public void Advance(TimeSpan by) => _now += by;
-        public override DateTimeOffset GetUtcNow() => _now;
     }
 }

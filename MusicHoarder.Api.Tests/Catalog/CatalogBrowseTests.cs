@@ -59,11 +59,6 @@ public class CatalogBrowseTests
         public Task<bool> WaitForChangeOrDelayAsync(ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null) => throw new NotSupportedException();
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
-
     // --- Search ---
 
     [Fact]
@@ -250,7 +245,7 @@ public class CatalogBrowseTests
         ];
 
         var ok = Assert.IsType<Ok<CatalogArtist>>(await GetArtist("27", deezer, db,
-            new FixedClock(new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero))));
+            new ManualTimeProvider(new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero))));
 
         var artist = ok.Value!;
         Assert.Equal(("27", "Daft Punk", "https://cdn/large.jpg", 5_000_000, 39, false),
@@ -269,7 +264,7 @@ public class CatalogBrowseTests
         deezer.ArtistReleases["27"] = [Release("1", "Old", "album", "2001-03-07"), Release("2", "Soon", "ep", "2027-01-01")];
 
         var ok = Assert.IsType<Ok<CatalogArtist>>(await GetArtist("27", deezer, db,
-            new FixedClock(new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero))));
+            new ManualTimeProvider(new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero))));
 
         Assert.Equal([("Soon", true), ("Old", false)], ok.Value!.Releases.Select(r => (r.Title, r.Upcoming)));
     }

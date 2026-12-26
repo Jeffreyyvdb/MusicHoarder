@@ -17,12 +17,6 @@ public class MusicVideoCandidateCacheTests
     private static readonly Guid Admin = WellKnownUsers.OwnerId;
     private static readonly Guid Member = new("11111111-2222-3333-4444-555555555555");
 
-    private sealed class Clock(DateTime now) : TimeProvider
-    {
-        public DateTime Now { get; set; } = now;
-        public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
-    }
-
     private sealed class FakeProbe : IMusicVideoProbe
     {
         public List<string> Calls { get; } = [];
@@ -40,7 +34,7 @@ public class MusicVideoCandidateCacheTests
 
     private static readonly DateTime Now = new(2026, 11, 14, 12, 0, 0, DateTimeKind.Utc);
 
-    private readonly Clock _clock = new(Now);
+    private readonly ManualTimeProvider _clock = new(Now);
     private readonly FakeMusicVideoDownloader _downloader = new()
     {
         OnSuggest = _ =>
@@ -198,11 +192,11 @@ public class MusicVideoCandidateCacheTests
         var next = (await db.SongVideoCandidateSets.SingleAsync()).NextSearchAtUtc;
         Assert.Equal(Now.AddDays(180), next); // an older song with a confident pick
 
-        _clock.Now = Now.AddDays(179);
+        _clock.Advance(TimeSpan.FromDays(179));
         Assert.Equal(0, await Prefetch(db).RunAsync(default));
         Assert.Single(_downloader.SuggestCalls);
 
-        _clock.Now = Now.AddDays(180);
+        _clock.Advance(TimeSpan.FromDays(1));
         Assert.Equal(1, await Prefetch(db).RunAsync(default));
         Assert.Equal(2, _downloader.SuggestCalls.Count);
     }
@@ -307,7 +301,7 @@ public class MusicVideoCandidateCacheTests
         await db.SaveChangesAsync();
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
-        _clock.Now = Now.AddDays(_options.MusicVideoCandidateCacheDays + 1);
+        _clock.Advance(TimeSpan.FromDays(_options.MusicVideoCandidateCacheDays + 1));
         Assert.Null(await Cache().GetAsync(db, song, default));
     }
 
@@ -328,7 +322,7 @@ public class MusicVideoCandidateCacheTests
         await Prefetch(db).RunAsync(default);
         Assert.Single(_downloader.SuggestCalls);
 
-        _clock.Now = Now.AddDays(1).AddMinutes(1);
+        _clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
         await Prefetch(db).RunAsync(default);
         Assert.Equal(2, _downloader.SuggestCalls.Count);
     }
@@ -351,7 +345,7 @@ public class MusicVideoCandidateCacheTests
             Assert.Equal(0, await Prefetch(db).RunAsync(default));
 
         _downloader.OnSuggest = answers;
-        _clock.Now = Now.AddDays(1).AddMinutes(1);
+        _clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
         await using (var db = BackgroundScope())
             Assert.Equal(1, await Prefetch(db).RunAsync(default));
 
@@ -622,7 +616,7 @@ public class MusicVideoCandidateCacheTests
         Assert.Equal(Now.AddDays(days), (await db.SongVideoCandidateSets.AsNoTracking().SingleAsync()).NextSearchAtUtc);
         Assert.Empty(Queued());
 
-        _clock.Now = Now.AddDays(days);
+        _clock.Advance(TimeSpan.FromDays(days));
         _probe.OnProbe = null;
         await Prefetch(db).RunAsync(default);
         Assert.Equal([1], Queued().Select(w => w.SongId));
@@ -699,14 +693,14 @@ public class MusicVideoCandidateCacheTests
         await db.SaveChangesAsync();
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
-        _clock.Now = Now.AddDays(8);
+        _clock.Advance(TimeSpan.FromDays(8));
         _downloader.OnSuggest = _ => [];
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
         var set = await db.SongVideoCandidateSets.AsNoTracking().SingleAsync();
         Assert.Null(set.Error);
         Assert.Equal(1, set.EmptySearches);
-        Assert.Equal(_clock.Now.AddDays(1), set.NextSearchAtUtc);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime.AddDays(1), set.NextSearchAtUtc);
         Assert.Equal(4, (await Cache().GetAsync(db, song, default))!.Candidates.Count);
     }
     [Fact]

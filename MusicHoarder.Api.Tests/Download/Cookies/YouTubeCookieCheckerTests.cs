@@ -109,7 +109,7 @@ public class YouTubeCookieCheckerTests
     }
 
     private static YouTubeCookieChecker CreateChecker(StubHandler handler) =>
-        new(new StubFactory(handler), new FixedClock(Now), NullLogger<YouTubeCookieChecker>.Instance);
+        new(new StubFactory(handler), new ManualTimeProvider(Now), NullLogger<YouTubeCookieChecker>.Instance);
 
     private static HttpResponseMessage Html(string body) =>
         new(HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "text/html") };
@@ -131,10 +131,5 @@ public class YouTubeCookieCheckerTests
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
-
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
     }
 }

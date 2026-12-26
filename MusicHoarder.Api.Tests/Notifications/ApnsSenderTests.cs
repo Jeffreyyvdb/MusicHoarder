@@ -280,7 +280,7 @@ public class ApnsSenderTests
         }
 
         public ECDsa Key { get; }
-        public ManualTime Time { get; } = new(Start);
+        public ManualTimeProvider Time { get; } = new(Start);
         public ApnsSender Sender { get; }
         public List<Sent> Requests { get; } = [];
         public bool Unreachable { get; init; }
@@ -315,15 +315,6 @@ public class ApnsSenderTests
             if (reason is not null) response.Content = new StringContent($$"""{"reason":"{{reason}}"}""");
             return response;
         }
-    }
-
-    private sealed class ManualTime(DateTimeOffset now) : TimeProvider
-    {
-        private DateTimeOffset _now = now;
-
-        public override DateTimeOffset GetUtcNow() => _now;
-
-        public void Advance(TimeSpan by) => _now += by;
     }
 }
 

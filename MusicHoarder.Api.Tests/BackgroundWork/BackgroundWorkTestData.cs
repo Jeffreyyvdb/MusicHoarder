@@ -13,7 +13,7 @@ internal static class BackgroundWorkTestData
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
-    public static TimeProvider Clock(DateTime? now = null) => new FixedTimeProvider(now ?? Now);
+    public static TimeProvider Clock(DateTime? now = null) => new ManualTimeProvider(now ?? Now);
 
     public static SongMetadata NewSong(int n, Action<SongMetadata>? configure = null)
     {
@@ -43,10 +43,5 @@ internal static class BackgroundWorkTestData
         db.Songs.Add(song);
         db.SaveChanges();
         return song;
-    }
-
-    private sealed class FixedTimeProvider(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(now, TimeSpan.Zero);
     }
 }

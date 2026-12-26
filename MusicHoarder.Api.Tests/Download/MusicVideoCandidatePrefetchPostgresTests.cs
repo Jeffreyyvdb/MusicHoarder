@@ -20,11 +20,6 @@ public class MusicVideoCandidatePrefetchPostgresTests
 {
     private static readonly DateTime Now = new(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);
 
-    private sealed class FixedClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(now, TimeSpan.Zero);
-    }
-
     private sealed class InstantProbe : IMusicVideoProbe
     {
         public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct) =>
@@ -121,7 +116,7 @@ public class MusicVideoCandidatePrefetchPostgresTests
         {
             OnSuggest = _ => [new MusicVideoCandidate("vid-aaaaa", "Song (Official Video)", "Artist", 200, 90, null)],
         };
-        var clock = new FixedClock(Now);
+        var clock = new ManualTimeProvider(Now);
         var channel = new MusicVideoChannel();
 
         async Task<int> PassAsync()

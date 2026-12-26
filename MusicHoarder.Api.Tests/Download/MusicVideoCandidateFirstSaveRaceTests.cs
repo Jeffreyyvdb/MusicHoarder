@@ -64,11 +64,6 @@ public class MusicVideoCandidateFirstSaveRaceTests
             Func<TState, Exception?, string> formatter) => inner.Log(logLevel, eventId, state, exception, formatter);
     }
 
-    private sealed class FixedClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(now, TimeSpan.Zero);
-    }
-
     private sealed class InstantProbe : IMusicVideoProbe
     {
         public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct) =>
@@ -85,7 +80,7 @@ public class MusicVideoCandidateFirstSaveRaceTests
         {
             SourceDirectory = "/src", DestinationDirectory = "/dst", MusicVideoProbeCandidates = 1,
         }),
-        new FixedClock(Now), new MusicVideoOutcomeMemo(), new CapturedLogger<MusicVideoCandidateCache>(_cacheLog));
+        new ManualTimeProvider(Now), new MusicVideoOutcomeMemo(), new CapturedLogger<MusicVideoCandidateCache>(_cacheLog));
 
     private static async Task<SongMetadata> SeedSongAsync(PostgresTestDatabase database)
     {
