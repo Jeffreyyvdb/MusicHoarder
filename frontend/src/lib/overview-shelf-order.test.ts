@@ -3,40 +3,12 @@ import {
   hydrateAlbums,
   sortAlbumsByLastPlayed,
   type AlbumSummary,
-  type AlbumSummaryDto,
   type ApiSong
 } from './api-client';
+import { albumCard as card } from '#lib/testing/library-fixtures.ts';
 
 function song(over: Partial<ApiSong>): ApiSong {
   return { id: 0, fileName: 'track.flac', artist: 'Artist', album: 'Album', ...over } as ApiSong;
-}
-
-/** Minimal album card as the API sends it — see album-grouping.test.ts for the fuller version. */
-function card(over: Partial<AlbumSummaryDto> = {}): AlbumSummaryDto {
-  const artist = over.artist ?? 'Artist';
-  const title = over.title ?? 'Album';
-  return {
-    key: `${artist.toLowerCase()}::${title.toLowerCase()}`,
-    folderKeys: [],
-    nameKey: `${artist.toLowerCase()}::${title.toLowerCase()}`,
-    title,
-    artist,
-    year: null,
-    trackCount: 0,
-    durationSeconds: 0,
-    byteSize: 0,
-    genre: null,
-    label: null,
-    catalogNumber: null,
-    upc: null,
-    releaseDate: null,
-    musicBrainzReleaseId: null,
-    coverSongId: null,
-    addedAtUtc: null,
-    playCount: 0,
-    trackIds: [],
-    ...over
-  };
 }
 
 /** An album card hydrated against real song rows, so `.songs` (and lastPlayedAtUtc) is populated. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AlbumSummary, ApiSong, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
+import type { ApiSong } from '#lib/api-client.ts';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
 import {
   hasPlayableLibraryTracks,
@@ -8,79 +8,7 @@ import {
   type LibraryPlaybackContext
 } from '#lib/library-playback.ts';
 import { shuffleScopes } from '#lib/shuffle-prefs.ts';
-
-function song(overrides: Partial<ApiSong> & { id: number }): ApiSong {
-  return {
-    sourcePath: `/music/source/${overrides.id}.flac`,
-    destinationPath: `/music/library/${overrides.id}.flac`,
-    isBuilt: true,
-    fileName: `${overrides.id}.flac`,
-    fileSizeBytes: 10_000_000,
-    artist: 'Daft Punk',
-    albumArtist: 'Daft Punk',
-    album: 'Discovery',
-    title: `Track ${overrides.id}`,
-    enrichmentStatus: 'Enriched',
-    originKind: 'Downloaded',
-    originSource: 'DirectUrl',
-    ...overrides
-  };
-}
-
-function album(
-  overrides: Partial<AlbumSummary> & { key: string; title: string; artist: string }
-): AlbumSummary {
-  const songs = overrides.songs ?? [];
-  return {
-    folderKeys: [overrides.key],
-    nameKey: `${overrides.artist.toLowerCase()}::${overrides.title.toLowerCase()}`,
-    year: 2001,
-    trackCount: songs.length,
-    durationSeconds: songs.length * 200,
-    byteSize: songs.length * 10_000_000,
-    genre: null,
-    label: null,
-    catalogNumber: null,
-    upc: null,
-    releaseDate: null,
-    musicBrainzReleaseId: null,
-    coverSongId: songs[0]?.id ?? null,
-    addedAtUtc: '2026-01-10T00:00:00Z',
-    playCount: 0,
-    trackIds: songs.map((s) => s.id),
-    coverUrl: null,
-    songs,
-    ...overrides
-  };
-}
-
-function artist(overrides: Partial<GroupSummary> & { key: string; label: string }): GroupSummary {
-  return {
-    albumCount: 1,
-    trackCount: 2,
-    durationSeconds: 400,
-    byteSize: 20_000_000,
-    coverArtist: overrides.label,
-    coverTitle: 'Discovery',
-    coverUrl: null,
-    ...overrides
-  };
-}
-
-function playlist(
-  overrides: Partial<LibraryPlaylist> & { id: number; name: string }
-): LibraryPlaylist {
-  return {
-    source: null,
-    songIds: [],
-    addedSongIds: [],
-    missingCount: 0,
-    exportToLibrary: false,
-    createdAtUtc: '2026-01-01T00:00:00Z',
-    updatedAtUtc: '2026-01-05T00:00:00Z',
-    ...overrides
-  };
-}
+import { album, artist, playlist, song } from '#lib/testing/library-fixtures.ts';
 
 function contextFor(
   songs: ApiSong[],

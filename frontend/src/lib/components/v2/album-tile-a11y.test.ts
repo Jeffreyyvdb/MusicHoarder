@@ -1,6 +1,7 @@
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlbumStatusInfo, AlbumSummary } from '#lib/api-client.ts';
+import { album } from '#lib/testing/library-fixtures.ts';
 import LibraryAlbumsGridV2 from './LibraryAlbumsGridV2.svelte';
 import { albumTileAccessibleName, badgeFor } from './album-tile-a11y.ts';
 
@@ -10,32 +11,20 @@ vi.mock('$app/state', () => ({ updated: { check: async () => false } }));
 
 function makeAlbum(overrides: Partial<AlbumSummary> = {}): AlbumSummary {
   const title = overrides.title ?? 'Circles';
-  const artist = overrides.artist ?? 'Mac Miller';
-  const key = overrides.key ?? `${artist}/${title}`;
-  return {
+  const artistName = overrides.artist ?? 'Mac Miller';
+  const key = overrides.key ?? `${artistName}/${title}`;
+  return album({
     key,
-    folderKeys: overrides.folderKeys ?? [key],
-    nameKey: overrides.nameKey ?? `${artist.toLowerCase()}::${title.toLowerCase()}`,
     title,
-    artist,
+    artist: artistName,
     year: 'year' in overrides ? (overrides.year ?? null) : 2020,
     trackCount: 12,
     durationSeconds: 2900,
     byteSize: 120_000_000,
-    genre: null,
-    label: null,
-    catalogNumber: null,
-    upc: null,
-    releaseDate: null,
-    musicBrainzReleaseId: null,
     coverSongId: null,
     addedAtUtc: null,
-    playCount: 0,
-    trackIds: [],
-    coverUrl: null,
-    songs: [],
     ...overrides
-  };
+  });
 }
 
 describe('album-tile-a11y helpers', () => {

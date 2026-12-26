@@ -6,6 +6,7 @@ import {
   type AlbumSummaryDto,
   type ApiSong
 } from './api-client';
+import { albumCard as card } from '#lib/testing/library-fixtures.ts';
 
 /*
  * What is left of album grouping on this side.
@@ -28,34 +29,6 @@ function song(over: Partial<ApiSong>): ApiSong {
     album: 'My Beautiful Dark Twisted Fantasy',
     ...over
   } as ApiSong;
-}
-
-/** Minimal album card as the API sends it. */
-function card(over: Partial<AlbumSummaryDto> = {}): AlbumSummaryDto {
-  const artist = over.artist ?? 'Kanye West';
-  const title = over.title ?? 'MBDTF';
-  return {
-    key: `${artist.toLowerCase()}::${title.toLowerCase()}`,
-    folderKeys: [],
-    nameKey: `${artist.toLowerCase()}::${title.toLowerCase()}`,
-    title,
-    artist,
-    year: null,
-    trackCount: 0,
-    durationSeconds: 0,
-    byteSize: 0,
-    genre: null,
-    label: null,
-    catalogNumber: null,
-    upc: null,
-    releaseDate: null,
-    musicBrainzReleaseId: null,
-    coverSongId: null,
-    addedAtUtc: null,
-    playCount: 0,
-    trackIds: [],
-    ...over
-  };
 }
 
 describe('sortAlbums', () => {
