@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226223700_AddSongRatings";
+    public override string LastMigrationId => "20261226223800_AddPlaylistCollaborators";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1879,6 +1879,39 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Playlists");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.PlaylistCollaborator", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime>("AddedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("InvitedByUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("PlaylistId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Role")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("PlaylistId", "UserId")
+                    .IsUnique();
+
+                b.ToTable("PlaylistCollaborators");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.PlaylistEntry", b =>
             {
                 var id = b.Property<int>("Id")
@@ -1889,6 +1922,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime>("AddedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("AddedByUserId")
+                    .HasColumnType("uuid");
 
                 b.Property<int>("PlaylistId")
                     .HasColumnType("integer");
@@ -4331,6 +4367,17 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("WishlistSource");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.PlaylistCollaborator", b =>
+            {
+                b.HasOne("MusicHoarder.Api.Persistence.Playlist", "Playlist")
+                    .WithMany("Collaborators")
+                    .HasForeignKey("PlaylistId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Playlist");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.PlaylistEntry", b =>
             {
                 b.HasOne("MusicHoarder.Api.Persistence.Playlist", "Playlist")
@@ -4587,6 +4634,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.Playlist", b =>
             {
+                b.Navigation("Collaborators");
+
                 b.Navigation("Entries");
             });
 

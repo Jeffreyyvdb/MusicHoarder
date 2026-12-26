@@ -41,11 +41,16 @@ public sealed class LikedSongsAndNothingFoundMigrationTests
 
             var first = Playlist("first", sources[1].Id);
             var second = Playlist("second", sources[2].Id);
-            second.Entries.Add(new PlaylistEntry { Song = song, Position = 0, AddedAtUtc = DateTime.UtcNow });
             db.Playlists.AddRange(first, second);
             db.WishlistItems.AddRange(Item("a", sources[0].Id), Item("b", sources[1].Id), Item("c", sources[2].Id), Item("d", archive.Id));
             db.ExportedPlaylists.AddRange(Export("Liked Songs.m3u8"), Export("Liked Songs (2).m3u8"));
             await db.SaveChangesAsync();
+            // PlaylistEntries gained columns in later migrations, so insert the pre-migration row with the columns that existed at Before.
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO "PlaylistEntries" ("PlaylistId", "SongId", "Position", "AddedAtUtc")
+                 VALUES ({second.Id}, {song.Id}, {0}, {DateTime.UtcNow})
+                 """);
             (empty, withSongs) = (first.Id, second.Id);
 
             await migrator.MigrateAsync();

@@ -8,6 +8,7 @@
  */
 
 import {
+  addPlaylistCollaborator,
   addPlaylistSongs,
   createPlaylist,
   createSmartPlaylist,
@@ -15,13 +16,17 @@ import {
   deletePlaylistCover,
   fetchPlaylists,
   importPlaylist as importPlaylistApi,
+  leavePlaylist,
+  type PlaylistCollaboratorRole,
   type PlaylistImportOptions,
   type PlaylistImportResult,
+  removePlaylistCollaborator,
   removePlaylistSong,
   removePlaylistSongs,
   reorderPlaylistSongs,
   type SmartPlaylistRules,
   updatePlaylist,
+  updatePlaylistCollaboratorRole,
   uploadPlaylistCover,
   updateSmartPlaylistRules,
   type LibraryPlaylist,
@@ -177,6 +182,31 @@ async function remove(id: number): Promise<void> {
   playlists = playlists.filter((p) => p.id !== id);
 }
 
+async function addCollaborator(
+  id: number,
+  payload: { userId?: string; query?: string; role: PlaylistCollaboratorRole }
+): Promise<LibraryPlaylist> {
+  return upsert(await addPlaylistCollaborator(id, payload));
+}
+
+async function updateCollaboratorRole(
+  id: number,
+  userId: string,
+  role: PlaylistCollaboratorRole
+): Promise<LibraryPlaylist> {
+  return upsert(await updatePlaylistCollaboratorRole(id, userId, role));
+}
+
+async function removeCollaborator(id: number, userId: string): Promise<LibraryPlaylist> {
+  return upsert(await removePlaylistCollaborator(id, userId));
+}
+
+async function leave(id: number): Promise<void> {
+  await leavePlaylist(id);
+  localChanges += 1;
+  playlists = playlists.filter((p) => p.id !== id);
+}
+
 /**
  * A playlist's songs in play order, joined against the library the client holds. Ids the list does
  * not hold (a song still loading, or one that left the library since) are skipped.
@@ -236,5 +266,9 @@ export const playlistsStore = {
   uploadCover,
   removeCover,
   setExport,
-  remove
+  remove,
+  addCollaborator,
+  updateCollaboratorRole,
+  removeCollaborator,
+  leave
 };
