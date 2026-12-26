@@ -133,11 +133,18 @@ public sealed class PublishWhileFetchingTests : IDisposable
             var crash = new DiesAtSave(save, saved);
             foreach (var account in accounts)
             {
+                // Each download waits for the group before it, so a busy machine cannot save all three as one.
+                var groups = 0;
+                var source = new GatedProvider { WaitFor = n => Volatile.Read(ref groups) >= n };
                 try
                 {
                     await using var db = database.NewContext(null, crash);
-                    await Processor(mode, new GatedProvider(), TimeSpan.Zero, concurrency: 1)
-                        .ProcessBatchAsync(db, account, default, onPublished: p => ShowAsync(database, mode, p, crash));
+                    await Processor(mode, source, TimeSpan.Zero, concurrency: 1)
+                        .ProcessBatchAsync(db, account, default, onPublished: async published =>
+                        {
+                            await ShowAsync(database, mode, published, crash);
+                            Interlocked.Increment(ref groups);
+                        });
                 }
                 catch (Exception) when (crash.Died) { break; }
             }
@@ -171,7 +178,8 @@ public sealed class PublishWhileFetchingTests : IDisposable
             if (!crash.Died) break;
             died++;
         }
-        Assert.True(died >= 4, $"only {died} saves were tried");
+        // The claim, then at least a record and a song save for each of the three groups.
+        Assert.True(died >= 7, $"only {died} saves were tried");
     }
 
     [PostgresTheory]
