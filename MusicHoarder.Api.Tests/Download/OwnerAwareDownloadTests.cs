@@ -1286,7 +1286,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
 
     /// <summary>One round of the worker: the accounts it would read, and the batch it would share between them.</summary>
     private async Task<DownloadRoundResult> RunRoundAsync(
-        MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, long round = 0,
+        MusicHoarderDbContext db, MutableOptionsMonitor<MusicEnricherOptions> options, long round = 0,
         FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null)
     {
         var owners = await DownloadOwners.EligibleAsync(db, options.Value.StorageMode, default);
@@ -1301,7 +1301,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         return JsonSerializer.Serialize(((IValueHttpResult)result).Value, SongsEndpoints.SongsListJson);
     }
 
-    private IOptions<MusicEnricherOptions> Options(
+    private MutableOptionsMonitor<MusicEnricherOptions> Options(
         StorageMode mode, int batchSize = 20, Action<MusicEnricherOptions>? configure = null)
     {
         var options = new MusicEnricherOptions
@@ -1315,7 +1315,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             StorageMode = mode,
         };
         configure?.Invoke(options);
-        return Microsoft.Extensions.Options.Options.Create(options);
+        return new MutableOptionsMonitor<MusicEnricherOptions>(options);
     }
 
     /// <summary>Removes the one stored file and its songs, as removing the last song that plays it does.</summary>
@@ -1330,7 +1330,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         return asset.StoragePath;
     }
 
-    private static AudioAssetRegistry Registry(IOptions<MusicEnricherOptions> options)
+    private static AudioAssetRegistry Registry(MutableOptionsMonitor<MusicEnricherOptions> options)
         => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
 
     private static async Task SeedMemberAsync(PostgresTestDatabase database, params WishlistItem[] items)
@@ -1342,13 +1342,13 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     private static WishlistDownloadProcessor Processor(
-        IOptions<MusicEnricherOptions> options, FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null,
+        MutableOptionsMonitor<MusicEnricherOptions> options, FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null,
         DownloadedSongRows? rows = null)
         => TestWishlistDownloadProcessor.Create(
             options, [new FixtureProvider(onRequest)], videos: videos, rows: rows);
 
     /// <summary>The scan the worker and the auto-scan run over the download folder, reading real tags.</summary>
-    internal static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, Func<Task>? whileScanning = null)
+    internal static IndexService Index(MusicHoarderDbContext db, MutableOptionsMonitor<MusicEnricherOptions> options, Func<Task>? whileScanning = null)
         => new(
             new HookedScanner(new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance), whileScanning),
             db,
@@ -1359,20 +1359,20 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             new MusicVideoChannel(),
             NullLogger<IndexService>.Instance);
 
-    private static UpgradeMergeService UpgradeMerge(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    private static UpgradeMergeService UpgradeMerge(MusicHoarderDbContext db, MutableOptionsMonitor<MusicEnricherOptions> options)
         => new(
             db, new JobManager(), new TestOwnerLookupService(), new MusicVideoChannel(),
             new LibraryDestinationCleaner(new FileSystem()),
             new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
             NullLogger<UpgradeMergeService>.Instance);
 
-    internal static SongReportService ReportService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    internal static SongReportService ReportService(MusicHoarderDbContext db, MutableOptionsMonitor<MusicEnricherOptions> options)
         => new(
             db, new FileSystem(), new LibraryDestinationCleaner(new FileSystem()), options,
             new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),
             TestReplacedState.For(db), NullLogger<SongReportService>.Instance);
 
-    private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, IOptions<MusicEnricherOptions> options)
+    private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, MutableOptionsMonitor<MusicEnricherOptions> options)
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => database.NewContext());

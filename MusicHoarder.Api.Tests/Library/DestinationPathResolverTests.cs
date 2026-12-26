@@ -381,7 +381,7 @@ public class DestinationPathResolverTests
 
     private static DestinationPathResolver CreateResolver(string compilationFolderName = "Various Artists")
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = DestinationRoot,

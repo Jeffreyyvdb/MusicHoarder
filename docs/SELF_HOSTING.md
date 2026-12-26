@@ -150,6 +150,9 @@ any value saved in the database.
 
 | Variable | Default | Managed in Settings UI | Purpose |
 |----------|:-------:|------------------------|---------|
+| `SOURCE_DIRECTORY` | `/music/source` | **Setup wizard** (`/setup`) & **Sources** (`?tab=sources`) | In-container path to the source music folder scanned for audio files. |
+| `DESTINATION_DIRECTORY` | `/music/destination` | **Setup wizard** (`/setup`) & **Output** (`?tab=output`) | In-container path where the organized, tagged library is written. |
+| `DOWNLOAD_DIRECTORY` | `/data/downloads` | **Setup wizard** (`/setup`) & **Sources** (`?tab=sources`) | In-container staging folder for wishlist downloads. |
 | `ACOUSTID_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | Audio-fingerprint identification. Strongly recommended (see below). |
 | `RESEND_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | Send magic-link sign-in emails via Resend. Blank → link printed to API logs. |
 | `RESEND_FROM_ADDRESS` | `noreply@musichoarder.local` | **Server → Keys and integrations** (`?tab=instance`) | Verified sender address for Resend magic-link emails. |

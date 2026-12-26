@@ -124,8 +124,10 @@ public class NonAdminInstanceStateTests
         builder.Services.AddSingleton<SnapshotCache>();
         builder.Services.AddSingleton<ICurrentUserAccessor>(accessor);
         builder.Services.AddScoped(_ => new MusicHoarderDbContext(dbOptions, accessor));
-        builder.Services.AddSingleton<IOptions<MusicEnricherOptions>>(Microsoft.Extensions.Options.Options.Create(
-            new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir }));
+        var enricherOpts = new MutableOptionsMonitor<MusicEnricherOptions>(
+            new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir });
+        builder.Services.AddSingleton<IOptions<MusicEnricherOptions>>(enricherOpts);
+        builder.Services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(enricherOpts);
         builder.Services.AddSingleton(scan);
         builder.Services.AddSingleton(new FingerprintProgressTracker());
         builder.Services.AddSingleton(new EnrichmentProgressTracker());

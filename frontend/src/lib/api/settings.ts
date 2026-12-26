@@ -4,6 +4,7 @@ export interface SettingsPathsView {
   sourceDirectory: string;
   destinationDirectory: string;
   fpcalcPath: string;
+  downloadDirectory?: string;
 }
 
 export interface SettingsProvidersView {
@@ -77,6 +78,7 @@ export interface SettingsResponse {
   lyricsTranslation?: SettingsLyricsTranslationView;
   downloads: SettingsDownloadsView;
   updatedAtUtc: string | null;
+  setupWizardCompleted?: boolean;
 }
 
 export async function fetchSettings(): Promise<SettingsResponse> {

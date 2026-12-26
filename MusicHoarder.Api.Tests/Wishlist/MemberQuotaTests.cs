@@ -290,7 +290,7 @@ public sealed class MemberQuotaTests
         var result = await ArtistDiscographyEndpoints.Follow(
             new ArtistDiscographyEndpoints.FollowRequest("99", "Justice", null, null),
             db, null!, null!, null!, new TestCurrentUserAccessor(MemberUser), null!, null!,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MemberMaxFollowedArtists = 1 }), default);
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { MemberMaxFollowedArtists = 1 }), default);
 
         var problem = Assert.IsType<ProblemHttpResult>(result);
         Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
@@ -554,15 +554,15 @@ public sealed class MemberQuotaTests
             new ImportTrackRequest(Source: null, Title: null, Artist: null, Album: null, DurationMs: null, CoverUrl: null,
                 SpotifyTrackId: null, Isrc: null, SourceUrl: null, DeezerTrackId: deezerId),
             db, new TestCurrentUserAccessor(caller), new JobManager(), deezer,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 EnableWishlistDownloads = true, DownloadDirectory = "/downloads", MemberMaxOutstandingRequests = limit,
             }),
             default);
     }
 
-    private static Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> Limits(int requests) =>
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MemberMaxOutstandingRequests = requests });
+    private static MutableOptionsMonitor<MusicEnricherOptions> Limits(int requests) =>
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { MemberMaxOutstandingRequests = requests });
 
     private static WishlistItem Item(
         Guid owner, string title, WishlistItemStatus status = WishlistItemStatus.Pending, string? deezerId = null) => new()

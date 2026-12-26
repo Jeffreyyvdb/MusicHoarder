@@ -278,12 +278,12 @@ public class ArtistCreditRepairOscillationTests
 
     private static IArtistCreditRepairHealer Repairer(MusicHoarderDbContext db) => new ArtistCreditRepairHealer(
         db,
-        Microsoft.Extensions.Options.Options.Create(BuildOptions()),
+        new MutableOptionsMonitor<MusicEnricherOptions>(BuildOptions()),
         NullLogger<ArtistCreditRepairHealer>.Instance);
 
     private static IAlbumSplitHealer Healer(MusicHoarderDbContext db)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(BuildOptions());
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(BuildOptions());
         return new AlbumSplitHealer(
             db,
             new AlbumIdentityReconciler(),
@@ -295,7 +295,7 @@ public class ArtistCreditRepairOscillationTests
     private static LibraryBuilderService CreateBuilder(
         MusicHoarderDbContext db, IFileSystem fileSystem, ILibraryTagWriter tagWriter)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(BuildOptions());
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(BuildOptions());
         var coverWriter = new AlbumCoverWriter(
             fileSystem,
             new CoverArtResolver(fileSystem, new FixedEmbeddedPictureReader()),

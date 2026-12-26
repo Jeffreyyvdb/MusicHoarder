@@ -383,7 +383,7 @@ public sealed class MemberRequestTests
         var theirs = Item(WellKnownUsers.OwnerId, "theirs", WishlistItemStatus.Failed);
         db.WishlistItems.AddRange(mine, theirs);
         await db.SaveChangesAsync();
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions());
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions());
 
         var memberJobs = PausedDownloads();
         await WishlistEndpoints.RetryItem(mine.Id, null, db, new TestCurrentUserAccessor(MemberUser), memberJobs, options, default);
@@ -512,7 +512,7 @@ public sealed class MemberRequestTests
         var result = await ImportEndpoints.ImportTrack(
             new ImportTrackRequest(null, "Private Track", "Artist", null, null, null, null, null, VideoUrl, null),
             db, new TestCurrentUserAccessor(MemberUser), new JobManager(), new FakeDeezerCatalogService(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 StorageMode = StorageMode.Hosted,
                 EnableWishlistDownloads = true,
@@ -623,7 +623,7 @@ public sealed class MemberRequestTests
                 DurationMs: 200_000, CoverUrl: coverUrl, SpotifyTrackId: spotifyTrackId, Isrc: null,
                 SourceUrl: spotifyTrackId is null ? VideoUrl : null, DownloadMusicVideo: downloadMusicVideo),
             db, new TestCurrentUserAccessor(caller), jobs, new FakeDeezerCatalogService(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),
             default, youTubeProbe: new FakeYouTubeMetadataResolver
             {
                 Videos = { [VideoUrl] = new("Around the World", "Daft Punk", "Homework", 200_000, null) },

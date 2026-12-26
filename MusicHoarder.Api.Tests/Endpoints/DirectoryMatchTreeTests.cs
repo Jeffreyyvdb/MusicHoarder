@@ -217,7 +217,7 @@ public class DirectoryMatchTreeTests
             await seed.SaveChangesAsync();
         }
 
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/music" });
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/music" });
 
         await using var db = new MusicHoarderDbContext(dbOptions, owner);
 
@@ -251,7 +251,7 @@ public class DirectoryMatchTreeTests
         Assert.Equal("direct.flac", specialPayload["Files"]![0]!["FileName"]?.GetValue<string>());
 
         // Empty-prefix root query returns only bare filenames with no slash.
-        var emptyOpts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "" });
+        var emptyOpts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "" });
         var bareRootPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("", db, emptyOpts, owner));
         Assert.Equal(1, bareRootPayload["Count"]?.GetValue<int>());
         Assert.Equal("bare_file.mp3", bareRootPayload["Files"]![0]!["FileName"]?.GetValue<string>());

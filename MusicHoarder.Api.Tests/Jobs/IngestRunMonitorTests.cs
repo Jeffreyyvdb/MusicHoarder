@@ -34,7 +34,7 @@ public class IngestRunMonitorTests
             jobManager,
             channel ?? new EnrichmentPipelineChannel(jobManager, new EnrichmentProgressTracker()),
             new TestOwnerLookupService(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src/music",
                 DestinationDirectory = "/dst/library"

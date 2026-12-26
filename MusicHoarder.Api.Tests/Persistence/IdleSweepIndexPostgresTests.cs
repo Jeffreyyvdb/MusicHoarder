@@ -185,7 +185,7 @@ public sealed class IdleSweepIndexPostgresTests
         var recorder = new SqlRecorder();
         await using var db = pg.NewContext(null, recorder);
 
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/music",
             DestinationDirectory = "/dest",

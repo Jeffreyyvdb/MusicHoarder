@@ -7,6 +7,7 @@ import { API_ACTIONS, apiAction } from './api-actions.ts';
 /** Calls that change something but are not a person doing something, or are half of one that is. */
 const NOT_REPORTED = [
   // Background syncing and bookkeeping
+  'POST /api/settings/paths/preflight',
   'POST /api/playback/state',
   'POST /api/playback/command',
   'POST /api/listening/skips',

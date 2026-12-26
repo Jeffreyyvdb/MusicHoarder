@@ -24,7 +24,7 @@ internal static class ListSongsCaller
         SongsEndpoints.ListSongs(
             db,
             TestLibraryScope.For(caller),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",

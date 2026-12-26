@@ -14,7 +14,7 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 /// </summary>
 public sealed class TrackerEnrichmentProvider(
     ITrackerCatalogService catalog,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<TrackerEnrichmentProvider> logger)
     : CommunityTrackerEnrichmentProvider(catalog, options, logger)
 {

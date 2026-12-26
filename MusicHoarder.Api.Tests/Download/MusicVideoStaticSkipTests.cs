@@ -27,7 +27,7 @@ public class MusicVideoStaticSkipTests
     }
 
     private static MusicVideoDownloader Downloader(IMusicVideoProbe probe) =>
-        new(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        new(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/tmp",
             DestinationDirectory = "/tmp",

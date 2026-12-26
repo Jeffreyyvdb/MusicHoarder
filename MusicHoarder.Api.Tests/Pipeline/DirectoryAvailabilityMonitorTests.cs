@@ -10,7 +10,7 @@ public class DirectoryAvailabilityMonitorTests
     private static DirectoryAvailabilityMonitor CreateMonitor(
         JobManager jobManager, string sourceDir, string destDir, bool autoStartPipeline = true)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = sourceDir,
             DestinationDirectory = destDir,

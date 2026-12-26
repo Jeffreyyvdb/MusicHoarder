@@ -252,7 +252,7 @@
         password
       });
       if (r.ok) {
-        enterApp();
+        location.assign('/setup');
         return;
       }
       if (r.status === 409 || r.code === 'setup_already_completed') {

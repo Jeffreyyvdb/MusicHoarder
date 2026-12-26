@@ -14,7 +14,7 @@ public class StuckItemsAndRebuildTests
     public async Task GetStuckItems_returns_failed_enrichment_and_quarantined_builds()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MaxLibraryBuildAttempts = 3 });
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { MaxLibraryBuildAttempts = 3 });
 
         await using (var seed = NewContext(dbName))
         {
@@ -54,7 +54,7 @@ public class StuckItemsAndRebuildTests
     public async Task RebuildQuarantined_resets_selected_or_all_and_starts_build_job()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MaxLibraryBuildAttempts = 3 });
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { MaxLibraryBuildAttempts = 3 });
         var availability = new FakeDirectoryAvailability();
         int q1Id, q2Id, healthyId;
 

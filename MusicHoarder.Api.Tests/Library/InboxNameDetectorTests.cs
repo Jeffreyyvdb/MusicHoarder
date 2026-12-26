@@ -201,9 +201,8 @@ public class InboxNameDetectorTests
         EnricherOptions(),
         NullLogger<AlbumSplitHealer>.Instance);
 
-    private static Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> EnricherOptions() =>
-        Microsoft.Extensions.Options.Options.Create(
-            new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
+    private static MutableOptionsMonitor<MusicEnricherOptions> EnricherOptions() =>
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
 
     internal static SongMetadata Song(
         string sourcePath,

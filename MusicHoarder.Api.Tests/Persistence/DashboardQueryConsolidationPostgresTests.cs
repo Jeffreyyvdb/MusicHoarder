@@ -180,7 +180,7 @@ public class DashboardQueryConsolidationPostgresTests
 
         var inMemOptions = await SeededInMemoryOptionsAsync();
 
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",

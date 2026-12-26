@@ -1972,7 +1972,7 @@ public class LibraryBuilderServiceTests
         IServiceScopeFactory? scopeFactoryOverride = null,
         Func<IDestinationPathResolver, IDestinationPathResolver>? wrapPathResolver = null)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",

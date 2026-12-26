@@ -75,7 +75,7 @@ public class WishlistDownloadProcessorPropertyTests
 
     private static WishlistDownloadProcessor Processor(IDownloadProvider provider)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",

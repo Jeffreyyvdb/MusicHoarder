@@ -3302,6 +3302,7 @@ export interface SettingsUpdateRequest {
     automaticExplicitUpgrades?: boolean;
   };
   lyricsTranscription?: { autoSync?: boolean };
+  setupWizardCompleted?: boolean;
 }
 
 export async function updateSettings(update: SettingsUpdateRequest): Promise<void> {
@@ -4634,13 +4635,14 @@ export async function fetchListeningStats(
 // the app instead of the environment. A secret's value never comes back, only whether one is set.
 
 export type InstanceSettingGroup =
+  | 'paths'
   | 'acoustid'
   | 'email'
   | 'ai-grading'
   | 'lyrics'
   | 'navidrome'
   | 'lastfm';
-export type InstanceSettingKind = 'text' | 'url' | 'email' | 'secret';
+export type InstanceSettingKind = 'text' | 'url' | 'email' | 'secret' | 'path';
 /** `environment` wins and locks the field; `default` is the options class's own value. */
 export type InstanceSettingSource = 'environment' | 'saved' | 'default';
 
@@ -4674,9 +4676,18 @@ export interface InstanceSettingsProblem {
   reason: string;
 }
 
+export interface LibraryPathHealthView {
+  sourceAvailable: boolean;
+  destinationAvailable: boolean;
+  sourceDirectory: string;
+  destinationDirectory: string;
+  checkedAtUtc: string;
+}
+
 export interface InstanceSettings {
   settings: InstanceSettingView[];
   problems: InstanceSettingsProblem[];
+  pathHealth?: LibraryPathHealthView | null;
 }
 
 /** `key` is null for an error about a combination of settings. */
@@ -4687,7 +4698,7 @@ export interface InstanceSettingError {
 
 export type InstanceSettingsSaveResult =
   | { ok: true; settings: InstanceSettings }
-  | { ok: false; message: string; errors: InstanceSettingError[] };
+  | { ok: false; message: string; errors: InstanceSettingError[]; conflict?: boolean };
 
 export async function fetchInstanceSettings(): Promise<InstanceSettings> {
   return requestJson<InstanceSettings>('/api/settings/instance');
@@ -4695,7 +4706,7 @@ export async function fetchInstanceSettings(): Promise<InstanceSettings> {
 
 /**
  * Applied all together or not at all. An absent key is untouched, null clears it, text sets it.
- * A 400 is a refusal to show beside the fields, not an exception.
+ * A 400 or 409 is a refusal to show beside the fields, not an exception.
  */
 export async function saveInstanceSettings(
   values: Record<string, string | null>
@@ -4707,18 +4718,105 @@ export async function saveInstanceSettings(
     body: JSON.stringify({ values }),
     cache: 'no-store'
   });
-  if (response.status === 400) {
+  if (response.status === 400 || response.status === 409) {
     const body = (await response.json().catch(() => null)) as {
       message?: string;
       errors?: InstanceSettingError[];
     } | null;
     if (body && Array.isArray(body.errors)) {
-      return { ok: false, message: body.message ?? 'Not saved.', errors: body.errors };
+      return response.status === 409
+        ? {
+            ok: false,
+            message: body.message ?? 'Not saved.',
+            errors: body.errors,
+            conflict: true
+          }
+        : {
+            ok: false,
+            message: body.message ?? 'Not saved.',
+            errors: body.errors
+          };
+    }
+    if (response.status === 409) {
+      return {
+        ok: false,
+        message:
+          body?.message ??
+          'Library paths cannot be changed while a scan or library build is running.',
+        errors: [],
+        conflict: true
+      };
     }
     throw new ApiError(body?.message ?? 'Not saved.', null, 400);
   }
   await throwIfFailed(path, response);
   return { ok: true, settings: (await response.json()) as InstanceSettings };
+}
+
+// ── Admin library path browser & preflight ──────────────────────────────────
+
+export interface DirectoryEntryView {
+  name: string;
+  path: string;
+  hasChildren: boolean;
+}
+
+export interface DirectoryBreadcrumbView {
+  label: string;
+  path: string;
+}
+
+export interface DirectoryBrowseResponse {
+  currentPath: string;
+  parentPath: string | null;
+  breadcrumbs: DirectoryBreadcrumbView[];
+  entries: DirectoryEntryView[];
+  allowedRoots: string[];
+}
+
+export interface PathPreflightView {
+  path: string;
+  exists: boolean;
+  readable: boolean;
+  writable: boolean;
+  sampleAudioCount: number | null;
+  sampleAudioCountCapped: boolean;
+  freeSpaceBytes: number | null;
+  error: string | null;
+}
+
+export interface ActivePathJobsView {
+  scanRunning: boolean;
+  buildRunning: boolean;
+  anyBlocking: boolean;
+}
+
+export interface LibraryPathsPreflightRequest {
+  sourceDirectory?: string | null;
+  destinationDirectory?: string | null;
+  downloadDirectory?: string | null;
+}
+
+export interface LibraryPathsPreflightResponse {
+  source: PathPreflightView;
+  destination: PathPreflightView;
+  download: PathPreflightView;
+  overlapError: string | null;
+  activeJobs: ActivePathJobsView;
+}
+
+export async function browseLibraryPaths(path?: string): Promise<DirectoryBrowseResponse> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : '';
+  return requestJson<DirectoryBrowseResponse>(`/api/settings/paths/browse${query}`);
+}
+
+export async function preflightLibraryPaths(
+  request: LibraryPathsPreflightRequest
+): Promise<LibraryPathsPreflightResponse> {
+  return requestJson<LibraryPathsPreflightResponse>('/api/settings/paths/preflight', {
+    method: 'POST',
+    body: JSON.stringify(request)
+  });
 }
 
 // ── Per-user scrobbling (Last.fm & ListenBrainz) ────────────────────────────

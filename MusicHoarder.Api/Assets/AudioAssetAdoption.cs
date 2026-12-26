@@ -59,7 +59,7 @@ public sealed record AudioAssetAdoptionPage(int LastSongId, int Examined, int Li
 public sealed class AudioAssetAdoptionService(
     MusicHoarderDbContext db,
     AudioAssetRegistry registry,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     TimeProvider time,
     ILogger<AudioAssetAdoptionService> logger)
 {
@@ -68,7 +68,7 @@ public sealed class AudioAssetAdoptionService(
     /// <summary>Adopts the next page of songs after <paramref name="afterSongId"/>. Null when none are left.</summary>
     public async Task<AudioAssetAdoptionPage?> AdoptNextPageAsync(int afterSongId, CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var page = await db.Songs
             .IgnoreQueryFilters()
             .WhereAdoptable(opts, db.UpgradeRequests.IgnoreQueryFilters())

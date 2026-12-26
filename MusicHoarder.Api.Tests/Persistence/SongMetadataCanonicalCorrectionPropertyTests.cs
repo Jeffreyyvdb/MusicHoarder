@@ -7,8 +7,7 @@ namespace MusicHoarder.Api.Tests.Persistence;
 
 public class SongMetadataCanonicalCorrectionPropertyTests
 {
-    private static readonly DestinationPathResolver Resolver = new(Microsoft.Extensions.Options.Options.Create(
-        new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
+    private static readonly DestinationPathResolver Resolver = new(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
 
     private static readonly Gen<string> Name = Gen.Select(
         Gen.Char['A', 'Z'], Gen.String[Gen.Char['a', 'z'], 2, 8], (head, tail) => head + tail);

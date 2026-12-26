@@ -160,8 +160,8 @@ public class SpotiflacSessionOutageTests : IDisposable
         return JsonSerializer.Serialize(new { status = "ok", file, provider = "tidal" });
     }
 
-    private Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> EnricherOptions =>
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private MutableOptionsMonitor<MusicEnricherOptions> EnricherOptions =>
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = destinationDir,

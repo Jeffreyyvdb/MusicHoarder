@@ -26,7 +26,7 @@ public class ImportDeezerTrackTests
     private static Task<IResult> Import(ImportTrackRequest body, MusicHoarderDbContext db, FakeDeezerCatalogService deezer, bool downloads = true) =>
         ImportEndpoints.ImportTrack(
             body, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new JobManager(), deezer,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { EnableWishlistDownloads = downloads, DownloadDirectory = "/downloads" }), default);
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { EnableWishlistDownloads = downloads, DownloadDirectory = "/downloads" }), default);
 
     private static ImportTrackRequest Body(string? deezerId, string? title = null, string? artist = null, string? album = null,
         string? isrc = null, int? durationMs = null, string? coverUrl = null, string? spotify = null) =>

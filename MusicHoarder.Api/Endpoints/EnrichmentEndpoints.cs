@@ -65,14 +65,14 @@ public static class EnrichmentEndpoints
 
         group.MapGet("/stuck", async (
                 MusicHoarderDbContext db,
-                IOptions<MusicEnricherOptions> options,
+                IOptionsMonitor<MusicEnricherOptions> options,
                 CancellationToken ct) =>
             {
                 // Matched tracks that stall before they reach the destination library, and never recover on
                 // their own — visible nowhere else in the UI. "Quarantined" = failed the build too many
                 // times (needs a manual re-build); "lyricsHeld" = build-ready but waiting on the
                 // lyrics-before-build gate (clears itself once lyrics resolve or the wait times out).
-                var opts = options.Value;
+                var opts = options.CurrentValue;
                 var max = opts.MaxLibraryBuildAttempts;
 
                 var quarantined = await db.Songs
@@ -157,14 +157,14 @@ public static class EnrichmentEndpoints
                 bool? reset,
                 EnrichmentPipelineChannel channel,
                 MusicHoarderDbContext db,
-                IOptions<MusicEnricherOptions> options,
+                IOptionsMonitor<MusicEnricherOptions> options,
                 CancellationToken ct) =>
             {
                 if (string.IsNullOrWhiteSpace(path))
                     return Results.BadRequest(new { message = "A folder path is required." });
 
                 var doReset = reset == true;
-                var prefix = ResolveFolderPrefix(options.Value.SourceDirectory, path);
+                var prefix = ResolveFolderPrefix(options.CurrentValue.SourceDirectory, path);
                 var query = FolderEnrichmentCandidates(db, prefix);
 
                 List<int> ids;
@@ -252,9 +252,9 @@ public static class EnrichmentEndpoints
             .WithSummary("Trigger the FingerprintService to fingerprint tracks with missing fingerprints.")
             .RequireAdmin();
 
-        group.MapPost("/build", (JobManager jobManager, IDirectoryAvailability availability, IOptions<MusicEnricherOptions> options) =>
+        group.MapPost("/build", (JobManager jobManager, IDirectoryAvailability availability, IOptionsMonitor<MusicEnricherOptions> options) =>
             {
-                if (!availability.Current.CanBuild(options.Value.StorageMode))
+                if (!availability.Current.CanBuild(options.CurrentValue.StorageMode))
                     return Results.Conflict(new { message = "Source/destination directory is offline. Reconnect to your music library before building." });
 
                 if (!jobManager.TryStartJob(JobType.Build, out var jobId, out _))
@@ -285,10 +285,10 @@ public static class EnrichmentEndpoints
                 IAlbumSplitHealer healer,
                 IDirectoryAvailability availability,
                 JobManager jobManager,
-                IOptions<MusicEnricherOptions> options,
+                IOptionsMonitor<MusicEnricherOptions> options,
                 CancellationToken ct) =>
             {
-                if (!availability.Current.CanBuild(options.Value.StorageMode))
+                if (!availability.Current.CanBuild(options.CurrentValue.StorageMode))
                     return Results.Conflict(new { message = "Source/destination directory is offline. Reconnect to your music library before healing." });
 
                 var result = await healer.HealAsync(ct);
@@ -833,16 +833,16 @@ public static class EnrichmentEndpoints
         JobManager jobManager,
         IDirectoryAvailability availability,
         ICanonicalAlbumConsolidator consolidator,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(album))
             return Results.BadRequest(new { message = "artist and album are required." });
 
-        if (options.Value.StorageMode != StorageMode.Hosted && !LibraryOwner.Owns(currentUser.UserId))
+        if (options.CurrentValue.StorageMode != StorageMode.Hosted && !LibraryOwner.Owns(currentUser.UserId))
             return Results.Conflict(new { error = "folder_build_owner_only", message = "Folder-mode library builds only run for the library owner." });
 
-        if (!availability.Current.CanBuild(options.Value.StorageMode))
+        if (!availability.Current.CanBuild(options.CurrentValue.StorageMode))
             return Results.Conflict(new { message = "Source/destination directory is offline. Reconnect to your music library before rebuilding." });
 
         // First choice: consolidate against the multi-provider canonical tracklist — this heals
@@ -850,7 +850,7 @@ public static class EnrichmentEndpoints
         // folders, duplicate track numbers) by rewriting album title/year + track/disc number
         // and re-queuing the matched tracks. Falls through to a plain re-tag when there's no
         // canonical album for this group.
-        if (options.Value.EnableCanonicalDrivenBuild)
+        if (options.CurrentValue.EnableCanonicalDrivenBuild)
         {
             var result = await consolidator.ConsolidateAsync(db, artist, album, ct);
             if (result.CanonicalFound)
@@ -921,10 +921,10 @@ public static class EnrichmentEndpoints
 
     internal static async Task<IResult> GetStuckItems(
         MusicHoarderDbContext db,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
-        var max = options.Value.MaxLibraryBuildAttempts;
+        var max = options.CurrentValue.MaxLibraryBuildAttempts;
 
         var active = db.Songs
             .AsNoTracking()
@@ -971,7 +971,7 @@ public static class EnrichmentEndpoints
         MusicHoarderDbContext db,
         IDirectoryAvailability availability,
         JobManager jobManager,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         RebuildQuarantinedRequest? body = null;
@@ -995,10 +995,10 @@ public static class EnrichmentEndpoints
         MusicHoarderDbContext db,
         IDirectoryAvailability availability,
         JobManager jobManager,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         if (!availability.Current.CanBuild(opts.StorageMode))
             return Results.Conflict(new { message = "Source/destination directory is offline. Reconnect to your music library before rebuilding." });
 

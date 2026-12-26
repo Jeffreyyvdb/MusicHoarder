@@ -14,25 +14,25 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 /// </summary>
 public class DeezerEnrichmentProvider(
     IDeezerCatalogService catalog,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<DeezerEnrichmentProvider> logger) : IEnrichmentProvider
 {
     public string Name => "Deezer";
     public int Priority => 250;
 
     public bool CanHandle(SongMetadata song) =>
-        SongSearchText.HasSearchableText(song, options.Value.SourceDirectory);
+        SongSearchText.HasSearchableText(song, options.CurrentValue.SourceDirectory);
 
     public async Task<ProviderOutcome> TryEnrichAsync(SongMetadata song, CancellationToken ct = default)
     {
-        var resolved = SongSearchText.ResolveDetailed(song, options.Value.SourceDirectory);
+        var resolved = SongSearchText.ResolveDetailed(song, options.CurrentValue.SourceDirectory);
         if (string.IsNullOrWhiteSpace(resolved.Artist) || string.IsNullOrWhiteSpace(resolved.Title))
         {
             logger.LogDebug("Deezer enrichment: no searchable artist/title (SongId={SongId})", song.Id);
             return new ProviderNoMatch();
         }
 
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         DeezerCatalogTrack bestTrack;
 
         try

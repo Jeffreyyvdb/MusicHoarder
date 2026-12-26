@@ -146,7 +146,7 @@ public static class SongsEndpoints
     /// </summary>
     internal static async Task<IResult> GetSongProvenance(
         MusicHoarderDbContext db,
-        IOptions<MusicEnricherOptions> enricherOptions,
+        IOptionsMonitor<MusicEnricherOptions> enricherOptions,
         IOptions<SyncOptions> syncOptions,
         CancellationToken ct,
         string? ids = null)
@@ -159,8 +159,8 @@ public static class SongsEndpoints
         }
 
         var response = await SongProvenanceService.BuildAsync(
-            db, songIds, enricherOptions.Value.DownloadDirectory, syncOptions.Value.SyncedSourceDirectory,
-            enricherOptions.Value.IdentityTitleThreshold, ct);
+            db, songIds, enricherOptions.CurrentValue.DownloadDirectory, syncOptions.Value.SyncedSourceDirectory,
+            enricherOptions.CurrentValue.IdentityTitleThreshold, ct);
         return Results.Ok(response);
     }
 
@@ -445,7 +445,7 @@ public static class SongsEndpoints
     internal static async Task<IResult> ListSongs(
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
-        IOptions<MusicEnricherOptions> enricherOptions,
+        IOptionsMonitor<MusicEnricherOptions> enricherOptions,
         IOptions<SyncOptions> syncOptions,
         CancellationToken ct,
         bool includeDeleted = false,
@@ -469,7 +469,7 @@ public static class SongsEndpoints
 
         // Stamp: both values are folded in. Read through the same IOptions<T> the stamp uses, so the
         // two cannot see different values.
-        var downloadDirectory = enricherOptions.Value.DownloadDirectory;
+        var downloadDirectory = enricherOptions.CurrentValue.DownloadDirectory;
         var syncedSourceDirectory = syncOptions.Value.SyncedSourceDirectory;
 
         var projected = new List<OwnSongListRow>(library.Songs.Count);
@@ -782,7 +782,7 @@ public static class SongsEndpoints
         MusicHoarderDbContext db,
         ILyricsTranscriptionService transcriber,
         TranscriptionAudioBudget budget,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         if (!await transcriber.IsAvailableAsync(ct))
@@ -828,7 +828,7 @@ public static class SongsEndpoints
             {
                 if (song.LyricsStatus == LyricsStatus.Instrumental)
                     return false;
-                applied = LyricsResync.Apply(song, result, wordsStamp, options.Value.StorageMode);
+                applied = LyricsResync.Apply(song, result, wordsStamp, options.CurrentValue.StorageMode);
                 return true;
             }, ct);
             if (applied is not { } stored)
@@ -972,7 +972,7 @@ public static class SongsEndpoints
     }
 
     internal static async Task<IResult> SetPreferredLyrics(
-        int id, string? source, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, CancellationToken ct)
+        int id, string? source, MusicHoarderDbContext db, IOptionsMonitor<MusicEnricherOptions> options, CancellationToken ct)
     {
         PreferredLyricsSource? parsed = source?.Trim().ToLowerInvariant() switch
         {
@@ -992,7 +992,7 @@ public static class SongsEndpoints
 
         // Promote the choice into the file too: re-tag the built destination so external players
         // (Navidrome, etc.) embed the chosen lyrics. Only when the choice actually changed.
-        var retagQueued = changed && song.RequeueForLyricsRetag(options.Value.StorageMode);
+        var retagQueued = changed && song.RequeueForLyricsRetag(options.CurrentValue.StorageMode);
         await db.SaveChangesAsync(ct);
 
         return Results.Ok(new
@@ -1052,7 +1052,7 @@ public static class SongsEndpoints
         int id,
         MusicHoarderDbContext db,
         EnrichmentPipelineChannel channel,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         bool restoreOriginalMetadata = true,
         bool force = false)
     {
@@ -1072,7 +1072,7 @@ public static class SongsEndpoints
             });
 
         song.ResetEnrichment(restoreOriginalMetadata, force);
-        song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
+        song.ResetLibraryBuildAfterReview(options.CurrentValue.StorageMode);
 
         await db.SaveChangesAsync();
 
@@ -1170,13 +1170,13 @@ public static class SongsEndpoints
         string? format,
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct,
         int? bitrate = null,
         bool? skipSmaller = null,
         ITranscodeCacheService? transcodeCache = null)
     {
-        if (!options.Value.EnableDownloads)
+        if (!options.CurrentValue.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
 
         if (!StreamFormats.TryParse(format, out var streamFormat) || streamFormat == StreamFormat.Wav)
@@ -1964,7 +1964,7 @@ public static class SongsEndpoints
     }
 
     internal static async Task<IResult> ManualReviewTrack(
-        int id, ManualReviewRequest request, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+        int id, ManualReviewRequest request, MusicHoarderDbContext db, IOptionsMonitor<MusicEnricherOptions> options)
     {
         var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id);
         if (song is null)
@@ -2005,7 +2005,7 @@ public static class SongsEndpoints
             song.EnrichmentStatus = EnrichmentStatus.Matched;
             song.EnrichmentError = null;
             song.LockManualApproval();
-            song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
+            song.ResetLibraryBuildAfterReview(options.CurrentValue.StorageMode);
         }
         else
         {
@@ -2262,7 +2262,7 @@ public static class SongsEndpoints
     }
 
     private static async Task<IResult> BulkApprove(
-        BulkApproveRequest? request, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+        BulkApproveRequest? request, MusicHoarderDbContext db, IOptionsMonitor<MusicEnricherOptions> options)
     {
         var minConfidence = request?.MinConfidence ?? 0.75;
 
@@ -2289,7 +2289,7 @@ public static class SongsEndpoints
             }
 
             song.LockManualApproval();
-            song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
+            song.ResetLibraryBuildAfterReview(options.CurrentValue.StorageMode);
             approvedIds.Add(song.Id);
         }
 

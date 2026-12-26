@@ -573,8 +573,8 @@ public class SingleAlbumIndexQueryTests
             LastWrittenTagsJson = withHeavyText ? "{\"album\":\"x\"}" : null,
         };
 
-    private static IOptions<MusicEnricherOptions> EnrichOpts(bool enableCanonical = true) =>
-        OptionsFactory.Create(new MusicEnricherOptions
+    private static MutableOptionsMonitor<MusicEnricherOptions> EnrichOpts(bool enableCanonical = true) =>
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             StorageMode = StorageMode.Hosted,
             EnableCanonicalDrivenBuild = enableCanonical,

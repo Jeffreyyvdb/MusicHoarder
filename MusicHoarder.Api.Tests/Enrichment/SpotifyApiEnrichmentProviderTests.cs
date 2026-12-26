@@ -249,7 +249,7 @@ public class SpotifyApiEnrichmentProviderTests
             239_000,
             null);
         var catalog = new StubCatalogSearchService(_ => Task.FromResult<IReadOnlyList<SpotifyCatalogTrack>>([track]));
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/s",
             DestinationDirectory = "/d",
@@ -434,7 +434,7 @@ public class SpotifyApiEnrichmentProviderTests
             """{"error":{"status":429,"reason":"QUOTA_EXCEEDED"}}""", TimeSpan.FromSeconds(76242));
 
         var cache = new MemoryCache(new MemoryCacheOptions());
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/s",
             DestinationDirectory = "/d",
@@ -500,10 +500,10 @@ public class SpotifyApiEnrichmentProviderTests
     private static SpotifyApiEnrichmentProvider CreateProvider(
         MusicHoarderDbContext db,
         ISpotifyCatalogSearchService catalog,
-        IOptions<MusicEnricherOptions>? opts = null,
+        IOptionsMonitor<MusicEnricherOptions>? opts = null,
         IOptions<SpotifyOptions>? spotifyOpts = null)
     {
-        opts ??= Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        opts ??= new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/s",
             DestinationDirectory = "/d",

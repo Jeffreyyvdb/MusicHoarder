@@ -223,7 +223,7 @@ public class ProviderModulesIntegrationTests
             [spotify, deezer],
             new AlwaysKnownArtistIndex(),
             new NoopArtistImagePrefetcher(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
@@ -291,7 +291,7 @@ public class ProviderModulesIntegrationTests
             return DownloadResult.Ok("/dl/ytdlp.opus");
         });
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dst",
@@ -429,7 +429,7 @@ public class ProviderModulesIntegrationTests
             [],
             new JobManager(),
             new TestOwnerLookupService(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
@@ -465,7 +465,7 @@ public class ProviderModulesIntegrationTests
 
         var client = new EditionReferenceClient(
             http,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
@@ -523,7 +523,7 @@ public class ProviderModulesIntegrationTests
         var svc = new CanonicalAlbumFetchService(
             new PerScopeInMemoryDbFactory(dbName),
             [provider],
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",

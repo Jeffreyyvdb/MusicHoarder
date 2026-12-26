@@ -551,8 +551,7 @@ public sealed class UnusedFilesTests : IAsyncLifetime
 
     private static UnusedFileRef Clip(SongMusicVideo video) => new(UnusedFileKind.Video, video.Id, Path.GetFileName(video.FilePath!));
 
-    private IOptions<MusicEnricherOptions> Options() => Microsoft.Extensions.Options.Options.Create(
-        new MusicEnricherOptions
+    private MutableOptionsMonitor<MusicEnricherOptions> Options() => new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = Source,
             DestinationDirectory = Destination,

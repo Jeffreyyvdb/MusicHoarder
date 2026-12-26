@@ -11,14 +11,14 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 public class SpotifyApiEnrichmentProvider(
     ISpotifyAppCredentialsProvider credentials,
     ISpotifyCatalogSearchService catalogSearch,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<SpotifyApiEnrichmentProvider> logger) : IEnrichmentProvider
 {
     public string Name => "SpotifyAPI";
     public int Priority => 300;
 
     public bool CanHandle(SongMetadata song) =>
-        SongSearchText.HasSearchableText(song, options.Value.SourceDirectory);
+        SongSearchText.HasSearchableText(song, options.CurrentValue.SourceDirectory);
 
     public async Task<ProviderOutcome> TryEnrichAsync(SongMetadata song, CancellationToken ct = default)
     {
@@ -30,7 +30,7 @@ public class SpotifyApiEnrichmentProvider(
             return new ProviderNoMatch();
         }
 
-        var resolved = SongSearchText.ResolveDetailed(song, options.Value.SourceDirectory);
+        var resolved = SongSearchText.ResolveDetailed(song, options.CurrentValue.SourceDirectory);
         if (string.IsNullOrWhiteSpace(resolved.Artist) || string.IsNullOrWhiteSpace(resolved.Title))
         {
             logger.LogDebug("Spotify API enrichment: no searchable artist/title (SongId={SongId})", song.Id);
@@ -74,7 +74,7 @@ public class SpotifyApiEnrichmentProvider(
             return new ProviderNoMatch();
         }
 
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var best = CatalogMatchResolver.SelectBest(
             tracks, track => ScoreCandidate(song, resolved, track, opts));
         if (best is null)

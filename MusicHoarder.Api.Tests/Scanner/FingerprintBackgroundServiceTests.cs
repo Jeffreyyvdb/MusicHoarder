@@ -159,7 +159,7 @@ public sealed class FingerprintBackgroundServiceTests : IDisposable
             null!, // duplicate detection runs after a whole run, not per batch
             enrichment ?? new EnrichmentPipelineChannel(jobManager, new EnrichmentProgressTracker()),
             _availability,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",

@@ -318,7 +318,7 @@ public class WishlistDownloadProcessorChainTests
     private static WishlistDownloadProcessor CreateProcessor(
         IDownloadProvider[] providers, string[] chain, string legacyName = "yt-dlp")
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",

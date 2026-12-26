@@ -465,7 +465,7 @@ public class LibraryBuilderService(
     ILibraryTagWriter tagWriter,
     IAlbumCoverWriter albumCoverWriter,
     IAlbumIdentityReconciler albumIdentityReconciler,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     Observability.PipelineMetrics metrics,
     Sync.ITrackSyncEnqueuer trackSyncEnqueuer,
     ILogger<LibraryBuilderService> logger) : ILibraryBuilderService
@@ -477,7 +477,7 @@ public class LibraryBuilderService(
     public async Task<LibraryBuildBatchResult> ProcessNextBatchAsync(Guid runId, CancellationToken ct = default)
     {
         var startedAt = DateTime.UtcNow;
-        var opts = options.Value;
+        var opts = options.CurrentValue;
 
         List<LibraryBuildTrackCandidate> candidates;
         using (var scope = scopeFactory.CreateScope())
@@ -715,7 +715,7 @@ public class LibraryBuilderService(
         if (occupants.Count == 0)
             return candidates;
 
-        var titleThreshold = options.Value.IdentityTitleThreshold;
+        var titleThreshold = options.CurrentValue.IdentityTitleThreshold;
         var survivors = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
         var retiredDuplicates = new Dictionary<int, int>(); // retiring row id -> winner id
         var collisionFailures = new Dictionary<int, string>();
@@ -796,7 +796,7 @@ public class LibraryBuilderService(
         List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)> candidates,
         CancellationToken ct)
     {
-        var titleThreshold = options.Value.IdentityTitleThreshold;
+        var titleThreshold = options.CurrentValue.IdentityTitleThreshold;
         var accepted = new List<LibraryBuildTrackCandidate>();
         var guarded = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
         foreach (var candidate in candidates)
@@ -1110,7 +1110,7 @@ public class LibraryBuilderService(
         // snapshot found it (a forced re-tag flag on a Done row survives for when it's Matched again).
         var buildable = !song.IsDeleted
             && (song.EnrichmentStatus == EnrichmentStatus.Matched
-                || (options.Value.EnableBuildNeedsReview && song.EnrichmentStatus == EnrichmentStatus.NeedsReview));
+                || (options.CurrentValue.EnableBuildNeedsReview && song.EnrichmentStatus == EnrichmentStatus.NeedsReview));
         if (!buildable)
         {
             logger.LogWarning(
@@ -1167,7 +1167,7 @@ public class LibraryBuilderService(
         // Last trusted decision point before any directory or file is created: whatever the tags said,
         // the resolved path must stay strictly inside the destination root.
         var separator = fileSystem.Path.DirectorySeparatorChar;
-        var rootFull = fileSystem.Path.GetFullPath(options.Value.DestinationDirectory).TrimEnd(separator) + separator;
+        var rootFull = fileSystem.Path.GetFullPath(options.CurrentValue.DestinationDirectory).TrimEnd(separator) + separator;
         if (!fileSystem.Path.GetFullPath(destinationPath).StartsWith(rootFull, StringComparison.Ordinal))
         {
             logger.LogWarning(
@@ -1294,7 +1294,7 @@ public class LibraryBuilderService(
             if (unreadable)
             {
                 song.LibraryBuildAttempts =
-                    Math.Max(song.LibraryBuildAttempts, options.Value.MaxLibraryBuildAttempts);
+                    Math.Max(song.LibraryBuildAttempts, options.CurrentValue.MaxLibraryBuildAttempts);
             }
 
             await db.SaveChangesAsync(ct);
@@ -1305,7 +1305,7 @@ public class LibraryBuilderService(
                     + "so no retry can succeed; excluded from the build queue until reset. Error: {Error}",
                     song.TrackLabel, songId, song.SourcePath, ex.Message);
             }
-            else if (song.LibraryBuildAttempts >= options.Value.MaxLibraryBuildAttempts)
+            else if (song.LibraryBuildAttempts >= options.CurrentValue.MaxLibraryBuildAttempts)
             {
                 // Quarantined: the build query stops selecting this row until a manual re-build/re-enrich
                 // resets the counter, so one un-writable file can't loop the builder forever (issue #239).
@@ -1390,7 +1390,7 @@ public class LibraryBuilderService(
 
         try
         {
-            destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.Value.DestinationDirectory);
+            destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.CurrentValue.DestinationDirectory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

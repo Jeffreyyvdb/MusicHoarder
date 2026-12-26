@@ -54,7 +54,7 @@ public class MusicVideoCandidateCacheTests
     };
 
     private MusicVideoCandidateCache Cache() => new(
-        _downloader, _probe, Microsoft.Extensions.Options.Options.Create(_options), _clock, _memo,
+        _downloader, _probe, new MutableOptionsMonitor<MusicEnricherOptions>(_options), _clock, _memo,
         NullLogger<MusicVideoCandidateCache>.Instance);
 
     private readonly MusicVideoChannel _channel = new();
@@ -65,7 +65,7 @@ public class MusicVideoCandidateCacheTests
 
     private MusicVideoCandidatePrefetch Prefetch(MusicHoarderDbContext db) => new(
         db, Cache(), _channel, _downloader, _disk, _settings,
-        Microsoft.Extensions.Options.Options.Create(_options),
+        new MutableOptionsMonitor<MusicEnricherOptions>(_options),
         Microsoft.Extensions.Options.Options.Create(_syncOptions),
         _memo, _clock,
         NullLogger<MusicVideoCandidatePrefetch>.Instance);
@@ -124,7 +124,7 @@ public class MusicVideoCandidateCacheTests
         Assert.Equal(["vid-aaaaa", "vid-bbbbb"], _probe.Calls);
 
         var result = await MusicVideoEndpoints.GetVideoCandidates(
-            1, refresh: null, db, Cache(), Microsoft.Extensions.Options.Options.Create(_options), default);
+            1, refresh: null, db, Cache(), new MutableOptionsMonitor<MusicEnricherOptions>(_options), default);
         var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoCandidatesDto>>(result);
         Assert.True(ok.Value!.Remembered);
         Assert.Single(_downloader.SuggestCalls); // the picker did not search again
@@ -388,7 +388,7 @@ public class MusicVideoCandidateCacheTests
 
         // "Search again" keeps what was already measured instead of probing it a second time.
         var result = await MusicVideoEndpoints.GetVideoCandidates(
-            1, refresh: true, db, Cache(), Microsoft.Extensions.Options.Options.Create(_options), default);
+            1, refresh: true, db, Cache(), new MutableOptionsMonitor<MusicEnricherOptions>(_options), default);
         var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoCandidatesDto>>(result);
         Assert.False(ok.Value!.Remembered);
         Assert.Equal(2, _downloader.SuggestCalls.Count);
@@ -429,7 +429,7 @@ public class MusicVideoCandidateCacheTests
         await db.SaveChangesAsync();
 
         var result = await MusicVideoEndpoints.GetVideoCandidates(
-            1, refresh: null, db, Cache(), Microsoft.Extensions.Options.Options.Create(_options), default);
+            1, refresh: null, db, Cache(), new MutableOptionsMonitor<MusicEnricherOptions>(_options), default);
         var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoCandidatesDto>>(result);
         Assert.Equal("vid-zzzzz", ok.Value!.Candidates[0].VideoId);
         Assert.True(ok.Value.Candidates[0].IsCurrent);
@@ -800,7 +800,7 @@ public class MusicVideoCandidateCacheTests
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
         await MusicVideoEndpoints.ProbeVideoCandidate(1, "vid-aaaaa", db, _probe, Cache(), default);
         await MusicVideoEndpoints.GetVideoCandidates(
-            1, refresh: true, db, Cache(), Microsoft.Extensions.Options.Options.Create(_options), default);
+            1, refresh: true, db, Cache(), new MutableOptionsMonitor<MusicEnricherOptions>(_options), default);
 
         Assert.NotNull(MusicVideoAutoPick.Choose(
             (await Cache().GetAsync(db, song, default))!.Candidates, song, _options));

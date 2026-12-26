@@ -14,7 +14,7 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 /// </summary>
 public class MusicBrainzWebEnrichmentProvider(
     IMusicBrainzWebService service,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<MusicBrainzWebEnrichmentProvider> logger,
     MusicBrainzAlbumIndex? albumIndex = null) : IEnrichmentProvider
 {
@@ -24,11 +24,11 @@ public class MusicBrainzWebEnrichmentProvider(
     public bool CanHandle(SongMetadata song) =>
         !string.IsNullOrWhiteSpace(song.MusicBrainzId)
         || !string.IsNullOrWhiteSpace(song.Isrc)
-        || SongSearchText.HasSearchableText(song, options.Value.SourceDirectory);
+        || SongSearchText.HasSearchableText(song, options.CurrentValue.SourceDirectory);
 
     public async Task<ProviderOutcome> TryEnrichAsync(SongMetadata song, CancellationToken ct = default)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var resolved = SongSearchText.ResolveDetailed(song, opts.SourceDirectory);
         var (effectiveArtist, effectiveAlbum, effectiveTitle) = (resolved.Artist, resolved.Album, resolved.Title);
 

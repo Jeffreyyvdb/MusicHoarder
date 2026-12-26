@@ -28,7 +28,7 @@ public class QualityUpgradeService(
     IEnumerable<IDownloadProvider> downloadProviders,
     JobManager jobManager,
     IOwnerLookupService ownerLookup,
-    IOptions<MusicEnricherOptions> enricherOptions,
+    IOptionsMonitor<MusicEnricherOptions> enricherOptions,
     IExplicitEditionVerifier explicitVerifier,
     ILogger<QualityUpgradeService> logger,
     IProviderRegistry? providerRegistry = null)
@@ -56,7 +56,7 @@ public class QualityUpgradeService(
             return true;
         }
 
-        var stagingDir = enricherOptions.Value.DownloadDirectory;
+        var stagingDir = enricherOptions.CurrentValue.DownloadDirectory;
         if (string.IsNullOrWhiteSpace(stagingDir))
         {
             request.MarkTerminal(UpgradeRequestStatus.Failed, "MusicEnricher:DownloadDirectory is not configured");
@@ -94,7 +94,7 @@ public class QualityUpgradeService(
         // opts out once the target is already lossless or lacks a released streaming identity).
         var hasStreamingIdentity = UpgradeEligibility.HasStreamingIdentity(song);
         var orderedUpgraders = (await UpgradeProviders.InOrderAsync(
-                upgradeProviders, downloadProviders, enricherOptions.Value, providerRegistry, logger, ct))
+                upgradeProviders, downloadProviders, enricherOptions.CurrentValue, providerRegistry, logger, ct))
             .Where(p => rejectClean is not null || !p.OnlyReplacesCleanEdits)
             .ToList();
         if (providerRegistry is not null && orderedUpgraders.Count == 0)

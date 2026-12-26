@@ -54,7 +54,7 @@ public class IndexService(
     ScanProgressTracker progressTracker,
     IOwnerLookupService ownerLookup,
     ICoverArtResolver coverArtResolver,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     MusicVideoChannel musicVideoChannel,
     ILogger<IndexService> logger) : IIndexService
 {
@@ -71,7 +71,7 @@ public class IndexService(
         CancellationToken cancellationToken = default)
     {
         var startTime = DateTime.UtcNow;
-        var opts = options.Value;
+        var opts = options.CurrentValue;
 
         logger.LogInformation("Starting index {ScanId} of {Directory}", scanId, directoryPath);
 
@@ -515,9 +515,9 @@ public class IndexService(
         List<SongMetadata> created, List<SongMetadata> revived, CancellationToken ct)
     {
         var promoted = new List<SongMetadata>();
-        var downloadRoot = string.IsNullOrWhiteSpace(options.Value.DownloadDirectory)
+        var downloadRoot = string.IsNullOrWhiteSpace(options.CurrentValue.DownloadDirectory)
             ? null
-            : NormalizeRootPrefix(options.Value.DownloadDirectory);
+            : NormalizeRootPrefix(options.CurrentValue.DownloadDirectory);
         var rows = created.Concat(revived)
             .Where(s => SongOriginResolver.IsUnder(s.SourcePath, downloadRoot))
             .ToList();
@@ -946,7 +946,7 @@ public class IndexService(
             drained.Add(restamp);
 
         var ownerId = ownerLookup.OwnerUserId;
-        foreach (var chunk in drained.Chunk(options.Value.DbBatchSize))
+        foreach (var chunk in drained.Chunk(options.CurrentValue.DbBatchSize))
         {
             var batch = chunk.ToDictionary(r => r.Path, StringComparer.Ordinal);
             var paths = batch.Keys.ToList();

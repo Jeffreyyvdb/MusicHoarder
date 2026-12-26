@@ -851,7 +851,7 @@ public sealed class StoredTrackReuseTests : IDisposable
     // ── helpers ──────────────────────────────────────────────────────────
 
     private async Task<DownloadRoundResult> RunRoundAsync(
-        MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, bool failFirst = false)
+        MusicHoarderDbContext db, MutableOptionsMonitor<MusicEnricherOptions> options, bool failFirst = false)
     {
         var registry = TestAudioAssets.Registry(options);
         var rows = TestDownloadedSongRows.Create();
@@ -870,7 +870,7 @@ public sealed class StoredTrackReuseTests : IDisposable
         return await processor.ProcessRoundAsync(db, owners, 0, default);
     }
 
-    private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, IOptions<MusicEnricherOptions> options)
+    private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, MutableOptionsMonitor<MusicEnricherOptions> options)
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => database.NewContext());
@@ -886,7 +886,7 @@ public sealed class StoredTrackReuseTests : IDisposable
         DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic),
         DownloadOwnersTests.Account(SecondMember, UserRole.Member, Capability.DownloadMusic));
 
-    private IOptions<MusicEnricherOptions> Options(Action<MusicEnricherOptions>? configure = null)
+    private MutableOptionsMonitor<MusicEnricherOptions> Options(Action<MusicEnricherOptions>? configure = null)
     {
         var options = new MusicEnricherOptions
         {
@@ -897,7 +897,7 @@ public sealed class StoredTrackReuseTests : IDisposable
             StorageMode = StorageMode.Hosted,
         };
         configure?.Invoke(options);
-        return Microsoft.Extensions.Options.Options.Create(options);
+        return new MutableOptionsMonitor<MusicEnricherOptions>(options);
     }
 
     private static (SongMetadata Song, AudioAsset Asset) Stored(int n, char sha = 'a')

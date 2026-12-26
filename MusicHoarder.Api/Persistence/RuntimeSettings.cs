@@ -65,5 +65,11 @@ public class RuntimeSettings
     /// </summary>
     public bool? AutomaticExplicitUpgradesEnabled { get; set; }
 
+    /// <summary>
+    /// Whether the guided post-admin setup wizard has been completed or dismissed for this instance.
+    /// Admins can still re-open <c>/setup</c> from Settings at any time.
+    /// </summary>
+    public bool? SetupWizardCompleted { get; set; }
+
     public DateTime? UpdatedAtUtc { get; set; }
 }
