@@ -441,13 +441,6 @@
 {#snippet diagnosticsSection()}
   <GroupedList.Section>
     <GroupedList.Row
-      href="/grader-trial"
-      icon={FlaskConical}
-      label="Grader trial"
-      sublabel="Shadow AI grading benchmarks and latency"
-      chevron
-    />
-    <GroupedList.Row
       href="/performance"
       icon={TrendingUp}
       label="Performance"

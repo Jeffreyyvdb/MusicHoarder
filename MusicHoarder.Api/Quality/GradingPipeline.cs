@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Quality.Jev;
 
 namespace MusicHoarder.Api.Quality;
 
@@ -10,7 +9,7 @@ namespace MusicHoarder.Api.Quality;
 /// Shared execution pipeline for <see cref="AlbumGradingService"/> and
 /// <see cref="QualityGradingService"/>: fingerprints the dossier, checks idempotency against the
 /// latest grade, verifies client availability, runs a timed LLM grade request with error handling,
-/// persists the grade row, and records the incumbent trial run.
+/// and persists the grade row.
 /// </summary>
 internal static class GradingPipeline
 {
@@ -35,10 +34,7 @@ internal static class GradingPipeline
         IChatCompletionClient chatClient,
         QualityGradingOptions opts,
         ILogger logger,
-        IGraderTrialRecorder? trialRecorder,
-        GraderSubjectKind subjectKind,
-        int subjectId,
-        Guid ownerUserId,
+        string subject,
         int promptVersion,
         TDossier dossier,
         bool force,
@@ -71,12 +67,11 @@ internal static class GradingPipeline
 
         GradingResult parsed;
         string rawContent;
-        var stats = new GradingCallStats();
         var sw = Stopwatch.StartNew();
         try
         {
             (parsed, rawContent) = await GradingCompletion.RequestGradeAsync(
-                chatClient, buildMessages(), opts, logger, ct, stats);
+                chatClient, buildMessages(), opts, logger, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -84,19 +79,8 @@ internal static class GradingPipeline
         }
         catch (Exception ex)
         {
-            if (subjectKind == GraderSubjectKind.Album)
-                logger.LogWarning(ex, "Album grading failed for canonical album {AlbumId}", subjectId);
-            else
-                logger.LogWarning(ex, "Quality grading failed for song {SongId}", subjectId);
-
-            var code = GradingErrorCode.Of(ex);
-            await RecordTrialAsync(
-                trialRecorder,
-                GraderTrialRows.Incumbent(
-                    subjectKind, subjectId, ownerUserId, opts.Model, promptVersion, fingerprint,
-                    null, stats, (int)Math.Min(int.MaxValue, sw.ElapsedMilliseconds), code, ex.Message),
-                ct);
-            return createResult(GradeOutcome.Failed, latest, ex.Message, code);
+            logger.LogWarning(ex, "Quality grading failed for {Subject}", subject);
+            return createResult(GradeOutcome.Failed, latest, ex.Message, GradingErrorCode.Of(ex));
         }
         sw.Stop();
 
@@ -112,16 +96,6 @@ internal static class GradingPipeline
         db.Set<TGrade>().Add(grade);
         await db.SaveChangesAsync(ct);
 
-        await RecordTrialAsync(
-            trialRecorder,
-            GraderTrialRows.Incumbent(
-                subjectKind, subjectId, ownerUserId, opts.Model, promptVersion, fingerprint,
-                parsed, stats, durationMs, null, null),
-            ct);
-
         return createResult(GradeOutcome.Graded, grade, null, null);
     }
-
-    private static Task RecordTrialAsync(IGraderTrialRecorder? trialRecorder, GraderComparisonRun run, CancellationToken ct) =>
-        trialRecorder?.RecordAsync(run, ct) ?? Task.CompletedTask;
 }

@@ -69,7 +69,6 @@ public static class ProviderModuleIds
 
     // AI quality grading
     public const string AiGradingChat = "ai-grading:chat";
-    public const string AiGradingJev = "ai-grading:jev";
 
     // External integrations
     public const string IntegrationDiscoverArchive = "integration:discover-archive";
