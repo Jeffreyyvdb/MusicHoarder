@@ -53,7 +53,7 @@ public sealed class LibraryPathTemplate
         Source = source;
         _parts = parts;
         FoldersNameYear = parts.SkipLast(1).Any(p => Fields(p).Contains(LibraryPathField.Year));
-        FoldersJoinArtistAndAlbum = !parts.SkipLast(1).Any(p => Fields(p).Contains(LibraryPathField.AlbumArtist) && !Fields(p).Contains(LibraryPathField.Album));
+        FoldersJoinArtistAndAlbum = !parts.SkipLast(1).Any(p => Fields(p, alsoOptional: false).Contains(LibraryPathField.AlbumArtist) && !Fields(p).Contains(LibraryPathField.Album));
         FileNamesTrack = Fields(parts[^1]).Contains(LibraryPathField.Track);
     }
 
@@ -128,9 +128,9 @@ public sealed class LibraryPathTemplate
                 continue;
             }
             var text = CutToBytes(name.ToString().Trim());
-            // Only dots is a way to another folder, not a name.
-            if (text.Any(c => c != '.'))
-                names.Add(text);
+            // A folder whose parts in [ ] were all left out. Only dots is a way to another folder, not a name.
+            if (text.Length > 0)
+                names.Add(text.All(c => c == '.') ? "_" : text);
         }
         return names;
     }

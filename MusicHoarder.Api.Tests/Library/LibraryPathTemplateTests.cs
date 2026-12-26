@@ -195,16 +195,18 @@ public class LibraryPathTemplateTests
     public void TheDefault_KeepsASpaceThatARemovedCharacterLeaves()
         => Assert.Equal($"{Album}/1-01 - Song .mp3", new DestinationPathResolver(Options()).ResolvePath(Song("a", "Song ?", track: 1)));
 
-    [Fact]
-    public async Task ArtistAndAlbumInOneName_KeepTheTracksOfTwoAlbums()
+    [Theory]
+    [InlineData("{albumartist}{album}/{title}")]
+    [InlineData("[{year}{albumartist}]/{albumartist}{album}/{title}")]
+    public async Task ArtistAndAlbumInOneName_KeepTheTracksOfTwoAlbums(string source)
     {
         await using var db = NewContext();
         var files = new MockFileSystem();
-        var template = LibraryPathTemplate.Parse("{albumartist}{album}/{title}");
+        var template = LibraryPathTemplate.Parse(source);
         SongMetadata Of(string artist, string album)
         {
             var song = Song(artist, "Intro", track: 1);
-            (song.Artist, song.AlbumArtist, song.Album) = (artist, artist, album);
+            (song.Artist, song.AlbumArtist, song.Album, song.Year) = (artist, artist, album, null);
             return Add(db, files, song);
         }
         var first = Of("A", "BC");
@@ -272,6 +274,53 @@ public class LibraryPathTemplateTests
         await BuildAsync(db, files);
 
         AssertBuilt(files, await Reload(db, song), $"{Album}/Intro.mp3");
+    }
+
+    [Fact]
+    public void ANameOfOnlyDots_KeepsItsPlaceInThePath()
+    {
+        var song = Song("a", "... ?", track: 1);
+        song.Album = "... ?";
+
+        Assert.Equal("/dest/Artist/_/_.mp3", new DestinationPathResolver(Options()).ResolvePath(
+            song, null, LibraryPathTemplate.Parse("{albumartist}/{album}/{title}")));
+    }
+
+    [Fact]
+    public async Task ABuild_ReadsTheMovedFile_WhenAStaleResetComesAfterRecovery()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = AddReleasedBuilt(db, files, Song("released", "Intro", track: 1), $"{Album}/1-01 - Intro.mp3");
+        await db.SaveChangesAsync();
+        Assert.Equal(1, await MoveAsync(db, files, TitleOnly));
+        var row = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        row.DestinationPath = $"{Album}/1-01 - Intro.mp3";
+        row.ResetLibraryBuild();
+        AddReleasedBuilt(db, files, Song("second", "1-01 - Intro", track: 2), $"{Album}/1-01 - Intro.mp3");
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await BuildAsync(db, files);
+
+        var built = await Reload(db, song);
+        AssertBuilt(files, built, built.DestinationPath!);
+        Assert.Equal("second", files.File.ReadAllText($"{Album}/1-01 - Intro.mp3"));
+    }
+
+    [Fact]
+    public async Task ATitleThatChangesOnlyInCase_DoesNotOverwriteAnUnknownFile_WhereCaseCounts()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = AddReleased(db, files, Song("released", "Intro", track: 1), $"{Album}/intro.mp3");
+        files.AddFile($"{Album}/Intro.mp3", new MockFileData("unknown"));
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files);
+
+        AssertBuilt(files, await Reload(db, song), $"{Album}/1-01 - Intro.mp3");
+        Assert.Equal("unknown", files.File.ReadAllText($"{Album}/Intro.mp3"));
     }
 
     [Fact]

@@ -763,8 +763,9 @@ public class LibraryBuilderService(
 
             var current = song.DestinationPath ?? song.PreviousDestinationPath;
             var path = names.Free(wanted, song, track, isUnknownFile: candidate =>
-                current is not null && !string.Equals(candidate, current, StringComparison.OrdinalIgnoreCase)
-                && !names.IsTaken(candidate) && fileSystem.File.Exists(candidate));
+                current is not null && (string.Equals(candidate, current, StringComparison.OrdinalIgnoreCase)
+                    ? AreTwoFiles(candidate, current)
+                    : !names.IsTaken(candidate) && fileSystem.File.Exists(candidate)));
             if (builtSpelling.TryGetValue(track, out var spelled) && string.Equals(spelled, path, StringComparison.OrdinalIgnoreCase))
                 path = spelled;
             pathOf[track] = path;
@@ -775,6 +776,17 @@ public class LibraryBuilderService(
 
         string TrackOf((SongMetadata Song, AlbumIdentity? Identity, string DestinationPath) x)
             => names.TrackAt(x.DestinationPath, x.Song, x.Identity is { } identity ? identity.Year : x.Song.Year);
+    }
+
+    // Two spellings of one path are two files where case counts. On a share that ignores it, a folder lists one of them.
+    private bool AreTwoFiles(string a, string b)
+    {
+        if (a == b || !fileSystem.File.Exists(a) || !fileSystem.File.Exists(b))
+            return false;
+        var listed = fileSystem.Directory.EnumerateFiles(fileSystem.Path.GetDirectoryName(a)!)
+            .Concat(fileSystem.Directory.EnumerateFiles(fileSystem.Path.GetDirectoryName(b)!))
+            .ToHashSet(StringComparer.Ordinal);
+        return listed.Contains(a) && listed.Contains(b);
     }
 
     // The in-batch path grouping above can only see THIS batch: a candidate can equally resolve to a
@@ -1228,6 +1240,8 @@ public class LibraryBuilderService(
             logger.LogWarning("Skipping song {SongId}: row not found at build time", songId);
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
         }
+
+        song.FollowSavedLibraryFileMove();
 
         // The buildable predicate MUST mirror LibraryBuildQuery.BuildCandidates: Matched, plus
         // NeedsReview when EnableBuildNeedsReview is on (issue #329 builds those into the library flagged

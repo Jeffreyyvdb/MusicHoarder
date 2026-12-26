@@ -190,7 +190,7 @@
           placeholder={saved.defaultPathTemplate}
           aria-describedby={describedBy}
           aria-invalid={invalid}
-          disabled={saving}
+          disabled={saving || reviewing}
           bind:value={template}
           oninput={() => {
             template = template.replace(/[\r\n]+/g, '');
@@ -202,7 +202,7 @@
             <Button
               variant="secondary"
               size="sm"
-              disabled={saving}
+              disabled={saving || reviewing}
               onclick={() => void insert(placeholder.insert)}
             >
               {placeholder.label}

@@ -1471,6 +1471,16 @@ public class SongMetadata
         RenamedAtUtc = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Undoes a request that read the song before its file moved and wrote the old path back since. Another
+    /// song's file can be at the old path by now.
+    /// </summary>
+    public void FollowSavedLibraryFileMove()
+    {
+        if (RenamedAtUtc is not null && RenamedFromPath is { } from && (DestinationPath == from || PreviousDestinationPath == from))
+            MarkLibraryFileMoved();
+    }
+
     public void ForgetLibraryFileMove()
     {
         RenamedFromPath = null;
