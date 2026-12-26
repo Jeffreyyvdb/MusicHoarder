@@ -18,6 +18,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.AppleMusic;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.CleanEdits;
 using MusicHoarder.Api.Tests.Persistence;
@@ -394,7 +395,7 @@ public class ProviderModulesIntegrationTests
             [spotiflac, slskd],
             [],
             new JobManager(),
-            new FixedOwnerLookup(Owner),
+            new TestOwnerLookupService(),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
@@ -431,7 +432,7 @@ public class ProviderModulesIntegrationTests
             [new FakeUpgradeProvider("yt-dlp", _ => throw new InvalidOperationException("must not run")) { OnlyReplacesCleanEdits = true }],
             [],
             new JobManager(),
-            new FixedOwnerLookup(Owner),
+            new TestOwnerLookupService(),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
@@ -663,12 +664,6 @@ public class ProviderModulesIntegrationTests
     {
         public Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default)
             => Task.FromResult(false);
-    }
-
-    private sealed class FixedOwnerLookup(Guid ownerId) : IOwnerLookupService
-    {
-        public Guid OwnerUserId => ownerId;
-        public Task<Guid> GetOwnerUserIdAsync(CancellationToken ct = default) => Task.FromResult(ownerId);
     }
 
     private sealed class FakeTracklistProvider(Action onFetch) : IAlbumTracklistProvider

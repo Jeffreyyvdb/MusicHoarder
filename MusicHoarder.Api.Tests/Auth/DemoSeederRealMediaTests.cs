@@ -28,16 +28,7 @@ public class DemoSeederRealMediaTests : IDisposable
     {
         var mediaDir = NewTempDir();
         var file = Path.Combine(mediaDir, "Demo Band", "Demo LP", "01 Demo Song.mp3");
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.Copy(Path.Combine(FixtureDir, "silence.mp3"), file);
-        using (var tag = TagLib.File.Create(file))
-        {
-            tag.Tag.Performers = ["Demo Band"];
-            tag.Tag.Album = "Demo LP";
-            tag.Tag.Title = "Demo Song";
-            tag.Tag.Track = 1;
-            tag.Save();
-        }
+        AddMediaFile(mediaDir, "Demo Band", "Demo LP", 1, "Demo Song");
 
         var (svc, ctx) = MakeSeeder(mediaDir);
         await svc.StartAsync(default);

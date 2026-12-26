@@ -38,7 +38,7 @@ public sealed class SmartPlaylistTests : IDisposable
 
     private static readonly CurrentUser Admin = new(TestUsers.OwnerId, "owner@test.local", UserRole.Admin, "Owner", CapabilityDefaults.All);
     private static readonly CurrentUser Friend = new(TestUsers.FriendId, "friend@test.local", UserRole.Member, "Friend", CapabilityDefaults.All);
-    private static readonly IOwnerLookupService Owner = new StaticOwnerLookup(TestUsers.OwnerId);
+    private static readonly IOwnerLookupService Owner = new TestOwnerLookupService();
 
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -451,7 +451,7 @@ public sealed class SmartPlaylistTests : IDisposable
         });
         var exporter = new LibraryPlaylistExporter(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            new StaticOwnerLookup(TestUsers.OwnerId),
+            new TestOwnerLookupService(),
             new M3uPlaylistWriter(),
             enricherOptions,
             NullLogger<LibraryPlaylistExporter>.Instance);
@@ -523,11 +523,5 @@ public sealed class SmartPlaylistTests : IDisposable
             Assert.True(doc.RootElement.TryGetProperty("smartRules", out var rulesProp));
             Assert.Equal(JsonValueKind.Object, rulesProp.ValueKind);
         }
-    }
-
-    private sealed class StaticOwnerLookup(Guid ownerId) : IOwnerLookupService
-    {
-        public Guid OwnerUserId => ownerId;
-        public void Invalidate() { }
     }
 }

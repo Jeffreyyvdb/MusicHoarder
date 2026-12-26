@@ -18,9 +18,9 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 
 public class QualityEndpointsTests
 {
-    private static MusicHoarderDbContext NewContext() =>
+    private static MusicHoarderDbContext NewContext(string? dbName = null, InMemoryDatabaseRoot? root = null) =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
+            .UseInMemoryDatabase(dbName ?? Guid.NewGuid().ToString("N"), root).Options);
 
     // The current (non-outdated) model used by the endpoints under test.
     private const string CurrentModel = "openai/gpt-4o-mini";
@@ -725,16 +725,6 @@ public class QualityEndpointsTests
             Assert.Equal(4, dirQueries);
             Assert.Empty(db.ChangeTracker.Entries());
         }
-    }
-
-    private static MusicHoarderDbContext NewContext(string dbName, InMemoryDatabaseRoot? root = null)
-    {
-        var builder = new DbContextOptionsBuilder<MusicHoarderDbContext>();
-        if (root is not null)
-            builder.UseInMemoryDatabase(dbName, root);
-        else
-            builder.UseInMemoryDatabase(dbName);
-        return new(builder.Options);
     }
 
     private static MusicHoarderDbContext NewLoggedContext(string dbName, InMemoryDatabaseRoot root, Action onQuery) =>

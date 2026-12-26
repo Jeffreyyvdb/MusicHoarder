@@ -10,6 +10,7 @@ using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
+using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Audio;
 using MusicHoarder.Api.Tests.Chat;
@@ -366,7 +367,7 @@ public class SharesEndpointsTests
             }
 
             var resolver = new CountingCoverResolver(new ResolvedCover { FilePath = cover1, ContentType = "image/jpeg" });
-            var thumbs = new StubShareThumbnails();
+            var thumbs = new StubCoverThumbnailService();
             var cache = new CoverResolutionCache();
 
             // Cold request resolves and populates the cache.
@@ -451,7 +452,7 @@ public class SharesEndpointsTests
             await using var db = AnonymousContext(options);
 
             var result = await SharesEndpoints.GetSharedSongCover(
-                "tok", 1, db, resolver, new StubShareThumbnails(), cache, new DefaultHttpContext(), null, CancellationToken.None);
+                "tok", 1, db, resolver, new StubCoverThumbnailService(), cache, new DefaultHttpContext(), null, CancellationToken.None);
 
             Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
             // The authenticated cover cache entry must remain intact for GetSongCover.
@@ -888,11 +889,7 @@ public class SharesEndpointsTests
             seed.Songs.Add(Song(3, OtherOwnerId, "Else", "Someone"));
             seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "live", createdAtUtc: now.AddDays(-1)));
             seed.SongShares.Add(Share(2, songId: 2, ShareScope.Album, "dead", revoked: true, createdAtUtc: now.AddDays(-5)));
-            seed.SongShares.Add(new SongShare
-            {
-                Id = 3, OwnerUserId = OtherOwnerId, SongId = 3, Scope = ShareScope.Song, Token = "theirs",
-                CreatedAtUtc = now,
-            });
+            seed.SongShares.Add(Share(3, songId: 3, ShareScope.Song, "theirs", createdAtUtc: now, owner: OtherOwnerId));
             seed.ShareVisits.AddRange(
                 Visit(1, ShareVisitKind.View, "a", now.AddHours(-3)),
                 Visit(1, ShareVisitKind.View, "a", now.AddHours(-1)),
@@ -997,11 +994,7 @@ public class SharesEndpointsTests
         await using (var seed = new MusicHoarderDbContext(options))
         {
             seed.Songs.Add(Song(1, OtherOwnerId, "Else", "Someone"));
-            seed.SongShares.Add(new SongShare
-            {
-                Id = 1, OwnerUserId = OtherOwnerId, SongId = 1, Scope = ShareScope.Song, Token = "theirs",
-                CreatedAtUtc = DateTime.UtcNow,
-            });
+            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "theirs", owner: OtherOwnerId));
             await seed.SaveChangesAsync();
         }
 
@@ -1379,10 +1372,11 @@ public class SharesEndpointsTests
         ShareScope scope,
         string token,
         bool revoked = false,
-        DateTime? createdAtUtc = null) => new()
+        DateTime? createdAtUtc = null,
+        Guid? owner = null) => new()
         {
             Id = id,
-            OwnerUserId = TestUsers.OwnerId,
+            OwnerUserId = owner ?? TestUsers.OwnerId,
             SongId = songId,
             Scope = scope,
             Token = token,
@@ -1432,15 +1426,5 @@ public class SharesEndpointsTests
         }
 
         public bool DirectoryHasCoverImage(string? directory) => false;
-    }
-
-    private sealed class StubShareThumbnails : ICoverThumbnailService
-    {
-        public string CacheDirectory => "/cache";
-        public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
-        public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => null;
-        public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default) =>
-            Task.FromResult<ResolvedCover?>(null);
-        public void Prewarm(ResolvedCover source, string identityPath) { }
     }
 }

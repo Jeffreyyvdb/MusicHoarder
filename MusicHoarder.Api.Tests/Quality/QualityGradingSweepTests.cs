@@ -38,16 +38,11 @@ public class QualityGradingSweepTests
         AddGrade(db, reEnriched.Id, graded, QualityGradingPrompt.Version, CurrentModel);
 
         var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
-        var sut = new QualityGradingBackgroundService(
-            new FixedScopeFactory(db), channel, new QualityGradingProgressTracker(),
-            gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
-            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
-            NullLogger<QualityGradingBackgroundService>.Instance);
+        var sut = NewService(db, channel);
 
         await sut.EnqueueUngradedAsync(new QualityGradingOptions { Model = CurrentModel }, CancellationToken.None);
 
-        var enqueued = new List<int>();
-        while (channel.Reader.TryRead(out var item)) enqueued.Add(item.SongId);
+        var enqueued = Drain(channel);
 
         Assert.Contains(neverGraded.Id, enqueued);
         Assert.Contains(reEnriched.Id, enqueued);
@@ -69,16 +64,11 @@ public class QualityGradingSweepTests
         db.SaveChanges();
 
         var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
-        var sut = new QualityGradingBackgroundService(
-            new FixedScopeFactory(db), channel, new QualityGradingProgressTracker(),
-            gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
-            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
-            NullLogger<QualityGradingBackgroundService>.Instance);
+        var sut = NewService(db, channel);
 
         await sut.EnqueueUngradedAsync(new QualityGradingOptions { Model = CurrentModel }, CancellationToken.None);
 
-        var enqueued = new List<int>();
-        while (channel.Reader.TryRead(out var item)) enqueued.Add(item.SongId);
+        var enqueued = Drain(channel);
 
         Assert.Contains(ownerSong.Id, enqueued);
         Assert.DoesNotContain(demoSong.Id, enqueued);

@@ -786,16 +786,7 @@ public class PlaylistsEndpointsTests
 
         // Verify the export queue was NOT signaled for a member import.
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
-        var signaled = true;
-        try
-        {
-            await exportQueue.WaitAsync(timeout: null, cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            signaled = false;
-        }
-        Assert.False(signaled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exportQueue.WaitAsync(timeout: null, cts.Token));
     }
 
     private static Task<IResult> ImportM3u(

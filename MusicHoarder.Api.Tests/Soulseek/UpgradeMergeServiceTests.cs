@@ -44,17 +44,7 @@ public class UpgradeMergeServiceTests : IDisposable
             TargetSong(10, oldSource, extension: ".opus", bitrate: 128),
             ProvisionalSong(11, longPath, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
         db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: longPath));
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            Title = "Song",
-            Artist = "Artist",
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedFilePath = oldSource,
-            DownloadedSongId = 10,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedRequest(oldSource));
         await db.SaveChangesAsync();
 
         Assert.Equal(1, await CreateService(db).SweepAsync(default));
@@ -76,17 +66,7 @@ public class UpgradeMergeServiceTests : IDisposable
             TargetSong(10, oldSource, extension: ".opus", bitrate: 128),
             ProvisionalSong(11, path, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
         db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: path));
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            Title = "Song",
-            Artist = "Artist",
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedFilePath = oldSource,
-            DownloadedSongId = 10,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedRequest(oldSource));
         await db.SaveChangesAsync();
 
         Assert.Equal(1, await CreateService(db).SweepAsync(default));
@@ -585,6 +565,18 @@ public class UpgradeMergeServiceTests : IDisposable
             Artist = "Artist",
             Title = "Song",
         };
+
+    private static WishlistItem DownloadedRequest(string path) => new()
+    {
+        OwnerUserId = Owner,
+        Title = "Song",
+        Artist = "Artist",
+        Status = WishlistItemStatus.Downloaded,
+        DownloadedFilePath = path,
+        DownloadedSongId = 10,
+        CreatedAtUtc = DateTime.UtcNow,
+        UpdatedAtUtc = DateTime.UtcNow,
+    };
 
     private static UpgradeRequest AwaitingIngest(int id, int songId, string downloadedPath) => new()
     {

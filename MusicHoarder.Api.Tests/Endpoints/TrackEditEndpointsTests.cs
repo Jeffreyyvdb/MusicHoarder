@@ -345,14 +345,7 @@ public class TrackEditEndpointsTests
         var writer = CreateCoverWriter(fs);
 
         await using var db = CreateDbContext();
-        var song = MakeSong(
-            sourcePath: "/source/01 Track.flac",
-            destinationPath: $"{destDir}/01 Track.flac",
-            fileName: "01 Track.flac",
-            status: EnrichmentStatus.Matched,
-            buildStatus: LibraryBuildStatus.Done);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
+        var song = await SeedBuiltTrack(db, destDir);
 
         var httpRequest = CreateMultipartFileRequest("art.webp", WebpBytes, "image/webp");
         var result = await SongsEndpoints.UploadSongCover(song.Id, httpRequest, db, writer, fs, default);
@@ -374,14 +367,7 @@ public class TrackEditEndpointsTests
         var writer = CreateCoverWriter(fs);
 
         await using var db = CreateDbContext();
-        var song = MakeSong(
-            sourcePath: "/source/01 Track.flac",
-            destinationPath: $"{destDir}/01 Track.flac",
-            fileName: "01 Track.flac",
-            status: EnrichmentStatus.Matched,
-            buildStatus: LibraryBuildStatus.Done);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
+        var song = await SeedBuiltTrack(db, destDir);
 
         var badBytes = "<html>not an image</html>"u8.ToArray();
         var httpRequest = CreateMultipartFileRequest("evil.jpg", badBytes, "image/jpeg");
@@ -404,14 +390,7 @@ public class TrackEditEndpointsTests
         var writer = CreateCoverWriter(fs);
 
         await using var db = CreateDbContext();
-        var song = MakeSong(
-            sourcePath: "/source/01 Track.flac",
-            destinationPath: $"{destDir}/01 Track.flac",
-            fileName: "01 Track.flac",
-            status: EnrichmentStatus.Matched,
-            buildStatus: LibraryBuildStatus.Done);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
+        var song = await SeedBuiltTrack(db, destDir);
 
         var oversized = new byte[SongsEndpoints.MaxCoverUploadBytes + 1];
         PngBytes.CopyTo(oversized, 0);
@@ -422,6 +401,19 @@ public class TrackEditEndpointsTests
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, status.StatusCode);
         Assert.Equal(JpegBytes, fs.File.ReadAllBytes($"{destDir}/cover.jpg"));
         Assert.False(fs.File.Exists($"{destDir}/cover.png"));
+    }
+
+    private static async Task<SongMetadata> SeedBuiltTrack(MusicHoarderDbContext db, string destDir)
+    {
+        var song = MakeSong(
+            sourcePath: "/source/01 Track.flac",
+            destinationPath: $"{destDir}/01 Track.flac",
+            fileName: "01 Track.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        return song;
     }
 
     private static SongMetadata MakeSong(

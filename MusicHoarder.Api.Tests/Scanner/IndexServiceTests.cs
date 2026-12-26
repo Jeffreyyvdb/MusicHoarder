@@ -1182,7 +1182,7 @@ public class IndexServiceTests : IDisposable
         scanner ?? new StubFileScanner(),
         db,
         progressTracker ?? new ScanProgressTracker(),
-        new StubOwnerLookup(),
+        new TestOwnerLookupService(),
         new CoverArtResolver(new FileSystem(), new FixedEmbeddedPictureReader()),
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -1225,11 +1225,6 @@ public class IndexServiceTests : IDisposable
                 HasCoverArt = false,
             });
         }
-    }
-
-    private sealed class StubOwnerLookup : IOwnerLookupService
-    {
-        public Guid OwnerUserId { get; } = WellKnownUsers.OwnerId;
     }
 
     public void Dispose()
