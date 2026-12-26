@@ -624,16 +624,8 @@ public partial class WishlistDownloadProcessorTests : IDisposable
             WishlistDownloadBatchSize = batchSize,
             DownloadMusicVideos = downloadMusicVideos,
         });
-        return new WishlistDownloadProcessor(
-            [provider],
-            new DownloadProgressTracker(),
-            videoDownloader ?? new FakeMusicVideoDownloader(),
-            videoChannel ?? new MusicVideoChannel(),
-            artworkEmbedder ?? new FakeDownloadArtworkEmbedder(),
-            new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
-            TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+        return TestWishlistDownloadProcessor.Create(
+            options, [provider], videos: videoDownloader, videoChannel: videoChannel, artwork: artworkEmbedder);
     }
 
     private string CopyFixtureToTemp(string fixtureName)

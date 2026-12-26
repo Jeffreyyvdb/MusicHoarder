@@ -875,16 +875,7 @@ public sealed class HostedStorageTests : IDisposable
         => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
 
     private WishlistDownloadProcessor Processor(IDownloadProvider provider, IOptions<MusicEnricherOptions> options)
-        => new(
-            [provider],
-            new DownloadProgressTracker(),
-            new FakeMusicVideoDownloader(),
-            new MusicVideoChannel(),
-            new FakeDownloadArtworkEmbedder(),
-            Registry(options),
-            TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+        => TestWishlistDownloadProcessor.Create(options, [provider]);
 
     private HostedLibraryBuilder HostedBuilder(IOptions<MusicEnricherOptions> options)
     {

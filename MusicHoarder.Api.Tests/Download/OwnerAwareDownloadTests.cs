@@ -1422,16 +1422,8 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     private static WishlistDownloadProcessor Processor(
         IOptions<MusicEnricherOptions> options, FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null,
         DownloadedSongRows? rows = null)
-        => new(
-            [new FixtureProvider(onRequest)],
-            new DownloadProgressTracker(),
-            videos ?? new FakeMusicVideoDownloader(),
-            new MusicVideoChannel(),
-            new FakeDownloadArtworkEmbedder(),
-            Registry(options),
-            rows ?? TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+        => TestWishlistDownloadProcessor.Create(
+            options, [new FixtureProvider(onRequest)], videos: videos, rows: rows);
 
     /// <summary>The scan the worker and the auto-scan run over the download folder, reading real tags.</summary>
     internal static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, Func<Task>? whileScanning = null)

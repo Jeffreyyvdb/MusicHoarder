@@ -482,10 +482,7 @@ public sealed class UnusedFilesTests : IAsyncLifetime
         Assert.False(Assert.Single(library.Songs).Columns.HasMusicVideo);
     }
 
-    private WishlistDownloadProcessor Processor() => new(
-        [], new DownloadProgressTracker(), new FakeMusicVideoDownloader(), new MusicVideoChannel(),
-        new FakeDownloadArtworkEmbedder(), Registry(), TestDownloadedSongRows.Create(), Options(),
-        NullLogger<WishlistDownloadProcessor>.Instance);
+    private WishlistDownloadProcessor Processor() => TestWishlistDownloadProcessor.Create(Options(), []);
 
     private static async Task<Guid> MemberAsync(MusicHoarderDbContext db)
     {

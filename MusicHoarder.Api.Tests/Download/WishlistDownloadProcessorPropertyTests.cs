@@ -81,16 +81,7 @@ public class WishlistDownloadProcessorPropertyTests
             DownloadConcurrency = 1,
             WishlistDownloadBatchSize = 20,
         });
-        return new WishlistDownloadProcessor(
-            [provider],
-            new DownloadProgressTracker(),
-            new FakeMusicVideoDownloader(),
-            new MusicVideoChannel(),
-            new FakeDownloadArtworkEmbedder(),
-            new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
-            TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+        return TestWishlistDownloadProcessor.Create(options, [provider]);
     }
 
     private sealed class Provider(string producedFile) : IDownloadProvider

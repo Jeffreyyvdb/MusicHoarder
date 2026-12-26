@@ -191,16 +191,7 @@ public class SpotiflacSessionOutageTests : IDisposable
             NullLogger<StreamingFlacDownloadProvider>.Instance);
     }
 
-    private WishlistDownloadProcessor CreateDownloader(IDownloadProvider fallback) => new(
-        [CreateSpotiflac(), fallback],
-        new DownloadProgressTracker(),
-        new FakeMusicVideoDownloader(),
-        new MusicVideoChannel(),
-        new FakeDownloadArtworkEmbedder(),
-        new AudioAssetRegistry(EnricherOptions, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
-        TestDownloadedSongRows.Create(),
-        EnricherOptions,
-        NullLogger<WishlistDownloadProcessor>.Instance);
+    private WishlistDownloadProcessor CreateDownloader(IDownloadProvider fallback) => TestWishlistDownloadProcessor.Create(EnricherOptions, [CreateSpotiflac(), fallback]);
 
     private UpgradeMergeService CreateMerge(MusicHoarderDbContext db) => new(
         db, new JobManager(), new OwnerLookupService(), new MusicVideoChannel(),

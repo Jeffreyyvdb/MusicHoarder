@@ -327,16 +327,7 @@ public class WishlistDownloadProcessorChainTests
             DownloadProviders = chain,
             DownloadConcurrency = 2,
         });
-        return new WishlistDownloadProcessor(
-            providers,
-            new DownloadProgressTracker(),
-            new FakeMusicVideoDownloader(),
-            new MusicVideoChannel(),
-            new FakeDownloadArtworkEmbedder(),
-            new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
-            TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+        return TestWishlistDownloadProcessor.Create(options, providers);
     }
 
     private sealed class NamedFakeProvider(string name, Func<DownloadRequest, DownloadResult> fn) : IDownloadProvider

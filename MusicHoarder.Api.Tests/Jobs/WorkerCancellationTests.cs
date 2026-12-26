@@ -120,16 +120,7 @@ public sealed class WorkerCancellationTests
         var dbName = Guid.NewGuid().ToString("N");
         var services = new ServiceCollection()
             .AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName))
-            .AddScoped(_ => new WishlistDownloadProcessor(
-                [provider],
-                new DownloadProgressTracker(),
-                new FakeMusicVideoDownloader(),
-                new MusicVideoChannel(),
-                new FakeDownloadArtworkEmbedder(),
-                new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
-                TestDownloadedSongRows.Create(),
-                options,
-                NullLogger<WishlistDownloadProcessor>.Instance))
+            .AddScoped(_ => TestWishlistDownloadProcessor.Create(options, [provider]))
             .BuildServiceProvider();
         using (var scope = services.CreateScope())
         {
