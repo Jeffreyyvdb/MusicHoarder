@@ -47,7 +47,7 @@ export interface TrackSelectionOptions {
   tracks: () => readonly ApiSong[];
   /** Maximum number of tracks that can be selected at once (defaults to 1000). */
   maxSelection?: number;
-  /** Optional hook invoked right before clearing via Escape so focus can be handed off. */
+  /** Optional hook invoked right before clearing via Escape or `toggleMode()` so focus can be handed off. */
   onBeforeEscapeClear?: () => void;
 }
 
@@ -64,6 +64,7 @@ export interface TrackSelection {
   readonly maxSelection: number;
   isSelected(songId: number): boolean;
   enterMode(initialSongId?: number, initialIndex?: number): void;
+  toggleMode(): void;
   toggle(songId: number, index?: number): void;
   selectRange(index: number): void;
   selectAll(): void;
@@ -125,6 +126,15 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
       selectedIds = next;
       if (initialIndex !== undefined) anchorId = initialSongId;
       announce(next.size, next.size >= maxSelection);
+    }
+  }
+
+  function toggleMode(): void {
+    if (active) {
+      options.onBeforeEscapeClear?.();
+      clear();
+    } else {
+      enterMode();
     }
   }
 
@@ -270,6 +280,7 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     maxSelection,
     isSelected,
     enterMode,
+    toggleMode,
     toggle,
     selectRange,
     selectAll,

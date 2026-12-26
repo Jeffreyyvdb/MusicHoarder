@@ -8,7 +8,13 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const srcLib = join(here, '..');
 
 const INTERACTIVE_TAGS = new Set(['a', 'button', 'input', 'select', 'textarea', 'summary']);
-const INTERACTIVE_COMPONENTS = new Set(['Button', 'TrackRowMenu']);
+const INTERACTIVE_COMPONENTS = new Set([
+  'Button',
+  'TrackRowMenu',
+  'TrackSelectionRowCheckbox',
+  'TrackSelectionHeaderCheckbox',
+  'TrackSelectionToggleButton'
+]);
 const INTERACTIVE_ROLES = new Set([
   'button',
   'link',

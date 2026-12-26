@@ -1,5 +1,5 @@
 <script lang="ts">
-  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
+  import TrackSelectionToggleButton from '#lib/components/v2/TrackSelectionToggleButton.svelte';
   import { page } from '$app/state';
   import { afterNavigate } from '$app/navigation';
   import { isFavouritesView } from '#lib/nav.ts';
@@ -495,7 +495,7 @@
         />
       {/if}
       {#if listView.sorted.length > 0}
-        <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
+        <TrackSelectionToggleButton {selection} {compact} />
       {/if}
       {@render tracksMenu()}
     {/snippet}

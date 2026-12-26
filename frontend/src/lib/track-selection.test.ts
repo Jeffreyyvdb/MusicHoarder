@@ -148,6 +148,45 @@ describe('createTrackSelection', () => {
     expect(selection.count).toBe(0);
   });
 
+  it('toggles selection mode and invokes dismiss handoff before clearing active selection', () => {
+    const announceSpy = vi.spyOn(liveAnnouncer, 'announce').mockImplementation(() => true);
+    const events: string[] = [];
+    const songs = [makeSong(1), makeSong(2)];
+    const selection = createTrackSelection({
+      tracks: () => songs,
+      onBeforeEscapeClear: () => {
+        events.push(`handoff:active=${selection.active}:count=${selection.count}`);
+      }
+    });
+
+    // Inactive -> enters selection mode without invoking dismiss handoff.
+    selection.toggleMode();
+    expect(selection.active).toBe(true);
+    expect(selection.count).toBe(0);
+    expect(events).toEqual([]);
+
+    // Active with 0 tracks selected -> runs handoff while still active, then clears.
+    selection.toggleMode();
+    expect(events).toEqual(['handoff:active=true:count=0']);
+    expect(selection.active).toBe(false);
+    expect(selection.count).toBe(0);
+    expect(announceSpy).toHaveBeenLastCalledWith('Selection cleared.', {
+      politeness: 'polite',
+      channel: 'track-selection'
+    });
+
+    // Active with selected tracks -> runs handoff before clearing tracks and mode.
+    selection.toggle(1, 0);
+    selection.toggleMode();
+    expect(events).toEqual(['handoff:active=true:count=0', 'handoff:active=true:count=1']);
+    expect(selection.active).toBe(false);
+    expect(selection.count).toBe(0);
+    expect(announceSpy).toHaveBeenLastCalledWith('Selection cleared.', {
+      politeness: 'polite',
+      channel: 'track-selection'
+    });
+  });
+
   it('ignores Cmd+A and Escape when focus is inside a text input', () => {
     const songs = [makeSong(1), makeSong(2)];
     const selection = createTrackSelection({ tracks: () => songs });
