@@ -1242,6 +1242,39 @@ export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResp
   return request;
 }
 
+export interface UpdateSongLyricsRequest {
+  plainLyrics?: string | null;
+  syncedLyrics?: string | null;
+  isInstrumental?: boolean;
+}
+
+export interface UpdateSongLyricsResponse {
+  id: number;
+  lyricsStatus: string;
+  isInstrumental?: boolean | null;
+  synced?: string | null;
+  plain?: string | null;
+  lyricsOrigin?: string | null;
+  preferredLyricsSource?: string | null;
+  lyricsProvenance?: LyricsProvenance | null;
+  lyricsSyncStatus?: LyricsSyncStatus | null;
+  libraryBuildStatus: number;
+  retagQueued: boolean;
+}
+
+export async function updateSongLyrics(
+  songId: number,
+  request: UpdateSongLyricsRequest
+): Promise<UpdateSongLyricsResponse> {
+  return writingLyrics(
+    songId,
+    requestJson<UpdateSongLyricsResponse>(`/api/songs/${songId}/lyrics`, {
+      method: 'PUT',
+      body: JSON.stringify(request)
+    })
+  );
+}
+
 export interface RecheckLyricsResponse {
   id: number;
   /** True when a lyrics source returned something better than what was stored (first lyrics, or an LRC). */
@@ -1950,10 +1983,19 @@ export interface UpdateSongMetadataRequest {
   year?: number;
   trackNumber?: number;
   discNumber?: number;
+  totalDiscs?: number;
   genre?: string;
+  composer?: string;
+  label?: string;
+  catalogNumber?: string;
+  releaseDate?: string;
+  artistSort?: string;
+  albumArtistSort?: string;
+  isCompilation?: boolean;
   clearYear?: boolean;
   clearTrackNumber?: boolean;
   clearDiscNumber?: boolean;
+  clearTotalDiscs?: boolean;
 }
 
 export interface UpdateSongMetadataResponse {
@@ -1966,7 +2008,15 @@ export interface UpdateSongMetadataResponse {
   year?: number | null;
   trackNumber?: number | null;
   discNumber?: number | null;
+  totalDiscs?: number | null;
   genre?: string | null;
+  composer?: string | null;
+  label?: string | null;
+  catalogNumber?: string | null;
+  releaseDate?: string | null;
+  artistSort?: string | null;
+  albumArtistSort?: string | null;
+  isCompilation?: boolean | null;
   enrichmentStatus: number;
   libraryBuildStatus: number;
   isManuallyApproved: boolean;
@@ -2017,6 +2067,13 @@ export interface UpdateAlbumMetadataRequest {
   year?: number;
   genre?: string;
   clearYear?: boolean;
+  label?: string;
+  catalogNumber?: string;
+  releaseDate?: string;
+  albumArtistSort?: string;
+  isCompilation?: boolean;
+  totalDiscs?: number;
+  clearTotalDiscs?: boolean;
 }
 
 export interface UpdateAlbumMetadataResponse {
@@ -3829,6 +3886,12 @@ export interface EnrichmentDetail {
   catalogNumber?: string | null;
   /** Album barcode / UPC. */
   upc?: string | null;
+  label?: string | null;
+  releaseDate?: string | null;
+  artistSort?: string | null;
+  albumArtistSort?: string | null;
+  isCompilation?: boolean | null;
+  totalDiscs?: number | null;
   originalMetadataCaptured: boolean;
   source: EnrichmentCandidate | null;
   current: EnrichmentCandidate;

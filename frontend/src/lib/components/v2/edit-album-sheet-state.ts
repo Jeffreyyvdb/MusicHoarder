@@ -1,10 +1,40 @@
 import type { ApiSong, UpdateAlbumMetadataRequest } from '#lib/api-client.ts';
 
-export const ALBUM_TAG_FIELDS = ['album', 'albumArtist', 'artist', 'year', 'genre'] as const;
+export const ALBUM_STRING_FIELDS = [
+  'album',
+  'albumArtist',
+  'artist',
+  'genre',
+  'label',
+  'catalogNumber',
+  'releaseDate',
+  'albumArtistSort'
+] as const;
 
+export const ALBUM_NUMERIC_FIELDS = ['year', 'totalDiscs'] as const;
+
+export const ALBUM_TAG_FIELDS = [
+  ...ALBUM_STRING_FIELDS,
+  ...ALBUM_NUMERIC_FIELDS,
+  'isCompilation'
+] as const;
+
+export type AlbumStringField = (typeof ALBUM_STRING_FIELDS)[number];
+export type AlbumNumericField = (typeof ALBUM_NUMERIC_FIELDS)[number];
 export type AlbumTagField = (typeof ALBUM_TAG_FIELDS)[number];
-export type AlbumTagValues = Record<AlbumTagField, string>;
+
+export type AlbumTagValues = Record<AlbumStringField | AlbumNumericField, string> & {
+  /** null means unset or mixed across tracks; true/false means uniform or explicitly chosen. */
+  isCompilation: boolean | null;
+};
+
 export type AlbumMixedFlags = Record<AlbumTagField, boolean>;
+
+export type AlbumTrackSeed = ApiSong & {
+  catalogNumber?: string | null;
+  albumArtistSort?: string | null;
+  isCompilation?: boolean | null;
+};
 
 export type AlbumEditSnapshot = {
   songIds: number[];
@@ -24,7 +54,13 @@ export function createEmptyAlbumTagValues(): AlbumTagValues {
     albumArtist: '',
     artist: '',
     year: '',
-    genre: ''
+    totalDiscs: '',
+    genre: '',
+    label: '',
+    catalogNumber: '',
+    releaseDate: '',
+    albumArtistSort: '',
+    isCompilation: null
   };
 }
 
@@ -34,13 +70,19 @@ export function createEmptyAlbumMixedFlags(): AlbumMixedFlags {
     albumArtist: false,
     artist: false,
     year: false,
-    genre: false
+    totalDiscs: false,
+    genre: false,
+    label: false,
+    catalogNumber: false,
+    releaseDate: false,
+    albumArtistSort: false,
+    isCompilation: false
   };
 }
 
 function summarizeStringField(
-  tracks: readonly ApiSong[],
-  pick: (song: ApiSong) => string | null | undefined
+  tracks: readonly AlbumTrackSeed[],
+  pick: (song: AlbumTrackSeed) => string | null | undefined
 ): { value: string; mixed: boolean } {
   if (tracks.length === 0) return { value: '', mixed: false };
   const first = (pick(tracks[0]) ?? '').trim();
@@ -53,8 +95,25 @@ function summarizeStringField(
   return { value: first, mixed: false };
 }
 
+function summarizeBooleanField(
+  tracks: readonly AlbumTrackSeed[],
+  pick: (song: AlbumTrackSeed) => boolean | null | undefined
+): { value: boolean | null; mixed: boolean } {
+  if (tracks.length === 0) return { value: null, mixed: false };
+  const first = pick(tracks[0]);
+  const allUnset = tracks.every((t) => pick(t) == null);
+  if (allUnset) return { value: null, mixed: false };
+  const normalizedFirst = Boolean(first);
+  for (let i = 1; i < tracks.length; i += 1) {
+    if (Boolean(pick(tracks[i])) !== normalizedFirst) {
+      return { value: null, mixed: true };
+    }
+  }
+  return { value: normalizedFirst, mixed: false };
+}
+
 export function seedAlbumSnapshot(
-  tracks: readonly ApiSong[],
+  tracks: readonly AlbumTrackSeed[],
   fallbackTitle = '',
   fallbackArtist = ''
 ): AlbumEditSnapshot {
@@ -62,14 +121,26 @@ export function seedAlbumSnapshot(
   const albumArtist = summarizeStringField(tracks, (s) => s.albumArtist);
   const artist = summarizeStringField(tracks, (s) => s.artist);
   const year = summarizeStringField(tracks, (s) => s.year?.toString());
+  const totalDiscs = summarizeStringField(tracks, (s) => s.totalDiscs?.toString());
   const genre = summarizeStringField(tracks, (s) => s.genre);
+  const label = summarizeStringField(tracks, (s) => s.label);
+  const catalogNumber = summarizeStringField(tracks, (s) => s.catalogNumber);
+  const releaseDate = summarizeStringField(tracks, (s) => s.releaseDate);
+  const albumArtistSort = summarizeStringField(tracks, (s) => s.albumArtistSort);
+  const isCompilation = summarizeBooleanField(tracks, (s) => s.isCompilation);
 
   const values: AlbumTagValues = {
     album: album.value,
     albumArtist: albumArtist.value,
     artist: artist.value,
     year: year.value,
-    genre: genre.value
+    totalDiscs: totalDiscs.value,
+    genre: genre.value,
+    label: label.value,
+    catalogNumber: catalogNumber.value,
+    releaseDate: releaseDate.value,
+    albumArtistSort: albumArtistSort.value,
+    isCompilation: isCompilation.value
   };
 
   const mixed: AlbumMixedFlags = {
@@ -77,7 +148,13 @@ export function seedAlbumSnapshot(
     albumArtist: albumArtist.mixed,
     artist: artist.mixed,
     year: year.mixed,
-    genre: genre.mixed
+    totalDiscs: totalDiscs.mixed,
+    genre: genre.mixed,
+    label: label.mixed,
+    catalogNumber: catalogNumber.mixed,
+    releaseDate: releaseDate.mixed,
+    albumArtistSort: albumArtistSort.mixed,
+    isCompilation: isCompilation.mixed
   };
 
   return {
@@ -97,19 +174,25 @@ export function hasUnsavedAlbumChanges(values: AlbumTagValues, baseline: AlbumTa
   return ALBUM_TAG_FIELDS.some((field) => values[field] !== baseline[field]);
 }
 
-export class AlbumNumericTagError extends Error {
-  readonly field = 'year' as const;
+const ALBUM_NUMERIC_LABELS: Record<AlbumNumericField, string> = {
+  year: 'Year',
+  totalDiscs: 'Total discs'
+};
 
-  constructor() {
-    super('Year must be a positive whole number.');
+export class AlbumNumericTagError extends Error {
+  readonly field: AlbumNumericField;
+
+  constructor(field: AlbumNumericField = 'year') {
+    super(`${ALBUM_NUMERIC_LABELS[field]} must be a positive whole number.`);
+    this.field = field;
   }
 }
 
-function parseYear(raw: string): number | undefined {
+function parsePositiveInt(raw: string, field: AlbumNumericField): number | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   const parsed = /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : Number.NaN;
-  if (!Number.isFinite(parsed) || parsed <= 0) throw new AlbumNumericTagError();
+  if (!Number.isFinite(parsed) || parsed <= 0) throw new AlbumNumericTagError(field);
   return parsed;
 }
 
@@ -127,26 +210,32 @@ export function buildUpdateAlbumMetadataPayload(
     songIds: [...songIds]
   };
 
-  if (values.album !== baseline.album) {
-    payload.album = values.album.trim();
-  }
-  if (values.albumArtist !== baseline.albumArtist) {
-    payload.albumArtist = values.albumArtist.trim();
-  }
-  if (values.artist !== baseline.artist) {
-    payload.artist = values.artist.trim();
-  }
-  if (values.genre !== baseline.genre) {
-    payload.genre = values.genre.trim();
+  for (const field of ALBUM_STRING_FIELDS) {
+    if (values[field] !== baseline[field]) {
+      payload[field] = values[field].trim();
+    }
   }
 
   if (values.year !== baseline.year) {
-    const parsedYear = parseYear(values.year);
+    const parsedYear = parsePositiveInt(values.year, 'year');
     if (parsedYear !== undefined) {
       payload.year = parsedYear;
     } else if (baseline.year !== '') {
       payload.clearYear = true;
     }
+  }
+
+  if (values.totalDiscs !== baseline.totalDiscs) {
+    const parsedTotalDiscs = parsePositiveInt(values.totalDiscs, 'totalDiscs');
+    if (parsedTotalDiscs !== undefined) {
+      payload.totalDiscs = parsedTotalDiscs;
+    } else if (baseline.totalDiscs !== '') {
+      payload.clearTotalDiscs = true;
+    }
+  }
+
+  if (values.isCompilation !== baseline.isCompilation && values.isCompilation != null) {
+    payload.isCompilation = values.isCompilation;
   }
 
   return payload;

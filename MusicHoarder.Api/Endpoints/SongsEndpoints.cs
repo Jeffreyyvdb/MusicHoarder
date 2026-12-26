@@ -35,6 +35,11 @@ public static class SongsEndpoints
             .WithSummary("Dev: source vs current metadata + every provider attempt for one song.")
             .WithTags("Tracks");
         app.MapGet("/api/tracks/{id:int}/lyrics", GetTrackLyrics).WithName("GetTrackLyrics");
+        app.MapPut("/api/songs/{id:int}/lyrics", UpdateSongLyrics)
+            .WithName("UpdateSongLyrics")
+            .WithSummary("Manually save plain or synced LRC lyrics (or mark instrumental) for a track and queue library re-tagging.")
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/songs/{id:int}/lyrics/transcribe", TranscribeLyrics)
             .WithName("TranscribeLyrics")
             .WithSummary("Experimental: transcribe a song's audio via OpenAI Whisper into a synced LRC, stored separately from LRCLIB lyrics for comparison.")
@@ -2057,6 +2062,8 @@ public static class SongsEndpoints
             return Results.BadRequest(new { message = "Track number must be a positive integer." });
         if (request.DiscNumber is <= 0)
             return Results.BadRequest(new { message = "Disc number must be a positive integer." });
+        if (request.TotalDiscs is <= 0)
+            return Results.BadRequest(new { message = "Total discs must be a positive integer." });
 
         if (request.ClearYear && request.Year.HasValue)
             return Results.BadRequest(new { message = "Cannot set both year and clearYear." });
@@ -2064,6 +2071,8 @@ public static class SongsEndpoints
             return Results.BadRequest(new { message = "Cannot set both trackNumber and clearTrackNumber." });
         if (request.ClearDiscNumber && request.DiscNumber.HasValue)
             return Results.BadRequest(new { message = "Cannot set both discNumber and clearDiscNumber." });
+        if (request.ClearTotalDiscs && request.TotalDiscs.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both totalDiscs and clearTotalDiscs." });
 
         song.CaptureOriginalMetadata();
 
@@ -2087,8 +2096,26 @@ public static class SongsEndpoints
             song.DiscNumber = null;
         else if (request.DiscNumber.HasValue)
             song.DiscNumber = request.DiscNumber.Value;
+        if (request.ClearTotalDiscs)
+            song.TotalDiscs = null;
+        else if (request.TotalDiscs.HasValue)
+            song.TotalDiscs = request.TotalDiscs.Value;
         if (request.Genre is not null)
             song.Genre = request.Genre.TrimToNull();
+        if (request.Composer is not null)
+            song.Composer = request.Composer.TrimToNull();
+        if (request.Label is not null)
+            song.Label = request.Label.TrimToNull();
+        if (request.CatalogNumber is not null)
+            song.CatalogNumber = request.CatalogNumber.TrimToNull();
+        if (request.ReleaseDate is not null)
+            song.ReleaseDate = request.ReleaseDate.TrimToNull();
+        if (request.ArtistSort is not null)
+            song.ArtistSort = request.ArtistSort.TrimToNull();
+        if (request.AlbumArtistSort is not null)
+            song.AlbumArtistSort = request.AlbumArtistSort.TrimToNull();
+        if (request.IsCompilation.HasValue)
+            song.IsCompilation = request.IsCompilation.Value;
 
         // The lock below keeps enrichment away, and only matched tracks are built: a track nobody had
         // matched yet would otherwise never reach the library.
@@ -2113,7 +2140,15 @@ public static class SongsEndpoints
             song.Year,
             song.TrackNumber,
             song.DiscNumber,
+            song.TotalDiscs,
             song.Genre,
+            song.Composer,
+            song.Label,
+            song.CatalogNumber,
+            song.ReleaseDate,
+            song.ArtistSort,
+            song.AlbumArtistSort,
+            song.IsCompilation,
             song.EnrichmentStatus,
             song.LibraryBuildStatus,
             song.IsManuallyApproved,
@@ -2124,6 +2159,69 @@ public static class SongsEndpoints
                     song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
                     song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc)
                 : null,
+        });
+    }
+
+    internal static async Task<IResult> UpdateSongLyrics(
+        int id,
+        UpdateSongLyricsRequest request,
+        MusicHoarderDbContext db,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct = default)
+    {
+        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (song is null)
+            return Results.NotFound(new { message = $"Song with id {id} not found." });
+
+        if (!LibraryOwner.Owns(song.OwnerUserId))
+            return Results.Json(new { error = RouteHandlerBuilderExtensions.AdminRequired }, statusCode: StatusCodes.Status403Forbidden);
+
+        if (song.IsDeleted)
+            return Results.UnprocessableEntity(new { message = "Cannot edit lyrics for a deleted song." });
+
+        if (request.PlainLyrics is not null && request.PlainLyrics.Length > SongMetadata.MaxLyricsCharacters)
+            return Results.BadRequest(new { message = $"Plain lyrics must be {SongMetadata.MaxLyricsCharacters} characters or fewer." });
+
+        if (request.SyncedLyrics is not null && request.SyncedLyrics.Length > SongMetadata.MaxLyricsCharacters)
+            return Results.BadRequest(new { message = $"Synced lyrics must be {SongMetadata.MaxLyricsCharacters} characters or fewer." });
+
+        var isInstrumental = request.IsInstrumental == true;
+        if (isInstrumental)
+        {
+            song.IsInstrumental = true;
+            song.SetOfficialLyricsText(null, null);
+            song.LyricsStatus = LyricsStatus.Instrumental;
+            song.LyricsNextRecheckAfterUtc = null;
+        }
+        else
+        {
+            song.IsInstrumental = false;
+            song.SetOfficialLyricsText(request.SyncedLyrics, request.PlainLyrics);
+            song.LyricsStatus = song.SyncedLyrics is null && song.PlainLyrics is null
+                ? LyricsStatus.NotFound
+                : LyricsStatus.Fetched;
+            if (!string.IsNullOrWhiteSpace(song.SyncedLyrics))
+                song.LyricsNextRecheckAfterUtc = null;
+        }
+
+        song.PreferredLyricsSource = PreferredLyricsSource.Lrclib;
+
+        var retagQueued = song.RequeueForLyricsRetag(options.Value.StorageMode);
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            song.Id,
+            LyricsStatus = song.LyricsStatus.ToString(),
+            song.IsInstrumental,
+            Synced = song.SyncedLyrics,
+            Plain = song.PlainLyrics,
+            LyricsOrigin = song.LyricsOrigin.ToString(),
+            PreferredLyricsSource = song.PreferredLyricsSource.ToString(),
+            LyricsProvenance = song.LyricsProvenance.ToString(),
+            LyricsSyncStatus = song.LyricsSyncStatus.ToString(),
+            song.LibraryBuildStatus,
+            RetagQueued = retagQueued,
         });
     }
 
@@ -2437,6 +2535,12 @@ public static class SongsEndpoints
             copyright = song.Copyright,
             catalogNumber = song.CatalogNumber,
             upc = song.Upc,
+            label = song.Label,
+            releaseDate = song.ReleaseDate,
+            artistSort = song.ArtistSort,
+            albumArtistSort = song.AlbumArtistSort,
+            isCompilation = song.IsCompilation,
+            totalDiscs = song.TotalDiscs,
             originalMetadataCaptured = song.OriginalMetadataCaptured,
             source,
             current,

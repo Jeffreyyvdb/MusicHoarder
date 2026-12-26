@@ -145,14 +145,26 @@ describe('edit-album-sheet state & snapshot logic', () => {
       albumArtist: 'M83',
       artist: '',
       year: '2011',
-      genre: ''
+      totalDiscs: '',
+      genre: '',
+      label: '',
+      catalogNumber: '',
+      releaseDate: '',
+      albumArtistSort: '',
+      isCompilation: null
     });
     expect(snapshot.mixed).toEqual({
       album: false,
       albumArtist: false,
       artist: true,
       year: false,
-      genre: true
+      totalDiscs: false,
+      genre: true,
+      label: false,
+      catalogNumber: false,
+      releaseDate: false,
+      albumArtistSort: false,
+      isCompilation: false
     });
     expect(hasUnsavedAlbumChanges(snapshot.values, snapshot.baseline)).toBe(false);
   });
@@ -212,6 +224,64 @@ describe('edit-album-sheet state & snapshot logic', () => {
     const zero = { ...snapshot.values, year: '0' };
     expect(() =>
       buildUpdateAlbumMetadataPayload(snapshot.songIds, zero, snapshot.baseline)
+    ).toThrow(AlbumNumericTagError);
+  });
+
+  it('preserves mixed extended album fields when untouched and sends modified extended fields & clearTotalDiscs', () => {
+    const t1 = {
+      ...makeTrack({ id: 1, label: 'Parlophone', releaseDate: '2000-10-02', totalDiscs: 2 }),
+      catalogNumber: 'CDKIDA 1',
+      albumArtistSort: 'Radiohead',
+      isCompilation: true
+    };
+    const t2 = {
+      ...makeTrack({ id: 2, label: 'Capitol', releaseDate: '2000-10-02', totalDiscs: 2 }),
+      catalogNumber: 'CDKIDA 2',
+      albumArtistSort: 'Radiohead',
+      isCompilation: false
+    };
+
+    const snapshot = seedAlbumSnapshot([t1, t2]);
+    expect(snapshot.mixed.label).toBe(true);
+    expect(snapshot.mixed.catalogNumber).toBe(true);
+    expect(snapshot.mixed.isCompilation).toBe(true);
+    expect(snapshot.values.isCompilation).toBeNull();
+    expect(snapshot.values.releaseDate).toBe('2000-10-02');
+    expect(snapshot.values.totalDiscs).toBe('2');
+
+    // Clear shared totalDiscs and set albumArtistSort; untouched mixed label/catalogNumber/isCompilation omitted
+    const edited = {
+      ...snapshot.values,
+      totalDiscs: '',
+      albumArtistSort: 'Radiohead (UK)'
+    };
+    const payload = buildUpdateAlbumMetadataPayload(snapshot.songIds, edited, snapshot.baseline);
+    expect(payload).toEqual({
+      songIds: [1, 2],
+      albumArtistSort: 'Radiohead (UK)',
+      clearTotalDiscs: true
+    });
+
+    // Explicitly toggling mixed compilation sends isCompilation
+    const compPayload = buildUpdateAlbumMetadataPayload(
+      snapshot.songIds,
+      { ...snapshot.values, isCompilation: true },
+      snapshot.baseline
+    );
+    expect(compPayload).toEqual({
+      songIds: [1, 2],
+      isCompilation: true
+    });
+  });
+
+  it('throws AlbumNumericTagError for invalid totalDiscs input', () => {
+    const snapshot = seedAlbumSnapshot([makeTrack({ id: 1, totalDiscs: 2 })]);
+    expect(() =>
+      buildUpdateAlbumMetadataPayload(
+        snapshot.songIds,
+        { ...snapshot.values, totalDiscs: '0' },
+        snapshot.baseline
+      )
     ).toThrow(AlbumNumericTagError);
   });
 

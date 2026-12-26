@@ -158,6 +158,212 @@ public class TrackEditEndpointsTests
     }
 
     [Fact]
+    public async Task PatchMetadata_updates_extended_tags_and_total_discs_and_hydrates_in_enrichment_detail()
+    {
+        await using var db = CreateDbContext(withRebuildInterceptor: true);
+        var song = MakeSong(
+            sourcePath: "/source/kida.flac",
+            destinationPath: "/dest/Radiohead/Kid A/01 Everything.flac",
+            fileName: "01 Everything.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var request = new UpdateSongMetadataRequest(
+            Composer: "  Thom Yorke, Jonny Greenwood  ",
+            Label: "Parlophone",
+            CatalogNumber: "CDKIDA 1",
+            ReleaseDate: "2000-10-02",
+            ArtistSort: "Radiohead",
+            AlbumArtistSort: "Radiohead",
+            IsCompilation: true,
+            TotalDiscs: 2);
+
+        var result = await SongsEndpoints.UpdateSongMetadata(song.Id, request, db, default);
+
+        var ok = Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Equal("Thom Yorke, Jonny Greenwood", saved.Composer);
+        Assert.Equal("Parlophone", saved.Label);
+        Assert.Equal("CDKIDA 1", saved.CatalogNumber);
+        Assert.Equal("2000-10-02", saved.ReleaseDate);
+        Assert.Equal("Radiohead", saved.ArtistSort);
+        Assert.Equal("Radiohead", saved.AlbumArtistSort);
+        Assert.True(saved.IsCompilation);
+        Assert.Equal(2, saved.TotalDiscs);
+        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
+
+        var detailResult = await SongsEndpoints.GetEnrichmentDetail(
+            song.Id, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser));
+        var detailValue = Assert.IsAssignableFrom<IValueHttpResult>(detailResult);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(detailValue.Value);
+        Assert.Equal("Thom Yorke, Jonny Greenwood", json.GetProperty("composer").GetString());
+        Assert.Equal("Parlophone", json.GetProperty("label").GetString());
+        Assert.Equal("CDKIDA 1", json.GetProperty("catalogNumber").GetString());
+        Assert.Equal("2000-10-02", json.GetProperty("releaseDate").GetString());
+        Assert.Equal("Radiohead", json.GetProperty("artistSort").GetString());
+        Assert.Equal("Radiohead", json.GetProperty("albumArtistSort").GetString());
+        Assert.True(json.GetProperty("isCompilation").GetBoolean());
+        Assert.Equal(2, json.GetProperty("totalDiscs").GetInt32());
+    }
+
+    [Fact]
+    public async Task PatchMetadata_clears_total_discs_and_rejects_invalid_or_conflicting_total_discs()
+    {
+        await using var db = CreateDbContext(withRebuildInterceptor: true);
+        var song = MakeSong(
+            sourcePath: "/source/discs.flac",
+            destinationPath: "/dest/A/B/01.flac",
+            fileName: "01.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        song.TotalDiscs = 3;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var invalid = await SongsEndpoints.UpdateSongMetadata(
+            song.Id, new UpdateSongMetadataRequest(TotalDiscs: 0), db, default);
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(invalid).StatusCode);
+
+        var conflict = await SongsEndpoints.UpdateSongMetadata(
+            song.Id, new UpdateSongMetadataRequest(TotalDiscs: 2, ClearTotalDiscs: true), db, default);
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(conflict).StatusCode);
+
+        var cleared = await SongsEndpoints.UpdateSongMetadata(
+            song.Id, new UpdateSongMetadataRequest(ClearTotalDiscs: true), db, default);
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(cleared).StatusCode);
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Null(saved.TotalDiscs);
+        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
+    }
+
+    [Fact]
+    public async Task PutLyrics_saves_synced_and_plain_lyrics_queues_retag_and_returns_payload()
+    {
+        await using var db = CreateDbContext();
+        var song = MakeSong(
+            sourcePath: "/source/lyrics.flac",
+            destinationPath: "/dest/Radiohead/Kid A/01.flac",
+            fileName: "01.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        song.LyricsStatus = LyricsStatus.NotFound;
+        song.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            StorageMode = StorageMode.Folders,
+        });
+
+        var result = await SongsEndpoints.UpdateSongLyrics(
+            song.Id,
+            new UpdateSongLyricsRequest(
+                PlainLyrics: "Everything in its right place",
+                SyncedLyrics: "[00:15.00] Everything in its right place",
+                IsInstrumental: false),
+            db,
+            options,
+            default);
+
+        var ok = Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+
+        var valueResult = Assert.IsAssignableFrom<IValueHttpResult>(result);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(valueResult.Value);
+        Assert.Equal("Fetched", json.GetProperty("LyricsStatus").GetString());
+        Assert.False(json.GetProperty("IsInstrumental").GetBoolean());
+        Assert.Equal("[00:15.00] Everything in its right place", json.GetProperty("Synced").GetString());
+        Assert.Equal("Everything in its right place", json.GetProperty("Plain").GetString());
+        Assert.True(json.GetProperty("RetagQueued").GetBoolean());
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Equal(LyricsStatus.Fetched, saved.LyricsStatus);
+        Assert.Equal(false, saved.IsInstrumental);
+        Assert.Equal("[00:15.00] Everything in its right place", saved.SyncedLyrics);
+        Assert.Equal("Everything in its right place", saved.PlainLyrics);
+        Assert.Equal(PreferredLyricsSource.Lrclib, saved.PreferredLyricsSource);
+        Assert.NotNull(saved.LyricsTextChangedAtUtc);
+        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
+    }
+
+    [Fact]
+    public async Task PutLyrics_marks_instrumental_clears_text_and_queues_retag()
+    {
+        await using var db = CreateDbContext();
+        var song = MakeSong(
+            sourcePath: "/source/inst.flac",
+            destinationPath: "/dest/Radiohead/Kid A/05.flac",
+            fileName: "05.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        song.SyncedLyrics = "[00:01.00] Old line";
+        song.PlainLyrics = "Old line";
+        song.LyricsStatus = LyricsStatus.Fetched;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            StorageMode = StorageMode.Folders,
+        });
+
+        var result = await SongsEndpoints.UpdateSongLyrics(
+            song.Id,
+            new UpdateSongLyricsRequest(
+                PlainLyrics: "Ignored when instrumental",
+                SyncedLyrics: "[00:01.00] Ignored",
+                IsInstrumental: true),
+            db,
+            options,
+            default);
+
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Equal(LyricsStatus.Instrumental, saved.LyricsStatus);
+        Assert.Equal(true, saved.IsInstrumental);
+        Assert.Null(saved.SyncedLyrics);
+        Assert.Null(saved.PlainLyrics);
+        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
+    }
+
+    [Fact]
+    public async Task PutLyrics_rejects_oversized_lyrics_deleted_and_missing_songs()
+    {
+        await using var db = CreateDbContext();
+        var active = MakeSong("/source/a.flac", "a.flac");
+        var deleted = MakeSong("/source/b.flac", "b.flac");
+        deleted.DeletedAtUtc = DateTime.UtcNow;
+        db.Songs.AddRange(active, deleted);
+        await db.SaveChangesAsync();
+
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions());
+        var tooLong = new string('a', SongMetadata.MaxLyricsCharacters + 1);
+
+        var badPlain = await SongsEndpoints.UpdateSongLyrics(
+            active.Id, new UpdateSongLyricsRequest(PlainLyrics: tooLong), db, options, default);
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(badPlain).StatusCode);
+
+        var badSynced = await SongsEndpoints.UpdateSongLyrics(
+            active.Id, new UpdateSongLyricsRequest(SyncedLyrics: tooLong), db, options, default);
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(badSynced).StatusCode);
+
+        var deletedRes = await SongsEndpoints.UpdateSongLyrics(
+            deleted.Id, new UpdateSongLyricsRequest(PlainLyrics: "Hi"), db, options, default);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, Assert.IsAssignableFrom<IStatusCodeHttpResult>(deletedRes).StatusCode);
+
+        var missingRes = await SongsEndpoints.UpdateSongLyrics(
+            99999, new UpdateSongLyricsRequest(PlainLyrics: "Hi"), db, options, default);
+        Assert.Equal(StatusCodes.Status404NotFound, Assert.IsAssignableFrom<IStatusCodeHttpResult>(missingRes).StatusCode);
+    }
+
+    [Fact]
     public async Task PatchMetadata_clears_numeric_tags_when_clear_flags_are_set()
     {
         await using var db = CreateDbContext(withRebuildInterceptor: true);
