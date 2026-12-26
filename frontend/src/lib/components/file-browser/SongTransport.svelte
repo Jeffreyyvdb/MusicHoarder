@@ -9,12 +9,12 @@
     RotateCw,
     Shuffle
   } from '@lucide/svelte';
-  import type { Component, Snippet } from 'svelte';
+  import type { Snippet } from 'svelte';
   import { formatElapsed } from '#lib/formatters.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
-  import { formatSpeedTriggerAriaLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import Scrubber from './Scrubber.svelte';
+  import SongTransportSpeedMenu from './SongTransportSpeedMenu.svelte';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { repeatModeAnnouncement } from '#lib/announcements.ts';
@@ -29,9 +29,9 @@
   /**
    * The iOS Now Playing transport: the scrubber, the times UNDER it (elapsed at leading, time
    * remaining at trailing, a format capsule between), then previous / play-pause / next spaced
-   * across the width at 56 / 72 / 56pt. Shared by Now Playing and the public share page; parents
-   * control width and placement via a wrapper element. With `shuffle`, a five-button row: Shuffle
-   * at the leading edge and Repeat at the trailing edge, keeping play/pause centred.
+   * across the width at 56 / 72 / 56pt. Parents control width and placement via a wrapper
+   * element. With `shuffle`, a five-button row: Shuffle at the leading edge and Repeat at the
+   * trailing edge, keeping play/pause centred.
    */
   type Props = {
     /** Whether this transport's track is the one loaded in the player. */
@@ -40,29 +40,12 @@
     /** Track duration in seconds, shown before the track is loaded in the player. */
     fallbackDuration: number;
     onPlayToggle: () => void;
-    /** Scrubber, times and a single play/pause — the share page's fullscreen lyrics bar. */
-    minimal?: boolean;
     /** "FLAC", "MP3 320": the quality capsule centred between the times (Apple's Lossless badge). */
     format?: string | null;
-    /**
-     * Keep the speed capsule up at 1× too. For surfaces with no ⋯ menu to reach Playback speed
-     * from (the share page); Now Playing shows it only while a non-1× speed is on.
-     */
-    speedAlways?: boolean;
     /** Inside Now Playing: its menus take the dark media appearance and open above its z-60. */
     media?: boolean;
     /** Show the Shuffle toggle (Now Playing and multi-track album shares). */
     shuffle?: boolean;
-    /** Optional pre-play seek handler forwarded to Scrubber when `isActive` is false. */
-    onSeek?: (seconds: number) => void;
-    /** Optional pre-play Previous handler when `isActive` is false. */
-    onPrevious?: () => void;
-    /** Optional pre-play Next handler when `isActive` is false. */
-    onNext?: () => void;
-    /** Pre-play Shuffle state when `isActive` is false. */
-    shuffleActive?: boolean;
-    /** Optional pre-play Shuffle toggle handler when `isActive` is false. */
-    onShuffleToggle?: () => void;
     layout?: Snippet<[scrubber: Snippet, times: Snippet, buttons: Snippet]>;
   };
   const {
@@ -70,41 +53,28 @@
     isPlaying,
     fallbackDuration,
     onPlayToggle,
-    minimal = false,
     format = null,
-    speedAlways = false,
     media = false,
     shuffle = false,
-    onSeek,
-    onPrevious,
-    onNext,
-    shuffleActive = false,
-    onShuffleToggle,
     layout
   }: Props = $props();
 
   // Prev/next walk the active playback queue, so they only act while this track is the one loaded
-  // in the player unless the parent supplies pre-play callbacks (e.g. an album share before first
-  // play). Previous is otherwise always live (it restarts the first item), next while the queue or
-  // the radio can supply.
-  const canGoPrevious = $derived(isActive ? playerStore.hasPrevious : onPrevious != null);
-  const canGoNext = $derived(isActive ? playerStore.hasNext : onNext != null);
-  // Shuffle reorders this device's queue, so like prev/next it acts only on the loaded track
-  // unless the parent supplies a pre-play toggle.
-  const canShuffle = $derived(isActive ? playerStore.shuffleAvailable : onShuffleToggle != null);
-  const shuffleOn = $derived(
-    isActive ? canShuffle && playerStore.shuffle : Boolean(onShuffleToggle && shuffleActive)
-  );
+  // in the player. Previous is otherwise always live (it restarts the first item), next while the
+  // queue or the radio can supply.
+  const canGoPrevious = $derived(isActive && playerStore.hasPrevious);
+  const canGoNext = $derived(isActive && playerStore.hasNext);
+  // Shuffle reorders this device's queue, so like prev/next it acts only on the loaded track.
+  const canShuffle = $derived(isActive && playerStore.shuffleAvailable);
+  const shuffleOn = $derived(canShuffle && playerStore.shuffle);
   const canRepeat = $derived(isActive && playerStore.repeatAvailable);
   const repeatMode = $derived(canRepeat ? playerStore.repeat : 'off');
   const repeatOn = $derived(repeatMode !== 'off');
   const repeatLabel = $derived(repeatModeAnnouncement(repeatMode));
 
   // Not while the music plays on another device: the speed is this device's own (see
-  // `playerStore.speedAdjustable`).
-  const showSpeed = $derived(
-    playerStore.speedAdjustable && (speedAlways || playerStore.playbackRate !== 1)
-  );
+  // `playerStore.speedAdjustable`). Now Playing shows it only while a non-1× speed is on.
+  const showSpeed = $derived(playerStore.speedAdjustable && playerStore.playbackRate !== 1);
 
   const duration = $derived(
     isActive && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
@@ -116,64 +86,10 @@
   );
   const isBusy = $derived(isPlaybackBusy(effectiveStatus));
   const statusLabel = $derived(playbackStatusLabel(effectiveStatus));
-
-  let SpeedMenuComponent = $state.raw<Component<{ media?: boolean; open?: boolean }> | null>(null);
-  let speedMenuOpen = $state(false);
-  let speedMenuLoading = $state(false);
-
-  function openSpeedMenu() {
-    if (SpeedMenuComponent) {
-      speedMenuOpen = true;
-      return;
-    }
-    if (speedMenuLoading) return;
-    speedMenuLoading = true;
-    void import('./SongTransportSpeedMenu.svelte')
-      .then((mod) => {
-        SpeedMenuComponent = mod.default;
-        speedMenuOpen = true;
-      })
-      .catch(() => {})
-      .finally(() => {
-        speedMenuLoading = false;
-      });
-  }
 </script>
 
-{#snippet speedMenu()}
-  {#if SpeedMenuComponent}
-    <SpeedMenuComponent {media} bind:open={speedMenuOpen} />
-  {:else}
-    <!-- Lightweight trigger rendered until first click/keyboard open so bits-ui DropdownMenu
-         stays out of initial route bundles (e.g. /share/[token]). -->
-    <button
-      type="button"
-      class={cn(
-        "text-caption-1 focus-visible:ring-ring relative inline-flex min-h-5 items-center rounded-full px-2 py-0.5 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
-        playerStore.playbackRate === 1
-          ? cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
-          : 'bg-primary/15 text-primary'
-      )}
-      aria-haspopup="menu"
-      aria-expanded={speedMenuOpen}
-      aria-busy={speedMenuLoading || undefined}
-      aria-label={formatSpeedTriggerAriaLabel(playerStore.playbackRate)}
-      title="Playback speed"
-      onclick={openSpeedMenu}
-      onkeydown={(e) => {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          openSpeedMenu();
-        }
-      }}
-    >
-      {playerStore.playbackRate}×
-    </button>
-  {/if}
-{/snippet}
-
 {#snippet scrubber()}
-  <Scrubber {isActive} fallbackDuration={duration} {onSeek} />
+  <Scrubber {isActive} fallbackDuration={duration} />
 {/snippet}
 
 {#snippet times()}
@@ -209,7 +125,7 @@
         </span>
       {/if}
       {#if showSpeed}
-        {@render speedMenu()}
+        <SongTransportSpeedMenu {media} />
       {/if}
     </span>
     <span class="min-w-0 shrink-0 text-right">
@@ -220,156 +136,128 @@
 {/snippet}
 
 {#snippet buttons()}
-  {#if minimal}
-    <div class="mt-1 flex items-center justify-center">
+  <!-- Naked solid glyphs, no disc and no hover wash (a translucent circle reads as a smudge on
+     artwork); feedback is press-scale on the glyph itself. Evenly spread, like iOS. Below 300px
+     inline width, scale controls to 44px/56px. -->
+  <div class="@container mt-2 flex items-center justify-evenly" data-mh-rocker>
+    {#if shuffle}
+      <!-- On: a dot under the glyph (Spotify's), so the state is not colour alone, and the green
+         Now Playing keeps for live state (the liked heart's): its --primary is white there, since
+         the brand green cannot hold contrast over every cover. -->
       <Button
         variant="ghost"
         size="icon"
-        class={cn(transportGlyphClass, 'size-16')}
+        class={cn(
+          transportGlyphClass,
+          'relative size-11 disabled:opacity-30 @max-[300px]:size-[44px]',
+          shuffleOn &&
+            'text-[var(--np-liked,var(--primary))] hover:text-[var(--np-liked,var(--primary))]'
+        )}
         onclick={(e) => {
           blurAfterPointerClick(e);
-          onPlayToggle();
+          if (isActive) playerStore.toggleShuffle();
         }}
-        aria-label={transportPlayAriaLabel(effectiveStatus)}
+        disabled={!canShuffle}
+        aria-label="Shuffle"
+        aria-pressed={shuffleOn}
+        title={shuffleOn ? 'Shuffle on' : 'Shuffle off'}
       >
-        {#if isBusy}
-          <PlaybackSpinner class="size-9" />
-        {:else if effectiveStatus === 'failed'}
-          <RotateCw class="size-9" strokeWidth={2} />
-        {:else if effectiveStatus === 'playing'}
-          <Pause class="size-9" fill="currentColor" />
-        {:else}
-          <Play class="size-9 translate-x-0.5" fill="currentColor" />
+        <Shuffle class="size-6 @max-[300px]:size-[24px]" />
+        {#if shuffleOn}
+          <span
+            aria-hidden="true"
+            class="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current"
+          ></span>
         {/if}
       </Button>
-    </div>
-  {:else}
-    <!-- Naked solid glyphs, no disc and no hover wash (a translucent circle reads as a smudge on
-       artwork); feedback is press-scale on the glyph itself. Evenly spread, like iOS. Below 300px
-       inline width, scale controls to 44px/56px. -->
-    <div class="@container mt-2 flex items-center justify-evenly" data-mh-rocker>
-      {#if shuffle}
-        <!-- On: a dot under the glyph (Spotify's), so the state is not colour alone, and the green
-           Now Playing keeps for live state (the liked heart's): its --primary is white there, since
-           the brand green cannot hold contrast over every cover. -->
-        <Button
-          variant="ghost"
-          size="icon"
-          class={cn(
-            transportGlyphClass,
-            'relative size-11 disabled:opacity-30 @max-[300px]:size-[44px]',
-            shuffleOn &&
-              'text-[var(--np-liked,var(--primary))] hover:text-[var(--np-liked,var(--primary))]'
-          )}
-          onclick={(e) => {
-            blurAfterPointerClick(e);
-            if (isActive) playerStore.toggleShuffle();
-            else onShuffleToggle?.();
-          }}
-          disabled={!canShuffle}
-          aria-label="Shuffle"
-          aria-pressed={shuffleOn}
-          title={shuffleOn ? 'Shuffle on' : 'Shuffle off'}
-        >
-          <Shuffle class="size-6 @max-[300px]:size-[24px]" />
-          {#if shuffleOn}
-            <span
-              aria-hidden="true"
-              class="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current"
-            ></span>
-          {/if}
-        </Button>
+    {/if}
+    <Button
+      variant="ghost"
+      size="icon"
+      class={cn(transportGlyphClass, 'size-14 disabled:opacity-30 @max-[300px]:size-[44px]')}
+      onclick={(e) => {
+        blurAfterPointerClick(e);
+        if (isActive) playerStore.playPrevious();
+      }}
+      disabled={!canGoPrevious}
+      aria-label="Previous track"
+    >
+      <Rewind class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
+    </Button>
+    <Button
+      variant="ghost"
+      size="icon"
+      class={cn(transportGlyphClass, 'size-[72px] @max-[300px]:size-[56px]')}
+      onclick={(e) => {
+        blurAfterPointerClick(e);
+        onPlayToggle();
+      }}
+      aria-label={transportPlayAriaLabel(effectiveStatus)}
+    >
+      {#if isBusy}
+        <PlaybackSpinner class="size-11 @max-[300px]:size-[36px]" />
+      {:else if effectiveStatus === 'failed'}
+        <RotateCw class="size-11 @max-[300px]:size-[36px]" strokeWidth={2} />
+      {:else if effectiveStatus === 'playing'}
+        <Pause class="size-11 @max-[300px]:size-[36px]" fill="currentColor" />
+      {:else}
+        <Play class="size-11 translate-x-0.5 @max-[300px]:size-[36px]" fill="currentColor" />
       {/if}
+    </Button>
+    <Button
+      variant="ghost"
+      size="icon"
+      class={cn(transportGlyphClass, 'size-14 disabled:opacity-30 @max-[300px]:size-[44px]')}
+      onclick={(e) => {
+        blurAfterPointerClick(e);
+        if (isActive) playerStore.playNext();
+      }}
+      disabled={!canGoNext}
+      aria-label="Next track"
+    >
+      <FastForward class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
+    </Button>
+    {#if shuffle}
       <Button
         variant="ghost"
         size="icon"
-        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30 @max-[300px]:size-[44px]')}
+        class={cn(
+          transportGlyphClass,
+          'relative size-11 disabled:opacity-30 @max-[300px]:size-[44px]',
+          repeatOn &&
+            'text-[var(--np-liked,var(--primary))] hover:text-[var(--np-liked,var(--primary))]'
+        )}
         onclick={(e) => {
           blurAfterPointerClick(e);
-          if (isActive) playerStore.playPrevious();
-          else onPrevious?.();
+          if (!isActive) return;
+          const previous = playerStore.repeat;
+          playerStore.cycleRepeat();
+          if (playerStore.repeat !== previous) {
+            liveAnnouncer.announce(repeatModeAnnouncement(playerStore.repeat), {
+              politeness: 'polite',
+              channel: 'playback-repeat'
+            });
+          }
         }}
-        disabled={!canGoPrevious}
-        aria-label="Previous track"
+        disabled={!canRepeat}
+        data-active={repeatOn ? '' : undefined}
+        aria-label={repeatLabel}
+        title={repeatLabel}
       >
-        <Rewind class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        class={cn(transportGlyphClass, 'size-[72px] @max-[300px]:size-[56px]')}
-        onclick={(e) => {
-          blurAfterPointerClick(e);
-          onPlayToggle();
-        }}
-        aria-label={transportPlayAriaLabel(effectiveStatus)}
-      >
-        {#if isBusy}
-          <PlaybackSpinner class="size-11 @max-[300px]:size-[36px]" />
-        {:else if effectiveStatus === 'failed'}
-          <RotateCw class="size-11 @max-[300px]:size-[36px]" strokeWidth={2} />
-        {:else if effectiveStatus === 'playing'}
-          <Pause class="size-11 @max-[300px]:size-[36px]" fill="currentColor" />
+        {#if repeatMode === 'one'}
+          <Repeat1 class="size-6 @max-[300px]:size-[24px]" />
         {:else}
-          <Play class="size-11 translate-x-0.5 @max-[300px]:size-[36px]" fill="currentColor" />
+          <Repeat class="size-6 @max-[300px]:size-[24px]" />
+        {/if}
+        {#if repeatOn}
+          <span
+            aria-hidden="true"
+            class="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current"
+          ></span>
         {/if}
       </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30 @max-[300px]:size-[44px]')}
-        onclick={(e) => {
-          blurAfterPointerClick(e);
-          if (isActive) playerStore.playNext();
-          else onNext?.();
-        }}
-        disabled={!canGoNext}
-        aria-label="Next track"
-      >
-        <FastForward class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
-      </Button>
-      {#if shuffle}
-        <Button
-          variant="ghost"
-          size="icon"
-          class={cn(
-            transportGlyphClass,
-            'relative size-11 disabled:opacity-30 @max-[300px]:size-[44px]',
-            repeatOn &&
-              'text-[var(--np-liked,var(--primary))] hover:text-[var(--np-liked,var(--primary))]'
-          )}
-          onclick={(e) => {
-            blurAfterPointerClick(e);
-            if (!isActive) return;
-            const previous = playerStore.repeat;
-            playerStore.cycleRepeat();
-            if (playerStore.repeat !== previous) {
-              liveAnnouncer.announce(repeatModeAnnouncement(playerStore.repeat), {
-                politeness: 'polite',
-                channel: 'playback-repeat'
-              });
-            }
-          }}
-          disabled={!canRepeat}
-          data-active={repeatOn ? '' : undefined}
-          aria-label={repeatLabel}
-          title={repeatLabel}
-        >
-          {#if repeatMode === 'one'}
-            <Repeat1 class="size-6 @max-[300px]:size-[24px]" />
-          {:else}
-            <Repeat class="size-6 @max-[300px]:size-[24px]" />
-          {/if}
-          {#if repeatOn}
-            <span
-              aria-hidden="true"
-              class="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current"
-            ></span>
-          {/if}
-        </Button>
-      {/if}
-    </div>
-  {/if}
+    {/if}
+  </div>
 {/snippet}
 
 {#if layout}

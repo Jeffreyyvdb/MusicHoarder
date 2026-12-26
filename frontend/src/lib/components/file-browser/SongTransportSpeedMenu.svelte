@@ -12,7 +12,7 @@
 
   let {
     media = false,
-    open = $bindable(true),
+    open = $bindable(false),
     playback
   }: {
     media?: boolean;

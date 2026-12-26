@@ -101,7 +101,7 @@ describe('computeTrackGain', () => {
       { shuffleOn: false },
       { ...DEFAULT_NORMALIZATION_SETTINGS, enabled: false }
     );
-    expect(result).toEqual({ linearGain: 1, gainDb: 0, source: 'disabled' });
+    expect(result).toBe(1);
   });
 
   it('attenuates loud tracks using track gain in Track mode and album gain in Album mode', () => {
@@ -110,17 +110,14 @@ describe('computeTrackGain', () => {
       { shuffleOn: false, nextAlbum: 'Mastered Loud' },
       enabled({ mode: 'track' })
     );
-    expect(trackResult.source).toBe('track');
-    expect(trackResult.linearGain).toBeCloseTo(dbToLinear(-9.5), 5);
-    expect(trackResult.gainDb).toBeCloseTo(-9.5, 2);
+    expect(trackResult).toBeCloseTo(dbToLinear(-9.5), 5);
 
     const albumResult = computeTrackGain(
       loudTrack,
       { shuffleOn: true },
       enabled({ mode: 'album' })
     );
-    expect(albumResult.source).toBe('album');
-    expect(albumResult.linearGain).toBeCloseTo(dbToLinear(-8.0), 5);
+    expect(albumResult).toBeCloseTo(dbToLinear(-8.0), 5);
   });
 
   it('clamps positive gain to 1 / peak when preventClipping is enabled and allows full boost when off', () => {
@@ -130,16 +127,14 @@ describe('computeTrackGain', () => {
       { shuffleOn: false },
       enabled({ mode: 'track', preventClipping: true })
     );
-    expect(protectedGain.linearGain).toBeCloseTo(1.25, 5);
-    expect(protectedGain.gainDb).toBeCloseTo(1.94, 2);
+    expect(protectedGain).toBeCloseTo(1.25, 5);
 
     const unprotectedGain = computeTrackGain(
       quietTrack,
       { shuffleOn: false },
       enabled({ mode: 'track', preventClipping: false })
     );
-    expect(unprotectedGain.linearGain).toBeCloseTo(dbToLinear(6.0), 5);
-    expect(unprotectedGain.gainDb).toBeCloseTo(6.0, 2);
+    expect(unprotectedGain).toBeCloseTo(dbToLinear(6.0), 5);
   });
 
   it('falls back to track gain when album gain is missing and vice versa', () => {
@@ -149,23 +144,19 @@ describe('computeTrackGain', () => {
       replayGainTrackPeak: 0.95
     };
     const result = computeTrackGain(trackOnly, { shuffleOn: false }, enabled({ mode: 'album' }));
-    expect(result.source).toBe('track');
-    expect(result.linearGain).toBeCloseTo(dbToLinear(-3.0), 5);
+    expect(result).toBeCloseTo(dbToLinear(-3.0), 5);
   });
 
   it('applies untagged fallback pre-amp (default -4.0 dB) when a track has no ReplayGain tags', () => {
     const untagged: LoudnessMetadata = { album: 'Unknown' };
     const defaultFallback = computeTrackGain(untagged, { shuffleOn: false }, enabled());
-    expect(defaultFallback.source).toBe('fallback');
-    expect(defaultFallback.gainDb).toBeCloseTo(-4.0, 2);
-    expect(defaultFallback.linearGain).toBeCloseTo(dbToLinear(-4.0), 5);
+    expect(defaultFallback).toBeCloseTo(dbToLinear(-4.0), 5);
 
     const customFallback = computeTrackGain(
       untagged,
       { shuffleOn: false },
       enabled({ untaggedPreampDb: -6.5 })
     );
-    expect(customFallback.source).toBe('fallback');
-    expect(customFallback.linearGain).toBeCloseTo(dbToLinear(-6.5), 5);
+    expect(customFallback).toBeCloseTo(dbToLinear(-6.5), 5);
   });
 });

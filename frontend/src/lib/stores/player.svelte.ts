@@ -568,7 +568,7 @@ function trackGainFor(song: PlayerSong, index: number): number {
     song,
     { shuffleOn, previousAlbum, nextAlbum },
     playbackSettingsStore.current
-  ).linearGain;
+  );
 }
 
 function nativeTrack(song: PlayerSong, index = queueIndex): NativeTrack {

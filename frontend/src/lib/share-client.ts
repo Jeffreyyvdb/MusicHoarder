@@ -62,27 +62,16 @@ export type ShareLoadErrorKind = 'not_found' | 'transient';
 
 export class ShareLoadError extends Error {
   readonly kind: ShareLoadErrorKind;
-  readonly status: number | null;
 
-  constructor(kind: ShareLoadErrorKind, message: string, status: number | null = null) {
+  constructor(kind: ShareLoadErrorKind, message: string) {
     super(message);
     this.name = 'ShareLoadError';
     this.kind = kind;
-    this.status = status;
   }
 }
 
 export function classifyShareLoadError(error: unknown): ShareLoadErrorKind {
-  if (error instanceof ShareLoadError) return error.kind;
-  const status =
-    typeof error === 'object' &&
-    error !== null &&
-    'status' in error &&
-    typeof error.status === 'number'
-      ? error.status
-      : null;
-  if (status === 404 || status === 410) return 'not_found';
-  return 'transient';
+  return error instanceof ShareLoadError ? error.kind : 'transient';
 }
 
 /**
@@ -106,17 +95,9 @@ export async function fetchSharePayload(
   }
   if (!response.ok) {
     if (response.status === 404 || response.status === 410) {
-      throw new ShareLoadError(
-        'not_found',
-        'This share link does not exist or has been revoked.',
-        response.status
-      );
+      throw new ShareLoadError('not_found', 'This share link does not exist or has been revoked.');
     }
-    throw new ShareLoadError(
-      'transient',
-      `Could not load this share link (${response.status}).`,
-      response.status
-    );
+    throw new ShareLoadError('transient', `Could not load this share link (${response.status}).`);
   }
   return (await response.json()) as SharePayload;
 }
