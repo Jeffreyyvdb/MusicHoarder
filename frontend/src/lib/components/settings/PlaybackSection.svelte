@@ -88,15 +88,27 @@
         >
           Preset
         </span>
-        <button
-          type="button"
-          disabled={eqDisabled || eqAlreadyFlat}
-          onclick={() => playbackSettingsStore.resetEqualizer()}
-          class="text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-secondary focus-visible:ring-ring inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <RotateCcw class="size-3.5" aria-hidden="true" />
-          Reset to Flat
-        </button>
+        <div class="flex items-center gap-2">
+          {#if playbackSettingsStore.canUndoEqualizerReset}
+            <button
+              type="button"
+              disabled={eqDisabled}
+              onclick={() => playbackSettingsStore.undoEqualizerReset()}
+              class="focus-ring text-primary enabled:hover:bg-secondary inline-flex min-h-8 cursor-pointer items-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Undo
+            </button>
+          {/if}
+          <button
+            type="button"
+            disabled={eqDisabled || eqAlreadyFlat}
+            onclick={() => playbackSettingsStore.resetEqualizer()}
+            class="focus-ring text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-secondary inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <RotateCcw class="size-3.5" aria-hidden="true" />
+            Reset to Flat
+          </button>
+        </div>
       </div>
 
       <div
@@ -107,8 +119,9 @@
       >
         {#each EQUALIZER_PRESETS as preset (preset.id)}
           {@const active = playbackSettingsStore.equalizerPreset === preset.id}
-          {@const isCustomOnly = preset.id === 'custom' && !active}
-          {#if !isCustomOnly}
+          {@const showPresetChip =
+            preset.id !== 'custom' || active || playbackSettingsStore.hasCustomEqualizer}
+          {#if showPresetChip}
             <button
               type="button"
               role="radio"
@@ -116,7 +129,7 @@
               disabled={eqDisabled}
               onclick={() => playbackSettingsStore.setEqualizerPreset(preset.id)}
               class={cn(
-                'focus-visible:ring-ring min-h-8 cursor-pointer rounded-lg px-3 py-1 text-xs font-medium transition-all duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-9',
+                'focus-ring min-h-8 cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-9',
                 active
                   ? 'bg-primary text-primary-foreground shadow-xs'
                   : cn('bg-secondary text-muted-foreground', !eqDisabled && 'hover:text-foreground')
@@ -131,11 +144,12 @@
 
     <div
       data-slot="grouped-list-row"
-      class="relative flex w-full flex-col gap-2 px-3 py-3.5 sm:px-4"
+      class="relative flex w-full items-stretch px-3 py-3.5 sm:px-4"
     >
       <div
+        data-testid="eq-db-axis"
         class={cn(
-          'text-muted-foreground flex items-center justify-between text-[0.6875rem] font-medium tabular-nums select-none',
+          'text-muted-foreground flex shrink-0 flex-col items-end justify-between py-7 pr-2.5 text-[0.6875rem] leading-none font-medium tabular-nums select-none',
           eqDisabled && 'opacity-40'
         )}
         aria-hidden="true"
@@ -145,54 +159,72 @@
         <span>{EQUALIZER_MIN_DB} dB</span>
       </div>
 
-      <div
-        class="grid grid-cols-10 gap-0.5 sm:gap-2"
-        role="group"
-        aria-label="Equalizer frequency bands"
-      >
-        {#each EQUALIZER_BANDS as band (band.frequency)}
-          {@const gain = playbackSettingsStore.equalizerBands[band.index] ?? 0}
-          <div class="flex min-w-0 flex-col items-center gap-1.5">
-            <span
-              data-testid="eq-band-value-{band.frequency}"
-              class={cn(
-                'text-[0.625rem] leading-none font-medium tabular-nums select-none sm:text-[0.6875rem]',
-                eqDisabled
-                  ? 'text-muted-foreground-dim'
-                  : gain !== 0
-                    ? 'text-foreground'
-                    : 'text-muted-foreground'
-              )}
-            >
-              {formatBandDb(gain)}
-            </span>
+      <div class="relative min-w-0 flex-1">
+        <div
+          data-testid="eq-zero-line"
+          aria-hidden="true"
+          class={cn(
+            'bg-separator pointer-events-none absolute top-1/2 right-0 left-0 z-0 h-(--hairline) -translate-y-1/2',
+            eqDisabled && 'opacity-40'
+          )}
+        ></div>
 
-            <div class="flex h-36 w-full items-center justify-center">
-              <input
-                type="range"
-                min={EQUALIZER_MIN_DB}
-                max={EQUALIZER_MAX_DB}
-                step={EQUALIZER_STEP_DB}
-                value={gain}
-                disabled={eqDisabled}
-                aria-label="{band.label} equalizer band"
-                aria-valuetext="{formatBandDb(gain)} dB"
-                oninput={(event) => handleBandInput(band.index, event)}
-                class="accent-primary h-32 w-6 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                style="writing-mode: vertical-lr; direction: rtl;"
-              />
+        <div
+          class="no-scrollbar relative z-10 flex overflow-x-auto overflow-y-hidden pr-4 sm:grid sm:grid-cols-10 sm:gap-1 sm:overflow-x-visible sm:pr-0 pointer-coarse:flex pointer-coarse:overflow-x-auto pointer-coarse:overflow-y-hidden pointer-coarse:pr-4"
+          role="group"
+          aria-label="Equalizer frequency bands"
+        >
+          {#each EQUALIZER_BANDS as band (band.frequency)}
+            {@const gain = playbackSettingsStore.equalizerBands[band.index] ?? 0}
+            <div
+              class="flex w-11 shrink-0 flex-col items-center sm:w-auto sm:min-w-0 pointer-coarse:w-11 pointer-coarse:shrink-0"
+            >
+              <span
+                data-testid="eq-band-value-{band.frequency}"
+                class={cn(
+                  'flex h-6 items-center justify-center text-[0.6875rem] leading-none font-medium tabular-nums select-none',
+                  eqDisabled
+                    ? 'text-muted-foreground-dim'
+                    : gain !== 0
+                      ? 'text-foreground'
+                      : 'text-muted-foreground'
+                )}
+              >
+                {formatBandDb(gain)}
+              </span>
+
+              <div class="flex h-36 w-full items-center justify-center">
+                <input
+                  type="range"
+                  min={EQUALIZER_MIN_DB}
+                  max={EQUALIZER_MAX_DB}
+                  step={EQUALIZER_STEP_DB}
+                  value={gain}
+                  disabled={eqDisabled}
+                  aria-label="{band.label} equalizer band"
+                  aria-valuetext="{formatBandDb(gain)} dB"
+                  oninput={(event) => handleBandInput(band.index, event)}
+                  class="accent-primary focus-ring h-32 w-11 cursor-pointer touch-none disabled:cursor-not-allowed disabled:opacity-40 sm:w-8 pointer-coarse:w-11"
+                  style="writing-mode: vertical-lr; direction: rtl;"
+                />
+              </div>
+
+              <span
+                class={cn(
+                  'flex h-6 items-center justify-center text-[0.6875rem] leading-none font-medium tabular-nums select-none',
+                  eqDisabled ? 'text-muted-foreground-dim' : 'text-muted-foreground'
+                )}
+              >
+                {band.shortLabel}
+              </span>
             </div>
+          {/each}
+        </div>
 
-            <span
-              class={cn(
-                'text-[0.625rem] leading-none font-medium tabular-nums select-none sm:text-[0.6875rem]',
-                eqDisabled ? 'text-muted-foreground-dim' : 'text-muted-foreground'
-              )}
-            >
-              {band.shortLabel}
-            </span>
-          </div>
-        {/each}
+        <div
+          aria-hidden="true"
+          class="from-card pointer-events-none absolute top-0 right-0 bottom-0 z-20 w-7 bg-linear-to-l to-transparent sm:hidden pointer-coarse:block"
+        ></div>
       </div>
     </div>
   </GroupedList.Section>

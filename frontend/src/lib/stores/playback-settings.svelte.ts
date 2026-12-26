@@ -6,6 +6,7 @@ import {
   FLAT_EQUALIZER_BANDS,
   getPresetBands,
   isBuiltInPreset,
+  isFlatEqualizer,
   normalizeEqualizerBands,
   VALID_EQUALIZER_PRESETS,
   type EqualizerBands,
@@ -34,6 +35,11 @@ const VALID_MODES = new Set<NormalizationMode>(['auto', 'track', 'album']);
 
 type ChangeListener = (settings: PlaybackNormalizationSettings) => void;
 type EqualizerChangeListener = (settings: EqualizerSettings) => void;
+
+interface EqualizerUndoSnapshot {
+  preset: EqualizerPresetId;
+  bands: EqualizerBands;
+}
 
 /** The object stored under `key`, or null when there is none that can be read. */
 function readObject<T>(storage: Storage | null, key: string): Partial<T> | null {
@@ -87,7 +93,8 @@ function readStoredEqualizer(storage: Storage | null): EqualizerSettings {
   if (!parsed) {
     return {
       ...DEFAULT_EQUALIZER_SETTINGS,
-      bands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands
+      bands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands,
+      customBands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands
     };
   }
   const preset: EqualizerPresetId =
@@ -100,11 +107,17 @@ function readStoredEqualizer(storage: Storage | null): EqualizerSettings {
     : isBuiltInPreset(preset)
       ? getPresetBands(preset)
       : ([...FLAT_EQUALIZER_BANDS] as EqualizerBands);
+  const customBands = Array.isArray(parsed.customBands)
+    ? normalizeEqualizerBands(parsed.customBands)
+    : preset === 'custom'
+      ? ([...bands] as EqualizerBands)
+      : ([...FLAT_EQUALIZER_BANDS] as EqualizerBands);
   return {
     enabled:
       typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_EQUALIZER_SETTINGS.enabled,
     preset,
-    bands
+    bands,
+    customBands
   };
 }
 
@@ -132,6 +145,8 @@ let preserveAlbumGapless = $state(initialTransitions.preserveAlbumGapless);
 let equalizerEnabled = $state(initialEq.enabled);
 let equalizerPreset = $state<EqualizerPresetId>(initialEq.preset);
 let equalizerBands = $state<EqualizerBands>(initialEq.bands);
+let equalizerCustomBands = $state<EqualizerBands>(initialEq.customBands);
+let equalizerResetUndo = $state<EqualizerUndoSnapshot | null>(null);
 
 const listeners = new Set<ChangeListener>();
 const equalizerListeners = new Set<EqualizerChangeListener>();
@@ -148,7 +163,8 @@ function equalizerSnapshot(): EqualizerSettings {
   return {
     enabled: equalizerEnabled,
     preset: equalizerPreset,
-    bands: [...equalizerBands] as EqualizerBands
+    bands: [...equalizerBands] as EqualizerBands,
+    customBands: [...equalizerCustomBands] as EqualizerBands
   };
 }
 
@@ -218,6 +234,15 @@ export const playbackSettingsStore = {
   get equalizerBands(): readonly number[] {
     return equalizerBands;
   },
+  get equalizerCustomBands(): readonly number[] {
+    return equalizerCustomBands;
+  },
+  get hasCustomEqualizer(): boolean {
+    return !isFlatEqualizer(equalizerCustomBands);
+  },
+  get canUndoEqualizerReset(): boolean {
+    return equalizerResetUndo !== null;
+  },
   get equalizer(): EqualizerSettings {
     return equalizerSnapshot();
   },
@@ -270,13 +295,18 @@ export const playbackSettingsStore = {
       const nextBands = getPresetBands(preset);
       const bandsChanged = nextBands.some((gain, i) => equalizerBands[i] !== gain);
       if (equalizerPreset === preset && !bandsChanged) return;
+      equalizerResetUndo = null;
       equalizerPreset = preset;
       equalizerBands = nextBands;
       persistEqualizerAndNotify();
       return;
     }
-    if (equalizerPreset === preset) return;
+    const nextBands = [...equalizerCustomBands] as EqualizerBands;
+    const bandsChanged = nextBands.some((gain, i) => equalizerBands[i] !== gain);
+    if (equalizerPreset === preset && !bandsChanged) return;
+    equalizerResetUndo = null;
     equalizerPreset = preset;
+    equalizerBands = nextBands;
     persistEqualizerAndNotify();
   },
   setEqualizerBand(index: number, gainDb: number) {
@@ -285,15 +315,32 @@ export const playbackSettingsStore = {
     if (equalizerBands[index] === clamped && equalizerPreset === 'custom') return;
     const nextBands = [...equalizerBands] as EqualizerBands;
     nextBands[index] = clamped;
+    equalizerResetUndo = null;
     equalizerBands = nextBands;
+    equalizerCustomBands = [...nextBands] as EqualizerBands;
     equalizerPreset = 'custom';
     persistEqualizerAndNotify();
   },
   resetEqualizer() {
     const alreadyFlat = equalizerPreset === 'flat' && equalizerBands.every((gain) => gain === 0);
     if (alreadyFlat) return;
+    equalizerResetUndo = {
+      preset: equalizerPreset,
+      bands: [...equalizerBands] as EqualizerBands
+    };
     equalizerPreset = 'flat';
     equalizerBands = [...FLAT_EQUALIZER_BANDS] as EqualizerBands;
+    persistEqualizerAndNotify();
+  },
+  undoEqualizerReset() {
+    if (!equalizerResetUndo) return;
+    const { preset, bands } = equalizerResetUndo;
+    equalizerResetUndo = null;
+    equalizerPreset = preset;
+    equalizerBands = [...bands] as EqualizerBands;
+    if (preset === 'custom') {
+      equalizerCustomBands = [...bands] as EqualizerBands;
+    }
     persistEqualizerAndNotify();
   },
   subscribe(listener: ChangeListener): () => void {
@@ -323,6 +370,8 @@ export const playbackSettingsStore = {
     equalizerEnabled = nextEq.enabled;
     equalizerPreset = nextEq.preset;
     equalizerBands = nextEq.bands;
+    equalizerCustomBands = nextEq.customBands;
+    equalizerResetUndo = null;
   },
   /** Resets to defaults and removes the stored keys, without notifying listeners. */
   resetForTest() {
