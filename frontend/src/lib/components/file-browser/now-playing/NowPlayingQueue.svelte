@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ListMusic, Menu, Repeat, Repeat1 } from '@lucide/svelte';
+  import { ListMusic, ListPlus, Menu, Repeat, Repeat1 } from '@lucide/svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
@@ -10,6 +10,7 @@
   } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
   import { REMOVE_FROM_QUEUE_ICON } from '#lib/queue/queue-actions.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
@@ -23,7 +24,8 @@
     formatQueueClearAnnouncement,
     formatQueueMoveAnnouncement,
     formatQueueRemoveAnnouncement,
-    formatQueueRestoreAnnouncement
+    formatQueueRestoreAnnouncement,
+    hasSaveableQueueSong
   } from './queue-row-actions.ts';
 
   /**
@@ -42,8 +44,10 @@
   type Props = {
     /** At lg the queue is the right column; on a phone it is the middle of the player. */
     wide?: boolean;
+    /** Opens the Save queue as playlist sheet when offered by the host. */
+    onSaveAsPlaylist?: () => void;
   };
-  const { wide = false }: Props = $props();
+  const { wide = false, onSaveAsPlaylist }: Props = $props();
 
   const LIST_ROWS = 100;
   let listRows = $state(LIST_ROWS);
@@ -55,6 +59,13 @@
   const addedFrom = $derived(playerStore.upNextAddedFrom);
   const addedEnd = $derived(addedFrom + playerStore.upNextAdded);
   const editable = $derived(playerStore.queueEditable);
+  const online = $derived(offlineStore.canMutate);
+  const canSaveAsPlaylist = $derived(
+    Boolean(onSaveAsPlaylist) &&
+      online &&
+      editable &&
+      hasSaveableQueueSong(current, () => playerStore.upNext)
+  );
   const shown = $derived(Math.min(upNextLength, Math.max(addedEnd, 0) + listRows));
   const shownLoop = $derived(
     upNextLength > shown
@@ -286,14 +297,26 @@
       >
         Now playing
       </h3>
-      {#if repeat === 'one'}
-        <span
-          class="text-footnote inline-flex shrink-0 items-center gap-1.5 font-medium text-[var(--np-liked,var(--primary))]"
-        >
-          <Repeat1 class="size-3.5 shrink-0" aria-hidden="true" />
-          Repeating this song
-        </span>
-      {/if}
+      <div class="flex shrink-0 items-center gap-2">
+        {#if repeat === 'one'}
+          <span
+            class="text-footnote inline-flex shrink-0 items-center gap-1.5 font-medium text-[var(--np-liked,var(--primary))]"
+          >
+            <Repeat1 class="size-3.5 shrink-0" aria-hidden="true" />
+            Repeating this song
+          </span>
+        {/if}
+        {#if canSaveAsPlaylist}
+          <button
+            type="button"
+            class="text-footnote focus-visible:ring-ring bg-secondary pointer-fine:hover:bg-secondary-hover relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium after:absolute after:-inset-x-1 after:-inset-y-1.5 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden"
+            onclick={onSaveAsPlaylist}
+          >
+            <ListPlus class="size-4 shrink-0" aria-hidden="true" />
+            <span>Save as playlist</span>
+          </button>
+        {/if}
+      </div>
     </div>
     <div class="flex h-16 items-center gap-3 px-4 md:h-14">
       {@render coverAndText(current)}
