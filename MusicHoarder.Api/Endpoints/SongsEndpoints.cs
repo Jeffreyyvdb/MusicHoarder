@@ -1251,6 +1251,40 @@ public static class SongsEndpoints
         null;
 
     /// <summary>
+    /// Single-stat variant of <see cref="ResolveAudioFilePath(string?, string?)"/> that returns a
+    /// populated <see cref="FileInfo"/> (so callers can read <see cref="FileInfo.Length"/> without a
+    /// second stat syscall), falling back to <paramref name="sourcePath"/> only when the destination
+    /// file is absent.
+    /// </summary>
+    internal static FileInfo? ResolveAudioFileInfo(string? destinationPath, string? sourcePath)
+    {
+        if (TryStatExistingFile(destinationPath) is { } destInfo)
+            return destInfo;
+
+        if (!string.Equals(sourcePath, destinationPath, StringComparison.Ordinal)
+            && TryStatExistingFile(sourcePath) is { } sourceInfo)
+            return sourceInfo;
+
+        return null;
+    }
+
+    private static FileInfo? TryStatExistingFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return null;
+
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? info : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Range-enabled audio stream for a song row the caller has already loaded and authorized
     /// (also used by the anonymous share endpoints, which do their own token-based scoping).
     /// </summary>
