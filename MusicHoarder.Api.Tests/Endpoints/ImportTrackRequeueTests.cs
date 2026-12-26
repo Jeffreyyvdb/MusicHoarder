@@ -358,7 +358,7 @@ public class ImportTrackRequeueTests
             DeezerId, "Harder, Better, Faster, Stronger", "Daft Punk", "Discovery", 2001, 4, 224_000, deezerIsrc);
         return ImportEndpoints.ImportTrack(
             body, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new JobManager(), deezer,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),
             default);
     }
 }

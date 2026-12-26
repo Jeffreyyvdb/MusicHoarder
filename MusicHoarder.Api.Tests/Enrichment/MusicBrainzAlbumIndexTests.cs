@@ -141,9 +141,8 @@ public sealed class MusicBrainzAlbumIndexTests
     [Fact]
     public async Task CancelledCaller_DoesNotLeakInFlightEntryOrReplayStaleFault()
     {
-        // Default TCS runs continuations synchronously so SetException completes LoadAndCleanupAsync's
-        // finally block deterministically before the retry call below.
-        var firstGate = new TaskCompletionSource<IReadOnlyList<MusicBrainzRecording>?>();
+        var firstGate = new TaskCompletionSource<IReadOnlyList<MusicBrainzRecording>?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         var call = 0;
         var svc = new StubMbService
         {
@@ -168,7 +167,9 @@ public sealed class MusicBrainzAlbumIndexTests
 
         // The abandoned first fetch later faults with a rate limit; _inFlight must still be cleaned up
         // so the next caller retries cleanly rather than replaying the stale fault.
+        var siblingTask = index.GetRecordingsAsync("Artist", "Album");
         firstGate.SetException(new ProviderRateLimitedException(TimeSpan.FromSeconds(2)));
+        await Assert.ThrowsAsync<ProviderRateLimitedException>(() => siblingTask);
 
         var retry = await index.GetRecordingsAsync("Artist", "Album");
         Assert.Single(retry);
@@ -259,7 +260,7 @@ public sealed class MusicBrainzAlbumIndexTests
         var handler = new FakeJsonHandler(json);
         var service = new MusicBrainzWebService(
             new HttpClient(handler) { BaseAddress = new Uri("https://musicbrainz.example.test/ws/2/") },
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MusicBrainzRequestsPerSecond = 1000 }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { MusicBrainzRequestsPerSecond = 1000 }),
             NullLogger<MusicBrainzWebService>.Instance);
 
         var recordings = await service.LookupReleaseRecordingsAsync("rel-99");
@@ -291,7 +292,7 @@ public sealed class MusicBrainzAlbumIndexTests
     }
 
     private static MusicBrainzWebEnrichmentProvider CreateProvider(IMusicBrainzWebService svc, MusicBrainzAlbumIndex index) =>
-        new(svc, Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), NullLogger<MusicBrainzWebEnrichmentProvider>.Instance, index);
+        new(svc, new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()), NullLogger<MusicBrainzWebEnrichmentProvider>.Instance, index);
 
     private static MusicBrainzRecording Rec(string id, string title, string artist, string releaseId, string album, int lengthMs) =>
         new(id, title, artist, artist, releaseId, album, 2020, null, lengthMs, Score: 100);

@@ -22,11 +22,13 @@ public sealed record SmartTrackRow(
     DateTime IndexedAtUtc,
     DateTime? LikedAtUtc,
     int PlayCount,
-    DateTime? LastPlayedAtUtc);
+    DateTime? LastPlayedAtUtc,
+    int? Rating = null);
 
 public sealed record SmartPlaylistEvaluationResult(
     IReadOnlyList<int> SongIds,
     int TotalMatchCount,
+    int IncludedCount,
     IReadOnlyList<SmartTrackRow> SampleTracks);
 
 /// <summary>
@@ -65,7 +67,8 @@ public static class SmartPlaylistEvaluator
                 s.IndexedAtUtc,
                 s.LikedAtUtc,
                 s.PlayCount,
-                s.LastPlayedAtUtc))
+                s.LastPlayedAtUtc,
+                s.Rating))
             .ToListAsync(ct);
 
         if (scope.GrantedSlices.Count == 0)
@@ -89,6 +92,7 @@ public static class SmartPlaylistEvaluator
                     s.IndexedAtUtc,
                     null,
                     0,
+                    null,
                     null))
                 .ToListAsync(ct);
             grantedRaw.AddRange(sliceRows);
@@ -108,7 +112,7 @@ public static class SmartPlaylistEvaluator
         [
             .. ownRows,
             .. grantedRaw.Select(row => states.TryGetValue(row.Id, out var state)
-                ? row with { LikedAtUtc = state.LikedAtUtc, PlayCount = state.PlayCount, LastPlayedAtUtc = state.LastPlayedAtUtc }
+                ? row with { LikedAtUtc = state.LikedAtUtc, PlayCount = state.PlayCount, LastPlayedAtUtc = state.LastPlayedAtUtc, Rating = state.Rating }
                 : row),
         ];
     }
@@ -138,7 +142,8 @@ public static class SmartPlaylistEvaluator
                 s.IndexedAtUtc,
                 s.LikedAtUtc,
                 s.PlayCount,
-                s.LastPlayedAtUtc))
+                s.LastPlayedAtUtc,
+                s.Rating))
             .ToListAsync(ct);
     }
 
@@ -161,7 +166,7 @@ public static class SmartPlaylistEvaluator
         var songIds = limited.Select(t => t.Id).ToList();
         var samples = sampleLimit > 0 ? limited.Take(sampleLimit).ToList() : [];
 
-        return new SmartPlaylistEvaluationResult(songIds, limited.Count, samples);
+        return new SmartPlaylistEvaluationResult(songIds, matched.Count, limited.Count, samples);
     }
 
     private static bool MatchesGroup(
@@ -200,6 +205,7 @@ public static class SmartPlaylistEvaluator
             "year" => MatchesNullableInt(track.Year, node.Operator, node.Value),
             "durationSeconds" => MatchesNullableInt(track.DurationSeconds, node.Operator, node.Value),
             "playCount" => MatchesNullableInt(track.PlayCount, node.Operator, node.Value),
+            "rating" => MatchesNullableInt(track.Rating, node.Operator, node.Value),
             "acquiredAtUtc" => MatchesDate(track.AcquiredAtUtc, node.Operator, node.Value, utcNow),
             "indexedAtUtc" => MatchesDate(track.IndexedAtUtc, node.Operator, node.Value, utcNow),
             "likedAtUtc" => MatchesDate(track.LikedAtUtc, node.Operator, node.Value, utcNow),
@@ -326,6 +332,9 @@ public static class SmartPlaylistEvaluator
             "playCount" => desc
                 ? rows.OrderByDescending(r => r.PlayCount)
                 : rows.OrderBy(r => r.PlayCount),
+            "rating" => desc
+                ? rows.OrderByDescending(r => r.Rating.HasValue).ThenByDescending(r => r.Rating ?? int.MinValue)
+                : rows.OrderByDescending(r => r.Rating.HasValue).ThenBy(r => r.Rating ?? int.MaxValue),
             "indexedAtUtc" => desc
                 ? rows.OrderByDescending(r => r.IndexedAtUtc)
                 : rows.OrderBy(r => r.IndexedAtUtc),

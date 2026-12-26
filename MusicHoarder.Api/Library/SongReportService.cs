@@ -59,7 +59,7 @@ public class SongReportService(
     MusicHoarderDbContext db,
     IFileSystem fileSystem,
     ILibraryDestinationCleaner destinationCleaner,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IOptionsMonitor<SlskdOptions> slskdOptions,
     Assets.AudioAssetRegistry assetRegistry,
     ReplacedSongState replacedState,
@@ -91,7 +91,7 @@ public class SongReportService(
             ? null
             : await WishlistDownloadProcessor.LockClaimsAsync(ownerId, ct);
         using var admission = replacementFor is { } holder
-            ? await MemberQuotas.AdmitRequestsAsync(db, options.Value, holder, ct)
+            ? await MemberQuotas.AdmitRequestsAsync(db, options.CurrentValue, holder, ct)
             : null;
         // Removal may delete a file an asset stores. The claim is held from before the requests are read
         // until the purge mark is saved, so a download of the same bytes cannot save a request for the
@@ -234,7 +234,7 @@ public class SongReportService(
         {
             try
             {
-                destinationCleaner.DeleteManagedPathAndPrune(song.DestinationPath, options.Value.DestinationDirectory);
+                destinationCleaner.DeleteManagedPathAndPrune(song.DestinationPath, options.CurrentValue.DestinationDirectory);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -341,7 +341,7 @@ public class SongReportService(
     /// <summary>A file MusicHoarder wrote itself, and so may delete.</summary>
     private bool IsManaged(string path)
     {
-        var roots = new[] { options.Value.DownloadDirectory, slskdOptions.CurrentValue.DownloadsDirectory };
+        var roots = new[] { options.CurrentValue.DownloadDirectory, slskdOptions.CurrentValue.DownloadsDirectory };
         return roots.Any(root => !string.IsNullOrWhiteSpace(root) && SongOriginResolver.IsUnder(path, root));
     }
 

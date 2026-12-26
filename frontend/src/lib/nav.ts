@@ -12,6 +12,7 @@ import Disc from '@lucide/svelte/icons/disc';
 import Disc3 from '@lucide/svelte/icons/disc-3';
 import FileMusic from '@lucide/svelte/icons/file-music';
 import Flag from '@lucide/svelte/icons/flag';
+import Folder from '@lucide/svelte/icons/folder';
 import FolderTree from '@lucide/svelte/icons/folder-tree';
 import Gauge from '@lucide/svelte/icons/gauge';
 import Gift from '@lucide/svelte/icons/gift';
@@ -25,6 +26,7 @@ import ListMusic from '@lucide/svelte/icons/list-music';
 import ListVideo from '@lucide/svelte/icons/list-video';
 import MessageCircle from '@lucide/svelte/icons/message-circle';
 import Music2 from '@lucide/svelte/icons/music-2';
+import Search from '@lucide/svelte/icons/search';
 import Settings from '@lucide/svelte/icons/settings';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import Tags from '@lucide/svelte/icons/tags';
@@ -99,6 +101,11 @@ export function isFavouritesView(url: ReadonlyURL): boolean {
     url.searchParams.get('f') === 'mh-liked' &&
     !isSharedTracksView(url)
   );
+}
+
+/** The Library Folders view: `/library?filter=folders` (optionally with `&folder=...`). */
+export function isFoldersView(url: ReadonlyURL): boolean {
+  return under('/library')(url) && url.searchParams.get('filter') === 'folders';
 }
 
 /** Everything one person shares with you: `/tracks?from=<their account id>`, whatever its chips. */
@@ -195,15 +202,34 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: 'home dashboard summary recently added'
       },
       {
+        // The library and, for an account that may request music, the catalog, in one list.
+        id: 'search',
+        label: 'Search',
+        href: '/search',
+        icon: Search,
+        keywords: 'find songs albums artists playlists catalog'
+      },
+      {
         id: 'albums',
         label: 'Albums',
         href: '/library',
         icon: Disc3,
         keywords: 'library home releases',
         // The source view lives at the same path but is deliberately NOT "Albums" — it lists
-        // what's on the source share, not what the builder produced. Nor is an artist view.
+        // what's on the source share, not what the builder produced. Nor is an artist or folders view.
         match: (url) =>
-          under('/library')(url) && url.searchParams.get('view') !== 'source' && !isArtistView(url)
+          under('/library')(url) &&
+          url.searchParams.get('view') !== 'source' &&
+          !isArtistView(url) &&
+          !isFoldersView(url)
+      },
+      {
+        id: 'library-folders',
+        label: 'Folders',
+        href: '/library?filter=folders',
+        icon: Folder,
+        keywords: 'folders directories directory tree browse files mixtapes archives',
+        match: isFoldersView
       },
       {
         id: 'artists',
@@ -822,8 +848,8 @@ export function isTabRoot(url: ReadonlyURL, user: NavAudience): boolean {
  *    - Add routes → Discover (when available), else Home
  *    - Library collections & track pages (/library?..., /artists, /tracks, /playlists, /track,
  *      /catalog) → Library
- *    - Listening & server/admin routes (/listening, /inbox, /manage, /pipeline, /settings for
- *      an admin) → Home
+ *    - Search, listening & server/admin routes (/search, /listening, /inbox, /manage, /pipeline,
+ *      /settings for an admin) → Home
  *    - Unowned routes outside the audience's nav groups (e.g. a member deep-linking /settings
  *      with no active tab) → null.
  */
@@ -860,7 +886,7 @@ export function tabFor(
   }
   if (match.group.id === 'listen') {
     const path = strip(url.pathname);
-    if (path === '/listening' || path === '/overview') return HOME_TAB;
+    if (['/listening', '/overview', '/search'].includes(path)) return HOME_TAB;
     return LIBRARY_TAB;
   }
 
@@ -910,7 +936,7 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (isSharedTracksView(url)) return to(listenItem('shared'));
   if (['/playlists', '/artists', '/tracks', SHARED_WITH_ME_PATH, '/downloads'].includes(path))
     return libraryBack;
-  if (path === '/listening') return homeBack;
+  if (path === '/listening' || path === '/search') return homeBack;
 
   // A pushed settings section goes back to the list of sections, for every account.
   if (path === '/settings' && param(url, 'tab') && match.item) return to(match.item);

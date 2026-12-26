@@ -1,6 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { page } from '$app/state';
   import { poll } from '#lib/poll.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import LibraryPathEditorRow from '#lib/components/settings/LibraryPathEditorRow.svelte';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Label } from '#lib/components/ui/label/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -12,6 +15,7 @@
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
   import SettingsFailedBanner from '#lib/components/settings/SettingsFailedBanner.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
+  import LibraryPathCard from '#lib/components/settings/LibraryPathCard.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -31,6 +35,7 @@
   };
 
   const { settingsState }: Props = $props();
+  const admin = $derived(isAdmin(page.data.user));
 
   let isLoading = $state(untrack(() => !settingsState.output.loaded));
 
@@ -186,12 +191,6 @@
     }
     videoAutoSaving -= 1;
   }
-
-  function pathText(value: string | null | undefined): string {
-    if (value) return value;
-    if (settingsState.settingsFailed) return 'Unavailable';
-    return settingsState.settingsLoading || isLoading ? 'Loading…' : 'Not set';
-  }
 </script>
 
 {#if isLoading}
@@ -208,23 +207,28 @@
   {#snippet outputFooter()}
     <p>
       Where your organized music library is saved after tracks are matched and tagged, arranged by
-      artist, album, and track number.
+      artist and album.
     </p>
     <p class="mt-1">
-      This folder is managed by the server administrator and requires a server restart to change.
-      Custom folder and filename layouts are coming.
+      Unpinned folders can be changed live without restarting the server while no scan or library
+      build is running.
     </p>
   {/snippet}
 
   <GroupedList.Section footer={outputFooter}>
-    <GroupedList.Row label="Destination">
-      <span
-        class="text-subheadline text-muted-foreground font-mono break-all select-text md:text-xs"
-      >
-        {pathText(settingsState.settings?.paths.destinationDirectory)}
-      </span>
-    </GroupedList.Row>
+    <LibraryPathEditorRow
+      role="destination"
+      label="Destination"
+      settingKey="MusicEnricher:DestinationDirectory"
+      currentValue={settingsState.settings?.paths.destinationDirectory}
+      isAdmin={admin}
+      onSaved={() => void settingsState.retrySettings(true)}
+    />
   </GroupedList.Section>
+
+  {#if settingsState.settings?.libraryOutput}
+    <LibraryPathCard {settingsState} saved={settingsState.settings.libraryOutput} />
+  {/if}
 
   <!-- An API too old to report the setting would ignore the switch, so it is not offered there. -->
   {#if offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}

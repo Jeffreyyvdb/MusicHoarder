@@ -40,6 +40,7 @@ using MusicHoarder.Api.Snapshots;
 using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.StreamingFlac;
+using MusicHoarder.Api.Subsonic;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Version;
 using MusicHoarder.Api.Wishlist;
@@ -148,6 +149,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddMusicHoarderOptions();
         services.AddInstanceSettingsServices();
+        services.AddSingleton<LibraryPathBrowser>();
 
         services.AddHttpContextAccessor();
         services.AddScoped<HttpContextCurrentUserAccessor>();
@@ -188,6 +190,7 @@ public static class ServiceCollectionExtensions
                 Environment.GetEnvironmentVariable("Auth__DataProtectionKeysPath")
                 ?? "/data/dpkeys", "dpkeys"));
         services.AddSingleton<ISecretColumnProtector, SecretColumnProtector>();
+        services.AddSingleton<CastStreamTokenService>();
 
         // FIDO2 relying-party config is derived from the frontend's public origin (which Aspire
         // injects) unless explicitly overridden in the WebAuthn section. Built lazily so the
@@ -210,6 +213,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<DirectoryAvailabilityMonitor>();
         services.AddSingleton<IDirectoryAvailability>(sp => sp.GetRequiredService<DirectoryAvailabilityMonitor>());
         services.AddHostedService(sp => sp.GetRequiredService<DirectoryAvailabilityMonitor>());
+        services.TryAddSingleton(sp => new LogRedactor(sp.GetService<IConfiguration>()));
+        services.TryAddSingleton(sp => new InMemoryLogBuffer(sp.GetRequiredService<LogRedactor>()));
+        services.AddSingleton<SystemHealth.IBinaryProbeRunner, SystemHealth.ProcessBinaryProbeRunner>();
+        services.AddSingleton<SystemHealth.ISystemHealthService, SystemHealth.SystemHealthService>();
 
         // Background poll of the GitHub Releases API (ETag-cached) powering the in-app "update available"
         // banner. The named client carries the User-Agent GitHub requires; ServiceDefaults layers
@@ -254,6 +261,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRuntimeSettingsService, RuntimeSettingsService>();
         services.AddSingleton<IEnrichmentOrchestrator, EnrichmentOrchestrator>();
         services.AddSingleton<IDestinationPathResolver, DestinationPathResolver>();
+        services.AddScoped<LibraryFileMover>();
         services.AddSingleton<IAlbumIdentityReconciler, AlbumIdentityReconciler>();
         services.AddScoped<IAlbumSplitHealer, AlbumSplitHealer>();
         services.AddScoped<IArtistCreditHealer, ArtistCreditHealer>();
@@ -803,6 +811,8 @@ public static class ServiceCollectionExtensions
         // in-memory singleton (the API runs as one replica); the flusher sweeps reachability and
         // writes changed sessions to PlaybackSessions in batches, plus once more at shutdown.
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<ISubsonicTokenService, SubsonicTokenService>();
+        services.AddScoped<SubsonicLibraryService>();
         services.AddSingleton<IPlaybackSessionStore, EfPlaybackSessionStore>();
         services.AddSingleton<PlaybackCoordinator>();
         services.AddHostedService<PlaybackSessionFlushService>();

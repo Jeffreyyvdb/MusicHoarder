@@ -94,6 +94,8 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
                 if (update.LyricsAutoSyncEnabled.HasValue) row.LyricsAutoSyncEnabled = update.LyricsAutoSyncEnabled;
                 if (update.AutoDownloadMusicVideos.HasValue) row.AutoDownloadMusicVideos = update.AutoDownloadMusicVideos;
                 if (update.AutomaticExplicitUpgradesEnabled.HasValue) row.AutomaticExplicitUpgradesEnabled = update.AutomaticExplicitUpgradesEnabled;
+                if (update.SetupWizardCompleted.HasValue) row.SetupWizardCompleted = update.SetupWizardCompleted;
+                if (update.LibraryPath is not null) row.LibraryPathTemplate = update.LibraryPath.Source;
 
                 row.UpdatedAtUtc = DateTime.UtcNow;
             }
@@ -151,6 +153,8 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
             LyricsAutoSyncChosen: autoSync is not null,
             AutoDownloadMusicVideos: row?.AutoDownloadMusicVideos ?? defaults.AutoDownloadMusicVideos,
             AutomaticExplicitUpgradesEnabled: row?.AutomaticExplicitUpgradesEnabled ?? defaults.EnableAutomaticExplicitUpgrades,
+            SetupWizardCompleted: row?.SetupWizardCompleted ?? false,
+            ChosenLibraryPath: Library.LibraryPathTemplate.Parse(row?.LibraryPathTemplate ?? defaults.LibraryPathTemplate),
             UpdatedAtUtc: row?.UpdatedAtUtc);
     }
 }

@@ -142,7 +142,9 @@ public static class ImportEndpoints
             .WithName("UploadAudio")
             .WithSummary("Upload a local audio file into managed staging and trigger an immediate scan.")
             .DisableAntiforgery()
-            .RequireMusicRequest();
+            // The scanner files everything it finds under the instance owner, so a member's upload would
+            // land in the owner's library instead of their own.
+            .RequireAdmin();
 
         return app;
     }
@@ -153,11 +155,11 @@ public static class ImportEndpoints
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
         IDeezerCatalogService deezer,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct,
         IYouTubeMetadataResolver? youTubeProbe = null)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var showsHostDetails = HostDetails.VisibleTo(currentUser.User);
         if (!opts.EnableWishlistDownloads)
             return Results.Conflict(new

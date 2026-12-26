@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Downloads;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
@@ -42,8 +43,6 @@ public static class PlaylistsEndpoints
     internal const int MaxNameLength = 200;
 
     internal const int MaxDescriptionLength = 500;
-
-    internal const int MaxCoverUploadBytes = 10 * 1024 * 1024;
 
     public static IEndpointRouteBuilder MapPlaylistsEndpoints(this IEndpointRouteBuilder app)
     {
@@ -109,6 +108,21 @@ public static class PlaylistsEndpoints
         group.MapPost("/{id:int}/songs/remove", RemoveSongs)
             .WithName("RemovePlaylistSongs")
             .WithSummary("Remove multiple songs from a playlist in one transaction; remote synced tracks are skipped.");
+        group.MapGet("/{id:int}/collaborators", ListCollaborators)
+            .WithName("ListPlaylistCollaborators")
+            .WithSummary("List the owner, collaborators, and (for owners) eligible server accounts for a playlist.");
+        group.MapPost("/{id:int}/collaborators", AddCollaborator)
+            .WithName("AddPlaylistCollaborator")
+            .WithSummary("Invite a server account to collaborate on a native or imported playlist as Viewer or Editor.");
+        group.MapPatch("/{id:int}/collaborators/{userId:guid}", UpdateCollaboratorRole)
+            .WithName("UpdatePlaylistCollaboratorRole")
+            .WithSummary("Change an existing collaborator's role between Viewer and Editor.");
+        group.MapDelete("/{id:int}/collaborators/{userId:guid}", RemoveCollaborator)
+            .WithName("RemovePlaylistCollaborator")
+            .WithSummary("Revoke a collaborator's access to a playlist (owner-only).");
+        group.MapDelete("/{id:int}/collaborators/me", LeavePlaylist)
+            .WithName("LeavePlaylist")
+            .WithSummary("Leave a shared playlist as a collaborator.");
 
         return app;
     }
@@ -132,6 +146,8 @@ public static class PlaylistsEndpoints
 
     public sealed record SmartPlaylistPreviewResponse(
         int MatchCount,
+        int TotalMatchCount,
+        int IncludedCount,
         IReadOnlyList<SmartPlaylistPreviewTrackDto> SampleTracks);
 
     public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary, string? Description = null);
@@ -184,6 +200,21 @@ public static class PlaylistsEndpoints
     public sealed record PlaylistSourceDto(
         int Id, string Type, string Name, string? ImageUrl, string? Url, bool AutoSync, DateTime? LastSyncedAtUtc);
 
+    public sealed record PlaylistCollaboratorDto(Guid UserId, string DisplayName, string Role, DateTime AddedAtUtc);
+
+    public sealed record PlaylistTrackContributorDto(Guid UserId, string DisplayName);
+
+    public sealed record PlaylistCollaboratorAccountDto(Guid UserId, string DisplayName);
+
+    public sealed record PlaylistCollaboratorsResponse(
+        PlaylistCollaboratorAccountDto Owner,
+        IReadOnlyList<PlaylistCollaboratorDto> Collaborators,
+        IReadOnlyList<PlaylistCollaboratorAccountDto> EligibleUsers);
+
+    public sealed record AddPlaylistCollaboratorRequest(Guid? UserId = null, string? Role = null, string? Identifier = null);
+
+    public sealed record UpdatePlaylistCollaboratorRoleRequest(string? Role);
+
     /// <param name="SongIds">What plays, in order: a synced playlist's tracks, then the ones added here.</param>
     /// <param name="AddedSongIds">The songs added in MusicHoarder — the ones that can be removed or reordered here.</param>
     /// <param name="MissingCount">A synced playlist's tracks that are not in the library yet.</param>
@@ -201,7 +232,11 @@ public static class PlaylistsEndpoints
         DateTime CreatedAtUtc,
         DateTime UpdatedAtUtc,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsSmart = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPlaylistRules? SmartRules = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPlaylistRules? SmartRules = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Role = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OwnerDisplayName = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PlaylistCollaboratorDto>? Collaborators = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<int, PlaylistTrackContributorDto>? TrackContributors = null);
 
     /// <param name="CanExport">Whether the caller's playlists can be written into the library (the library owner's only).</param>
     public sealed record PlaylistsResponse(IReadOnlyList<PlaylistDto> Playlists, bool CanExport);
@@ -243,9 +278,22 @@ public static class PlaylistsEndpoints
         ILibraryScopeResolver scopeResolver,
         CancellationToken ct)
     {
-        var playlist = await db.Playlists.AsNoTracking().Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists
+            .AsNoTracking()
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (!playlist.IsSmart)
+        {
+            playlist.Entries = await db.PlaylistEntries
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(e => e.PlaylistId == playlist.Id)
+                .OrderBy(e => e.Position)
+                .ThenBy(e => e.Id)
+                .ToListAsync(ct);
+        }
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
     }
 
@@ -274,7 +322,8 @@ public static class PlaylistsEndpoints
         ILibraryScopeResolver scopeResolver,
         IOptions<MusicEnricherOptions> options,
         CancellationToken ct,
-        ZipDownloadConcurrencyGate? zipGate = null)
+        ZipDownloadConcurrencyGate? zipGate = null,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -284,11 +333,16 @@ public static class PlaylistsEndpoints
             return NotFound(id);
 
         var (playlistName, songIds, songsById) = loaded.Value;
-        return ZipArchiveStreamResult.ForSongs(
+        return await ZipExportPreparer.PrepareAsync(
             DownloadFilename.ForPlaylistExport(playlistName, ".zip"),
-            songIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
+            songIds.Where(songsById.ContainsKey).Select(songId => songsById[songId]).Select(s => new ZipSong(
                 s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, TrackNumber: null)),
-            includeArtist: true, "playlist", options.Value, zipGate);
+            includeArtist: true,
+            "playlist",
+            options.Value,
+            zipGate,
+            ct,
+            preflight: preflight);
     }
 
     internal static async Task<IResult> ExportPlaylistFile(
@@ -297,7 +351,8 @@ public static class PlaylistsEndpoints
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
         IOptions<MusicEnricherOptions> options,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -353,6 +408,15 @@ public static class PlaylistsEndpoints
             var content = M3uPlaylistWriter.BuildContentWithLocations(m3uEntries);
             var bytes = Utf8NoBom.GetBytes(content);
             var fileName = DownloadFilename.ForPlaylistExport(playlistName, ".m3u8");
+            if (preflight)
+            {
+                return Results.Ok(new
+                {
+                    fileName,
+                    trackCount = m3uEntries.Count,
+                    byteSize = (long)bytes.Length,
+                });
+            }
             return Results.File(bytes, contentType: "audio/x-mpegurl; charset=utf-8", fileDownloadName: fileName);
         }
 
@@ -388,6 +452,15 @@ public static class PlaylistsEndpoints
         var csvContent = PlaylistCsvWriter.BuildContent(csvRows);
         var csvBytes = Utf8NoBom.GetBytes(csvContent);
         var csvFileName = DownloadFilename.ForPlaylistExport(playlistName, ".csv");
+        if (preflight)
+        {
+            return Results.Ok(new
+            {
+                fileName = csvFileName,
+                trackCount = csvRows.Count,
+                byteSize = (long)csvBytes.Length,
+            });
+        }
         return Results.File(csvBytes, contentType: "text/csv; charset=utf-8", fileDownloadName: csvFileName);
     }
 
@@ -488,9 +561,10 @@ public static class PlaylistsEndpoints
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
         };
+        var addedBy = currentUser.UserId == Guid.Empty ? (Guid?)null : currentUser.UserId;
         var position = 0;
         foreach (var songId in requested.Where(playable.ContainsKey).Select(id => playable[id]).Distinct())
-            playlist.Entries.Add(new PlaylistEntry { SongId = songId, Position = position++, AddedAtUtc = now });
+            playlist.Entries.Add(new PlaylistEntry { SongId = songId, Position = position++, AddedByUserId = addedBy, AddedAtUtc = now });
 
         db.Playlists.Add(playlist);
         await db.SaveChangesAsync(ct);
@@ -559,9 +633,11 @@ public static class PlaylistsEndpoints
         LibraryPlaylistExportQueue exportQueue,
         CancellationToken ct)
     {
-        var playlist = await db.Playlists.FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists.Include(p => p.Collaborators).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (!IsPlaylistOwner(playlist, currentUser))
+            return OwnerOnlyForbidden();
         if (!playlist.IsSmart)
             return Results.BadRequest(new { message = "Only smart playlists can have rules updated." });
 
@@ -613,7 +689,11 @@ public static class PlaylistsEndpoints
                 t.DurationSeconds))
             .ToList();
 
-        return Results.Ok(new SmartPlaylistPreviewResponse(evaluated.TotalMatchCount, samples));
+        return Results.Ok(new SmartPlaylistPreviewResponse(
+            MatchCount: evaluated.TotalMatchCount,
+            TotalMatchCount: evaluated.TotalMatchCount,
+            IncludedCount: evaluated.IncludedCount,
+            SampleTracks: samples));
     }
 
     internal const int MaxPreviewRows = 500;
@@ -807,9 +887,14 @@ public static class PlaylistsEndpoints
         LibraryPlaylistExportQueue exportQueue,
         CancellationToken ct)
     {
-        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (!IsPlaylistOwner(playlist, currentUser))
+            return OwnerOnlyForbidden();
 
         if (body.Name is not null || body.Description is not null)
         {
@@ -863,11 +948,14 @@ public static class PlaylistsEndpoints
         MusicHoarderDbContext db,
         ILibraryPlaylistExporter exporter,
         IPlaylistCoverStore coverStore,
-        CancellationToken ct)
+        CancellationToken ct,
+        ICurrentUserAccessor? currentUser = null)
     {
         var playlist = await db.Playlists.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (currentUser is not null && !IsPlaylistOwner(playlist, currentUser))
+            return OwnerOnlyForbidden();
         var source = await ImportedSourceAsync(db, playlist, ct);
         if (playlist.WishlistSourceId is not null && source is null)
             return Results.BadRequest(new
@@ -910,89 +998,36 @@ public static class PlaylistsEndpoints
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
         IPlaylistCoverStore coverStore,
-        CancellationToken ct)
+        CancellationToken ct,
+        ICurrentUserAccessor? currentUser = null)
     {
-        if (httpRequest.ContentLength is > MaxCoverUploadBytes + 1024 * 64)
-            return Results.Json(
-                new { message = "Cover image must be 10 MB or smaller." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
+        var (form, formError) = await CoverUploadHelper.ReadMultipartFormAsync(httpRequest, ct);
+        if (form is null)
+            return formError!;
 
-        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        if (bodySizeFeature is { IsReadOnly: false })
-            bodySizeFeature.MaxRequestBodySize = MaxCoverUploadBytes + 1024 * 64;
-        if (!httpRequest.HasFormContentType)
-            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
-
-        IFormCollection form;
-        try
-        {
-            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
-            {
-                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
-                {
-                    MultipartBodyLengthLimit = MaxCoverUploadBytes + 1024 * 64,
-                }));
-            }
-            form = await httpRequest.ReadFormAsync(ct);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
-        {
-            return Results.Json(
-                new { message = "Cover image is too large or malformed." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
-        }
-
-        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (currentUser is not null && !IsPlaylistOwner(playlist, currentUser))
+            return OwnerOnlyForbidden();
 
         var source = await ImportedSourceAsync(db, playlist, ct);
         if (playlist.WishlistSourceId is not null && source is null)
             return Results.BadRequest(new { message = "A synced playlist keeps the cover of the playlist it follows." });
 
-        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
-        if (file is null || file.Length == 0)
-            return Results.BadRequest(new { message = "Cover image file is required." });
-
-        if (file.Length > MaxCoverUploadBytes)
-            return Results.Json(
-                new { message = "Cover image must be 10 MB or smaller." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
-
-        byte[] bytes;
-        await using (var stream = file.OpenReadStream())
-        using (var ms = new MemoryStream((int)Math.Min(file.Length, MaxCoverUploadBytes)))
-        {
-            var buffer = new byte[81920];
-            int totalRead = 0;
-            int read;
-            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
-            {
-                totalRead += read;
-                if (totalRead > MaxCoverUploadBytes)
-                {
-                    return Results.Json(
-                        new { message = "Cover image must be 10 MB or smaller." },
-                        statusCode: StatusCodes.Status413PayloadTooLarge);
-                }
-                ms.Write(buffer, 0, read);
-            }
-            bytes = ms.ToArray();
-        }
-
-        if (bytes.Length == 0)
-            return Results.BadRequest(new { message = "Cover image file is empty." });
-
-        var contentType = CoverArtResolver.SniffImageMime(bytes);
-        if (contentType is null)
-            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+        var (image, imageError) = await CoverUploadHelper.ReadAndValidateImageAsync(form, ct);
+        if (image is null)
+            return imageError!;
 
         var previousPath = playlist.CoverImagePath;
-        var savedPath = await coverStore.SaveAsync(playlist.Id, bytes, contentType, ct);
+        var savedPath = await coverStore.SaveAsync(playlist.Id, image.Bytes, image.ContentType, ct);
 
         var now = DateTime.UtcNow;
         playlist.CoverImagePath = savedPath;
-        playlist.CoverContentType = contentType;
+        playlist.CoverContentType = image.ContentType;
         playlist.CoverUpdatedAtUtc = now;
         playlist.UpdatedAtUtc = now;
         await db.SaveChangesAsync(ct);
@@ -1011,11 +1046,17 @@ public static class PlaylistsEndpoints
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
         IPlaylistCoverStore coverStore,
-        CancellationToken ct)
+        CancellationToken ct,
+        ICurrentUserAccessor? currentUser = null)
     {
-        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (currentUser is not null && !IsPlaylistOwner(playlist, currentUser))
+            return OwnerOnlyForbidden();
 
         var source = await ImportedSourceAsync(db, playlist, ct);
         if (playlist.WishlistSourceId is not null && source is null)
@@ -1048,9 +1089,14 @@ public static class PlaylistsEndpoints
         if (requested.Length > MaxSongsPerRequest)
             return TooManySongs();
 
-        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (!CanEditTracks(playlist, currentUser))
+            return EditorOnlyForbidden();
         if (playlist.IsSmart)
             return SmartPlaylistManualEditRejected();
 
@@ -1065,6 +1111,7 @@ public static class PlaylistsEndpoints
         present.UnionWith(playlist.Entries.Select(e => e.SongId));
 
         var now = DateTime.UtcNow;
+        var addedBy = currentUser.UserId == Guid.Empty ? (Guid?)null : currentUser.UserId;
         var position = playlist.Entries.Count == 0 ? 0 : playlist.Entries.Max(e => e.Position) + 1;
         int added = 0, alreadyPresent = 0;
         foreach (var requestedId in requested)
@@ -1076,7 +1123,7 @@ public static class PlaylistsEndpoints
                 alreadyPresent++;
                 continue;
             }
-            playlist.Entries.Add(new PlaylistEntry { SongId = songId, Position = position++, AddedAtUtc = now });
+            playlist.Entries.Add(new PlaylistEntry { SongId = songId, Position = position++, AddedByUserId = addedBy, AddedAtUtc = now });
             added++;
         }
 
@@ -1084,7 +1131,7 @@ public static class PlaylistsEndpoints
         {
             playlist.UpdatedAtUtc = now;
             await db.SaveChangesAsync(ct);
-            if (IsLibraryOwner(currentUser, ownerLookup))
+            if (ShouldRequestLibraryExport(playlist, currentUser, ownerLookup))
                 exportQueue.Request();
         }
 
@@ -1102,13 +1149,19 @@ public static class PlaylistsEndpoints
         LibraryPlaylistExportQueue exportQueue,
         CancellationToken ct)
     {
-        // An import rewrites the same rows by position, so one read here could be another song's by now.
-        using var turn = await ListImporter.LockAsync(currentUser.UserId, ct);
-        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (!CanEditTracks(playlist, currentUser))
+            return EditorOnlyForbidden();
         if (playlist.IsSmart)
             return SmartPlaylistManualEditRejected();
+
+        // An import rewrites the same rows by position, so one read here could be another song's by now.
+        using var turn = await ListImporter.LockAsync(playlist.OwnerUserId, ct);
 
         // An imported list follows nothing, so its own tracks can go too. What they asked for stays on the
         // wishlist.
@@ -1153,13 +1206,19 @@ public static class PlaylistsEndpoints
         if (requested.Length > MaxSongsPerRequest)
             return TooManySongs();
 
-        // An import rewrites the same rows by position, so one read here could be another song's by now.
-        using var turn = await ListImporter.LockAsync(currentUser.UserId, ct);
-        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (!CanEditTracks(playlist, currentUser))
+            return EditorOnlyForbidden();
         if (playlist.IsSmart)
             return SmartPlaylistManualEditRejected();
+
+        // An import rewrites the same rows by position, so one read here could be another song's by now.
+        using var turn = await ListImporter.LockAsync(playlist.OwnerUserId, ct);
 
         // An imported list follows nothing, so its own tracks can go too. Synced remote tracks are skipped.
         var source = await ImportedSourceAsync(db, playlist, ct);
@@ -1241,11 +1300,12 @@ public static class PlaylistsEndpoints
             playlist.Entries.Remove(entry);
         if (wishlistItemIds.Count > 0)
             db.WishlistSourceTracks.RemoveRange(await db.WishlistSourceTracks
+                .IgnoreQueryFilters()
                 .Where(t => t.WishlistSourceId == source!.Id && wishlistItemIds.Contains(t.WishlistItemId))
                 .ToListAsync(ct));
         playlist.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
-        if (IsLibraryOwner(currentUser, ownerLookup))
+        if (ShouldRequestLibraryExport(playlist, currentUser, ownerLookup))
             exportQueue.Request();
     }
 
@@ -1260,9 +1320,14 @@ public static class PlaylistsEndpoints
         CancellationToken ct)
     {
         var order = body.SongIds ?? [];
-        var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (!CanEditTracks(playlist, currentUser))
+            return EditorOnlyForbidden();
         if (playlist.IsSmart)
             return SmartPlaylistManualEditRejected();
 
@@ -1284,17 +1349,275 @@ public static class PlaylistsEndpoints
 
         playlist.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
-        if (IsLibraryOwner(currentUser, ownerLookup))
+        if (ShouldRequestLibraryExport(playlist, currentUser, ownerLookup))
             exportQueue.Request();
 
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
     }
 
+    // ── Collaborators ───────────────────────────────────────────────────────────────────────
+
+    internal static async Task<IResult> ListCollaborators(
+        int id,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists
+            .AsNoTracking()
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+
+        var knownIds = playlist.Collaborators.Select(c => c.UserId).Append(playlist.OwnerUserId).Distinct().ToList();
+        var knownUsers = await db.Users
+            .AsNoTracking()
+            .Where(u => knownIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.DisplayName, u.Email })
+            .ToDictionaryAsync(u => u.Id, u => PlaylistProjection.FormatDisplayName(u.DisplayName, u.Email), ct);
+
+        var owner = new PlaylistCollaboratorAccountDto(
+            playlist.OwnerUserId,
+            knownUsers.GetValueOrDefault(playlist.OwnerUserId, "Owner"));
+
+        var collaborators = playlist.Collaborators
+            .OrderBy(c => c.AddedAtUtc)
+            .ThenBy(c => c.Id)
+            .Select(c => new PlaylistCollaboratorDto(
+                c.UserId,
+                knownUsers.GetValueOrDefault(c.UserId, "Unknown"),
+                PlaylistProjection.RoleToString(c.Role),
+                c.AddedAtUtc))
+            .ToList();
+
+        List<PlaylistCollaboratorAccountDto> eligibleUsers = [];
+        if (IsPlaylistOwner(playlist, currentUser))
+        {
+            var invitable = await InvitableIdsAsync(db, currentUser, ct);
+            invitable.ExceptWith(knownIds);
+            var candidates = await db.Users
+                .AsNoTracking()
+                .Where(u => u.DeletedAtUtc == null && invitable.Contains(u.Id))
+                .Select(u => new { u.Id, u.DisplayName, u.Email })
+                .ToListAsync(ct);
+
+            eligibleUsers = candidates
+                .Select(u => new PlaylistCollaboratorAccountDto(u.Id, PlaylistProjection.FormatDisplayName(u.DisplayName, u.Email)))
+                .OrderBy(u => u.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        return Results.Ok(new PlaylistCollaboratorsResponse(owner, collaborators, eligibleUsers));
+    }
+
+    /// <summary>
+    /// Who the caller may invite: the people they can already see in chat. Anyone else gets the same
+    /// answer as an unknown account, so the invite form can't be used to find out who has one.
+    /// </summary>
+    private static async Task<HashSet<Guid>> InvitableIdsAsync(
+        MusicHoarderDbContext db, ICurrentUserAccessor currentUser, CancellationToken ct) =>
+        currentUser.User is { } me ? await ChatService.ContactIdsAsync(db, me, ct) : [];
+
+    internal static async Task<IResult> AddCollaborator(
+        int id,
+        AddPlaylistCollaboratorRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+        if (!IsPlaylistOwner(playlist, currentUser))
+            return OwnerOnlyForbidden();
+        if (playlist.IsSmart || (playlist.WishlistSourceId is not null && await ImportedSourceAsync(db, playlist, ct) is null))
+            return Results.BadRequest(new { message = "Only native and imported playlists can have collaborators." });
+
+        if (!TryParseCollaboratorRole(body.Role ?? "editor", out var role))
+            return Results.BadRequest(new { message = "Invalid role. Allowed values: viewer, editor." });
+
+        var invitable = await InvitableIdsAsync(db, currentUser, ct);
+        User? target = null;
+        if (body.UserId is { } targetUserId && targetUserId != Guid.Empty)
+        {
+            target = await db.Users.AsNoTracking().FirstOrDefaultAsync(
+                u => u.Id == targetUserId && u.DeletedAtUtc == null && invitable.Contains(u.Id), ct);
+        }
+        else if (!string.IsNullOrWhiteSpace(body.Identifier))
+        {
+            var raw = body.Identifier.Trim();
+            var normalized = User.Normalize(raw);
+            var activeUsers = await db.Users.AsNoTracking()
+                .Where(u => u.DeletedAtUtc == null && invitable.Contains(u.Id))
+                .ToListAsync(ct);
+            target = activeUsers.FirstOrDefault(u =>
+                u.EmailNormalized == normalized
+                || string.Equals(u.DisplayName?.Trim(), raw, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (target is null)
+            return Results.NotFound(new { message = "Account not found." });
+        if (target.Id == playlist.OwnerUserId)
+            return Results.BadRequest(new { message = "The playlist owner already has full access." });
+
+        if (playlist.Collaborators.Any(c => c.UserId == target.Id))
+            return Results.Conflict(new { message = "That account is already a collaborator on this playlist." });
+
+        var now = DateTime.UtcNow;
+        playlist.Collaborators.Add(new PlaylistCollaborator
+        {
+            PlaylistId = playlist.Id,
+            UserId = target.Id,
+            Role = role,
+            InvitedByUserId = currentUser.UserId,
+            AddedAtUtc = now,
+        });
+        playlist.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(ct);
+
+        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
+        return Results.Ok(dto);
+    }
+
+    internal static async Task<IResult> UpdateCollaboratorRole(
+        int id,
+        Guid userId,
+        UpdatePlaylistCollaboratorRoleRequest body,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+        if (!IsPlaylistOwner(playlist, currentUser))
+            return OwnerOnlyForbidden();
+
+        if (!TryParseCollaboratorRole(body.Role, out var role))
+            return Results.BadRequest(new { message = "Invalid role. Allowed values: viewer, editor." });
+
+        var collaborator = playlist.Collaborators.FirstOrDefault(c => c.UserId == userId);
+        if (collaborator is null)
+            return Results.NotFound(new { message = "Collaborator not found." });
+
+        collaborator.Role = role;
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
+        return Results.Ok(dto);
+    }
+
+    internal static async Task<IResult> RemoveCollaborator(
+        int id,
+        Guid userId,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+        if (!IsPlaylistOwner(playlist, currentUser))
+            return OwnerOnlyForbidden();
+
+        var collaborator = playlist.Collaborators.FirstOrDefault(c => c.UserId == userId);
+        if (collaborator is null)
+            return Results.NotFound(new { message = "Collaborator not found." });
+
+        playlist.Collaborators.Remove(collaborator);
+        db.PlaylistCollaborators.Remove(collaborator);
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
+        return Results.Ok(dto);
+    }
+
+    internal static async Task<IResult> LeavePlaylist(
+        int id,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        CancellationToken ct)
+    {
+        var playlist = await db.Playlists
+            .Include(p => p.Collaborators)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (playlist is null)
+            return NotFound(id);
+        if (playlist.OwnerUserId == currentUser.UserId)
+            return Results.BadRequest(new { message = "The playlist owner cannot leave their own playlist." });
+
+        var collaborator = playlist.Collaborators.FirstOrDefault(c => c.UserId == currentUser.UserId);
+        if (collaborator is null)
+            return NotFound(id);
+
+        playlist.Collaborators.Remove(collaborator);
+        db.PlaylistCollaborators.Remove(collaborator);
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new { message = "Left playlist." });
+    }
+
+    private static bool TryParseCollaboratorRole(string? raw, out PlaylistCollaboratorRole role)
+    {
+        if (string.Equals(raw?.Trim(), "viewer", StringComparison.OrdinalIgnoreCase))
+        {
+            role = PlaylistCollaboratorRole.Viewer;
+            return true;
+        }
+        if (string.Equals(raw?.Trim(), "editor", StringComparison.OrdinalIgnoreCase))
+        {
+            role = PlaylistCollaboratorRole.Editor;
+            return true;
+        }
+        role = default;
+        return false;
+    }
+
+    private static bool IsPlaylistOwner(Playlist playlist, ICurrentUserAccessor currentUser) =>
+        currentUser.UserId == Guid.Empty || playlist.OwnerUserId == currentUser.UserId;
+
+    private static bool CanEditTracks(Playlist playlist, ICurrentUserAccessor currentUser) =>
+        IsPlaylistOwner(playlist, currentUser)
+        || playlist.Collaborators.Any(c => c.UserId == currentUser.UserId && c.Role == PlaylistCollaboratorRole.Editor);
+
+    private static bool ShouldRequestLibraryExport(
+        Playlist playlist, ICurrentUserAccessor currentUser, IOwnerLookupService ownerLookup) =>
+        IsLibraryOwner(currentUser, ownerLookup)
+        || (playlist.ExportToLibrary && playlist.OwnerUserId == ownerLookup.OwnerUserId);
+
+    private static IResult OwnerOnlyForbidden() =>
+        Results.Json(
+            new { message = "Only the playlist owner can perform this action." },
+            statusCode: StatusCodes.Status403Forbidden);
+
+    private static IResult EditorOnlyForbidden() =>
+        Results.Json(
+            new { message = "You need editor access to modify tracks on this playlist." },
+            statusCode: StatusCodes.Status403Forbidden);
+
     private static async Task<WishlistSource?> ImportedSourceAsync(
         MusicHoarderDbContext db, Playlist playlist, CancellationToken ct) =>
         playlist.WishlistSourceId is { } id
-            ? await db.WishlistSources.FirstOrDefaultAsync(
-                s => s.Id == id && s.SourceType == WishlistSourceType.ImportedList, ct)
+            ? await db.WishlistSources
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(
+                    s => s.Id == id && s.OwnerUserId == playlist.OwnerUserId && s.SourceType == WishlistSourceType.ImportedList, ct)
             : null;
 
     private static string? NormalizeName(string? name)

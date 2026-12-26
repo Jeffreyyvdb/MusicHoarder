@@ -28,7 +28,7 @@ public enum SongAcquisitionIntent
 public class SongMetadata
 {
     private const int MaxErrorLength = 1024;
-    private const int MaxLyricsCharacters = 131_072;
+    internal const int MaxLyricsCharacters = 131_072;
 
     public int Id { get; set; }
 
@@ -514,6 +514,26 @@ public class SongMetadata
     public string? PreviousDestinationPath { get; set; }
 
     /// <summary>
+    /// The <see cref="Library.LibraryPathTemplate"/> that named the library file, or null for the default one.
+    /// Files are moved only when this differs from the chosen template, so a file at a path that no template
+    /// gives (an older layout, tags changed since) stays where it is.
+    /// </summary>
+    public string? LibraryPathTemplate { get; set; }
+
+    /// <summary>
+    /// The last move of the library file to another name (<see cref="Library.LibraryFileMover"/>), saved before
+    /// the file moves and kept until the next build. If the move is never saved, or a request that read the
+    /// song before it writes the old path back, this still says where the file went.
+    /// </summary>
+    public string? RenamedFromPath { get; private set; }
+
+    /// <inheritdoc cref="RenamedFromPath"/>
+    public string? RenamedToPath { get; private set; }
+
+    /// <summary>When that move was saved. Null while it is only planned, so the file can be at either path.</summary>
+    public DateTime? RenamedAtUtc { get; private set; }
+
+    /// <summary>
     /// When the staged copy under <c>MusicEnricher:DownloadDirectory</c> was deleted after the
     /// destination copy had been verified (see <c>Download.StagedSourceReleaseService</c>). From then
     /// on <see cref="DestinationPath"/> — or <see cref="PreviousDestinationPath"/> while a rebuild is
@@ -569,6 +589,9 @@ public class SongMetadata
 
     /// <summary>When the user liked this song; null = not liked. Doubles as the "recently liked" sort key.</summary>
     public DateTime? LikedAtUtc { get; set; }
+
+    /// <summary>Per-owner 1–5 star rating; null when unrated. Never written to audio file tags.</summary>
+    public int? Rating { get; set; }
 
     public int PlayCount { get; set; }
     public DateTime? LastPlayedAtUtc { get; set; }
@@ -1333,6 +1356,7 @@ public class SongMetadata
         LibraryBuildAttempts = 0;
         DestinationPath = destinationPath;
         PreviousDestinationPath = null;
+        ForgetLibraryFileMove();
     }
 
     /// <summary>
@@ -1427,6 +1451,44 @@ public class SongMetadata
         LibraryBuildAttempts = 0;
         LibraryBuildError = null;
         PreviousDestinationPath = DestinationPath;
+    }
+
+    /// <summary>Saved before the library file moves; <see cref="MarkLibraryFileMoved"/> follows once it has.</summary>
+    public void PlanLibraryFileMove(string destinationPath)
+    {
+        RenamedFromPath = DestinationPath;
+        RenamedToPath = destinationPath;
+        RenamedAtUtc = null;
+    }
+
+    /// <summary>
+    /// Follows the library file to <see cref="RenamedToPath"/>. Nothing in the file changed, so a built song
+    /// stays built and one waiting for a rebuild keeps waiting.
+    /// </summary>
+    public void MarkLibraryFileMoved()
+    {
+        if (DestinationPath == RenamedFromPath)
+            DestinationPath = RenamedToPath;
+        if (PreviousDestinationPath == RenamedFromPath)
+            PreviousDestinationPath = RenamedToPath;
+        RenamedAtUtc = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Undoes a request that read the song before its file moved and wrote the old path back since. Another
+    /// song's file can be at the old path by now.
+    /// </summary>
+    public void FollowSavedLibraryFileMove()
+    {
+        if (RenamedAtUtc is not null && RenamedFromPath is { } from && (DestinationPath == from || PreviousDestinationPath == from))
+            MarkLibraryFileMoved();
+    }
+
+    public void ForgetLibraryFileMove()
+    {
+        RenamedFromPath = null;
+        RenamedToPath = null;
+        RenamedAtUtc = null;
     }
 
     /// <summary>
@@ -1587,6 +1649,25 @@ public class SongMetadata
             PreferredLyricsSource = PreferredLyricsSource.Lrclib;
     }
 
+    /// <summary>
+    /// Stores what the library owner wrote, or their choice to have no lyrics, and takes the song out of every
+    /// lookup: <see cref="IsLyricsRecheckCandidate"/> and <see cref="TryApplyLyricsUpgrade"/> both skip it.
+    /// </summary>
+    public void ApplyManualLyrics(string? syncedLyrics, string? plainLyrics, bool instrumental)
+    {
+        LyricsOrigin = LyricsOrigin.Manual;
+        LrclibId = null;
+        LrclibDurationSeconds = null;
+        GeniusSongId = null;
+        LyricsNextRecheckAfterUtc = null;
+        IsInstrumental = instrumental;
+        SetOfficialLyricsText(instrumental ? null : syncedLyrics, instrumental ? null : plainLyrics);
+        LyricsStatus = instrumental ? LyricsStatus.Instrumental
+            : SyncedLyrics is null && PlainLyrics is null ? LyricsStatus.NotFound
+            : LyricsStatus.Fetched;
+        PreferredLyricsSource = PreferredLyricsSource.Lrclib;
+    }
+
     public void MarkLyricsNotFound()
     {
         LyricsStatus = LyricsStatus.NotFound;
@@ -1612,6 +1693,7 @@ public class SongMetadata
     /// </summary>
     public bool IsLyricsRecheckCandidate =>
         !IsDeleted
+        && LyricsOrigin != LyricsOrigin.Manual
         && (EnrichmentStatus == EnrichmentStatus.Matched || EnrichmentStatus == EnrichmentStatus.NeedsReview)
         && !string.IsNullOrWhiteSpace(Title)
         && !string.IsNullOrWhiteSpace(Artist)
@@ -1661,6 +1743,10 @@ public class SongMetadata
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
         LyricsOrigin origin = LyricsOrigin.Lrclib, int? geniusSongId = null)
     {
+        // The owner's own words, or their choice to have none, outrank every source.
+        if (LyricsOrigin == LyricsOrigin.Manual)
+            return false;
+
         // Oversized fields cannot count as an upgrade and displace stored lyrics.
         syncedLyrics = WithinLyricsLimit(syncedLyrics);
         plainLyrics = WithinLyricsLimit(plainLyrics);
@@ -1945,6 +2031,8 @@ public enum LyricsOrigin
     Lrclib = 0,
     Genius = 1,
     AppleMusic = 2,
+    /// <summary>Written or cleared by the library owner. No lookup may replace it.</summary>
+    Manual = 3,
 }
 
 public enum PreferredLyricsSource

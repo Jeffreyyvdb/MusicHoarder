@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Copy, QrCode, RefreshCw, Smartphone } from '@lucide/svelte';
+  import { Check, Copy, Pause, Play, QrCode, RefreshCw, Smartphone } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -8,43 +8,44 @@
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { copyText } from '#lib/components/settings/copy-text.ts';
   import { createPairingToken, respondQuickConnect } from '#lib/auth/pairing-client.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
+  import { usePairingCountdown } from '#lib/hooks/pairing-countdown.svelte.ts';
   import { buildQrSvgData } from '#lib/qr/qr-svg.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   let generating = $state(false);
   let pairUrl = $state<string | null>(null);
   let pairOrigin = $state<string | null>(null);
-  let expiresAtMs = $state<number | null>(null);
-  let remainingSeconds = $state(0);
   let qrError = $state<string | null>(null);
   let copiedLink = $state(false);
+  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+  let generateQrRowRef = $state<HTMLElement | null>(null);
+  let regenerateQrBtnRef = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
 
   let quickConnectCode = $state('');
   let quickConnectBusy = $state(false);
   let quickConnectResult = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
 
-  const qrSvg = $derived(pairUrl ? buildQrSvgData(pairUrl) : null);
-  const qrExpired = $derived(pairUrl !== null && remainingSeconds <= 0);
-
-  $effect(() => {
-    if (expiresAtMs === null) {
-      remainingSeconds = 0;
-      return;
-    }
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((expiresAtMs! - Date.now()) / 1000));
-      remainingSeconds = left;
-    };
-    tick();
-    // oxlint-disable-next-line local/no-bare-poll -- 1s local countdown display, not a network poll
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
+  const countdown = usePairingCountdown({
+    kind: 'pairing-qr',
+    channel: 'mobile-pairing-countdown'
   });
 
-  function formatCountdown(seconds: number): string {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  }
+  const qrSvg = $derived(pairUrl ? buildQrSvgData(pairUrl) : null);
+  const qrExpired = $derived(pairUrl !== null && countdown.expired);
+  const quickConnectError = $derived(
+    quickConnectResult?.tone === 'error' ? quickConnectResult.message : null
+  );
+  const quickConnectSuccess = $derived(
+    quickConnectResult?.tone === 'success' ? quickConnectResult.message : null
+  );
+
+  $effect(() => () => {
+    if (copyResetTimer !== null) {
+      clearTimeout(copyResetTimer);
+      copyResetTimer = null;
+    }
+  });
 
   function formatErrorMessage(code: string): string {
     switch (code) {
@@ -61,9 +62,11 @@
 
   async function handleGenerateQr() {
     if (generating) return;
+    const handoff = qrSvg ? null : captureFocusHandoff(generateQrRowRef);
     generating = true;
     qrError = null;
     copiedLink = false;
+    let generated = false;
     try {
       const result = await createPairingToken();
       if (!result.ok) {
@@ -72,12 +75,15 @@
       }
       pairUrl = result.pairUrl;
       pairOrigin = result.origin;
-      // By this device's own clock, which need not agree with the server's.
-      expiresAtMs = Date.now() + result.ttlSeconds * 1000;
+      countdown.start(result.ttlSeconds);
+      generated = true;
     } catch {
       qrError = 'Could not reach the server to generate a pairing code.';
     } finally {
       generating = false;
+    }
+    if (generated && handoff) {
+      await handoff.moveAfterTick([() => regenerateQrBtnRef]);
     }
   }
 
@@ -85,12 +91,26 @@
     if (!pairUrl) return;
     const copied = await copyText(pairUrl);
     if (copied) {
+      qrError = null;
       copiedLink = true;
-      setTimeout(() => {
+      liveAnnouncer.announce('Pairing link copied', {
+        politeness: 'polite',
+        channel: 'mobile-pairing-copy'
+      });
+      if (copyResetTimer !== null) {
+        clearTimeout(copyResetTimer);
+      }
+      copyResetTimer = setTimeout(() => {
         copiedLink = false;
+        copyResetTimer = null;
       }, 2000);
     } else {
-      qrError = `Couldn't copy the link. Copy it by hand: ${pairUrl}`;
+      const errorMessage = `Couldn't copy the link. Copy it by hand: ${pairUrl}`;
+      qrError = errorMessage;
+      liveAnnouncer.announce(errorMessage, {
+        politeness: 'assertive',
+        channel: 'mobile-pairing-copy'
+      });
     }
   }
 
@@ -163,14 +183,20 @@
         </div>
 
         {#if qrExpired}
-          <StatusLine tone="error">
+          <StatusLine tone="error" role={null}>
             This pairing QR code has expired. Generate a new one.
           </StatusLine>
         {:else}
           <p class="text-footnote text-muted-foreground tabular-nums md:text-xs">
-            Expires in <span class="text-foreground font-semibold">
-              {formatCountdown(remainingSeconds)}
-            </span>
+            {#if countdown.paused}
+              Expires at <span class="text-foreground font-semibold">
+                {countdown.formattedExpiryTime}
+              </span>
+            {:else}
+              Expires in <span class="text-foreground font-semibold">
+                {countdown.formattedRemaining}
+              </span>
+            {/if}
             {#if pairOrigin}
               · {pairOrigin}
             {/if}
@@ -179,11 +205,12 @@
 
         <div class="flex flex-wrap items-center justify-center gap-2">
           <Button
+            bind:ref={regenerateQrBtnRef}
             variant="outline"
             size="sm"
             class="min-h-11"
             onclick={handleGenerateQr}
-            disabled={generating}
+            busy={generating}
           >
             <RefreshCw class="size-4" aria-hidden="true" />
             {qrExpired ? 'Generate new QR code' : 'Regenerate QR code'}
@@ -194,6 +221,13 @@
                 <Check class="size-4" aria-hidden="true" /> Copied
               {:else}
                 <Copy class="size-4" aria-hidden="true" /> Copy pairing link
+              {/if}
+            </Button>
+            <Button variant="ghost" size="sm" class="min-h-11" onclick={countdown.togglePaused}>
+              {#if countdown.paused}
+                <Play class="size-4" aria-hidden="true" /> Resume countdown
+              {:else}
+                <Pause class="size-4" aria-hidden="true" /> Pause countdown
               {/if}
             </Button>
           {/if}
@@ -209,11 +243,16 @@
   </div>
 
   {#if !qrSvg}
-    <ActionRow label="Generate pairing QR code" onclick={handleGenerateQr} busy={generating} />
+    <ActionRow
+      bind:ref={generateQrRowRef}
+      label="Generate pairing QR code"
+      onclick={handleGenerateQr}
+      busy={generating}
+    />
   {/if}
 
-  <FieldRow label="Quick Connect code" for="quick-connect-code">
-    {#snippet control({ describedBy })}
+  <FieldRow label="Quick Connect code" for="quick-connect-code" error={quickConnectError}>
+    {#snippet control({ describedBy, invalid })}
       <Input
         id="quick-connect-code"
         inputmode="numeric"
@@ -223,7 +262,9 @@
         class="font-mono tracking-widest"
         bind:value={quickConnectCode}
         oninput={() => (quickConnectResult = null)}
+        aria-invalid={invalid}
         aria-describedby={describedBy}
+        busy={quickConnectBusy}
         onkeydown={(e) => {
           if (e.key === 'Enter' && !quickConnectBusy) {
             e.preventDefault();
@@ -238,7 +279,7 @@
     <Button
       size="sm"
       class="min-h-11"
-      disabled={quickConnectBusy}
+      busy={quickConnectBusy}
       onclick={() => void handleQuickConnectDecision(true)}
     >
       <QrCode class="size-4" aria-hidden="true" /> Approve code
@@ -247,16 +288,16 @@
       variant="outline"
       size="sm"
       class="min-h-11"
-      disabled={quickConnectBusy}
+      busy={quickConnectBusy}
       onclick={() => void handleQuickConnectDecision(false)}
     >
       Deny
     </Button>
   </div>
 
-  {#if quickConnectResult}
+  {#if quickConnectSuccess}
     <div class="px-4 pb-3">
-      <StatusLine tone={quickConnectResult.tone}>{quickConnectResult.message}</StatusLine>
+      <StatusLine tone="success">{quickConnectSuccess}</StatusLine>
     </div>
   {/if}
 </GroupedList.Section>

@@ -858,8 +858,8 @@ public sealed class HostedStorageTests : IDisposable
 
     // ── helpers ──────────────────────────────────────────────────────────
 
-    private IOptions<MusicEnricherOptions> Options(StorageMode mode, bool adoption = false)
-        => Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private MutableOptionsMonitor<MusicEnricherOptions> Options(StorageMode mode, bool adoption = false)
+        => new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = Source,
             DestinationDirectory = Destination,
@@ -871,10 +871,10 @@ public sealed class HostedStorageTests : IDisposable
             LyricsBeforeBuildWaitMinutes = 10,
         });
 
-    private WishlistDownloadProcessor Processor(IDownloadProvider provider, IOptions<MusicEnricherOptions> options)
+    private WishlistDownloadProcessor Processor(IDownloadProvider provider, MutableOptionsMonitor<MusicEnricherOptions> options)
         => TestWishlistDownloadProcessor.Create(options, [provider]);
 
-    private HostedLibraryBuilder HostedBuilder(IOptions<MusicEnricherOptions> options)
+    private HostedLibraryBuilder HostedBuilder(MutableOptionsMonitor<MusicEnricherOptions> options)
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => NewContext());
@@ -886,10 +886,10 @@ public sealed class HostedStorageTests : IDisposable
             NullLogger<HostedLibraryBuilder>.Instance);
     }
 
-    private static AudioAssetAdoptionService Adoption(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    private static AudioAssetAdoptionService Adoption(MusicHoarderDbContext db, MutableOptionsMonitor<MusicEnricherOptions> options)
         => new(db, TestAudioAssets.Registry(options), options, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
 
-    private static StagedSourceReleaseService ReleaseService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    private static StagedSourceReleaseService ReleaseService(MusicHoarderDbContext db, MutableOptionsMonitor<MusicEnricherOptions> options)
         => new(
             db,
             new System.IO.Abstractions.FileSystem(),

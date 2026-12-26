@@ -10,8 +10,10 @@ public sealed class RequireAuthMiddleware
     private static readonly string[] AllowlistedPrefixes =
     [
         "/api/auth/",
+        "/api/cast/", // signed short-lived Google Cast stream & cover URLs — token-scoped (15m, single song + user)
         "/api/share/", // anonymous shared-song links — token-scoped, does NOT cover the owner-only /api/shares
         "/api/invite/", // anonymous friend-invite peek/accept — token-scoped, does NOT cover the owner-only /api/people/invites
+        "/rest/", // OpenSubsonic / Subsonic 1.16.1 REST facade — SubsonicAuthEndpointFilter enforces app-token auth and returns HTTP 200 error code 40
         "/openapi/",
         "/scalar/",
     ];

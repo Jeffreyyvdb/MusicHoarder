@@ -1,6 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { page } from '$app/state';
   import { poll } from '#lib/poll.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import LibraryPathEditorRow from '#lib/components/settings/LibraryPathEditorRow.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -58,6 +61,7 @@
   };
 
   const { settingsState }: Props = $props();
+  const admin = $derived(isAdmin(page.data.user));
 
   const formatBytes = (bytes: number) => (bytes > 0 ? formatFileSize(bytes) : '0 B');
 
@@ -595,16 +599,35 @@
   {#snippet sourcesFooter()}
     <p>
       MusicHoarder reads your original audio files from this folder without modifying them, then
-      copies organized tracks into your library. Audio fingerprinting is configured on the server.
+      copies organized tracks into your library. Unpinned folders apply immediately without a server
+      restart.
     </p>
-    <p class="mt-1">
-      These locations are managed by the server administrator and require a server restart to
-      change.
-    </p>
+    {#if admin}
+      <p class="mt-1.5">
+        <a href="/setup" class="mh-inline-link mh-inline-link-touch font-medium">
+          Relaunch initial setup wizard →
+        </a>
+      </p>
+    {/if}
   {/snippet}
 
   <GroupedList.Section headingLevel={2} header="Source directories" footer={sourcesFooter}>
-    {@render pathRow('Primary source', settingsState.settings?.paths.sourceDirectory)}
+    <LibraryPathEditorRow
+      role="source"
+      label="Primary source"
+      settingKey="MusicEnricher:SourceDirectory"
+      currentValue={settingsState.settings?.paths.sourceDirectory}
+      isAdmin={admin}
+      onSaved={() => void settingsState.retrySettings(true)}
+    />
+    <LibraryPathEditorRow
+      role="download"
+      label="Download staging"
+      settingKey="MusicEnricher:DownloadDirectory"
+      currentValue={settingsState.settings?.paths.downloadDirectory}
+      isAdmin={admin}
+      onSaved={() => void settingsState.retrySettings(true)}
+    />
     {@render pathRow('Audio fingerprinting tool', settingsState.settings?.paths.fpcalcPath)}
   </GroupedList.Section>
 

@@ -7,10 +7,17 @@ public class MusicEnricherOptions
     public const string SectionName = "MusicEnricher";
 
     [Required(ErrorMessage = "MusicEnricher:SourceDirectory is required.")]
-    public string SourceDirectory { get; set; } = string.Empty;
+    public string SourceDirectory { get; set; } = "/music/source";
 
     [Required(ErrorMessage = "MusicEnricher:DestinationDirectory is required.")]
-    public string DestinationDirectory { get; set; } = string.Empty;
+    public string DestinationDirectory { get; set; } = "/music/destination";
+
+    /// <summary>
+    /// Optional allowlist of root directories that the admin folder browser and runtime path edits are
+    /// restricted to (resolving symlinks so escapes outside these roots are rejected). Empty allows
+    /// any rooted directory on the host/container filesystem.
+    /// </summary>
+    public string[] AllowedPathRoots { get; set; } = [];
 
     /// <summary>
     /// Optional directory of real audio files used to seed the public demo account with playable
@@ -806,6 +813,13 @@ public class MusicEnricherOptions
     /// "Various Artists" — the literal album-artist string every music server recognizes.
     /// </summary>
     public string CompilationFolderName { get; set; } = "Various Artists";
+
+    /// <summary>
+    /// How folders and files in the destination are named: a <see cref="Library.LibraryPathTemplate"/>, or
+    /// empty for the default one. Files built under another template are moved by the library builder. Tags
+    /// do not change. Overlaid at runtime by <see cref="Persistence.RuntimeSettings.LibraryPathTemplate"/>.
+    /// </summary>
+    public string LibraryPathTemplate { get; set; } = string.Empty;
 
     // --- Playlist export (Spotify Liked Songs + playlists → on-disk M3U) ---
 

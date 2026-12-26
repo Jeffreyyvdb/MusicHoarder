@@ -1,3 +1,5 @@
+using System.IO.Abstractions;
+using System.IO.Abstractions.TestingHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,6 +13,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Download;
 
@@ -60,7 +63,7 @@ public sealed class WorkerCancellationTests
             null!, // duplicate detection only runs after a run that was not cancelled
             new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker()),
             new FakeDirectoryAvailability("/source", "/dest"),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
@@ -79,7 +82,16 @@ public sealed class WorkerCancellationTests
     {
         var builder = new BlockingLibraryBuilder();
         var services = new ServiceCollection()
+            .AddLogging()
             .AddSingleton<ILibraryBuilderService>(builder)
+            .AddSingleton<IRuntimeSettingsService>(new FakeRuntimeSettings())
+            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }))
+            .AddSingleton<IFileSystem>(new MockFileSystem())
+            .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
+            .AddSingleton<IAlbumIdentityReconciler, AlbumIdentityReconciler>()
+            .AddSingleton<ILibraryDestinationCleaner, LibraryDestinationCleaner>()
+            .AddScoped<LibraryFileMover>()
+            .AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")))
             .BuildServiceProvider();
         var jobs = new JobManager();
         var worker = new LibraryBuilderBackgroundService(
@@ -87,7 +99,7 @@ public sealed class WorkerCancellationTests
             jobs,
             new LibraryBuilderProgressTracker(),
             new FakeDirectoryAvailability("/source", "/dest"),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
@@ -108,7 +120,7 @@ public sealed class WorkerCancellationTests
     public async Task Download_run_cancelled_mid_batch_ends_cancelled(bool pause)
     {
         var downloadDir = Path.Combine(Path.GetTempPath(), $"mh-cancel-{Guid.NewGuid():N}");
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",

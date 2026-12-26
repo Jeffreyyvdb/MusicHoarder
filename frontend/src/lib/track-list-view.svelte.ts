@@ -26,6 +26,7 @@ import { isAnyUnreleasedSong } from '#lib/release-status.ts';
 export type SortKey =
   | 'added'
   | 'liked'
+  | 'rating'
   | 'spotify'
   | 'playCount'
   | 'bitrate'
@@ -49,6 +50,7 @@ const textCollator = new Intl.Collator();
 export const SORT_KEYS: readonly SortKey[] = [
   'added',
   'liked',
+  'rating',
   'spotify',
   'playCount',
   'bitrate',
@@ -65,6 +67,7 @@ export const SORT_KEYS: readonly SortKey[] = [
 export const SORT_MENU_LABELS: Record<SortKey, string> = {
   added: 'Date added',
   liked: 'Date liked',
+  rating: 'Rating',
   spotify: 'Spotify save date',
   playCount: 'Play count',
   bitrate: 'Bitrate',
@@ -86,6 +89,7 @@ export function defaultSortDir(k: SortKey): 'asc' | 'desc' {
 export const SORT_LABELS: Record<SortKey, string> = {
   added: 'added',
   liked: 'liked',
+  rating: 'rating',
   spotify: 'Spotify save date',
   playCount: 'play count',
   bitrate: 'bitrate',
@@ -405,6 +409,8 @@ export function createTrackListView(opts: {
   onChipsChange?: (next: ChipKey[]) => void;
   /** Live like-timestamp reader (sidecar overlay); defaults to the row's own `likedAtUtc`. */
   likedAtOf?: (song: ApiSong) => string | null | undefined;
+  /** Live 1–5 star rating reader (sidecar overlay); defaults to the row's own `rating`. */
+  ratingOf?: (song: ApiSong) => number | null | undefined;
   /** Live play-count reader (sidecar overlay); defaults to the row's own `playCount ?? 0`. */
   playCountOf?: (song: ApiSong) => number;
   /** Live device-download predicate (iOS Downloads plugin); defaults to `false`. */
@@ -413,6 +419,7 @@ export function createTrackListView(opts: {
 }) {
   const initialSortKey = opts.initialSortKey ?? 'added';
   const likedAtOf = opts.likedAtOf ?? ((song: ApiSong) => song.likedAtUtc);
+  const ratingOf = opts.ratingOf ?? ((song: ApiSong) => song.rating);
   const playCountOf = opts.playCountOf ?? ((song) => song.playCount ?? 0);
 
   // Opened on Spotify Liked, it reads newest save first, as when the chip is pressed.
@@ -540,7 +547,8 @@ export function createTrackListView(opts: {
     const asc = dir === 'asc';
     const liveOverlaySort =
       (key === 'playCount' && opts.playCountOf !== undefined) ||
-      (key === 'liked' && opts.likedAtOf !== undefined);
+      (key === 'liked' && opts.likedAtOf !== undefined) ||
+      (key === 'rating' && opts.ratingOf !== undefined);
     if (
       !liveOverlaySort &&
       cachedSortedAll !== null &&
@@ -574,6 +582,10 @@ export function createTrackListView(opts: {
           return typeof s.bitRate === 'number' && s.bitRate > 0 ? s.bitRate : null;
         case 'liked':
           return cachedLikedDateKey(s, likedAtOf);
+        case 'rating': {
+          const rating = ratingOf(s);
+          return typeof rating === 'number' && rating >= 1 && rating <= 5 ? rating : null;
+        }
         case 'spotify':
           return cachedDateKey(s, 'spotify', () => spotifyAddedTime(s));
         case 'added':
@@ -581,7 +593,7 @@ export function createTrackListView(opts: {
           return cachedDateKey(s, 'added', () => songAddedTime(s));
       }
     };
-    const deterministicTieBreak = key === 'playCount' || key === 'bitrate';
+    const deterministicTieBreak = key === 'playCount' || key === 'bitrate' || key === 'rating';
     const keyed = currentSongs.map((song) => ({ song, key: pick(song) }));
     keyed.sort(({ song: a, key: av }, { song: b, key: bv }) => {
       let cmp = 0;

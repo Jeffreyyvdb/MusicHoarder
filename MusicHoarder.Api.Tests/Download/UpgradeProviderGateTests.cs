@@ -55,5 +55,5 @@ public class UpgradeProviderGateTests
         Assert.False(unconfigured.CanUpgrade(Floor(AudioCodecTier.Lossy)));
     }
 
-    private static IOptionsMonitor<T> Monitor<T>(T value) => new MutableOptionsMonitor<T>(value);
+    private static IOptionsMonitor<T> Monitor<T>(T value) where T : class => new MutableOptionsMonitor<T>(value);
 }

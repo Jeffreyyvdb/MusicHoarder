@@ -7,6 +7,7 @@ import { API_ACTIONS, apiAction } from './api-actions.ts';
 /** Calls that change something but are not a person doing something, or are half of one that is. */
 const NOT_REPORTED = [
   // Background syncing and bookkeeping
+  'POST /api/settings/paths/preflight',
   'POST /api/playback/state',
   'POST /api/playback/command',
   'POST /api/listening/skips',
@@ -19,6 +20,8 @@ const NOT_REPORTED = [
   'POST /api/albums/canonical-status',
   'POST /api/playlists/import/preview',
   'POST /api/playlists/smart/preview',
+  'POST /api/settings/library-path/example',
+  'POST /api/settings/library-path/changes',
   // The first half of a passkey ceremony
   'POST /api/auth/webauthn/register/begin',
   'POST /api/auth/webauthn/authenticate/begin',

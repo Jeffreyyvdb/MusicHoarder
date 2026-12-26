@@ -8,7 +8,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
-  import { isSmart, playlistSubtitle } from '#lib/playlists.ts';
+  import { canEditTracks, playlistSubtitle } from '#lib/playlists.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 
   // "Add to Playlist": Apple Music's sheet — New Playlist… first, then every playlist, most recently
@@ -22,9 +22,11 @@
     label: string;
     /** Opened from inside Now Playing: stacks above it (z-70) in its dark media appearance. */
     nested?: boolean;
+    /** Optional hook invoked after adding to an existing or newly created playlist succeeds. */
+    onComplete?: () => void;
   };
 
-  let { open = $bindable(false), songIds, label, nested = false }: Props = $props();
+  let { open = $bindable(false), songIds, label, nested = false, onComplete }: Props = $props();
 
   let mode = $state<'pick' | 'create'>('pick');
   let busyId = $state<number | 'new' | null>(null);
@@ -46,7 +48,7 @@
 
   const recent = $derived(
     playlistsStore.playlists
-      .filter((p) => !isSmart(p))
+      .filter((p) => canEditTracks(p))
       .sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc))
   );
 
@@ -65,6 +67,7 @@
         });
       else toast.success(`Added to ${target}`);
       open = false;
+      onComplete?.();
     } catch (err) {
       toast.error('Could not add to the playlist', {
         description: err instanceof Error ? err.message : undefined
@@ -82,6 +85,7 @@
       const playlist = await playlistsStore.create(trimmed, songIds);
       toast.success(`Added to ${playlist.name}`);
       open = false;
+      onComplete?.();
     } catch (err) {
       toast.error('Could not make the playlist', {
         description: err instanceof Error ? err.message : undefined

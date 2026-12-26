@@ -1,18 +1,23 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
+  import { setRatingWithToast } from '#lib/library/set-rating.ts';
   import { untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Check, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
+  import { StarRating } from '#lib/components/ui/star-rating/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
   import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
+  import TrackSelectionBadge from '#lib/components/v2/TrackSelectionBadge.svelte';
+  import TrackSelectionHeaderCheckbox from '#lib/components/v2/TrackSelectionHeaderCheckbox.svelte';
+  import TrackSelectionRowCheckbox from '#lib/components/v2/TrackSelectionRowCheckbox.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
@@ -252,18 +257,21 @@
   });
 
   // Desktop table columns. The header and row templates must stay identical per tier; the last
-  // column is the row's ⋯ menu. From @4xl the artist line under the title becomes its own column.
+  // column is the row's ⋯ menu. The leading checkbox column is there only in selection mode. From
+  // @4xl the artist line under the title becomes its own column.
   const GRID = $derived(
-    (selection
+    (selection?.active
       ? [
           'grid-cols-[28px_36px_40px_minmax(0,1fr)_28px_52px_32px]',
           '@xl:grid-cols-[28px_40px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
-          '@4xl:grid-cols-[28px_40px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
+          '@2xl:grid-cols-[28px_40px_40px_minmax(0,1.5fr)_minmax(0,1fr)_120px_28px_52px_32px]',
+          '@4xl:grid-cols-[28px_40px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_120px_28px_52px_32px]'
         ]
       : [
           'grid-cols-[40px_40px_minmax(0,1fr)_28px_52px_32px]',
           '@xl:grid-cols-[44px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
-          '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
+          '@2xl:grid-cols-[44px_40px_minmax(0,1.5fr)_minmax(0,1fr)_120px_28px_52px_32px]',
+          '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_120px_28px_52px_32px]'
         ]
     ).join(' ')
   );
@@ -305,6 +313,7 @@
        viewport the rows' offsetParent, so their offsetTop is the header height. -->
   <ScrollArea
     bind:viewportRef={scrollEl}
+    data-mh-no-clearance={selection?.active ? '' : undefined}
     class={cn('min-h-0 flex-1', !compact && '[--mh-subheader-h:42px]')}
     viewportClass="relative overscroll-contain"
   >
@@ -319,40 +328,15 @@
           GRID
         )}
       >
-        {#if selection}
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={selection.allSelected ? 'true' : selection.count > 0 ? 'mixed' : 'false'}
-            aria-label="Select all tracks"
-            disabled={sorted.length === 0}
-            onclick={() => (selection.allSelected ? selection.clear() : selection.selectAll())}
-            class={cn(
-              'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-              sorted.length === 0 && 'opacity-40'
-            )}
-          >
-            <span
-              class={cn(
-                'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                selection.allSelected || selection.count > 0
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-              )}
-            >
-              {#if selection.allSelected}
-                <Check class="size-3 stroke-[3]" aria-hidden="true" />
-              {:else if selection.count > 0}
-                <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
-              {/if}
-            </span>
-          </button>
+        {#if selection?.active}
+          <TrackSelectionHeaderCheckbox {selection} disabled={sorted.length === 0} />
         {/if}
         <span class="text-nav-xs text-right font-medium">#</span>
         <span></span>
         {@render sortHead('title', 'Title')}
         <span class="hidden @4xl:block">{@render sortHead('artist', 'Artist')}</span>
         <span class="hidden @xl:block">{@render sortHead('album', 'Album')}</span>
+        <span class="hidden @2xl:block">{@render sortHead('rating', 'Rating')}</span>
         <span></span>
         <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- column sort header keeps static "Sort by duration" prefix and appends sort direction -->
         <button
@@ -420,6 +404,7 @@
           {@const isLoaded = playerStore.currentSong?.id === song.id}
           {@const isCurrentlyPlaying = isLoaded && playerStore.isPlaying}
           {@const isLiked = Boolean(songsStore.likedAtOf(song))}
+          {@const rating = songsStore.ratingOf(song)}
           {@const needsReview = awaitsReview(song)}
           {@const isChecked = selection?.isSelected(song.id) ?? false}
           {@const selecting = Boolean(selection?.active)}
@@ -468,19 +453,7 @@
                 class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
                 {#if selecting}
-                  <span
-                    aria-hidden="true"
-                    class={cn(
-                      'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 bg-transparent'
-                    )}
-                  >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" />
-                    {/if}
-                  </span>
+                  <TrackSelectionBadge checked={isChecked} />
                 {/if}
                 <TrackRowCover
                   eager
@@ -525,33 +498,14 @@
               )}
               style="top: {i * rowH}px; height: {rowH}px;"
             >
-              {#if selection}
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={isChecked}
-                  aria-label="Select {titleOf(song)}"
-                  onclick={(e) => selection.handleCheckboxClick(song.id, i, e)}
-                  class={cn(
-                    'focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-                    selecting || isChecked
-                      ? 'opacity-100'
-                      : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
-                  )}
-                >
-                  <span
-                    class={cn(
-                      'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-                    )}
-                  >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" aria-hidden="true" />
-                    {/if}
-                  </span>
-                </button>
+              {#if selection && selecting}
+                <TrackSelectionRowCheckbox
+                  {selection}
+                  songId={song.id}
+                  index={i}
+                  label={titleOf(song)}
+                  class="relative z-10"
+                />
               {/if}
               <!-- # / play -->
               <span
@@ -678,6 +632,19 @@
               {:else}
                 <span class="text-muted-foreground text-nav hidden truncate @xl:block">—</span>
               {/if}
+              <!-- rating -->
+              <div class="relative z-10 hidden items-center @2xl:flex">
+                <StarRating
+                  value={rating}
+                  size="xs"
+                  disabled={!offlineStore.canMutate}
+                  label="Rate {titleOf(song)}"
+                  onchange={(next) => void setRatingWithToast(song.id, next)}
+                  class={rating == null
+                    ? 'opacity-40 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
+                    : undefined}
+                />
+              </div>
               <!-- like -->
               <FavouriteButton
                 liked={isLiked}

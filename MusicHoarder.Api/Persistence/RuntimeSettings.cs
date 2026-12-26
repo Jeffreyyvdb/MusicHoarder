@@ -65,5 +65,17 @@ public class RuntimeSettings
     /// </summary>
     public bool? AutomaticExplicitUpgradesEnabled { get; set; }
 
+    /// <summary>
+    /// Whether the guided post-admin setup wizard has been completed or dismissed for this instance.
+    /// Admins can still re-open <c>/setup</c> from Settings at any time.
+    /// </summary>
+    public bool? SetupWizardCompleted { get; set; }
+
+    /// <summary>
+    /// Overlays <see cref="Options.MusicEnricherOptions.LibraryPathTemplate"/>: how folders and files
+    /// in the destination are named. Changing it makes the library builder move the files already there.
+    /// </summary>
+    public string? LibraryPathTemplate { get; set; }
+
     public DateTime? UpdatedAtUtc { get; set; }
 }

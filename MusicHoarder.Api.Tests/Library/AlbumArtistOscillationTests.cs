@@ -161,7 +161,7 @@ public class AlbumArtistOscillationTests
     private static LibraryBuilderService CreateBuilder(
         MusicHoarderDbContext db, IFileSystem fileSystem, ILibraryTagWriter tagWriter)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(BuildOptions());
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(BuildOptions());
         var coverWriter = new AlbumCoverWriter(
             fileSystem,
             new CoverArtResolver(fileSystem, new FixedEmbeddedPictureReader()),
@@ -181,6 +181,7 @@ public class AlbumArtistOscillationTests
             coverWriter,
             new AlbumIdentityReconciler(),
             options,
+            new Download.FakeRuntimeSettings(),
             TestPipelineMetrics.Create(),
             new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);
@@ -188,7 +189,7 @@ public class AlbumArtistOscillationTests
 
     private static IAlbumSplitHealer Healer(MusicHoarderDbContext db)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(BuildOptions());
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(BuildOptions());
         return new AlbumSplitHealer(
             db,
             new AlbumIdentityReconciler(),

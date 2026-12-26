@@ -95,9 +95,18 @@ export function createLogBudget(limit: number, now: () => number = Date.now) {
  * Content-Length — is never held in memory whole.
  */
 export async function readBodyCapped(request: Request, maxBytes: number): Promise<string | null> {
+  const bytes = await readBytesCapped(request, maxBytes);
+  return bytes && new TextDecoder().decode(bytes);
+}
+
+/** `readBodyCapped`, as the bytes that were sent. */
+export async function readBytesCapped(
+  request: Request,
+  maxBytes: number
+): Promise<Uint8Array<ArrayBuffer> | null> {
   const declared = Number(request.headers.get('content-length') ?? 0);
   if (declared > maxBytes) return null;
-  if (!request.body) return '';
+  if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -117,5 +126,5 @@ export async function readBodyCapped(request: Request, maxBytes: number): Promis
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
 }

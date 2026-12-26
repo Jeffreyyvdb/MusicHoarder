@@ -156,6 +156,8 @@ public sealed class SmartPlaylistTests : IDisposable
         Assert.Equal(StatusCodes.Status200OK, StatusOf(previewResult));
         var preview = Value<SmartPlaylistPreviewResponse>(previewResult);
         Assert.Equal(2, preview.MatchCount);
+        Assert.Equal(2, preview.TotalMatchCount);
+        Assert.Equal(2, preview.IncludedCount);
         Assert.Equal([2, 1], preview.SampleTracks.Select(t => t.SongId).ToArray());
 
         var createResult = await CreateSmartPlaylist(
@@ -363,6 +365,140 @@ public sealed class SmartPlaylistTests : IDisposable
         Assert.Equal([1], updated.SongIds);
     }
 
+    [Fact]
+    public async Task Evaluator_and_preview_report_uncapped_TotalMatchCount_and_capped_IncludedCount()
+    {
+        var options = NewOptions();
+        var likedAt = new DateTime(2026, 6, 10, 12, 0, 0, DateTimeKind.Utc);
+
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            for (var i = 1; i <= 120; i++)
+            {
+                seed.Songs.Add(MakeSong(
+                    i,
+                    TestUsers.OwnerId,
+                    $"Artist {i}",
+                    $"Album {i}",
+                    $"Track {i}",
+                    genre: "Rock",
+                    year: 2020,
+                    likedAtUtc: likedAt));
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var rules = new SmartPlaylistRules(
+            Root: new SmartRuleGroup("all", [Cond("likedAtUtc", "isNotEmpty")]),
+            SortBy: "title",
+            SortDirection: "asc",
+            Limit: 50);
+
+        await using var db = Context(options, Admin);
+        var scope = Scope(Admin);
+        var resolvedScope = await scope.ResolveAsync(db, default);
+        var candidates = await SmartPlaylistEvaluator.LoadCandidatesForScopeAsync(db, resolvedScope, TestUsers.OwnerId, default);
+
+        var evaluated = SmartPlaylistEvaluator.Evaluate(candidates, rules, DateTime.UtcNow);
+        Assert.Equal(120, evaluated.TotalMatchCount);
+        Assert.Equal(50, evaluated.IncludedCount);
+        Assert.Equal(50, evaluated.SongIds.Count);
+        Assert.Equal(SmartPlaylistEvaluator.DefaultSampleLimit, evaluated.SampleTracks.Count);
+
+        var previewResult = await PreviewSmartPlaylist(new PreviewSmartPlaylistRequest(rules), db, Accessor(Admin), scope, default);
+        Assert.Equal(StatusCodes.Status200OK, StatusOf(previewResult));
+        var preview = Value<SmartPlaylistPreviewResponse>(previewResult);
+        Assert.Equal(120, preview.TotalMatchCount);
+        Assert.Equal(50, preview.IncludedCount);
+        Assert.Equal(120, preview.MatchCount);
+        Assert.Equal(SmartPlaylistEvaluator.DefaultSampleLimit, preview.SampleTracks.Count);
+
+        // Removing the limit includes all 120 matching tracks.
+        var uncappedRules = rules with { Limit = null };
+        var uncappedResult = await PreviewSmartPlaylist(new PreviewSmartPlaylistRequest(uncappedRules), db, Accessor(Admin), scope, default);
+        Assert.Equal(StatusCodes.Status200OK, StatusOf(uncappedResult));
+        var uncapped = Value<SmartPlaylistPreviewResponse>(uncappedResult);
+        Assert.Equal(120, uncapped.TotalMatchCount);
+        Assert.Equal(120, uncapped.IncludedCount);
+        Assert.Equal(120, uncapped.MatchCount);
+    }
+
+    [Fact]
+    public async Task Validation_errors_use_human_readable_labels_without_raw_backend_identifiers()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.Songs.Add(MakeSong(1, TestUsers.OwnerId, "Artist", "Album", "Track", genre: "Rock", year: 2024));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = Context(options, Admin);
+        var validRules = new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("genre", "equals", "Rock")]));
+        var smart = Value<PlaylistDto>(await CreateSmartPlaylist(
+            new CreateSmartPlaylistRequest("Plain Errors", validRules),
+            db, Accessor(Admin), Scope(Admin), Owner, new LibraryPlaylistExportQueue(), default));
+
+        static string ExtractMessage(IResult result)
+        {
+            var payload = Assert.IsAssignableFrom<IValueHttpResult>(result).Value;
+            Assert.NotNull(payload);
+            var json = JsonSerializer.Serialize(payload);
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.GetProperty("message").GetString() ?? "";
+        }
+
+        var rawIdentifiers = new[]
+        {
+            "acquiredAtUtc",
+            "indexedAtUtc",
+            "likedAtUtc",
+            "lastPlayedAtUtc",
+            "durationSeconds",
+            "playCount",
+            "inLastDays",
+            "notInLastDays",
+            "isEmpty",
+            "isNotEmpty",
+            "notEquals",
+            "notContains",
+            "startsWith",
+            "endsWith",
+        };
+
+        var cases = new (SmartPlaylistRules Rules, string ExpectedSubstring)[]
+        {
+            (new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("acquiredAtUtc", "inLastDays", 40_000)])), "Date added"),
+            (new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("acquiredAtUtc", "inLastDays", 40_000)])), "in the last"),
+            (new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("acquiredAtUtc", "after", "not-a-date")])), "Date added"),
+            (new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("lastPlayedAtUtc", "inLastDays", "abc")])), "Last played"),
+            (new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("likedAtUtc", "notInLastDays", 0)])), "Favourite"),
+            (new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("playCount", "isEmpty")])), "Play count"),
+            (new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("durationSeconds", "gte", -5)])), "Duration (sec)"),
+            (new SmartPlaylistRules(new SmartRuleGroup("all", [Cond("genre", "contains", new string('a', 201))])), "Genre"),
+        };
+
+        foreach (var (badRules, expectedSubstring) in cases)
+        {
+            var previewRes = await PreviewSmartPlaylist(new PreviewSmartPlaylistRequest(badRules), db, Accessor(Admin), Scope(Admin), default);
+            Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(previewRes));
+            var previewMessage = ExtractMessage(previewRes);
+            Assert.Contains(expectedSubstring, previewMessage);
+            foreach (var raw in rawIdentifiers)
+                Assert.DoesNotContain(raw, previewMessage, StringComparison.Ordinal);
+
+            var updateRes = await UpdateSmartPlaylistRules(
+                smart.Id,
+                new UpdateSmartPlaylistRulesRequest("Plain Errors", badRules),
+                db, Accessor(Admin), Scope(Admin), Owner, new LibraryPlaylistExportQueue(), default);
+            Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(updateRes));
+            var updateMessage = ExtractMessage(updateRes);
+            Assert.Contains(expectedSubstring, updateMessage);
+            foreach (var raw in rawIdentifiers)
+                Assert.DoesNotContain(raw, updateMessage, StringComparison.Ordinal);
+        }
+    }
+
     // --- Validation guardrails ------------------------------------------------------------------
 
     [Fact]
@@ -522,6 +658,97 @@ public sealed class SmartPlaylistTests : IDisposable
             Assert.True(isSmartProp.GetBoolean());
             Assert.True(doc.RootElement.TryGetProperty("smartRules", out var rulesProp));
             Assert.Equal(JsonValueKind.Object, rulesProp.ValueKind);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(6)]
+    public void Rating_rule_outside_one_to_five_is_rejected_by_validator(int invalidRating)
+    {
+        var rules = new SmartPlaylistRules(
+            Root: new SmartRuleGroup("all", [Cond("rating", "gte", invalidRating)]),
+            SortBy: "rating",
+            SortDirection: "desc");
+
+        var (normalized, error) = SmartPlaylistValidator.Validate(rules);
+        Assert.Null(normalized);
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public async Task Rating_rules_filter_sort_unrated_last_and_isolate_per_user_ratings()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            var s1 = MakeSong(1, TestUsers.OwnerId, "Radiohead", "Kid A", "Everything In Its Right Place", genre: "Rock");
+            s1.Rating = 5;
+            var s2 = MakeSong(2, TestUsers.OwnerId, "Radiohead", "In Rainbows", "Weird Fishes", genre: "Rock");
+            s2.Rating = 4;
+            var s3 = MakeSong(3, TestUsers.OwnerId, "Radiohead", "Pablo Honey", "Creep", genre: "Rock");
+            s3.Rating = 2;
+            var s4 = MakeSong(4, TestUsers.OwnerId, "Radiohead", "OK Computer", "Let Down", genre: "Rock");
+            s4.Rating = null;
+            seed.Songs.AddRange(s1, s2, s3, s4);
+
+            seed.LibraryShareGrants.Add(new LibraryShareGrant
+            {
+                OwnerUserId = TestUsers.OwnerId,
+                GranteeUserId = TestUsers.FriendId,
+                Scope = ShareGrantScope.Library,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            // Friend rates only track 3 as 5 stars; must not see owner's ratings on tracks 1 and 2.
+            seed.UserSongStates.Add(new UserSongState
+            {
+                UserId = TestUsers.FriendId,
+                SongId = 3,
+                Rating = 5,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var topRatedRules = new SmartPlaylistRules(
+            Root: new SmartRuleGroup("all", [Cond("rating", "gte", 4)]),
+            SortBy: "rating",
+            SortDirection: "desc");
+
+        await using (var ownerDb = Context(options, Admin))
+        {
+            var ownerRes = await PreviewSmartPlaylist(
+                new PreviewSmartPlaylistRequest(topRatedRules), ownerDb, Accessor(Admin), Scope(Admin), default);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(ownerRes));
+            var preview = Value<SmartPlaylistPreviewResponse>(ownerRes);
+            Assert.Equal([1, 2], preview.SampleTracks.Select(t => t.SongId).ToArray());
+
+            // Sort all Rock tracks by rating desc: rated tracks 5, 4, 2 first, unrated track 4 last.
+            var allRockSorted = new SmartPlaylistRules(
+                Root: new SmartRuleGroup("all", [Cond("genre", "equals", "Rock")]),
+                SortBy: "rating",
+                SortDirection: "desc");
+            var sortedRes = await PreviewSmartPlaylist(
+                new PreviewSmartPlaylistRequest(allRockSorted), ownerDb, Accessor(Admin), Scope(Admin), default);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(sortedRes));
+            Assert.Equal([1, 2, 3, 4], Value<SmartPlaylistPreviewResponse>(sortedRes).SampleTracks.Select(t => t.SongId).ToArray());
+
+            // isEmpty matches only unrated track 4.
+            var unratedRules = new SmartPlaylistRules(
+                Root: new SmartRuleGroup("all", [Cond("rating", "isEmpty")]),
+                SortBy: "title",
+                SortDirection: "asc");
+            var unratedRes = await PreviewSmartPlaylist(
+                new PreviewSmartPlaylistRequest(unratedRules), ownerDb, Accessor(Admin), Scope(Admin), default);
+            Assert.Equal([4], Value<SmartPlaylistPreviewResponse>(unratedRes).SampleTracks.Select(t => t.SongId).ToArray());
+        }
+
+        // Friend sees only track 3 (rated 5 by friend), never owner's ratings on tracks 1 and 2.
+        await using (var friendDb = Context(options, Friend))
+        {
+            var friendRes = await PreviewSmartPlaylist(
+                new PreviewSmartPlaylistRequest(topRatedRules), friendDb, Accessor(Friend), Scope(Friend), default);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(friendRes));
+            Assert.Equal([3], Value<SmartPlaylistPreviewResponse>(friendRes).SampleTracks.Select(t => t.SongId).ToArray());
         }
     }
 }

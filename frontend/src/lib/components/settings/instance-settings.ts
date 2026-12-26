@@ -50,6 +50,9 @@ export const GROUPS: readonly GroupInfo[] = [
 ];
 
 const LABELS: Readonly<Record<string, string>> = {
+  'MusicEnricher:SourceDirectory': 'Source music folder',
+  'MusicEnricher:DestinationDirectory': 'Organized library folder',
+  'MusicEnricher:DownloadDirectory': 'Download staging folder',
   'MusicEnricher:AcoustIdApiKey': 'API key',
   'Resend:ApiKey': 'Resend API key',
   'Resend:FromAddress': 'Sender address',
@@ -88,13 +91,14 @@ export type SettingsGroup = GroupInfo & { settings: InstanceSettingView[] };
 
 /** The groups that have settings, in page order, each in the server's order. */
 export function groupSettings(settings: readonly InstanceSettingView[]): SettingsGroup[] {
+  const filtered = settings.filter((s) => s.group !== 'paths');
   const known: GroupInfo[] = [...GROUPS];
-  for (const s of settings) {
+  for (const s of filtered) {
     if (!known.some((g) => g.id === s.group))
       known.push({ id: s.group, title: s.group, about: '' });
   }
   return known
-    .map((g) => ({ ...g, settings: settings.filter((s) => s.group === g.id) }))
+    .map((g) => ({ ...g, settings: filtered.filter((s) => s.group === g.id) }))
     .filter((g) => g.settings.length > 0);
 }
 

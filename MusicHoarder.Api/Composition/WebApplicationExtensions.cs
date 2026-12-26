@@ -45,6 +45,7 @@ public static class WebApplicationExtensions
         app.MapVersionEndpoints();
         app.MapEnrichmentEndpoints();
         app.MapDashboardEndpoints();
+        app.MapLibraryFoldersEndpoints();
         app.MapStorageEndpoints();
         app.MapHistoryEndpoints();
         app.MapBackgroundWorkEndpoints();
@@ -84,12 +85,15 @@ public static class WebApplicationExtensions
         app.MapPlaylistsEndpoints();
         app.MapSettingsEndpoints();
         app.MapInstanceSettingsEndpoints();
+        app.MapLibraryPathsEndpoints();
         app.MapYouTubeCookieEndpoints();
         app.MapAuthEndpoints();
         app.MapAccountDeletionEndpoints();
         app.MapDataExportEndpoints();
         app.MapWebAuthnEndpoints();
+        app.MapSubsonicEndpoints();
         app.MapDebugEndpoints();
+        app.MapSystemEndpoints();
         return app;
     }
 }

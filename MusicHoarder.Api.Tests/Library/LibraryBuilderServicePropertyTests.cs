@@ -70,7 +70,7 @@ public class LibraryBuilderServicePropertyTests
     private static LibraryBuilderService Builder(
         MusicHoarderDbContext db, IFileSystem fileSystem, ILibraryTagWriter tagWriter, bool buildNeedsReview)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
@@ -99,6 +99,7 @@ public class LibraryBuilderServicePropertyTests
             coverWriter,
             new AlbumIdentityReconciler(),
             options,
+            new Download.FakeRuntimeSettings(),
             TestPipelineMetrics.Create(),
             new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);

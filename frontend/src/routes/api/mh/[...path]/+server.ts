@@ -1,5 +1,6 @@
 import type { RequestHandler } from './$types';
 import { getApiBaseUrl } from '#lib/server/api-target.ts';
+import { readBytesCapped } from '#lib/server/csp-report.ts';
 import { compressBody, pickProxyEncoding } from '#lib/server/proxy-compression.ts';
 import { browserLocation } from '#lib/server/proxy-location.ts';
 import { resumableBody } from '#lib/server/resumable-body.ts';
@@ -16,6 +17,9 @@ function buildTargetUrl(pathSegments: string, search: string): string {
  * dev`) has no such option and always decodes.
  */
 const KEEPS_ENCODING = 'Bun' in globalThis;
+
+/** The largest body any route but the song upload takes: a 10 MB cover, plus its form fields. */
+const MAX_BODY_BYTES = 11 * 1024 * 1024;
 
 /** Pauses before a read is sent again after its connection failed: the API behind it was replaced. */
 const RECONNECT_DELAYS_MS = [100, 400];
@@ -60,21 +64,30 @@ async function proxy(
   const isLongRunning =
     pathSegments.endsWith('/lyrics/transcribe') ||
     pathSegments.endsWith('/lyrics/translate') ||
-    pathSegments.startsWith('api/catalog/full/') ||
-    pathSegments === 'api/import/upload';
+    pathSegments.startsWith('api/catalog/full/');
   // Deleting an account is several statements, each of which the API gives 5 minutes (AccountEraser). It
   // goes on when nobody waits for it, but then the page cannot say that it worked.
   const isErasing = pathSegments.endsWith('/erase');
-  const timeoutMs = isErasing ? 900_000 : isLongRunning ? 240_000 : 10_000;
+  // A song file of up to 300 MB. It is passed on as it arrives, so this window covers the sending too.
+  const isUploading = method === 'POST' && pathSegments === 'api/import/upload';
+  const timeoutMs = isUploading
+    ? 1_800_000
+    : isErasing
+      ? 900_000
+      : isLongRunning
+        ? 240_000
+        : 10_000;
 
-  const send = async (requestHeaders: Headers, body?: ArrayBuffer): Promise<Response> => {
+  const send = async (requestHeaders: Headers, body?: BodyInit | null): Promise<Response> => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     // A client that leaves before the headers arrive takes its read with it, so a skipped track does
     // not keep the API working. A write is left to finish: the page that sent it may just have closed.
-    const signal = shouldForwardBody
-      ? controller.signal
-      : AbortSignal.any([controller.signal, request.signal]);
+    // Half a song file is no use, so an upload stops with its page.
+    const signal =
+      shouldForwardBody && !isUploading
+        ? controller.signal
+        : AbortSignal.any([controller.signal, request.signal]);
     try {
       for (let attempt = 0; ; attempt += 1) {
         try {
@@ -91,7 +104,8 @@ async function proxy(
             signal,
             ...(KEEPS_ENCODING ? { decompress: false } : {}),
             // Bun gives up on a silent connection after 5 minutes of its own accord.
-            ...(isErasing ? { timeout: false } : {})
+            ...(isErasing || isUploading ? { timeout: false } : {}),
+            ...(isUploading ? { duplex: 'half' } : {})
           });
         } catch (error) {
           // A write may have reached the API before the connection failed, so only a read is repeated.
@@ -108,7 +122,14 @@ async function proxy(
 
   let response: Response;
   try {
-    response = await send(headers, shouldForwardBody ? await request.arrayBuffer() : undefined);
+    let body: BodyInit | null | undefined;
+    if (isUploading) {
+      body = request.body;
+    } else if (shouldForwardBody) {
+      body = await readBytesCapped(request, MAX_BODY_BYTES);
+      if (body === null) return new Response(null, { status: 413 });
+    }
+    response = await send(headers, body);
   } catch {
     return new Response(null, { status: 504 });
   }

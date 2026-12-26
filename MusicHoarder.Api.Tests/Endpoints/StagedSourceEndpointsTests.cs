@@ -78,7 +78,7 @@ public class StagedSourceEndpointsTests
             new MusicHoarderDbContext(dbOptions),
             fs,
             new ConstantProbe(180_000),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",

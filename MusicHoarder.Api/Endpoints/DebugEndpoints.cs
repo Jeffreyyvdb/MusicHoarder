@@ -53,17 +53,17 @@ public static class DebugEndpoints
 
     private static IResult GetSourceTree(
         IFileSystem fileSystem,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         int? maxDepth = null,
         int? maxEntries = null)
-        => Results.Ok(BuildTree(fileSystem, options.Value.SourceDirectory, ClampDepth(maxDepth), ClampEntries(maxEntries)));
+        => Results.Ok(BuildTree(fileSystem, options.CurrentValue.SourceDirectory, ClampDepth(maxDepth), ClampEntries(maxEntries)));
 
     private static IResult GetDestinationTree(
         IFileSystem fileSystem,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         int? maxDepth = null,
         int? maxEntries = null)
-        => Results.Ok(BuildTree(fileSystem, options.Value.DestinationDirectory, ClampDepth(maxDepth), ClampEntries(maxEntries)));
+        => Results.Ok(BuildTree(fileSystem, options.CurrentValue.DestinationDirectory, ClampDepth(maxDepth), ClampEntries(maxEntries)));
 
     private static async Task<IResult> GetSongTags(int id, MusicHoarderDbContext db)
     {

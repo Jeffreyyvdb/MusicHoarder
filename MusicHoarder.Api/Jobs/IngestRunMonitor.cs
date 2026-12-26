@@ -22,7 +22,7 @@ public class IngestRunMonitor(
     JobManager jobManager,
     EnrichmentPipelineChannel enrichmentChannel,
     IOwnerLookupService ownerLookup,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<IngestRunMonitor> logger) : BackgroundService
 {
     private static readonly JobType[] PipelineSteps =
@@ -46,7 +46,7 @@ public class IngestRunMonitor(
 
         await RecoverOrphanedRunsAsync(stoppingToken);
 
-        var pollInterval = TimeSpan.FromSeconds(Math.Clamp(options.Value.IngestRunMonitorPollSeconds, 1, 60));
+        var pollInterval = TimeSpan.FromSeconds(Math.Clamp(options.CurrentValue.IngestRunMonitorPollSeconds, 1, 60));
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -147,7 +147,7 @@ public class IngestRunMonitor(
 
     private async Task OpenRunAsync(CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var run = new IngestRun
         {
             Id = Guid.NewGuid(),

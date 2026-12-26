@@ -1,5 +1,7 @@
 <script lang="ts">
-  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
+  import TrackSelectionBadge from '#lib/components/v2/TrackSelectionBadge.svelte';
+  import TrackSelectionRowCheckbox from '#lib/components/v2/TrackSelectionRowCheckbox.svelte';
+  import TrackSelectionToggleButton from '#lib/components/v2/TrackSelectionToggleButton.svelte';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { panelGlass } from '#lib/glass/surfaces.ts';
   import { untrack } from 'svelte';
@@ -8,20 +10,21 @@
   import {
     ArrowDownToLine,
     ArrowUpDown,
-    Check,
     ExternalLink,
     FileSpreadsheet,
     FileText,
     FolderDown,
     ListVideo,
     Loader2,
+    LogOut,
     Menu,
     Pencil,
     Plus,
     Search,
     Share,
     SlidersHorizontal,
-    Trash2
+    Trash2,
+    Users
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -38,8 +41,10 @@
   import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import PlaylistCollaboratorsSheet from '#lib/components/v2/PlaylistCollaboratorsSheet.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import type { PlaylistSaveResult } from '#lib/components/v2/playlist-name-sheet-state.ts';
   import SmartPlaylistBuilderSheet from '#lib/components/v2/SmartPlaylistBuilderSheet.svelte';
   import type { SmartPlaylistRules } from '#lib/api/playlists.ts';
   import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
@@ -51,7 +56,7 @@
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
   import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
   import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
-  import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
+  import { canBrowserDownload, downloadWithPreflight } from '#lib/browser-download.ts';
   import { getPlaylistDownloadUrl, getPlaylistExportUrl, toPlayerSong } from '#lib/media-urls.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
@@ -70,6 +75,10 @@
     type PlaylistSortKey
   } from '#lib/playlist-sort-prefs.ts';
   import {
+    canCollaborate,
+    canEditTracks,
+    isCollaborative,
+    isPlaylistOwner,
     isSmart,
     missingLabel,
     playlistKindLabel,
@@ -236,7 +245,30 @@
     untrack(() => selection.clear({ silent: true }));
   });
 
-  const canReorder = $derived(online && trackView.canReorder && !selection.active);
+  const owner = $derived(playlist ? isPlaylistOwner(playlist) : false);
+  const canEdit = $derived(playlist ? canEditTracks(playlist) : false);
+  const collaborative = $derived(playlist ? isCollaborative(playlist) : false);
+  const supportsCollaboration = $derived(playlist ? canCollaborate(playlist) : false);
+  const heroAvatars = $derived.by(() => {
+    if (!playlist || !supportsCollaboration) return [];
+    const list: { key: string; label: string; isOwner: boolean }[] = [];
+    const ownerName = playlist.ownerDisplayName ?? page.data.user?.displayName ?? 'Owner';
+    list.push({
+      key: 'owner',
+      label: ownerName.trim() ? ownerName.trim()[0].toUpperCase() : 'O',
+      isOwner: true
+    });
+    for (const collab of (playlist.collaborators ?? []).slice(0, 2)) {
+      list.push({
+        key: collab.userId,
+        label: collab.displayName.trim() ? collab.displayName.trim()[0].toUpperCase() : '?',
+        isOwner: false
+      });
+    }
+    return list;
+  });
+
+  const canReorder = $derived(online && canEdit && trackView.canReorder && !selection.active);
 
   useSearchStatusAnnouncer({
     channel: 'playlist-detail-search',
@@ -293,7 +325,9 @@
   const reorderBounds = $derived(
     playlistReorderBounds(playlist, displayedSongs, visible.length, canReorder)
   );
-  const baseCanReorder = $derived(playlistReorderBounds(playlist, songs, songs.length) !== null);
+  const baseCanReorder = $derived(
+    canEdit && playlistReorderBounds(playlist, songs, songs.length) !== null
+  );
 
   // ── Reorder (drag & keyboard handle) ───────────────────────────────────────
   const reorderQueue = createPlaylistReorderQueue(
@@ -390,6 +424,8 @@
   let editRulesOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
+  let collaboratorsOpen = $state(false);
+  let leaveOpen = $state(false);
   const smartPlaylist = $derived(playlist ? isSmart(playlist) : false);
   let heroTitleEl = $state<HTMLElement | null>(null);
   let tracksListEl = $state<HTMLUListElement | null>(null);
@@ -411,7 +447,7 @@
   }
 
   const removableSelectedSongs = $derived.by(() => {
-    if (!playlist || isSmart(playlist) || selection.count === 0) return [];
+    if (!playlist || !canEdit || selection.count === 0) return [];
     const synced = isSynced(playlist);
     return selection.selectedSongs.filter((song) => !synced || added.has(song.id));
   });
@@ -440,7 +476,7 @@
   }
 
   function removeSelectedSongs() {
-    if (!playlist || !online || isSmart(playlist)) return;
+    if (!playlist || !online || !canEdit) return;
     const targets = removableSelectedSongs.filter(
       (s) => !pendingRemoval.has(removalKey(playlist.id, s.id))
     );
@@ -514,7 +550,9 @@
     });
   }
 
-  const canSharePlaylist = $derived(isAdmin(page.data.user) && songs.length > 0 && !smartPlaylist);
+  const canSharePlaylist = $derived(
+    owner && isAdmin(page.data.user) && songs.length > 0 && !smartPlaylist
+  );
 
   function openShare() {
     if (!playlist) return;
@@ -538,13 +576,21 @@
   async function uploadCover(file: File) {
     if (!playlist) return;
     await playlistsStore.uploadCover(playlist.id, file);
-    toast.success('Updated playlist cover');
   }
 
   async function removeCover() {
     if (!playlist) return;
     await playlistsStore.removeCover(playlist.id);
-    toast.success('Removed playlist cover');
+  }
+
+  function handlePlaylistSaved(result: PlaylistSaveResult) {
+    if (result.metadataChanged) {
+      toast.success('Updated playlist');
+    } else if (result.coverAction === 'upload') {
+      toast.success('Updated playlist cover');
+    } else if (result.coverAction === 'remove') {
+      toast.success('Removed playlist cover');
+    }
   }
 
   async function saveSmartRules(name: string, rules: SmartPlaylistRules) {
@@ -585,16 +631,64 @@
       });
     }
   }
-  const browserDownloadsEnabled = $derived(canBrowserDownload(page.data.user, online));
-
-  function downloadPlaylistZip() {
+  async function leaveIt() {
     if (!playlist) return;
-    triggerBrowserDownload(getPlaylistDownloadUrl(playlist.id));
+    const name = playlist.name;
+    try {
+      await playlistsStore.leave(playlist.id);
+      toast.success(`Left ${name}`);
+      void tabMemory.goBack(
+        tabMemory.backTarget(page.url, page.data.user) ?? { label: 'Playlists', href: '/playlists' }
+      );
+    } catch (err) {
+      toast.error('Could not leave the playlist', {
+        description: err instanceof Error ? err.message : undefined
+      });
+    }
   }
 
-  function exportPlaylist(format: 'm3u8' | 'csv') {
-    if (!playlist) return;
-    triggerBrowserDownload(getPlaylistExportUrl(playlist.id, format));
+  const browserDownloadsEnabled = $derived(canBrowserDownload(page.data.user, online));
+  let zipBusy = $state(false);
+  let zipErrorPlaylistId = $state<number | null>(null);
+  let exportBusy = $state<'m3u8' | 'csv' | null>(null);
+  const zipError = $derived(playlist !== null && zipErrorPlaylistId === playlist.id);
+
+  async function downloadPlaylistZip() {
+    if (!playlist || zipBusy) return;
+    const targetId = playlist.id;
+    const targetName = playlist.name;
+    zipBusy = true;
+    if (zipErrorPlaylistId === targetId) zipErrorPlaylistId = null;
+    try {
+      const result = await downloadWithPreflight(getPlaylistDownloadUrl(targetId), {
+        kind: 'playlist-zip',
+        label: targetName,
+        fallbackAction: {
+          label: 'Export M3U8',
+          onClick: () => void exportPlaylist('m3u8')
+        },
+        onRetry: () => void downloadPlaylistZip()
+      });
+      if (!result.ok) {
+        zipErrorPlaylistId = targetId;
+      }
+    } finally {
+      zipBusy = false;
+    }
+  }
+
+  async function exportPlaylist(format: 'm3u8' | 'csv') {
+    if (!playlist || exportBusy !== null) return;
+    exportBusy = format;
+    try {
+      await downloadWithPreflight(getPlaylistExportUrl(playlist.id, format), {
+        kind: 'playlist-export',
+        label: `${playlist.name} (${format.toUpperCase()})`,
+        onRetry: () => void exportPlaylist(format)
+      });
+    } finally {
+      exportBusy = null;
+    }
   }
 </script>
 
@@ -617,12 +711,21 @@
       <Button
         variant="gray"
         size="icon-lg"
-        class="size-11 shrink-0 rounded-full"
+        class={cn('size-11 shrink-0 rounded-full', zipError && 'ring-destructive/80 ring-2')}
         aria-label="Download {playlist.name} as ZIP"
-        title="Download ZIP"
-        onclick={downloadPlaylistZip}
+        busy={zipBusy}
+        title={zipBusy
+          ? 'Checking ZIP…'
+          : zipError
+            ? 'Download ZIP (limit or server error)'
+            : 'Download ZIP'}
+        onclick={() => void downloadPlaylistZip()}
       >
-        <ArrowDownToLine class="size-5" aria-hidden="true" />
+        {#if zipBusy}
+          <Loader2 class="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        {:else}
+          <ArrowDownToLine class="size-5" aria-hidden="true" />
+        {/if}
       </Button>
     {/if}
   {/if}
@@ -635,16 +738,21 @@
         <Share /> Share…
       </DropdownMenu.Item>
     {/if}
-    {#if smartPlaylist}
+    {#if supportsCollaboration}
+      <DropdownMenu.Item onSelect={() => (collaboratorsOpen = true)}>
+        <Users /> Collaborators…
+      </DropdownMenu.Item>
+    {/if}
+    {#if smartPlaylist && owner}
       <DropdownMenu.Item onSelect={() => (editRulesOpen = true)}>
         <SlidersHorizontal /> Edit rules…
       </DropdownMenu.Item>
-    {:else}
+    {:else if canEdit}
       <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
         <Plus /> Add tracks…
       </DropdownMenu.Item>
     {/if}
-    {#if !isSynced(playlist)}
+    {#if owner && !isSynced(playlist)}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
         <Pencil /> Edit details…
       </DropdownMenu.Item>
@@ -658,17 +766,35 @@
     {/if}
     {#if browserDownloadsEnabled && songs.length > 0}
       <DropdownMenu.Separator />
-      <DropdownMenu.Item onSelect={downloadPlaylistZip}>
-        <ArrowDownToLine /> Download ZIP
+      <DropdownMenu.Item onSelect={() => void downloadPlaylistZip()} disabled={zipBusy}>
+        {#if zipBusy}
+          <Loader2 class="animate-spin motion-reduce:animate-none" />
+        {:else}
+          <ArrowDownToLine />
+        {/if}
+        {zipBusy ? 'Checking ZIP…' : 'Download ZIP'}
       </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => exportPlaylist('m3u8')}>
-        <FileText /> Export M3U8
+      <DropdownMenu.Item
+        onSelect={() => void exportPlaylist('m3u8')}
+        disabled={exportBusy !== null}
+      >
+        {#if exportBusy === 'm3u8'}
+          <Loader2 class="animate-spin motion-reduce:animate-none" />
+        {:else}
+          <FileText />
+        {/if}
+        {exportBusy === 'm3u8' ? 'Preparing M3U8…' : 'Export M3U8'}
       </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => exportPlaylist('csv')}>
-        <FileSpreadsheet /> Export CSV
+      <DropdownMenu.Item onSelect={() => void exportPlaylist('csv')} disabled={exportBusy !== null}>
+        {#if exportBusy === 'csv'}
+          <Loader2 class="animate-spin motion-reduce:animate-none" />
+        {:else}
+          <FileSpreadsheet />
+        {/if}
+        {exportBusy === 'csv' ? 'Preparing CSV…' : 'Export CSV'}
       </DropdownMenu.Item>
     {/if}
-    {#if playlistsStore.canExport}
+    {#if owner && playlistsStore.canExport}
       <DropdownMenu.CheckboxItem
         checked={playlist.exportToLibrary}
         onCheckedChange={(on) => void setExport(on)}
@@ -676,10 +802,15 @@
         <FolderDown /> Export to library
       </DropdownMenu.CheckboxItem>
     {/if}
-    {#if !isSynced(playlist)}
+    {#if owner && !isSynced(playlist)}
       <DropdownMenu.Separator />
       <DropdownMenu.Item variant="destructive" onSelect={() => (deleteOpen = true)}>
         <Trash2 /> Delete playlist…
+      </DropdownMenu.Item>
+    {:else if !owner}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item variant="destructive" onSelect={() => (leaveOpen = true)}>
+        <LogOut /> Leave playlist…
       </DropdownMenu.Item>
     {/if}
   {/if}
@@ -730,33 +861,14 @@
     style:transform={offset ? `translateY(${offset}px)` : undefined}
     {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
   >
-    {#if !compact}
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={isChecked}
-        aria-label="Select {titleOf(song)}"
-        onclick={(e) => selection.handleCheckboxClick(song.id, index, e)}
-        class={cn(
-          'focus-visible:ring-ring ml-2 grid size-6 shrink-0 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-          selecting || isChecked
-            ? 'opacity-100'
-            : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
-        )}
-      >
-        <span
-          class={cn(
-            'grid size-4 place-items-center rounded-[4px] border transition-colors',
-            isChecked
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-          )}
-        >
-          {#if isChecked}
-            <Check class="size-3 stroke-[3]" aria-hidden="true" />
-          {/if}
-        </span>
-      </button>
+    {#if !compact && selecting}
+      <TrackSelectionRowCheckbox
+        {selection}
+        songId={song.id}
+        {index}
+        label={titleOf(song)}
+        class="ml-2 shrink-0"
+      />
     {/if}
     <button
       type="button"
@@ -772,19 +884,7 @@
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
     >
       {#if compact && selecting}
-        <span
-          aria-hidden="true"
-          class={cn(
-            'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
-            isChecked
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-muted-foreground/50 bg-transparent'
-          )}
-        >
-          {#if isChecked}
-            <Check class="size-3 stroke-[3]" />
-          {/if}
-        </span>
+        <TrackSelectionBadge checked={isChecked} />
       {/if}
       <TrackRowCover
         artist={artistOf(song)}
@@ -801,6 +901,14 @@
         opensPlayer={isLoaded && compact && !selecting}
         secondary={`${artistOf(song)}${song.album ? ` · ${song.album}` : ''}`}
       />
+      {#if collaborative && playlist?.trackContributors?.[song.id]}
+        <span
+          data-track-contributor=""
+          class="text-muted-foreground hidden shrink-0 text-xs sm:inline"
+        >
+          Added by {playlist.trackContributors[song.id].displayName}
+        </span>
+      {/if}
       <span class="text-muted-foreground hidden text-xs tabular-nums md:inline">
         {formatDuration(song.durationSeconds)}
       </span>
@@ -811,10 +919,7 @@
         {song}
         onplay={() => playQueue(displayedSongs, index)}
         onselect={() => selection.enterMode(song.id, index)}
-        onremove={online &&
-        playlist &&
-        !smartPlaylist &&
-        (added.has(song.id) || !isSynced(playlist))
+        onremove={online && playlist && canEdit && (added.has(song.id) || !isSynced(playlist))
           ? () => void removeSong(song)
           : undefined}
         triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
@@ -874,309 +979,374 @@
     {/if}
   </ScrollArea>
 {:else}
-  <ScrollArea bind:viewportRef={scroller} class="min-h-0 flex-1">
-    <!-- No large title: the hero carries the name, and the bar's inline title fades in once it
+  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <ScrollArea
+      bind:viewportRef={scroller}
+      data-mh-no-clearance={selection.active ? '' : undefined}
+      class="min-h-0 flex-1"
+    >
+      <!-- No large title: the hero carries the name, and the bar's inline title fades in once it
          scrolls under the bar (the album page's pattern). -->
-    <PageToolbarV2
-      title={playlist.name}
-      largeTitle={false}
-      collapseAfter={heroTitleEl}
-      back={desktopBack}
-      more={online ? moreItems : undefined}
-    >
-      {#snippet actions()}
-        {#if displayedSongs.length > 0}
-          <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
-        {/if}
-        {#if smartPlaylist}
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={!online}
-            aria-label={online ? 'Edit rules' : 'Edit rules — Requires connection'}
-            title={online ? 'Edit rules' : 'Requires connection'}
-            onclick={() => (editRulesOpen = true)}
-          >
-            <SlidersHorizontal />
-          </Button>
-        {:else}
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={!online}
-            aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
-            title={online ? 'Add tracks' : 'Requires connection'}
-            onclick={() => (addTracksOpen = true)}
-          >
-            <Plus />
-          </Button>
-        {/if}
-      {/snippet}
-    </PageToolbarV2>
-
-    <div
-      class="flex flex-col items-center px-4 pt-2 text-center md:flex-row md:items-end md:gap-7 md:px-7 md:text-left"
-    >
-      <div class="w-60 shrink-0 md:w-[232px]">
-        <PlaylistCover
-          {playlist}
-          size={240}
-          corner={10}
-          dprCap={3}
-          class="aspect-square h-auto! w-full! shadow-[0_12px_32px_rgb(0_0_0/0.28)]!"
-        />
-      </div>
-      <div
-        class="mt-4 flex w-full min-w-0 flex-1 flex-col items-center gap-0.5 md:mt-0 md:w-auto md:items-start"
+      <PageToolbarV2
+        title={playlist.name}
+        largeTitle={false}
+        collapseAfter={heroTitleEl}
+        back={desktopBack}
+        more={online ? moreItems : undefined}
       >
-        <h2
-          bind:this={heroTitleEl}
-          tabindex="-1"
-          class="text-title-2 md:text-title-1 focus-visible:ring-ring max-w-full rounded-sm text-balance focus-visible:ring-2 focus-visible:outline-hidden md:leading-tight"
-        >
-          {playlist.name}
-        </h2>
-        {#if playlist.source?.url}
-          <a
-            href={playlist.source.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-title-3 text-primary relative flex max-w-full font-normal after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-[''] hover:underline md:text-lg"
-          >
-            <span class="block truncate">{playlistKindLabel(playlist)}</span>
-          </a>
-        {:else}
-          <p class="text-title-3 text-muted-foreground font-normal md:text-lg">
-            {playlistKindLabel(playlist)}
-          </p>
-        {/if}
-        <p class="text-footnote text-muted-foreground mt-1">{heroMeta}</p>
-        {#if playlist.description}
-          <p
-            data-playlist-description=""
-            class="text-subheadline text-muted-foreground mt-1.5 max-w-prose whitespace-pre-line md:text-sm"
-          >
-            {playlist.description}
-          </p>
-        {/if}
-        {#if missing}
-          <p class="text-footnote text-muted-foreground">{missing}</p>
-        {/if}
-        {#if songs.length > 0}
-          <div class="mt-4 w-full md:w-auto">
-            <PlaybackActionBar
-              appearance={compact ? 'pill' : 'sm'}
-              onplay={playAll}
-              {shuffleScope}
-              disabled={!displayedSongs.some((song) => offlineStore.canPlay(song.id))}
-              trailing={downloadButton}
-            />
-          </div>
-        {/if}
-      </div>
-    </div>
+        {#snippet actions()}
+          {#if displayedSongs.length > 0}
+            <TrackSelectionToggleButton {selection} {compact} />
+          {/if}
+          {#if smartPlaylist && owner}
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={!online}
+              aria-label={online ? 'Edit rules' : 'Edit rules — Requires connection'}
+              title={online ? 'Edit rules' : 'Requires connection'}
+              onclick={() => (editRulesOpen = true)}
+            >
+              <SlidersHorizontal />
+            </Button>
+          {:else if canEdit}
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={!online}
+              aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
+              title={online ? 'Add tracks' : 'Requires connection'}
+              onclick={() => (addTracksOpen = true)}
+            >
+              <Plus />
+            </Button>
+          {/if}
+        {/snippet}
+      </PageToolbarV2>
 
-    <div class="pt-4 pb-6 md:px-5">
-      {#if songs.length === 0}
-        {#if songsStore.error && songsStore.songs.length === 0}
-          <LoadErrorState
-            variant="empty"
-            title="Couldn't load tracks"
-            detail={songsStore.error}
-            retrying={songsStore.isLoading}
-            onRetry={() => void songsStore.loadSongs()}
+      <div
+        class="flex flex-col items-center px-4 pt-2 text-center md:flex-row md:items-end md:gap-7 md:px-7 md:text-left"
+      >
+        <div class="w-60 shrink-0 md:w-[232px]">
+          <PlaylistCover
+            {playlist}
+            size={240}
+            corner={10}
+            dprCap={3}
+            class="aspect-square h-auto! w-full! shadow-[0_12px_32px_rgb(0_0_0/0.28)]!"
           />
-        {:else if songsStore.isLoading && songsStore.songs.length === 0}
-          <p
-            role="status"
-            class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-12"
-          >
-            <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading tracks…
-          </p>
-        {:else if playlist.source}
-          <EmptyState
-            icon={ListVideo}
-            title="Nothing here yet"
-            hint={playlist.missingCount > 0
-              ? offersMusicSources()
-                ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
-                : 'None of its tracks are in your library yet. You can add tracks from your library now.'
-              : 'Add tracks from your library to play them here.'}
-            action={{
-              label: 'Add tracks',
-              icon: Plus,
-              disabled: !online,
-              title: online ? undefined : 'Requires connection',
-              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
-              onclick: () => (addTracksOpen = true)
-            }}
-          />
-        {:else if smartPlaylist}
-          <EmptyState
-            icon={ListVideo}
-            title="No matching tracks"
-            hint="None of the tracks in your library match these rules yet. Edit the rules or add more music."
-            action={{
-              label: 'Edit rules',
-              icon: SlidersHorizontal,
-              disabled: !online,
-              title: online ? undefined : 'Requires connection',
-              ariaLabel: online ? undefined : 'Edit rules — Requires connection',
-              onclick: () => (editRulesOpen = true)
-            }}
-          />
-        {:else}
-          <EmptyState
-            icon={ListVideo}
-            title="This playlist is empty"
-            hint="Add tracks from your library to start building this playlist."
-            action={{
-              label: 'Add tracks',
-              icon: Plus,
-              disabled: !online,
-              title: online ? undefined : 'Requires connection',
-              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
-              onclick: () => (addTracksOpen = true)
-            }}
-          />
-        {/if}
-      {:else}
+        </div>
         <div
-          data-playlist-controls=""
-          class="flex flex-col gap-2 px-4 pb-3 sm:flex-row sm:items-center sm:justify-between md:px-2"
+          class="mt-4 flex w-full min-w-0 flex-1 flex-col items-center gap-0.5 md:mt-0 md:w-auto md:items-start"
         >
-          <SearchField
-            bind:value={() => query, setQuery}
-            label="Search playlist"
-            placeholder="Find in playlist"
-            class="w-full sm:max-w-xs"
-            onfocus={() => warmSearchCache(songs)}
-            onpointerdown={() => warmSearchCache(songs)}
-          />
-          <div class="flex items-center justify-between gap-2 sm:justify-end">
-            {#if trackView.isFiltered}
-              <span
-                data-playlist-match-count=""
-                class="text-footnote text-muted-foreground tabular-nums md:text-xs"
-              >
-                {displayedSongs.length.toLocaleString()} of {songs.length.toLocaleString()}
-                {songs.length === 1 ? 'track' : 'tracks'}
-              </span>
-            {/if}
-            <LazyDropdownMenu>
-              {#snippet trigger({ props })}
-                <Button
-                  {...props}
-                  variant="ghost"
-                  size="sm"
-                  data-playlist-sort-trigger=""
-                  aria-label={formatPlaylistSortAriaLabel(sortKey, sortDir)}
-                  class="text-muted-foreground hover:text-foreground h-9 gap-1.5 rounded-full px-3 text-xs font-medium md:h-8"
-                >
-                  <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>
-                    {PLAYLIST_SORT_LABELS[sortKey]}{#if sortKey !== 'custom'}
-                      {' '}<span aria-hidden="true">{sortDir === 'asc' ? '↑' : '↓'}</span>{/if}
-                  </span>
-                </Button>
-              {/snippet}
-              {#snippet content(DropdownMenu)}
-                <DropdownMenu.Content align="end" class="w-56">
-                  <DropdownMenu.RadioGroup
-                    value={sortKey}
-                    onValueChange={(v) => {
-                      if (isPlaylistSortKey(v)) setSortKey(v);
-                    }}
-                  >
-                    <DropdownMenu.GroupHeading
-                      class="text-muted-foreground px-2 py-1 text-xs font-medium"
+          <h2
+            bind:this={heroTitleEl}
+            tabindex="-1"
+            class="text-title-2 md:text-title-1 focus-visible:ring-ring max-w-full rounded-sm text-balance focus-visible:ring-2 focus-visible:outline-hidden md:leading-tight"
+          >
+            {playlist.name}
+          </h2>
+          {#if playlist.source?.url}
+            <a
+              href={playlist.source.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-title-3 text-primary relative flex max-w-full font-normal after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-[''] hover:underline md:text-lg"
+            >
+              <span class="block truncate">{playlistKindLabel(playlist)}</span>
+            </a>
+          {:else}
+            <p class="text-title-3 text-muted-foreground font-normal md:text-lg">
+              {playlistKindLabel(playlist)}
+            </p>
+          {/if}
+          <p class="text-footnote text-muted-foreground mt-1">{heroMeta}</p>
+          {#if playlist.description}
+            <p
+              data-playlist-description=""
+              class="text-subheadline text-muted-foreground mt-1.5 max-w-prose whitespace-pre-line md:text-sm"
+            >
+              {playlist.description}
+            </p>
+          {/if}
+          {#if missing}
+            <p class="text-footnote text-muted-foreground">{missing}</p>
+          {/if}
+          {#if supportsCollaboration && (online || collaborative)}
+            <div
+              data-playlist-collaborators-cluster=""
+              class="mt-3 flex flex-wrap items-center justify-center gap-2.5 md:justify-start"
+            >
+              {#if collaborative && heroAvatars.length > 0}
+                <div class="flex -space-x-1.5" aria-hidden="true">
+                  {#each heroAvatars as avatar (avatar.key)}
+                    <span
+                      class={cn(
+                        'ring-background grid size-6 place-items-center rounded-full text-xs font-semibold ring-2',
+                        avatar.isOwner
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted text-foreground'
+                      )}
                     >
-                      Sort by
-                    </DropdownMenu.GroupHeading>
-                    {#each PLAYLIST_SORT_KEYS as key (key)}
-                      <DropdownMenu.RadioItem value={key}>
-                        {PLAYLIST_SORT_LABELS[key]}
-                      </DropdownMenu.RadioItem>
-                    {/each}
-                  </DropdownMenu.RadioGroup>
-                  {#if sortKey !== 'custom'}
-                    <DropdownMenu.Separator />
+                      {avatar.label}
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                class="h-8 gap-1.5 rounded-full px-3 text-xs font-medium"
+                onclick={() => (collaboratorsOpen = true)}
+              >
+                <Users class="size-3.5" aria-hidden="true" />
+                Collaborators
+              </Button>
+            </div>
+          {/if}
+          {#if songs.length > 0}
+            <div class="mt-4 w-full md:w-auto">
+              <PlaybackActionBar
+                appearance={compact ? 'pill' : 'sm'}
+                onplay={playAll}
+                {shuffleScope}
+                disabled={!displayedSongs.some((song) => offlineStore.canPlay(song.id))}
+                trailing={downloadButton}
+              />
+            </div>
+          {/if}
+        </div>
+      </div>
+
+      <div class="pt-4 pb-6 md:px-5">
+        {#if songs.length === 0}
+          {#if songsStore.error && songsStore.songs.length === 0}
+            <LoadErrorState
+              variant="empty"
+              title="Couldn't load tracks"
+              detail={songsStore.error}
+              retrying={songsStore.isLoading}
+              onRetry={() => void songsStore.loadSongs()}
+            />
+          {:else if songsStore.isLoading && songsStore.songs.length === 0}
+            <p
+              role="status"
+              class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-12"
+            >
+              <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading tracks…
+            </p>
+          {:else if playlist.source}
+            <EmptyState
+              icon={ListVideo}
+              title="Nothing here yet"
+              hint={playlist.missingCount > 0
+                ? offersMusicSources()
+                  ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
+                  : 'None of its tracks are in your library yet. You can add tracks from your library now.'
+                : 'Add tracks from your library to play them here.'}
+              action={canEdit
+                ? {
+                    label: 'Add tracks',
+                    icon: Plus,
+                    disabled: !online,
+                    title: online ? undefined : 'Requires connection',
+                    ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+                    onclick: () => (addTracksOpen = true)
+                  }
+                : undefined}
+            />
+          {:else if smartPlaylist}
+            <EmptyState
+              icon={ListVideo}
+              title="No matching tracks"
+              hint="None of the tracks in your library match these rules yet. Edit the rules or add more music."
+              action={owner
+                ? {
+                    label: 'Edit rules',
+                    icon: SlidersHorizontal,
+                    disabled: !online,
+                    title: online ? undefined : 'Requires connection',
+                    ariaLabel: online ? undefined : 'Edit rules — Requires connection',
+                    onclick: () => (editRulesOpen = true)
+                  }
+                : undefined}
+            />
+          {:else}
+            <EmptyState
+              icon={ListVideo}
+              title="This playlist is empty"
+              hint={canEdit
+                ? 'Add tracks from your library to start building this playlist.'
+                : 'This playlist has no tracks yet.'}
+              action={canEdit
+                ? {
+                    label: 'Add tracks',
+                    icon: Plus,
+                    disabled: !online,
+                    title: online ? undefined : 'Requires connection',
+                    ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+                    onclick: () => (addTracksOpen = true)
+                  }
+                : undefined}
+            />
+          {/if}
+        {:else}
+          <div
+            data-playlist-controls=""
+            class="flex flex-col gap-2 px-4 pb-3 sm:flex-row sm:items-center sm:justify-between md:px-2"
+          >
+            <SearchField
+              bind:value={() => query, setQuery}
+              label="Search playlist"
+              placeholder="Find in playlist"
+              class="w-full sm:max-w-xs"
+              onfocus={() => warmSearchCache(songs)}
+              onpointerdown={() => warmSearchCache(songs)}
+            />
+            <div class="flex items-center justify-between gap-2 sm:justify-end">
+              {#if trackView.isFiltered}
+                <span
+                  data-playlist-match-count=""
+                  class="text-footnote text-muted-foreground tabular-nums md:text-xs"
+                >
+                  {displayedSongs.length.toLocaleString()} of {songs.length.toLocaleString()}
+                  {songs.length === 1 ? 'track' : 'tracks'}
+                </span>
+              {/if}
+              <LazyDropdownMenu>
+                {#snippet trigger({ props })}
+                  <Button
+                    {...props}
+                    variant="ghost"
+                    size="sm"
+                    data-playlist-sort-trigger=""
+                    aria-label={formatPlaylistSortAriaLabel(sortKey, sortDir)}
+                    class="text-muted-foreground hover:text-foreground h-9 gap-1.5 rounded-full px-3 text-xs font-medium md:h-8"
+                  >
+                    <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {PLAYLIST_SORT_LABELS[sortKey]}{#if sortKey !== 'custom'}
+                        {' '}<span aria-hidden="true">{sortDir === 'asc' ? '↑' : '↓'}</span>{/if}
+                    </span>
+                  </Button>
+                {/snippet}
+                {#snippet content(DropdownMenu)}
+                  <DropdownMenu.Content align="end" class="w-56">
                     <DropdownMenu.RadioGroup
-                      value={sortDir}
+                      value={sortKey}
                       onValueChange={(v) => {
-                        if (isPlaylistSortDir(v)) setSortDir(v);
+                        if (isPlaylistSortKey(v)) setSortKey(v);
                       }}
                     >
-                      <DropdownMenu.RadioItem value="asc">Ascending</DropdownMenu.RadioItem>
-                      <DropdownMenu.RadioItem value="desc">Descending</DropdownMenu.RadioItem>
+                      <DropdownMenu.GroupHeading
+                        class="text-muted-foreground px-2 py-1 text-xs font-medium"
+                      >
+                        Sort by
+                      </DropdownMenu.GroupHeading>
+                      {#each PLAYLIST_SORT_KEYS as key (key)}
+                        <DropdownMenu.RadioItem value={key}>
+                          {PLAYLIST_SORT_LABELS[key]}
+                        </DropdownMenu.RadioItem>
+                      {/each}
                     </DropdownMenu.RadioGroup>
-                  {/if}
-                </DropdownMenu.Content>
-              {/snippet}
-            </LazyDropdownMenu>
+                    {#if sortKey !== 'custom'}
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.RadioGroup
+                        value={sortDir}
+                        onValueChange={(v) => {
+                          if (isPlaylistSortDir(v)) setSortDir(v);
+                        }}
+                      >
+                        <DropdownMenu.RadioItem value="asc">Ascending</DropdownMenu.RadioItem>
+                        <DropdownMenu.RadioItem value="desc">Descending</DropdownMenu.RadioItem>
+                      </DropdownMenu.RadioGroup>
+                    {/if}
+                  </DropdownMenu.Content>
+                {/snippet}
+              </LazyDropdownMenu>
+            </div>
           </div>
-        </div>
 
-        {#if online && !trackView.canReorder && baseCanReorder && displayedSongs.length > 0}
-          <div
-            data-playlist-reorder-paused=""
-            class="text-footnote text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-4 pb-2 md:px-2 md:text-xs"
-          >
-            <span>Reordering is available in Custom order.</span>
-            <button
-              type="button"
-              onclick={resetToCustomOrder}
-              class="text-primary focus-visible:ring-ring inline-flex min-h-8 items-center rounded-sm font-medium hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
+          {#if online && !trackView.canReorder && baseCanReorder && displayedSongs.length > 0}
+            <div
+              data-playlist-reorder-paused=""
+              class="text-footnote text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-4 pb-2 md:px-2 md:text-xs"
             >
-              Reset to Custom order
-            </button>
-          </div>
-        {/if}
-
-        {#if displayedSongs.length === 0}
-          <EmptyState
-            role={null}
-            icon={Search}
-            title={`No results for “${query.trim()}”`}
-            hint="Check the spelling or try another search."
-            action={{ label: 'Clear search', onclick: clearSearch }}
-          />
-        {:else}
-          <ul bind:this={tracksListEl} aria-label="Tracks">
-            {#each visible as song, index (song.id)}
-              {#if index === firstAddedIndex && index > 0}
-                <li class="px-4 pt-5 pb-1 md:px-2" role="presentation">
-                  <h3 class="text-footnote text-muted-foreground font-semibold md:text-xs">
-                    Added here
-                  </h3>
-                </li>
-              {/if}
-              {@render songRow(song, index)}
-            {/each}
-          </ul>
-          {#if visible.length < displayedSongs.length}
-            <div bind:this={sentinel} class="h-px" aria-hidden="true"></div>
+              <span>Reordering is available in Custom order.</span>
+              <button
+                type="button"
+                onclick={resetToCustomOrder}
+                class="text-primary focus-visible:ring-ring inline-flex min-h-8 items-center rounded-sm font-medium hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
+              >
+                Reset to Custom order
+              </button>
+            </div>
           {/if}
-          {#if reorderBounds}
-            <span id="mh-playlist-reorder-hint" class="sr-only">
-              Use the up and down arrow keys to move it.
-            </span>
+
+          {#if displayedSongs.length === 0}
+            <EmptyState
+              role={null}
+              icon={Search}
+              title={`No results for “${query.trim()}”`}
+              hint="Check the spelling or try another search."
+              action={{ label: 'Clear search', onclick: clearSearch }}
+            />
+          {:else}
+            <ul bind:this={tracksListEl} aria-label="Tracks">
+              {#each visible as song, index (song.id)}
+                {#if index === firstAddedIndex && index > 0}
+                  <li class="px-4 pt-5 pb-1 md:px-2" role="presentation">
+                    <h3 class="text-footnote text-muted-foreground font-semibold md:text-xs">
+                      Added here
+                    </h3>
+                  </li>
+                {/if}
+                {@render songRow(song, index)}
+              {/each}
+            </ul>
+            {#if visible.length < displayedSongs.length}
+              <div bind:this={sentinel} class="h-px" aria-hidden="true"></div>
+            {/if}
+            {#if reorderBounds}
+              <span id="mh-playlist-reorder-hint" class="sr-only">
+                Use the up and down arrow keys to move it.
+              </span>
+            {/if}
           {/if}
         {/if}
-      {/if}
-    </div>
-  </ScrollArea>
+      </div>
+    </ScrollArea>
 
-  <BulkTrackActionBar
-    bind:this={bulkBar}
-    {selection}
-    totalCount={displayedSongs.length}
-    removableCount={removableSelectedSongs.length}
-    onRemove={smartPlaylist ? undefined : removeSelectedSongs}
-    fallbackFocus={() => heroTitleEl}
-  />
+    <BulkTrackActionBar
+      bind:this={bulkBar}
+      {selection}
+      totalCount={displayedSongs.length}
+      removableCount={removableSelectedSongs.length}
+      onRemove={canEdit ? removeSelectedSongs : undefined}
+      fallbackFocus={() => heroTitleEl}
+    />
+  </div>
 
-  <AddTracksSheet bind:open={addTracksOpen} {playlist} />
+  {#if canEdit}
+    <AddTracksSheet bind:open={addTracksOpen} {playlist} />
+  {/if}
+
+  {#if supportsCollaboration}
+    <PlaylistCollaboratorsSheet
+      bind:open={collaboratorsOpen}
+      {playlist}
+      {online}
+      onleft={() => {
+        void tabMemory.goBack(
+          tabMemory.backTarget(page.url, page.data.user) ?? {
+            label: 'Playlists',
+            href: '/playlists'
+          }
+        );
+      }}
+    />
+  {/if}
 
   {#if smartPlaylist}
     <SmartPlaylistBuilderSheet
@@ -1200,6 +1370,7 @@
     onUploadCover={uploadCover}
     onRemoveCover={playlist.coverUrl ? removeCover : undefined}
     onsubmit={saveDetails}
+    onSaved={handlePlaylistSaved}
   />
 
   <AlertDialog.Root bind:open={deleteOpen}>
@@ -1215,6 +1386,24 @@
         <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
         <AlertDialog.Action variant="destructive" onclick={() => void deleteIt()}>
           Delete playlist
+        </AlertDialog.Action>
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
+
+  <AlertDialog.Root bind:open={leaveOpen}>
+    <AlertDialog.Content>
+      <AlertDialog.Header>
+        <AlertDialog.Title>Leave “{playlist.name}”?</AlertDialog.Title>
+        <AlertDialog.Description>
+          You will lose access to this playlist. Any tracks you added will stay on the playlist for
+          its owner and other collaborators.
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+        <AlertDialog.Action variant="destructive" onclick={() => void leaveIt()}>
+          Leave playlist
         </AlertDialog.Action>
       </AlertDialog.Footer>
     </AlertDialog.Content>

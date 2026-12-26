@@ -1,5 +1,6 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
+  import { setRatingWithToast } from '#lib/library/set-rating.ts';
   import {
     Heart,
     Info,
@@ -17,6 +18,7 @@
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import type { LazyOverlayErrorInfo } from '#lib/components/lazy-overlay-controller.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
+  import { StarRating } from '#lib/components/ui/star-rating/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
@@ -28,6 +30,12 @@
   import NowPlayingMoreMenu from '#lib/components/file-browser/now-playing/NowPlayingMoreMenu.svelte';
   import NowPlayingSourceLink from '#lib/components/file-browser/now-playing/NowPlayingSourceLink.svelte';
   import { buildQueuePreview } from '#lib/components/file-browser/now-playing/queue-preview.ts';
+  import {
+    collectQueuePlaylistSongIds,
+    formatSaveQueueDescription,
+    hasSaveableQueueSong,
+    type QueuePlaylistSelection
+  } from '#lib/components/file-browser/now-playing/queue-row-actions.ts';
   import ActionSheet from '#lib/components/file-browser/now-playing/ActionSheet.svelte';
   import {
     lyricsAvailability,
@@ -43,6 +51,7 @@
     videoSyncLabel,
     type SongVideo
   } from '#lib/components/file-browser/now-playing/song-video.svelte.ts';
+  import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
   import {
     artistLabelForSong,
@@ -59,6 +68,7 @@
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
+  import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { featuresStore } from '#lib/stores/features.svelte.ts';
   import type { DetailMode as RequestedDetailMode } from '#lib/stores/song-detail.svelte.ts';
@@ -213,6 +223,35 @@
   $effect(() => {
     if (mode === 'queue' && !queueAvailable) mode = 'player';
   });
+
+  let saveQueueOpen = $state(false);
+  let saveQueueSelection = $state<QueuePlaylistSelection>({
+    songIds: [],
+    skippedCount: 0,
+    truncatedCount: 0
+  });
+  const canSaveQueueAsPlaylist = $derived(
+    online &&
+      queueAvailable &&
+      hasSaveableQueueSong(playerStore.currentSong, () => playerStore.upNext)
+  );
+  const saveQueueDescription = $derived(formatSaveQueueDescription(saveQueueSelection));
+
+  function openSaveQueueSheet() {
+    if (!online || !queueAvailable) return;
+    const selection = collectQueuePlaylistSongIds(playerStore.currentSong, playerStore.upNext);
+    if (selection.songIds.length === 0) return;
+    saveQueueSelection = selection;
+    saveQueueOpen = true;
+  }
+
+  async function saveQueueAsPlaylist(name: string) {
+    const created = await playlistsStore.create(name, saveQueueSelection.songIds);
+    const count = created.songIds.length;
+    toast.success(`Saved “${created.name}”`, {
+      description: `${count} ${count === 1 ? 'song' : 'songs'} from your queue`
+    });
+  }
 
   // Video mode needs a watchable clip; when it turns out there is none (or it disappears), fall
   // back rather than show an empty frame.
@@ -425,11 +464,25 @@
   // both clients; alone, its picker says where other devices come from. (The mini player is the
   // quiet one: nothing about devices there while the music is here and no other device is open.)
   const transferring = $derived(isCurrentlyLoaded && Boolean(playbackSync.transferringTo));
-  const elsewhere = $derived(isCurrentlyLoaded && (playbackSync.showsSession || transferring));
-  const deviceLine = $derived(
-    isCurrentlyLoaded ? (playbackSync.transferringLine ?? playbackSync.line) : null
+  const castActive = $derived(
+    isCurrentlyLoaded && (playerStore.castConnected || playerStore.castConnecting)
   );
-  const showDevices = $derived(playbackSync.enabled);
+  const castDeviceLabel = $derived(playerStore.castDeviceName ?? 'Chromecast');
+  const elsewhere = $derived(
+    isCurrentlyLoaded && (playbackSync.showsSession || transferring || castActive)
+  );
+  const deviceLine = $derived(
+    !isCurrentlyLoaded
+      ? null
+      : castActive
+        ? playerStore.castConnecting
+          ? `Connecting to ${castDeviceLabel}…`
+          : `Casting to ${castDeviceLabel}`
+        : (playbackSync.transferringLine ?? playbackSync.line)
+  );
+  const showDevices = $derived(
+    playbackSync.enabled || playerStore.castAvailable || playerStore.castConnected
+  );
   // The art rests at full size for a browsed song (nothing is paused — it just isn't playing).
   const artPlaying = $derived(!isCurrentlyLoaded || playerStore.isPlaying);
 
@@ -476,6 +529,7 @@
   );
 
   const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
+  const rating = $derived(songsStore.ratingOf(song));
   function handlePlayToggle() {
     if (isCurrentlyLoaded) {
       playerStore.togglePlay();
@@ -571,6 +625,7 @@
     onEnhance={() => (aiConfirmOpen = true)}
     onManageVideo={() => (manageVideoOpen = true)}
     onAddToPlaylist={() => onAddToPlaylist?.()}
+    onSaveQueueAsPlaylist={canSaveQueueAsPlaylist ? openSaveQueueSheet : undefined}
     onReport={fixes.report ? onReport : undefined}
     onRemove={fixes.remove ? onRemove : undefined}
     onHidePlayer={hidePlayer}
@@ -711,7 +766,9 @@
           type="button"
           class={cn(
             'text-footnote focus-visible:ring-ring mx-auto flex h-8 max-w-full items-center gap-1.5 rounded-full px-3 focus-visible:ring-2 focus-visible:outline-hidden',
-            transferring || playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
+            castActive || transferring || playbackSync.isRemote
+              ? 'text-primary'
+              : 'text-muted-foreground'
           )}
           aria-label={`${deviceLine}. Choose a device`}
           aria-busy={transferring ? 'true' : undefined}
@@ -887,7 +944,10 @@
     errorMessage={null}
   >
     {#snippet children(NowPlayingQueueView)}
-      <NowPlayingQueueView wide={wide.current} />
+      <NowPlayingQueueView
+        wide={wide.current}
+        onSaveAsPlaylist={canSaveQueueAsPlaylist ? openSaveQueueSheet : undefined}
+      />
     {/snippet}
     {#snippet fallback()}
       {@render tabLoading('Loading queue…')}
@@ -933,6 +993,18 @@
   </div>
 {/snippet}
 
+{#snippet ratingControl()}
+  <div class="mt-2 flex items-center gap-2">
+    <StarRating
+      value={rating}
+      size="md"
+      disabled={!online}
+      label="Rate {trackTitle}"
+      onchange={(next) => void setRatingWithToast(song.id, next)}
+    />
+  </div>
+{/snippet}
+
 {#snippet sourceLink()}
   <NowPlayingSourceLink source={playbackSource} onNavigate={onClose} />
 {/snippet}
@@ -958,6 +1030,7 @@
   headerRight={moreMenu}
   {condensedRight}
   {titleBlock}
+  {ratingControl}
   {consoleLike}
   {transport}
   {bottomRow}
@@ -991,6 +1064,17 @@
     title={`${ai.enhanceLabel}?`}
     description={aiHint}
     actions={[{ label: ai.enhanceLabel, onAction: startEnhance }]}
+  />
+{/if}
+
+{#if online}
+  <PlaylistNameSheet
+    bind:open={saveQueueOpen}
+    nested
+    title="Save queue as playlist"
+    description={saveQueueDescription}
+    actionLabel="Save"
+    onsubmit={saveQueueAsPlaylist}
   />
 {/if}
 

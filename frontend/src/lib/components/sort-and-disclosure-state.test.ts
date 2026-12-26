@@ -4,6 +4,7 @@ import type { ApiSong, ArtistDiscography, ArtistRelease } from '#lib/api-client.
 import { ArtistPageState } from '#lib/stores/artist-page.svelte.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import { createTrackListView, type SortKey } from '#lib/track-list-view.svelte.ts';
+import { createTrackSelection } from '#lib/track-selection.svelte.ts';
 
 vi.mock('$app/env', () => ({
   browser: false
@@ -76,8 +77,14 @@ function makeArtistPage(releaseCount: number): ArtistPageState {
   return state;
 }
 
-function renderTrackList(sortKey: SortKey, sortDir?: 'asc' | 'desc'): string {
+function renderTrackList(
+  sortKey: SortKey,
+  sortDir?: 'asc' | 'desc',
+  selectionMode?: 'on' | 'off'
+): string {
   const songs = [makeSong(1), makeSong(2)];
+  const selection = selectionMode ? createTrackSelection({ tracks: () => songs }) : undefined;
+  if (selectionMode === 'on') selection?.enterMode();
   const view = createTrackListView({
     songs: () => songs,
     searchQuery: () => '',
@@ -90,7 +97,8 @@ function renderTrackList(sortKey: SortKey, sortDir?: 'asc' | 'desc'): string {
       view,
       playbackSource: { label: 'Library', href: '/library' },
       isLoading: false,
-      onSelect: () => {}
+      onSelect: () => {},
+      selection
     }
   });
   return body;
@@ -107,6 +115,12 @@ function extractTracksHead(html: string): string {
 describe('TrackList desktop accessibility state', () => {
   beforeEach(() => {
     liveAnnouncer.reset();
+  });
+
+  it('shows the checkbox column only in selection mode', () => {
+    expect(renderTrackList('title', 'asc', 'off')).not.toContain('role="checkbox"');
+    // The header's and one per row.
+    expect(renderTrackList('title', 'asc', 'on').match(/role="checkbox"/g)).toHaveLength(3);
   });
 
   it('disables both the desktop library row and play glyph for a track still downloading', async () => {
@@ -138,14 +152,14 @@ describe('TrackList desktop accessibility state', () => {
   it('exposes aria-pressed="true" and sr-only direction text on active text column headers', () => {
     const ascHead = extractTracksHead(renderTrackList('title', 'asc'));
     expect(ascHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
+    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
     expect(ascHead).toContain('<span class="sr-only">, sorted ascending</span>');
     expect(ascHead).not.toContain(', sorted descending');
     expect(ascHead).toContain('aria-label="Sort by duration"');
 
     const descHead = extractTracksHead(renderTrackList('title', 'desc'));
     expect(descHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
+    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
     expect(descHead).toContain('<span class="sr-only">, sorted descending</span>');
     expect(descHead).not.toContain(', sorted ascending');
   });
@@ -153,12 +167,12 @@ describe('TrackList desktop accessibility state', () => {
   it('updates aria-pressed and dynamic aria-label on the duration sort button', () => {
     const ascHead = extractTracksHead(renderTrackList('dur', 'asc'));
     expect(ascHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
+    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
     expect(ascHead).toContain('aria-label="Sort by duration, sorted ascending"');
 
     const descHead = extractTracksHead(renderTrackList('dur', 'desc'));
     expect(descHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
+    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
     expect(descHead).toContain('aria-label="Sort by duration, sorted descending"');
   });
 });

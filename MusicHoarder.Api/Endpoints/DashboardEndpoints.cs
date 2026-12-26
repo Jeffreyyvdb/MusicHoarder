@@ -30,7 +30,7 @@ public static class DashboardEndpoints
 
     private static async Task<IResult> GetDirectoryTree(
         MusicHoarderDbContext db,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         ICurrentUserAccessor currentUser)
     {
         var rows = await db.Songs
@@ -47,7 +47,7 @@ public static class DashboardEndpoints
 
         var root = BuildMatchTree(
             rows.Select(r => new MatchTreeRow(r.SourcePath, r.EnrichmentStatus, r.LibraryBuildStatus, r.FileSizeBytes)),
-            SourceRootFor(currentUser.User, options.Value),
+            SourceRootFor(currentUser.User, options.CurrentValue),
             expectedLow,
             rootLabel: currentUser.User?.IsAdmin == true ? null : "/");
 
@@ -94,11 +94,11 @@ public static class DashboardEndpoints
     internal static async Task<IResult> GetDirectoryFiles(
         string? path,
         MusicHoarderDbContext db,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         ICurrentUserAccessor currentUser)
     {
         var prefix = EnrichmentEndpoints.ResolveFolderPrefix(
-            SourceRootFor(currentUser.User, options.Value), path ?? string.Empty);
+            SourceRootFor(currentUser.User, options.CurrentValue), path ?? string.Empty);
         var prefixSlash = prefix.Length == 0 ? string.Empty : prefix + "/";
 
         // Filter directly to the folder's immediate children in SQL so PostgreSQL uses the
@@ -821,7 +821,7 @@ public static class DashboardEndpoints
 
     internal static async Task<IResult> GetOverview(
         MusicHoarderDbContext db,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         ScanProgressTracker scanTracker,
         FingerprintProgressTracker fingerprintTracker,
         EnrichmentProgressTracker enrichmentTracker,
@@ -829,7 +829,7 @@ public static class DashboardEndpoints
         ICurrentUserAccessor currentUser,
         SnapshotCache? snapshots = null)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         // Host paths and process-wide pipeline state are for admins only, as in the settings endpoint.
         var isAdmin = currentUser.User?.IsAdmin == true;
         var active = db.Songs.Where(s => s.DeletedAtUtc == null);

@@ -80,6 +80,7 @@ internal sealed class OwnSongColumns
     public required LyricsSyncStatus LyricsSyncStatus { get; init; }
     public required int? LyricsSyncOffsetMs { get; init; }
     public required DateTime? LikedAtUtc { get; init; }
+    public required int? Rating { get; init; }
     public required int PlayCount { get; init; }
     public required DateTime? LastPlayedAtUtc { get; init; }
     public required SongAcquisitionIntent AcquisitionIntent { get; init; }
@@ -163,6 +164,7 @@ internal sealed class OwnSongColumns
         LyricsSyncStatus = s.LyricsSyncStatus,
         LyricsSyncOffsetMs = s.LyricsSyncOffsetMs,
         LikedAtUtc = s.LikedAtUtc,
+        Rating = s.Rating,
         PlayCount = s.PlayCount,
         LastPlayedAtUtc = s.LastPlayedAtUtc,
         AcquisitionIntent = s.AcquisitionIntent,

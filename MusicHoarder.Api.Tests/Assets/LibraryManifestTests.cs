@@ -113,7 +113,7 @@ public sealed class LibraryManifestTests : IDisposable
 
     private LibraryManifestWriter Writer(MusicHoarderDbContext db)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/music",
             DestinationDirectory = Destination,
@@ -121,7 +121,7 @@ public sealed class LibraryManifestTests : IDisposable
             StorageMode = StorageMode.Hosted,
         });
         return new LibraryManifestWriter(
-            db, new DestinationPathResolver(options), new AlbumIdentityReconciler(), new OwnerLookupService(), options,
+            db, new DestinationPathResolver(options), new AlbumIdentityReconciler(), new OwnerLookupService(), options, new Download.FakeRuntimeSettings(),
             NullLogger<LibraryManifestWriter>.Instance);
     }
 

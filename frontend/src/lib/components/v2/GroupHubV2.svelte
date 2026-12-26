@@ -175,7 +175,9 @@
         {:else if group === 'add'}
           {#if canRequest}
             <GroupedList.Section
-              footer="Paste a Spotify track, YouTube video, or playlist link, import a list of songs, or upload local audio files."
+              footer={admin
+                ? 'Paste a Spotify track, YouTube video, or playlist link, import a list of songs, or upload local audio files.'
+                : 'Paste a Spotify track, YouTube video, or playlist link, or import a list of songs.'}
             >
               <GroupedList.Row icon={Link} onclick={() => addLinkDialog.open()}>
                 <span class="text-body text-primary md:text-sm">Add from link…</span>
@@ -183,9 +185,11 @@
               <GroupedList.Row icon={FileUp} onclick={() => importListDialog.open()}>
                 <span class="text-body text-primary md:text-sm">Import a list…</span>
               </GroupedList.Row>
-              <GroupedList.Row icon={Upload} onclick={() => uploadAudioDialog.open()}>
-                <span class="text-body text-primary md:text-sm">Upload audio files…</span>
-              </GroupedList.Row>
+              {#if admin}
+                <GroupedList.Row icon={Upload} onclick={() => uploadAudioDialog.open()}>
+                  <span class="text-body text-primary md:text-sm">Upload audio files…</span>
+                </GroupedList.Row>
+              {/if}
             </GroupedList.Section>
           {/if}
           <GroupedList.Section>

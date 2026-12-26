@@ -465,7 +465,8 @@ public class LibraryBuilderService(
     ILibraryTagWriter tagWriter,
     IAlbumCoverWriter albumCoverWriter,
     IAlbumIdentityReconciler albumIdentityReconciler,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
+    Settings.IRuntimeSettingsService runtimeSettings,
     Observability.PipelineMetrics metrics,
     Sync.ITrackSyncEnqueuer trackSyncEnqueuer,
     ILogger<LibraryBuilderService> logger) : ILibraryBuilderService
@@ -477,7 +478,8 @@ public class LibraryBuilderService(
     public async Task<LibraryBuildBatchResult> ProcessNextBatchAsync(Guid runId, CancellationToken ct = default)
     {
         var startedAt = DateTime.UtcNow;
-        var opts = options.Value;
+        var opts = options.CurrentValue;
+        var template = (await runtimeSettings.GetAsync(ct)).LibraryPath;
 
         List<LibraryBuildTrackCandidate> candidates;
         using (var scope = scopeFactory.CreateScope())
@@ -513,9 +515,15 @@ public class LibraryBuilderService(
             var pathDeduped = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
             var pathCollisionDuplicates = new Dictionary<int, int>();
             var collisionTitleThreshold = opts.IdentityTitleThreshold;
-            foreach (var byPath in rawCandidates
+            var resolved = rawCandidates
                 .Select(s => (Song: s, Identity: ResolveElectedIdentity(s, identityByLogicalAlbum)))
-                .Select(x => (x.Song, x.Identity, DestinationPath: destinationPathResolver.ResolvePath(x.Song, x.Identity)))
+                .Select(x => (x.Song, x.Identity, DestinationPath: destinationPathResolver.ResolvePath(x.Song, x.Identity, template)))
+                .ToList();
+            // The default template puts a track's number in its name, so there only a file from another
+            // template can be in the way.
+            if (!template.IsDefault || rawCandidates.Any(s => s.LibraryPathTemplate is not null))
+                resolved = await GiveEachTrackItsOwnNameAsync(db, resolved, template, ct);
+            foreach (var byPath in resolved
                 .GroupBy(x => x.DestinationPath, StringComparer.Ordinal))
             {
                 // Best copy for this exact destination path wins the file; rank as the position guard does.
@@ -536,6 +544,7 @@ public class LibraryBuilderService(
                     // is what kept these albums churning. A different title that merely sanitizes to the
                     // same path (e.g. two "Unknown Title" rows) is NOT the same song: defer it as before.
                     if (winner.Song.OwnerUserId == loser.Song.OwnerUserId
+                        && CanBeOneTrack(winner.Song.IsUnreleased, winner.Song.TrackNumber, loser.Song.IsUnreleased, loser.Song.TrackNumber)
                         && TitlesMatch(winner.Song.Title, loser.Song.Title, collisionTitleThreshold))
                     {
                         pathCollisionDuplicates[loser.Song.Id] = winner.Song.Id;
@@ -565,7 +574,7 @@ public class LibraryBuilderService(
 
             pathDeduped = await ApplyCrossBatchPathGuardAsync(db, pathDeduped, ct);
 
-            candidates = await ApplyPositionGuardAsync(db, pathDeduped, ct);
+            candidates = await ApplyPositionGuardAsync(db, pathDeduped, template, ct);
 
             // On disk before any file is: a crash can take back a track's own commits (SaveTrackAsync) but
             // not its finished file, and this is how the next run knows that file is a build it must redo.
@@ -611,7 +620,7 @@ public class LibraryBuilderService(
                     LibraryBuildTrackResult result;
                     using (await AcquireDestinationLockAsync(candidate.DestinationPath, token))
                     {
-                        result = await ProcessTrackAsync(candidate, runId, token);
+                        result = await ProcessTrackAsync(candidate, template, runId, token);
                     }
 
                     switch (result.Outcome)
@@ -673,6 +682,113 @@ public class LibraryBuilderService(
         return new LibraryBuildBatchResult(candidates.Count, done, failed, duration);
     }
 
+    /// <summary>What <see cref="LibraryFileNames"/> and <see cref="GiveEachTrackItsOwnNameAsync"/> read.</summary>
+    private static readonly SongColumnSet NameHolderColumns = new(
+        nameof(SongMetadata.Id),
+        nameof(SongMetadata.OwnerUserId),
+        nameof(SongMetadata.DestinationPath),
+        nameof(SongMetadata.PreviousDestinationPath),
+        nameof(SongMetadata.Artist),
+        nameof(SongMetadata.AlbumArtist),
+        nameof(SongMetadata.Album),
+        nameof(SongMetadata.IsCompilation),
+        nameof(SongMetadata.Title),
+        nameof(SongMetadata.Year),
+        nameof(SongMetadata.FileName),
+        nameof(SongMetadata.Extension),
+        nameof(SongMetadata.IsUnreleased),
+        nameof(SongMetadata.TrackNumber),
+        nameof(SongMetadata.DiscNumber),
+        nameof(SongMetadata.TotalDiscs));
+
+    // Two released tracks with different numbers are different tracks, even when one's title reads like the
+    // other's numbered name ("01 - Intro") and both want one path.
+    private static bool CanBeOneTrack(bool aUnreleased, int? aNumber, bool bUnreleased, int? bNumber)
+        => aUnreleased || bUnreleased || aNumber is not > 0 || bNumber is not > 0 || aNumber == bNumber;
+
+    // A template without track numbers gives two tracks of one album with the same title (an "Intro" on each
+    // disc) one path, and the guards below would retire one as a copy of the other. So every track gets a
+    // name no other track of the folder has (LibraryFileNames.Free). The track that already has the name
+    // keeps it; then come tracks without a number, which have no other name to fall back on; then the first
+    // by position. A path a requeued row still has its file at counts as taken, so no build overwrites that
+    // file, and so does a file nobody knows when the song leaves its own path for it.
+    private async Task<List<(SongMetadata Song, AlbumIdentity? Identity, string DestinationPath)>> GiveEachTrackItsOwnNameAsync(
+        MusicHoarderDbContext db,
+        List<(SongMetadata Song, AlbumIdentity? Identity, string DestinationPath)> resolved,
+        LibraryPathTemplate template,
+        CancellationToken ct)
+    {
+        if (resolved.Count == 0)
+            return resolved;
+
+        var folderPrefixes = resolved
+            .Select(x => Path.GetDirectoryName(x.DestinationPath)! + Path.DirectorySeparatorChar)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var holders = (await db.Songs
+                .IgnoreQueryFilters()
+                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
+                .Where(BuildPathStartsWithAnyPredicate(
+                    folderPrefixes, ignoreCase: true, nameof(SongMetadata.DestinationPath), nameof(SongMetadata.PreviousDestinationPath)))
+                .WithOnly(db, NameHolderColumns)
+                .ToListAsync(ct))
+            .SelectMany(h => new[] { h.DestinationPath, h.PreviousDestinationPath }.OfType<string>().Select(path => (Song: h, Path: path)))
+            .ToList();
+
+        var names = new LibraryFileNames(destinationPathResolver, template);
+        var batchIds = resolved.Select(x => x.Song.Id).ToHashSet();
+        // How a copy of the same track outside this batch spells its path. A later copy whose title differs
+        // only in case takes that spelling, so the guards below see one path.
+        var builtSpelling = new Dictionary<string, string>();
+        foreach (var (holder, path) in holders)
+        {
+            var track = names.TrackAt(path, holder, holder.Year);
+            names.Take(path, holder.Id, track);
+            if (!batchIds.Contains(holder.Id))
+                builtSpelling.TryAdd(track, path);
+        }
+
+        var pathOf = new Dictionary<string, string>();
+        var tracks = resolved
+            .Select(x => (x.Song, x.DestinationPath, Track: TrackOf(x)))
+            .OrderBy(x => names.IsTaken(x.DestinationPath) && names.IsFree(x.DestinationPath, x.Song.Id, x.Track) ? 0 : 1)
+            .ThenBy(x => x.Song.TrackNumber is > 0 && !x.Song.IsUnreleased ? 1 : 0)
+            .ThenBy(x => x.Song.DiscNumber ?? 1)
+            .ThenBy(x => x.Song.TrackNumber ?? 0)
+            .ThenBy(x => x.Song.Id);
+        foreach (var (song, wanted, track) in tracks)
+        {
+            if (pathOf.ContainsKey(track))
+                continue;
+
+            var current = song.DestinationPath ?? song.PreviousDestinationPath;
+            var path = names.Free(wanted, song, track, isUnknownFile: candidate =>
+                current is not null && (string.Equals(candidate, current, StringComparison.OrdinalIgnoreCase)
+                    ? AreTwoFiles(candidate, current)
+                    : !names.IsTaken(candidate) && fileSystem.File.Exists(candidate)));
+            if (builtSpelling.TryGetValue(track, out var spelled) && string.Equals(spelled, path, StringComparison.OrdinalIgnoreCase))
+                path = spelled;
+            pathOf[track] = path;
+            names.Take(path, song.Id, track);
+        }
+
+        return resolved.Select(x => x with { DestinationPath = pathOf[TrackOf(x)] }).ToList();
+
+        string TrackOf((SongMetadata Song, AlbumIdentity? Identity, string DestinationPath) x)
+            => names.TrackAt(x.DestinationPath, x.Song, x.Identity is { } identity ? identity.Year : x.Song.Year);
+    }
+
+    // Two spellings of one path are two files where case counts. On a share that ignores it, a folder lists one of them.
+    private bool AreTwoFiles(string a, string b)
+    {
+        if (a == b || !fileSystem.File.Exists(a) || !fileSystem.File.Exists(b))
+            return false;
+        var listed = fileSystem.Directory.EnumerateFiles(fileSystem.Path.GetDirectoryName(a)!)
+            .Concat(fileSystem.Directory.EnumerateFiles(fileSystem.Path.GetDirectoryName(b)!))
+            .ToHashSet(StringComparer.Ordinal);
+        return listed.Contains(a) && listed.Contains(b);
+    }
+
     // The in-batch path grouping above can only see THIS batch: a candidate can equally resolve to a
     // path a DIFFERENT live row already holds from an earlier run (classically two files whose names
     // sanitize to the same segment). Without this guard ProcessTrackAsync either silently overwrites
@@ -703,7 +819,9 @@ public class LibraryBuilderService(
                     s.Title,
                     s.FileSizeBytes,
                     s.Extension,
-                    s.Bitrate))
+                    s.Bitrate,
+                    s.IsUnreleased,
+                    s.TrackNumber))
                 .ToListAsync(ct))
             .Where(s => !batchIds.Contains(s.Id))
             .GroupBy(s => s.DestinationPath, StringComparer.Ordinal)
@@ -715,7 +833,7 @@ public class LibraryBuilderService(
         if (occupants.Count == 0)
             return candidates;
 
-        var titleThreshold = options.Value.IdentityTitleThreshold;
+        var titleThreshold = options.CurrentValue.IdentityTitleThreshold;
         var survivors = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
         var retiredDuplicates = new Dictionary<int, int>(); // retiring row id -> winner id
         var collisionFailures = new Dictionary<int, string>();
@@ -728,6 +846,7 @@ public class LibraryBuilderService(
             }
 
             if (candidate.Song.OwnerUserId == occupant.OwnerUserId
+                && CanBeOneTrack(candidate.Song.IsUnreleased, candidate.Song.TrackNumber, occupant.IsUnreleased, occupant.TrackNumber)
                 && TitlesMatch(candidate.Song.Title, occupant.Title, titleThreshold))
             {
                 var candidateScore = AudioQuality.Score(candidate.Song);
@@ -794,9 +913,16 @@ public class LibraryBuilderService(
     private async Task<List<LibraryBuildTrackCandidate>> ApplyPositionGuardAsync(
         MusicHoarderDbContext db,
         List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)> candidates,
+        LibraryPathTemplate template,
         CancellationToken ct)
     {
-        var titleThreshold = options.Value.IdentityTitleThreshold;
+        // Two albums can share a folder when the template leaves the year out of it, or writes artist and
+        // album as one name. Their tracks are no copies of each other.
+        bool CanBeOneAlbum(int? aYear, AlbumGroupKey? a, int? bYear, AlbumGroupKey? b)
+            => (template.FoldersNameYear || aYear is not > 0 || bYear is not > 0 || aYear == bYear)
+                && (!template.FoldersJoinArtistAndAlbum || a is null || b is null || a == b);
+
+        var titleThreshold = options.CurrentValue.IdentityTitleThreshold;
         var accepted = new List<LibraryBuildTrackCandidate>();
         var guarded = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
         foreach (var candidate in candidates)
@@ -825,7 +951,7 @@ public class LibraryBuilderService(
             var kept = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
             foreach (var candidate in ranked)
             {
-                if (kept.Any(k => TitlesMatch(k.Song.Title, candidate.Song.Title, titleThreshold)))
+                if (kept.Any(k => CanBeOneAlbum(k.Song.Year, AlbumGroupKey.For(k.Song), candidate.Song.Year, AlbumGroupKey.For(candidate.Song)) && TitlesMatch(k.Song.Title, candidate.Song.Title, titleThreshold)))
                 {
                     logger.LogWarning(
                         "Deferring song {SongId}: another copy of {Folder} disc {Disc} track {Track} builds in this batch",
@@ -852,7 +978,7 @@ public class LibraryBuilderService(
             var folderPrefixes = distinctFolders
                 .Select(folder => folder + Path.DirectorySeparatorChar)
                 .ToList();
-            var prefixPredicate = BuildDestinationPathStartsWithAnyPredicate(folderPrefixes);
+            var prefixPredicate = BuildPathStartsWithAnyPredicate(folderPrefixes, ignoreCase: false, nameof(SongMetadata.DestinationPath));
             var occupants = await db.Songs
                 .IgnoreQueryFilters()
                 .AsNoTracking()
@@ -868,6 +994,11 @@ public class LibraryBuilderService(
                     s.DiscNumber,
                     s.TrackNumber!.Value,
                     s.Title,
+                    s.Year,
+                    s.Album,
+                    s.AlbumArtist,
+                    s.Artist,
+                    s.IsCompilation,
                     s.FileSizeBytes,
                     s.Extension,
                     s.Bitrate))
@@ -890,7 +1021,7 @@ public class LibraryBuilderService(
             var key = PositionKey(candidate.Song.OwnerUserId, candidate.FolderKey, candidate.Song.DiscNumber, candidate.Song.TrackNumber!.Value);
             var occupant = occupantsByPosition.TryGetValue(key, out var list)
                 ? list
-                    .Where(o => o.Id != candidate.Song.Id && TitlesMatch(o.Title, candidate.Song.Title, titleThreshold))
+                    .Where(o => o.Id != candidate.Song.Id && CanBeOneAlbum(o.Year, o.AlbumKey, candidate.Song.Year, AlbumGroupKey.For(candidate.Song)) && TitlesMatch(o.Title, candidate.Song.Title, titleThreshold))
                     .OrderByDescending(o => AudioQuality.Score(o.Extension, o.Bitrate))
                     .ThenByDescending(o => o.FileSizeBytes)
                     .FirstOrDefault()
@@ -931,6 +1062,9 @@ public class LibraryBuilderService(
     private static readonly MethodInfo StringStartsWithMethod =
         typeof(string).GetMethod(nameof(string.StartsWith), [typeof(string)])!;
 
+    private static readonly MethodInfo StringToLowerMethod =
+        typeof(string).GetMethod(nameof(string.ToLower), Type.EmptyTypes)!;
+
     // Box each prefix behind a member access on a constant object so EF Core parameterizes the
     // value instead of baking string literals into the compiled query cache key and SQL.
     private sealed class PrefixParameter(string value)
@@ -938,19 +1072,23 @@ public class LibraryBuilderService(
         public string Value { get; } = value;
     }
 
-    private static Expression<Func<SongMetadata, bool>> BuildDestinationPathStartsWithAnyPredicate(
-        IReadOnlyList<string> prefixes)
+    private static Expression<Func<SongMetadata, bool>> BuildPathStartsWithAnyPredicate(
+        IReadOnlyList<string> prefixes, bool ignoreCase, params string[] pathProperties)
     {
         var songParam = Expression.Parameter(typeof(SongMetadata), "s");
-        var destinationPath = Expression.Property(songParam, nameof(SongMetadata.DestinationPath));
-
         Expression? body = null;
-        foreach (var prefix in prefixes)
+        // The exact spelling is asked for too: the database may not lower-case every letter .NET does.
+        if (ignoreCase)
+            prefixes = [.. prefixes, .. prefixes.Select(p => p.ToLowerInvariant())];
+        foreach (var (property, prefix) in pathProperties.SelectMany(property => prefixes.Select(prefix => (property, prefix))))
         {
             var paramValue = Expression.Property(
                 Expression.Constant(new PrefixParameter(prefix)),
                 nameof(PrefixParameter.Value));
-            var call = Expression.Call(destinationPath, StringStartsWithMethod, paramValue);
+            Expression path = Expression.Property(songParam, property);
+            Expression call = Expression.Call(path, StringStartsWithMethod, paramValue);
+            if (ignoreCase)
+                call = Expression.OrElse(call, Expression.Call(Expression.Call(path, StringToLowerMethod), StringStartsWithMethod, paramValue));
             body = body is null ? call : Expression.OrElse(body, call);
         }
 
@@ -964,7 +1102,9 @@ public class LibraryBuilderService(
         string? Title,
         long FileSizeBytes,
         string Extension,
-        int? Bitrate);
+        int? Bitrate,
+        bool IsUnreleased,
+        int? TrackNumber);
 
     private sealed record PositionGuardOccupant(
         int Id,
@@ -973,9 +1113,17 @@ public class LibraryBuilderService(
         int? DiscNumber,
         int TrackNumber,
         string? Title,
+        int? Year,
+        string? Album,
+        string? AlbumArtist,
+        string? Artist,
+        bool IsCompilation,
         long FileSizeBytes,
         string Extension,
-        int? Bitrate);
+        int? Bitrate)
+    {
+        public AlbumGroupKey? AlbumKey => AlbumGroupKey.For(OwnerUserId, Album, AlbumArtist, Artist, IsCompilation);
+    }
 
     private static bool TitlesMatch(string? a, string? b, double threshold)
         => (Matching.FuzzyTextMatch.Ratio(a, b) ?? 0) >= threshold;
@@ -1078,7 +1226,7 @@ public class LibraryBuilderService(
     }
 
     private async Task<LibraryBuildTrackResult> ProcessTrackAsync(
-        LibraryBuildTrackCandidate candidate, Guid runId, CancellationToken ct)
+        LibraryBuildTrackCandidate candidate, LibraryPathTemplate template, Guid runId, CancellationToken ct)
     {
         var (songId, destinationPath, _, albumIdentity, triedBefore) = candidate;
         using var scope = scopeFactory.CreateScope();
@@ -1092,6 +1240,8 @@ public class LibraryBuilderService(
             logger.LogWarning("Skipping song {SongId}: row not found at build time", songId);
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
         }
+
+        song.FollowSavedLibraryFileMove();
 
         // The buildable predicate MUST mirror LibraryBuildQuery.BuildCandidates: Matched, plus
         // NeedsReview when EnableBuildNeedsReview is on (issue #329 builds those into the library flagged
@@ -1110,7 +1260,7 @@ public class LibraryBuilderService(
         // snapshot found it (a forced re-tag flag on a Done row survives for when it's Matched again).
         var buildable = !song.IsDeleted
             && (song.EnrichmentStatus == EnrichmentStatus.Matched
-                || (options.Value.EnableBuildNeedsReview && song.EnrichmentStatus == EnrichmentStatus.NeedsReview));
+                || (options.CurrentValue.EnableBuildNeedsReview && song.EnrichmentStatus == EnrichmentStatus.NeedsReview));
         if (!buildable)
         {
             logger.LogWarning(
@@ -1124,12 +1274,16 @@ public class LibraryBuilderService(
         // built destination — an occupant the guard retired that a dedup sweep has since un-retired, or
         // a row that became Done here after the batch was selected. The overwrite-move below (or the
         // same-size skip marking this row Done over that row's bytes) would silently destroy its file.
-        // Fail bounded, exactly as the guard's own collision does.
+        // Fail bounded, exactly as the guard's own collision does. A reset row whose staged source was
+        // released counts too: the file it was reset from is the only copy of its audio. So does the name
+        // such a file was moved to, while the row may not say so yet.
         var occupantId = await db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(s => s.Id != songId && s.DeletedAtUtc == null && !s.IsDuplicate
-                && s.DestinationPath == destinationPath)
+                && (s.DestinationPath == destinationPath
+                    || (s.DestinationPath == null && s.SourceReleasedAtUtc != null && s.PreviousDestinationPath == destinationPath)
+                    || (s.SourceReleasedAtUtc != null && s.RenamedToPath == destinationPath)))
             .Select(s => (int?)s.Id)
             .FirstOrDefaultAsync(ct);
         if (occupantId is { } occupant)
@@ -1157,7 +1311,7 @@ public class LibraryBuilderService(
         var identity = albumIdentity ?? AlbumIdentity.FromSong(song);
 
         var legacyPath = destinationPathResolver.ResolveLegacyPath(song);
-        var currentManagedPath = ResolveCurrentManagedPath(song, destinationPath, legacyPath);
+        var currentManagedPath = ResolveCurrentManagedPath(song, destinationPath, template.IsDefault ? legacyPath : null);
 
         if (currentManagedPath is not null && !PathsEqual(currentManagedPath, destinationPath))
         {
@@ -1167,7 +1321,7 @@ public class LibraryBuilderService(
         // Last trusted decision point before any directory or file is created: whatever the tags said,
         // the resolved path must stay strictly inside the destination root.
         var separator = fileSystem.Path.DirectorySeparatorChar;
-        var rootFull = fileSystem.Path.GetFullPath(options.Value.DestinationDirectory).TrimEnd(separator) + separator;
+        var rootFull = fileSystem.Path.GetFullPath(options.CurrentValue.DestinationDirectory).TrimEnd(separator) + separator;
         if (!fileSystem.Path.GetFullPath(destinationPath).StartsWith(rootFull, StringComparison.Ordinal))
         {
             logger.LogWarning(
@@ -1215,6 +1369,7 @@ public class LibraryBuilderService(
                     // No tags were rewritten, so emit no LibraryWriteEvent and leave the written-tags
                     // snapshot intact — the prior write's record stays accurate.
                     song.MarkBuildDone(destinationPath);
+                    song.LibraryPathTemplate = template.Stored;
                     YieldToBuiltSong(duplicateHolders, songId, destinationPath);
                     await SaveTrackAsync(db, canBuildAgain, ct);
                     logger.LogInformation(
@@ -1227,7 +1382,7 @@ public class LibraryBuilderService(
                 }
             }
 
-            DeleteStaleTempFiles(destinationPath, songId);
+            await DeleteStaleTempFilesAsync(db, destinationPath, songId, ct);
 
             var copySource = ResolveCopySource(song, songId);
             await StreamCopyAsync(copySource, tempPath, ct);
@@ -1245,8 +1400,12 @@ public class LibraryBuilderService(
             // One overwrite-move rather than delete-then-move: for a released row re-tagged in place
             // the destination is the only copy of the audio, and a crash between a delete and the
             // move would lose it. Temp lives in the destination folder, so this is a plain rename.
-            fileSystem.File.Move(tempPath, destinationPath, overwrite: true);
             var oldPath = song.PreviousDestinationPath;
+            // On a share that ignores case, the old path of a name that changed only in case is the new file.
+            // There the new spelling already finds a file before it is written, and nothing may be deleted.
+            var oldPathIsNewFile = string.Equals(oldPath, destinationPath, StringComparison.OrdinalIgnoreCase)
+                && fileSystem.File.Exists(destinationPath);
+            fileSystem.File.Move(tempPath, destinationPath, overwrite: true);
 
             // Record what actually landed on disk, diffed against the previous write (or the
             // source-original baseline on first build), as the destination-side change history the
@@ -1255,10 +1414,11 @@ public class LibraryBuilderService(
             RecordTrackWrite(db, song, identity, destinationPath, runId);
 
             song.MarkBuildDone(destinationPath);
+            song.LibraryPathTemplate = template.Stored;
             YieldToBuiltSong(duplicateHolders, songId, destinationPath);
             await SaveTrackAsync(db, canBuildAgain, ct);
             // Only now: until the row names the new file, a stopped build must still find the old one.
-            if (!string.IsNullOrWhiteSpace(oldPath) && !PathsEqual(oldPath, destinationPath))
+            if (!string.IsNullOrWhiteSpace(oldPath) && !oldPathIsNewFile && !PathsEqual(oldPath, destinationPath))
                 await DeleteOldCopyUnlessHeldAsync(db, song, oldPath);
             logger.LogInformation("Library build complete for {Track} (SongId={SongId}): {DestinationPath}",
                 song.TrackLabel, songId, destinationPath);
@@ -1294,7 +1454,7 @@ public class LibraryBuilderService(
             if (unreadable)
             {
                 song.LibraryBuildAttempts =
-                    Math.Max(song.LibraryBuildAttempts, options.Value.MaxLibraryBuildAttempts);
+                    Math.Max(song.LibraryBuildAttempts, options.CurrentValue.MaxLibraryBuildAttempts);
             }
 
             await db.SaveChangesAsync(ct);
@@ -1305,7 +1465,7 @@ public class LibraryBuilderService(
                     + "so no retry can succeed; excluded from the build queue until reset. Error: {Error}",
                     song.TrackLabel, songId, song.SourcePath, ex.Message);
             }
-            else if (song.LibraryBuildAttempts >= options.Value.MaxLibraryBuildAttempts)
+            else if (song.LibraryBuildAttempts >= options.CurrentValue.MaxLibraryBuildAttempts)
             {
                 // Quarantined: the build query stops selecting this row until a manual re-build/re-enrich
                 // resets the counter, so one un-writable file can't loop the builder forever (issue #239).
@@ -1390,7 +1550,7 @@ public class LibraryBuilderService(
 
         try
         {
-            destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.Value.DestinationDirectory);
+            destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.CurrentValue.DestinationDirectory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1636,7 +1796,7 @@ public class LibraryBuilderService(
     /// can match. Best-effort: the new temp gets a fresh name, so a leftover that won't delete (say,
     /// held open by a media server's scan) costs a warning rather than failing the build.
     /// </summary>
-    private void DeleteStaleTempFiles(string destinationPath, int songId)
+    private async Task DeleteStaleTempFilesAsync(MusicHoarderDbContext db, string destinationPath, int songId, CancellationToken ct)
     {
         var directory = fileSystem.Path.GetDirectoryName(destinationPath);
         if (string.IsNullOrWhiteSpace(directory))
@@ -1661,7 +1821,15 @@ public class LibraryBuilderService(
             return;
         }
 
-        foreach (var path in stale)
+        if (stale.Count == 0)
+            return;
+
+        // Without a track number in front, a title alone can read like a temp name.
+        var libraryFiles = await db.Songs.IgnoreQueryFilters()
+            .Where(s => stale.Contains(s.DestinationPath!) || stale.Contains(s.PreviousDestinationPath!) || stale.Contains(s.RenamedToPath!))
+            .Select(s => new { s.DestinationPath, s.PreviousDestinationPath, s.RenamedToPath })
+            .ToListAsync(ct);
+        foreach (var path in stale.Except(libraryFiles.SelectMany(s => new[] { s.DestinationPath, s.PreviousDestinationPath, s.RenamedToPath }).OfType<string>()))
         {
             logger.LogInformation("Removing stale build temp file for SongId={SongId}: {Path}", songId, path);
             TryDeleteFileBestEffort(path, songId);
@@ -1704,7 +1872,7 @@ public class LibraryBuilderService(
         return semaphore.Wait(0) ? new SemaphoreRelease(semaphore) : null;
     }
 
-    private string? ResolveCurrentManagedPath(SongMetadata song, string desiredPath, string legacyPath)
+    private string? ResolveCurrentManagedPath(SongMetadata song, string desiredPath, string? legacyPath)
     {
         if (!string.IsNullOrWhiteSpace(song.DestinationPath))
         {
@@ -1716,7 +1884,9 @@ public class LibraryBuilderService(
             return desiredPath;
         }
 
-        return fileSystem.File.Exists(legacyPath) ? legacyPath : null;
+        // Only the default template continues the historic one. Beside another, the file at that path may be
+        // anyone's, and what is returned here is deleted after the build.
+        return legacyPath is not null && fileSystem.File.Exists(legacyPath) ? legacyPath : null;
     }
 
     private static bool PathsEqual(string a, string b)

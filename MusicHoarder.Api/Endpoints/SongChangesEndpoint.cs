@@ -21,7 +21,7 @@ internal static class SongChangesEndpoint
         HttpContext http,
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
-        IOptions<MusicEnricherOptions> enricherOptions,
+        IOptionsMonitor<MusicEnricherOptions> enricherOptions,
         IOptions<SyncOptions> syncOptions,
         ILibraryChangeStamp stamps,
         ICurrentUserAccessor currentUser,
