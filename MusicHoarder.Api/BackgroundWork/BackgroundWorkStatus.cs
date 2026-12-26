@@ -22,7 +22,7 @@ public sealed class BackgroundWorkStatus(TimeProvider time)
         => Set(jobId, source, now => (BackgroundJobState.Idle, null, null, nextRunAtUtc), worked);
 
     public void Waiting(string jobId, string reason, DateTime? untilUtc, string source = "")
-        => Set(jobId, source, now => (BackgroundJobState.Waiting, Truncate(reason), untilUtc, untilUtc));
+        => Set(jobId, source, now => (BackgroundJobState.Waiting, reason.Truncate(MaxReasonLength), untilUtc, untilUtc));
 
     public void Failing(string jobId, Exception error, DateTime? nextRunAtUtc, string source = "")
         => Set(jobId, source, now => (BackgroundJobState.Failing, error.GetType().Name, null, nextRunAtUtc));
@@ -73,6 +73,4 @@ public sealed class BackgroundWorkStatus(TimeProvider time)
         }
     }
 
-    private static string Truncate(string text)
-        => text.Length <= MaxReasonLength ? text : text[..MaxReasonLength];
 }

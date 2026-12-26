@@ -89,7 +89,7 @@ public sealed class StreamingFlacSidecarClient(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("streaming-flac sidecar /acquire returned {Status}: {Body}",
-                    (int)response.StatusCode, LogSanitizer.ForLog(Truncate(body)));
+                    (int)response.StatusCode, LogSanitizer.ForLog(body.Truncate(300)));
                 return AcquireResult.Errored($"sidecar returned {(int)response.StatusCode}");
             }
 
@@ -167,5 +167,4 @@ public sealed class StreamingFlacSidecarClient(
 
     private static string BuildUrl(string baseUrl, string path) => baseUrl.TrimEnd('/') + path;
 
-    private static string Truncate(string s) => s.Length <= 300 ? s : s[..300];
 }

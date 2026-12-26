@@ -399,7 +399,7 @@ public class SongMetadata
 
     public void MarkFingerprintFailed(string? reason)
     {
-        FingerprintError = Truncate(string.IsNullOrWhiteSpace(reason) ? "fpcalc failed" : reason, MaxErrorLength);
+        FingerprintError = string.IsNullOrWhiteSpace(reason) ? "fpcalc failed" : reason.Truncate(MaxErrorLength);
         FingerprintFailedFileSizeBytes = FileSizeBytes;
         FingerprintFailedLastModifiedUtc = LastModifiedUtc;
     }
@@ -1291,7 +1291,7 @@ public class SongMetadata
     {
         var now = DateTime.UtcNow;
         EnrichmentStatus = EnrichmentStatus.Failed;
-        EnrichmentError = Truncate(error, MaxErrorLength);
+        EnrichmentError = error.Truncate(MaxErrorLength);
         EnrichmentLastAttemptedAtUtc = now;
         EnrichedAtUtc = now;
     }
@@ -1464,7 +1464,7 @@ public class SongMetadata
     public void MarkBuildFailed(string error)
     {
         LibraryBuildStatus = LibraryBuildStatus.Failed;
-        LibraryBuildError = Truncate(error, MaxErrorLength);
+        LibraryBuildError = error.Truncate(MaxErrorLength);
         // LibraryBuiltAtUtc is left alone: it is the first-build ("added to library") time, which a
         // failed attempt does not undo. A track that never built still has none, and a failed re-tag
         // must keep the old one, or MarkBuildDone's ??= stamps the retry as a fresh addition (#332).
@@ -1856,7 +1856,7 @@ public class SongMetadata
     public void MarkTranscriptionFailed(string error)
     {
         TranscriptionStatus = TranscriptionStatus.Failed;
-        TranscriptionError = Truncate(error, MaxErrorLength);
+        TranscriptionError = error.Truncate(MaxErrorLength);
         TranscribedAtUtc = DateTime.UtcNow;
         TranscriptionWordsStampUtc = LyricsTextChangedAtUtc;
     }
@@ -1880,7 +1880,7 @@ public class SongMetadata
     internal static string? NormalizeLyricsSyncIssue(LyricsSyncStatus status, string? issue) =>
         status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected or LyricsSyncStatus.Plausible || issue is null
             ? null
-            : Truncate(issue, MaxErrorLength);
+            : issue.Truncate(MaxErrorLength);
 
     /// <summary>Records a verdict from the free (arithmetic) checks or from the AI probe.</summary>
     public void ApplyLyricsSyncVerdict(LyricsSyncStatus status, string? issue, double? confidence = null)
@@ -1968,7 +1968,7 @@ public class SongMetadata
     public void MarkLyricsTranslationFailed(string error)
     {
         LyricsTranslationStatus = LyricsTranslationStatus.Failed;
-        LyricsTranslationError = Truncate(error, MaxErrorLength);
+        LyricsTranslationError = error.Truncate(MaxErrorLength);
         LyricsTranslatedAtUtc = DateTime.UtcNow;
     }
 
@@ -1993,8 +1993,6 @@ public class SongMetadata
         DeletedAtUtc = DateTime.UtcNow;
     }
 
-    private static string Truncate(string value, int maxLength)
-        => value.Length <= maxLength ? value : value[..maxLength];
 }
 
 public enum EnrichmentStatus

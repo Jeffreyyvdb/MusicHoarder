@@ -131,7 +131,7 @@ public class EnrichmentSnapshotService(
 
         var avgAiScore = scoreCount > 0 ? (double?)Math.Round((double)scoreSum / scoreCount, 2) : null;
         var roundedConfidence = avgConfidence is { } c ? Math.Round(c, 4) : (double?)null;
-        var version = Truncate(ResolveVersion(enr.PipelineVersion), 128);
+        var version = ResolveVersion(enr.PipelineVersion).Truncate(128);
 
         // Assigns the freshly-computed aggregates onto a snapshot row (shared by the insert + update paths).
         void ApplyMetrics(EnrichmentSnapshot target)
@@ -199,7 +199,7 @@ public class EnrichmentSnapshotService(
             ApplyMetrics(keep);
             keep.CapturedAtUtc = DateTime.UtcNow;
             keep.Trigger = trigger;
-            keep.TriggerLabel = Truncate(triggerLabel, 256);
+            keep.TriggerLabel = triggerLabel.Truncate(256);
 
             var keepId = keep.Id;
             await RemoveSnapshotSongsAsync(s => s.SnapshotId == keepId, ct);
@@ -221,7 +221,7 @@ public class EnrichmentSnapshotService(
             OwnerUserId = ownerId,
             CapturedAtUtc = DateTime.UtcNow,
             Trigger = trigger,
-            TriggerLabel = Truncate(triggerLabel, 256),
+            TriggerLabel = triggerLabel.Truncate(256),
             Version = version,
             Songs = snapshotSongs,
         };
@@ -356,6 +356,4 @@ public class EnrichmentSnapshotService(
         return Math.Abs(a.Value - b.Value) < 1e-9;
     }
 
-    private static string? Truncate(string? value, int max) =>
-        value is { Length: > 0 } && value.Length > max ? value[..max] : value;
 }

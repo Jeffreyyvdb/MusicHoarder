@@ -199,7 +199,7 @@ public sealed class LyricsTranslationService(
         {
             // Never log the Authorization header; the URL/body carry no secret.
             logger.LogWarning("Lyrics translation LLM ({Model}) failed: {Status} {Body}",
-                opts.Model, (int)result.StatusCode, OpenRouterChatHelper.Truncate(result.ErrorBody ?? string.Empty, 300));
+                opts.Model, (int)result.StatusCode, (result.ErrorBody ?? string.Empty).Truncate(300));
             throw new InvalidOperationException(
                 $"Translation LLM request failed with HTTP {(int)result.StatusCode}.");
         }

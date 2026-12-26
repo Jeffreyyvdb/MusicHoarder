@@ -184,7 +184,7 @@ public sealed class LlmLyricsAligner(
         {
             // Never log the Authorization header; the URL/body carry no secret.
             logger.LogWarning("Lyric alignment LLM ({Model}) failed: {Status} {Body}",
-                model, (int)result.StatusCode, OpenRouterChatHelper.Truncate(result.ErrorBody ?? string.Empty, 300));
+                model, (int)result.StatusCode, (result.ErrorBody ?? string.Empty).Truncate(300));
             return null;
         }
 

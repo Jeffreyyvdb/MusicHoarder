@@ -128,8 +128,8 @@ public class MusicVideoProbe(
             if (string.IsNullOrWhiteSpace(stdout))
             {
                 logger.LogInformation("Music video probe returned no metadata for {VideoId}: {Error}",
-                    LogSanitizer.ForLog(videoId), LogSanitizer.ForLog(Truncate(stderr)));
-                return Unknown(videoId, stderr.Length == 0 ? "no metadata" : Truncate(stderr));
+                    LogSanitizer.ForLog(videoId), LogSanitizer.ForLog(stderr.Truncate(500)));
+                return Unknown(videoId, stderr.Length == 0 ? "no metadata" : stderr.Truncate(500));
             }
 
             var metadata = ParseMetadata(stdout, opts.MusicVideoMaxHeight);
@@ -485,5 +485,4 @@ public class MusicVideoProbe(
             ? (int)Math.Round(value.GetDouble())
             : 0;
 
-    private static string Truncate(string s) => s.Length <= 500 ? s : s[..500];
 }

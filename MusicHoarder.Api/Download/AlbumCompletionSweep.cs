@@ -507,11 +507,11 @@ public class AlbumCompletionSweep(
                 WishlistSourceId = null,
                 Origin = WishlistItemOrigin.AlbumCompletion,
                 CanonicalAlbumId = canonical.Id,
-                Title = Truncate(track.Title!, 512),
-                Artist = Truncate(artist, 512),
-                Album = album is null ? null : Truncate(album, 512),
+                Title = track.Title!.Truncate(512),
+                Artist = artist.Truncate(512),
+                Album = album.Truncate(512),
                 DurationMs = track.DurationMs ?? 0,
-                AlbumArt = canonical.CoverArtUrl is null ? null : Truncate(canonical.CoverArtUrl, 1024),
+                AlbumArt = canonical.CoverArtUrl.Truncate(1024),
                 // Not "the owner saved this on Spotify" — it is the acquisition key the lossless
                 // provider resolves to a source. Null when unresolvable; the chain then falls through.
                 SpotifyTrackId = spotifyIds.GetValueOrDefault(track.Id),
@@ -598,5 +598,4 @@ public class AlbumCompletionSweep(
         marker.UpdatedAtUtc = now;
     }
 
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

@@ -307,13 +307,13 @@ public class MusicVideoDownloader(
             if (exitCode == 0 || YtDlpDownloadProvider.LooksLikeNoResults(stderr))
             {
                 logger.LogInformation("yt-dlp found no music video for '{Target}': {Error}",
-                    LogSanitizer.ForLog(target), LogSanitizer.ForLog(Truncate(stderr)));
-                return MusicVideoDownloadResult.Missing(stderr.Length == 0 ? "no results" : Truncate(stderr));
+                    LogSanitizer.ForLog(target), LogSanitizer.ForLog(stderr.Truncate(500)));
+                return MusicVideoDownloadResult.Missing(stderr.Length == 0 ? "no results" : stderr.Truncate(500));
             }
 
             logger.LogWarning("yt-dlp video fetch exited {Code} for '{Target}': {Error}",
-                exitCode, LogSanitizer.ForLog(target), LogSanitizer.ForLog(Truncate(stderr)));
-            return MusicVideoDownloadResult.Failed($"exited {exitCode}: {Truncate(stderr)}");
+                exitCode, LogSanitizer.ForLog(target), LogSanitizer.ForLog(stderr.Truncate(500)));
+            return MusicVideoDownloadResult.Failed($"exited {exitCode}: {stderr.Truncate(500)}");
         }
         finally
         {
@@ -403,9 +403,9 @@ public class MusicVideoDownloader(
             return (candidates, null);
 
         logger.LogInformation("Music video search returned no candidates (exit {Code}): {Error}",
-            exitCode, LogSanitizer.ForLog(Truncate(stderr)));
+            exitCode, LogSanitizer.ForLog(stderr.Truncate(500)));
         var refused = exitCode != 0 || string.IsNullOrWhiteSpace(stdout);
-        return (candidates, refused ? $"yt-dlp exited {exitCode}: {Truncate(stderr)}" : null);
+        return (candidates, refused ? $"yt-dlp exited {exitCode}: {stderr.Truncate(500)}" : null);
     }
 
     /// <summary>
@@ -539,5 +539,4 @@ public class MusicVideoDownloader(
         return (videoId, duration);
     }
 
-    private static string Truncate(string s) => s.Length <= 500 ? s : s[..500];
 }

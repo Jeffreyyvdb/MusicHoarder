@@ -241,15 +241,15 @@ public sealed class ArtistMonitorSweep(
         var row = existing;
         if (row is null)
         {
-            row = new FollowedArtistRelease { ReleaseKey = Truncate(release.Key, 600) };
+            row = new FollowedArtistRelease { ReleaseKey = release.Key.Truncate(600) };
             follow.Releases.Add(row);
         }
 
         row.DeezerAlbumId = release.PrimaryId;
-        row.Title = Truncate(release.Title, 512);
+        row.Title = release.Title.Truncate(512);
         row.Kind = release.Kind;
         row.ReleaseDate = release.ReleaseDate;
-        row.CoverUrl = release.CoverUrl is null ? null : Truncate(release.CoverUrl, 1024);
+        row.CoverUrl = release.CoverUrl.Truncate(1024);
         row.Decision = decision;
         row.TracksQueued = tracksQueued;
         row.CanonicalAlbumId = canonicalAlbumId;
@@ -257,5 +257,4 @@ public sealed class ArtistMonitorSweep(
         return row;
     }
 
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

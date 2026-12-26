@@ -377,7 +377,7 @@ public sealed class LyricsTranscriptionService(
             {
                 var stderr = errorTask.Result.Trim();
                 throw new InvalidOperationException(
-                    $"ffmpeg transcode failed (exit {process.ExitCode}): {Truncate(stderr, 400)}");
+                    $"ffmpeg transcode failed (exit {process.ExitCode}): {stderr.Truncate(400)}");
             }
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception)
@@ -484,7 +484,7 @@ public sealed class LyricsTranscriptionService(
 
                 var body = await resp.Content.ReadAsStringAsync(cts.Token);
                 // Never log the Authorization header; the URL/body here carry no secret.
-                logger.LogWarning("Transcription failed: {Status} {Body}", (int)resp.StatusCode, Truncate(body, 512));
+                logger.LogWarning("Transcription failed: {Status} {Body}", (int)resp.StatusCode, body.Truncate(512));
 
                 var retryAfter = RetryAfterHeader.Read(resp, DateTimeOffset.UtcNow);
                 if (resp.StatusCode == HttpStatusCode.TooManyRequests)
@@ -498,7 +498,7 @@ public sealed class LyricsTranscriptionService(
                     if (retryAfter > TimeSpan.FromSeconds(opts.RateLimitMaxWaitSeconds))
                     {
                         throw new TranscriptionRateLimitedException(
-                            $"Transcription API is rate-limiting us: {Truncate(body, 300)}", retryAfter);
+                            $"Transcription API is rate-limiting us: {body.Truncate(300)}", retryAfter);
                     }
                 }
 
@@ -512,7 +512,7 @@ public sealed class LyricsTranscriptionService(
                 if (resp.StatusCode == HttpStatusCode.TooManyRequests)
                 {
                     throw new TranscriptionRateLimitedException(
-                        $"Transcription API is rate-limiting us: {Truncate(body, 300)}", retryAfter);
+                        $"Transcription API is rate-limiting us: {body.Truncate(300)}", retryAfter);
                 }
 
                 // Not about this song: a wrong key or a provider that is down fails every song alike.
@@ -520,10 +520,10 @@ public sealed class LyricsTranscriptionService(
                     || (int)resp.StatusCode >= 500)
                 {
                     throw new TranscriptionRateLimitedException(
-                        $"Transcription API returned {(int)resp.StatusCode}: {Truncate(body, 300)}", TimeSpan.FromHours(1));
+                        $"Transcription API returned {(int)resp.StatusCode}: {body.Truncate(300)}", TimeSpan.FromHours(1));
                 }
                 throw new HttpRequestException(
-                    $"Transcription API returned {(int)resp.StatusCode}: {Truncate(body, 300)}", null, resp.StatusCode);
+                    $"Transcription API returned {(int)resp.StatusCode}: {body.Truncate(300)}", null, resp.StatusCode);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -567,7 +567,6 @@ public sealed class LyricsTranscriptionService(
         catch { /* best-effort temp cleanup */ }
     }
 
-    internal static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
 
     // --- verbose_json DTOs (OpenAI Whisper) ---
 

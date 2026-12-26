@@ -188,7 +188,7 @@ public sealed class SlskdClient(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("slskd {Method} {Path} returned {Status}: {Body}",
-                    method, path, (int)response.StatusCode, LogSanitizer.ForLog(Truncate(body)));
+                    method, path, (int)response.StatusCode, LogSanitizer.ForLog(body.Truncate(300)));
                 if (throwOnFailure)
                     throw new HttpRequestException($"slskd answered HTTP {(int)response.StatusCode}", null, response.StatusCode);
                 return null;
@@ -267,5 +267,4 @@ public sealed class SlskdClient(
     private static bool GetBool(JsonElement el, string name) =>
         el.TryGetProperty(name, out var p) && p.ValueKind is JsonValueKind.True;
 
-    private static string Truncate(string s) => s.Length <= 300 ? s : s[..300];
 }
