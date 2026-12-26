@@ -7,6 +7,7 @@
     STREAM_QUALITY_OPTIONS,
     type StreamQuality
   } from '#lib/playback-quality.ts';
+  import { cn } from '#lib/utils.ts';
   import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 
   let wifiPickerOpen = $state(false);
@@ -21,15 +22,33 @@
   );
 
   const wifiPickerId = 'wifi-quality-options';
-
-  function selectCellular(quality: StreamQuality) {
-    playbackQualityStore.setCellularQuality(quality);
-  }
-
-  function selectWifi(quality: StreamQuality) {
-    playbackQualityStore.setWifiQuality(quality);
-  }
 </script>
+
+{#snippet qualityOptions(
+  network: 'cellular' | 'wifi',
+  current: StreamQuality,
+  select: (quality: StreamQuality) => void
+)}
+  {#each STREAM_QUALITY_OPTIONS as option (option.value)}
+    {@const selected = current === option.value}
+    <GroupedList.Row
+      role="radio"
+      aria-checked={selected}
+      data-quality-option={network === 'cellular' ? String(option.value) : undefined}
+      data-wifi-quality-option={network === 'wifi' ? String(option.value) : undefined}
+      label={option.label}
+      value={option.hint}
+      onclick={() => select(option.value)}
+      class={cn(network === 'wifi' && 'pl-8', typeof option.value === 'number' && 'tabular-nums')}
+    >
+      {#snippet trailing()}
+        {#if selected}
+          <Check class="text-primary size-4 shrink-0" aria-hidden="true" />
+        {/if}
+      {/snippet}
+    </GroupedList.Row>
+  {/each}
+{/snippet}
 
 <GroupedList.Section
   headingLevel={2}
@@ -37,24 +56,9 @@
   footer="Automatically compresses lossless and higher-bitrate tracks using AAC on Apple devices and Safari, or Opus on Android and other browsers. Transcoded streams are cached on your server for fast seeking."
 >
   <div role="radiogroup" aria-label="Cellular streaming quality">
-    {#each STREAM_QUALITY_OPTIONS as option (option.value)}
-      {@const selected = cellularQuality === option.value}
-      <GroupedList.Row
-        role="radio"
-        aria-checked={selected}
-        data-quality-option={String(option.value)}
-        label={option.label}
-        value={option.hint}
-        onclick={() => selectCellular(option.value)}
-        class={typeof option.value === 'number' ? 'tabular-nums' : undefined}
-      >
-        {#snippet trailing()}
-          {#if selected}
-            <Check class="text-primary size-4 shrink-0" aria-hidden="true" />
-          {/if}
-        {/snippet}
-      </GroupedList.Row>
-    {/each}
+    {@render qualityOptions('cellular', cellularQuality, (quality) =>
+      playbackQualityStore.setCellularQuality(quality)
+    )}
   </div>
 </GroupedList.Section>
 
@@ -69,24 +73,9 @@
 
   {#if wifiPickerOpen}
     <div id={wifiPickerId} role="radiogroup" aria-label="Wi-Fi streaming quality">
-      {#each STREAM_QUALITY_OPTIONS as option (option.value)}
-        {@const selected = wifiQuality === option.value}
-        <GroupedList.Row
-          role="radio"
-          aria-checked={selected}
-          data-wifi-quality-option={String(option.value)}
-          label={option.label}
-          value={option.hint}
-          onclick={() => selectWifi(option.value)}
-          class={typeof option.value === 'number' ? 'pl-8 tabular-nums' : 'pl-8'}
-        >
-          {#snippet trailing()}
-            {#if selected}
-              <Check class="text-primary size-4 shrink-0" aria-hidden="true" />
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
-      {/each}
+      {@render qualityOptions('wifi', wifiQuality, (quality) =>
+        playbackQualityStore.setWifiQuality(quality)
+      )}
     </div>
   {/if}
 </GroupedList.Section>

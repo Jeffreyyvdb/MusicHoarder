@@ -66,22 +66,19 @@
 
   let lastFmBusy = $state(false);
   let lastFmTesting = $state(false);
-  let lastFmDisconnectOpen = $state(false);
+  let disconnecting = $state<'Last.fm' | 'ListenBrainz' | null>(null);
   let lastFmFeedback = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
 
   const LB_FEEDBACK_ERROR_ID = 'lb-feedback-error';
   let lbSaving = $state(false);
   let lbTesting = $state(false);
   let lbDisconnecting = $state(false);
-  let lbDisconnectOpen = $state(false);
   let lbFeedback = $state<Feedback | null>(untrack(() => initialLbFeedback));
   const lbHasError = $derived(lbFeedback?.tone === 'error');
 
   let prefsBusy = $state(false);
 
-  let queueRefreshing = $state(false);
-  let queueRetrying = $state(false);
-  let queueClearing = $state(false);
+  let queueAction = $state<'refresh' | 'retry' | 'clear' | null>(null);
   let queueFeedback = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
 
   let lastFmRowEl = $state<HTMLDivElement | null>(null);
@@ -354,55 +351,43 @@
     }
   }
 
-  async function handleRefreshQueue() {
-    if (queueRefreshing || queueRetrying || queueClearing) return;
-    queueRefreshing = true;
+  async function runQueueAction(
+    action: 'refresh' | 'retry' | 'clear',
+    request: () => Promise<ScrobblingStatusResponse>,
+    failure: string,
+    done?: string
+  ) {
+    if (queueAction) return;
+    queueAction = action;
     queueFeedback = null;
     try {
-      const next = await fetchScrobblingStatus();
-      applyStatus(next);
+      applyStatus(await request());
+      if (done) toast.success(done);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not refresh delivery queue.';
+      const msg = err instanceof Error ? err.message : failure;
       queueFeedback = { tone: 'error', message: msg };
       toast.error(msg);
     } finally {
-      queueRefreshing = false;
+      queueAction = null;
     }
   }
 
-  async function handleRetryFailed() {
-    if (queueRetrying || queueClearing) return;
-    queueRetrying = true;
-    queueFeedback = null;
-    try {
-      const next = await retryFailedScrobbles();
-      applyStatus(next);
-      toast.success('Failed scrobbles queued for retry');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not retry failed scrobbles.';
-      queueFeedback = { tone: 'error', message: msg };
-      toast.error(msg);
-    } finally {
-      queueRetrying = false;
-    }
-  }
-
-  async function handleClearFailed() {
-    if (queueClearing || queueRetrying) return;
-    queueClearing = true;
-    queueFeedback = null;
-    try {
-      const next = await clearFailedScrobbles();
-      applyStatus(next);
-      toast.success('Failed scrobbles cleared');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not clear failed scrobbles.';
-      queueFeedback = { tone: 'error', message: msg };
-      toast.error(msg);
-    } finally {
-      queueClearing = false;
-    }
-  }
+  const handleRefreshQueue = () =>
+    runQueueAction('refresh', fetchScrobblingStatus, 'Could not refresh delivery queue.');
+  const handleRetryFailed = () =>
+    runQueueAction(
+      'retry',
+      retryFailedScrobbles,
+      'Could not retry failed scrobbles.',
+      'Failed scrobbles queued for retry'
+    );
+  const handleClearFailed = () =>
+    runQueueAction(
+      'clear',
+      clearFailedScrobbles,
+      'Could not clear failed scrobbles.',
+      'Failed scrobbles cleared'
+    );
 
   const queueValue = $derived.by(() => {
     if (!status) return '';
@@ -420,6 +405,55 @@
     return 'All caught up';
   });
 </script>
+
+{#snippet disconnectDialog(
+  name: 'Last.fm' | 'ListenBrainz',
+  credential: string,
+  busy: boolean,
+  disabled: boolean,
+  disconnect: () => Promise<void>
+)}
+  <AlertDialog.Root
+    bind:open={() => disconnecting === name, (open) => (disconnecting = open ? name : null)}
+  >
+    <AlertDialog.Trigger>
+      {#snippet child({ props })}
+        <Button
+          {...props}
+          variant="ghost"
+          size="sm"
+          class="text-destructive-text hover:text-destructive-text h-8 rounded-full px-3"
+          {busy}
+          {disabled}
+        >
+          Disconnect
+        </Button>
+      {/snippet}
+    </AlertDialog.Trigger>
+    <AlertDialog.Content>
+      <AlertDialog.Header>
+        <AlertDialog.Title>Disconnect {name}?</AlertDialog.Title>
+        <AlertDialog.Description>
+          Your {name}
+          {credential} will be removed, and any pending or failed {name} scrobbles in the queue will be
+          cancelled.
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+        <AlertDialog.Action
+          variant="destructive"
+          onclick={() => {
+            disconnecting = null;
+            void disconnect();
+          }}
+        >
+          Disconnect
+        </AlertDialog.Action>
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
+{/snippet}
 
 <GroupedList.Section
   headingLevel={2}
@@ -496,43 +530,13 @@
               {/if}
               Test
             </Button>
-            <AlertDialog.Root bind:open={lastFmDisconnectOpen}>
-              <AlertDialog.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    variant="ghost"
-                    size="sm"
-                    class="text-destructive-text hover:text-destructive-text h-8 rounded-full px-3"
-                    busy={lastFmBusy}
-                    disabled={lastFmTesting}
-                  >
-                    Disconnect
-                  </Button>
-                {/snippet}
-              </AlertDialog.Trigger>
-              <AlertDialog.Content>
-                <AlertDialog.Header>
-                  <AlertDialog.Title>Disconnect Last.fm?</AlertDialog.Title>
-                  <AlertDialog.Description>
-                    Your Last.fm session will be removed, and any pending or failed Last.fm
-                    scrobbles in the queue will be cancelled.
-                  </AlertDialog.Description>
-                </AlertDialog.Header>
-                <AlertDialog.Footer>
-                  <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-                  <AlertDialog.Action
-                    variant="destructive"
-                    onclick={() => {
-                      lastFmDisconnectOpen = false;
-                      void handleLastFmDisconnect();
-                    }}
-                  >
-                    Disconnect
-                  </AlertDialog.Action>
-                </AlertDialog.Footer>
-              </AlertDialog.Content>
-            </AlertDialog.Root>
+            {@render disconnectDialog(
+              'Last.fm',
+              'session',
+              lastFmBusy,
+              lastFmTesting,
+              handleLastFmDisconnect
+            )}
           {:else if status.lastFmAppConfigured}
             <Button
               bind:ref={lastFmConnectBtn}
@@ -598,43 +602,13 @@
                 Edit
               </Button>
             {/if}
-            <AlertDialog.Root bind:open={lbDisconnectOpen}>
-              <AlertDialog.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    variant="ghost"
-                    size="sm"
-                    class="text-destructive-text hover:text-destructive-text h-8 rounded-full px-3"
-                    busy={lbDisconnecting}
-                    disabled={lbSaving || lbTesting}
-                  >
-                    Disconnect
-                  </Button>
-                {/snippet}
-              </AlertDialog.Trigger>
-              <AlertDialog.Content>
-                <AlertDialog.Header>
-                  <AlertDialog.Title>Disconnect ListenBrainz?</AlertDialog.Title>
-                  <AlertDialog.Description>
-                    Your ListenBrainz token will be removed, and any pending or failed ListenBrainz
-                    scrobbles in the queue will be cancelled.
-                  </AlertDialog.Description>
-                </AlertDialog.Header>
-                <AlertDialog.Footer>
-                  <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-                  <AlertDialog.Action
-                    variant="destructive"
-                    onclick={() => {
-                      lbDisconnectOpen = false;
-                      void handleListenBrainzDisconnect();
-                    }}
-                  >
-                    Disconnect
-                  </AlertDialog.Action>
-                </AlertDialog.Footer>
-              </AlertDialog.Content>
-            </AlertDialog.Root>
+            {@render disconnectDialog(
+              'ListenBrainz',
+              'token',
+              lbDisconnecting,
+              lbSaving || lbTesting,
+              handleListenBrainzDisconnect
+            )}
           </div>
         {/if}
       </div>
@@ -761,10 +735,10 @@
             class="size-8 rounded-full pointer-coarse:size-11"
             aria-label="Refresh delivery queue"
             onclick={handleRefreshQueue}
-            disabled={queueRefreshing || queueRetrying || queueClearing}
+            disabled={queueAction !== null}
           >
             <RefreshCw
-              class={queueRefreshing ? 'size-3.5 animate-spin' : 'size-3.5'}
+              class={queueAction === 'refresh' ? 'size-3.5 animate-spin' : 'size-3.5'}
               aria-hidden="true"
             />
           </Button>
@@ -784,10 +758,10 @@
             size="sm"
             class="h-8 rounded-full px-3.5"
             onclick={handleRetryFailed}
-            busy={queueRetrying}
-            disabled={queueClearing || queueRefreshing}
+            busy={queueAction === 'retry'}
+            disabled={queueAction !== null && queueAction !== 'retry'}
           >
-            {#if queueRetrying}
+            {#if queueAction === 'retry'}
               <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
             {/if}
             Retry failed
@@ -797,10 +771,10 @@
             size="sm"
             class="text-muted-foreground hover:text-foreground h-8 rounded-full px-3.5"
             onclick={handleClearFailed}
-            busy={queueClearing}
-            disabled={queueRetrying || queueRefreshing}
+            busy={queueAction === 'clear'}
+            disabled={queueAction !== null && queueAction !== 'clear'}
           >
-            {#if queueClearing}
+            {#if queueAction === 'clear'}
               <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
             {/if}
             Clear failed

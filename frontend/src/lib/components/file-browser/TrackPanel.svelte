@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import {
     Heart,
     Info,
@@ -475,16 +476,6 @@
   );
 
   const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
-  async function toggleLike() {
-    try {
-      await songsStore.toggleLike(song.id);
-    } catch (err) {
-      toast.error('Could not update favourites', {
-        description: err instanceof Error ? err.message : undefined
-      });
-    }
-  }
-
   function handlePlayToggle() {
     if (isCurrentlyLoaded) {
       playerStore.togglePlay();
@@ -551,7 +542,7 @@
     disabled={!online}
     title={online ? undefined : 'Requires connection'}
     aria-label={online ? undefined : 'Favourite — Requires connection'}
-    onclick={toggleLike}
+    onclick={() => void toggleLikeWithToast(song.id)}
     class="focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2 active:scale-90"
     iconClass={cn(
       size === 'lg' ? 'size-6' : 'size-5',

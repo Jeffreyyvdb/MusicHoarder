@@ -90,11 +90,8 @@
   } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
   import {
-    autoSyncFeedbackMessage,
     feedbackAnnouncementPoliteness,
-    removeSourceFeedbackMessage,
     resolveSettingsFeedbackTarget,
-    retryItemErrorToast,
     type WishlistFeedback
   } from './wishlist-feedback.ts';
   import { createWishlistItemsLoader, type WishlistPageSource } from './wishlist-items-loader.ts';
@@ -651,8 +648,9 @@
       await retryWishlistItem(item.id);
       await loadItems(true);
     } catch (err) {
-      const retryError = retryItemErrorToast(item.title, err);
-      toast.error(retryError.message, { description: retryError.description });
+      toast.error(`Couldn't retry “${item.title}”`, {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       setBusyItem(item.id, false);
     }
@@ -769,7 +767,7 @@
       sources = sources.map((s) => (s.id === source.id ? { ...s, autoSync: result.autoSync } : s));
       setSettingsFeedback({
         type: 'success',
-        message: autoSyncFeedbackMessage(source.name, result.autoSync)
+        message: `Auto-sync ${result.autoSync ? 'on' : 'off'} for “${source.name}”.`
       });
     } catch (err) {
       setSettingsFeedback({
@@ -805,7 +803,7 @@
       sources = sources.filter((s) => s.id !== source.id);
       setSettingsFeedback({
         type: 'success',
-        message: removeSourceFeedbackMessage(source.name)
+        message: `Removed “${source.name}”.`
       });
     } catch (err) {
       setSettingsFeedback({

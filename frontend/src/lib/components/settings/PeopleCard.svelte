@@ -30,7 +30,7 @@
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import PeopleLibraryPicker from '#lib/components/settings/PeopleLibraryPicker.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
-  import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
+  import { copyTextAnnounced } from '#lib/components/settings/copy-text.ts';
   import { validateGrantFields, type GrantScope } from '#lib/components/settings/field-wiring.ts';
   import {
     derivePickerArtists,
@@ -233,19 +233,8 @@
   async function copyLink(inviteId: string) {
     const url = mintedUrls[inviteId];
     if (!url) return;
-    if (!(await copyText(url))) {
-      toast.error(COPY_FAILED_MESSAGE);
-      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
-        politeness: 'assertive',
-        channel: 'people-copy'
-      });
-      return;
-    }
+    if (!(await copyTextAnnounced(url, 'Invite link copied.', 'people-copy'))) return;
     copiedId = inviteId;
-    liveAnnouncer.announce('Invite link copied.', {
-      politeness: 'polite',
-      channel: 'people-copy'
-    });
     setTimeout(() => (copiedId = null), 2000);
   }
 

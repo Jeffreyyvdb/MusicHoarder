@@ -157,7 +157,7 @@ describe('shareLink', () => {
   it('creates the link only when Share… is picked and nothing exists yet', async () => {
     api.createSongShare.mockResolvedValue(view({ songId: 48, token: 'new' }));
     shareLink({ known: null, songId: 48, scope: 'song' });
-    expect(api.createSongShare).toHaveBeenCalledWith(48, 'song', 'default');
+    expect(api.createSongShare).toHaveBeenCalledWith(48, 'song', 'default', undefined);
     // No promise-valued ClipboardItem here (as in an older browser): the toast shows the link, and
     // the share sheet is one activated tap away on it.
     await vi.waitFor(() => expect(toast.info).toHaveBeenCalled());
@@ -178,7 +178,7 @@ describe('shareLink', () => {
     shareLink({ known, songId: 3, scope: 'album' });
     expect(share).toHaveBeenCalledWith({ url: 'u', title: 't' });
     expect(api.createSongShare).toHaveBeenCalledTimes(1);
-    expect(api.createSongShare).toHaveBeenCalledWith(7, 'album', 'default');
+    expect(api.createSongShare).toHaveBeenCalledWith(7, 'album', 'default', undefined);
 
     // A second tap on the same known link sees the updated skin and does not re-POST.
     shareLink({ known, songId: 3, scope: 'album' });

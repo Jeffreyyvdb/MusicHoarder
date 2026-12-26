@@ -99,7 +99,7 @@
       failed = null;
       const snapshot = await action();
       selection.select(nextAfterDecision(group.groupId, groupIds));
-      await loader.refresh();
+      await loader.load();
       publishInboxQueueCount('dupes', groups.length);
       toast.success(done, {
         duration: 10_000,
@@ -109,7 +109,7 @@
             void (async () => {
               try {
                 await undo(snapshot);
-                await loader.refresh();
+                await loader.load();
                 publishInboxQueueCount('dupes', groups.length);
                 selection.select(group.groupId);
                 toast.success(undoneMessage);
@@ -267,7 +267,7 @@
 {/snippet}
 
 {#snippet refreshItem()}
-  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.refresh()}>
+  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.load()}>
     <RefreshCw class={cn(loader.refreshing && 'animate-spin')} /> Refresh
   </DropdownMenu.Item>
 {/snippet}
@@ -280,7 +280,7 @@
     title="Refresh"
     data-queue-fallback=""
     busy={loader.refreshing}
-    onclick={() => void loader.refresh()}
+    onclick={() => void loader.load()}
   >
     <RefreshCw class={cn(loader.refreshing && 'animate-spin')} />
   </Button>
@@ -290,7 +290,7 @@
   {#if loader.loading}
     <InboxQueueStates state="loading" label="Loading duplicates…" {compact} />
   {:else if loader.error}
-    <InboxQueueStates state="error" message={loader.error} onretry={() => void loader.retry()} />
+    <InboxQueueStates state="error" message={loader.error} onretry={() => void loader.load()} />
   {:else}
     <InboxQueueStates state="empty" icon={Check} title="No duplicates detected">
       Detection runs after every fingerprint pass and pairs files by acoustic fingerprint, shared
@@ -314,7 +314,7 @@
   showDesktopStates={!loader.loading && (loader.error != null || groups.length === 0)}
   refreshError={loader.refreshError}
   refreshing={loader.refreshing}
-  onRetryRefresh={() => void loader.retry()}
+  onRetryRefresh={() => void loader.load()}
   onDismissRefreshError={loader.dismissRefreshError}
   {queueList}
   {queueStates}

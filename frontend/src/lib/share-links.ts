@@ -115,16 +115,9 @@ async function mint(
   skin: 'hardware' | 'default',
   expiration?: ShareExpirationOptions
 ): Promise<ShareLink> {
-  const hasExpiration =
-    expiration?.expiresAtUtc !== undefined || expiration?.clearExpiration === true;
-  const share =
-    target.scope === 'playlist'
-      ? await (hasExpiration
-          ? createPlaylistShare(target.playlistId!, skin, expiration)
-          : createPlaylistShare(target.playlistId!, skin))
-      : await (hasExpiration
-          ? createSongShare(target.songId!, target.scope, skin, expiration)
-          : createSongShare(target.songId!, target.scope, skin));
+  const share = await (target.scope === 'playlist'
+    ? createPlaylistShare(target.playlistId!, skin, expiration)
+    : createSongShare(target.songId!, target.scope, skin, expiration));
   listed = null;
   return toLink(share);
 }
@@ -232,18 +225,10 @@ export function shareLink(opts: {
       };
       if (opts.scope === 'playlist') {
         const targetPlaylistId = known.playlistId ?? opts.playlistId!;
-        void (
-          expiration
-            ? createPlaylistShare(targetPlaylistId, skin, expiration)
-            : createPlaylistShare(targetPlaylistId, skin)
-        ).catch(syncFailed);
+        void createPlaylistShare(targetPlaylistId, skin, expiration).catch(syncFailed);
       } else {
         const targetSongId = known.songId ?? opts.songId!;
-        void (
-          expiration
-            ? createSongShare(targetSongId, opts.scope, skin, expiration)
-            : createSongShare(targetSongId, opts.scope, skin)
-        ).catch(syncFailed);
+        void createSongShare(targetSongId, opts.scope, skin, expiration).catch(syncFailed);
       }
     }
     void handOff(opts.known, noun);

@@ -15,7 +15,8 @@
     fetchHistory,
     type HistoryCategory,
     type HistoryRawChange,
-    type HistorySummary
+    type HistorySummary,
+    albumNameHref
   } from '#lib/api-client.ts';
   import { formatDayLabel, formatRelativeTime, localDayKey } from '#lib/formatters.ts';
   import {
@@ -292,12 +293,9 @@
     return s.albumArtist ? `/library?artist=${encodeURIComponent(s.albumArtist)}` : null;
   }
 
-  // `${artistLower}::${titleLower}` is the shape the library resolves alongside a folder key —
-  // see albumKeyForSong. The feed carries display names only, which is exactly what that shape wants.
   function albumHref(s: HistorySummary): string | null {
     if (!s.album) return null;
-    const key = `${(s.albumArtist ?? '').toLowerCase()}::${s.album.toLowerCase()}`;
-    return `/library?album=${encodeURIComponent(key)}`;
+    return albumNameHref(s.albumArtist, s.album);
   }
 
   /**

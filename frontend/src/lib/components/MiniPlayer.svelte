@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import {
     Disc3,
     EyeOff,
@@ -18,7 +19,6 @@
     VolumeX,
     X
   } from '@lucide/svelte';
-  import { toast } from 'svelte-sonner';
   import { tick } from 'svelte';
   import { EASE_OUT, fly, prefersReducedMotion } from '#lib/motion.ts';
   import { trackSlideIn, trackSlideOut } from '#lib/track-slide.ts';
@@ -113,14 +113,7 @@
   );
 
   async function toggleLike() {
-    if (!librarySong) return;
-    try {
-      await songsStore.toggleLike(librarySong.id);
-    } catch (err) {
-      toast.error('Could not update favourites', {
-        description: err instanceof Error ? err.message : undefined
-      });
-    }
+    if (librarySong) await toggleLikeWithToast(librarySong.id);
   }
 
   const prefetchNowPlaying = prefetchOnIntent(loadSongDetail);

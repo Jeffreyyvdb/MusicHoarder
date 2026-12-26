@@ -252,7 +252,17 @@
   </div>
 {/snippet}
 
-{#snippet songText(song: PlayerSong)}
+{#snippet coverAndText(song: PlayerSong, eager = false)}
+  <Cover
+    {eager}
+    artist={song.artist}
+    title={song.album ?? song.title}
+    coverUrl={song.coverUrl}
+    size={48}
+    corner={6}
+    dprCap={3}
+    class="md:size-10!"
+  />
   <span class="flex min-w-0 flex-1 flex-col">
     <span class="text-body truncate md:text-sm md:font-medium">{song.title}</span>
     <span class="text-subheadline text-muted-foreground md:text-nav truncate">{song.artist}</span>
@@ -286,16 +296,7 @@
       {/if}
     </div>
     <div class="flex h-16 items-center gap-3 px-4 md:h-14">
-      <Cover
-        artist={current.artist}
-        title={current.album ?? current.title}
-        coverUrl={current.coverUrl}
-        size={48}
-        corner={6}
-        dprCap={3}
-        class="md:size-10!"
-      />
-      {@render songText(current)}
+      {@render coverAndText(current)}
     </div>
   {/if}
 
@@ -358,17 +359,7 @@
                 disabled={!editable}
                 onclick={() => playerStore.skipToInQueue(pos)}
               >
-                <Cover
-                  eager
-                  artist={song.artist}
-                  title={song.album ?? song.title}
-                  coverUrl={song.coverUrl}
-                  size={48}
-                  corner={6}
-                  dprCap={3}
-                  class="md:size-10!"
-                />
-                {@render songText(song)}
+                {@render coverAndText(song, true)}
               </button>
               {#if editable}
                 <QueueRowMenu
@@ -431,17 +422,7 @@
                 disabled={!editable}
                 onclick={() => playerStore.skipToRepeatLoop(i)}
               >
-                <Cover
-                  eager
-                  artist={song.artist}
-                  title={song.album ?? song.title}
-                  coverUrl={song.coverUrl}
-                  size={48}
-                  corner={6}
-                  dprCap={3}
-                  class="md:size-10!"
-                />
-                {@render songText(song)}
+                {@render coverAndText(song, true)}
               </button>
             </li>
           {/if}
