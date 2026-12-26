@@ -14,8 +14,13 @@ vi.mock('svelte-sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), loading: vi.fn(() => 'pending') }
 }));
 
-const { findShareLink, pickExistingShare, resetShareLinkCache, shareLink } =
-  await import('./share-links');
+const {
+  findShareLink,
+  pickExistingShare,
+  resetShareLinkCache,
+  shareLink,
+  updateShareLinkExpiration
+} = await import('./share-links');
 const { toast } = await import('svelte-sonner');
 
 function view(over: Partial<SongShareView>): SongShareView {
@@ -231,5 +236,106 @@ describe('shareLink', () => {
     const [title, opts] = vi.mocked(toast.info).mock.calls[0];
     expect(title).toBe('Share link created');
     expect(opts?.description).toBe('https://mh.test/share/pl-tok');
+  });
+});
+
+describe('updateShareLinkExpiration', () => {
+  beforeEach(() => {
+    resetShareLinkCache();
+    api.createPlaylistShare.mockReset();
+    api.createSongShare.mockReset();
+    api.listSongShares.mockReset();
+  });
+
+  it('persists a new expiry on an existing song link and updates the cached link', async () => {
+    const initial = view({ id: 10, songId: 48, token: 'song-tok', expiresAtUtc: null });
+    const expiresAtUtc = '2027-01-02T00:00:00.000Z';
+    api.listSongShares.mockResolvedValue([initial]);
+    api.createSongShare.mockResolvedValue({ ...initial, expiresAtUtc });
+
+    const known = (await findShareLink([48], 'song'))!;
+    const updated = await updateShareLinkExpiration({
+      known,
+      songId: 48,
+      scope: 'song',
+      expiresAtUtc
+    });
+
+    expect(api.createSongShare).toHaveBeenCalledWith(48, 'song', undefined, { expiresAtUtc });
+    expect(updated.expiresAtUtc).toBe(expiresAtUtc);
+
+    // Re-reading from cache reflects the updated expiry without another GET /api/shares.
+    const cached = await findShareLink([48], 'song');
+    expect(cached?.expiresAtUtc).toBe(expiresAtUtc);
+    expect(api.listSongShares).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears expiry on an existing album link using the matched track songId', async () => {
+    const initial = view({
+      id: 11,
+      songId: 7,
+      scope: 'Album',
+      token: 'alb-tok',
+      expiresAtUtc: '2027-01-02T00:00:00.000Z'
+    });
+    api.listSongShares.mockResolvedValue([initial]);
+    api.createSongShare.mockResolvedValue({ ...initial, expiresAtUtc: null });
+
+    const known = (await findShareLink([3, 7, 9], 'album'))!;
+    const updated = await updateShareLinkExpiration({
+      known,
+      songId: 3,
+      scope: 'album',
+      clearExpiration: true
+    });
+
+    expect(api.createSongShare).toHaveBeenCalledWith(7, 'album', undefined, {
+      clearExpiration: true
+    });
+    expect(updated.expiresAtUtc).toBeUndefined();
+
+    const cached = await findShareLink([3, 7, 9], 'album');
+    expect(cached?.expiresAtUtc).toBeUndefined();
+  });
+
+  it('persists expiry on an existing playlist link and preserves cache on failure', async () => {
+    const initial = view({
+      id: 12,
+      songId: null,
+      playlistId: 42,
+      scope: 'Playlist',
+      token: 'pl-tok',
+      expiresAtUtc: '2027-01-02T00:00:00.000Z'
+    });
+    api.listSongShares.mockResolvedValue([initial]);
+    const known = (await findShareLink([42], 'playlist'))!;
+
+    api.createPlaylistShare.mockRejectedValueOnce(new Error('network error'));
+    await expect(
+      updateShareLinkExpiration({
+        known,
+        playlistId: 42,
+        scope: 'playlist',
+        expiresAtUtc: '2027-01-09T00:00:00.000Z'
+      })
+    ).rejects.toThrow('network error');
+
+    // Failed update must leave the cached link at the last confirmed expiry.
+    expect((await findShareLink([42], 'playlist'))?.expiresAtUtc).toBe('2027-01-02T00:00:00.000Z');
+
+    const nextExpiry = '2027-01-09T00:00:00.000Z';
+    api.createPlaylistShare.mockResolvedValueOnce({ ...initial, expiresAtUtc: nextExpiry });
+    const updated = await updateShareLinkExpiration({
+      known,
+      playlistId: 42,
+      scope: 'playlist',
+      expiresAtUtc: nextExpiry
+    });
+
+    expect(api.createPlaylistShare).toHaveBeenCalledWith(42, undefined, {
+      expiresAtUtc: nextExpiry
+    });
+    expect(updated.expiresAtUtc).toBe(nextExpiry);
+    expect((await findShareLink([42], 'playlist'))?.expiresAtUtc).toBe(nextExpiry);
   });
 });
