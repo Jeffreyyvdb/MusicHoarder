@@ -40,8 +40,11 @@ public sealed class AudioAssetRegistry(
 {
     private const int ReadBufferSize = 1024 * 1024;
     private static readonly SemaphoreSlim Claims = new(1, 1);
+    private static readonly AsyncLocal<int> ClaimDepth = new();
     private static readonly Lock RestampLock = new();
     private static readonly Dictionary<string, int> ReservedRestampPaths = new(StringComparer.Ordinal);
+    private static readonly Lock DeleteLock = new();
+    private static readonly Dictionary<string, DeleteReservationEntry> ReservedDeletePaths = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Held by anything that links songs to assets and saves, or deletes a file an asset could store:
@@ -53,6 +56,7 @@ public sealed class AudioAssetRegistry(
     public static async Task<IDisposable> ClaimAsync(CancellationToken ct)
     {
         await Claims.WaitAsync(ct);
+        ClaimDepth.Value++;
         return new Claim();
     }
 
@@ -88,6 +92,120 @@ public sealed class AudioAssetRegistry(
         var normalized = NormalizePath(path);
         lock (RestampLock)
             return ReservedRestampPaths.ContainsKey(normalized);
+    }
+
+    /// <summary>
+    /// Reserves <paramref name="paths"/> while an in-flight unused-file deletion unlinks them outside
+    /// <see cref="ClaimAsync"/> and finalizes their purge marks. Acquire the reservation while holding
+    /// <see cref="ClaimAsync"/> after committing the initial purge marks, and dispose it only after the
+    /// finalize commit completes. Linkers skip reserved paths (<see cref="IsDeleteReserved"/>) and
+    /// download storage paths wait for reservations to clear (<see cref="WaitForDeleteReservationAsync"/>)
+    /// outside <see cref="ClaimAsync"/> so an in-flight delete never removes a newly stored file.
+    /// </summary>
+    public static IDisposable ReserveDeletePaths(IEnumerable<string> paths)
+    {
+        var normalized = paths
+            .Where(p => !string.IsNullOrEmpty(p))
+            .Select(NormalizePath)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (normalized.Length == 0)
+            return EmptyDisposable.Instance;
+
+        lock (DeleteLock)
+        {
+            foreach (var path in normalized)
+            {
+                if (ReservedDeletePaths.TryGetValue(path, out var entry))
+                    entry.Count++;
+                else
+                    ReservedDeletePaths[path] = new DeleteReservationEntry { Count = 1 };
+            }
+        }
+        return new DeleteReservation(normalized);
+    }
+
+    /// <summary>True when an unused-file deletion is currently unlinking or finalizing <paramref name="path"/>.</summary>
+    public static bool IsDeleteReserved(string path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        var normalized = NormalizePath(path);
+        lock (DeleteLock)
+            return ReservedDeletePaths.ContainsKey(normalized);
+    }
+
+    /// <summary>
+    /// Waits until any active deletion reservation on <paramref name="path"/> is released.
+    /// Must be called outside <see cref="ClaimAsync"/> because the deletion's finalize step acquires
+    /// <see cref="ClaimAsync"/> before releasing its reservation.
+    /// </summary>
+    public static async Task WaitForDeleteReservationAsync(string path, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(path))
+            return;
+        var normalized = NormalizePath(path);
+        while (true)
+        {
+            Task? waitTask;
+            lock (DeleteLock)
+                waitTask = ReservedDeletePaths.TryGetValue(normalized, out var entry) ? entry.Released.Task : null;
+            if (waitTask is null)
+                return;
+            await waitTask.WaitAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// Waits until all active deletion reservations on <paramref name="paths"/> are released.
+    /// Must be called outside <see cref="ClaimAsync"/>.
+    /// </summary>
+    public static async Task WaitForDeleteReservationsAsync(IEnumerable<string> paths, CancellationToken ct)
+    {
+        foreach (var path in paths.Where(p => !string.IsNullOrEmpty(p)).Select(NormalizePath).Distinct(StringComparer.Ordinal))
+            await WaitForDeleteReservationAsync(path, ct);
+    }
+
+    private sealed class DeleteReservationEntry
+    {
+        public int Count;
+        public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class DeleteReservation(string[] paths) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) != 0)
+                return;
+
+            List<TaskCompletionSource>? toSignal = null;
+            lock (DeleteLock)
+            {
+                foreach (var path in paths)
+                {
+                    if (!ReservedDeletePaths.TryGetValue(path, out var entry))
+                        continue;
+                    if (entry.Count <= 1)
+                    {
+                        ReservedDeletePaths.Remove(path);
+                        (toSignal ??= []).Add(entry.Released);
+                    }
+                    else
+                    {
+                        entry.Count--;
+                    }
+                }
+            }
+
+            if (toSignal is not null)
+            {
+                foreach (var tcs in toSignal)
+                    tcs.TrySetResult();
+            }
+        }
     }
 
     private sealed class EmptyDisposable : IDisposable
@@ -127,7 +245,10 @@ public sealed class AudioAssetRegistry(
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                ClaimDepth.Value = Math.Max(0, ClaimDepth.Value - 1);
                 Claims.Release();
+            }
         }
     }
 
@@ -387,16 +508,19 @@ public sealed class AudioAssetRegistry(
     public async Task<(string Path, AudioAsset Asset, bool Parked)> StoreDownloadAsync(
         MusicHoarderDbContext db, AudioFileFacts staged, CancellationToken ct)
     {
+        var storedPath = ContentPath(staged.Sha256, staged.Container);
+        if (ClaimDepth.Value == 0)
+            await WaitForDeleteReservationAsync(storedPath, ct);
+
         var existing = await FindAsync(db, staged.Sha256, ct);
-        if (existing is { PurgedAtUtc: null } && await StillHoldsAsync(existing, ct))
+        if (existing is { PurgedAtUtc: null } && !IsDeleteReserved(existing.StoragePath) && await StillHoldsAsync(existing, ct))
         {
             DeleteStaged(staged.Path);
             TouchReferenced(existing);
             return (existing.StoragePath, existing, false);
         }
 
-        var storedPath = ContentPath(staged.Sha256, staged.Container);
-        var parked = !File.Exists(storedPath);
+        var parked = !File.Exists(storedPath) || IsDeleteReserved(storedPath);
         if (parked)
             // Always replace atomically through Park rather than reusing an existing .part file:
             // same hash means same bytes, and replacing guarantees a fresh mtime and avoids losing
@@ -505,6 +629,8 @@ public sealed class AudioAssetRegistry(
     /// </summary>
     public async Task<bool> StillHoldsAsync(string storagePath, string sha256, CancellationToken ct)
     {
+        if (IsDeleteReserved(storagePath))
+            return false;
         if (!File.Exists(storagePath))
             return false;
         if (ContentStoreSha(storagePath) == sha256)

@@ -74,6 +74,7 @@ public sealed class HostedLibraryBuilder(
             if (song.AudioAssetId is null
                 && !song.IsSourceReleased
                 && !AudioAssetRegistry.IsRestampReserved(song.SourcePath)
+                && !AudioAssetRegistry.IsDeleteReserved(song.SourcePath)
                 && registry.ContentStoreSha(song.SourcePath) is { } sha)
             {
                 contentStoreShas[song.Id] = sha;
@@ -177,6 +178,7 @@ public sealed class HostedLibraryBuilder(
                         || now.AudioAssetId != song.AudioAssetId
                         || now.SourceReleasedAtUtc != song.SourceReleasedAtUtc
                         || AudioAssetRegistry.IsRestampReserved(song.SourcePath)
+                        || AudioAssetRegistry.IsDeleteReserved(song.SourcePath)
                         || !unchangedOk[song.Id])
                     {
                         continue;
@@ -232,6 +234,7 @@ public sealed class HostedLibraryBuilder(
         => song.AudioAssetId is null
            && !song.IsSourceReleased
            && !AudioAssetRegistry.IsRestampReserved(song.SourcePath)
+           && !AudioAssetRegistry.IsDeleteReserved(song.SourcePath)
            && registry.ContentStoreSha(song.SourcePath) is null;
 
     /// <summary>
