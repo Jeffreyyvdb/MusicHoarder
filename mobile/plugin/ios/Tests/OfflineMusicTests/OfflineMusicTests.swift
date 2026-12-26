@@ -1386,7 +1386,7 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertGreaterThan(first.manifest.songs[1]?.lastUsedAt ?? 0, 0)
 
         let touchedAt = Int64(Date().timeIntervalSince1970 * 1000) + 60_000
-        XCTAssertTrue(first.touch(url: url(1), at: touchedAt))
+        XCTAssertTrue(try first.touch(url: url(1), at: touchedAt))
         try first.flushIfNeeded()
         let reloaded = store()
         XCTAssertEqual(reloaded.manifest.songs[1]?.lastUsedAt, touchedAt)
@@ -1417,10 +1417,10 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(first.readyBytes, 40)
 
         let base = Int64(Date().timeIntervalSince1970 * 1000) + 10_000
-        XCTAssertTrue(first.touch(url: url(1), at: base + 100))
-        XCTAssertTrue(first.touch(url: url(2), at: base + 200))
-        XCTAssertTrue(first.touch(url: url(4), at: base + 300))
-        XCTAssertTrue(first.touch(url: url(3), at: base + 400))
+        XCTAssertTrue(try first.touch(url: url(1), at: base + 100))
+        XCTAssertTrue(try first.touch(url: url(2), at: base + 200))
+        XCTAssertTrue(try first.touch(url: url(4), at: base + 300))
+        XCTAssertTrue(try first.touch(url: url(3), at: base + 400))
 
         // Protect song 1 (currently playing) and song 2 (active batch), cap at 30 bytes:
         // song 4 (base+300) is older than song 3 (base+400), so song 4 is evicted first.
