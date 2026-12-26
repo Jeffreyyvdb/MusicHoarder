@@ -1,6 +1,6 @@
 import type { ApiOverviewActivity, ChatMessage, CleanEditProgress } from '#lib/api-client.ts';
 import { formatBytesShort } from '#lib/formatters.ts';
-import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history.ts';
+import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history-empty-state.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
 import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 

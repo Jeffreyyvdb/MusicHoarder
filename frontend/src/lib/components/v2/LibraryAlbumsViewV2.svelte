@@ -438,9 +438,15 @@
     >
       {#snippet actions()}
         {#if browse}
-          <Button variant="ghost" size="sm" href={matchingTracksHref} class="gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            href={matchingTracksHref}
+            title="Tracks"
+            class="gap-1.5"
+          >
             <ListMusic class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">Tracks</span>
+            <span class="max-sm:sr-only">Tracks</span>
           </Button>
         {/if}
         <LibraryAlbumsMenuV2

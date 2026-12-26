@@ -53,6 +53,7 @@
   import { accountActions } from '#lib/auth/account-actions.svelte.ts';
   import { isAdmin, roleLabel } from '#lib/auth/capabilities.ts';
   import { navGroupsFor } from '#lib/nav.ts';
+  import { isHostedService } from '#lib/hosted-service.ts';
   import { canChangeServer } from '#lib/native/shell.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -97,6 +98,7 @@
   const version = $derived(
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
+  const hosting = $derived(isHostedService(page.url) ? '' : '· self-hosted');
   const name = $derived(user ? user.displayName?.trim() || user.email : '');
 
   // Lazy: nothing is fetched until the panel first opens. Storage and folders are admin-only
@@ -709,7 +711,8 @@
     <DropdownMenu.Item class="text-muted-foreground text-nav-xs">
       {#snippet child({ props })}
         <a href="/settings?tab=updates" {...props}>
-          MusicHoarder {#if text}<span class="text-primary">{text}</span>{/if} · self-hosted
+          MusicHoarder {#if text}<span class="text-primary">{text}</span>{/if}
+          {hosting}
         </a>
       {/snippet}
     </DropdownMenu.Item>
@@ -719,7 +722,9 @@
       onclick={close}
       class="text-footnote text-muted-foreground focus-visible:ring-ring mx-auto flex min-h-11 items-center justify-center rounded-lg px-3 focus-visible:ring-2 focus-visible:outline-hidden"
     >
-      MusicHoarder&nbsp;{#if text}<span class="text-primary">{text}</span>&nbsp;{/if}· self-hosted
+      MusicHoarder{#if text}&nbsp;<span class="text-primary">
+          {text}
+        </span>{/if}{#if hosting}&nbsp;{hosting}{/if}
     </a>
   {:else}
     <p
@@ -728,7 +733,8 @@
         presentation === 'menu' ? 'text-nav-xs px-2 py-1.5' : 'text-footnote px-4 py-3'
       )}
     >
-      MusicHoarder{text ? ` ${text}` : ''} · self-hosted
+      MusicHoarder{text ? ` ${text}` : ''}
+      {hosting}
     </p>
   {/if}
 {/snippet}
