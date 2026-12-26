@@ -1173,9 +1173,7 @@ function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
   }
   const existing = deckGainNodes.get(el);
   if (existing) return existing;
-  const AudioContextCtor =
-    window.AudioContext ??
-    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const AudioContextCtor = window.AudioContext;
   if (typeof AudioContextCtor !== 'function') {
     webAudioUnavailable = true;
     return null;
