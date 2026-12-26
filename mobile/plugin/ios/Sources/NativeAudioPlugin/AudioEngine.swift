@@ -86,7 +86,11 @@ final class AudioEngine: NSObject {
     private var player = AVQueuePlayer()
     private var standbyPlayer = AVQueuePlayer()
     private let equalizerBox = EqualizerStateBox()
-    private var current: Entry?
+    private var current: Entry? {
+        didSet {
+            DownloadCenter.shared.setCurrentlyPlaying(url: current?.track.url)
+        }
+    }
     private var upcoming: [Entry] = []
     /// The URLs that started playing since the last load, in order; the last one is current.
     private var trail: [String] = []

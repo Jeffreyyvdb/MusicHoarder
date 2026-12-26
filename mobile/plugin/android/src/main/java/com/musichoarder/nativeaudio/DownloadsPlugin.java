@@ -249,6 +249,44 @@ public class DownloadsPlugin extends Plugin {
         call.resolve(payload);
     }
 
+    @PluginMethod
+    public void policy(PluginCall call) {
+        DownloadCenter.get(getContext()).policy(policy -> {
+            JSObject payload = policyPayload(policy);
+            main.post(() -> call.resolve(payload));
+        });
+    }
+
+    @PluginMethod
+    public void setPolicy(PluginCall call) {
+        JSObject data = call.getData();
+        Boolean allowCellular = data != null && data.has("allowCellular")
+            ? call.getBoolean("allowCellular")
+            : null;
+        Long storageCapBytes = null;
+        if (data != null && data.has("storageCapBytes")) {
+            Object rawCap = data.opt("storageCapBytes");
+            if (rawCap == null || rawCap == JSONObject.NULL) {
+                storageCapBytes = 0L;
+            } else if (rawCap instanceof Number) {
+                storageCapBytes = Math.max(0L, ((Number) rawCap).longValue());
+            }
+        }
+        DownloadCenter.get(getContext()).setPolicy(allowCellular, storageCapBytes, policy -> {
+            JSObject payload = policyPayload(policy);
+            main.post(() -> call.resolve(payload));
+        });
+    }
+
+    private static JSObject policyPayload(DownloadCenter.Policy policy) {
+        JSObject payload = new JSObject();
+        payload.put("allowCellular", policy.allowCellular);
+        if (policy.storageCapBytes > 0L) {
+            payload.put("storageCapBytes", (double) policy.storageCapBytes);
+        }
+        return payload;
+    }
+
     // Payload builders & helpers
 
     interface PortablePathResolver {
@@ -333,6 +371,7 @@ public class DownloadsPlugin extends Plugin {
         result.put("collections", collections);
         result.put("bytes", (double) snapshot.readyBytes);
         result.put("waitsForWifi", snapshot.waitsForWifi);
+        result.put("metered", snapshot.metered);
         result.put("version", snapshot.version);
         return result;
     }
@@ -359,6 +398,7 @@ public class DownloadsPlugin extends Plugin {
         payload.put("baseVersion", delta.baseVersion);
         payload.put("bytes", (double) delta.bytes);
         payload.put("waitsForWifi", delta.waitsForWifi);
+        payload.put("metered", delta.metered);
         payload.put("songs", songs);
         payload.put("removedSongIds", removed);
         payload.put("fullSync", delta.fullSync);

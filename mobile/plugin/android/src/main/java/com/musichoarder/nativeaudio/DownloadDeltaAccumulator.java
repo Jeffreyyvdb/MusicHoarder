@@ -28,6 +28,7 @@ final class DownloadDeltaAccumulator {
 
         final long bytes;
         final boolean waitsForWifi;
+        final boolean metered;
         final boolean coverArrived;
 
         Delta(
@@ -41,6 +42,21 @@ final class DownloadDeltaAccumulator {
             boolean waitsForWifi,
             boolean coverArrived
         ) {
+            this(version, baseVersion, fullSync, songs, removedSongIds, collections, bytes, waitsForWifi, false, coverArrived);
+        }
+
+        Delta(
+            int version,
+            int baseVersion,
+            boolean fullSync,
+            List<DownloadManifest.Song> songs,
+            List<Integer> removedSongIds,
+            @Nullable List<DownloadManifest.Collection> collections,
+            long bytes,
+            boolean waitsForWifi,
+            boolean metered,
+            boolean coverArrived
+        ) {
             this.version = version;
             this.baseVersion = baseVersion;
             this.fullSync = fullSync;
@@ -49,6 +65,7 @@ final class DownloadDeltaAccumulator {
             this.collections = collections;
             this.bytes = bytes;
             this.waitsForWifi = waitsForWifi;
+            this.metered = metered;
             this.coverArrived = coverArrived;
         }
     }
@@ -127,6 +144,11 @@ final class DownloadDeltaAccumulator {
 
     @Nullable
     Delta drain(@Nullable DownloadStore store, boolean waitsForWifi) {
+        return drain(store, waitsForWifi, false);
+    }
+
+    @Nullable
+    Delta drain(@Nullable DownloadStore store, boolean waitsForWifi, boolean metered) {
         if (!hasPendingChanges) return null;
         Delta delta;
         if (!fullSync && store != null) {
@@ -161,6 +183,7 @@ final class DownloadDeltaAccumulator {
                 collections,
                 store.readyBytes(),
                 waitsForWifi,
+                metered,
                 coverArrived
             );
         } else {
@@ -173,6 +196,7 @@ final class DownloadDeltaAccumulator {
                 null,
                 store == null ? 0L : store.readyBytes(),
                 waitsForWifi,
+                metered,
                 false
             );
         }

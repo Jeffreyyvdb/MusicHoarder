@@ -8,6 +8,7 @@ public struct DownloadSnapshot: Equatable, Sendable {
     public let collections: [DownloadCollection]
     public let readyBytes: Int64
     public let waitsForWifi: Bool
+    public let metered: Bool
     public let artByCoverURL: [String: URL]
     public let version: Int
 
@@ -19,7 +20,8 @@ public struct DownloadSnapshot: Equatable, Sendable {
             readyBytes: 0,
             waitsForWifi: false,
             artByCoverURL: [:],
-            version: version
+            version: version,
+            metered: false
         )
     }
 
@@ -30,13 +32,15 @@ public struct DownloadSnapshot: Equatable, Sendable {
         readyBytes: Int64,
         waitsForWifi: Bool,
         artByCoverURL: [String: URL],
-        version: Int = 0
+        version: Int = 0,
+        metered: Bool = false
     ) {
         self.owner = owner
         self.songs = songs
         self.collections = collections
         self.readyBytes = readyBytes
         self.waitsForWifi = waitsForWifi
+        self.metered = metered
         self.artByCoverURL = artByCoverURL
         self.version = version
     }
@@ -238,7 +242,7 @@ public final class DownloadStore {
 
     /// Builds an immutable snapshot without scanning songs/collections
     /// to rebuild lookup maps, touching disk, or recomputing hashes.
-    public func snapshot(waitsForWifi: Bool = false, version: Int = 0) -> DownloadSnapshot {
+    public func snapshot(waitsForWifi: Bool = false, version: Int = 0, metered: Bool = false) -> DownloadSnapshot {
         DownloadSnapshot(
             owner: owner,
             songs: Array(manifest.songs.values),
@@ -246,14 +250,16 @@ public final class DownloadStore {
             readyBytes: readyBytes,
             waitsForWifi: waitsForWifi,
             artByCoverURL: artByCoverURL,
-            version: version
+            version: version,
+            metered: metered
         )
     }
 
     // MARK: - Writing
 
-    public func keep(_ collection: DownloadCollection, songs: [DownloadSong], appending: Bool) throws {
-        try discard(manifest.keep(collection, songs: songs, appending: appending))
+    public func keep(_ collection: DownloadCollection, songs: [DownloadSong], appending: Bool,
+                     now: Int64 = DownloadManifest.nowMs()) throws {
+        try discard(manifest.keep(collection, songs: songs, appending: appending, now: now))
     }
 
     public func remove(collection id: String) throws {
@@ -264,14 +270,51 @@ public final class DownloadStore {
         try discard(manifest.remove(song: id))
     }
 
+    /// Updates `lastUsedAt` for the downloaded track matching `url`.
+    @discardableResult
+    public func touch(url: String, at now: Int64 = DownloadManifest.nowMs()) throws -> Bool {
+        guard manifest.touch(url: url, at: now) else { return false }
+        try markDirty()
+        return true
+    }
+
+    /// Evicts least-recently-used ready songs until `readyBytes <= capBytes`, skipping any song in
+    /// `protectedSongIds` or matching `protectedURL`. Returns the evicted song IDs.
+    @discardableResult
+    public func evictLRU(
+        capBytes: Int64,
+        protectedSongIds: Set<Int> = [],
+        protectedURL: String? = nil
+    ) throws -> [Int] {
+        guard capBytes > 0, readyBytes > capBytes else { return [] }
+        let candidates = manifest.songs.values
+            .filter { $0.state == .ready && !protectedSongIds.contains($0.id) && $0.url != protectedURL }
+            .sorted { lhs, rhs in
+                if lhs.lastUsedAt != rhs.lastUsedAt { return lhs.lastUsedAt < rhs.lastUsedAt }
+                return lhs.id < rhs.id
+            }
+        var projectedBytes = readyBytes
+        var evictedIds: [Int] = []
+        var obsolete: [String] = []
+        for song in candidates {
+            guard projectedBytes > capBytes else { break }
+            obsolete.append(contentsOf: manifest.remove(song: song.id))
+            evictedIds.append(song.id)
+            projectedBytes -= song.bytes
+        }
+        guard !evictedIds.isEmpty else { return [] }
+        try discard(obsolete)
+        return evictedIds
+    }
+
     /// Take the file a transfer left at `temporary`. Throws when the disk refuses it.
-    public func take(_ temporary: URL, song id: Int, from url: String) throws {
+    public func take(_ temporary: URL, song id: Int, from url: String, now: Int64 = DownloadManifest.nowMs()) throws {
         guard let song = manifest.songs[id], song.address == url else { return }
         let previousBytes = song.state == .ready ? song.bytes : 0
         let file = audioFile(song)
         try move(temporary, to: file)
         let size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
-        manifest.arrived(song: id, from: url, bytes: size)
+        manifest.arrived(song: id, from: url, bytes: size, now: now)
         readyBytes += size - previousBytes
         if readyAudioByURL[song.url] == nil {
             readyAudioByURL[song.url] = file

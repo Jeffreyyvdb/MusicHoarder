@@ -27,7 +27,9 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "removeOwner", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openOffline", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "retryFailed", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "storage", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "storage", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "policy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPolicy", returnType: CAPPluginReturnPromise)
     ]
 
     /// How long the first page gets to answer before the downloads are offered instead. With no
@@ -281,6 +283,41 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    @objc func policy(_ call: CAPPluginCall) {
+        DownloadCenter.shared.policy { policy in
+            let payload = Self.policyPayload(policy)
+            DispatchQueue.main.async {
+                call.resolve(payload)
+            }
+        }
+    }
+
+    @objc func setPolicy(_ call: CAPPluginCall) {
+        let allowCellular = call.getBool("allowCellular")
+        let storageCapBytes: Int64?
+        if let rawCap = call.options["storageCapBytes"] as? NSNumber {
+            storageCapBytes = max(0, rawCap.int64Value)
+        } else if call.options["storageCapBytes"] is NSNull {
+            storageCapBytes = 0
+        } else {
+            storageCapBytes = nil
+        }
+        DownloadCenter.shared.setPolicy(allowCellular: allowCellular, storageCapBytes: storageCapBytes) { policy in
+            let payload = Self.policyPayload(policy)
+            DispatchQueue.main.async {
+                call.resolve(payload)
+            }
+        }
+    }
+
+    private static func policyPayload(_ policy: DownloadCenter.Policy) -> JSObject {
+        var payload: JSObject = ["allowCellular": policy.allowCellular]
+        if policy.storageCapBytes > 0 {
+            payload["storageCapBytes"] = Double(policy.storageCapBytes)
+        }
+        return payload
+    }
+
     // MARK: - Helpers
 
     private func makePortablePathResolver() -> (URL) -> String? {
@@ -354,6 +391,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             "collections": collections,
             "bytes": Double(snapshot.readyBytes),
             "waitsForWifi": snapshot.waitsForWifi,
+            "metered": snapshot.metered,
             "version": snapshot.version
         ]
         if !compact { payload["owner"] = owner }
@@ -368,6 +406,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             "baseVersion": delta.baseVersion,
             "bytes": Double(delta.bytes),
             "waitsForWifi": delta.waitsForWifi,
+            "metered": delta.metered,
             "songs": songs,
             "removedSongIds": delta.removedSongIds.map { $0 as JSValue },
             "fullSync": delta.fullSync

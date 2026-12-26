@@ -53,6 +53,7 @@ final class DownloadStore {
         final List<DownloadManifest.Collection> collections;
         final long readyBytes;
         final boolean waitsForWifi;
+        final boolean metered;
         final Map<String, File> artByCoverUrl;
         final int version;
 
@@ -65,11 +66,25 @@ final class DownloadStore {
             Map<String, File> artByCoverUrl,
             int version
         ) {
+            this(owner, songs, collections, readyBytes, waitsForWifi, false, artByCoverUrl, version);
+        }
+
+        Snapshot(
+            @Nullable String owner,
+            List<DownloadManifest.Song> songs,
+            List<DownloadManifest.Collection> collections,
+            long readyBytes,
+            boolean waitsForWifi,
+            boolean metered,
+            Map<String, File> artByCoverUrl,
+            int version
+        ) {
             this.owner = owner;
             this.songs = songs;
             this.collections = collections;
             this.readyBytes = readyBytes;
             this.waitsForWifi = waitsForWifi;
+            this.metered = metered;
             this.artByCoverUrl = artByCoverUrl;
             this.version = version;
         }
@@ -80,6 +95,7 @@ final class DownloadStore {
                 Collections.emptyList(),
                 Collections.emptyList(),
                 0L,
+                false,
                 false,
                 Collections.emptyMap(),
                 version
@@ -213,6 +229,10 @@ final class DownloadStore {
     }
 
     Snapshot snapshot(boolean waitsForWifi, int version) {
+        return snapshot(waitsForWifi, false, version);
+    }
+
+    Snapshot snapshot(boolean waitsForWifi, boolean metered, int version) {
         List<DownloadManifest.Song> songsCopy = new ArrayList<>();
         for (DownloadManifest.Song song : manifest.songs().values()) {
             songsCopy.add(song.copy());
@@ -227,6 +247,7 @@ final class DownloadStore {
             collectionsCopy,
             readyBytes,
             waitsForWifi,
+            metered,
             new HashMap<>(artByCoverUrl),
             version
         );
@@ -235,7 +256,11 @@ final class DownloadStore {
     // Mutations
 
     void keep(DownloadManifest.Collection collection, List<DownloadManifest.Song> songs, boolean appending) throws IOException {
-        discard(manifest.keep(collection, songs, appending));
+        keep(collection, songs, appending, System.currentTimeMillis());
+    }
+
+    void keep(DownloadManifest.Collection collection, List<DownloadManifest.Song> songs, boolean appending, long nowMs) throws IOException {
+        discard(manifest.keep(collection, songs, appending, nowMs));
     }
 
     void removeCollection(String id) throws IOException {
@@ -246,8 +271,50 @@ final class DownloadStore {
         discard(manifest.removeSong(id));
     }
 
+    boolean touchByUrl(String url, long nowMs) throws IOException {
+        if (!manifest.touchByUrl(url, nowMs)) return false;
+        markDirty();
+        return true;
+    }
+
+    /**
+     * Evicts least-recently-used ready songs until {@code readyBytes <= capBytes}, skipping any
+     * song in {@code protectedSongIds} or matching {@code protectedUrl}. Returns evicted song IDs.
+     */
+    List<Integer> evictLRU(long capBytes, Set<Integer> protectedSongIds, @Nullable String protectedUrl) throws IOException {
+        if (capBytes <= 0L || readyBytes <= capBytes) return Collections.emptyList();
+        List<DownloadManifest.Song> candidates = new ArrayList<>();
+        for (DownloadManifest.Song song : manifest.songs().values()) {
+            if (song.state != DownloadManifest.State.READY) continue;
+            if (protectedSongIds.contains(song.id)) continue;
+            if (protectedUrl != null && protectedUrl.equals(song.url)) continue;
+            candidates.add(song);
+        }
+        candidates.sort((a, b) -> {
+            int cmp = Long.compare(a.lastUsedAt, b.lastUsedAt);
+            return cmp != 0 ? cmp : Integer.compare(a.id, b.id);
+        });
+
+        long projectedBytes = readyBytes;
+        List<Integer> evictedIds = new ArrayList<>();
+        List<String> obsolete = new ArrayList<>();
+        for (DownloadManifest.Song song : candidates) {
+            if (projectedBytes <= capBytes) break;
+            obsolete.addAll(manifest.removeSong(song.id));
+            evictedIds.add(song.id);
+            projectedBytes -= song.bytes;
+        }
+        if (evictedIds.isEmpty()) return Collections.emptyList();
+        discard(obsolete);
+        return evictedIds;
+    }
+
     /** Take the file a transfer left at {@code temporary}. Throws when the disk refuses it. */
     void take(File temporary, int songId, String url) throws IOException {
+        take(temporary, songId, url, System.currentTimeMillis());
+    }
+
+    void take(File temporary, int songId, String url, long nowMs) throws IOException {
         DownloadManifest.Song song = manifest.song(songId);
         if (song == null || !song.address().equals(url)) {
             temporary.delete();
@@ -257,7 +324,7 @@ final class DownloadStore {
         File destination = audioFile(song);
         move(temporary, destination);
         long size = destination.length();
-        manifest.arrived(songId, url, size);
+        manifest.arrived(songId, url, size, nowMs);
         readyBytes += size - previousBytes;
         if (!readyAudioByUrl.containsKey(song.url)) {
             readyAudioByUrl.put(song.url, destination);

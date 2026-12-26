@@ -1378,4 +1378,74 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(fullDelta.baseVersion, removalDelta.version)
         XCTAssertEqual(fullDelta.version, removalDelta.version + 2)
     }
+
+    func testLastUsedAtDefaultsToZeroForLegacyManifestAndUpdatesOnTouch() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: first)
+        XCTAssertGreaterThan(first.manifest.songs[1]?.lastUsedAt ?? 0, 0)
+
+        let touchedAt = Int64(Date().timeIntervalSince1970 * 1000) + 60_000
+        XCTAssertTrue(first.touch(url: url(1), at: touchedAt))
+        try first.flushIfNeeded()
+        let reloaded = store()
+        XCTAssertEqual(reloaded.manifest.songs[1]?.lastUsedAt, touchedAt)
+
+        // Legacy manifest JSON without lastUsedAt decodes cleanly with default 0.
+        let manifestURL = first.root.appendingPathComponent("manifest.json")
+        let raw = try String(contentsOf: manifestURL, encoding: .utf8)
+        let stripped = raw.replacingOccurrences(
+            of: #","lastUsedAt":\d+"#,
+            with: "",
+            options: .regularExpression
+        )
+        try Data(stripped.utf8).write(to: manifestURL)
+        let legacy = store()
+        XCTAssertEqual(legacy.manifest.songs[1]?.lastUsedAt, 0)
+    }
+
+    func testEvictLRURemovesOldestUnplayedSongsAndProtectsPlayingAndActiveBatch() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        try first.keep(album("b"), songs: [song(3), song(4)], appending: false)
+
+        for id in 1...4 {
+            let tmp = parent.appendingPathComponent("ten-\(id)")
+            try Data(repeating: UInt8(id), count: 10).write(to: tmp)
+            try first.take(tmp, song: id, from: url(id))
+        }
+        XCTAssertEqual(first.readyBytes, 40)
+
+        let base = Int64(Date().timeIntervalSince1970 * 1000) + 10_000
+        XCTAssertTrue(first.touch(url: url(1), at: base + 100))
+        XCTAssertTrue(first.touch(url: url(2), at: base + 200))
+        XCTAssertTrue(first.touch(url: url(4), at: base + 300))
+        XCTAssertTrue(first.touch(url: url(3), at: base + 400))
+
+        // Protect song 1 (currently playing) and song 2 (active batch), cap at 30 bytes:
+        // song 4 (base+300) is older than song 3 (base+400), so song 4 is evicted first.
+        let evicted = try first.evictLRU(
+            capBytes: 30,
+            protectedSongIds: [2],
+            protectedURL: url(1)
+        )
+
+        XCTAssertEqual(evicted, [4])
+        XCTAssertEqual(first.readyBytes, 30)
+        XCTAssertNotNil(first.localAudio(for: url(1)))
+        XCTAssertNotNil(first.localAudio(for: url(2)))
+        XCTAssertNotNil(first.localAudio(for: url(3)))
+        XCTAssertNil(first.localAudio(for: url(4)))
+
+        // Lowering cap further to 20 bytes evicts song 3 and prunes empty collection "b".
+        let evictedMore = try first.evictLRU(
+            capBytes: 20,
+            protectedSongIds: [2],
+            protectedURL: url(1)
+        )
+        XCTAssertEqual(evictedMore, [3])
+        XCTAssertEqual(first.readyBytes, 20)
+        XCTAssertNil(first.localAudio(for: url(3)))
+        XCTAssertEqual(first.manifest.collections.map(\.id), ["a"])
+    }
 }

@@ -86,6 +86,7 @@ final class DownloadManifest {
         Failure failure;
 
         long bytes;
+        long lastUsedAt;
 
         /**
          * Where the file comes from when that is not {@code url}: a smaller, compressed version of
@@ -104,7 +105,7 @@ final class DownloadManifest {
             @Nullable Double duration,
             String fileExtension
         ) {
-            this(id, url, title, artist, album, artwork, duration, safeExtension(fileExtension), State.WAITING, null, 0L);
+            this(id, url, title, artist, album, artwork, duration, safeExtension(fileExtension), State.WAITING, null, 0L, 0L);
         }
 
         Song from(@Nullable String source) {
@@ -130,6 +131,23 @@ final class DownloadManifest {
             @Nullable Failure failure,
             long bytes
         ) {
+            this(id, url, title, artist, album, artwork, duration, fileExtension, state, failure, bytes, 0L);
+        }
+
+        Song(
+            int id,
+            String url,
+            String title,
+            String artist,
+            String album,
+            @Nullable String artwork,
+            @Nullable Double duration,
+            String fileExtension,
+            State state,
+            @Nullable Failure failure,
+            long bytes,
+            long lastUsedAt
+        ) {
             this.id = id;
             this.url = url;
             this.title = title;
@@ -141,6 +159,7 @@ final class DownloadManifest {
             this.state = state;
             this.failure = failure;
             this.bytes = Math.max(0L, bytes);
+            this.lastUsedAt = Math.max(0L, lastUsedAt);
         }
 
         Song copy() {
@@ -148,7 +167,7 @@ final class DownloadManifest {
         }
 
         Song withExtension(String extension) {
-            return new Song(id, url, title, artist, album, artwork, duration, extension, state, failure, bytes).from(source);
+            return new Song(id, url, title, artist, album, artwork, duration, extension, state, failure, bytes, lastUsedAt).from(source);
         }
 
         String fileName() {
@@ -182,6 +201,7 @@ final class DownloadManifest {
             obj.put("state", state.wire);
             if (failure != null) obj.put("failure", failure.wire);
             obj.put("bytes", bytes);
+            obj.put("lastUsedAt", lastUsedAt);
             return obj;
         }
 
@@ -202,8 +222,9 @@ final class DownloadManifest {
             State state = State.fromWire(obj.optString("state", "waiting"));
             Failure failure = obj.isNull("failure") ? null : Failure.fromWire(obj.optString("failure", null));
             long bytes = Math.max(0L, obj.optLong("bytes", 0L));
+            long lastUsedAt = Math.max(0L, obj.optLong("lastUsedAt", 0L));
             String source = obj.isNull("source") ? null : obj.optString("source", null);
-            return new Song(id, url, title, artist, album, artwork, duration, ext, state, failure, bytes).from(source);
+            return new Song(id, url, title, artist, album, artwork, duration, ext, state, failure, bytes, lastUsedAt).from(source);
         }
     }
 
@@ -322,6 +343,10 @@ final class DownloadManifest {
      * names any more.
      */
     List<String> keep(Collection collection, List<Song> wanted, boolean appending) {
+        return keep(collection, wanted, appending, System.currentTimeMillis());
+    }
+
+    List<String> keep(Collection collection, List<Song> wanted, boolean appending, long nowMs) {
         List<String> obsolete = new ArrayList<>();
         for (Song song : wanted) {
             Song held = songs.get(song.id);
@@ -333,6 +358,7 @@ final class DownloadManifest {
             if (!stays) {
                 if (held != null) obsolete.add(held.fileName());
                 Song copy = song.copy();
+                if (copy.lastUsedAt == 0L) copy.lastUsedAt = Math.max(0L, nowMs);
                 songs.put(song.id, copy);
                 syncWaiting(copy);
                 continue;
@@ -341,6 +367,7 @@ final class DownloadManifest {
             updated.state = held.state == State.READY ? State.READY : State.WAITING;
             updated.failure = null;
             updated.bytes = held.bytes;
+            updated.lastUsedAt = Math.max(held.lastUsedAt, Math.max(0L, nowMs));
             songs.put(song.id, updated);
             syncWaiting(updated);
         }
@@ -391,12 +418,29 @@ final class DownloadManifest {
     }
 
     void arrived(int id, String url, long bytes) {
+        arrived(id, url, bytes, System.currentTimeMillis());
+    }
+
+    void arrived(int id, String url, long bytes, long nowMs) {
         Song song = songs.get(id);
         if (song == null || !song.address().equals(url)) return;
         song.state = State.READY;
         song.failure = null;
         song.bytes = Math.max(0L, bytes);
+        song.lastUsedAt = Math.max(song.lastUsedAt, Math.max(0L, nowMs));
         waitingSongIds.remove(id);
+    }
+
+    boolean touchByUrl(String url, long nowMs) {
+        boolean touched = false;
+        long clamped = Math.max(0L, nowMs);
+        for (Song song : songs.values()) {
+            if (song.url.equals(url) && clamped > song.lastUsedAt) {
+                song.lastUsedAt = clamped;
+                touched = true;
+            }
+        }
+        return touched;
     }
 
     void failed(int id, String url, Failure failure) {

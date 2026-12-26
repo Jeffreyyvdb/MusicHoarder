@@ -282,4 +282,76 @@ public class DownloadStoreTest {
         assertFalse(reloaded.hasMissingArt());
         assertNull(reloaded.nextMissingArt(Collections.emptySet()));
     }
+
+    @Test
+    public void lastUsedAt_defaults_to_zero_for_legacy_manifest_and_updates_on_touchByUrl() throws Exception {
+        DownloadStore store = new DownloadStore(parent, OWNER, 1);
+        DownloadManifest.Song s1 = song(1, "flac", null);
+        store.keep(collection("album:1", null, 1), Collections.singletonList(s1), false);
+        store.take(writeTempBytes("t1", new byte[] { 1, 2, 3 }), 1, s1.url);
+        assertTrue(store.manifest().song(1).lastUsedAt > 0L);
+
+        // Touch with an explicit future timestamp and verify it persists across reload.
+        long touchedAt = System.currentTimeMillis() + 60_000L;
+        assertTrue(store.touchByUrl(s1.url, touchedAt));
+        store.flushIfNeeded();
+        DownloadStore reloaded = new DownloadStore(parent, OWNER, 1);
+        assertEquals(touchedAt, reloaded.manifest().song(1).lastUsedAt);
+
+        // Legacy manifest JSON without lastUsedAt still loads cleanly with default 0.
+        File manifestFile = new File(store.root(), "manifest.json");
+        String legacyJson = new String(Files.readAllBytes(manifestFile.toPath()), StandardCharsets.UTF_8)
+            .replaceAll(",\"lastUsedAt\":\\d+", "");
+        Files.write(manifestFile.toPath(), legacyJson.getBytes(StandardCharsets.UTF_8));
+        DownloadStore legacy = new DownloadStore(parent, OWNER, 1);
+        assertEquals(0L, legacy.manifest().song(1).lastUsedAt);
+    }
+
+    @Test
+    public void evictLRU_removes_oldest_unplayed_songs_and_protects_playing_and_active_batch() throws Exception {
+        DownloadStore store = new DownloadStore(parent, OWNER, 1);
+        DownloadManifest.Song s1 = song(1, "mp3", null);
+        DownloadManifest.Song s2 = song(2, "mp3", null);
+        DownloadManifest.Song s3 = song(3, "mp3", null);
+        DownloadManifest.Song s4 = song(4, "mp3", null);
+
+        store.keep(collection("album:1", null, 1, 2), Arrays.asList(s1, s2), false);
+        store.keep(collection("album:2", null, 3, 4), Arrays.asList(s3, s4), false);
+
+        // Each track is 10 bytes (40 bytes total).
+        byte[] tenBytes = new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        store.take(writeTempBytes("ev1", tenBytes), 1, s1.url);
+        store.take(writeTempBytes("ev2", tenBytes), 2, s2.url);
+        store.take(writeTempBytes("ev3", tenBytes), 3, s3.url);
+        store.take(writeTempBytes("ev4", tenBytes), 4, s4.url);
+        assertEquals(40L, store.readyBytes());
+
+        // Set explicit LRU timestamps: s1 (oldest), s2, s4, s3 (newest) to prove order follows lastUsedAt.
+        long base = System.currentTimeMillis() + 10_000L;
+        assertTrue(store.touchByUrl(s1.url, base + 100L));
+        assertTrue(store.touchByUrl(s2.url, base + 200L));
+        assertTrue(store.touchByUrl(s4.url, base + 300L));
+        assertTrue(store.touchByUrl(s3.url, base + 400L));
+
+        // Protect s1 (currently playing) and s2 (in active batch), cap to 30 bytes:
+        // s4 (base+300) is older than s3 (base+400), so s4 is evicted first to reach 30 (<= 30).
+        Set<Integer> activeBatch = new HashSet<>(Collections.singletonList(2));
+        List<Integer> evicted = store.evictLRU(30L, activeBatch, s1.url);
+
+        assertEquals(Collections.singletonList(4), evicted);
+        assertEquals(30L, store.readyBytes());
+        assertNotNull(store.localAudio(s1.url));
+        assertNotNull(store.localAudio(s2.url));
+        assertNotNull(store.localAudio(s3.url));
+        assertNull(store.localAudio(s4.url));
+        assertFalse(store.audioFile(s4).exists());
+
+        // Lowering cap further to 20 bytes evicts s3 as well and prunes empty album:2.
+        List<Integer> evictedMore = store.evictLRU(20L, activeBatch, s1.url);
+        assertEquals(Collections.singletonList(3), evictedMore);
+        assertEquals(20L, store.readyBytes());
+        assertNull(store.localAudio(s3.url));
+        assertEquals(1, store.manifest().collections().size());
+        assertEquals("album:1", store.manifest().collections().get(0).id);
+    }
 }
