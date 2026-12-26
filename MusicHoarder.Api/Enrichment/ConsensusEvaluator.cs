@@ -14,8 +14,8 @@ namespace MusicHoarder.Api.Enrichment;
 /// <c>Matched</c> on its own (tuned) thresholds → <c>Matched</c>.</item>
 /// <item>A confident community-tracker match (unreleased / leaks the mainstream catalogs lack,
 /// so they can never corroborate) that recommended <c>Matched</c> → <c>Matched</c>.</item>
-/// <item>AcoustID (fingerprint) alone is treated as a candidate only → <c>NeedsReview</c>;
-/// it must be corroborated to promote.</item>
+/// <item>A lone fingerprint match stands only when unambiguous, uncontradicted and every
+/// applicable provider has answered; otherwise it needs review.</item>
 /// </list>
 /// </summary>
 public static partial class ConsensusEvaluator

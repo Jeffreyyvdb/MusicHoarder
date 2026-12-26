@@ -179,7 +179,7 @@ public sealed class ArtistReleaseQueuer(
         var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
         var trackRoom = Math.Max(0, trackBudget - (followedRelease?.TracksQueued ?? 0));
 
-        // Resolve external catalog metadata (Spotify ids + up to MaxIsrcLookups sequential Deezer
+        // Resolve external catalog metadata (Spotify ids + up to MaxIsrcLookups Deezer
         // lookups) BEFORE taking the per-account request admission lock so slow provider I/O never
         // blocks unrelated imports, retries, or syncs for this member. Pre-check room unlocked so we
         // do not spend provider lookups past what the member's quota can currently hold.

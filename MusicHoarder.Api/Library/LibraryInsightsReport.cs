@@ -3,8 +3,8 @@ using MusicHoarder.Api.Persistence;
 namespace MusicHoarder.Api.Library;
 
 /// <summary>
-/// Scalar counts over the caller's active (non-deleted) songs, filled by one <c>GroupBy(_ =&gt; 1)</c>
-/// aggregate round-trip. <c>null</c> when the caller has no songs.
+/// Scalar counts over the caller's active (non-deleted) songs, summed over per-extension groups.
+/// <c>null</c> when the caller has no songs.
 /// </summary>
 internal sealed class InsightsSongCounts
 {
@@ -33,7 +33,7 @@ internal sealed class InsightsSongCounts
 
 /// <summary>
 /// Scalar counts over the built library (active, <see cref="LibraryBuildStatus.Done"/>, with a
-/// destination path). <c>null</c> when nothing is built.
+/// destination path or a stored audio asset). <c>null</c> when nothing is built.
 /// </summary>
 internal sealed class InsightsBuiltCounts
 {

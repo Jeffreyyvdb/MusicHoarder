@@ -708,7 +708,7 @@ public class SongMetadata
     public bool? IsInstrumental { get; set; }
     public LyricsStatus LyricsStatus { get; set; } = LyricsStatus.NotFetched;
 
-    /// <summary>When LRCLIB was last queried for this song (any outcome). Diagnostics only.</summary>
+    /// <summary>When LRCLIB was last queried for this song (any outcome). The re-check sweep compares it with the last change of lyrics sources, and the History feed reads it.</summary>
     public DateTime? LyricsLastAttemptedAtUtc { get; set; }
 
     /// <summary>
@@ -1109,19 +1109,6 @@ public class SongMetadata
     }
 
     /// <summary>
-    /// Persists a reconciler-elected <see cref="Library.AlbumIdentity"/> to this row so all tracks
-    /// of one logical album carry the same album-level fields — and therefore resolve to the same
-    /// destination folder and the same release id on disk (what keeps Navidrome from splitting the
-    /// album). Album-level fields only: track-level fields (title, track/disc number, recording id,
-    /// ISRC, artists) are never touched — the same guarantee <see cref="Library.AlbumIdentity"/>
-    /// encodes at compile time. Only sets a field when the elected value is present and differs, so
-    /// it never clears a member's value and repeated application converges to zero changes.
-    /// Reversible — captures originals first. Deliberately does NOT touch
-    /// <see cref="EnrichmentStatus"/>, <see cref="EnrichedAtUtc"/>, <see cref="MatchConfidence"/>
-    /// or any grade, so it never triggers re-enrichment or an auto-regrade (grade staleness stays
-    /// opt-in). Returns the field-level changes (empty when nothing changed) for the change log.
-    /// </summary>
-    /// <summary>
     /// The heal: <see cref="ApplyIdentityCorrection"/>, and when it changed anything, the album is marked
     /// as the healer's (<see cref="AlbumIdentityHealedAtUtc"/>).
     /// </summary>
@@ -1134,6 +1121,19 @@ public class SongMetadata
         return changes;
     }
 
+    /// <summary>
+    /// Persists a reconciler-elected <see cref="Library.AlbumIdentity"/> to this row so all tracks
+    /// of one logical album carry the same album-level fields — and therefore resolve to the same
+    /// destination folder and the same release id on disk (what keeps Navidrome from splitting the
+    /// album). Album-level fields only: track-level fields (title, track/disc number, recording id,
+    /// ISRC, artists) are never touched — the same guarantee <see cref="Library.AlbumIdentity"/>
+    /// encodes at compile time. Only sets a field when the elected value is present and differs, so
+    /// it never clears a member's value and repeated application converges to zero changes.
+    /// Reversible — captures originals first. Deliberately does NOT touch
+    /// <see cref="EnrichmentStatus"/>, <see cref="EnrichedAtUtc"/>, <see cref="MatchConfidence"/>
+    /// or any grade, so it never triggers re-enrichment or an auto-regrade (grade staleness stays
+    /// opt-in). Returns the field-level changes (empty when nothing changed) for the change log.
+    /// </summary>
     public IReadOnlyList<(string Field, string? OldValue, string? NewValue)> ApplyIdentityCorrection(
         Library.AlbumIdentity identity)
     {
@@ -1372,8 +1372,9 @@ public class SongMetadata
     /// <summary>
     /// Derives the summary <see cref="EnrichmentStatus"/> from the set of
     /// <see cref="ProviderAttempts"/> for this song and the list of enabled providers.
-    /// Delegates to <see cref="Enrichment.ConsensusEvaluator"/> so a single (unreliable)
-    /// AcoustID hit can no longer mark a song Matched on its own — corroboration is required.
+    /// Delegates to <see cref="Enrichment.ConsensusEvaluator"/>: a lone fingerprint match stands
+    /// only when unambiguous, uncontradicted and every applicable provider has answered; otherwise
+    /// it needs review.
     /// </summary>
     public EnrichmentStatus ComputeSummaryStatus(IReadOnlySet<EnrichmentProvider> enabledProviders)
         => Enrichment.ConsensusEvaluator
@@ -2072,7 +2073,7 @@ public enum LyricsSyncStatus
     Plausible = 5,
 }
 
-/// <summary>How much of the lyrics the app is currently displaying came from an AI. DB contract — never renumber.</summary>
+/// <summary>How much of the lyrics the app is currently displaying came from an AI. The names are sent to clients, so never rename them.</summary>
 public enum LyricsProvenance
 {
     /// <summary>Human-contributed LRCLIB lyrics, timing untouched.</summary>

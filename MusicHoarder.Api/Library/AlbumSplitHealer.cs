@@ -671,7 +671,7 @@ public sealed class AlbumSplitHealer(
             return (restored, 0);
 
         var suspectIds = suspects.Select(s => s.Id).ToList();
-        // IgnoreQueryFilters for the reason the freeze gives: the hosted service's scope would hide the log.
+        // IgnoreQueryFilters: the hosted service's scope would hide the log.
         var chains = (await db.SongMetadataChanges
                 .IgnoreQueryFilters()
                 .AsNoTracking()

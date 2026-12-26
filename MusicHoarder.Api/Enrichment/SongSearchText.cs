@@ -39,7 +39,7 @@ public static partial class SongSearchText
         /// <summary>True when <see cref="Album"/> was derived from the path, not an embedded tag.</summary>
         public bool AlbumFromPath { get; init; }
         /// <summary>Cleaned free-text query built from the filename (track #, underscores and
-        /// "(prod …)"/"(feat …)" credits stripped, dashes folded to spaces); null when the path
+        /// "(prod …)" credits stripped, dashes folded to spaces); null when the path
         /// yields nothing usable. Providers query on this when artist/title are path-derived.</summary>
         public string? RawSearchText { get; init; }
 

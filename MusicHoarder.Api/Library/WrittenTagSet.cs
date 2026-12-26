@@ -13,7 +13,7 @@ namespace MusicHoarder.Api.Library;
 ///
 /// Each field value is normalized to a string (null/empty are equivalent for diffing). The static
 /// <see cref="Fields"/> list is the single ordered source of truth for which fields the feed surfaces
-/// and which are album-identity — a test asserts it matches what the writer touches, to catch drift.
+/// and which are album-identity.
 /// </summary>
 public sealed record WrittenTagSet(
     string? Title,
@@ -132,7 +132,7 @@ public sealed record WrittenTagSet(
     /// diffs show enriched-vs-source. Built by overlaying the captured <c>Original*</c> fields onto
     /// <paramref name="current"/>: fields we captured originals for can differ; fields we never captured
     /// an original for (the release-id family) stay equal to current and so never report a spurious
-    /// "added" change. Compilation/lyrics presence we also don't reliably know at source, so they track
+    /// "added" change. Lyrics presence we also don't reliably know at source, so it tracks
     /// current too.
     /// </summary>
     public static WrittenTagSet FromOriginal(SongMetadata song, WrittenTagSet current)

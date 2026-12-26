@@ -7,7 +7,7 @@ namespace MusicHoarder.Api.Enrichment;
 /// Admission control for the transcription endpoint: at most N requests per rolling minute, plus a
 /// shared cooldown whenever the provider tells us to back off.
 ///
-/// This sits at the HTTP layer rather than in <see cref="LyricsProbeBudget"/> on purpose. Providers meter
+/// This sits at the HTTP layer rather than in <see cref="TranscriptionAudioBudget"/> on purpose. Providers meter
 /// transcription two ways at once — audio-seconds AND requests — and the two bind at completely different
 /// times: thirty-second probe windows exhaust a 10/minute request allowance while barely denting an
 /// hourly audio budget. A limiter that only counts one of them lets the other run straight into 429s.

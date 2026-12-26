@@ -46,7 +46,7 @@ public enum UpgradeGoal
 }
 
 /// <summary>
-/// One manual "find a better copy of this track on Soulseek" request. The explicit
+/// One manual or automatic search for a better copy. The explicit
 /// <see cref="SongId"/> ↔ <see cref="DownloadedFilePath"/> link is the whole point: a downloaded
 /// re-encode never shares the target's Chromaprint string, so without this record the pipeline
 /// couldn't know file X is intended to REPLACE song Y (rather than being a new track) until after

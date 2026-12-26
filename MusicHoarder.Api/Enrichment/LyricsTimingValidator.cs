@@ -124,7 +124,7 @@ public static partial class LyricsTimingValidator
     /// <summary>
     /// Matches one LRC timestamp tag: <c>[mm:ss]</c>, <c>[mm:ss.xx]</c> or <c>[mm:ss:xx]</c> (LRCLIB and some
     /// taggers use a colon before the fraction). Minutes run 1-3 digits for long tracks. Kept in lockstep with
-    /// <c>frontend/src/lib/lyrics/parse-lrc.ts</c> and <c>android/.../data/Lyrics.kt</c>.
+    /// <c>frontend/src/lib/lyrics/parse-lrc.ts</c>.
     /// </summary>
     [GeneratedRegex(@"\[(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,3}))?\]")]
     private static partial Regex TimestampTag();

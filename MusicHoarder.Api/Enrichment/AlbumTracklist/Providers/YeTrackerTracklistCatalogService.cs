@@ -27,8 +27,8 @@ public sealed record TrackerTracklistEntry(int Number, string Title);
 /// <para>
 /// This is the only tracklist source that covers albums which were never released — Yandhi, Good
 /// Ass Job, the various DONDA cuts — where MusicBrainz, Spotify, Deezer and Apple Music all have
-/// nothing at all. Concert setlists share the tab and are dropped on load: they record what was
-/// performed on a night, which is not an album's running order.
+/// nothing at all. Concert setlists share the tab and Find never returns them, because they
+/// record a night, not a running order.
 /// </para>
 /// </summary>
 public sealed class YeTrackerTracklistCatalogService

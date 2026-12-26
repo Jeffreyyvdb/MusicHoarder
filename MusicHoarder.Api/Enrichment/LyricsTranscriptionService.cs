@@ -34,6 +34,8 @@ public record TranscriptionResult(
     string? SyncedLyrics, string? PlainLyrics, string Model, bool AlignedToReference = false, int? ReferenceLrclibId = null,
     LyricsLineTiming? LineTiming = null);
 
+public sealed class TranscriptionUnavailableException(string message) : InvalidOperationException(message);
+
 /// <summary>
 /// The provider is rate-limiting us, or a local slot never came free. Deliberately its own type: this means
 /// <b>we never got an answer</b>, which is categorically different from a transcription that came back and
@@ -41,8 +43,6 @@ public record TranscriptionResult(
 /// "inconclusive" here would burn a song's probe attempts on our own throttling.
 /// </summary>
 /// <param name="retryAfter">How long until asking again could succeed, when anyone knows.</param>
-public sealed class TranscriptionUnavailableException(string message) : InvalidOperationException(message);
-
 public sealed class TranscriptionRateLimitedException(string message, TimeSpan? retryAfter = null) : Exception(message)
 {
     public TimeSpan? RetryAfter { get; } = retryAfter;
