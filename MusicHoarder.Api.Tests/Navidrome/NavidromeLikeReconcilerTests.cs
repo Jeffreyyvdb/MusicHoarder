@@ -515,13 +515,13 @@ public class NavidromeLikeReconcilerTests
 
     private static NavidromeOptions NavOptions(
         string baseUrl, string user, bool enabled = true, int searchConcurrency = 6, string password = "pw") => new()
-    {
-        Enabled = enabled,
-        BaseUrl = baseUrl,
-        Username = user,
-        Password = password,
-        SearchConcurrency = searchConcurrency,
-    };
+        {
+            Enabled = enabled,
+            BaseUrl = baseUrl,
+            Username = user,
+            Password = password,
+            SearchConcurrency = searchConcurrency,
+        };
 
     private static NavidromeLikeReconciler Reconciler(
         MusicHoarderDbContext db,

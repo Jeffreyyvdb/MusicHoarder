@@ -538,16 +538,16 @@ public class SongProvenanceTests
 
     private static WishlistItem DownloadedItem(
         WishlistSource source, string title, string spotifyTrackId, DateTime addedAt, int songId, string artist = "Daft Punk") => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        WishlistSource = source,
-        Title = title,
-        Artist = artist,
-        SpotifyTrackId = spotifyTrackId,
-        SpotifyAddedAtUtc = addedAt,
-        Status = WishlistItemStatus.Downloaded,
-        DownloadedSongId = songId,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSource = source,
+            Title = title,
+            Artist = artist,
+            SpotifyTrackId = spotifyTrackId,
+            SpotifyAddedAtUtc = addedAt,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSongId = songId,
+        };
 
     private static void AddPlaylistItem(MusicHoarderDbContext db, int songId, string playlist, DateTime addedAt)
     {

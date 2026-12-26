@@ -1206,19 +1206,19 @@ public class ScrobblingTests
         Guid userId, ScrobbleProvider provider, int songId, string title, DateTime at, DateTime? playedAt = null,
         ScrobbleDeliveryStatus status = ScrobbleDeliveryStatus.Pending, int attempts = 0, string? error = null,
         string artist = "Artist") => new()
-    {
-        UserId = userId,
-        Provider = provider,
-        SongId = songId,
-        Title = title,
-        Artist = artist,
-        PlayedAtUtc = playedAt ?? at,
-        Status = status,
-        AttemptCount = attempts,
-        LastError = error,
-        NextAttemptAtUtc = at,
-        CreatedAtUtc = at,
-    };
+        {
+            UserId = userId,
+            Provider = provider,
+            SongId = songId,
+            Title = title,
+            Artist = artist,
+            PlayedAtUtc = playedAt ?? at,
+            Status = status,
+            AttemptCount = attempts,
+            LastError = error,
+            NextAttemptAtUtc = at,
+            CreatedAtUtc = at,
+        };
 
     private sealed class PrefixSecretProtector : ISecretColumnProtector
     {

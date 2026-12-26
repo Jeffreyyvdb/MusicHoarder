@@ -163,21 +163,21 @@ public class RestampWishlistDownloadsTests : IDisposable
     private static WishlistItem DownloadedItem(
         int songId, string artist, string title, string? album = null, string? isrc = null, string? albumArt = null,
         string? sourceUrl = null, int durationMs = 200_000) => new()
-    {
-        OwnerUserId = Owner,
-        SpotifyTrackId = sourceUrl is null ? "track-1" : null,
-        SourceUrl = sourceUrl,
-        Artist = artist,
-        Title = title,
-        Album = album,
-        Isrc = isrc,
-        AlbumArt = albumArt,
-        DurationMs = durationMs,
-        Status = WishlistItemStatus.Downloaded,
-        DownloadedSongId = songId,
-        CreatedAtUtc = DateTime.UtcNow,
-        UpdatedAtUtc = DateTime.UtcNow,
-    };
+        {
+            OwnerUserId = Owner,
+            SpotifyTrackId = sourceUrl is null ? "track-1" : null,
+            SourceUrl = sourceUrl,
+            Artist = artist,
+            Title = title,
+            Album = album,
+            Isrc = isrc,
+            AlbumArt = albumArt,
+            DurationMs = durationMs,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSongId = songId,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        };
 
     private static SongMetadata NewSong(string sourcePath) =>
         TestSongs.New(sourcePath, owner: Owner);

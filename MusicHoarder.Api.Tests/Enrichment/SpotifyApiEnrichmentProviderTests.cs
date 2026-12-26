@@ -473,21 +473,21 @@ public class SpotifyApiEnrichmentProviderTests
     private static SongMetadata Song(
         string? artist, string? title, int? durationSec = null, string? isrc = null, string? album = null,
         string sourcePath = "/a.mp3") => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        Title = title,
-        DurationSeconds = durationSec,
-        Isrc = isrc,
-        Album = album,
-        EnrichmentStatus = EnrichmentStatus.Pending,
-    };
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            Title = title,
+            DurationSeconds = durationSec,
+            Isrc = isrc,
+            Album = album,
+            EnrichmentStatus = EnrichmentStatus.Pending,
+        };
 
     private static async Task<MusicHoarderDbContext> CreateDbWithCredentialsAsync()
     {
