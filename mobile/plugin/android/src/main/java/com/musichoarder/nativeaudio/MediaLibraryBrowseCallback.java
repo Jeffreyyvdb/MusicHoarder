@@ -1,9 +1,11 @@
 package com.musichoarder.nativeaudio;
 
+import android.os.Process;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.session.LibraryResult;
 import androidx.media3.session.MediaLibraryService;
@@ -69,6 +71,27 @@ final class MediaLibraryBrowseCallback implements MediaLibraryService.MediaLibra
         if (ownsExecutor) {
             executor.shutdownNow();
         }
+    }
+
+    @NonNull
+    @Override
+    public MediaSession.ConnectionResult onConnect(
+        @NonNull MediaSession session,
+        @NonNull MediaSession.ControllerInfo controller
+    ) {
+        boolean carController = controller.isTrusted()
+            && (session.isAutomotiveController(controller) || session.isAutoCompanionController(controller));
+        if (controller.getUid() == Process.myUid() || carController) {
+            return new MediaSession.ConnectionResult.AcceptedResultBuilder(session).build();
+        }
+        // Keep transport commands available without granting catalog access or queue resolution.
+        return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS)
+            .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                .build())
+            .build();
     }
 
     @NonNull

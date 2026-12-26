@@ -6,11 +6,15 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.net.Uri;
+import android.os.Bundle;
+import android.os.Process;
 import androidx.annotation.OptIn;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.session.LibraryResult;
 import androidx.media3.session.MediaSession;
+import androidx.media3.session.SessionCommand;
 import com.google.common.collect.ImmutableList;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -61,6 +65,49 @@ public class MediaLibraryBrowseCallbackTest {
     public void tearDown() throws Exception {
         executor.shutdownNow();
         server.shutdown();
+    }
+
+    @Test
+    public void browsingAndQueueResolutionAreLimitedToTheAppAndTrustedCarControllers() {
+        CarLibraryRepository repo = new CarLibraryRepository(
+            new OkHttpClient(), () -> null, () -> DownloadStore.Snapshot.empty(0), emptyFileResolver()
+        );
+        MediaLibraryBrowseCallback callback = new MediaLibraryBrowseCallback(repo, executor, false, null);
+        ServiceController<PlaybackService> service = Robolectric.buildService(PlaybackService.class).create();
+        try {
+            int appUid = Process.myUid();
+            MediaSession.ControllerInfo ownApp = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                service.get().getPackageName(), 1, appUid, 1, 0, false, Bundle.EMPTY
+            );
+            MediaSession session = service.get().onGetSession(ownApp);
+            assertNotNull(session);
+            MediaSession.ControllerInfo trustedCar = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                "com.google.android.projection.gearhead", 1, appUid + 1, 1, 0, true, Bundle.EMPTY
+            );
+            MediaSession.ControllerInfo otherApp = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                "com.example.controller", 1, appUid + 2, 1, 0, true, Bundle.EMPTY
+            );
+
+            for (MediaSession.ControllerInfo allowed : List.of(ownApp, trustedCar)) {
+                MediaSession.ConnectionResult result = callback.onConnect(session, allowed);
+                assertTrue(result.availableSessionCommands.contains(SessionCommand.COMMAND_CODE_LIBRARY_SEARCH));
+                assertTrue(result.availablePlayerCommands.contains(Player.COMMAND_SET_MEDIA_ITEM));
+            }
+            MediaSession.ControllerInfo untrustedCar = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                "com.google.android.projection.gearhead", 1, appUid + 3, 1, 0, false, Bundle.EMPTY
+            );
+            for (MediaSession.ControllerInfo restricted : List.of(otherApp, untrustedCar)) {
+                MediaSession.ConnectionResult result = callback.onConnect(session, restricted);
+                assertTrue(result.isAccepted);
+                assertTrue(result.availablePlayerCommands.contains(Player.COMMAND_PLAY_PAUSE));
+                assertFalse(result.availableSessionCommands.contains(SessionCommand.COMMAND_CODE_LIBRARY_SEARCH));
+                assertFalse(result.availableSessionCommands.contains(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN));
+                assertFalse(result.availablePlayerCommands.contains(Player.COMMAND_SET_MEDIA_ITEM));
+                assertFalse(result.availablePlayerCommands.contains(Player.COMMAND_CHANGE_MEDIA_ITEMS));
+            }
+        } finally {
+            service.destroy();
+        }
     }
 
     @Test
