@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import XCTest
 @testable import NativeAudioPlugin
@@ -761,6 +762,129 @@ final class NativeAudioPluginTests: XCTestCase {
         emptyHTTP.scheme = "http"
         emptyHTTP.host = ""
         XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(try XCTUnwrap(emptyHTTP.url)))
+    }
+
+    func testShellServerPluginExposesScanQrCodeMethod() {
+        let plugin = ShellServerPlugin()
+        let method = plugin.pluginMethods.first { $0.name == "scanQrCode" }
+        XCTAssertNotNil(method)
+        XCTAssertEqual(method?.returnType, CAPPluginReturnPromise)
+    }
+
+    func testShellServerQrCameraReadinessMapping() {
+        XCTAssertEqual(
+            ShellServerPlugin.qrCameraReadiness(hasCamera: false, authorizationStatus: .authorized),
+            .unavailable
+        )
+        XCTAssertEqual(
+            ShellServerPlugin.qrCameraReadiness(hasCamera: false, authorizationStatus: .notDetermined),
+            .unavailable
+        )
+        XCTAssertEqual(
+            ShellServerPlugin.qrCameraReadiness(hasCamera: true, authorizationStatus: .authorized),
+            .ready
+        )
+        XCTAssertEqual(
+            ShellServerPlugin.qrCameraReadiness(hasCamera: true, authorizationStatus: .notDetermined),
+            .requestPermission
+        )
+        XCTAssertEqual(
+            ShellServerPlugin.qrCameraReadiness(hasCamera: true, authorizationStatus: .denied),
+            .permissionDenied
+        )
+        XCTAssertEqual(
+            ShellServerPlugin.qrCameraReadiness(hasCamera: true, authorizationStatus: .restricted),
+            .permissionDenied
+        )
+    }
+
+    func testShellServerQrScanResponsePayloads() {
+        let link = "musichoarder://pair?url=https%3A%2F%2Fmusic.example.com&token=tok-123"
+        let scanned = ShellServerPlugin.qrScanResponse(for: .scanned(link))
+        XCTAssertEqual(scanned["value"] as? String, link)
+        XCTAssertNil(scanned["cancelled"])
+
+        let cancelled = ShellServerPlugin.qrScanResponse(for: .cancelled)
+        XCTAssertEqual(cancelled["cancelled"] as? Bool, true)
+        XCTAssertEqual(cancelled["action"] as? String, "close")
+
+        let paste = ShellServerPlugin.qrScanResponse(for: .pasteLink)
+        XCTAssertEqual(paste["cancelled"] as? Bool, true)
+        XCTAssertEqual(paste["action"] as? String, "paste")
+    }
+
+    private final class MockQrCaptureController: QrCaptureControlling {
+        var onPayload: ((String) -> Void)?
+        var onFailure: (() -> Void)?
+        private(set) var attachedPreview = false
+        private(set) var startCalls = 0
+        private(set) var stopCalls = 0
+
+        func attachPreview(to view: UIView) {
+            attachedPreview = true
+        }
+
+        func updatePreviewLayout(in bounds: CGRect, interfaceOrientation: UIInterfaceOrientation?) {}
+
+        func startRunning() {
+            startCalls += 1
+        }
+
+        func stopRunning() {
+            stopCalls += 1
+        }
+    }
+
+    func testQrScannerViewControllerDeliversSingleScannedPayloadAndStopsCapture() {
+        let capture = MockQrCaptureController()
+        var outcomes: [QrScanOutcome] = []
+        let controller = QrScannerViewController(capture: capture) { outcome in
+            outcomes.append(outcome)
+        }
+        controller.loadViewIfNeeded()
+
+        XCTAssertTrue(capture.attachedPreview)
+        XCTAssertEqual(controller.titleLabel.text, "Pair Device")
+        XCTAssertEqual(controller.closeButton.title(for: .normal), "Close")
+        XCTAssertEqual(controller.pasteLinkButton.configuration?.title, "Paste pairing link instead")
+
+        // Empty/whitespace payloads are ignored.
+        controller.handleDetectedPayload("   \n ")
+        XCTAssertTrue(outcomes.isEmpty)
+
+        // First valid payload stops capture and delivers once; duplicate detections are ignored.
+        let payload = "musichoarder://pair?url=https%3A%2F%2Fmusic.example.com&token=abc"
+        controller.handleDetectedPayload("  \(payload)  ")
+        controller.handleDetectedPayload("musichoarder://pair?url=https%3A%2F%2Fother.example.com&token=xyz")
+        controller.handleCloseTapped()
+
+        XCTAssertEqual(outcomes, [.scanned(payload)])
+        XCTAssertGreaterThanOrEqual(capture.stopCalls, 1)
+    }
+
+    func testQrScannerViewControllerClosePasteAndBackgroundStopCapture() {
+        let closeCapture = MockQrCaptureController()
+        var closeOutcomes: [QrScanOutcome] = []
+        let closeController = QrScannerViewController(capture: closeCapture) { outcome in
+            closeOutcomes.append(outcome)
+        }
+        closeController.loadViewIfNeeded()
+        closeController.handleBackgrounded()
+        XCTAssertEqual(closeCapture.stopCalls, 1)
+
+        closeController.handleCloseTapped()
+        XCTAssertEqual(closeOutcomes, [.cancelled])
+        XCTAssertEqual(closeCapture.stopCalls, 2)
+
+        let pasteCapture = MockQrCaptureController()
+        var pasteOutcomes: [QrScanOutcome] = []
+        let pasteController = QrScannerViewController(capture: pasteCapture) { outcome in
+            pasteOutcomes.append(outcome)
+        }
+        pasteController.loadViewIfNeeded()
+        pasteController.handlePasteLinkTapped()
+        XCTAssertEqual(pasteOutcomes, [.pasteLink])
+        XCTAssertEqual(pasteCapture.stopCalls, 1)
     }
 
     // MARK: - Crossfade & Gapless Transitions
