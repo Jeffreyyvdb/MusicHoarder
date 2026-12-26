@@ -39,7 +39,6 @@
     Radar,
     SlidersHorizontal,
     Sparkles,
-    TrendingUp,
     Users
   } from '@lucide/svelte';
 
@@ -420,18 +419,6 @@
   </GroupedList.Section>
 {/snippet}
 
-{#snippet diagnosticsSection()}
-  <GroupedList.Section>
-    <GroupedList.Row
-      href="/performance"
-      icon={TrendingUp}
-      label="Performance"
-      sublabel="Pipeline version snapshots and config diffs"
-      chevron
-    />
-  </GroupedList.Section>
-{/snippet}
-
 <!-- ───────────────────────────────── the page ───────────────────────────────── -->
 
 <svelte:window onbeforeunload={handleBeforeUnload} />
@@ -621,7 +608,16 @@
           {:else if section === 'updates'}
             {@render updatesSection()}
           {:else if section === 'diagnostics'}
-            {@render diagnosticsSection()}
+            <LazyOverlay
+              active={true}
+              load={() => import('#lib/components/settings/DiagnosticsSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(DiagnosticsSection)}
+                <DiagnosticsSection />
+              {/snippet}
+            </LazyOverlay>
           {/if}
         </div>
       </ScrollArea>
