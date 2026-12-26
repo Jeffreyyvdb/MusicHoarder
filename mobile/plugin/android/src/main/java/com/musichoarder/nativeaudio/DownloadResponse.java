@@ -20,6 +20,9 @@ final class DownloadResponse {
         FAIL
     }
 
+    /** A server that restarts or limits its callers is busy, not broken, so it gets longer than a 500. */
+    static final int MAX_BUSY_RETRIES = 10;
+
     static final class SongDisposition {
 
         final Action action;
@@ -56,10 +59,13 @@ final class DownloadResponse {
      *
      * <ul>
      *   <li>200 or 206 with {@code audio/*} or {@code application/octet-stream} → {@code ACCEPT}
+     *   <li>200 or 206 with an HTML page (a proxy's sign-in page) → {@code FAIL(AUTH)}, which the
+     *       next sign-in puts back in the queue
      *   <li>401 → {@code WAIT} (keep waiting for re-authentication)
-     *   <li>5xx or 429 while {@code attempt < maxServerRetries} → {@code RETRY}
+     *   <li>429, 502, 503 or 504 while {@code attempt < MAX_BUSY_RETRIES} → {@code RETRY}
+     *   <li>any other 5xx while {@code attempt < maxServerRetries} → {@code RETRY}
      *   <li>403 or 404 → {@code FAIL(GONE)}
-     *   <li>Anything else (including non-audio 200 responses) → {@code FAIL(SERVER)}
+     *   <li>Anything else (including other non-audio 200 responses) → {@code FAIL(SERVER)}
      * </ul>
      */
     static SongDisposition classifySong(int status, @Nullable String mimeType, int attempt, int maxServerRetries) {
@@ -68,12 +74,14 @@ final class DownloadResponse {
             if (type.startsWith("audio/") || "application/octet-stream".equals(type)) {
                 return SongDisposition.accept();
             }
-            return SongDisposition.fail(DownloadManifest.Failure.SERVER);
+            boolean page = "text/html".equals(type) || "application/xhtml+xml".equals(type);
+            return SongDisposition.fail(page ? DownloadManifest.Failure.AUTH : DownloadManifest.Failure.SERVER);
         }
         if (status == 401) {
             return SongDisposition.waitForAuth();
         }
-        if ((status >= 500 || status == 429) && attempt < maxServerRetries) {
+        boolean busy = status == 429 || status == 502 || status == 503 || status == 504;
+        if (busy ? attempt < MAX_BUSY_RETRIES : status >= 500 && attempt < maxServerRetries) {
             return SongDisposition.retry();
         }
         if (status == 403 || status == 404) {

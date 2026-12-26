@@ -154,13 +154,18 @@ public class WidgetsPlugin extends Plugin {
 
     /** Fetch every cover not already on disk, then land them and the shelf together. */
     private void download(List<Item> items, int mine) {
+        download(items, mine, new HashMap<>());
+    }
+
+    /** `landed` holds every cover asked for so far, with null for one that failed. */
+    private void download(List<Item> items, int mine, Map<String, byte[]> landed) {
         WidgetPublisher publisher = WidgetPublisher.get(getContext());
-        Map<String, byte[]> landed = new HashMap<>();
         List<String> wanted = new ArrayList<>();
         for (Item item : items) {
             if (item.artwork == null) continue;
             String name = WidgetStore.artName(item.artwork);
-            if (!publisher.store().hasArt(name) && !wanted.contains(item.artwork)) wanted.add(item.artwork);
+            if (publisher.store().hasArt(name) || landed.containsKey(item.artwork)) continue;
+            if (!wanted.contains(item.artwork)) wanted.add(item.artwork);
         }
         if (wanted.isEmpty()) {
             finish(items, mine, landed);
@@ -169,7 +174,7 @@ public class WidgetsPlugin extends Plugin {
         int[] left = { wanted.size() };
         for (String url : wanted) {
             publisher.fetchCover(url, jpeg -> {
-                if (jpeg != null) landed.put(url, jpeg);
+                landed.put(url, jpeg);
                 if (--left[0] == 0) finish(items, mine, landed);
             });
         }
@@ -179,6 +184,14 @@ public class WidgetsPlugin extends Plugin {
         if (mine != generation) return;
         WidgetPublisher publisher = WidgetPublisher.get(getContext());
         WidgetStore store = publisher.store();
+        for (Item item : items) {
+            if (item.artwork == null || landed.containsKey(item.artwork)) continue;
+            if (!store.hasArt(WidgetStore.artName(item.artwork))) {
+                // On disk when this began, and pruned since because the player moved on.
+                download(items, mine, landed);
+                return;
+            }
+        }
         List<WidgetSnapshot.ShelfItem> shelf = new ArrayList<>();
         for (Item item : items) {
             String art = null;

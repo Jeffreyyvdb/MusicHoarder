@@ -730,7 +730,7 @@ final class AudioEngine implements Player.Listener {
                 }
             }
         }
-        return buildStatePayload(
+        JSObject state = buildStatePayload(
             loadId,
             seq,
             Math.max(0, trail.size() - 1),
@@ -741,6 +741,9 @@ final class AudioEngine implements Player.Listener {
             includeTrail ? trail : null,
             upcomingUrls
         );
+        // The sleep timer stopped here with songs still to come, so nothing may start them.
+        state.put("held", endedAtTail && player.getCurrentMediaItemIndex() + 1 < player.getMediaItemCount());
+        return state;
     }
 
     static JSObject buildStatePayload(

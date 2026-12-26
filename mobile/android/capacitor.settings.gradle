@@ -3,5 +3,8 @@ include ':capacitor-android'
 project(':capacitor-android').projectDir = new File('../node_modules/@capacitor/android/capacitor')
 
 
+include ':capacitor-network'
+project(':capacitor-network').projectDir = new File('../node_modules/@capacitor/network/android')
+
 include ':musichoarder-native-audio'
 project(':musichoarder-native-audio').projectDir = new File('../plugin/android')

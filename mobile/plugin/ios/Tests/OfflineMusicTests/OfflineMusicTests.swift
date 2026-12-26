@@ -1241,6 +1241,10 @@ final class OfflineMusicTests: XCTestCase {
             DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "https://music.example.com:8443/overview"))),
             "https://music.example.com:8443"
         )
+        XCTAssertEqual(
+            DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "http://[fd00::1]:3000/overview"))),
+            "http://[fd00::1]:3000"
+        )
         XCTAssertNil(DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "capacitor://localhost"))))
 
         XCTAssertEqual(

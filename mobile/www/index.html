@@ -876,7 +876,7 @@
             error.textContent = MESSAGES.pair_link;
             return;
           }
-          pendingStartPath = null;
+          pendingStartPath = startPath; // for Continue, when this attempt fails
           connectServer(origin, startPath);
         }
 

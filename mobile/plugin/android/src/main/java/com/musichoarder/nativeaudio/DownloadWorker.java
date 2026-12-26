@@ -178,7 +178,7 @@ public final class DownloadWorker extends Worker {
                     tempFile.delete();
                     return;
                 }
-                center.commitArt(item, tempFile);
+                if (!center.commitArt(item, tempFile)) skippedArt.add(item.url);
                 tempFile = null;
             }
         } catch (IOException e) {

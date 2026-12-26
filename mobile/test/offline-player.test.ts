@@ -175,6 +175,28 @@ describe('OfflinePlayer', () => {
     expect([device.heard, device.upcoming.length]).toEqual([4, 1]);
   });
 
+  test('a sleep timer that ends with the song is not played past', () => {
+    const { device, player } = setup();
+    player.start(songs.slice(0, 3));
+    device.ended = true;
+    device.status = 'paused';
+    device.handlers.state?.({ ...device.state(), held: true });
+    expect([player.current?.id, device.heard, player.playing]).toEqual([1, 1, false]);
+  });
+
+  test('Repeat One from the web app is turned off, on a start and on a take-over', async () => {
+    const { device, player } = setup();
+    const modes: string[] = [];
+    const call = device.call.bind(device);
+    device.call = async (method: string, options?: any) => {
+      if (method === 'setRepeatMode') modes.push(options.mode);
+      return call(method, options);
+    };
+    player.start(songs.slice(0, 2));
+    await new OfflinePlayer(device, () => {}).adopt(songs);
+    expect(modes).toEqual(['off', 'off']);
+  });
+
   test('a new page takes over what plays, with what follows, less what is not on the phone', async () => {
     const { device, player } = setup();
     player.start(songs.slice(0, 5));
