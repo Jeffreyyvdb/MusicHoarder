@@ -190,6 +190,21 @@ vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => {
 
 const { default: SleepTimerSubmenu } = await import('./SleepTimerSubmenu.svelte');
 
+function extractPlainText(html: string): string {
+  let out = '';
+  let inTag = false;
+  for (const ch of html) {
+    if (ch === '<') {
+      inTag = true;
+    } else if (ch === '>') {
+      inTag = false;
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 function renderSubmenu() {
   captured.items = [];
   captured.subContentEl = null;
@@ -197,10 +212,7 @@ function renderSubmenu() {
   const result = render(SleepTimerSubmenu);
   for (const match of result.body.matchAll(/<div data-test-item="(\d+)">([\s\S]*?)<\/div>/g)) {
     const index = Number(match[1]);
-    const text = match[2]
-      .replace(/<[^>]*>/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
+    const text = extractPlainText(match[2]);
     if (captured.items[index]) {
       captured.items[index].label = text;
     }
