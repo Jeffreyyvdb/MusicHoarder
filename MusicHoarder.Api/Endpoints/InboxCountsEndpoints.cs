@@ -95,28 +95,13 @@ public static class InboxCountsEndpoints
                 .ToHashSet();
 
             var uf = new SongIdUnionFind();
-            var unioned = new HashSet<int>();
             foreach (var link in activeLinks)
             {
                 if (liveIds.Contains(link.SongIdLow) && liveIds.Contains(link.SongIdHigh))
-                {
                     uf.Union(link.SongIdLow, link.SongIdHigh);
-                    unioned.Add(link.SongIdLow);
-                    unioned.Add(link.SongIdHigh);
-                }
             }
 
-            var clusterSizes = new Dictionary<int, int>();
-            foreach (var id in unioned)
-            {
-                var root = uf.Find(id);
-                clusterSizes[root] = clusterSizes.GetValueOrDefault(root) + 1;
-            }
-
-            foreach (var size in clusterSizes.Values)
-            {
-                if (size >= 2) dupes++;
-            }
+            dupes = uf.Clusters().Count(cluster => cluster.Count >= 2);
         }
 
         var ai = await db.SongQualityGrades
