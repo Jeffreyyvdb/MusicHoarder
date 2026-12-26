@@ -29,6 +29,7 @@
   // The sheet closes before its action runs, as an iOS action sheet does, so the sheet or page
   // the action opens is the only thing on screen.
   function pick(action: RowAction) {
+    if (action.disabled) return;
     open = false;
     action.run();
   }
@@ -58,7 +59,8 @@
                 aria-hidden="true"
                 class={cn(
                   'size-5',
-                  action.destructive ? 'text-destructive-text' : 'text-muted-foreground'
+                  action.destructive ? 'text-destructive-text' : 'text-muted-foreground',
+                  action.busy && 'animate-spin motion-reduce:animate-none'
                 )}
               />
             {/snippet}

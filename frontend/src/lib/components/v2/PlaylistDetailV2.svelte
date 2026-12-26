@@ -51,7 +51,7 @@
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
   import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
   import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
-  import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
+  import { canBrowserDownload, downloadWithPreflight } from '#lib/browser-download.ts';
   import { getPlaylistDownloadUrl, getPlaylistExportUrl, toPlayerSong } from '#lib/media-urls.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
@@ -586,15 +586,47 @@
     }
   }
   const browserDownloadsEnabled = $derived(canBrowserDownload(page.data.user, online));
+  let zipBusy = $state(false);
+  let zipErrorPlaylistId = $state<number | null>(null);
+  let exportBusy = $state<'m3u8' | 'csv' | null>(null);
+  const zipError = $derived(playlist !== null && zipErrorPlaylistId === playlist.id);
 
-  function downloadPlaylistZip() {
-    if (!playlist) return;
-    triggerBrowserDownload(getPlaylistDownloadUrl(playlist.id));
+  async function downloadPlaylistZip() {
+    if (!playlist || zipBusy) return;
+    const targetId = playlist.id;
+    const targetName = playlist.name;
+    zipBusy = true;
+    if (zipErrorPlaylistId === targetId) zipErrorPlaylistId = null;
+    try {
+      const result = await downloadWithPreflight(getPlaylistDownloadUrl(targetId), {
+        kind: 'playlist-zip',
+        label: targetName,
+        fallbackAction: {
+          label: 'Export M3U8',
+          onClick: () => void exportPlaylist('m3u8')
+        },
+        onRetry: () => void downloadPlaylistZip()
+      });
+      if (!result.ok) {
+        zipErrorPlaylistId = targetId;
+      }
+    } finally {
+      zipBusy = false;
+    }
   }
 
-  function exportPlaylist(format: 'm3u8' | 'csv') {
-    if (!playlist) return;
-    triggerBrowserDownload(getPlaylistExportUrl(playlist.id, format));
+  async function exportPlaylist(format: 'm3u8' | 'csv') {
+    if (!playlist || exportBusy !== null) return;
+    exportBusy = format;
+    try {
+      await downloadWithPreflight(getPlaylistExportUrl(playlist.id, format), {
+        kind: 'playlist-export',
+        label: `${playlist.name} (${format.toUpperCase()})`,
+        onRetry: () => void exportPlaylist(format)
+      });
+    } finally {
+      exportBusy = null;
+    }
   }
 </script>
 
@@ -617,12 +649,21 @@
       <Button
         variant="gray"
         size="icon-lg"
-        class="size-11 shrink-0 rounded-full"
+        class={cn('size-11 shrink-0 rounded-full', zipError && 'ring-destructive/80 ring-2')}
         aria-label="Download {playlist.name} as ZIP"
-        title="Download ZIP"
-        onclick={downloadPlaylistZip}
+        busy={zipBusy}
+        title={zipBusy
+          ? 'Checking ZIP…'
+          : zipError
+            ? 'Download ZIP (limit or server error)'
+            : 'Download ZIP'}
+        onclick={() => void downloadPlaylistZip()}
       >
-        <ArrowDownToLine class="size-5" aria-hidden="true" />
+        {#if zipBusy}
+          <Loader2 class="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        {:else}
+          <ArrowDownToLine class="size-5" aria-hidden="true" />
+        {/if}
       </Button>
     {/if}
   {/if}
@@ -658,14 +699,32 @@
     {/if}
     {#if browserDownloadsEnabled && songs.length > 0}
       <DropdownMenu.Separator />
-      <DropdownMenu.Item onSelect={downloadPlaylistZip}>
-        <ArrowDownToLine /> Download ZIP
+      <DropdownMenu.Item onSelect={() => void downloadPlaylistZip()} disabled={zipBusy}>
+        {#if zipBusy}
+          <Loader2 class="animate-spin motion-reduce:animate-none" />
+        {:else}
+          <ArrowDownToLine />
+        {/if}
+        {zipBusy ? 'Checking ZIP…' : 'Download ZIP'}
       </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => exportPlaylist('m3u8')}>
-        <FileText /> Export M3U8
+      <DropdownMenu.Item
+        onSelect={() => void exportPlaylist('m3u8')}
+        disabled={exportBusy !== null}
+      >
+        {#if exportBusy === 'm3u8'}
+          <Loader2 class="animate-spin motion-reduce:animate-none" />
+        {:else}
+          <FileText />
+        {/if}
+        {exportBusy === 'm3u8' ? 'Preparing M3U8…' : 'Export M3U8'}
       </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => exportPlaylist('csv')}>
-        <FileSpreadsheet /> Export CSV
+      <DropdownMenu.Item onSelect={() => void exportPlaylist('csv')} disabled={exportBusy !== null}>
+        {#if exportBusy === 'csv'}
+          <Loader2 class="animate-spin motion-reduce:animate-none" />
+        {:else}
+          <FileSpreadsheet />
+        {/if}
+        {exportBusy === 'csv' ? 'Preparing CSV…' : 'Export CSV'}
       </DropdownMenu.Item>
     {/if}
     {#if playlistsStore.canExport}

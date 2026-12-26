@@ -39,7 +39,8 @@ internal sealed class ZipArchiveStreamResult(
         bool includeArtist,
         string collection,
         MusicEnricherOptions options,
-        ZipDownloadConcurrencyGate? gate)
+        ZipDownloadConcurrencyGate? gate,
+        bool preflight = false)
     {
         var entries = new List<ZipTrackEntry>();
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -72,7 +73,43 @@ internal sealed class ZipArchiveStreamResult(
         if (entries.Count == 0)
             return Results.NotFound(new { message = $"No downloadable audio files found for this {collection}." });
 
-        return ValidateLimits(entries, options) ?? new ZipArchiveStreamResult(archiveFileName, entries, gate);
+        if (ValidateLimits(entries, options) is { } limitError)
+            return limitError;
+
+        if (preflight)
+        {
+            if (gate is not null && !gate.HasAvailableSlot())
+                return BusyResult();
+
+            long totalBytes = 0;
+            foreach (var entry in entries)
+                totalBytes += entry.ByteSize;
+
+            return Results.Ok(new
+            {
+                fileName = archiveFileName,
+                trackCount = entries.Count,
+                byteSize = totalBytes,
+            });
+        }
+
+        return new ZipArchiveStreamResult(archiveFileName, entries, gate);
+    }
+
+    internal static IResult BusyResult() => new ZipBusyResult();
+
+    private sealed class ZipBusyResult : IResult, IStatusCodeHttpResult
+    {
+        public int? StatusCode => StatusCodes.Status503ServiceUnavailable;
+
+        public Task ExecuteAsync(HttpContext httpContext)
+        {
+            httpContext.Response.Headers.RetryAfter = "5";
+            var busy = Results.Problem(
+                detail: "Too many ZIP downloads are currently in progress. Please try again shortly.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+            return busy.ExecuteAsync(httpContext);
+        }
     }
 
     /// <summary>
@@ -127,11 +164,7 @@ internal sealed class ZipArchiveStreamResult(
             lease = await gate.TryAcquireAsync(acquireTimeout ?? DefaultAcquireTimeout, ct);
             if (lease is null)
             {
-                httpContext.Response.Headers.RetryAfter = "5";
-                var busy = Results.Problem(
-                    detail: "Too many ZIP downloads are currently in progress. Please try again shortly.",
-                    statusCode: StatusCodes.Status503ServiceUnavailable);
-                await busy.ExecuteAsync(httpContext);
+                await BusyResult().ExecuteAsync(httpContext);
                 return;
             }
         }
