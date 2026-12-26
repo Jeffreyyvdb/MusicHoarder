@@ -444,6 +444,7 @@ final class AudioEngine implements Player.Listener {
         int index = player.getCurrentMediaItemIndex();
         boolean usable = loaded && player.getPlaybackState() != Player.STATE_IDLE && position < 0.01;
         loaded = true;
+        downloads.setCurrentlyPlayingUrl(track.url);
         if (usable && index + 1 < player.getMediaItemCount() && player.getMediaItemAt(index + 1).mediaId.equals(track.url)) {
             // The track asked for is the one already waiting behind the current one: step onto
             // it, buffered as it is, instead of loading it again.
@@ -459,7 +460,6 @@ final class AudioEngine implements Player.Listener {
             if (index > 0) player.removeMediaItems(0, index);
         } else {
             player.setMediaItem(resolveMediaItem(track), Math.round(position * 1000));
-            downloads.setCurrentlyPlayingUrl(track.url);
             player.prepare();
         }
         // A song that was already there can have been queued with another gain.
