@@ -201,6 +201,7 @@ for file in "${changed[@]}"; do
       add_script_test "scripts/test-check-dockerfile-pinning.sh"
       add_script_test "scripts/test-check-looping-verify-parity.sh"
       add_script_test "scripts/test-aspire-deploy-paths.sh"
+      add_script_test "scripts/test-dotnet-test-shard.sh"
       ;;
     scripts/lib/yaml-text.sh)
       check_workflow_permissions=1
@@ -277,6 +278,13 @@ for file in "${changed[@]}"; do
       ;;
     scripts/check-aspire-deploy-paths.sh|scripts/test-aspire-deploy-paths.sh)
       add_script_test "scripts/test-aspire-deploy-paths.sh"
+      ;;
+    scripts/dotnet-test-shard.sh)
+      check_looping_verify_parity=1
+      add_script_test "scripts/test-dotnet-test-shard.sh"
+      ;;
+    scripts/test-dotnet-test-shard.sh)
+      add_script_test "scripts/test-dotnet-test-shard.sh"
       ;;
     .githooks/pre-push|scripts/lint-shell-and-workflows.sh|scripts/test-pre-push.sh)
       add_script_test "scripts/test-pre-push.sh"
