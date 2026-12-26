@@ -5,7 +5,7 @@
   import { holdAppInert } from '#lib/actions/inert-app.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { keepOpenForToasts } from '#lib/components/ui/sonner/index.ts';
+  import { keepOpenForToasts } from '#lib/components/ui/sonner/keep-open.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
