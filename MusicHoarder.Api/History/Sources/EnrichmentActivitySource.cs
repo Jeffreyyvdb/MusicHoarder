@@ -49,7 +49,8 @@ public sealed class EnrichmentActivitySource(MusicHoarderDbContext db) : IActivi
             enriched
                 .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched && !approvedIds.Contains(s.Id))
                 .Select(s => new ActivityItem(
-                    s.Id, s.Title, s.Album, s.AlbumArtist, s.At, ConfidenceOf(s.MatchConfidence)) { TrackArtist = s.Artist }),
+                    s.Id, s.Title, s.Album, s.AlbumArtist, s.At, ConfidenceOf(s.MatchConfidence))
+                { TrackArtist = s.Artist }),
             rows => $"Identified {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}"));
 
         summaries.AddRange(ActivityText.GroupByAlbumDay(
@@ -66,7 +67,8 @@ public sealed class EnrichmentActivitySource(MusicHoarderDbContext db) : IActivi
             enriched
                 .Where(s => s.EnrichmentStatus == EnrichmentStatus.Failed)
                 .Select(s => new ActivityItem(
-                    s.Id, s.Title, s.Album, s.AlbumArtist, s.At, ActivityText.Clip(s.EnrichmentError)) { TrackArtist = s.Artist }),
+                    s.Id, s.Title, s.Album, s.AlbumArtist, s.At, ActivityText.Clip(s.EnrichmentError))
+                { TrackArtist = s.Artist }),
             rows => $"Could not identify {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
             rows => ActivityText.Clip(rows[0].Detail)));
 

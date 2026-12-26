@@ -260,7 +260,8 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
                 },
                 detail: ActivityText.Clip(rows[0].Error),
                 items: rows.Select(r => new ActivityItem(
-                    r.SongId, r.Title, r.Album, r.AlbumArtist, r.At, ActivityText.Clip(r.Error)) { TrackArtist = r.Artist }).ToList()));
+                    r.SongId, r.Title, r.Album, r.AlbumArtist, r.At, ActivityText.Clip(r.Error))
+                { TrackArtist = r.Artist }).ToList()));
         }
 
         return summaries;

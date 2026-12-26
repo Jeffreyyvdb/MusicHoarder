@@ -46,7 +46,8 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
                 .Where(s => s.LyricsStatus == LyricsStatus.Fetched)
                 .Select(s => new ActivityItem(
                     s.Id, s.Title, s.Album, s.AlbumArtist, s.At,
-                    s.HasSynced ? SyncedDetail : "Plain lyrics only") { TrackArtist = s.Artist }),
+                    s.HasSynced ? SyncedDetail : "Plain lyrics only")
+                { TrackArtist = s.Artist }),
             rows => rows.All(r => r.Detail == SyncedDetail)
                 ? $"Added synced lyrics to {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}"
                 : $"Added lyrics to {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
@@ -122,7 +123,8 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
             rows
                 .Where(r => r.LyricsSyncStatus == LyricsSyncStatus.Suspect)
                 .Select(r => new ActivityItem(
-                    r.Id, r.Title, r.Album, r.AlbumArtist, r.At, ActivityText.Clip(r.LyricsSyncIssue)) { TrackArtist = r.Artist }),
+                    r.Id, r.Title, r.Album, r.AlbumArtist, r.At, ActivityText.Clip(r.LyricsSyncIssue))
+                { TrackArtist = r.Artist }),
             g => $"Lyric timing looks wrong on {ActivityText.Plural(g.Count, "track")} of {ActivityText.Quote(g[0].Album)}",
             g => ActivityText.Clip(g[0].Detail) ?? "Probably an LRC written for a different recording"));
 
@@ -188,7 +190,8 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
             rows
                 .Where(r => r.TranscriptionStatus == TranscriptionStatus.Failed)
                 .Select(r => new ActivityItem(
-                    r.Id, r.Title, r.Album, r.AlbumArtist, r.At, ActivityText.Clip(r.TranscriptionError)) { TrackArtist = r.Artist }),
+                    r.Id, r.Title, r.Album, r.AlbumArtist, r.At, ActivityText.Clip(r.TranscriptionError))
+                { TrackArtist = r.Artist }),
             g => $"AI transcription failed for {ActivityText.Plural(g.Count, "track")} of {ActivityText.Quote(g[0].Album)}",
             g => ActivityText.Clip(g[0].Detail)));
 
@@ -215,7 +218,8 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
         return ActivityText.GroupByAlbumDay(
             ActivityCategory.Lyrics, "lyrics-translated", ActivityTint.Info,
             rows.Select(r => new ActivityItem(
-                r.Id, r.Title, r.Album, r.AlbumArtist, r.At, r.DetectedLyricsLanguage) { TrackArtist = r.Artist }),
+                r.Id, r.Title, r.Album, r.AlbumArtist, r.At, r.DetectedLyricsLanguage)
+            { TrackArtist = r.Artist }),
             g => $"Translated the lyrics of {ActivityText.Plural(g.Count, "track")} of {ActivityText.Quote(g[0].Album)}",
             g => g[0].Detail is { } lang ? $"Translated from {lang}" : null).ToList();
     }
