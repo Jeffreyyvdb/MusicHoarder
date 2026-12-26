@@ -13,7 +13,7 @@
     tabpanelProps,
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
-  import { keepOpenForToasts } from '#lib/components/ui/sonner/index.ts';
+  import { keepOpenForToasts } from '#lib/components/ui/sonner/keep-open.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import { Textarea } from '#lib/components/ui/textarea/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';

@@ -730,19 +730,14 @@
     style:transform={offset ? `translateY(${offset}px)` : undefined}
     {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
   >
-    {#if !compact}
+    {#if !compact && selecting}
       <button
         type="button"
         role="checkbox"
         aria-checked={isChecked}
         aria-label="Select {titleOf(song)}"
         onclick={(e) => selection.handleCheckboxClick(song.id, index, e)}
-        class={cn(
-          'focus-visible:ring-ring ml-2 grid size-6 shrink-0 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-          selecting || isChecked
-            ? 'opacity-100'
-            : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
-        )}
+        class="focus-visible:ring-ring ml-2 grid size-6 shrink-0 place-items-center rounded focus-visible:ring-2 focus-visible:outline-hidden"
       >
         <span
           class={cn(
