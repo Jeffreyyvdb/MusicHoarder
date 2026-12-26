@@ -182,7 +182,13 @@ jobs:
     name: Deploy preview stack
     needs: [preflight, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Serialize preview deploys across PRs so concurrent runs do not race past PREVIEW_MAX_STACKS
+    # or pile onto Dokploy's single-threaded worker. Workflow-level concurrency above stays per-PR.
+    concurrency:
+      group: pr-preview-deploy
+      cancel-in-progress: false
+    # Exceeds scripts/dokploy-preview.sh worst-case deploy (20m) + readiness (10m) + rollback (~8m) + steps.
+    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: write
