@@ -760,6 +760,9 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => e.DownloadedSourceId).HasFilter("\"DownloadedSourceId\" IS NOT NULL");
             entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAtUtc });
             entity.HasIndex(e => new { e.OwnerUserId, e.UpdatedAtUtc });
+            // Legacy synced playlist exports page a source's introduced tracks by SpotifyAddedAtUtc and Id.
+            entity.HasIndex(e => new { e.OwnerUserId, e.WishlistSourceId, e.SpotifyAddedAtUtc, e.Id }, "IX_WishlistItems_Owner_Source_SpotifyAddedAt_Id")
+                .HasFilter("\"WishlistSourceId\" IS NOT NULL");
 
             // Removing a source keeps already-acquired tracks (the FK just nulls out).
             entity.HasOne(e => e.WishlistSource)
@@ -1096,6 +1099,8 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.ConversationId, e.CreatedAtUtc });
             // "Has this share already been put in this person's chats?"
             entity.HasIndex(e => new { e.ShareId, e.VisibleToUserId });
+            // Account data exports page a user's sent messages in Id order across conversations.
+            entity.HasIndex(e => new { e.SenderUserId, e.Id });
 
             entity.HasOne(e => e.Conversation)
                 .WithMany(c => c.Messages)

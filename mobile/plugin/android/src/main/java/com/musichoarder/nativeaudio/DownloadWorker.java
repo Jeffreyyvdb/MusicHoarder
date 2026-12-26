@@ -124,8 +124,8 @@ public final class DownloadWorker extends Worker {
                 center.haltQueueForSpace();
                 return Result.failure();
             }
-            // If Wi-Fi dropped mid-transfer, leave the song waiting and let WorkManager resume on Wi-Fi.
-            if (!center.isUnmeteredNetworkNow()) {
+            // If the allowed network dropped mid-transfer, leave the song waiting and let WorkManager resume.
+            if (!center.isAllowedNetworkNow()) {
                 return pause(center, null);
             }
             center.recordSongFailure(item, DownloadManifest.Failure.NETWORK);

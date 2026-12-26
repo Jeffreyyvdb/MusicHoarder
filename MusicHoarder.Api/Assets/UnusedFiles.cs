@@ -68,7 +68,7 @@ public sealed class UnusedFiles(
     TimeProvider time,
     ILogger<UnusedFiles> logger)
 {
-    /// <summary>Files per claim: every link and download waits while one batch is checked and deleted.</summary>
+    /// <summary>Files per batch: claim-and-mark and finalize run under the global claim; disk unlinks run lock-free.</summary>
     internal const int DeleteBatchSize = 50;
 
     /// <summary>How long after its mark a file that is still there was left by a deletion that stopped.</summary>
@@ -319,10 +319,10 @@ public sealed class UnusedFiles(
         if (left.Count == 0)
             return;
 
-        // A deletion holds the claim from its marks to its deletes: what is still marked and there now stayed.
+        // A deletion holds either the claim or a per-path deletion reservation from its marks to its finalize.
         using var claim = await AudioAssetRegistry.ClaimAsync(ct);
         var assets = await db.AudioAssets.Where(a => left.Contains(a.Id) && a.PurgedAtUtc < before).ToListAsync(ct);
-        foreach (var asset in assets.Where(IsOnDisk))
+        foreach (var asset in assets.Where(a => !PathsOf(a).Any(AudioAssetRegistry.IsDeleteReserved) && IsOnDisk(a)))
             asset.PurgedAtUtc = null;
         await db.SaveChangesAsync(ct);
     }
@@ -362,10 +362,19 @@ public sealed class UnusedFiles(
     }
 
     /// <summary>
-    /// Deletes the files that are still unused. Each batch runs under <see cref="AudioAssetRegistry.ClaimAsync"/>,
-    /// so nothing in this process can start using a file in between. A rolling deploy runs a second process for
-    /// a while, which does not share that claim, so the order is: check, save the purge marks, check again, and
-    /// only then delete. A file the second check finds in use loses its mark and stays.
+    /// Deletes the files that are still unused. Each batch runs in three phases so slow disk unlinks never
+    /// stall unrelated writers behind <see cref="AudioAssetRegistry.ClaimAsync"/>:
+    /// <list type="number">
+    /// <item>Under <see cref="AudioAssetRegistry.ClaimAsync"/>: check candidates, save purge marks, check
+    /// again (for rolling-deploy safety where a second process does not share the in-process claim), revert
+    /// any candidate that became in use, and reserve the surviving paths via
+    /// <see cref="AudioAssetRegistry.ReserveDeletePaths"/> before releasing the claim.</item>
+    /// <item>Outside <see cref="AudioAssetRegistry.ClaimAsync"/> (while holding the per-path reservation):
+    /// unlink the files on disk with <see cref="TryDelete"/>.</item>
+    /// <item>Under <see cref="AudioAssetRegistry.ClaimAsync"/> (still holding the per-path reservation):
+    /// clear purge marks on failed deletes, finalize succeeded rows, and save with
+    /// <see cref="CancellationToken.None"/>; only then release the per-path reservation.</item>
+    /// </list>
     /// <para>
     /// What remains: another process that starts to use a file after the second check, while this batch is
     /// being deleted, and that looked at the file or its mark before then, ends up with a row without a file.
@@ -379,44 +388,88 @@ public sealed class UnusedFiles(
         var roots = DeletableRoots.From(options.Value, syncOptions.CurrentValue);
         foreach (var batch in files.Distinct().Chunk(DeleteBatchSize))
         {
-            using var claim = await AudioAssetRegistry.ClaimAsync(ct);
-            db.ChangeTracker.Clear();
-            var (candidates, replaced) = await CandidatesAsync(batch, ct);
-            tally.Failed += replaced;
-            tally.Failed += candidates.RemoveAll(c => !c.Paths.All(roots.Allows));
-            var unused = await StillUnusedAsync(candidates, ct);
-            tally.InUse += candidates.RemoveAll(c => !unused.Contains(c.File));
-
-            var now = time.GetUtcNow().UtcDateTime;
-            foreach (var candidate in candidates)
-                candidate.Mark(now);
-            await db.SaveChangesAsync(ct);
-
-            // Not the request's token from here: the marks have to end as true or be taken back.
-            unused = await StillUnusedAsync(candidates, CancellationToken.None);
-            foreach (var candidate in candidates)
+            // Phase 1: Claim-and-mark under the global asset claim, then reserve surviving paths before releasing.
+            List<Candidate> toDelete;
+            DateTime now;
+            IDisposable deleteReservation;
+            using (await AudioAssetRegistry.ClaimAsync(ct))
             {
-                if (!unused.Contains(candidate.File))
+                db.ChangeTracker.Clear();
+                var (candidates, replaced) = await CandidatesAsync(batch, ct);
+                tally.Failed += replaced;
+                tally.Failed += candidates.RemoveAll(c => !c.Paths.All(roots.Allows));
+                var unused = await StillUnusedAsync(candidates, ct);
+                tally.InUse += candidates.RemoveAll(c => !unused.Contains(c.File));
+
+                if (candidates.Count == 0)
+                    continue;
+
+                now = time.GetUtcNow().UtcDateTime;
+                foreach (var candidate in candidates)
+                    candidate.Mark(now);
+                await db.SaveChangesAsync(ct);
+
+                // Not the request's token from here: the marks have to end as true or be taken back.
+                unused = await StillUnusedAsync(candidates, CancellationToken.None);
+                toDelete = new List<Candidate>(candidates.Count);
+                var revertedInUse = false;
+                foreach (var candidate in candidates)
                 {
-                    candidate.Mark(null);
-                    tally.InUse++;
+                    if (!unused.Contains(candidate.File))
+                    {
+                        candidate.Mark(null);
+                        tally.InUse++;
+                        revertedInUse = true;
+                    }
+                    else
+                    {
+                        toDelete.Add(candidate);
+                    }
                 }
-                else if (!TryDelete(candidate.Paths, out var bytes))
+
+                if (revertedInUse)
+                    await db.SaveChangesAsync(CancellationToken.None);
+
+                if (toDelete.Count == 0)
+                    continue;
+
+                deleteReservation = AudioAssetRegistry.ReserveDeletePaths(toDelete.SelectMany(c => c.Paths));
+            }
+
+            // Phase 2 & 3: Hold the per-path deletion reservation across lock-free disk unlinks and the
+            // short finalize commit under ClaimAsync so no concurrent writer revives or overwrites an
+            // in-flight path before TryDelete and the final save finish.
+            using (deleteReservation)
+            {
+                var results = new List<(Candidate Candidate, bool Deleted, long Bytes)>(toDelete.Count);
+                foreach (var candidate in toDelete)
                 {
-                    candidate.Mark(null);
-                    tally.Failed++;
+                    var deleted = TryDelete(candidate.Paths, out var bytes);
+                    results.Add((candidate, deleted, bytes));
                 }
-                else
+
+                using (await AudioAssetRegistry.ClaimAsync(CancellationToken.None))
                 {
-                    foreach (var asset in candidate.Assets)
-                        AudioAssetRegistry.UnmarkLeft(asset, asset.StoragePath);
-                    foreach (var video in candidate.Videos)
-                        video.MarkPurged(now);
-                    tally.Deleted++;
-                    tally.Bytes += bytes;
+                    foreach (var (candidate, deleted, bytes) in results)
+                    {
+                        if (!deleted)
+                        {
+                            candidate.Mark(null);
+                            tally.Failed++;
+                        }
+                        else
+                        {
+                            foreach (var asset in candidate.Assets)
+                                AudioAssetRegistry.UnmarkLeft(asset, asset.StoragePath);
+                            foreach (var video in candidate.Videos)
+                                video.MarkPurged(now);
+                            tally.Deleted++;
+                            tally.Bytes += bytes;
+                        }
+                    }
+                    await db.SaveChangesAsync(CancellationToken.None);
                 }
             }
-            await db.SaveChangesAsync(CancellationToken.None);
         }
         db.ChangeTracker.Clear();
         logger.LogInformation(

@@ -4,6 +4,10 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { Input } from '#lib/components/ui/input/index.ts';
+  import { nativeSelectVariants } from '#lib/components/ui/native-select/index.ts';
+  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
+  import { cn } from '#lib/utils.js';
   import {
     previewSmartPlaylist,
     type SmartPlaylistPreviewResponse,
@@ -16,7 +20,6 @@
     type SmartRuleSortDirection
   } from '#lib/api/playlists.ts';
   import { formatDuration } from '#lib/formatters.ts';
-  import { trackCountLabel } from '#lib/playlists.ts';
   import {
     addConditionToGroup,
     addSubgroupToGroup,
@@ -27,8 +30,10 @@
     fieldDefinition,
     formatGroupLabel,
     MAX_SMART_CONDITIONS,
+    MAX_SMART_RELATIVE_DAYS,
     MAX_SMART_RESULT_LIMIT,
     MAX_SMART_RULE_DEPTH,
+    MAX_SMART_STRING_LENGTH,
     normalizeDraftForApi,
     operatorDefinition,
     operatorsForField,
@@ -122,6 +127,19 @@
       : undefined
   );
   const canSave = $derived(!saving && name.trim().length > 0 && draftValidationError === null);
+  const previewTotalMatchCount = $derived(
+    preview ? (preview.totalMatchCount ?? preview.matchCount) : 0
+  );
+  const previewIncludedCount = $derived(
+    preview ? (preview.includedCount ?? preview.matchCount) : 0
+  );
+  const isPreviewCapped = $derived(
+    preview != null && previewTotalMatchCount > previewIncludedCount
+  );
+
+  function matchCountLabel(count: number): string {
+    return `${count.toLocaleString()} ${count === 1 ? 'match' : 'matches'}`;
+  }
 
   // Live debounced preview whenever the draft rules change while the sheet is open.
   $effect(() => {
@@ -263,7 +281,7 @@
           aria-label={`Match mode for ${groupLabel}`}
           value={group.match}
           onchange={(e) => onMatchChange(path, e.currentTarget.value as SmartRuleMatch)}
-          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs font-medium focus-visible:ring-2 focus-visible:outline-hidden"
+          class={cn(nativeSelectVariants({ size: 'sm' }), 'font-medium')}
         >
           <option value="all">all (AND)</option>
           <option value="any">any (OR)</option>
@@ -322,7 +340,7 @@
                   onclick={() => onRemoveNode(path, idx)}
                   data-smart-remove-node={nodeKey}
                   aria-label={`Remove group ${idx + 1} in ${groupLabel}`}
-                  class="text-muted-foreground hover:text-destructive h-9 gap-1 px-2 text-xs"
+                  class="text-muted-foreground hover:text-destructive-text h-9 gap-1 px-2 text-xs"
                 >
                   <Trash2 class="size-3.5" aria-hidden="true" />
                   Remove group
@@ -352,7 +370,7 @@
                 const next = e.currentTarget.value as SmartRuleField;
                 changeCondition(path, idx, (node) => changeConditionField(node, next));
               }}
-              class="border-input bg-background focus-visible:ring-ring h-9 min-w-[120px] flex-1 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden sm:flex-none"
+              class={cn(nativeSelectVariants({ size: 'sm' }), 'min-w-[120px] flex-1 sm:flex-none')}
             >
               {#each SMART_FIELDS as f (f.value)}
                 <option value={f.value}>{f.label}</option>
@@ -366,7 +384,7 @@
                 const next = e.currentTarget.value as SmartRuleOperator;
                 changeCondition(path, idx, (node) => changeConditionOperator(node, next));
               }}
-              class="border-input bg-background focus-visible:ring-ring h-9 min-w-[130px] flex-1 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden sm:flex-none"
+              class={cn(nativeSelectVariants({ size: 'sm' }), 'min-w-[130px] flex-1 sm:flex-none')}
             >
               {#each ops as o (o.value)}
                 <option value={o.value}>{o.label}</option>
@@ -375,13 +393,15 @@
 
             {#if opDef.needsValue && opDef.valueMode}
               {@const mode = opDef.valueMode}
-              <input
+              <Input
                 type={mode === 'date'
                   ? 'date'
                   : mode === 'number' || mode === 'days'
                     ? 'number'
                     : 'text'}
                 min={mode === 'days' ? 1 : mode === 'number' ? 0 : undefined}
+                max={mode === 'days' ? MAX_SMART_RELATIVE_DAYS : undefined}
+                maxlength={mode === 'text' ? MAX_SMART_STRING_LENGTH : undefined}
                 value={node.value ?? ''}
                 placeholder={mode === 'days' ? '30' : (fieldDef.placeholder ?? 'Value')}
                 aria-label={`Value for ${fieldDef.label} rule ${idx + 1} in ${groupLabel}`}
@@ -391,7 +411,7 @@
                   const value = parseValue(e.currentTarget.value, mode);
                   changeCondition(path, idx, (node) => ({ ...node, value }));
                 }}
-                class="border-input bg-background placeholder:text-muted-foreground focus-visible:ring-ring h-9 min-w-[120px] flex-1 rounded-md border px-2.5 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+                class="h-9 w-auto min-w-[120px] flex-1 rounded-md px-2.5 text-xs md:h-9 md:text-xs"
               />
               {#if fieldError && fieldError !== draftValidationError}
                 <span id={fieldErrorId} class="sr-only">{fieldError}</span>
@@ -407,7 +427,7 @@
                 data-smart-remove-node={nodeKey}
                 aria-label={`Remove rule ${idx + 1} in ${groupLabel}`}
                 title="Remove rule"
-                class="text-muted-foreground hover:text-destructive size-9 shrink-0"
+                class="text-muted-foreground hover:text-destructive-text size-9 shrink-0"
               >
                 <Trash2 class="size-4" aria-hidden="true" />
               </Button>
@@ -444,7 +464,7 @@
     {#if saveError}
       <p
         role="alert"
-        class="bg-destructive/10 text-destructive rounded-lg px-3 py-2 text-xs font-medium"
+        class="bg-destructive/10 dark:bg-destructive/12 text-destructive-text rounded-lg px-3 py-2 text-xs font-medium"
       >
         {saveError}
       </p>
@@ -488,7 +508,7 @@
           id="smart-sort-field"
           value={rules.sortBy ?? 'acquiredAtUtc'}
           onchange={(e) => (rules = { ...rules, sortBy: e.currentTarget.value as SmartRuleField })}
-          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+          class={nativeSelectVariants({ size: 'sm' })}
         >
           {#each SMART_FIELDS as f (f.value)}
             <option value={f.value}>{f.label}</option>
@@ -500,7 +520,7 @@
           value={rules.sortDirection ?? 'desc'}
           onchange={(e) =>
             (rules = { ...rules, sortDirection: e.currentTarget.value as SmartRuleSortDirection })}
-          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+          class={nativeSelectVariants({ size: 'sm' })}
         >
           <option value="desc">Descending</option>
           <option value="asc">Ascending</option>
@@ -509,15 +529,21 @@
 
       <div class="flex flex-wrap items-center gap-2">
         <label class="flex min-h-9 cursor-pointer items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            bind:checked={limitEnabled}
-            class="border-input accent-primary size-4 rounded"
-          />
+          <span class="relative inline-flex size-4 shrink-0 items-center justify-center">
+            <input
+              type="checkbox"
+              bind:checked={limitEnabled}
+              class="focus-ring peer absolute inset-0 cursor-pointer appearance-none rounded-[4px]"
+            />
+            <SelectionCheckbox
+              checked={limitEnabled}
+              class={cn('pointer-events-none', !limitEnabled && 'peer-hover:border-foreground')}
+            />
+          </span>
           <span>Limit tracks</span>
         </label>
         {#if limitEnabled}
-          <input
+          <Input
             type="number"
             min={1}
             max={MAX_SMART_RESULT_LIMIT}
@@ -525,7 +551,7 @@
             aria-label="Maximum number of tracks"
             aria-invalid={limitValidationError ? 'true' : undefined}
             aria-describedby={limitDescribedBy}
-            class="border-input bg-background focus-visible:ring-ring h-9 w-24 rounded-md border px-2.5 text-xs tabular-nums focus-visible:ring-2 focus-visible:outline-hidden"
+            class="h-9 w-24 rounded-md px-2.5 text-xs tabular-nums md:h-9 md:text-xs"
           />
           {#if limitValidationError && limitValidationError !== draftValidationError}
             <span id={limitErrorId} class="sr-only">{limitValidationError}</span>
@@ -535,7 +561,7 @@
       </div>
     </div>
 
-    <div class="border-border bg-muted flex flex-col gap-2.5 rounded-xl border p-3">
+    <div class="border-border bg-card flex flex-col gap-2.5 rounded-xl border p-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 text-xs font-semibold">
           <Sparkles class="text-primary size-3.5" aria-hidden="true" />
@@ -551,7 +577,11 @@
           {:else if previewLoading}
             Checking library…
           {:else if preview}
-            {trackCountLabel(preview.matchCount)} matched
+            {#if isPreviewCapped}
+              {matchCountLabel(previewTotalMatchCount)} · capped at {previewIncludedCount.toLocaleString()}
+            {:else}
+              {matchCountLabel(previewTotalMatchCount)}
+            {/if}
           {/if}
         </div>
       </div>
@@ -561,8 +591,9 @@
           {draftValidationError}
         </p>
       {:else if previewError}
-        <p role="alert" class="text-destructive text-xs">{previewError}</p>
+        <p role="alert" class="text-destructive-text text-xs">{previewError}</p>
       {:else if preview && preview.sampleTracks.length > 0}
+        {@const shownCount = Math.min(preview.sampleTracks.length, 6)}
         <ul class="divide-border/60 divide-y" aria-label="Sample matching tracks">
           {#each preview.sampleTracks.slice(0, 6) as track (track.songId)}
             <li class="flex items-center justify-between gap-3 py-1.5 text-xs">
@@ -582,10 +613,31 @@
             </li>
           {/each}
         </ul>
-        {#if preview.matchCount > 6}
-          <p class="text-footnote text-muted-foreground">
-            Showing 6 of {preview.matchCount.toLocaleString()} matching tracks.
-          </p>
+        {#if isPreviewCapped || previewTotalMatchCount > shownCount}
+          <div class="border-border/60 flex items-center justify-between gap-2 border-t pt-2">
+            <p class="text-footnote text-muted-foreground">
+              {#if isPreviewCapped}
+                Showing {shownCount.toLocaleString()} of {previewIncludedCount.toLocaleString()} included
+                ({previewTotalMatchCount.toLocaleString()} total {previewTotalMatchCount === 1
+                  ? 'match'
+                  : 'matches'})
+              {:else}
+                Showing {shownCount.toLocaleString()} of {previewTotalMatchCount.toLocaleString()} total
+                {previewTotalMatchCount === 1 ? 'match' : 'matches'}
+              {/if}
+            </p>
+            {#if isPreviewCapped && limitEnabled}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onclick={() => (limitEnabled = false)}
+                class="text-primary hover:text-primary h-7 shrink-0 px-2 text-xs font-medium"
+              >
+                Remove limit
+              </Button>
+            {/if}
+          </div>
         {/if}
       {:else if preview && !previewLoading}
         <p class="text-footnote text-muted-foreground">

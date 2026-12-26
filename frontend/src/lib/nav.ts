@@ -26,6 +26,7 @@ import ListMusic from '@lucide/svelte/icons/list-music';
 import ListVideo from '@lucide/svelte/icons/list-video';
 import MessageCircle from '@lucide/svelte/icons/message-circle';
 import Music2 from '@lucide/svelte/icons/music-2';
+import Search from '@lucide/svelte/icons/search';
 import Settings from '@lucide/svelte/icons/settings';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import Tags from '@lucide/svelte/icons/tags';
@@ -199,6 +200,14 @@ export const NAV_GROUPS: NavGroup[] = [
         href: '/overview',
         icon: LayoutGrid,
         keywords: 'home dashboard summary recently added'
+      },
+      {
+        // The library and, for an account that may request music, the catalog, in one list.
+        id: 'search',
+        label: 'Search',
+        href: '/search',
+        icon: Search,
+        keywords: 'find songs albums artists playlists catalog'
       },
       {
         id: 'albums',
@@ -839,8 +848,8 @@ export function isTabRoot(url: ReadonlyURL, user: NavAudience): boolean {
  *    - Add routes → Discover (when available), else Home
  *    - Library collections & track pages (/library?..., /artists, /tracks, /playlists, /track,
  *      /catalog) → Library
- *    - Listening & server/admin routes (/listening, /inbox, /manage, /pipeline, /settings for
- *      an admin) → Home
+ *    - Search, listening & server/admin routes (/search, /listening, /inbox, /manage, /pipeline,
+ *      /settings for an admin) → Home
  *    - Unowned routes outside the audience's nav groups (e.g. a member deep-linking /settings
  *      with no active tab) → null.
  */
@@ -877,7 +886,7 @@ export function tabFor(
   }
   if (match.group.id === 'listen') {
     const path = strip(url.pathname);
-    if (path === '/listening' || path === '/overview') return HOME_TAB;
+    if (['/listening', '/overview', '/search'].includes(path)) return HOME_TAB;
     return LIBRARY_TAB;
   }
 
@@ -927,7 +936,7 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (isSharedTracksView(url)) return to(listenItem('shared'));
   if (['/playlists', '/artists', '/tracks', SHARED_WITH_ME_PATH, '/downloads'].includes(path))
     return libraryBack;
-  if (path === '/listening') return homeBack;
+  if (path === '/listening' || path === '/search') return homeBack;
 
   // A pushed settings section goes back to the list of sections, for every account.
   if (path === '/settings' && param(url, 'tab') && match.item) return to(match.item);

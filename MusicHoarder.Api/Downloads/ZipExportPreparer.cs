@@ -20,14 +20,23 @@ internal static class ZipExportPreparer
         ZipDownloadConcurrencyGate? gate,
         CancellationToken ct,
         TimeSpan? acquireTimeout = null,
-        Func<string?, string?, FileInfo?>? resolveFileInfo = null)
+        Func<string?, string?, FileInfo?>? resolveFileInfo = null,
+        bool preflight = false)
     {
         IDisposable? lease = null;
         if (gate is not null)
         {
-            lease = await gate.TryAcquireAsync(acquireTimeout ?? ZipArchiveStreamResult.DefaultAcquireTimeout, ct);
-            if (lease is null)
-                return ZipBusyResult.Instance;
+            if (preflight)
+            {
+                if (!gate.HasAvailableSlot())
+                    return ZipBusyResult.Instance;
+            }
+            else
+            {
+                lease = await gate.TryAcquireAsync(acquireTimeout ?? ZipArchiveStreamResult.DefaultAcquireTimeout, ct);
+                if (lease is null)
+                    return ZipBusyResult.Instance;
+            }
         }
 
         var transferLease = false;
@@ -79,6 +88,16 @@ internal static class ZipExportPreparer
 
             if (entries.Count == 0)
                 return Results.NotFound(new { message = $"No downloadable audio files found for this {collection}." });
+
+            if (preflight)
+            {
+                return Results.Ok(new
+                {
+                    fileName = archiveFileName,
+                    trackCount = entries.Count,
+                    byteSize = totalBytes,
+                });
+            }
 
             var result = ZipArchiveStreamResult.WithAcquiredLease(archiveFileName, entries, lease);
             transferLease = true;

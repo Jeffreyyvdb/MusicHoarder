@@ -43,6 +43,7 @@ const APP_ROUTES: [path: string, group: NavGroupId][] = [
   ['/playlists/7', 'listen'],
   ['/listening', 'listen'],
   ['/quality', 'manage'],
+  ['/search', 'listen'],
   ['/settings', 'manage'],
   ['/shares', 'manage'],
   ['/spotify', 'add'],
@@ -246,6 +247,7 @@ describe('what each account may see', () => {
       '/playlists',
       '/playlists/7',
       '/listening',
+      '/search',
       '/settings'
     ]) {
       expect(allowed(path, member)).toBe(true);
@@ -420,6 +422,7 @@ describe('isTabRoot', () => {
     ['/playlists', false, false, false],
     ['/playlists/7', false, false, false],
     ['/listening', false, false, false],
+    ['/search', false, false, false],
     ['/pipeline', false, false, false],
     ['/settings', false, false, false],
     ['/login', false, false, false]
@@ -525,6 +528,7 @@ describe('backFor', () => {
       expect(back('/playlists', user)).toEqual({ label: 'Library', href: '/library' });
       expect(back('/playlists/7', user)).toEqual({ label: 'Playlists', href: '/playlists' });
       expect(back('/listening', user)).toEqual({ label: 'Home', href: '/overview' });
+      expect(back('/search?q=x', user)).toEqual({ label: 'Home', href: '/overview' });
     }
   });
 
