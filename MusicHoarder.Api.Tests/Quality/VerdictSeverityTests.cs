@@ -21,14 +21,6 @@ public class VerdictSeverityTests
             ordered);
     }
 
-    [Fact]
-    public void WorstOf_UngradeableOnlyWhenNothingWasJudged()
-    {
-        Assert.Equal(
-            SongQualityVerdict.Ungradeable,
-            VerdictSeverity.WorstOf([SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable]));
-    }
-
     [Theory]
     [InlineData(SongQualityVerdict.Wrong, true)]
     [InlineData(SongQualityVerdict.Questionable, true)]

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -25,13 +24,6 @@ public class IngestRunMonitor(
     IOptions<MusicEnricherOptions> options,
     ILogger<IngestRunMonitor> logger) : BackgroundService
 {
-    private const int LogTailCap = 20;
-
-    private static readonly JsonSerializerOptions LogJsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
-
     private static readonly JobType[] PipelineSteps =
         [JobType.Scan, JobType.Fingerprint, JobType.Enrich, JobType.Build];
 
@@ -247,11 +239,6 @@ public class IngestRunMonitor(
         }
 
         var now = DateTime.UtcNow;
-        var activity = await PipelineSnapshot.ComputeRecentActivityAsync(active, LogTailCap, ct);
-        run.LogTailJson = JsonSerializer.Serialize(
-            activity.Select(a => RecentActivity.ToWire(a, now)),
-            LogJsonOptions);
-
         if (finalize)
         {
             run.EndedAtUtc = now;
