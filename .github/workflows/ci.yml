@@ -445,16 +445,18 @@ jobs:
         run: pip install -r sidecars/spotiflac/requirements.txt -r requirements-python-dev.txt
 
       - name: Lint (ruff)
-        run: ruff check sidecars/spotiflac invariants tools/yetracker-import
+        run: ruff check sidecars/spotiflac invariants tools/yetracker-import scripts
 
       - name: Format check (ruff)
-        run: ruff format --check sidecars/spotiflac invariants tools/yetracker-import
+        run: ruff format --check sidecars/spotiflac invariants tools/yetracker-import scripts
 
       - name: Type check (mypy)
-        run: mypy sidecars/spotiflac invariants tools/yetracker-import
+        run: mypy sidecars/spotiflac invariants tools/yetracker-import scripts
 
       - name: Test
-        run: python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v
+        run: |
+          python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v
+          python -m unittest discover -s scripts -p "test_*.py" -v
 
       - uses: ./.github/actions/budget
         with:

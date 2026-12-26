@@ -431,7 +431,7 @@ fi
 cd "$root"
 if ((${#python_files[@]} || check_all_python)); then
   if ((check_all_python)); then
-    py_targets=("sidecars/spotiflac" "invariants" "tools/yetracker-import")
+    py_targets=("sidecars/spotiflac" "invariants" "tools/yetracker-import" "scripts")
   else
     py_targets=("${python_files[@]}")
   fi
@@ -516,7 +516,7 @@ if ((failed)); then
   ((perf_format_failed)) && hints+=("cd perf && bun run format")
   ((mobile_format_failed)) && hints+=("cd mobile && bun run format")
   ((dotnet_format_failed)) && hints+=("dotnet format whitespace MusicHoarder.slnx && dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj")
-  ((python_format_failed)) && hints+=("ruff format sidecars/spotiflac invariants tools/yetracker-import")
+  ((python_format_failed)) && hints+=("ruff format sidecars/spotiflac invariants tools/yetracker-import scripts")
   if ((${#hints[@]})); then
     hint_text=$(printf '%s; ' "${hints[@]}")
     echo "pre-push: fix the above (${hint_text%; }), or push with --no-verify to let CI judge" >&2
