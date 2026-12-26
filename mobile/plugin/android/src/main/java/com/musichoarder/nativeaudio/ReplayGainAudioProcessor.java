@@ -10,14 +10,35 @@ import java.nio.ByteBuffer;
 /**
  * Media3 AudioProcessor that scales decoded PCM samples by a per-track linear ReplayGain factor.
  * Supports both attenuation (< 1.0) and boost (> 1.0) with saturation clamping to prevent overflow.
+ * {@link ReplayGainAudioRenderer} sets the factor, on the playback thread that also calls the rest.
  */
 @OptIn(markerClass = UnstableApi.class)
 final class ReplayGainAudioProcessor extends BaseAudioProcessor {
 
-    private volatile float gain = 1.0f;
+    private float gain = 1.0f;
+    private float gainAfterFlush = 1.0f;
+    private boolean awaitingFlush;
 
-    void setGain(float value) {
-        this.gain = value;
+    /**
+     * The gain of the song that comes next. An equalizer before this processor can still hold
+     * samples of the current one; the sink drains those and flushes before the next song starts.
+     */
+    void setGainAfterFlush(float value) {
+        gainAfterFlush = value;
+        awaitingFlush = true;
+    }
+
+    /** A new gain for the song whose samples are passing now, or are about to. */
+    void updateGain(float value) {
+        // Between two songs the samples left are the old song's, and the new gain waits its turn.
+        if (!awaitingFlush) gain = value;
+        gainAfterFlush = value;
+    }
+
+    @Override
+    protected void onFlush() {
+        gain = gainAfterFlush;
+        awaitingFlush = false;
     }
 
     @Override
@@ -36,7 +57,7 @@ final class ReplayGainAudioProcessor extends BaseAudioProcessor {
         int remaining = inputBuffer.remaining();
         if (remaining == 0) return;
 
-        float currentGain = this.gain;
+        float currentGain = gain;
         ByteBuffer outputBuffer = replaceOutputBuffer(remaining);
 
         if (Math.abs(currentGain - 1.0f) < 0.0001f) {

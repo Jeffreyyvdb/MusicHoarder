@@ -58,7 +58,7 @@ assert_paths "empty-input" 1
 assert_paths "ci-only" 1 \
   ".github/workflows/ci.yml" \
   ".github/dependabot.yml" \
-  ".github/labels.json"
+  ".github/actionlint.yaml"
 assert_paths "hook-only" 1 \
   ".githooks/pre-commit" \
   ".githooks/commit-msg"

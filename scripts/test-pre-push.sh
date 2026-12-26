@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Regression tests for .githooks/pre-push and scripts/check-pre-push-parity.sh.
+# Regression tests for .githooks/pre-push.
 #
 # Verifies that:
-#   - scripts/check-pre-push-parity.sh passes on the live repo and fails when CI invokes an
-#     unhooked scripts/check-*.sh or scripts/test-*.sh (including when a test script appears only
-#     in a trigger pattern without add_script_test).
 #   - .githooks/pre-push routes matching pushes to their guardrails and test suites,
 #     deduplicates suites when multiple triggers match, and propagates non-zero exit codes.
 #   - jq-dependent guardrails and test suites are skipped with a clear stderr notice when jq is
@@ -17,7 +14,6 @@ unset "${git_env[@]}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRE_PUSH="$ROOT/.githooks/pre-push"
-PARITY_CHECKER="$ROOT/scripts/check-pre-push-parity.sh"
 LINT_SCRIPT="$ROOT/scripts/lint-shell-and-workflows.sh"
 CI_WORKFLOW="$ROOT/.github/workflows/ci.yml"
 
@@ -37,59 +33,7 @@ fail_case() {
   failed=$((failed + 1))
 }
 
-# 1. Parity checker tests
-run_parity_case() {
-  local name="$1"
-  local expected_exit="$2"
-  local expected_pattern="$3"
-  local lint_file="$4"
-  local ci_file="$5"
-  local hook_file="$6"
-
-  local output=""
-  local actual_exit=0
-  output="$(bash "$PARITY_CHECKER" "$lint_file" "$ci_file" "$hook_file" 2>&1)" || actual_exit=$?
-
-  if [[ "$actual_exit" -ne "$expected_exit" ]]; then
-    fail_case "$name" "expected exit $expected_exit, got $actual_exit; output: $output"
-    return
-  fi
-
-  if [[ -n "$expected_pattern" ]] && ! grep -Fq -- "$expected_pattern" <<< "$output"; then
-    fail_case "$name" "expected output containing '$expected_pattern'; got: $output"
-    return
-  fi
-
-  pass_case "$name"
-}
-
-run_parity_case "parity-live-repo" 0 "pre-push parity check passed" "$LINT_SCRIPT" "$CI_WORKFLOW" "$PRE_PUSH"
-
-lint_missing_check="$tmp_dir/lint-missing-check.sh"
-cp "$LINT_SCRIPT" "$lint_missing_check"
-cat <<'EOF' >> "$lint_missing_check"
-
-bash "$ROOT/scripts/check-unhooked-example.sh"
-EOF
-run_parity_case "parity-detects-unhooked-check" 1 "scripts/check-unhooked-example.sh" "$lint_missing_check" "$CI_WORKFLOW" "$PRE_PUSH"
-
-lint_missing_test="$tmp_dir/lint-missing-test.sh"
-cp "$LINT_SCRIPT" "$lint_missing_test"
-cat <<'EOF' >> "$lint_missing_test"
-
-bash "$ROOT/scripts/test-unhooked-example.sh"
-EOF
-hook_trigger_only="$tmp_dir/pre-push-trigger-only"
-cp "$PRE_PUSH" "$hook_trigger_only"
-printf '\n# scripts/test-unhooked-example.sh)\n' >> "$hook_trigger_only"
-run_parity_case "parity-detects-unhooked-test" 1 "scripts/test-unhooked-example.sh" "$lint_missing_test" "$CI_WORKFLOW" "$hook_trigger_only"
-
-ci_missing_check="$tmp_dir/ci-missing-check.yml"
-cp "$CI_WORKFLOW" "$ci_missing_check"
-printf '\n        run: bash scripts/check-ci-only-example.sh\n' >> "$ci_missing_check"
-run_parity_case "parity-detects-unhooked-ci-check" 1 "scripts/check-ci-only-example.sh" "$LINT_SCRIPT" "$ci_missing_check" "$PRE_PUSH"
-
-# 2. Pre-push routing, deduplication, failure propagation, and missing-jq tests
+# Pre-push routing, deduplication, failure propagation, and missing-jq tests
 repo_dir="$tmp_dir/repo"
 mkdir -p "$repo_dir/.githooks" "$repo_dir/scripts" "$repo_dir/.github/workflows" \
   "$repo_dir/.github/actions/budget" "$repo_dir/.github/rulesets"
@@ -209,17 +153,9 @@ run_hook_case() {
   pass_case "$name"
 }
 
-run_hook_case "route-dependabot-yml" \
-  ".github/dependabot.yml" \
-  "scripts/check-dependabot-labels.sh,scripts/test-check-dependabot-labels.sh"
-
-run_hook_case "route-labels-json" \
-  ".github/labels.json" \
-  "scripts/check-dependabot-labels.sh,scripts/test-check-dependabot-labels.sh"
-
-run_hook_case "route-dependabot-dedup" \
-  ".github/dependabot.yml,.github/labels.json,scripts/check-dependabot-labels.sh,scripts/test-check-dependabot-labels.sh" \
-  "scripts/check-dependabot-labels.sh,scripts/test-check-dependabot-labels.sh"
+run_hook_case "route-dependabot-auto-merge-dedup" \
+  ".github/workflows/dependabot-auto-merge.yml,scripts/dependabot-wait-for-ci.sh,scripts/dependabot-auto-merge-policy.sh" \
+  "scripts/test-dependabot-auto-merge.sh"
 
 run_hook_case "route-looping-yml" \
   ".github/workflows/looping.yml" \
@@ -233,13 +169,9 @@ run_hook_case "route-looping-validate-triage" \
   "scripts/looping-validate-triage.sh" \
   "scripts/test-looping-validate-triage.sh,scripts/test-looping-apply-verification.sh"
 
-run_hook_case "route-mobile-yml" \
-  ".github/workflows/mobile.yml" \
-  "scripts/check-mobile-native-paths.sh,scripts/test-check-mobile-native-paths.sh"
-
 run_hook_case "route-ci-yml" \
   ".github/workflows/ci.yml" \
-  "scripts/check-looping-verify-parity.sh,scripts/check-pre-push-parity.sh,scripts/test-check-looping-verify-parity.sh"
+  "scripts/check-looping-verify-parity.sh,scripts/test-check-looping-verify-parity.sh"
 
 run_hook_case "route-budget-action" \
   ".github/actions/budget/action.yml" \
@@ -256,10 +188,6 @@ run_hook_case "route-dependabot-auto-merge-yml" \
 run_hook_case "route-dependabot-wait-for-ci" \
   "scripts/dependabot-wait-for-ci.sh" \
   "scripts/test-dependabot-auto-merge.sh"
-
-run_hook_case "route-pr-preview-yml" \
-  ".github/workflows/pr-preview.yml" \
-  "scripts/test-pr-preview-ghcr-prune.sh"
 
 run_hook_case "route-sync-ruleset-drift-issue" \
   "scripts/sync-ruleset-drift-issue.sh" \
@@ -279,7 +207,7 @@ run_hook_case "route-workflow-check-scripts" \
 
 run_hook_case "route-lint-shell-and-workflows" \
   "scripts/lint-shell-and-workflows.sh" \
-  "scripts/check-pre-push-parity.sh,scripts/test-pre-push.sh"
+  "scripts/test-pre-push.sh"
 
 run_hook_case "failure-propagates-from-test-suite" \
   ".github/actions/budget/action.yml" \
@@ -289,16 +217,15 @@ run_hook_case "failure-propagates-from-test-suite" \
   1 \
   "pre-push: test-budget-action failed"
 
-run_hook_case "missing-jq-skips-dependabot-gracefully" \
-  ".github/dependabot.yml,.github/workflows/looping.yml" \
+run_hook_case "missing-jq-skips-gracefully" \
+  ".github/workflows/dependabot-auto-merge.yml,.github/workflows/looping.yml" \
   "scripts/check-looping-verify-parity.sh,scripts/test-check-looping-verify-parity.sh" \
   "$no_jq_bin" \
   "" \
   0 \
-  "jq not found on PATH; skipping dependabot-labels"
+  "jq not found on PATH; skipping test-dependabot-auto-merge"
 
-if grep -Fq "scripts/check-dependabot-labels.sh" "$tmp_dir/missing-jq-skips-dependabot-gracefully.log" \
-  || grep -Fq "scripts/test-check-dependabot-labels.sh" "$tmp_dir/missing-jq-skips-dependabot-gracefully.log"; then
+if grep -Fq "scripts/test-dependabot-auto-merge.sh" "$tmp_dir/missing-jq-skips-gracefully.log"; then
   fail_case "missing-jq-did-not-run-jq-scripts" "jq-dependent scripts unexpectedly ran without jq"
 else
   pass_case "missing-jq-did-not-run-jq-scripts"

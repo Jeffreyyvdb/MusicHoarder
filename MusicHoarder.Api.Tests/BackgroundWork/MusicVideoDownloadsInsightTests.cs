@@ -84,7 +84,7 @@ public class MusicVideoDownloadsInsightTests
                 Video(Add(db, 1), MusicVideoStatus.Ready, MusicVideoPick.Automatic, h.Now.AddHours(-2)),
                 Video(Add(db, 2), MusicVideoStatus.Ready, MusicVideoPick.Automatic, h.Now.AddHours(-1)),
                 Video(Add(db, 3), MusicVideoStatus.Ready, MusicVideoPick.Requested, h.Now.AddDays(-2)),
-                Video(Add(db, 4), MusicVideoStatus.Ready, MusicVideoPick.Requested, h.Now.AddDays(-45)),
+                Video(Add(db, 4), MusicVideoStatus.Ready, MusicVideoPick.Searched, h.Now.AddDays(-45)),
                 Video(Add(db, 5), MusicVideoStatus.Fetching, MusicVideoPick.Automatic),
                 Video(Add(db, 6), MusicVideoStatus.Failed, MusicVideoPick.Automatic));
         });

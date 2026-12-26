@@ -115,21 +115,20 @@ with its dim. Everything else is restyled, never hidden.
   skin markup may take: it wraps a snippet the component owns, and is handed nothing to re-render.
   Hand-built rather than SPEC-01's `Device`, which zooms itself to fit and would scale the
   fullscreen overlay inside it. Loaded on demand from `TrackPanel`. `mh2-skin.css` is the MH-2
-  entry point importing seven sheets (about 17 KB gzipped); nobody without the easter egg should
+  entry point importing four sheets; nobody without the easter egg should
   download it.
 - `behaviors/` — haptics and key sounds, loaded only once
   the skin is on.
 
 ## What is vendored, and from where
 
-- `skin/` — SPEC-01's stylesheets, verbatim, from `registry/hardware/ui/hardware/` at commit
+- `skin/` — the four SPEC-01 stylesheets the MH-2 loads (`tokens`, `hardware-display`,
+  `hardware-rocker`, `hardware-lcd`), verbatim, from `registry/hardware/ui/hardware/` at commit
   `b8f91b6646d9280d9de8e0f5b2c6453cb4f237cb`. MIT, © Shu Ding (`./LICENSE`). Keep them verbatim so
-  they can be refreshed; MusicHoarder's changes go in `musichoarder.css` and `app-skin.css`.
-  They load with the MH-2 through `mh2-skin.css`, and stay in the document once loaded. Most of their rules are under
-  `[data-skin="hardware"]`, but `devices.css` and `layout.css` also carry bare attribute selectors
-  (`[data-row]`, `[data-section]`, `[data-art]`, `[data-kit="field"]`, …). Nothing outside the
-  MH-2 uses those attributes; keep it that way, or the skin's layout reaches the app after the
-  switch is turned off.
+  they can be refreshed; MusicHoarder's changes go in `musichoarder.css` and `app-skin.css`. The
+  other upstream sheets are not vendored: `mh2-skin.css` copies the few rules it needs from them
+  and names the file and lines. Everything loads with the MH-2 and stays in the document after it,
+  so a rule here must not match anything outside the MH-2.
 - `behaviors/` — SPEC-01's page-wide behaviours, same commit and licence, with local changes:
   - everything checks `skinActive()` (`active.ts`) first, because these listen at the document and
     cannot be uninstalled — switching the skin off must make the app feel exactly as before (the

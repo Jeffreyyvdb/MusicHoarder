@@ -367,7 +367,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      packages: write
       pull-requests: write
     if: >-
       github.event_name == 'pull_request' &&
@@ -407,56 +406,6 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/dokploy-preview.sh destroy
-
-      # Best-effort: drop the pr-<n> image versions so they don't accumulate in GHCR. Needs a token
-      # with delete:packages; the default GITHUB_TOKEN can delete versions of packages owned by this
-      # repo's owner. Never fails the job.
-      - name: Prune pr-<n> GHCR image versions
-        if: steps.pre.outputs.configured == 'true' && steps.destroy.outputs.kept != 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GHCR_CLEANUP_TOKEN || secrets.GITHUB_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          # No `-e`: every fallible call below is guarded with `|| ...`, and the whole step is
-          # continue-on-error, so pruning is strictly best-effort and never blocks teardown.
-          set -uo pipefail
-          for pkg in musichoarder/api musichoarder/frontend; do
-            enc=$(jq -rn --arg p "$pkg" '$p|@uri')
-            # user-owned packages live under /users/<owner>/...; orgs under /orgs/<owner>/...
-            base="/users/${OWNER}/packages/container/${enc}/versions"
-            if ! raw=$(gh api --paginate "$base" 2>/dev/null); then
-              echo "::notice::could not list ${pkg} versions"
-              continue
-            fi
-
-            # Only delete versions tagged exclusively with pr-<n> (never touch versions that also
-            # carry non-preview tags such as :edge, :latest, :sha-*, or another PR's tag; digests
-            # shared across PRs are reaped later by pr-preview-cleanup.yml once all PRs close).
-            actions=$(jq -r --arg t "pr-${PR}" '
-              select(type == "array") | .[]
-              | (.metadata.container.tags // []) as $tags
-              | select(any($tags[]; . == $t))
-              | if ($tags | length) > 0
-                   and all($tags[]; type == "string" and test("^pr-[0-9]+$") and . == $t)
-                then "delete\t\(.id)\t\($tags | join(","))"
-                else "skip\t\(.id)\t\($tags | map(tostring) | join(","))"
-                end
-            ' <<<"$raw" || true)
-
-            [[ -n "$actions" ]] || continue
-
-            while IFS=$'\t' read -r action id tags; do
-              [[ -n "$action" && -n "$id" ]] || continue
-              if [[ "$action" == "delete" ]]; then
-                echo "Deleting ${pkg} version ${id} (tag pr-${PR})"
-                gh api -X DELETE "${base}/${id}" || echo "::notice::could not delete ${pkg} version ${id}"
-              else
-                echo "::notice::Skipping ${pkg} version ${id}: shares tag pr-${PR} with other tags (${tags})"
-              fi
-            done <<<"$actions"
-          done
 
       - name: Comment teardown + unlabel PR
         if: steps.pre.outputs.configured == 'true' && steps.destroy.outputs.kept != 'true'

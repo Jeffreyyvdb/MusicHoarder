@@ -68,8 +68,8 @@ public class IngestRun
     public double ThroughputPerSec { get; set; }
 
     /// <summary>
-    /// Capped JSON array of the most recent activity rows captured for this run, surfaced as the
-    /// detail panel's "tail of log". Null until first written.
+    /// Recent activity of older runs, as JSON. No longer written or read; the column goes in a later
+    /// migration.
     /// </summary>
     public string? LogTailJson { get; set; }
 }

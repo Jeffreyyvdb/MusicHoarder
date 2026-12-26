@@ -39,8 +39,6 @@ actionlint
 
 checks=(
   scripts/check-action-pinning.sh
-  scripts/check-dependabot-labels.sh
-  scripts/test-check-dependabot-labels.sh
   scripts/check-dockerfile-pinning.sh
   scripts/test-check-dockerfile-pinning.sh
   scripts/test-check-workflow-concurrency.sh
@@ -50,8 +48,6 @@ checks=(
   scripts/test-budget-action.sh
   scripts/test-dokploy-preview-room.sh
   scripts/test-looping-apply-verification.sh
-  scripts/check-mobile-native-paths.sh
-  scripts/test-check-mobile-native-paths.sh
   scripts/test-codeql-languages.sh
   scripts/check-looping-verify-parity.sh
   scripts/test-check-looping-verify-parity.sh
@@ -59,8 +55,6 @@ checks=(
   scripts/test-sync-main-ruleset.sh
   scripts/test-sync-ruleset-drift-issue.sh
   scripts/test-sync-dependabot-app-secrets-issue.sh
-  scripts/test-pr-preview-ghcr-prune.sh
-  scripts/check-pre-push-parity.sh
   scripts/test-pre-push.sh
   scripts/test-aspire-deploy-paths.sh
 )

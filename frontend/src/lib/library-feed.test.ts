@@ -182,6 +182,13 @@ describe('library feed building & querying', () => {
     const friendPinned = buildLibraryPinned(friendBase, friendLikedCount);
 
     expect(friendPinned.map((p) => p.kind)).toEqual(['pinned-liked']);
+    const alex = { userId: 'a', displayName: 'Alex', songCount: 3 };
+    const unnamed = { userId: 'b', displayName: null, songCount: 1 };
+    expect(buildLibraryPinned(friendBase, 0, [alex, unnamed])[1]).toMatchObject({
+      kind: 'pinned-shared',
+      subtitle: 'From Alex and someone',
+      href: '/shared-with-me'
+    });
     expect(friendBase.localTrackCount).toBe(0);
     expect(friendBase.items.some((i) => i.kind === 'spotify-liked')).toBe(false);
     expect(availableLibraryFilters({ isAdmin: false, hasSynced: true })).not.toContain('local');

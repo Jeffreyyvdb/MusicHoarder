@@ -44,7 +44,6 @@ public class DemoReadAccessTests
         "/api/inbox/decision-counts",
         "/api/library/duplicates",
         "/api/quality/overview",
-        "/api/quality/directories",
         "/api/quality/songs",
         "/api/quality/songs/{id:int}",
         "/api/quality/export/songs/{id:int}",

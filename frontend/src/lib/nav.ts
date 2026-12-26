@@ -31,12 +31,14 @@ import Tags from '@lucide/svelte/icons/tags';
 import Trash2 from '@lucide/svelte/icons/trash-2';
 import UserCheck from '@lucide/svelte/icons/user-check';
 import Users from '@lucide/svelte/icons/users';
+import UsersRound from '@lucide/svelte/icons/users-round';
 import VolumeX from '@lucide/svelte/icons/volume-x';
 import Workflow from '@lucide/svelte/icons/workflow';
 import { APP_HOME } from '#lib/app-home.ts';
 import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import { offersChats, offersMusicSources } from '#lib/native/ios-limits.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
+import { SHARED_WITH_ME_PATH } from '#lib/shared-with-me.ts';
 import { isInboxHub, param, strip, surfaceFor, under } from './nav-surface.ts';
 
 export { isInboxHub, surfaceFor };
@@ -92,7 +94,16 @@ function inboxTab(tab: string): (url: ReadonlyURL) => boolean {
  * Tracks page's title reads this same function, so the two cannot disagree over an odd URL.
  */
 export function isFavouritesView(url: ReadonlyURL): boolean {
-  return strip(url.pathname) === '/tracks' && url.searchParams.get('f') === 'mh-liked';
+  return (
+    strip(url.pathname) === '/tracks' &&
+    url.searchParams.get('f') === 'mh-liked' &&
+    !isSharedTracksView(url)
+  );
+}
+
+/** Everything one person shares with you: `/tracks?from=<their account id>`, whatever its chips. */
+function isSharedTracksView(url: ReadonlyURL): boolean {
+  return strip(url.pathname) === '/tracks' && param(url, 'from') !== null;
 }
 
 /**
@@ -212,7 +223,7 @@ export const NAV_GROUPS: NavGroup[] = [
         href: '/tracks',
         icon: ListMusic,
         keywords: 'tracks songs liked my music mine local files spotify video lyrics unreleased',
-        match: (url) => under('/tracks')(url) && !isFavouritesView(url)
+        match: (url) => under('/tracks')(url) && !isFavouritesView(url) && !isSharedTracksView(url)
       },
       {
         // My tracks' heart chip, named in the sidebar because a desktop otherwise met Favourites
@@ -223,6 +234,14 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Heart,
         keywords: 'favourites favorites hearts hearted loved liked',
         match: isFavouritesView
+      },
+      {
+        id: 'shared',
+        label: 'Shared with me',
+        href: SHARED_WITH_ME_PATH,
+        icon: UsersRound,
+        keywords: 'shared sharing people friends library from',
+        match: (url) => under(SHARED_WITH_ME_PATH)(url) || isSharedTracksView(url)
       },
       {
         // Playlists made here, and one per Spotify / Deezer / YouTube playlist collected under Add —
@@ -903,7 +922,9 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (match.group.id === 'chats') return { label: CHATS_TAB.label, href: CHATS_TAB.root };
   // A playlist detail goes back to Playlists; Playlists, Artists and Tracks go back to Library.
   if (path !== '/playlists' && under('/playlists')(url)) return to(listenItem('playlists'));
-  if (['/playlists', '/artists', '/tracks', '/downloads'].includes(path)) return libraryBack;
+  if (isSharedTracksView(url)) return to(listenItem('shared'));
+  if (['/playlists', '/artists', '/tracks', SHARED_WITH_ME_PATH, '/downloads'].includes(path))
+    return libraryBack;
   if (path === '/listening') return homeBack;
 
   // A pushed settings section goes back to the list of sections, for every account.

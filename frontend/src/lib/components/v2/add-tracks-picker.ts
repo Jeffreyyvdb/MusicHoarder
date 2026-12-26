@@ -92,7 +92,7 @@ export function toggleTrackSelection(
   return next;
 }
 
-/** Format toast copy for a batch add response, matching `AddToPlaylistSheet.svelte`. */
+/** Format toast copy for a batch add response. */
 export function formatAddTracksToast(result: PlaylistSongsResult): AddTracksToast {
   const target = result.playlist.name;
   if (result.added === 0) {

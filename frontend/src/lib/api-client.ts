@@ -4119,11 +4119,6 @@ export interface QualityWorstOffender {
   gradedAtUtc: string;
 }
 
-export interface QualityDirectoryRollup {
-  directory: string;
-  rollup: QualityRollupView;
-}
-
 export interface QualityOverview {
   gradeableTotal: number;
   /** Of those, how many have a grade. */
@@ -4149,7 +4144,6 @@ export interface QualityOverview {
    * queue: the AI flagged queue is the "wrong-or-questionable" category, paged in full.
    */
   worstOffenders: QualityWorstOffender[];
-  directories: QualityDirectoryRollup[];
 }
 
 /** Which workbench bucket a graded song falls into (mirrors the backend classifier). */

@@ -119,10 +119,9 @@ public static class MusicVideoFetchQueue
         video.Status = MusicVideoStatus.Fetching;
         video.LastError = null;
         video.PurgedAtUtc = null;
-        video.Pick = pick;
-        // Stamp the pinned id so a restart's re-enqueue (which only has the row) retries the same video.
-        // A search has none, so the id of a failed fetch goes; one that a held file came from stays
-        // (a restart then fetches that video again instead of searching).
+        // A restart's re-enqueue only has the row: it retries the stamped id, or searches again for a search.
+        // The id of a held file stays during a search, since that file is kept when the search fails.
+        video.Pick = pinnedVideoId is null ? MusicVideoPick.Searched : pick;
         if (pinnedVideoId is not null || video.FilePath is null)
             video.YouTubeVideoId = pinnedVideoId;
         await db.SaveChangesAsync(ct);
