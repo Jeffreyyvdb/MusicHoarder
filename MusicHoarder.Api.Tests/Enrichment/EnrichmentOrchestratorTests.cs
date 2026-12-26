@@ -1610,7 +1610,7 @@ public class EnrichmentOrchestratorTests
         });
     }
 
-    private static SongMetadata AddPendingSong(
+    internal static SongMetadata AddPendingSong(
         MusicHoarderDbContext db,
         string artist = "Artist",
         string title = "Title",
@@ -1636,7 +1636,7 @@ public class EnrichmentOrchestratorTests
         return song;
     }
 
-    private static IOptions<MusicEnricherOptions> CreateOptions()
+    internal static IOptions<MusicEnricherOptions> CreateOptions()
     {
         return Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -2087,7 +2087,7 @@ public class EnrichmentOrchestratorTests
             lyricsFetcher);
     }
 
-    private static EnrichmentOrchestrator CreateOrchestratorWithProviders(
+    internal static EnrichmentOrchestrator CreateOrchestratorWithProviders(
         MusicHoarderDbContext db,
         IEnrichmentProvider[] providerList,
         IOptions<MusicEnricherOptions>? opts = null,
