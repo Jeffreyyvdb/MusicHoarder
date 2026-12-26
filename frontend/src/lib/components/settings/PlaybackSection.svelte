@@ -2,6 +2,7 @@
   import { Minus, Plus, RotateCcw } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
+  import { resolveSegmentedKeyTarget } from '#lib/components/ui/segmented-control/ids.ts';
   import StreamingQualitySection from '#lib/components/settings/StreamingQualitySection.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import {
@@ -14,7 +15,9 @@
   } from '#lib/audio/equalizer.ts';
   import { PREAMP_MAX_DB, PREAMP_MIN_DB, type NormalizationMode } from '#lib/audio/replay-gain.ts';
   import { CROSSFADE_MAX_SECONDS, CROSSFADE_MIN_SECONDS } from '#lib/audio/transitions.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { equalizerAvailable, transitionsAvailable } from '#lib/native/native-audio.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -47,6 +50,22 @@
     playbackSettingsStore.equalizerPreset === 'flat' &&
       isFlatEqualizer(playbackSettingsStore.equalizerBands)
   );
+  const visiblePresets = $derived(
+    EQUALIZER_PRESETS.filter(
+      (preset) => preset.id !== 'custom' || playbackSettingsStore.equalizerPreset === 'custom'
+    )
+  );
+  const selectedPresetIndex = $derived(
+    visiblePresets.findIndex((preset) => preset.id === playbackSettingsStore.equalizerPreset)
+  );
+  const presetKeyItems = $derived(visiblePresets.map((preset) => ({ value: preset.id })));
+
+  let resetEqualizerBtn = $state<HTMLButtonElement | null>(null);
+  let presetButtons: HTMLButtonElement[] = $state([]);
+  let decreaseCrossfadeBtn = $state<HTMLButtonElement | null>(null);
+  let increaseCrossfadeBtn = $state<HTMLButtonElement | null>(null);
+  let decreasePreampBtn = $state<HTMLButtonElement | null>(null);
+  let increasePreampBtn = $state<HTMLButtonElement | null>(null);
 
   function formatBandDb(value: number): string {
     const sign = value > 0 ? '+' : '';
@@ -56,6 +75,50 @@
   function handleBandInput(index: number, event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     playbackSettingsStore.setEqualizerBand(index, Number(input.value));
+  }
+
+  function handlePresetKeydown(event: KeyboardEvent) {
+    if (eqDisabled) return;
+    const target = resolveSegmentedKeyTarget(
+      event.key,
+      selectedPresetIndex,
+      presetKeyItems,
+      eqDisabled
+    );
+    if (target < 0) return;
+    const preset = visiblePresets[target];
+    if (!preset) return;
+    event.preventDefault();
+    playbackSettingsStore.setEqualizerPreset(preset.id);
+    presetButtons[target]?.focus();
+  }
+
+  function handleResetEqualizer() {
+    if (eqDisabled || eqAlreadyFlat) return;
+    const handoff = captureFocusHandoff(resetEqualizerBtn);
+    playbackSettingsStore.resetEqualizer();
+    liveAnnouncer.announce('Equalizer reset to Flat');
+    void handoff.moveAfterTick([() => presetButtons[selectedPresetIndex], () => presetButtons[0]]);
+  }
+
+  function handleStepCrossfade(direction: -1 | 1) {
+    const activeBtn = direction < 0 ? decreaseCrossfadeBtn : increaseCrossfadeBtn;
+    const oppositeBtn = direction < 0 ? increaseCrossfadeBtn : decreaseCrossfadeBtn;
+    const handoff = captureFocusHandoff(activeBtn);
+    playbackSettingsStore.stepCrossfadeSeconds(direction);
+    if (direction < 0 ? atMinCrossfade : atMaxCrossfade) {
+      void handoff.moveAfterTick([() => oppositeBtn]);
+    }
+  }
+
+  function handleStepPreamp(direction: -1 | 1) {
+    const activeBtn = direction < 0 ? decreasePreampBtn : increasePreampBtn;
+    const oppositeBtn = direction < 0 ? increasePreampBtn : decreasePreampBtn;
+    const handoff = captureFocusHandoff(activeBtn);
+    playbackSettingsStore.stepUntaggedPreamp(direction);
+    if (direction < 0 ? atMinPreamp : atMaxPreamp) {
+      void handoff.moveAfterTick([() => oppositeBtn]);
+    }
   }
 </script>
 
@@ -89,10 +152,11 @@
           Preset
         </span>
         <button
+          bind:this={resetEqualizerBtn}
           type="button"
           disabled={eqDisabled || eqAlreadyFlat}
-          onclick={() => playbackSettingsStore.resetEqualizer()}
-          class="text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-secondary focus-visible:ring-ring inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+          onclick={handleResetEqualizer}
+          class="focus-ring text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-secondary inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <RotateCcw class="size-3.5" aria-hidden="true" />
           Reset to Flat
@@ -105,26 +169,26 @@
         aria-disabled={eqDisabled ? 'true' : undefined}
         class="flex flex-wrap gap-1.5"
       >
-        {#each EQUALIZER_PRESETS as preset (preset.id)}
-          {@const active = playbackSettingsStore.equalizerPreset === preset.id}
-          {@const isCustomOnly = preset.id === 'custom' && !active}
-          {#if !isCustomOnly}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={active}
-              disabled={eqDisabled}
-              onclick={() => playbackSettingsStore.setEqualizerPreset(preset.id)}
-              class={cn(
-                'focus-visible:ring-ring min-h-8 cursor-pointer rounded-lg px-3 py-1 text-xs font-medium transition-all duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-9',
-                active
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : cn('bg-secondary text-muted-foreground', !eqDisabled && 'hover:text-foreground')
-              )}
-            >
-              {preset.label}
-            </button>
-          {/if}
+        {#each visiblePresets as preset, i (preset.id)}
+          {@const active = i === selectedPresetIndex}
+          <button
+            bind:this={presetButtons[i]}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            tabindex={active || (selectedPresetIndex < 0 && i === 0) ? 0 : -1}
+            disabled={eqDisabled}
+            onclick={() => playbackSettingsStore.setEqualizerPreset(preset.id)}
+            onkeydown={handlePresetKeydown}
+            class={cn(
+              'focus-ring min-h-8 cursor-pointer rounded-lg px-3 py-1 text-xs font-medium transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-9',
+              active
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : cn('bg-secondary text-muted-foreground', !eqDisabled && 'hover:text-foreground')
+            )}
+          >
+            {preset.label}
+          </button>
         {/each}
       </div>
     </div>
@@ -135,7 +199,7 @@
     >
       <div
         class={cn(
-          'text-muted-foreground flex items-center justify-between text-[0.6875rem] font-medium tabular-nums select-none',
+          'text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-[0.6875rem] font-medium tabular-nums select-none',
           eqDisabled && 'opacity-40'
         )}
         aria-hidden="true"
@@ -146,7 +210,7 @@
       </div>
 
       <div
-        class="grid grid-cols-10 gap-0.5 sm:gap-2"
+        class="grid grid-cols-5 gap-x-2 gap-y-4 sm:grid-cols-10 sm:gap-2"
         role="group"
         aria-label="Equalizer frequency bands"
       >
@@ -156,7 +220,7 @@
             <span
               data-testid="eq-band-value-{band.frequency}"
               class={cn(
-                'text-[0.625rem] leading-none font-medium tabular-nums select-none sm:text-[0.6875rem]',
+                'max-w-full text-center text-[0.625rem] leading-tight font-medium wrap-break-word tabular-nums select-none sm:text-[0.6875rem]',
                 eqDisabled
                   ? 'text-muted-foreground-dim'
                   : gain !== 0
@@ -185,7 +249,7 @@
 
             <span
               class={cn(
-                'text-[0.625rem] leading-none font-medium tabular-nums select-none sm:text-[0.6875rem]',
+                'max-w-full text-center text-[0.625rem] leading-tight font-medium wrap-break-word tabular-nums select-none sm:text-[0.6875rem]',
                 eqDisabled ? 'text-muted-foreground-dim' : 'text-muted-foreground'
               )}
             >
@@ -217,10 +281,11 @@
 
       <div class="bg-secondary inline-flex shrink-0 items-center rounded-lg p-0.5">
         <button
+          bind:this={decreaseCrossfadeBtn}
           type="button"
           aria-label="Decrease crossfade duration"
           disabled={atMinCrossfade}
-          onclick={() => playbackSettingsStore.stepCrossfadeSeconds(-1)}
+          onclick={() => handleStepCrossfade(-1)}
           class="focus-ring text-foreground enabled:hover:bg-card relative flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-11"
         >
           <Minus class="size-4" aria-hidden="true" />
@@ -233,10 +298,11 @@
           {crossfadeLabel}
         </span>
         <button
+          bind:this={increaseCrossfadeBtn}
           type="button"
           aria-label="Increase crossfade duration"
           disabled={atMaxCrossfade}
-          onclick={() => playbackSettingsStore.stepCrossfadeSeconds(1)}
+          onclick={() => handleStepCrossfade(1)}
           class="focus-ring text-foreground enabled:hover:bg-card relative flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-11"
         >
           <Plus class="size-4" aria-hidden="true" />
@@ -326,10 +392,11 @@
 
     <div class="bg-secondary inline-flex shrink-0 items-center rounded-lg p-0.5">
       <button
+        bind:this={decreasePreampBtn}
         type="button"
         aria-label="Decrease fallback pre-amp"
         disabled={disabled || atMinPreamp}
-        onclick={() => playbackSettingsStore.stepUntaggedPreamp(-1)}
+        onclick={() => handleStepPreamp(-1)}
         class="focus-ring text-foreground enabled:hover:bg-card relative flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-11"
       >
         <Minus class="size-4" aria-hidden="true" />
@@ -345,10 +412,11 @@
         {preampLabel}
       </span>
       <button
+        bind:this={increasePreampBtn}
         type="button"
         aria-label="Increase fallback pre-amp"
         disabled={disabled || atMaxPreamp}
-        onclick={() => playbackSettingsStore.stepUntaggedPreamp(1)}
+        onclick={() => handleStepPreamp(1)}
         class="focus-ring text-foreground enabled:hover:bg-card relative flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-11"
       >
         <Plus class="size-4" aria-hidden="true" />

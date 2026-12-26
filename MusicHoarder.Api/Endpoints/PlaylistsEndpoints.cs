@@ -285,11 +285,16 @@ public static class PlaylistsEndpoints
             return NotFound(id);
 
         var (playlistName, songIds, songsById) = loaded.Value;
-        return ZipArchiveStreamResult.ForSongs(
+        return await ZipExportPreparer.PrepareAsync(
             DownloadFilename.ForPlaylistExport(playlistName, ".zip"),
-            songIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
+            songIds.Where(songsById.ContainsKey).Select(songId => songsById[songId]).Select(s => new ZipSong(
                 s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, TrackNumber: null)),
-            includeArtist: true, "playlist", options.Value, zipGate, preflight);
+            includeArtist: true,
+            "playlist",
+            options.Value,
+            zipGate,
+            ct,
+            preflight: preflight);
     }
 
     internal static async Task<IResult> ExportPlaylistFile(
