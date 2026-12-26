@@ -28,10 +28,29 @@ const WIDGET_ROLE_SELECTOR =
   '[role="menuitemradio"], [role="listbox"], [role="option"], [role="radiogroup"], ' +
   '[role="textbox"], [role="combobox"], [role="spinbutton"]';
 
+/**
+ * Declarative opt-in attribute placed on full-screen listening surfaces (such as Now Playing)
+ * rendered inside a dialog so global playback and shell shortcuts remain active while no
+ * non-exempt modal dialog or menu is open over them.
+ */
+export const ALLOW_GLOBAL_SHORTCUTS_ATTR = 'data-mh-allow-global-shortcuts';
+
 const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
+const NON_EXEMPT_DIALOG_SELECTOR =
+  `[role="dialog"]:not([${ALLOW_GLOBAL_SHORTCUTS_ATTR}]), ` +
+  `[role="alertdialog"]:not([${ALLOW_GLOBAL_SHORTCUTS_ATTR}])`;
 const OPEN_DIALOG_SELECTOR =
   '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+const NON_EXEMPT_OPEN_DIALOG_SELECTOR =
+  `[role="dialog"][data-state="open"]:not([${ALLOW_GLOBAL_SHORTCUTS_ATTR}]), ` +
+  `[role="alertdialog"][data-state="open"]:not([${ALLOW_GLOBAL_SHORTCUTS_ATTR}])`;
 const OPEN_MENU_SELECTOR = '[role="menu"][data-state="open"]';
+
+function isExemptDialog(dialog: Element): boolean {
+  return (
+    typeof dialog.hasAttribute === 'function' && dialog.hasAttribute(ALLOW_GLOBAL_SHORTCUTS_ATTR)
+  );
+}
 
 /**
  * Elements that claim Space themselves (activating a control, typing a space, adjusting a slider).
@@ -69,6 +88,12 @@ export interface CharacterShortcutOptions {
    * Dialogs that contain `owner` do not block the shortcut; dialogs outside or over it still do.
    */
   owner?: Element | null;
+  /**
+   * When true, dialogs marked with `data-mh-allow-global-shortcuts` (such as Now Playing) do not
+   * block the shortcut, while any non-exempt open dialog still blocks it. Defaults to `false` so
+   * view-scoped shortcuts (Inbox, Album) stay blocked while Now Playing is open.
+   */
+  allowExemptDialogs?: boolean;
 }
 
 type TargetLike = {
@@ -96,6 +121,7 @@ export function canTriggerCharacterShortcut(
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
 
   const owner = options?.owner ?? null;
+  const allowExemptDialogs = options?.allowExemptDialogs ?? false;
   const target = event.target as TargetLike | null;
   if (target) {
     const tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
@@ -104,8 +130,16 @@ export function canTriggerCharacterShortcut(
     if (typeof target.closest === 'function') {
       if (target.closest('[contenteditable]:not([contenteditable="false"])')) return false;
       if (target.closest(WIDGET_ROLE_SELECTOR)) return false;
-      const dialog = target.closest(DIALOG_SELECTOR);
-      if (dialog && (!owner || !dialog.contains(owner))) return false;
+      const dialog = target.closest(
+        allowExemptDialogs ? NON_EXEMPT_DIALOG_SELECTOR : DIALOG_SELECTOR
+      );
+      if (
+        dialog &&
+        !(allowExemptDialogs && isExemptDialog(dialog)) &&
+        (!owner || !dialog.contains(owner))
+      ) {
+        return false;
+      }
     }
   }
 
@@ -113,9 +147,19 @@ export function canTriggerCharacterShortcut(
     if (document.querySelector(OPEN_MENU_SELECTOR)) {
       return false;
     }
-    if (owner) {
-      for (const dialog of document.querySelectorAll(OPEN_DIALOG_SELECTOR)) {
-        if (!dialog.contains(owner)) return false;
+    if (owner || allowExemptDialogs) {
+      if (typeof document.querySelectorAll === 'function') {
+        for (const dialog of document.querySelectorAll(OPEN_DIALOG_SELECTOR)) {
+          if (allowExemptDialogs && isExemptDialog(dialog)) continue;
+          if (owner && dialog.contains(owner)) continue;
+          return false;
+        }
+      } else if (
+        document.querySelector(
+          allowExemptDialogs ? NON_EXEMPT_OPEN_DIALOG_SELECTOR : OPEN_DIALOG_SELECTOR
+        )
+      ) {
+        return false;
       }
     } else if (document.querySelector(OPEN_DIALOG_SELECTOR)) {
       return false;
@@ -164,12 +208,17 @@ export function resolveGlobalPlaybackShortcut(
     return null;
   }
 
+  const resolvedOptions: CharacterShortcutOptions = {
+    allowExemptDialogs: true,
+    ...options
+  };
+
   if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-    if (!canTriggerCharacterShortcut(event, { ...options, enabled: true })) return null;
+    if (!canTriggerCharacterShortcut(event, { ...resolvedOptions, enabled: true })) return null;
     return event.key === 'ArrowUp' ? 'volumeUp' : 'volumeDown';
   }
 
-  if (!canTriggerCharacterShortcut(event, options)) return null;
+  if (!canTriggerCharacterShortcut(event, resolvedOptions)) return null;
 
   if (event.key === '?') {
     return event.repeat ? null : 'toggleShortcutHelp';
