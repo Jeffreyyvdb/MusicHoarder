@@ -1,6 +1,7 @@
 import { version } from '$app/env';
 import { asset } from '$app/paths';
 import { self } from '$app/service-worker';
+import { API_PREFIX, LIBRARY_ALBUMS_PATH, LIBRARY_SONGS_PATH } from '#lib/library-requests.ts';
 
 /**
  * Deliberately minimal service worker.
@@ -23,6 +24,15 @@ const sw = self;
 
 const CACHE = `mh-offline-${version}`;
 const OFFLINE_URL = asset('offline.html');
+/** Without the query: the album list is asked for in two variants. */
+const LIBRARY_LISTS = [LIBRARY_SONGS_PATH, LIBRARY_ALBUMS_PATH].map(
+  (path) => (API_PREFIX + path).split('?')[0]
+);
+
+function isLibraryList(url: string): boolean {
+  const { origin, pathname } = new URL(url);
+  return origin === sw.location.origin && LIBRARY_LISTS.includes(pathname);
+}
 
 sw.addEventListener('install', (event) => {
   event.waitUntil(
@@ -64,10 +74,12 @@ sw.addEventListener('fetch', (event) => {
   }
 
   // WebKit never looks in its HTTP cache for a request a worker leaves alone. A `no-cache` request
-  // (the library lists on an app open) asks for exactly that, so the worker sends it itself.
+  // for a library list (on an app open) asks for exactly that, so the worker sends it itself.
   // Everything else — other API calls, SSE streams, audio range requests, build chunks, the
   // `_app/version.json` poll — never passes through this worker.
-  if (event.request.cache === 'no-cache') event.respondWith(fetch(event.request));
+  if (event.request.cache === 'no-cache' && isLibraryList(event.request.url)) {
+    event.respondWith(fetch(event.request));
+  }
 });
 
 // ── Notifications ──────────────────────────────────────────────────────────────────────────────

@@ -48,7 +48,12 @@ describe('fetchSongsIfChanged', () => {
     expect(sentHeaders()).not.toHaveProperty('if-none-match');
     // no-cache lets the browser offer its own stored copy, so reopening the app costs a 304.
     expect((fetchMock.mock.lastCall?.[1] as RequestInit).cache).toBe('no-cache');
-    expect(answer).toEqual({ notModified: false, data: [{ id: 1 }], etag: 'W/"s1"' });
+    expect(answer).toEqual({
+      notModified: false,
+      data: [{ id: 1 }],
+      grantors: [],
+      etag: 'W/"s1"'
+    });
   });
 
   it('asks what changed since the copy held, and leaves what came with that copy alone', async () => {
@@ -56,8 +61,15 @@ describe('fetchSongsIfChanged', () => {
     fetchMock.mockResolvedValueOnce(
       json({ songs: [{ id: 1 }], grantors: shared }, { headers: { etag: 'W/"s1"' } })
     );
-    await fetchSongsIfChanged(null);
-    expect(currentGrantors()).toEqual(shared);
+    const first = await fetchSongsIfChanged(null);
+    expect(first).toEqual({
+      notModified: false,
+      data: [{ id: 1 }],
+      grantors: shared,
+      etag: 'W/"s1"'
+    });
+    // Caller applies grantors/covers only after confirming the response belongs to the live session.
+    expect(currentGrantors()).toEqual([]);
 
     fetchMock.mockResolvedValueOnce(
       json({ etag: 'W/"s2"', count: 2, songs: [{ id: 5 }], grantors: [], at: [1], removed: [] })
@@ -78,7 +90,7 @@ describe('fetchSongsIfChanged', () => {
         grantors: []
       }
     });
-    expect(currentGrantors()).toEqual(shared);
+    expect(currentGrantors()).toEqual([]);
   });
 
   it('takes the same tag back as "unchanged", and an answer without places as a whole list', async () => {
@@ -94,6 +106,7 @@ describe('fetchSongsIfChanged', () => {
     expect(await fetchSongsIfChanged('W/"s1"')).toEqual({
       notModified: false,
       data: [{ id: 7 }],
+      grantors: [],
       etag: 'W/"s9"'
     });
   });

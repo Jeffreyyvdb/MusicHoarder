@@ -41,6 +41,22 @@ public class LibraryListBodyCacheTests
     }
 
     [Fact]
+    public async Task One_account_asking_for_ever_new_variants_keeps_only_its_last_few()
+    {
+        var cache = new LibraryListBodyCache();
+        var body = BodyOf([[1]]);
+        var (other, caller) = (Guid.NewGuid(), Guid.NewGuid());
+        await AskAsync(cache, other, () => body);
+        await AskAsync(cache, caller, () => body);
+        for (var i = 0; i < LibraryListBodyCache.MaxVariantsPerCaller; i++)
+            await AskAsync(cache, caller, () => body, $"/songs?x={i}");
+
+        Assert.False(await AskAsync(cache, other, () => body));
+        Assert.False(await AskAsync(cache, caller, () => body, "/songs?x=0"));
+        Assert.True(await AskAsync(cache, caller, () => body));
+    }
+
+    [Fact]
     public async Task Two_accounts_asking_at_once_each_get_their_own()
     {
         var cache = new LibraryListBodyCache();
@@ -77,10 +93,10 @@ public class LibraryListBodyCacheTests
 
     /// <summary>Whether the body had to be rendered.</summary>
     private static async Task<bool> AskAsync(
-        LibraryListBodyCache cache, Guid caller, Func<LibraryListBodyCache.Body> render)
+        LibraryListBodyCache cache, Guid caller, Func<LibraryListBodyCache.Body> render, string variant = "/songs")
     {
         var rendered = false;
-        await cache.GetOrRenderAsync(caller, "/songs", Tag, () =>
+        await cache.GetOrRenderAsync(caller, variant, Tag, () =>
         {
             rendered = true;
             return Task.FromResult<LibraryListBodyCache.Body?>(render());

@@ -17,6 +17,8 @@ class ModelServer {
   songsBytes: number[] = [];
   whole = 0;
   hold: Promise<void> | null = null;
+  /** Leaves a removed song out of the next change, as a wrong count of what a client holds would. */
+  forgetsRemoved = false;
 
   row = (id: number, extra: Partial<Row> = {}): Row =>
     ({ id, fileName: `${id}.flac`, title: `T${id}`, isBuilt: true, playCount: 0, ...extra }) as Row;
@@ -71,11 +73,16 @@ class ModelServer {
       else at.push(i);
     });
     const now = new Set(this.rows.map((r) => r.id));
+    let check = 0;
+    for (const r of this.rows) check = Math.imul(Math.imul(check, 31) + r.id, 1);
+    const wrong = this.forgetsRemoved;
+    this.forgetsRemoved = false;
     return {
+      check,
       etag,
       at,
       songs: at.map((i) => this.rows[i]),
-      removed: held.rows.filter((r) => !now.has(r.id)).map((r) => r.id),
+      removed: wrong ? [] : held.rows.filter((r) => !now.has(r.id)).map((r) => r.id),
       ...(held.grantors === this.grantors ? {} : { grantors: this.grantors })
     };
   }
@@ -255,8 +262,90 @@ describe('changes since the rows held', () => {
     expect(server.whole).toBe(1);
   });
 
-  it('a change that lands after a sign-out is not applied to the next account', async () => {
-    const { store, refresh, shown } = await loaded();
+  it('a change that does not lead to the server’s list is answered by the whole list', async () => {
+    const { refresh, shown } = await loaded();
+    server.rows = server.rows.filter((r) => r.id !== 2);
+    server.edit(3, { title: 'New' });
+    server.forgetsRemoved = true;
+    await refresh();
+    expect(shown()).toEqual(server.rows);
+    expect(server.whole).toBe(2);
+
+    server.edit(1, { title: 'New' });
+    await refresh();
+    expect(shown()).toEqual(server.rows);
+    expect(server.whole).toBe(2);
+  });
+
+  it('a whole list that lands after sign-out does not leak into the next account or overwrite its covers/grantors', async () => {
+    const { songsStore: store } = await import('./songs.svelte');
+    const { currentGrantors, rowCoverUrlForSong } = await import('#lib/api/songs.ts');
+    server.rows = [
+      server.row(1, { destinationPath: '/dest/a/1.flac', hasCoverArt: true, coverVersion: 'acctA' })
+    ];
+    server.grantors = [{ userId: 'ga', displayName: 'Account A', songCount: 1 }];
+    let releaseA = () => {};
+    server.hold = new Promise((r) => (releaseA = r));
+    const lateA = store.loadSongs({ silent: true });
+
+    // Sign out while Account A's cold GET /songs is in flight, then sign in as Account B.
+    store.reset();
+    server.hold = null;
+    server.rows = [
+      server.row(1, { destinationPath: '/dest/b/1.flac', hasCoverArt: true, coverVersion: 'acctB' })
+    ];
+    server.grantors = [{ userId: 'gb', displayName: 'Account B', songCount: 1 }];
+    server.version += 1;
+    await store.loadSongs({ silent: true });
+
+    expect(store.grantors).toEqual([{ userId: 'gb', displayName: 'Account B', songCount: 1 }]);
+    expect(currentGrantors()).toEqual([{ userId: 'gb', displayName: 'Account B', songCount: 1 }]);
+    expect(rowCoverUrlForSong(store.songs[0])).toContain('v=acctB');
+
+    // Now Account A's slow response resolves: it must be ignored completely.
+    releaseA();
+    await lateA;
+
+    expect(store.songs).toEqual(server.rows);
+    expect(store.grantors).toEqual([{ userId: 'gb', displayName: 'Account B', songCount: 1 }]);
+    expect(currentGrantors()).toEqual([{ userId: 'gb', displayName: 'Account B', songCount: 1 }]);
+    expect(rowCoverUrlForSong(store.songs[0])).toContain('v=acctB');
+    expect(store.error).toBeNull();
+  });
+
+  it('an in-flight refreshAlbums does not write Account A albums back after reset', async () => {
+    const { songsStore: store } = await import('./songs.svelte');
+    const albumsA = [
+      {
+        key: 'a',
+        title: 'Secret A',
+        artist: 'Artist A',
+        trackIds: [1],
+        trackCount: 1
+      }
+    ];
+    let resolveAlbums: (res: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAlbums = resolve;
+        })
+    );
+
+    const pending = store.refreshAlbums();
+    store.reset();
+    resolveAlbums(
+      new Response(JSON.stringify({ albums: albumsA }), {
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    await pending;
+
+    expect(store.albums).toEqual([]);
+  });
+
+  it('a change that lands after a sign-out is not applied and does not retry while signed out', async () => {
+    const { store, refresh } = await loaded();
     server.edit(2, { title: 'New' });
     let release = () => {};
     server.hold = new Promise((r) => (release = r));
@@ -267,8 +356,9 @@ describe('changes since the rows held', () => {
     server.version += 1;
     release();
     await late;
-    expect(shown()).toEqual(server.rows);
-    expect(server.whole).toBe(2);
+    expect(store.songs).toEqual([]);
+    expect(store.error).toBeNull();
+    expect(server.whole).toBe(1);
   });
 
   it.each([1, 2, 3, 4, 5, 6])(

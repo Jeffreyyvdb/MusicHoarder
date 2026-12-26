@@ -981,6 +981,7 @@ interface SongChangesResponse {
   grantors?: Grantor[];
   at?: number[];
   removed?: number[];
+  check?: number;
 }
 
 /** What turns the rows held under `since` into the library of now. See {@link applySongChanges}. */
@@ -992,6 +993,8 @@ export interface SongChanges {
   /** Where each of {@link songs} stands in the new list, ascending. */
   at: number[];
   removed: number[];
+  /** What {@link isListOf} compares; absent from a server that does not send it. */
+  check?: number;
   /** Absent when they are the ones already held. */
   grantors?: Grantor[];
 }
@@ -1000,23 +1003,33 @@ export interface SongChanges {
  * Fetches the library songs, or with `etag` (the validator the caller's rows came with) only what
  * changed since those rows. One endpoint for every account type: it returns the caller's own rows
  * plus anything shared with them, scoped server-side from their grants. There is no client-side
- * library mode. A whole list replaces the grantors and folder covers kept here; for "not modified"
- * and for changes nothing here is touched, since only the caller knows which rows they apply to.
+ * library mode. Nothing module-scoped is mutated here, so an answer that arrives after a sign-out
+ * cannot poison the next account; callers call {@link rememberSongs} once they accept the answer.
  */
 export async function fetchSongsIfChanged(
   etag: string | null
-): Promise<Revalidated<ApiSong[]> | { notModified: false; changes: SongChanges }> {
+): Promise<
+  (Revalidated<ApiSong[]> & { grantors?: Grantor[] }) | { notModified: false; changes: SongChanges }
+> {
   if (etag) {
     try {
       const answer = await requestJson<SongChangesResponse>(
         `/songs/changes?since=${encodeURIComponent(etag)}`
       );
-      const { songs, at, removed = [], grantors: sharedBy } = answer;
+      const { songs, at, removed = [], check, grantors: sharedBy } = answer;
       if (!at) return wholeList(answer, answer.etag ?? null);
       if (answer.etag === etag) return { notModified: true, etag };
       return {
         notModified: false,
-        changes: { since: etag, etag: answer.etag ?? null, songs, at, removed, grantors: sharedBy }
+        changes: {
+          since: etag,
+          etag: answer.etag ?? null,
+          songs,
+          at,
+          removed,
+          check,
+          grantors: sharedBy
+        }
       };
     } catch (err) {
       // A server from before this route: ask it as it always was asked.
@@ -1029,8 +1042,7 @@ export async function fetchSongsIfChanged(
 
 function wholeList(list: Pick<SongsResponse, 'songs' | 'grantors'>, etag: string | null) {
   const songs = list.songs ?? [];
-  rememberSongs(songs, list.grantors ?? []);
-  return { notModified: false as const, data: songs, etag };
+  return { notModified: false as const, data: songs, grantors: list.grantors ?? [], etag };
 }
 
 /** Keep the grantors (when given) and the folder covers that belong to `songs`. */
@@ -1057,6 +1069,18 @@ export function applySongChanges(held: readonly ApiSong[], changes: SongChanges)
   });
   while (from < kept.length) next.push(kept[from++]);
   return next;
+}
+
+/** Whether `songs` are the server's list after the changes: the same songs, in the same order. */
+export function isListOf(songs: readonly ApiSong[], { check }: SongChanges): boolean {
+  if (check == null) return true;
+  let own = 0;
+  // A change that does not fit the rows held leaves gaps, so an entry can be missing here.
+  for (const song of songs as readonly (ApiSong | undefined)[]) {
+    own = Math.imul(own, 31) + (song?.id ?? 0);
+  }
+  // Wrapped to 32 bits, as the server's is.
+  return Math.imul(own, 1) === check;
 }
 
 // ── Likes ────────────────────────────────────────────────────────────────────

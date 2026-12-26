@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { rememberSongs } from '#lib/api/songs.ts';
 import {
   coverUrlForSong,
   electFolderCovers,
@@ -177,6 +178,7 @@ describe('track row covers after a library load', () => {
     );
     const result = await fetchSongsIfChanged(null);
     if (!('data' in result)) throw new Error('Expected songs response');
+    rememberSongs(result.data, result.grantors);
     return result.data;
   }
 

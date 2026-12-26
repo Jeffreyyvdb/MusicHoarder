@@ -16,7 +16,7 @@ namespace MusicHoarder.Api.Library;
 /// never answer with anything a 304 would not have vouched for. The stamp names the caller and this
 /// process, so two accounts never share a body. A slot is one caller's one variant (path and query);
 /// a newer tag replaces the slot's body, so memory is one body per list a caller asks for, bounded
-/// by <see cref="MaxBytes"/>.
+/// by <see cref="MaxBytes"/> and <see cref="MaxVariantsPerCaller"/>.
 /// </para>
 ///
 /// <para>
@@ -30,6 +30,12 @@ public sealed class LibraryListBodyCache
     /// here. Held as JSON, the lists of three such accounts pushed each other out on every request.
     /// </summary>
     internal const long MaxBytes = 96L * 1024 * 1024;
+
+    /// <summary>
+    /// Variants held per caller. The apps ask for a handful, but any query string makes one, so without
+    /// a limit one account could fill the cache with small bodies nobody asks for again.
+    /// </summary>
+    internal const int MaxVariantsPerCaller = 8;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<(Guid Caller, string Variant), Entry> _slots = [];
@@ -203,15 +209,20 @@ public sealed class LibraryListBodyCache
             if (_slots.Remove(key, out var previous))
                 _bytes -= previous.Body.Brotli.Length;
 
+            if (_slots.Keys.Count(k => k.Caller == caller) >= MaxVariantsPerCaller)
+                RemoveOldest(_slots.Where(s => s.Key.Caller == caller));
             while (_bytes + body.Brotli.Length > MaxBytes && _slots.Count > 0)
-            {
-                var oldest = _slots.MinBy(s => s.Value.LastUsed);
-                _slots.Remove(oldest.Key);
-                _bytes -= oldest.Value.Body.Brotli.Length;
-            }
+                RemoveOldest(_slots);
 
             _slots[key] = new Entry(tag, body, ++_clock);
             _bytes += body.Brotli.Length;
         }
+    }
+
+    private void RemoveOldest(IEnumerable<KeyValuePair<(Guid Caller, string Variant), Entry>> among)
+    {
+        var oldest = among.MinBy(s => s.Value.LastUsed);
+        _slots.Remove(oldest.Key);
+        _bytes -= oldest.Value.Body.Brotli.Length;
     }
 }

@@ -522,28 +522,27 @@ describe('revalidating against the server', () => {
     expect(store.songs.map((s) => s.id)).toEqual([9]);
   });
 
-  it('asks again when a sign-out emptied the store while "unchanged" was on its way', async () => {
+  it('drops an in-flight "unchanged" after sign-out without firing a signed-out request', async () => {
     const { store } = await loadedStore();
     let answer: (v: unknown) => void = () => {};
     fetchSongsIfChanged.mockReturnValueOnce(new Promise((r) => (answer = r)));
     fetchAlbumsIfChanged.mockResolvedValueOnce(unchanged('a1'));
     const refresh = store.loadSongs({ silent: true });
 
+    const callsBefore = fetchSongsIfChanged.mock.calls.length;
     store.reset();
-    const sentAgain = [song(7)];
-    fetchSongsIfChanged.mockResolvedValueOnce(rows(sentAgain, 's2'));
-    fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'z' }], 'a2'));
     answer(unchanged('s1'));
     await refresh;
 
-    // Not "loaded, with nothing in it": the lists themselves were asked for, and these are they.
-    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith(null);
-    expect(fetchAlbumsIfChanged).toHaveBeenLastCalledWith({}, null);
-    expect(store.songs).toBe(sentAgain);
-    expect(store.albums).toEqual([{ key: 'z' }]);
+    // Stays unloaded and silent: no extra request while signed out, no stale rows or error.
+    expect(fetchSongsIfChanged).toHaveBeenCalledTimes(callsBefore);
+    expect(store.songs).toEqual([]);
+    expect(store.albums).toEqual([]);
+    expect(store.hasLoaded).toBe(false);
+    expect(store.error).toBeNull();
   });
 
-  it('stays unloaded when that second request fails, so the next page visit loads again', async () => {
+  it('stays unloaded after a sign-out mid-refresh so the next page visit loads cleanly', async () => {
     const { store } = await loadedStore();
     let answer: (v: unknown) => void = () => {};
     fetchSongsIfChanged.mockReturnValueOnce(new Promise((r) => (answer = r)));
@@ -551,12 +550,10 @@ describe('revalidating against the server', () => {
     const refresh = store.loadSongs({ silent: true });
 
     store.reset();
-    fetchSongsIfChanged.mockRejectedValueOnce(new Error('signed out'));
-    fetchAlbumsIfChanged.mockRejectedValueOnce(new Error('signed out'));
     answer(unchanged('s1'));
     await refresh;
     expect(store.songs).toEqual([]);
-    expect(store.error).toBe('signed out');
+    expect(store.error).toBeNull();
 
     // A first load, spinner and all — the store does not believe it holds a library.
     fetchSongs.mockResolvedValue([song(3)]);
@@ -564,6 +561,8 @@ describe('revalidating against the server', () => {
     store.revalidate();
     expect(store.isLoading).toBe(true);
     await flush();
+    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith(null);
+    expect(fetchAlbumsIfChanged).toHaveBeenLastCalledWith({}, null);
     expect(store.songs.map((s) => s.id)).toEqual([3]);
   });
 

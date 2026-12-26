@@ -22,6 +22,7 @@ import {
   fetchAlbumsIfChanged,
   fetchSongsIfChanged,
   hydrateAlbums,
+  isListOf,
   likeSong,
   mapEnrichmentStatus,
   rememberGrantors,
@@ -157,22 +158,29 @@ const REVALIDATE_AFTER_MS = 30_000;
 /** Both lists as asked for in one round trip, each naming the copy held. */
 async function askForLists() {
   const asked = localChanges;
+  const session = resetGen;
   // Two views of the same library, so fetching them together keeps the album cards from
   // describing a song list that has already moved on.
   const [loaded, grouped] = await Promise.all([
     fetchSongsIfChanged(songsEtag),
     fetchAlbumsIfChanged({}, albumsEtag)
   ]);
-  return { loaded, grouped, asked };
+  return { loaded, grouped, asked, session };
 }
 
 /**
- * Whether the answers can be applied to what the store holds now. Rows always can. "Unchanged" and
- * a change are about the copy whose validator was sent, so they only count while that is still the
- * copy held: a sign-out or another load landing while the request was out leaves them describing
- * rows the store no longer has — after a sign-out, no rows at all.
+ * Whether the answers can be applied to what the store holds now. None can after a sign-out: they
+ * are the account's that left. Before one, rows always can. "Unchanged" and a change are about the
+ * copy whose validator was sent, so they only count while that is still the copy held: another load
+ * landing while the request was out leaves them describing rows the store no longer has.
  */
-function stillApply({ loaded, grouped, asked }: Awaited<ReturnType<typeof askForLists>>): boolean {
+function stillApply({
+  loaded,
+  grouped,
+  asked,
+  session
+}: Awaited<ReturnType<typeof askForLists>>): boolean {
+  if (session !== resetGen) return false;
   if (grouped.notModified && grouped.etag !== albumsEtag) return false;
   if (loaded.notModified) return loaded.etag === songsEtag && asked === localChanges;
   return !('changes' in loaded) || (loaded.changes.since === songsEtag && asked === localChanges);
@@ -204,8 +212,10 @@ function shownFromRow(song: ApiSong): string {
  * Apply what the server says changed. When that is nothing a view reads from the rows (a play, or a
  * like already shown here), the array stays and the new counts go beside it, as they do for a play
  * noted here: replacing it would derive the whole library again.
+ *
+ * False, with nothing applied, when the outcome is not the list the server counted.
  */
-function applyChanges(changes: SongChanges): void {
+function applyChanges(changes: SongChanges): boolean {
   const { songs: changed, at, removed } = changes;
   const latest = new Map(serverRows);
   for (const row of changed) latest.set(row.id, row);
@@ -234,16 +244,19 @@ function applyChanges(changes: SongChanges): void {
       return likedAtOf(song) === (s.likedAtUtc ?? null);
     });
 
+  const next = sameRows ? songs : applySongChanges(rowsAsSent(), changes);
+  if (!isListOf(next, changes)) return false;
   if (sameRows) {
     serverRows = latest;
     showServerPlays();
     if (changes.grantors) rememberGrantors(changes.grantors);
   } else {
-    replaceSongs(applySongChanges(rowsAsSent(), changes));
+    replaceSongs(next);
     rememberSongs(songs, changes.grantors);
   }
   if (changes.grantors) grantors = changes.grantors;
   songsEtag = changes.etag;
+  return true;
 }
 
 /**
@@ -275,28 +288,40 @@ function showServerPlays(): void {
   );
 }
 
+/** Whether the answer was applied. If not, the next request names no rows and gets the whole list. */
+function applySongs(loaded: Awaited<ReturnType<typeof fetchSongsIfChanged>>): boolean {
+  if (loaded.notModified) {
+    confirmRows();
+  } else if ('changes' in loaded) {
+    if (!applyChanges(loaded.changes)) {
+      songsEtag = null;
+      return false;
+    }
+  } else {
+    if (loaded.grantors !== undefined) rememberSongs(loaded.data, loaded.grantors);
+    replaceSongs(loaded.data);
+    songsEtag = loaded.etag;
+    grantors = loaded.grantors ?? currentGrantors();
+  }
+  return true;
+}
+
 async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
   if (offlineStore.bundled) return;
+  const session = resetGen;
   loadsInFlight += 1;
   try {
     if (!opts?.silent) isLoading = true;
     let answer = await askForLists();
-    // An answer that no longer applies is asked for again, naming whatever is held by now: nothing,
-    // after a sign-out, which can only come back as rows, so nothing below can mark the library
-    // loaded without any. No await separates this check from the assignments, so it cannot go
-    // stale in between.
-    while (!stillApply(answer)) answer = await askForLists();
-    const { loaded, grouped } = answer;
-    if (loaded.notModified) {
-      confirmRows();
-    } else if ('changes' in loaded) {
-      applyChanges(loaded.changes);
-    } else {
-      replaceSongs(loaded.data);
-      songsEtag = loaded.etag;
-      // Read AFTER the await: the fetch populates the api-client's copy as it resolves.
-      grantors = currentGrantors();
+    if (session !== resetGen || offlineStore.bundled) return;
+    // An answer that no longer applies is asked for again, naming whatever is held by now.
+    // After a sign-out or offline restore, stop instead of fetching while signed out.
+    while (!stillApply(answer) || !applySongs(answer.loaded)) {
+      if (session !== resetGen || offlineStore.bundled) return;
+      answer = await askForLists();
+      if (session !== resetGen || offlineStore.bundled) return;
     }
+    const { grouped } = answer;
     if (!grouped.notModified) {
       albumDtos = grouped.data;
       albumsEtag = grouped.etag;
@@ -307,10 +332,14 @@ async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
     loadedAt = Date.now();
     error = null;
   } catch (err) {
-    error = err instanceof Error ? err.message : 'Failed to load library';
+    if (session === resetGen) {
+      error = err instanceof Error ? err.message : 'Failed to load library';
+    }
   } finally {
-    loadsInFlight -= 1;
-    if (!opts?.silent) isLoading = false;
+    if (session === resetGen) {
+      loadsInFlight -= 1;
+      if (!opts?.silent) isLoading = false;
+    }
   }
 }
 
@@ -523,8 +552,12 @@ async function toggleLike(id: number): Promise<void> {
 
 /** Re-fetch just the album cards, leaving the song rows (and their overlays) alone. */
 async function refreshAlbums(): Promise<void> {
+  if (offlineStore.bundled) return;
+  const gen = resetGen;
   try {
-    albumDtos = await fetchAlbums();
+    const fresh = await fetchAlbums();
+    if (gen !== resetGen || offlineStore.bundled) return;
+    albumDtos = fresh;
     // Fetched without a validator; the one held came with the cards this just replaced.
     albumsEtag = null;
     if (detailAlbumsRequested) await loadDetailAlbums();
@@ -609,6 +642,7 @@ function reset(): void {
   detailAlbumsPromise = null;
   grantors = [];
   isLoading = false;
+  loadsInFlight = 0;
   error = null;
   hasLoaded = false;
   loadedSignal = false;
