@@ -468,8 +468,6 @@ export interface AlbumSource {
   inWinningCluster: boolean;
 }
 
-/** Whether an album is matched to a provider album, only in the local library, or not yet checked. */
-
 /** The reconciled canonical tracklist for an album plus how much of it the user owns. */
 export interface AlbumTracklist {
   artist: string | null;
@@ -1652,15 +1650,10 @@ export interface SongVideoInfo {
  * full-screen backdrop both gate on this response, so one dropped fetch at app start would
  * otherwise hide the video until the song changes.
  */
-/** Owner reads `/songs/{id}/video`; a Friend session reads the grant-scoped twin. */
-function songVideoInfoPath(songId: number): string {
-  return `/songs/${songId}/video`;
-}
-
 export async function getSongVideoInfo(songId: number): Promise<SongVideoInfo | null> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await requestJson<SongVideoInfo>(songVideoInfoPath(songId));
+      return await requestJson<SongVideoInfo>(`/songs/${songId}/video`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       if (attempt >= 2) throw err;
@@ -1684,7 +1677,7 @@ export async function getSongVideoInfoUntilSettled(
   const RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 15000];
   for (let attempt = 0; ; attempt++) {
     try {
-      return await requestJson<SongVideoInfo>(songVideoInfoPath(songId));
+      return await requestJson<SongVideoInfo>(`/songs/${songId}/video`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       if (opts.signal.aborted) throw err;
@@ -3105,7 +3098,6 @@ export function catalogPreviewUrl(deezerId: string): string {
   return `${API_PREFIX}/api/catalog/preview/${encodeURIComponent(deezerId)}`;
 }
 
-/** An `<audio>` source: the whole song. Only after {@link resolveCatalogFullSong} succeeded. */
 /** Finds the YouTube audio for a catalog track (about 4 s cold, instant once warm). */
 export async function resolveCatalogFullSong(deezerId: string): Promise<CatalogFullSong> {
   return requestJson<CatalogFullSong>(`/api/catalog/full/${encodeURIComponent(deezerId)}/resolve`);

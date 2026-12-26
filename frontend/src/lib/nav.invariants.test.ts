@@ -232,18 +232,7 @@ describe('the route guard and the nav it is derived from', () => {
 
   it('files every allowed page under a tab the audience has, whatever tab is active', () => {
     const failures: string[] = [];
-    const ids = [
-      null,
-      'home',
-      'library',
-      'discover',
-      'chats',
-      'listen',
-      'inbox',
-      'add',
-      'manage',
-      'nope'
-    ];
+    const ids = [null, 'home', 'library', 'discover', 'chats', 'nope'];
     for (const user of CLASSES) {
       const tabs = tabsFor(user);
       for (const url of URLS) {
@@ -267,12 +256,9 @@ describe('the route guard and the nav it is derived from', () => {
     expect(failures.slice(0, 20), `${failures.length} tab filing failures`).toEqual([]);
   });
 
-  it('keeps group ids and item ids disjoint and unique, which findTab relies on', () => {
-    const ids = [
-      ...NAV_GROUPS.map((g) => g.id),
-      ...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id))
-    ];
-    expect(new Set(ids).size, 'group and item ids are one unique namespace').toBe(ids.length);
+  it('keeps item ids unique, because the hidden-item sets are keyed by them', () => {
+    const ids = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+    expect(new Set(ids).size, 'item ids are unique').toBe(ids.length);
   });
 });
 

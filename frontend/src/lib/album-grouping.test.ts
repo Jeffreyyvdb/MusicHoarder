@@ -9,14 +9,8 @@ import {
 import { albumCard as card } from '#lib/testing/library-fixtures.ts';
 
 /*
- * What is left of album grouping on this side.
- *
- * The grouping itself — folder keys, the name merge, the year election, the added-date rule — moved
- * to `GET /api/albums`, and is pinned by `AlbumProjectionTests` in the API suite. It used to live
- * here in full AND in a second full copy in the Android client, which is how one added-date rule
- * came to need fixing twice. What stays here is what depends on client state: the per-song stamps
- * the track lists sort on, the grid's own ordering, and the join that turns server cards back into
- * the song rows this app holds.
+ * Grouping is pinned by AlbumProjectionTests in the API suite; this file covers grid ordering
+ * and the join back to song rows.
  */
 
 // Minimal ApiSong factory — only the fields these helpers read.

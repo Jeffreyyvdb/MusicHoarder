@@ -19,10 +19,7 @@ import { EASE_OUT, prefersReducedMotion } from '#lib/motion.ts';
  * A swipe is only ever a shortcut: every row that has one keeps a visible twin (a menu item, a
  * button), because a gesture is never discoverable alone and a screen reader cannot perform it.
  *
- * The gesture never fights the page: shared touch handling in `createHorizontalSwipe` sets
- * `touch-action: pan-y pinch-zoom`, leaves touches in the left-edge strip to `edgeSwipeBack`, locks
- * vertical scrolling once the move reads as sideways, and swallows the click a swipe's lift would
- * otherwise deliver so a swipe never also plays the row.
+ * Touch handling is in `createHorizontalSwipe`.
  *
  * Nothing is added to the row until it is first swiped: lists build one of these per row.
  */

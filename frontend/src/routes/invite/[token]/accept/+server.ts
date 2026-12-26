@@ -16,10 +16,6 @@ function classifyInviteAcceptStatus(status: number): InviteAcceptErrorKind {
 /**
  * Invite-accept handler. The page POSTs here (a real form navigation); we forward the token to
  * the API, mirror the resulting Set-Cookie onto the browser, and 303 into the friend surface.
- *
- * Why this isn't done via the /api/mh proxy: same reason as /auth/callback — the proxy uses
- * `redirect: 'follow'`, which would swallow any Set-Cookie issued during an intermediate hop.
- * Doing the accept here keeps the cookie write on the same response that lands in the browser.
  */
 export const POST: RequestHandler = async ({ params, fetch, request }) => {
   const apiBase = getApiBaseUrl().replace(/\/$/, '');

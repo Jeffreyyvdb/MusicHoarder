@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeLyricsProvenance } from './provenance';
 
-/**
- * The client-side copy of the API's provenance rule. It exists because the track panel switches
- * between the LRCLIB and AI versions locally, so these cases mirror the ones pinned server-side in
- * LyricsProvenanceTests — if the two drift, the badge starts lying about who wrote the words.
- */
+/** The client copy of the API's SongMetadata.ComputeLyricsProvenance; keep the two in step. */
 describe('computeLyricsProvenance', () => {
   it('does not claim a repair for a song that has no synced lyrics to repair', () => {
     expect(

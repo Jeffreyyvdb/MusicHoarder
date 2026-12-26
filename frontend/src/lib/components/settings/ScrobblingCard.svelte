@@ -449,7 +449,6 @@
       {/snippet}
     </GroupedList.Row>
   {:else}
-    <!-- Row 1: Last.fm -->
     <div
       bind:this={lastFmRowEl}
       tabindex="-1"
@@ -556,7 +555,6 @@
       {/if}
     </div>
 
-    <!-- Row 2: ListenBrainz -->
     <div
       bind:this={listenBrainzRowEl}
       data-slot="grouped-list-row"
@@ -731,7 +729,6 @@
       {/if}
     </div>
 
-    <!-- Row 3: Send Now Playing updates -->
     <SwitchRow
       label="Send Now Playing updates"
       sublabel="Update your active track when playback starts"
@@ -740,7 +737,6 @@
       onCheckedChange={handleToggleNowPlaying}
     />
 
-    <!-- Row 4: Delivery queue -->
     <div
       data-slot="grouped-list-row"
       class="after:bg-separator relative flex flex-col gap-2.5 px-4 py-3.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"

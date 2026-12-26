@@ -166,8 +166,6 @@
       </div>
     {/if}
     {#if status === 'NotInLibrary' && !inWishlist}
-      <!-- Was a permanently disabled Download button explained only by a hover tooltip — a tap on
-           a phone did nothing at all. Until per-track download exists, state the fact instead. -->
       <span class="text-muted-foreground text-nav-xs whitespace-nowrap">Not in library</span>
     {/if}
   </div>

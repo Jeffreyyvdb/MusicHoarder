@@ -1,12 +1,11 @@
 /**
  * Shared songs store — owns the full `ApiSong[]` dataset plus the live
- * SSE-driven refresh, lifted out of LibraryV2 so any route can resolve a song
+ * SSE-driven refresh, so any route can resolve a song
  * (e.g. the global Now Playing overlay opened from the MiniPlayer off-Library).
  *
- * `startLive`/`stopLive` are ref-counted: LibraryV2 and the detail host can both
- * keep the progress stream alive, and it only tears down once the last consumer
- * releases it — so navigating away from Library doesn't kill the stream while
- * the detail panel is still open elsewhere.
+ * Rows are plain objects replaced on refresh. Likes and plays are read through
+ * likedAtOf and playStatsOf. `startLive`/`stopLive` are ref-counted: the
+ * progress stream stays alive until the last consumer releases it.
  */
 
 import { offlineStore } from './offline.svelte.ts';
@@ -48,7 +47,7 @@ import { isTrackListSong } from '#lib/track-list-view.svelte.ts';
 let songs = $state.raw<ApiSong[]>([]);
 /**
  * The album cards the server grouped, still as it sent them. Kept apart from {@link albums} so a
- * heart tap can re-join against the changed song rows without another request.
+ * like or play can re-join against the current rows without another request.
  */
 let albumDtos = $state.raw<AlbumSummaryDto[]>([]);
 /** Cards for the song-detail panel: every song, per folder, unmerged. Loaded on first use. */

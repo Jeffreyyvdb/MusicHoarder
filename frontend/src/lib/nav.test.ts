@@ -20,15 +20,8 @@ const url = (path: string) => new URL(path, 'https://musichoarder.test');
 const at = (path: string) => resolveNav(url(path));
 
 /**
- * Every route under `src/routes/(app)/`, listed by hand.
- *
- * Deliberately NOT derived from NAV_GROUPS: the whole point is to catch a route that exists on
- * disk but has fallen out of the nav, which is exactly what happened to /album-quality,
- * /wishlist, /playlists, /stats and /history under the old six-copy arrangement. A derived list
- * would pass vacuously. When a route directory is added, add it here too.
- *
- * `(app)/liked` is deliberately absent: it is a redirect-only stub to `/tracks?f=mh-liked`, so it
- * has no nav home and never renders inside the shell.
+ * The expected group per route, written by hand. nav.invariants.test.ts checks that no route
+ * on disk is left out of the nav.
  */
 const APP_ROUTES: [path: string, group: NavGroupId][] = [
   ['/add', 'add'],

@@ -9,8 +9,6 @@
  * of the frame each bar of the pair covers), and this scales the video up about its centre until
  * the picture alone covers the box.
  *
- * The rule is shared with Android's `videoChildSize` (PlayerVideo.kt); keep the two in step.
- *
  * SSR-safe: actions only run in the browser.
  */
 

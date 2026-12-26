@@ -31,7 +31,6 @@
   }
 </script>
 
-<!-- Section 1: CELLULAR STREAMING -->
 <GroupedList.Section
   headingLevel={2}
   header="Cellular streaming"
@@ -59,7 +58,6 @@
   </div>
 </GroupedList.Section>
 
-<!-- Section 2: WI-FI STREAMING -->
 <GroupedList.Section headingLevel={2} header="Wi-Fi streaming">
   <GroupedList.Row
     label="Wi-Fi quality"
@@ -93,7 +91,6 @@
   {/if}
 </GroupedList.Section>
 
-<!-- Section 3: TRANSCODING -->
 <GroupedList.Section
   headingLevel={2}
   header="Transcoding"
@@ -110,7 +107,6 @@
   />
 </GroupedList.Section>
 
-<!-- Section 4: NETWORK DETECTION / MANUAL OVERRIDE -->
 <GroupedList.Section
   headingLevel={2}
   header="Network"

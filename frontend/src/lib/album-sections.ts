@@ -1,12 +1,3 @@
-/**
- * Shared library-view predicates.
- *
- * Historical note: this module used to derive whole client-side "sections" (recent / duplicates /
- * missing / queue) from the fetchSongsIfChanged() result, including a naive artist+title+duration duplicate
- * heuristic that diverged from the backend's detection. Those consumers are gone — duplicates are
- * now served by GET /api/library/duplicates (fingerprint-similarity clusters) and rendered in the
- * Inbox — so only the build-state predicate remains.
- */
 import type { ApiSong } from '#lib/api-client.ts';
 
 /**

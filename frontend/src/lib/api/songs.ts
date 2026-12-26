@@ -580,9 +580,8 @@ export async function fetchAlbumsIfChanged(
 /**
  * Join album cards against the songs already in memory.
  *
- * The songs must be the very objects the songs store holds, not copies: the store mutates a row in
- * place when you tap a heart or play a track, and the album views only see that because they hold
- * the same object. Copying here would make a heart tap look like nothing happened.
+ * Rows are plain objects replaced on refresh. Likes and plays are read through likedAtOf and
+ * playStatsOf, so the join uses the store's rows rather than copies.
  */
 export function hydrateAlbums(
   albums: AlbumSummaryDto[],

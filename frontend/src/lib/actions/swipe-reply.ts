@@ -17,10 +17,8 @@ import { EASE_OUT, EASE_PRESENT, prefersReducedMotion } from '#lib/motion.ts';
  * what shows it worked.
  *
  * Touch only, and only a shortcut: the message keeps a reply button for a mouse and for screen
- * readers. The touch handling is shared with `swipeRow` via `createHorizontalSwipe`: touch events
- * rather than pointer events, `touch-action: pan-y pinch-zoom` so a vertical drag still scrolls, a
- * touch in the left-edge strip left to the installed app's edge swipe back, and the click a swipe's
- * lift would deliver swallowed. Nothing is added to the message until it is first swiped.
+ * readers. Touch handling is in `createHorizontalSwipe`. Nothing is added to the message until it
+ * is first swiped.
  */
 
 export type SwipeReplyParams = {

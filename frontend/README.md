@@ -108,7 +108,3 @@ Make sure the API is reachable at `MUSICHOARDER_API_URL` or at the localhost fal
 ## Spotify OAuth (non-Aspire)
 
 Spotify's redirect URI must point at the **API** (e.g. `http://localhost:5107/api/spotify/callback`). For the API to send users back to this app after login, configure **`Frontend:PublicBaseUrl`** on the API (env var `Frontend__PublicBaseUrl`) to this app's public origin, e.g. `http://localhost:3000`. `appsettings.Development.json` in the API project includes a localhost default for that.
-
-## Migration note (Next.js → SvelteKit)
-
-This app was ported from Next.js 16 + React 19 to SvelteKit 2 + Svelte 5 (runes) + Bun. The (app) route group is rendered client-only (`ssr = false`) because the audio player and demo-mode logic read browser-only state. The landing route (`/`) keeps SSR. The port is complete: all (app) pages (overview SSE+triggers, file browser, review queue, settings, spotify, artist detail) are fully implemented alongside the shared shell, sidebar, header, mini-player, theme toggle, demo banner, analytics, API proxy, health endpoint, player store, and `api-client.ts`. The shell has since been redesigned around the installed iPhone app — a floating tab bar with per-tab stacks, a nav bar per page, Appearance in the account menu rather than a theme toggle.

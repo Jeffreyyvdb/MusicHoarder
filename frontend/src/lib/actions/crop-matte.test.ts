@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cropMatte, matteScale } from './crop-matte';
 
-// The cases are Android's VideoChildSizeTest's matte cases, case for case: the two clients fill
-// the screen with the same picture.
-
 // An iPhone in portrait, a 16:9 upload, and a 2.39:1 film in it (21 of the 160-row grid).
 const PHONE = [402, 812] as const;
 const FRAME = [1920, 1080] as const;

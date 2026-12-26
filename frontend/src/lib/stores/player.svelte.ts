@@ -2083,8 +2083,8 @@ function pendingPick(): PlayerSong | null {
  * arrived.
  *
  * Unless that song has ended (the auto-advance to the next one): going back to it would leave Play
- * replaying it from 0:00. The pick goes on the element instead, paused at its start — where
- * Android's player waits after its own advance — so Resume plays it, and counts it then.
+ * replaying it from 0:00. The pick goes on the element instead, paused at its start, so Resume
+ * plays it, and counts it then.
  */
 function dropPendingLoad() {
   untrack(() => {
@@ -2389,7 +2389,7 @@ export interface StartQueueOptions {
  * While the account's session is shown from another device (or only remembered), starting a list
  * is a local play intent wherever its first song happens to be: the list becomes the queue and
  * starts here, from the top, and takes the session — a Shuffle that lands on the song the phone is
- * playing included, as Android's Play and Shuffle do. Only `resumeIfLoaded` resumes the session's
+ * playing included. Only `resumeIfLoaded` resumes the session's
  * song instead.
  */
 async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQueueOptions = {}) {
@@ -2810,8 +2810,8 @@ function maybePrefetchRadio() {
  * Append the station's next tracks to the queue, resolving ids against the rows the library
  * already holds.
  *
- * The ranking itself is deliberately not here: it lives in `RadioRanker` on the server so the
- * Android client plays the same station. This end only joins ids and appends.
+ * The ranking itself is deliberately not here: it lives in `RadioRanker` on the server. This end
+ * only joins ids and appends.
  *
  * @returns whether anything was appended.
  */
@@ -2856,7 +2856,7 @@ async function topUpRadio(): Promise<boolean> {
       return true;
     } catch (err) {
       // A failed top-up is not worth a toast: the user asked to play a song, not to run a radio.
-      // A refusal ends the station — the anonymous share viewer has no radio to reach at all, and
+      // A refusal ends the station — a song played from a chat share link has no radio, and
       // a Next button that stays lit and does nothing is worse than one that goes out. Picking
       // another track revives it. A request that could not be made or answered (a redeploy, a
       // dropped connection, a proxy timeout) is only this attempt, though: ending the station on
@@ -2873,7 +2873,7 @@ async function topUpRadio(): Promise<boolean> {
 }
 
 /**
- * Previous, the way every player (and the Android client) does it: a few seconds into a track it
+ * Previous, the way every player does it: a few seconds into a track it
  * restarts the track, otherwise it goes back one item; on the first item it restarts. Reads the
  * element's exact position rather than the 10 Hz mirror, so a press right at the threshold does
  * what the displayed time says. Restarting keeps the play/pause state.
@@ -3436,8 +3436,8 @@ function startPersistence() {
 /**
  * Put a snapshot written by this account back onto the store and, when the
  * browser allows a fresh document to start audio, resume where it stopped.
- * Live state wins: a song already loaded (a soft navigation into the app from
- * the share page, say) is never replaced by a stored one.
+ * Live state wins: a song already loaded (played from a chat share link, still
+ * playing after a soft navigation into the app) is never replaced by a stored one.
  */
 function restorePlayback(userId: string) {
   const store = snapshotStore();
