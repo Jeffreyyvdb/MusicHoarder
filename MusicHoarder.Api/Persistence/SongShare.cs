@@ -50,5 +50,4 @@ public class SongShare
     public DateTime? ExpiresAtUtc { get; set; }
 
     public DateTime? RevokedAtUtc { get; set; }
-
 }

@@ -393,7 +393,6 @@ public class LyricsProbeShiftRepairTests
         Assert.Equal(before, Snapshot((await Reload(db))[1]));
     }
 
-
     [PostgresFact]
     public async Task lyrics_saved_while_the_repair_runs_are_not_overwritten_on_postgres()
     {
@@ -444,7 +443,6 @@ public class LyricsProbeShiftRepairTests
         Assert.False(after.ContainsKey(3));
         Assert.All(new[] { after[4], after[5], after[6] }, s => Assert.NotNull(s.LyricsSyncOffsetMs));
     }
-
 
     [Fact]
     public async Task a_timing_verdict_about_lyrics_that_changed_meanwhile_is_not_saved()
@@ -504,7 +502,6 @@ public class LyricsProbeShiftRepairTests
         Assert.False(after.ContainsKey(1));
         Assert.Equal(LyricsSyncStatus.NotChecked, after[2].LyricsSyncStatus);
     }
-
 
     [Fact]
     public async Task a_timing_verdict_about_the_current_lyrics_is_saved()

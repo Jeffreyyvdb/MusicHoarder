@@ -355,5 +355,4 @@ public class EnrichmentSnapshotService(
         if (a is null || b is null) return false;
         return Math.Abs(a.Value - b.Value) < 1e-9;
     }
-
 }

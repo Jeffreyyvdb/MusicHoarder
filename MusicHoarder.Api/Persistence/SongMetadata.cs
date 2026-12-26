@@ -1992,7 +1992,6 @@ public class SongMetadata
     {
         DeletedAtUtc = DateTime.UtcNow;
     }
-
 }
 
 public enum EnrichmentStatus

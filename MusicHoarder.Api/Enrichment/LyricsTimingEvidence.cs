@@ -424,5 +424,4 @@ internal static class LyricsTimingEvidence
 
     private static List<string> Tokens(string text)
         => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(ForcedLyricsAligner.Normalize).Where(t => t.Length > 0).ToList();
-
 }

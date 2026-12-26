@@ -52,5 +52,4 @@ public class LibraryShareGrant
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime? RevokedAtUtc { get; set; }
-
 }

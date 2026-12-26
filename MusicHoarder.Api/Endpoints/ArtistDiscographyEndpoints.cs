@@ -440,5 +440,4 @@ public static class ArtistDiscographyEndpoints
         FollowedReleaseDecision.Failed => "failed",
         _ => "baseline",
     };
-
 }

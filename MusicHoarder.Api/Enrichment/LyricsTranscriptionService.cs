@@ -567,7 +567,6 @@ public sealed class LyricsTranscriptionService(
         catch { /* best-effort temp cleanup */ }
     }
 
-
     // --- verbose_json DTOs (OpenAI Whisper) ---
 
     public sealed class WhisperVerboseResponse

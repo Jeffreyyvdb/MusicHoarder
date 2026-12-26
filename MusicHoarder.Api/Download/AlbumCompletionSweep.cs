@@ -597,5 +597,4 @@ public class AlbumCompletionSweep(
         marker.SkipReason = skipReason;
         marker.UpdatedAtUtc = now;
     }
-
 }

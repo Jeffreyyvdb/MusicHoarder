@@ -91,5 +91,4 @@ public class WebAuthnAuthorizationTests
         var ctx = EndpointFilterInvocationContext.Create(httpContext);
         return await filter.InvokeAsync(ctx, _ => ValueTask.FromResult<object?>("next"));
     }
-
 }

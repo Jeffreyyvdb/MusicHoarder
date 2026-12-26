@@ -168,5 +168,4 @@ public class SlskdDownloadProvider(
             .Where(c => !CleanEditLabel.IsUnrequestedCleanEdit(c.File.Filename, $"{req.Artist} {req.Album}", req.Title))
             .OrderByDescending(c => c.File.Filename.Contains("explicit", StringComparison.OrdinalIgnoreCase))
             .ToList();
-
 }

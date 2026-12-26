@@ -87,7 +87,6 @@ internal static class RouteTable
     private static string Key(RouteEndpoint e) =>
         $"{e.RoutePattern.RawText}|{string.Join(",", e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["*"])}";
 
-
     private static string Sample(RoutePattern pattern)
     {
         var segments = new List<string>();

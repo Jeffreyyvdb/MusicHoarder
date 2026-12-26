@@ -101,7 +101,6 @@ internal static class OpenRouterChatHelper
         return start >= 0 && end > start ? content[start..(end + 1)] : null;
     }
 
-
     // --- request/response DTOs ---
 
     private sealed record ChatRequest(

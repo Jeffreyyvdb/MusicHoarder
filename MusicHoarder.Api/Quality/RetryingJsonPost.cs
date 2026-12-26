@@ -127,7 +127,6 @@ internal static class RetryingJsonPost
 
     private static TimeSpan Cap(TimeSpan t) => t > MaxBackoff ? MaxBackoff : t;
 
-
     /// <summary>
     /// Pulls the human-readable reason out of an OpenAI-style error body (<c>{"error":{"message":"…"}}</c>),
     /// falling back to the raw body. Trimmed short — it ends up in an exception message that is

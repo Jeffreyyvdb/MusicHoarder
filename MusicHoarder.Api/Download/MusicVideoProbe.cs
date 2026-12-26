@@ -484,5 +484,4 @@ public class MusicVideoProbe(
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number
             ? (int)Math.Round(value.GetDouble())
             : 0;
-
 }

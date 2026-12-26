@@ -72,5 +72,4 @@ public sealed class BackgroundWorkStatus(TimeProvider time)
                 state, reason, until, next, now, worked ? now : previous?.LastWorkedAtUtc);
         }
     }
-
 }

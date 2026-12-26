@@ -266,5 +266,4 @@ public sealed class SlskdClient(
 
     private static bool GetBool(JsonElement el, string name) =>
         el.TryGetProperty(name, out var p) && p.ValueKind is JsonValueKind.True;
-
 }

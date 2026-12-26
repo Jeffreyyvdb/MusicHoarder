@@ -435,7 +435,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal([older.SourcePath!], transcriber.ClipCalls);
     }
 
-
     // --- Re-sync pass ---
 
     [Fact]
@@ -698,7 +697,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal(TranscriptionStatus.Completed, older.TranscriptionStatus);
         Assert.All(missing, s => Assert.Equal(TranscriptionStatus.NotRequested, s.TranscriptionStatus));
     }
-
 
     [Fact]
     public async Task a_rate_limited_resync_is_not_recorded_and_gives_its_audio_back()
@@ -1255,7 +1253,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.True(blocked);
         Assert.Equal(1, await recheck.Database.ExecuteSqlRawAsync("UPDATE \"Songs\" SET \"PlainLyrics\" = 'new words' WHERE \"Id\" = 1"));
     }
-
 
     [Fact]
     public async Task ai_sync_pass_retimes_ai_words_once_a_recheck_brings_official_ones()

@@ -183,7 +183,6 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
             : $".{sanitized}";
     }
 
-
     private static string ResolveAlbumArtistSegment(string? albumArtist, string? trackArtist)
     {
         var preferred = albumArtist ?? ArtistCreditNormalizer.GetPrimaryArtist(trackArtist) ?? trackArtist;

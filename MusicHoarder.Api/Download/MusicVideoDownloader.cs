@@ -420,7 +420,6 @@ public class MusicVideoDownloader(
     internal static string BuildSearchUrl(string terms) =>
         "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(terms);
 
-
     /// <summary>Canonicalizes a pinned id/URL to a watch URL; null when unusable.</summary>
     internal static string? CanonicalizePin(string? videoIdOrUrl)
     {
@@ -532,5 +531,4 @@ public class MusicVideoDownloader(
             duration = (int)Math.Round(d);
         return (videoId, duration);
     }
-
 }

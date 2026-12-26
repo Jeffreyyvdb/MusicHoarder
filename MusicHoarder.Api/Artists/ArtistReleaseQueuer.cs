@@ -1230,5 +1230,4 @@ public sealed class ArtistReleaseQueuer(
         var t = TitleNormalizer.NormalizeForSearch(title);
         return a.Length == 0 || t.Length == 0 ? null : (a, t);
     }
-
 }

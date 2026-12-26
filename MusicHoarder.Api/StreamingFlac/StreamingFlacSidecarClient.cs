@@ -166,5 +166,4 @@ public sealed class StreamingFlacSidecarClient(
     }
 
     private static string BuildUrl(string baseUrl, string path) => baseUrl.TrimEnd('/') + path;
-
 }

@@ -256,5 +256,4 @@ public sealed class ArtistMonitorSweep(
         row.DecidedAtUtc = now;
         return row;
     }
-
 }

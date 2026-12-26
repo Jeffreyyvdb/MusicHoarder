@@ -176,7 +176,6 @@ public class DedupActionHistoryServiceTests
             newest.Select(a => (a.Source, a.CreatedAtUtc.Day)));
     }
 
-
     private static SongMetadataChange Change(
         int songId, string field, string? oldValue, string? newValue, string source, DateTime stamp) => new()
         {

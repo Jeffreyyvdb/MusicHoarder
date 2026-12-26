@@ -471,7 +471,6 @@ public class SpotifyLibraryComparisonServiceTests
         Assert.Null(saveDates.SaveDateFor(unlikedId, "sp:unliked", null));
     }
 
-
     [Fact]
     public async Task SyncLikedSongsMatches_SweepFailsMidway_RemovesNothing()
     {

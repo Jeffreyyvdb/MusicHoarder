@@ -120,7 +120,6 @@ public class LibraryBuildQueryTests
             .Select(s => s.Id).OrderBy(id => id).ToListAsync();
     }
 
-
     private static async Task AssertBuildOwners(MusicHoarderDbContext db)
     {
         db.Songs.AddRange(

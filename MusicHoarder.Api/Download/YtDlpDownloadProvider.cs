@@ -212,6 +212,7 @@ public class YtDlpDownloadProvider(
         psi.ArgumentList.Add("-x");
         psi.ArgumentList.Add("--audio-format");
         psi.ArgumentList.Add(format);
+        // Never --embed-metadata or --embed-thumbnail: yt-dlp's own tags poison enrichment (see DownloadTagWriter).
         psi.ArgumentList.Add("-o");
         psi.ArgumentList.Add(outputTemplate);
         psi.ArgumentList.Add(target);
