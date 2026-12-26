@@ -2,13 +2,23 @@
   import { untrack } from 'svelte';
   import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
   import { isSubmitEnter } from '#lib/keyboard.ts';
-  import { ImagePlus, Loader2, Trash2 } from '@lucide/svelte';
+  import { ImagePlus, Loader2, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
-
-  const MAX_COVER_BYTES = 10 * 1024 * 1024;
-  const MAX_DESCRIPTION_LENGTH = 500;
+  import {
+    MAX_DESCRIPTION_LENGTH,
+    canSavePlaylistDraft,
+    commitPlaylistDraft,
+    createPlaylistNameDraft,
+    discardPlaylistDraft,
+    resolveEffectiveCoverUrl,
+    stageCoverFile,
+    stageCoverRemoval,
+    undoCoverEdit,
+    type PlaylistNameSheetDraft,
+    type PlaylistSaveResult
+  } from './playlist-name-sheet-state.ts';
 
   // Name a playlist ("New Playlist") or edit its details ("Edit Playlist"). iOS sheet conventions,
   // like Add from link: Cancel leading, the one prominent action trailing, fields as inset-grouped
@@ -31,6 +41,8 @@
     onRemoveCover?: () => Promise<void>;
     /** Resolves when done; a throw keeps the sheet open with the message. */
     onsubmit: (name: string, description?: string) => Promise<void>;
+    /** Called once after all staged edits finish saving successfully. */
+    onSaved?: (result: PlaylistSaveResult) => void;
   };
 
   let {
@@ -43,16 +55,19 @@
     coverUrl = null,
     onUploadCover,
     onRemoveCover,
-    onsubmit
+    onsubmit,
+    onSaved
   }: Props = $props();
 
-  let name = $state('');
-  let playlistDescription = $state('');
-  let saving = $state(false);
-  let uploadingCover = $state(false);
-  let removingCover = $state(false);
-  let error = $state<string | null>(null);
-  let coverError = $state<string | null>(null);
+  let draft = $state<PlaylistNameSheetDraft>(
+    untrack(() =>
+      createPlaylistNameDraft({
+        initialName,
+        initialDescription,
+        allowDescription
+      })
+    )
+  );
   let input = $state<HTMLInputElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
   const uid = $props.id();
@@ -61,74 +76,72 @@
 
   $effect(() => {
     if (open) {
-      // Untracked: a cover upload or a refresh while the sheet is open must not undo the typing.
-      name = untrack(() => initialName);
-      playlistDescription = untrack(() => initialDescription);
-      error = null;
-      coverError = null;
-      saving = false;
-      uploadingCover = false;
-      removingCover = false;
+      // Untracked: a refresh while the sheet is open must not undo the typing or staged cover edit.
+      untrack(() => {
+        draft = discardPlaylistDraft(draft);
+        draft = createPlaylistNameDraft({
+          initialName,
+          initialDescription,
+          allowDescription
+        });
+      });
+      return () => {
+        untrack(() => {
+          draft = discardPlaylistDraft(draft);
+        });
+      };
     }
   });
 
   const resolvedCoverUrl = $derived(resolvePlaylistCoverUrl(coverUrl));
-  const coverBusy = $derived(uploadingCover || removingCover);
-  const nameChanged = $derived(name.trim() !== initialName.trim());
-  const descriptionChanged = $derived(
-    allowDescription && playlistDescription.trim() !== initialDescription.trim()
-  );
-  const canSave = $derived(
-    !saving && !coverBusy && name.trim().length > 0 && (nameChanged || descriptionChanged)
-  );
+  const effectiveCoverUrl = $derived(resolveEffectiveCoverUrl(draft, resolvedCoverUrl));
+  const canSave = $derived(canSavePlaylistDraft(draft));
 
   async function submit() {
     if (!canSave) return;
-    saving = true;
-    error = null;
+    draft = { ...draft, saving: true, error: null, coverError: null };
     try {
-      await onsubmit(name.trim(), allowDescription ? playlistDescription.trim() : undefined);
-      open = false;
+      const outcome = await commitPlaylistDraft(draft, {
+        onsubmit,
+        onUploadCover,
+        onRemoveCover
+      });
+      draft = { ...outcome.draft, saving: false };
+      if (outcome.ok) {
+        onSaved?.(outcome.result);
+        open = false;
+      }
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Something went wrong.';
-    } finally {
-      saving = false;
+      draft = {
+        ...draft,
+        saving: false,
+        error: err instanceof Error ? err.message : 'Something went wrong.'
+      };
     }
   }
 
-  async function handleFileChange(event: Event) {
+  function handleFileChange(event: Event) {
     const target = event.currentTarget as HTMLInputElement;
     const file = target.files?.[0];
     target.value = '';
-    if (!file || !onUploadCover) return;
-    if (file.size > MAX_COVER_BYTES) {
-      coverError = 'Cover image must be 10 MB or smaller.';
-      return;
-    }
-    uploadingCover = true;
-    coverError = null;
-    try {
-      await onUploadCover(file);
-    } catch (err) {
-      coverError = err instanceof Error ? err.message : 'Could not upload cover image.';
-    } finally {
-      uploadingCover = false;
-    }
+    if (!file || !onUploadCover || draft.saving) return;
+    draft = stageCoverFile(draft, file);
   }
 
-  async function handleRemoveCover() {
-    if (!onRemoveCover || coverBusy) return;
-    removingCover = true;
-    coverError = null;
-    try {
-      await onRemoveCover();
-    } catch (err) {
-      coverError = err instanceof Error ? err.message : 'Could not remove cover image.';
-    } finally {
-      removingCover = false;
-    }
+  function handleRemoveCover() {
+    if (!onRemoveCover || draft.saving) return;
+    draft = stageCoverRemoval(draft);
+  }
+
+  function handleUndoCover() {
+    if (draft.saving) return;
+    draft = undoCoverEdit(draft);
   }
 </script>
+
+{#snippet coverRemovalNotice()}
+  <span class="text-warning-text">Cover will be removed when you save.</span>
+{/snippet}
 
 <BottomSheet.Root
   bind:open
@@ -138,14 +151,32 @@
     input?.focus();
     input?.select();
   }}
+  onEscapeKeydown={(e) => {
+    if (draft.saving) e.preventDefault();
+  }}
+  onInteractOutside={(e) => {
+    if (draft.saving) e.preventDefault();
+  }}
+  onOpenChange={(nextOpen) => {
+    if (!nextOpen && draft.saving) {
+      open = true;
+    }
+  }}
 >
   {#snippet leading()}
-    <BottomSheet.Action onclick={() => (open = false)}>Cancel</BottomSheet.Action>
+    <BottomSheet.Action disabled={draft.saving} onclick={() => (open = false)}>
+      Cancel
+    </BottomSheet.Action>
   {/snippet}
   {#snippet trailing()}
-    <BottomSheet.Action prominent onclick={submit} disabled={!canSave}>
-      {#if saving}
-        <Loader2 class="size-4 animate-spin" />
+    <BottomSheet.Action
+      prominent
+      busy={draft.saving}
+      disabled={!canSave}
+      onclick={() => void submit()}
+    >
+      {#if draft.saving}
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" />
       {/if}
       {actionLabel}
     </BottomSheet.Action>
@@ -155,17 +186,27 @@
     {#if onUploadCover}
       <GroupedList.Section
         header="Cover"
-        footer={coverError ?? 'JPEG, PNG, WebP, GIF, or BMP up to 10 MB.'}
-        footerId={coverError ? coverErrorId : undefined}
-        footerRole={coverError ? 'alert' : undefined}
+        footer={draft.coverError
+          ? draft.coverError
+          : draft.pendingCover.kind === 'remove'
+            ? coverRemovalNotice
+            : draft.pendingCover.kind === 'upload'
+              ? 'New cover will be applied when you save.'
+              : 'JPEG, PNG, WebP, GIF, or BMP up to 10 MB.'}
+        footerId={draft.coverError ? coverErrorId : undefined}
+        footerRole={draft.coverError
+          ? 'alert'
+          : draft.pendingCover.kind !== 'none'
+            ? 'status'
+            : undefined}
       >
         <GroupedList.Row>
           <div class="flex w-full items-center gap-3 py-2">
             <div
               class="bg-muted grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg"
             >
-              {#if resolvedCoverUrl}
-                <img src={resolvedCoverUrl} alt="" class="size-full object-cover" />
+              {#if effectiveCoverUrl}
+                <img src={effectiveCoverUrl} alt="" class="size-full object-cover" />
               {:else}
                 <ImagePlus class="text-muted-foreground size-6" aria-hidden="true" />
               {/if}
@@ -175,41 +216,43 @@
                 bind:this={fileInput}
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
+                disabled={draft.saving}
                 class="sr-only"
                 tabindex="-1"
                 aria-label="Choose playlist cover image"
-                onchange={(e) => void handleFileChange(e)}
+                onchange={handleFileChange}
               />
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                busy={uploadingCover}
-                disabled={removingCover || saving}
+                disabled={draft.saving}
                 onclick={() => fileInput?.click()}
               >
-                {#if uploadingCover}
-                  <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-                {:else}
-                  <ImagePlus class="size-4" aria-hidden="true" />
-                {/if}
-                {resolvedCoverUrl ? 'Change cover' : 'Choose cover'}
+                <ImagePlus class="size-4" aria-hidden="true" />
+                {effectiveCoverUrl ? 'Change cover' : 'Choose cover'}
               </Button>
-              {#if resolvedCoverUrl && onRemoveCover}
+              {#if draft.pendingCover.kind !== 'none'}
+                <Button
+                  type="button"
+                  variant="tinted"
+                  size="sm"
+                  disabled={draft.saving}
+                  onclick={handleUndoCover}
+                >
+                  <Undo2 class="size-4" aria-hidden="true" />
+                  Undo
+                </Button>
+              {:else if resolvedCoverUrl && onRemoveCover}
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  busy={removingCover}
-                  disabled={uploadingCover || saving}
-                  class="text-destructive hover:text-destructive"
-                  onclick={() => void handleRemoveCover()}
+                  disabled={draft.saving}
+                  class="text-destructive-text hover:text-destructive-text"
+                  onclick={handleRemoveCover}
                 >
-                  {#if removingCover}
-                    <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-                  {:else}
-                    <Trash2 class="size-4" aria-hidden="true" />
-                  {/if}
+                  <Trash2 class="size-4" aria-hidden="true" />
                   Remove
                 </Button>
               {/if}
@@ -221,22 +264,22 @@
 
     <GroupedList.Section
       header={allowDescription || onUploadCover ? 'Name' : undefined}
-      footer={error ?? undefined}
-      footerId={error ? errorId : undefined}
-      footerRole={error ? 'alert' : undefined}
+      footer={draft.error ?? undefined}
+      footerId={draft.error ? errorId : undefined}
+      footerRole={draft.error ? 'alert' : undefined}
     >
       <GroupedList.Row>
         <input
           bind:this={input}
-          bind:value={name}
+          bind:value={draft.name}
           type="text"
           maxlength={200}
           autocapitalize="sentences"
           autocomplete="off"
           enterkeyhint="done"
           aria-label="Playlist name"
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? errorId : undefined}
+          aria-invalid={Boolean(draft.error)}
+          aria-describedby={draft.error ? errorId : undefined}
           placeholder="Playlist name"
           class="placeholder:text-muted-foreground text-body w-full min-w-0 bg-transparent py-2.5 focus-visible:outline-hidden md:py-1.5 md:text-sm"
           onkeydown={(e) => {
@@ -252,11 +295,11 @@
     {#if allowDescription}
       <GroupedList.Section
         header="Description"
-        footer={`${playlistDescription.length}/${MAX_DESCRIPTION_LENGTH}`}
+        footer={`${draft.description.length}/${MAX_DESCRIPTION_LENGTH}`}
       >
         <GroupedList.Row>
           <textarea
-            bind:value={playlistDescription}
+            bind:value={draft.description}
             maxlength={MAX_DESCRIPTION_LENGTH}
             rows={3}
             autocapitalize="sentences"
