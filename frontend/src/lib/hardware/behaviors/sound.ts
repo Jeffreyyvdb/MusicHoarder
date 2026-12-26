@@ -77,9 +77,7 @@ function audio() {
   // A context the browser closed is replaced.
   if (ctx?.state === 'closed') ctx = null;
   if (!ctx) {
-    const Context =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const Context = window.AudioContext;
     if (!Context) return null;
     ctx = new Context({ latencyHint: 'interactive' });
     master = ctx.createGain();
