@@ -8,19 +8,18 @@ using MusicHoarder.Api.RateLimiting;
 namespace MusicHoarder.Api.Quality;
 
 /// <summary>
-/// The one retry policy for the OpenRouter calls the graders make (chat completions and decisions):
-/// posts an already-serialized JSON body and retries transient failures — HTTP 429/5xx, a per-attempt
-/// timeout, or a dropped connection. Honours <c>Retry-After</c> when present, otherwise backs off
-/// exponentially with jitter, capped at 10 s. Caller cancellation (host shutdown, request abort) is
-/// never retried.
+/// The retry policy for chat-completion calls: posts an already-serialized JSON body and retries
+/// transient failures — HTTP 429/5xx, a per-attempt timeout, or a dropped connection. Honours
+/// <c>Retry-After</c> when present, otherwise backs off exponentially with jitter, capped at 10 s.
+/// Caller cancellation (host shutdown, request abort) is never retried.
 /// </summary>
 internal static class RetryingJsonPost
 {
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(10);
 
     /// <param name="what">Names the call in log lines and exception messages ("Chat completion").</param>
-    /// <returns>The successful response body and the number of requests it took.</returns>
-    public static async Task<(string Body, int Attempts)> SendAsync(
+    /// <returns>The successful response body.</returns>
+    public static async Task<string> SendAsync(
         HttpClient httpClient,
         string url,
         string bodyJson,
@@ -57,7 +56,7 @@ internal static class RetryingJsonPost
                 using var resp = await httpClient.SendAsync(httpReq, cts.Token);
                 var body = await resp.Content.ReadAsStringAsync(cts.Token);
                 if (resp.IsSuccessStatusCode)
-                    return (body, attempt + 1);
+                    return body;
 
                 // Never log the Authorization header; the URL/body here carry no secret.
                 logger.LogWarning("{What} failed: {Status} {Body}", what, (int)resp.StatusCode, body.Truncate(512));

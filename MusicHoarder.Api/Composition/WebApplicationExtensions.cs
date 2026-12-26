@@ -71,7 +71,6 @@ public static class WebApplicationExtensions
         app.MapUnusedFilesEndpoints();
         app.MapQualityEndpoints();
         app.MapAlbumQualityEndpoints();
-        app.MapQualityTrialEndpoints();
         app.MapCleanEditEndpoints();
         app.MapSnapshotsEndpoints();
         app.MapSpotifyEndpoints();

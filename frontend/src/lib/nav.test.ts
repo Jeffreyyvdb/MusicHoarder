@@ -30,7 +30,6 @@ const APP_ROUTES: [path: string, group: NavGroupId][] = [
   ['/clean-edits', 'manage'],
   ['/directories', 'manage'],
   ['/discover', 'add'],
-  ['/grader-trial', 'manage'],
   ['/history', 'manage'],
   ['/inbox', 'inbox'],
   ['/library', 'listen'],
@@ -158,11 +157,9 @@ describe('resolveNav', () => {
   });
 
   it('resolves admin diagnostic routes under Manage / Settings', () => {
-    for (const path of ['/grader-trial', '/performance']) {
-      const match = at(path);
-      expect(match?.group.id, path).toBe('manage');
-      expect(match?.item?.id, path).toBe('settings');
-    }
+    const match = at('/performance');
+    expect(match?.group.id).toBe('manage');
+    expect(match?.item?.id).toBe('settings');
   });
 });
 
@@ -212,7 +209,6 @@ describe('what each account may see', () => {
       '/shares',
       '/reports',
       '/playlist-sync',
-      '/grader-trial',
       '/performance/'
     ]) {
       expect(allowed(path, demo), path).toBe(false);
@@ -558,10 +554,6 @@ describe('backFor', () => {
     });
     expect(back('/shares?view=revoked', admin)).toEqual({ label: 'Manage', href: '/manage' });
     expect(back('/settings?tab=people', admin)).toEqual({ label: 'Settings', href: '/settings' });
-    expect(back('/grader-trial', admin)).toEqual({
-      label: 'Diagnostics',
-      href: '/settings?tab=diagnostics'
-    });
     expect(back('/performance', admin)).toEqual({
       label: 'Diagnostics',
       href: '/settings?tab=diagnostics'

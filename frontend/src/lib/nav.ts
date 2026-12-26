@@ -484,8 +484,7 @@ export const NAV_GROUPS: NavGroup[] = [
         hubSection: 'settings',
         keywords: 'config preferences account providers',
         // Admin diagnostic tools live under Settings -> Diagnostics while keeping their own URLs.
-        match: (url) =>
-          under('/settings')(url) || under('/grader-trial')(url) || under('/performance')(url)
+        match: (url) => under('/settings')(url) || under('/performance')(url)
       }
     ]
   }
@@ -632,12 +631,7 @@ export function hiddenPathPrefixesFor(user: NavAudience): string[] {
   ];
 }
 
-const ADMIN_ONLY_PATHS: readonly string[] = [
-  CATALOG_PATH,
-  '/grader-trial',
-  '/performance',
-  '/pipeline/errors'
-];
+const ADMIN_ONLY_PATHS: readonly string[] = [CATALOG_PATH, '/performance', '/pipeline/errors'];
 
 function hiddenNavPathsFor(user: NavAudience): string[] {
   const visible = new Set(navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id)));
@@ -953,7 +947,7 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (under('/pipeline/errors')(url)) {
     return { label: 'Pipeline', href: '/pipeline' };
   }
-  if (under('/grader-trial')(url) || under('/performance')(url)) {
+  if (under('/performance')(url)) {
     return { label: 'Diagnostics', href: '/settings?tab=diagnostics' };
   }
   if (match.item && path === '/shares' && param(url, 'link')) {

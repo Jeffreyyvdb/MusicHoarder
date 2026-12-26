@@ -29,7 +29,6 @@ export const PAGE_ROUTES = [
   '/discover',
   '/downloads',
   '/following',
-  '/grader-trial',
   '/history',
   '/inbox',
   '/invite/:token',
