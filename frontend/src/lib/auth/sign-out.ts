@@ -22,6 +22,7 @@ import { forgetPushOnSignOut } from '#lib/push/web-push.ts';
 import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 import { clearNativeSkips } from '#lib/native/skips.ts';
 import { clearWidgets } from '#lib/native/widgets.ts';
+import { deviceAccounts } from '#lib/auth/device-accounts.svelte.ts';
 
 export interface SignOutResetOptions {
   /**
@@ -63,6 +64,7 @@ export async function signOutAndReset(
   resetGrantors();
   resetFolderCovers();
   resetTrackLyrics();
+  deviceAccounts.reset();
   options?.onBeforeNavigate?.();
   await goto('/login', { refreshAll: true });
   return { reloaded: false };
