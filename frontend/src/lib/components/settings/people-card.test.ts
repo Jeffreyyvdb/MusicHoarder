@@ -77,7 +77,6 @@ describe('PeopleCard grant revocation confirmation, busy guard, and error handli
       title: 'Stop sharing Entire library?',
       description:
         'Stopping this share hides it from Maya Chen on their next refresh. You can share it again anytime.',
-      cancelLabel: 'Cancel',
       confirmLabel: 'Stop sharing'
     });
 
@@ -217,7 +216,6 @@ describe('PeopleCard pending invite revocation confirmation, busy guard, and err
       title: 'Revoke invite for sam@example.com?',
       description:
         'The one-time invite link for sam@example.com will stop working permanently. You can create a new invite later if needed.',
-      cancelLabel: 'Cancel',
       confirmLabel: 'Revoke invite'
     });
   });

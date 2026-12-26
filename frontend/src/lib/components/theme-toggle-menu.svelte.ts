@@ -35,12 +35,10 @@ export function createThemeMenu(options: ThemeMenuControllerOptions) {
   }
 
   function openMenu(initialIndex = currentModeIndex()): void {
-    const normalized = ((initialIndex % count) + count) % count;
     openAbove = options.shouldOpenAbove?.() ?? false;
     alignStart = options.shouldAlignStart?.() ?? false;
-    activeIndex = normalized;
     open = true;
-    options.focusItem?.(normalized);
+    moveFocus(initialIndex);
   }
 
   function closeMenu(restoreFocus = false): void {
@@ -131,8 +129,6 @@ export function createThemeMenu(options: ThemeMenuControllerOptions) {
     get alignStart() {
       return alignStart;
     },
-    openMenu,
-    closeMenu,
     toggle,
     select,
     handleTriggerKeydown,

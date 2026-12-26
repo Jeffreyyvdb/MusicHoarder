@@ -309,10 +309,6 @@
 
   function openPasswordEditor() {
     const handoff = captureFocusHandoff(passwordSectionEl);
-    currentPassword = '';
-    newPassword = '';
-    confirmPassword = '';
-    revokeOtherSessions = false;
     showCurrentPassword = false;
     showNewPassword = false;
     passwordError = null;

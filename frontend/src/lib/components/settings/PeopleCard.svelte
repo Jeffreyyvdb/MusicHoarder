@@ -864,7 +864,7 @@
               <AlertDialog.Description>{grantRevokeCopy.description}</AlertDialog.Description>
             </AlertDialog.Header>
             <AlertDialog.Footer>
-              <AlertDialog.Cancel>{grantRevokeCopy.cancelLabel}</AlertDialog.Cancel>
+              <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
               <AlertDialog.Action
                 variant="destructive"
                 onclick={() => {
@@ -1104,7 +1104,7 @@
           <AlertDialog.Description>{inviteRevokeCopy.description}</AlertDialog.Description>
         </AlertDialog.Header>
         <AlertDialog.Footer>
-          <AlertDialog.Cancel>{inviteRevokeCopy.cancelLabel}</AlertDialog.Cancel>
+          <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
           <AlertDialog.Action
             variant="destructive"
             onclick={() => {

@@ -163,7 +163,7 @@
 >
   <!-- Skip link: the first Tab stop on every page, hidden until focused. Without it a keyboard
        user walked ~30 sidebar and top-bar stops before reaching any page content. -->
-  <SkipLink targetId="mh-content" target={contentEl} />
+  <SkipLink targetId="mh-content" />
   <LazyOverlay
     active={!isMobile.current}
     keepMounted={true}
