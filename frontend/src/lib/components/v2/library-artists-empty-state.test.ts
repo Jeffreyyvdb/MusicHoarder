@@ -1,6 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import type { ApiSong } from '#lib/api-client.ts';
+import type { ApiSong, GroupSummary } from '#lib/api-client.ts';
+
+const mockArtistGroup: GroupSummary = {
+  key: 'radiohead',
+  label: 'Radiohead',
+  albumCount: 1,
+  trackCount: 12,
+  byteSize: 120_000_000,
+  durationSeconds: 3200,
+  coverArtist: 'Radiohead',
+  coverTitle: 'OK Computer',
+  coverUrl: null
+};
 
 const mockSongsState = {
   songs: [] as ApiSong[],
@@ -21,10 +33,11 @@ const mockSongsState = {
 
 const mockArtistShelves = {
   settled: true,
-  following: [] as unknown[],
-  suggestions: [] as unknown[],
+  follows: null as unknown[] | null,
+  suggestions: null as unknown[] | null,
+  pending: new Set<string>(),
   load: vi.fn(),
-  revalidate: vi.fn()
+  follow: vi.fn()
 };
 
 const mockPage = await vi.hoisted(async () => {
@@ -48,6 +61,7 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 vi.mock('#lib/stores/artist-shelves.svelte.ts', () => ({
   artistShelves: mockArtistShelves
 }));
+vi.mock('#lib/components/file-browser/Cover.svelte', () => ({ default: () => {} }));
 
 const { default: LibraryArtistsViewV2 } = await import('./LibraryArtistsViewV2.svelte');
 
@@ -137,5 +151,53 @@ describe('LibraryArtistsViewV2 filter-aware empty states', () => {
     expect(body).toContain('Nothing matches both the search and the filters.');
     expect(body).toContain('Clear filters');
     expect(body).toContain('Clear search');
+  });
+});
+
+describe('LibraryArtistsViewV2 shelvesPending skeleton state', () => {
+  let storage: Map<string, string>;
+
+  beforeEach(() => {
+    storage = new Map<string, string>();
+    vi.stubGlobal('window', {
+      matchMedia: () => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    });
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      }
+    });
+
+    mockSongsState.songs = [];
+    mockSongsState.builtSongs = [];
+    mockSongsState.leadArtistGroups = [mockArtistGroup];
+    mockSongsState.isLoading = false;
+    mockSongsState.hasLoaded = true;
+    mockSongsState.loaded = true;
+    mockSongsState.error = null;
+    mockArtistShelves.settled = false;
+  });
+
+  it('renders a desktop circular portrait skeleton inside SkeletonRegion while shelves are pending', () => {
+    mockArtistShelves.settled = false;
+
+    const { body } = render(LibraryArtistsViewV2);
+
+    expect(body).toContain('data-slot="skeleton-region"');
+    expect(body).toContain('role="status"');
+    expect(body).toContain('aria-busy="true"');
+    expect(body).toContain('Loading artists…');
+    expect(body).toContain('data-slot="skeleton"');
+    expect(body).toContain('motion-reduce:animate-none');
+    expect(body).toContain('aspect-square w-full rounded-full');
+    expect(body).not.toContain('Filter by letter');
+    expect(body).not.toContain('Radiohead');
   });
 });

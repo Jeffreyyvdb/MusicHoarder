@@ -28,6 +28,16 @@ const mockPage = {
 const mockChatStore = { unreadTotal: 0 };
 const mockInbox = { total: 0 };
 const mockPipelineOverlay = { isAnyRunning: false };
+const { mobileState, feedForMock } = vi.hoisted(() => ({
+  mobileState: { current: false },
+  feedForMock: vi.fn(() => ({
+    pinned: [],
+    items: [],
+    localTrackCount: 0,
+    localNeedsReviewCount: 0,
+    hasSynced: false
+  }))
+}));
 
 vi.mock('$app/navigation', () => ({
   goto: vi.fn()
@@ -70,7 +80,9 @@ vi.mock('#lib/components/ui/sidebar/index.ts', () => {
   };
   return {
     useSidebar: () => ({
-      isMobile: false,
+      get isMobile() {
+        return mobileState.current;
+      },
       open: true,
       openMobile: false,
       state: 'expanded'
@@ -105,13 +117,7 @@ vi.mock('#lib/stores/pipeline-overlay.svelte.ts', () => ({
 }));
 vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
   libraryFeedStore: {
-    feedFor: () => ({
-      pinned: [],
-      items: [],
-      localTrackCount: 0,
-      localNeedsReviewCount: 0,
-      hasSynced: false
-    })
+    feedFor: feedForMock
   }
 }));
 
@@ -133,6 +139,8 @@ beforeEach(() => {
   mockChatStore.unreadTotal = 0;
   mockInbox.total = 0;
   mockPipelineOverlay.isAnyRunning = false;
+  mobileState.current = false;
+  feedForMock.mockClear();
 });
 
 describe('AppSidebarV2 navLink snippet rendering', () => {
@@ -211,5 +219,20 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     expect(add).toContain('min-h-9');
     expect(add).toMatch(/<svg\b[^>]*size-4[^>]*text-primary[^>]*aria-hidden="true"/);
     expect(add).toContain('<span class="text-nav flex-1 truncate">Add &amp; Sources</span>');
+  });
+
+  it('does not read libraryFeedStore while sidebar.isMobile is true', () => {
+    mobileState.current = true;
+    const mobileRender = render(AppSidebarV2);
+
+    expect(mobileRender.body).not.toContain('Your Library');
+    expect(feedForMock).not.toHaveBeenCalled();
+
+    mobileState.current = false;
+    feedForMock.mockClear();
+    const desktopRender = render(AppSidebarV2);
+
+    expect(desktopRender.body).toContain('Your Library');
+    expect(feedForMock).toHaveBeenCalled();
   });
 });
