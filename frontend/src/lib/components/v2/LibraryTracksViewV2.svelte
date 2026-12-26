@@ -54,6 +54,7 @@
   } from '#lib/track-list-view.svelte.ts';
   import { rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
   import { parseBrowseFilter, applyBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
+  import { captureFilterRemovalHandoff } from '#lib/focus-handoff.ts';
   import { formatCount, formatFileSize, formatTotalDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
@@ -126,6 +127,14 @@
       : 0
   );
 
+  let tracksRootEl = $state<HTMLDivElement | null>(null);
+  let sortFilterTriggerEl = $state<HTMLElement | null>(null);
+  let desktopClearBtn = $state<HTMLElement | null>(null);
+  let browseFilterGroupEl = $state<HTMLDivElement | null>(null);
+  let compactFilterGroupEl = $state<HTMLDivElement | null>(null);
+  let compactClearBtn = $state<HTMLButtonElement | null>(null);
+  let pendingChipsReplace: Promise<void> = Promise.resolve();
+
   function setChips(next: ChipKey[]) {
     const url = new URL(page.url.href);
     const value = serializeChips(next);
@@ -136,7 +145,51 @@
     // It only seeds the search field on arrival; kept, it would overwrite what was typed since.
     url.searchParams.delete('q');
     // A replace, not a page: Back must leave Tracks, not step through chip states.
-    void replaceUrl(url.pathname + url.search);
+    pendingChipsReplace = replaceUrl(url.pathname + url.search);
+    void pendingChipsReplace;
+  }
+
+  function firstVisibleDesktopChip(): HTMLElement | null {
+    return tracksRootEl?.querySelector<HTMLElement>('[data-slot="filter-chip"]') ?? null;
+  }
+
+  function handleDesktopClearFilters() {
+    const handoff = captureFilterRemovalHandoff({
+      containers: desktopClearBtn,
+      fallbacks: [firstVisibleDesktopChip, () => sortFilterTriggerEl]
+    });
+    listView.clearFilters();
+    void handoff.complete(pendingChipsReplace);
+  }
+
+  function handleClearBrowseFilter() {
+    const handoff = captureFilterRemovalHandoff({
+      containers: browseFilterGroupEl,
+      fallbacks: [firstVisibleDesktopChip, () => sortFilterTriggerEl]
+    });
+    void handoff.complete(clearBrowseFilter());
+  }
+
+  function handleCompactRemoveChip(key: ChipKey) {
+    const handoff = captureFilterRemovalHandoff({
+      containers: compactFilterGroupEl,
+      keys: [...listView.chips],
+      removedKey: key,
+      resolveChip: (k) =>
+        compactFilterGroupEl?.querySelector<HTMLElement>(`[data-compact-filter-chip="${k}"]`),
+      fallbacks: [() => compactClearBtn, () => sortFilterTriggerEl]
+    });
+    listView.toggleChip(key);
+    void handoff.complete(pendingChipsReplace);
+  }
+
+  function handleCompactClearFilters() {
+    const handoff = captureFilterRemovalHandoff({
+      containers: compactFilterGroupEl,
+      fallbacks: [() => sortFilterTriggerEl]
+    });
+    listView.clearFilters();
+    void handoff.complete(pendingChipsReplace);
   }
 
   const search = createLibrarySearchQuery('tracks');
@@ -372,7 +425,7 @@
 {/snippet}
 
 {#snippet tracksMenu()}
-  <LazyDropdownMenu>
+  <LazyDropdownMenu bind:triggerRef={sortFilterTriggerEl}>
     {#snippet trigger({ props })}
       <Button
         {...props}
@@ -447,10 +500,11 @@
   {/each}
   {#if listView.hasFilters}
     <Button
+      bind:ref={desktopClearBtn}
       variant="ghost"
       size="sm"
       class="text-primary h-8 px-2.5"
-      onclick={() => listView.clearFilters()}
+      onclick={handleDesktopClearFilters}
     >
       Clear
     </Button>
@@ -502,6 +556,7 @@
   </PageToolbarV2>
   {#if browse}
     <div
+      bind:this={browseFilterGroupEl}
       role="group"
       aria-label="Active browse filters"
       class="flex flex-wrap items-center gap-2 px-4 pt-1 pb-1 md:px-7"
@@ -511,13 +566,19 @@
       >
         {browseFilterLabel(browse)}
       </span>
-      <Button variant="ghost" size="sm" class="text-primary h-7 px-2" onclick={clearBrowseFilter}>
+      <Button
+        variant="ghost"
+        size="sm"
+        class="text-primary h-7 px-2"
+        onclick={handleClearBrowseFilter}
+      >
         Clear
       </Button>
     </div>
   {/if}
   {#if compact && listView.hasFilters && !titledByFilter}
     <div
+      bind:this={compactFilterGroupEl}
       data-scroll-x=""
       role="group"
       aria-label="Active filters"
@@ -526,7 +587,8 @@
       {#each listView.chips as key (key)}
         <button
           type="button"
-          onclick={() => listView.toggleChip(key)}
+          data-compact-filter-chip={key}
+          onclick={() => handleCompactRemoveChip(key)}
           aria-label="Remove filter {CHIP_LABELS[key]}"
           class="bg-primary/12 text-primary text-subheadline focus-visible:ring-ring relative flex h-8 shrink-0 items-center gap-1 rounded-full pr-2 pl-3 font-medium whitespace-nowrap transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] after:absolute after:inset-x-0 after:-inset-y-1.5 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]"
         >
@@ -535,8 +597,9 @@
         </button>
       {/each}
       <button
+        bind:this={compactClearBtn}
         type="button"
-        onclick={() => listView.clearFilters()}
+        onclick={handleCompactClearFilters}
         class="text-primary text-subheadline focus-ring relative flex h-8 shrink-0 items-center rounded-xs px-2 font-medium after:absolute after:inset-x-0 after:-inset-y-1.5"
       >
         Clear
@@ -659,7 +722,7 @@
   <!-- Tracks: the virtualized TrackList. The min-h-0 flex chain keeps its scroll viewport bounded
        so virtualization works. On a phone a row tap follows the tap rule; on desktop it toggles
        the detail overlay. -->
-  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+  <div bind:this={tracksRootEl} class="flex min-h-0 flex-1 flex-col overflow-hidden">
     <TrackList
       view={listView}
       {playbackSource}
