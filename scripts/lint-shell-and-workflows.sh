@@ -44,6 +44,8 @@ checks=(
   scripts/test-check-workflow-concurrency.sh
   scripts/test-check-workflow-permissions.sh
   scripts/test-check-workflow-cache-isolation.sh
+  scripts/check-xcresult-uploads.sh
+  scripts/test-check-xcresult-uploads.sh
   scripts/test-looping-validate-triage.sh
   scripts/test-budget-action.sh
   scripts/test-dokploy-preview-room.sh
@@ -57,6 +59,7 @@ checks=(
   scripts/test-sync-dependabot-app-secrets-issue.sh
   scripts/test-pre-push.sh
   scripts/test-aspire-deploy-paths.sh
+  scripts/test-dotnet-test-shard.sh
 )
 for check in "${checks[@]}"; do
   echo "Running ${check}..."

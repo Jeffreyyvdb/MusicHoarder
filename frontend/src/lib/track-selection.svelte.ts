@@ -47,7 +47,7 @@ export interface TrackSelectionOptions {
   tracks: () => readonly ApiSong[];
   /** Maximum number of tracks that can be selected at once (defaults to 1000). */
   maxSelection?: number;
-  /** Optional hook invoked right before clearing via Escape so focus can be handed off. */
+  /** Optional hook invoked right before clearing via Escape or `toggleMode()` so focus can be handed off. */
   onBeforeEscapeClear?: () => void;
 }
 
@@ -55,8 +55,10 @@ export interface TrackSelection {
   readonly count: number;
   /** True when explicitly in selection mode (e.g. mobile "Select" button) OR at least one track is selected. */
   readonly active: boolean;
-  /** True when the current selection contains all selectable tracks (up to `maxSelection`). */
+  /** True when every track in the current list is selected. */
   readonly allSelected: boolean;
+  /** True when the selection has reached `maxSelection`. */
+  readonly atLimit: boolean;
   /** Selected tracks in the current `tracks()` order. */
   readonly selectedSongs: readonly ApiSong[];
   /** Selected song IDs in the current `tracks()` order. */
@@ -64,9 +66,12 @@ export interface TrackSelection {
   readonly maxSelection: number;
   isSelected(songId: number): boolean;
   enterMode(initialSongId?: number, initialIndex?: number): void;
+  toggleMode(): void;
   toggle(songId: number, index?: number): void;
   selectRange(index: number): void;
   selectAll(): void;
+  /** Deselects every track but stays in selection mode, unlike `clear`. */
+  selectNone(): void;
   clear(opts?: { silent?: boolean }): void;
   handleRowClick(songId: number, index: number, event: MouseEvent): boolean;
   handleCheckboxClick(songId: number, index: number, event: MouseEvent): void;
@@ -95,11 +100,11 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
   const count = $derived(selectedSongs.length);
   const active = $derived(modeActive || count > 0);
 
+  const atLimit = $derived(count >= maxSelection);
+
   const allSelected = $derived.by(() => {
     const list = options.tracks();
-    const targetCount = Math.min(list.length, maxSelection);
-    if (targetCount === 0) return false;
-    return count >= targetCount;
+    return list.length > 0 && count >= list.length;
   });
 
   // Every change below starts from `selectedSongIds`, not `selectedIds`: a track the current search
@@ -125,6 +130,15 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
       selectedIds = next;
       if (initialIndex !== undefined) anchorId = initialSongId;
       announce(next.size, next.size >= maxSelection);
+    }
+  }
+
+  function toggleMode(): void {
+    if (active) {
+      options.onBeforeEscapeClear?.();
+      clear();
+    } else {
+      enterMode();
     }
   }
 
@@ -181,6 +195,13 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     anchorId = list[0].id;
     modeActive = true;
     announce(next.size, list.length > maxSelection);
+  }
+
+  function selectNone(): void {
+    selectedIds = new Set();
+    anchorId = null;
+    modeActive = true;
+    announce(0);
   }
 
   function clear(opts?: { silent?: boolean }): void {
@@ -261,6 +282,9 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     get allSelected() {
       return allSelected;
     },
+    get atLimit() {
+      return atLimit;
+    },
     get selectedSongs() {
       return selectedSongs;
     },
@@ -270,9 +294,11 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     maxSelection,
     isSelected,
     enterMode,
+    toggleMode,
     toggle,
     selectRange,
     selectAll,
+    selectNone,
     clear,
     handleRowClick,
     handleCheckboxClick,

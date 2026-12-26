@@ -45,7 +45,8 @@ jobs:
     # unconditional `cancel-in-progress: true` on `push` to `main`, `schedule`, or `workflow_run`
     # triggers, uses an unfiltered shared top-level `concurrency.group` on a `workflow_run`
     # workflow, writes caches from a PR ref checkout under `workflow_dispatch` or
-    # `pull_request_target`, or introduces ungated cache writes in a `pull_request` workflow.
+    # `pull_request_target`, introduces ungated cache writes in a `pull_request` workflow, or lets
+    # multiple jobs (or a matrix job) write the same `main` setup-action cache key on `push`.
     # Pure bash, no toolchain needed.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -149,7 +150,8 @@ jobs:
   dotnet-tests:
     # The test suite in two parallel shards. Each builds for itself instead of waiting for a shared
     # build, and leaves the analyzers to `dotnet-checks`: they are more than half of the compile.
-    # A third shard would not answer sooner, because `dotnet-checks` takes about as long as these two.
+    # `scripts/dotnet-test-shard.sh` isolates `Endpoints` in shard 1 so both shards stay balanced
+    # near `dotnet-checks` (~173s average), avoiding the need for a third shard.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -180,6 +182,8 @@ jobs:
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: 'true'
 
       - name: Restore
         run: dotnet restore MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
@@ -335,6 +339,8 @@ jobs:
       - name: Setup .NET
         if: needs.changes.outputs.api == 'true'
         uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: 'true'
 
       - name: API invariants
         if: needs.changes.outputs.api == 'true'
@@ -346,6 +352,7 @@ jobs:
         if: needs.changes.outputs.frontend == 'true'
         with:
           working-directory: frontend
+          read-only-cache: 'true'
 
       - name: Frontend invariants
         if: needs.changes.outputs.frontend == 'true'
@@ -445,16 +452,18 @@ jobs:
         run: pip install -r sidecars/spotiflac/requirements.txt -r requirements-python-dev.txt
 
       - name: Lint (ruff)
-        run: ruff check sidecars/spotiflac invariants tools/yetracker-import
+        run: ruff check sidecars/spotiflac invariants tools/yetracker-import scripts
 
       - name: Format check (ruff)
-        run: ruff format --check sidecars/spotiflac invariants tools/yetracker-import
+        run: ruff format --check sidecars/spotiflac invariants tools/yetracker-import scripts
 
       - name: Type check (mypy)
-        run: mypy sidecars/spotiflac invariants tools/yetracker-import
+        run: mypy sidecars/spotiflac invariants tools/yetracker-import scripts
 
       - name: Test
-        run: python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v
+        run: |
+          python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v
+          python -m unittest discover -s scripts -p "test_*.py" -v
 
       - uses: ./.github/actions/budget
         with:
@@ -599,6 +608,7 @@ jobs:
         uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: frontend
+          read-only-cache: 'true'
 
       # semantic-release v26+ requires Node >=26.13.0. Bun's runtime reports
       # process.versions.node = 20.x, so the dry-run executes under Node 26 (matching release.yml).

@@ -22,9 +22,10 @@
     decadeFilter?: string | null;
     availableDecades?: readonly { key: string; label: string }[];
     onDecadeFilterChange?: (decade: string | null) => void;
+    triggerRef?: HTMLElement | null;
   };
 
-  const {
+  let {
     albumSort,
     onAlbumSortChange,
     canFilterUnreleased,
@@ -39,7 +40,8 @@
     onGenreFilterChange,
     decadeFilter = null,
     availableDecades = [],
-    onDecadeFilterChange
+    onDecadeFilterChange,
+    triggerRef = $bindable<HTMLElement | null>(null)
   }: Props = $props();
 
   const formatValue = $derived(formatFilter ?? 'all');
@@ -47,7 +49,7 @@
   const decadeValue = $derived(decadeFilter ?? 'all');
 </script>
 
-<LazyDropdownMenu>
+<LazyDropdownMenu bind:triggerRef>
   {#snippet trigger({ props })}
     <Button
       {...props}

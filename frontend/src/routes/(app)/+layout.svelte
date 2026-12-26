@@ -30,6 +30,7 @@
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
+  import { shortcutHelp } from '#lib/stores/shortcut-help.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
@@ -170,8 +171,6 @@
   const SEEK_STEP_SECONDS = 10;
   const VOLUME_STEP = 0.05;
 
-  let shortcutHelpOpen = $state(false);
-
   // Space plays and pauses, as it does in every media app — but only when nothing else claims the
   // key (shared guard in `#lib/keyboard.ts`). Scrolling the page with Space is given up only while
   // something is loaded to play.
@@ -260,7 +259,7 @@
           break;
         case 'toggleShortcutHelp':
           e.preventDefault();
-          shortcutHelpOpen = !shortcutHelpOpen;
+          shortcutHelp.toggle();
           break;
       }
     }
@@ -609,12 +608,12 @@
   onError={() => commandPalette.setOpen(false)}
 />
 <LazyOverlay
-  active={shortcutHelpOpen}
+  active={shortcutHelp.open}
   load={() => import('#lib/components/ShortcutHelpDialog.svelte')}
-  onError={() => (shortcutHelpOpen = false)}
+  onError={() => shortcutHelp.setOpen(false)}
 >
   {#snippet children(ShortcutHelpDialog)}
-    <ShortcutHelpDialog bind:open={shortcutHelpOpen} />
+    <ShortcutHelpDialog bind:open={() => shortcutHelp.open, (v) => shortcutHelp.setOpen(v)} />
   {/snippet}
 </LazyOverlay>
 <LazyOverlay

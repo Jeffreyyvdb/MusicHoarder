@@ -43,6 +43,7 @@ public sealed class LibraryManifestWriter(
     IAlbumIdentityReconciler albumIdentities,
     IOwnerLookupService owner,
     IOptions<MusicEnricherOptions> options,
+    Settings.IRuntimeSettingsService runtimeSettings,
     ILogger<LibraryManifestWriter> logger)
 {
     public const string Header = "# musichoarder library manifest v1: organized-path<TAB>library|content<TAB>source-path";
@@ -50,8 +51,8 @@ public sealed class LibraryManifestWriter(
     public const string FileName = "library.tsv";
 
     /// <summary>
-    /// Every song column <see cref="BuildAsync"/>, <see cref="IdentityOf"/>, <see cref="EntryFor"/>,
-    /// and <see cref="IDestinationPathResolver.ResolvePath(SongMetadata, AlbumIdentity?)"/> read.
+    /// Every song column <see cref="BuildAsync"/>, <see cref="LibraryAlbumIdentities.Of"/>, <see cref="EntryFor"/>,
+    /// and <see cref="IDestinationPathResolver.ResolvePath(SongMetadata, AlbumIdentity?, LibraryPathTemplate)"/> read.
     /// Loading only these keeps the hourly hosted-mode manifest pass off TOASTed fingerprints, lyrics,
     /// and metadata JSON.
     /// </summary>
@@ -77,6 +78,7 @@ public sealed class LibraryManifestWriter(
     public async Task<IReadOnlyList<LibraryManifestEntry>> BuildAsync(CancellationToken ct)
     {
         var opts = options.Value;
+        var template = (await runtimeSettings.GetAsync(ct)).LibraryPath;
         var destination = IndexService.NormalizeRootPrefix(opts.DestinationDirectory);
         var store = string.IsNullOrWhiteSpace(opts.ResolvedContentStoreDirectory)
             ? null
@@ -104,9 +106,8 @@ public sealed class LibraryManifestWriter(
                 .ToDictionaryAsync(a => a.Id, a => a.StoragePath, ct);
         }
 
-        var identities = opts.EnableAlbumIdentityReconciliation
-            ? await ElectAlbumIdentitiesAsync(ownerId, ct)
-            : new Dictionary<AlbumGroupKey, AlbumIdentity>();
+        // As a folder-mode build elects them, so a hosted album lands in the one folder the build would have used.
+        var identities = await LibraryAlbumIdentities.ElectAsync(db, albumIdentities, opts, ownerId, ct);
 
         var entries = new List<LibraryManifestEntry>(songs.Count);
         // Case-insensitive: the backup may sit on a case-insensitive share, where two names that differ
@@ -118,7 +119,7 @@ public sealed class LibraryManifestWriter(
                 && assetPaths.TryGetValue(assetId, out var path)
                 ? path
                 : null;
-            var entry = EntryFor(song, storedAssetPath, destination, store, IdentityOf(song, identities));
+            var entry = EntryFor(song, storedAssetPath, destination, store, identities.Of(song), template);
             if (entry is null)
                 continue;
             entries.Add(entry with { OrganizedPath = Unique(entry.OrganizedPath, song.Id, taken) });
@@ -126,33 +127,7 @@ public sealed class LibraryManifestWriter(
         return [.. entries.OrderBy(e => e.OrganizedPath, StringComparer.Ordinal)];
     }
 
-    /// <summary>
-    /// The album identity a folder-mode build would elect for each logical album, over all its matched
-    /// tracks, so a hosted album lands in the one folder the build would have used.
-    /// </summary>
-    private async Task<Dictionary<AlbumGroupKey, AlbumIdentity>> ElectAlbumIdentitiesAsync(Guid ownerId, CancellationToken ct)
-    {
-        var members = await db.Songs
-            .IgnoreQueryFilters()
-            .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null && !s.IsSynthetic
-                && !s.IsDuplicate && !s.IsUnreleased && s.EnrichmentStatus == EnrichmentStatus.Matched)
-            .WithOnly(db, LibraryBuilderService.AlbumElectionColumns)
-            .ToListAsync(ct);
-        return members
-            .Select(s => (Key: AlbumGroupKey.For(s), Song: s))
-            .Where(x => x.Key is not null)
-            .GroupBy(x => x.Key!, x => x.Song)
-            .ToDictionary(g => g.Key, g => albumIdentities.Reconcile(g.ToList()));
-    }
-
-    private static AlbumIdentity? IdentityOf(SongMetadata song, Dictionary<AlbumGroupKey, AlbumIdentity> identities)
-    {
-        if (identities.Count == 0 || song.EnrichmentStatus != EnrichmentStatus.Matched || song.IsUnreleased)
-            return null;
-        return AlbumGroupKey.For(song) is { } key && identities.TryGetValue(key, out var identity) ? identity : null;
-    }
-
-    private LibraryManifestEntry? EntryFor(SongMetadata song, string? storedAssetPath, string destination, string? store, AlbumIdentity? identity)
+    private LibraryManifestEntry? EntryFor(SongMetadata song, string? storedAssetPath, string destination, string? store, AlbumIdentity? identity, LibraryPathTemplate template)
     {
         var copy = Normalize(song.DestinationPath);
         if (copy is not null && copy.StartsWith(destination, StringComparison.Ordinal))
@@ -165,7 +140,7 @@ public sealed class LibraryManifestWriter(
         if (store is null || stored is null || !stored.StartsWith(store, StringComparison.Ordinal))
             return null;
 
-        var organized = Normalize(paths.ResolvePath(song, identity))!;
+        var organized = Normalize(paths.ResolvePath(song, identity, template))!;
         if (!organized.StartsWith(destination, StringComparison.Ordinal))
             return null;
         organized = organized[destination.Length..];

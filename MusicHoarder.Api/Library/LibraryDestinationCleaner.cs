@@ -6,6 +6,9 @@ namespace MusicHoarder.Api.Library;
 public interface ILibraryDestinationCleaner
 {
     void DeleteManagedPathAndPrune(string path, string destinationRoot);
+
+    /// <summary>Removes <paramref name="folder"/> and the folders above it that have no files left but a cover.</summary>
+    void PruneFolder(string folder, string destinationRoot);
 }
 
 public class LibraryDestinationCleaner(
@@ -40,6 +43,9 @@ public class LibraryDestinationCleaner(
 
         PruneEmptyDirectories(fileSystem.Path.GetDirectoryName(path), rootFullPath);
     }
+
+    public void PruneFolder(string folder, string destinationRoot)
+        => PruneEmptyDirectories(folder, RootFullPath(destinationRoot));
 
     private void PruneEmptyDirectories(string? current, string rootFullPath)
     {

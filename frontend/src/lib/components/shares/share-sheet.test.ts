@@ -47,14 +47,22 @@ vi.mock('#lib/components/ui/bottom-sheet/index.ts', async () => {
   );
   const realRoot = actual.Root as unknown as (
     renderer: unknown,
-    props: { open?: boolean; children?: unknown }
+    props: { open?: boolean; trailing?: unknown; children?: unknown }
   ) => void;
   return {
     ...actual,
-    Root: (renderer: unknown, props: { open?: boolean; children?: unknown }) => {
-      // Render children directly so SSR tests can inspect the sheet body without portal gating.
-      if (props.open && typeof props.children === 'function') {
-        (props.children as (r: unknown) => void)(renderer);
+    Root: (
+      renderer: unknown,
+      props: { open?: boolean; trailing?: unknown; children?: unknown }
+    ) => {
+      // Render trailing + children directly so SSR tests can inspect header actions and sheet body.
+      if (props.open) {
+        if (typeof props.trailing === 'function') {
+          (props.trailing as (r: unknown) => void)(renderer);
+        }
+        if (typeof props.children === 'function') {
+          (props.children as (r: unknown) => void)(renderer);
+        }
         return;
       }
       return realRoot(renderer, props);
@@ -83,6 +91,16 @@ const { shareSheet, shareSongTarget, shareAlbumTarget, sharePlaylistTarget } =
 const { default: ShareSheet } = await import('./ShareSheet.svelte');
 const { default: ShareItemPreviewRow } = await import('./ShareItemPreviewRow.svelte');
 const { default: TrackRowMenu } = await import('#lib/components/v2/TrackRowMenu.svelte');
+const {
+  ACTIVE_LINK_EXPIRY_WARNING,
+  EXPIRY_UPDATE_ERROR_MESSAGE,
+  createShareExpirationController,
+  formatExpiryDate,
+  getExpiryStatus,
+  getPublicLinkFooter,
+  getPublicLinkSublabel,
+  getSheetActionLabel
+} = await import('./share-expiration.ts');
 
 function makeSong(over: Partial<ApiSong> = {}): ApiSong {
   return {
@@ -227,6 +245,239 @@ describe('ShareSheet scoped rendering', () => {
     const withoutAlbum = render(ShareSheet);
     expect(withoutAlbum.body).toContain('Public link (this song)');
     expect(withoutAlbum.body).not.toContain('Grant access to');
+  });
+
+  it('renders Link expires above Public link across song, album, and playlist scopes', () => {
+    const cases = [
+      {
+        target: shareSongTarget(makeSong({ id: 10, title: 'Nightcall', album: 'OutRun' })),
+        actionLabel: 'Public link (this song)'
+      },
+      {
+        target: shareAlbumTarget({
+          title: 'OutRun',
+          artist: 'Kavinsky',
+          songs: [makeSong({ id: 10 }), makeSong({ id: 11 })]
+        })!,
+        actionLabel: 'Public link (full album)'
+      },
+      {
+        target: sharePlaylistTarget({
+          id: 42,
+          name: 'Road Trip',
+          songs: [makeSong({ id: 10 }), makeSong({ id: 11 })],
+          subtitle: '2 songs'
+        })!,
+        actionLabel: 'Public link (live playlist)'
+      }
+    ];
+
+    for (const { target, actionLabel } of cases) {
+      shareSheet.show(target);
+      const { body } = render(ShareSheet);
+      const expiresIdx = body.indexOf('Link expires');
+      const actionIdx = body.indexOf(actionLabel);
+      expect(expiresIdx).toBeGreaterThan(-1);
+      expect(actionIdx).toBeGreaterThan(expiresIdx);
+      expect(body).toContain('Never expires · Anyone with the URL can stream and read lyrics');
+      expect(body).toContain('>Close<');
+      expect(body).not.toContain(ACTIVE_LINK_EXPIRY_WARNING);
+    }
+  });
+
+  it('shows Done, active expiry status, and warning footer when an active link exists', () => {
+    const expiresAtUtc = '2026-12-26T18:00:00.000Z';
+    shareSheet.show(shareSongTarget(makeSong({ id: 10, title: 'Nightcall', album: 'OutRun' })));
+
+    const { body } = render(ShareSheet, {
+      props: {
+        initialLink: {
+          url: 'https://mh.test/share/tok',
+          title: 'Nightcall — Kavinsky',
+          songId: 10,
+          expiresAtUtc
+        }
+      }
+    });
+
+    const formatted = formatExpiryDate(expiresAtUtc);
+    expect(body).toContain('>Done<');
+    expect(body).not.toContain('>Close<');
+    expect(body).toContain(`Expires ${formatted}`);
+    expect(body).toContain(`Expires ${formatted} · Anyone with the URL can stream and read lyrics`);
+    expect(body).toContain(ACTIVE_LINK_EXPIRY_WARNING);
+  });
+});
+
+describe('ShareSheet live expiration controller', () => {
+  const fixedNow = Date.parse('2026-12-25T12:00:00.000Z');
+
+  it('keeps unshared preset edits local without calling POST /api/shares until Public link is tapped', async () => {
+    const findLink = vi.fn().mockResolvedValue(null);
+    const updateExpiration = vi.fn();
+    const controller = createShareExpirationController({
+      findLink,
+      updateExpiration,
+      now: () => fixedNow
+    });
+    const target = shareSongTarget(makeSong({ id: 10 }));
+
+    await controller.load(target);
+    expect(getSheetActionLabel(controller.snapshot.existingLink !== null)).toBe('Close');
+    expect(getPublicLinkSublabel(controller.snapshot)).toBe(
+      'Never expires · Anyone with the URL can stream and read lyrics'
+    );
+    expect(getExpiryStatus(controller.snapshot)).toBeNull();
+
+    await controller.selectPreset('7d');
+
+    expect(updateExpiration).not.toHaveBeenCalled();
+    expect(controller.snapshot.selectedPreset).toBe('7d');
+    expect(getPublicLinkSublabel(controller.snapshot)).toBe(
+      'Expires in 7 days · Anyone with the URL can stream and read lyrics'
+    );
+    expect(getPublicLinkFooter('song', false)).not.toBe(ACTIVE_LINK_EXPIRY_WARNING);
+
+    const shareOpts = controller.getPublicLinkOptions();
+    expect(shareOpts.known).toBeNull();
+    expect(shareOpts.expiresAtUtc).toBe(new Date(fixedNow + 7 * 24 * 60 * 60 * 1000).toISOString());
+  });
+
+  it.each([
+    {
+      name: 'song',
+      target: () => shareSongTarget(makeSong({ id: 10 })),
+      link: { url: 'https://mh.test/share/s1', title: 'Nightcall', songId: 10, expiresAtUtc: null }
+    },
+    {
+      name: 'album',
+      target: () =>
+        shareAlbumTarget({
+          title: 'OutRun',
+          artist: 'Kavinsky',
+          songs: [makeSong({ id: 10 }), makeSong({ id: 11 })]
+        })!,
+      link: { url: 'https://mh.test/share/a1', title: 'OutRun', songId: 11, expiresAtUtc: null }
+    },
+    {
+      name: 'playlist',
+      target: () =>
+        sharePlaylistTarget({
+          id: 42,
+          name: 'Road Trip',
+          songs: [makeSong({ id: 10 })],
+          subtitle: '1 song'
+        })!,
+      link: {
+        url: 'https://mh.test/share/p1',
+        title: 'Road Trip',
+        playlistId: 42,
+        expiresAtUtc: null
+      }
+    }
+  ])(
+    'immediately saves expiry presets for an active $name link and survives closing via Done',
+    async ({ target: buildTarget, link }) => {
+      const expectedExpiry = new Date(fixedNow + 24 * 60 * 60 * 1000).toISOString();
+      let resolveSave!: (value: import('#lib/share-links.ts').ShareLink) => void;
+      const savePromise = new Promise<import('#lib/share-links.ts').ShareLink>((resolve) => {
+        resolveSave = resolve;
+      });
+      const findLink = vi.fn().mockResolvedValue(link);
+      const updateExpiration = vi.fn().mockReturnValue(savePromise);
+      const controller = createShareExpirationController({
+        findLink,
+        updateExpiration,
+        now: () => fixedNow
+      });
+      const target = buildTarget();
+
+      await controller.load(target);
+      expect(getSheetActionLabel(controller.snapshot.existingLink !== null)).toBe('Done');
+      expect(getPublicLinkFooter(target.scope, true)).toBe(ACTIVE_LINK_EXPIRY_WARNING);
+
+      const pending = controller.selectPreset('24h');
+      expect(getExpiryStatus(controller.snapshot)).toEqual({ text: 'Saving…', tone: 'muted' });
+      expect(updateExpiration).toHaveBeenCalledWith({
+        known: link,
+        songId: target.songId,
+        playlistId: target.playlistId,
+        scope: target.scope,
+        expiresAtUtc: expectedExpiry
+      });
+
+      const savedLink = { ...link, expiresAtUtc: expectedExpiry };
+      resolveSave(savedLink);
+      await pending;
+
+      expect(getExpiryStatus(controller.snapshot)).toEqual({
+        text: `Saved · Expires ${formatExpiryDate(expectedExpiry)}`,
+        tone: 'saved'
+      });
+      expect(getPublicLinkSublabel(controller.snapshot)).toBe(
+        'Expires in 24h · Anyone with the URL can stream and read lyrics'
+      );
+
+      // Tapping Public link reuses the already-saved known link without re-sending expiration.
+      expect(controller.getPublicLinkOptions()).toEqual({ known: savedLink });
+
+      // Closing via Done resets transient sheet state; reopening reads the updated link.
+      controller.reset();
+      findLink.mockResolvedValueOnce(savedLink);
+      await controller.load(target);
+      expect(controller.snapshot.existingLink?.expiresAtUtc).toBe(expectedExpiry);
+      expect(getExpiryStatus(controller.snapshot)).toEqual({
+        text: `Expires ${formatExpiryDate(expectedExpiry)}`,
+        tone: 'muted'
+      });
+    }
+  );
+
+  it('shows inline error and reverts displayed selection to last confirmed expiry on failure', async () => {
+    const initialExpiry = '2026-12-30T12:00:00.000Z';
+    const link = {
+      url: 'https://mh.test/share/s1',
+      title: 'Nightcall',
+      songId: 10,
+      expiresAtUtc: initialExpiry
+    };
+    const findLink = vi.fn().mockResolvedValue(link);
+    const updateExpiration = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    const controller = createShareExpirationController({
+      findLink,
+      updateExpiration,
+      now: () => fixedNow
+    });
+
+    await controller.load(shareSongTarget(makeSong({ id: 10 })));
+    expect(controller.snapshot.selectedPreset).toBeUndefined();
+
+    await controller.selectPreset('24h');
+
+    expect(controller.snapshot.selectedPreset).toBeUndefined();
+    expect(getExpiryStatus(controller.snapshot)).toEqual({
+      text: EXPIRY_UPDATE_ERROR_MESSAGE,
+      tone: 'error'
+    });
+    expect(getPublicLinkSublabel(controller.snapshot)).toBe(
+      `Expires ${formatExpiryDate(initialExpiry)} · Anyone with the URL can stream and read lyrics`
+    );
+
+    // Retrying succeeds and clears the error.
+    updateExpiration.mockResolvedValueOnce({ ...link, expiresAtUtc: null });
+    await controller.selectPreset('never');
+    expect(updateExpiration).toHaveBeenLastCalledWith({
+      known: link,
+      songId: 10,
+      playlistId: undefined,
+      scope: 'song',
+      clearExpiration: true
+    });
+    expect(controller.snapshot.selectedPreset).toBe('never');
+    expect(getExpiryStatus(controller.snapshot)).toEqual({
+      text: 'Saved · Never expires',
+      tone: 'saved'
+    });
   });
 });
 
