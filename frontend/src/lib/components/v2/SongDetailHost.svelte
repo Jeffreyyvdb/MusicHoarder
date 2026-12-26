@@ -24,7 +24,7 @@
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { mediaAppearance, skinLook } from '#lib/hardware/hardware-mode.svelte.ts';
   import { DISMISS_VELOCITY, EASE_PRESENT, prefersReducedMotion } from '#lib/motion.ts';
-  import { keepOpenForToasts } from '#lib/components/ui/sonner/index.ts';
+  import { keepOpenForToasts } from '#lib/components/ui/sonner/keep-open.ts';
   import { dragDismiss, type DragDismissHandlers } from '#lib/actions/drag-dismiss.ts';
 
   // The single global mount of Now Playing — an Apple-Music-style full-screen overlay (a portaled
@@ -451,6 +451,7 @@
          padding box. -->
     <DialogPrimitive.Content
       bind:ref={contentEl}
+      data-mh-allow-global-shortcuts=""
       data-mh-desk={skinLook(undefined, '')}
       data-mh-tv-on={videoShowing || undefined}
       class={[

@@ -352,4 +352,43 @@ public class SpotifyPlaylistArchiveClientTests
 
         Assert.Null(await CreateClient(trackStub, Old).GetTracksAsync(IdA, default));
     }
+
+    [Fact]
+    public async Task Browse_MatchesArchiveFormatSearch_AcrossQueriesTiesAndLimits()
+    {
+        const string id1 = "37i9dQZF1DX00000000001";
+        const string id2 = "37i9dQZF1DX00000000002";
+        const string id3 = "37i9dQZF1DX00000000003";
+        const string id4 = "37i9dQZF1DX00000000004";
+
+        var json = $$"""
+            {
+              "{{id3}}": { "description": "The hottest 50.", "num_followers": 100, "original_name": "Today’s Top Hits", "owner": { "name": "Spotify" }, "snapshot_id": "s1", "unique_name": "Today’s Top Hits" },
+              "{{id2}}": { "description": "Chill café vibes", "num_followers": 100, "original_name": "Same Name", "owner": { "name": "Spotify" }, "snapshot_id": "s2", "unique_name": "Same Name" },
+              "{{id1}}": { "description": "Chill café vibes", "num_followers": 100, "original_name": "same name", "owner": { "name": "Spotify" }, "snapshot_id": "s3", "unique_name": "same name" },
+              "{{id4}}": { "description": "Rock anthems", "num_followers": 500, "original_name": "Don't Stop", "owner": { "name": "Spotify" }, "snapshot_id": "s4", "unique_name": "Don't Stop" }
+            }
+            """;
+
+        var stub = new Stub().Metadata(Old, json);
+        var client = CreateClient(stub, Old);
+
+        using var ms = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var parsed = await ArchiveFormat.ParseMetadataAsync(ms, Old);
+        var merged = ArchiveFormat.Merge([parsed]);
+
+        string?[] queries = [null, "", "   ", "same", "todays hottest", "cafe chill", "dont rock", "missing"];
+        int[] limits = [-1, 0, 1, 2, 10];
+
+        foreach (var query in queries)
+        {
+            foreach (var limit in limits)
+            {
+                var expected = ArchiveFormat.Search(merged.Values, query, limit);
+                var actual = await client.BrowseAsync(query, limit, default);
+                Assert.NotNull(actual);
+                Assert.Equal(expected, actual);
+            }
+        }
+    }
 }

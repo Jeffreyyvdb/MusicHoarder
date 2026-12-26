@@ -78,6 +78,64 @@ public class ArchiveFormatTests
     }
 
     [Fact]
+    public void CatalogIndex_MatchesSearch_AcrossFollowerNameAndIdTiesAndQueryVariants()
+    {
+        ArchivedPlaylist[] playlists =
+        [
+            new("37i9dQZF1DX00000000005", "Tie Beta", "shared chill", 100, "Spotify", "s", Old),
+            new("37i9dQZF1DX00000000002", "tie alpha", "Café vibes", 100, "Spotify", "s", Old),
+            new("37i9dQZF1DX00000000004", "Tie Alpha", "Today’s picks", 100, "Spotify", "s", Old),
+            new("37i9dQZF1DX00000000001", "Tie Alpha", "shared chill", 100, "Spotify", "s", Old),
+            new("37i9dQZF1DX00000000003", "Top Hit", "Don't stop", 500, "Spotify", "s", Old),
+            new("37i9dQZF1DX00000000006", "Été Français", null, 50, "Spotify", "s", Old),
+            new("37i9dQZF1DX00000000007", "Tie Alpha", "shared chill", 50, "Spotify", "s", Old),
+        ];
+
+        var index = ArchiveFormat.CatalogIndex.Build(playlists);
+        Assert.Equal(playlists.Length, index.Count);
+
+        string?[] queries =
+        [
+            null,
+            "",
+            "   ",
+            "!!!",
+            "'’",
+            "tie",
+            "tie alpha",
+            "shared chill",
+            "cafe",
+            "todays picks",
+            "dont stop",
+            "ete francais",
+            "no-such-match",
+        ];
+        int[] limits = [-5, 0, 1, 2, 4, 10, 100];
+
+        foreach (var query in queries)
+        {
+            foreach (var limit in limits)
+            {
+                var expected = ArchiveFormat.Search(playlists, query, limit);
+                var actual = index.Search(query, limit);
+                Assert.Equal(expected, actual);
+            }
+        }
+    }
+
+    [Fact]
+    public void CatalogIndex_EmptyCatalog_ReturnsEmptyForAnyQueryAndLimit()
+    {
+        var index = ArchiveFormat.CatalogIndex.Build([]);
+
+        Assert.Equal(0, index.Count);
+        Assert.Empty(index.Search(null, 10));
+        Assert.Empty(index.Search("rap", 10));
+        Assert.Empty(index.Search("rap", 0));
+        Assert.Empty(index.Search(null, -1));
+    }
+
+    [Fact]
     public async Task ParseTracks_TakesTheIdFromTheUrl_SkipsTracksWithoutOne_AndReadsAddedAtAsUtc()
     {
         var tracks = await ArchiveFormat.ParseTracksAsync(AsyncJson("""

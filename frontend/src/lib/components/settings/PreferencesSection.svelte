@@ -7,6 +7,7 @@
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import { trackingChoice } from '#lib/analytics/tracking-choice.svelte.ts';
+  import { shortcutHelp } from '#lib/stores/shortcut-help.svelte.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { offersChats } from '#lib/native/ios-limits.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
@@ -149,10 +150,11 @@
 >
   <SwitchRow
     label="Single-key shortcuts"
-    sublabel="Player controls (K, F, I, M), inbox review (⇧A, S, ⇧R), and album view (H)"
+    sublabel="Playback (N, P, J, L, M, ⇧S, R), navigation (/, ?), video (K, F, I, M), inbox (⇧A, S, ⇧R), and album (H)"
     checked={shortcutPrefs.enabled}
     onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
   />
+  <ActionRow label="View keyboard shortcuts" onclick={() => shortcutHelp.setOpen(true)} />
 </GroupedList.Section>
 
 {#if trackingChoice.available}
