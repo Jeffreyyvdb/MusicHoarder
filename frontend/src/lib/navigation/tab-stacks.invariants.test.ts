@@ -260,14 +260,7 @@ describe('the depth cap on a stack begun from a deep link', () => {
     return world;
   }
 
-  it.fails('counterexample: never puts one page twice in a row, so Back always moves', () => {
+  it('never puts one page twice in a row, so Back always moves', () => {
     expect(stateViolations(capped(), AUDIENCES[0])).toEqual([]);
-  });
-
-  it('pins the observed stack: Back from the album targets the album', () => {
-    const world = capped();
-    expect(world.memory.stacks.library.map((e) => e.url)).toEqual([album, album]);
-    expect(world.here).toBe(album);
-    expect(backTargetFor(world.memory, u(world.here), admin)?.href).toBe(album);
   });
 });

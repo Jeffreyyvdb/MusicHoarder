@@ -272,11 +272,10 @@ const kindOf = (v: string) =>
 
 /** The pinned counterexamples' outputs, and therefore the only violations the search may find. */
 const PINNED_PLAYS = 'PLAYS: shown count fell from 1 to 0 after deliver-1';
-const PINNED_LIKE = 'LIKE: heart shows true while the server holds false';
 const PINNED_FRESH = 'FRESH: rows went back from server v2 to v1 after deliver-0';
 const PINNED_GRANTORS = 'PAIR: grantors [{"userId":"g0"}] beside rows of v1';
 const PINNED_COVERS = 'PAIR: folder covers of v2 beside rows of v1';
-const KNOWN = [PINNED_PLAYS, PINNED_LIKE, PINNED_FRESH, PINNED_GRANTORS, PINNED_COVERS].map(kindOf);
+const KNOWN = [PINNED_PLAYS, PINNED_FRESH, PINNED_GRANTORS, PINNED_COVERS].map(kindOf);
 const MAX_PENDING = 3;
 const LOADED: Event[] = ['load', 'deliver-0', 'deliver-0'];
 const STARTS: Event[][] = [[], LOADED];
@@ -370,7 +369,6 @@ describe('songs store counterexamples, replayed', () => {
 
   it('pins the observed outputs', async () => {
     expect((await replay(PLAYS)).violations).toEqual([PINNED_PLAYS]);
-    expect((await replay(LIKE)).violations).toEqual([PINNED_LIKE]);
     expect((await replay(OUT_OF_ORDER)).violations).toEqual([
       PINNED_FRESH,
       PINNED_GRANTORS,
@@ -382,7 +380,7 @@ describe('songs store counterexamples, replayed', () => {
     expect((await replay(PLAYS)).violations, 'shown play count is monotone').toEqual([]);
   });
 
-  it.fails("LIKE: a like then an unlike whose answers arrive out of order leaves the server's heart", async () => {
+  it("LIKE: a like then an unlike whose answers arrive out of order leaves the server's heart", async () => {
     expect((await replay(LIKE)).violations, 'heart == server at quiescence').toEqual([]);
   });
 
