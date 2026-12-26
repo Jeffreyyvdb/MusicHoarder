@@ -64,6 +64,7 @@
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { disclosureProps } from '#lib/disclosure.ts';
+  import { captureFilterRemovalHandoff } from '#lib/focus-handoff.ts';
   import { COLLECTION_DOWNLOAD_LABELS, collectionMarks } from '#lib/download-status.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { FAVOURITES_COLLECTION_ID } from '#lib/native/downloads.ts';
@@ -125,13 +126,31 @@
     playlistsStore.revalidate();
   });
 
+  let clearFilterBtn = $state<HTMLButtonElement | null>(null);
+
   // The filter lives in ?filter= so Back from an album lands on the same pill.
-  function setFilter(next: LibraryFilter | null) {
+  function setFilter(next: LibraryFilter | null): Promise<void> {
     const url = new URL(page.url.href);
     if (next) url.searchParams.set('filter', next);
     else url.searchParams.delete('filter');
     if (next !== 'folders') url.searchParams.delete('folder');
-    void replaceUrl(url.pathname + url.search);
+    return replaceUrl(url.pathname + url.search);
+  }
+
+  function handleClearFilter() {
+    const previousFilter = effectiveFilter;
+    const stripEl = clearFilterBtn?.parentElement ?? null;
+    const handoff = captureFilterRemovalHandoff({
+      containers: clearFilterBtn,
+      fallbacks: [
+        () =>
+          previousFilter
+            ? stripEl?.querySelector<HTMLElement>(`[data-library-filter-pill="${previousFilter}"]`)
+            : null,
+        () => stripEl?.querySelector<HTMLElement>('[data-library-filter-pill]')
+      ]
+    });
+    void handoff.complete(setFilter(null));
   }
   let sort = $state<LibrarySort>(untrack(readLibrarySort));
   let viewMode = $state<LibraryViewMode>(untrack(readLibraryViewMode));
@@ -519,7 +538,7 @@
   );
   function handleFilterClick(event: MouseEvent, pill: LibraryFilter) {
     (event.currentTarget as HTMLElement).closest('[data-scroll-x]')?.scrollTo({ left: 0 });
-    setFilter(toggleLibraryFilter(effectiveFilter, pill));
+    void setFilter(toggleLibraryFilter(effectiveFilter, pill));
   }
 
   function toggleViewMode() {
@@ -755,8 +774,9 @@
 {#snippet filterStrip()}
   {#if effectiveFilter}
     <button
+      bind:this={clearFilterBtn}
       type="button"
-      onclick={() => setFilter(null)}
+      onclick={handleClearFilter}
       aria-label="Clear filter"
       class="bg-secondary text-foreground hover:bg-secondary-hover focus-visible:ring-ring grid size-8 shrink-0 place-items-center rounded-full transition-transform duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.94]"
     >
@@ -767,6 +787,7 @@
     {@const active = effectiveFilter === pill}
     <button
       type="button"
+      data-library-filter-pill={pill}
       aria-pressed={active}
       onclick={(event) => handleFilterClick(event, pill)}
       class={cn(
@@ -1149,7 +1170,7 @@
               ? 'Nothing matches both the search and the active filter.'
               : 'Check the spelling or try another search.'}
             action={effectiveFilter
-              ? { label: 'Clear filter', onclick: () => setFilter(null) }
+              ? { label: 'Clear filter', onclick: () => void setFilter(null) }
               : { label: 'Clear search', onclick: () => (query = '') }}
           />
         {:else if effectiveFilter && !playlistsOnlyLoadError}
@@ -1157,7 +1178,7 @@
             icon={LayoutGrid}
             title={`No ${LIBRARY_FILTER_LABELS[effectiveFilter].toLowerCase()} yet`}
             hint="Try another filter or show everything in Your Library."
-            action={{ label: 'Show all', onclick: () => setFilter(null) }}
+            action={{ label: 'Show all', onclick: () => void setFilter(null) }}
           />
         {:else if !effectiveFilter}
           <EmptyState

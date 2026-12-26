@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * Media3 AudioProcessor implementing a 10-band ISO graphic equalizer (31 Hz – 16 kHz) using
  * Audio EQ Cookbook biquad filters in Transposed Direct Form II.
  *
- * Lock-free in {@link #queueInput(ByteBuffer)} and allocation-free except when settings change:
- * configuration updates publish an immutable {@link Config} snapshot via a volatile reference, and
- * per-channel filter state is pre-allocated in {@link #onConfigure(AudioFormat)}.
+ * Lock-free and allocation-free in {@link #queueInput(ByteBuffer)}: configuration updates publish
+ * an immutable {@link Config} snapshot via a volatile reference, and per-channel filter state is
+ * pre-allocated in {@link #onConfigure(AudioFormat)}.
  */
 @OptIn(markerClass = UnstableApi.class)
 final class EqualizerAudioProcessor extends BaseAudioProcessor {
@@ -81,6 +81,7 @@ final class EqualizerAudioProcessor extends BaseAudioProcessor {
     private final double[] b2 = new double[BAND_COUNT];
     private final double[] a1 = new double[BAND_COUNT];
     private final double[] a2 = new double[BAND_COUNT];
+    private final double[] coeffScratch = new double[5];
     private final boolean[] bandActive = new boolean[BAND_COUNT];
     private double[] z1 = new double[0];
     private double[] z2 = new double[0];
@@ -94,11 +95,12 @@ final class EqualizerAudioProcessor extends BaseAudioProcessor {
         return clamped == 0.0f ? 0.0f : clamped;
     }
 
-    static double[] computeBiquadCoefficients(
+    static void computeBiquadCoefficients(
         int type,
         double frequencyHz,
         double sampleRateHz,
-        double gainDb
+        double gainDb,
+        double[] out
     ) {
         double clamped = clampBandGain((float) gainDb);
         if (
@@ -109,7 +111,12 @@ final class EqualizerAudioProcessor extends BaseAudioProcessor {
             frequencyHz >= sampleRateHz * 0.5 ||
             Math.abs(clamped) < 0.01
         ) {
-            return new double[] { 1.0, 0.0, 0.0, 0.0, 0.0 };
+            out[0] = 1.0;
+            out[1] = 0.0;
+            out[2] = 0.0;
+            out[3] = 0.0;
+            out[4] = 0.0;
+            return;
         }
 
         double a = Math.pow(10.0, clamped / 40.0);
@@ -152,7 +159,11 @@ final class EqualizerAudioProcessor extends BaseAudioProcessor {
             ca2 = (a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha;
         }
 
-        return new double[] { cb0 / ca0, cb1 / ca0, cb2 / ca0, ca1 / ca0, ca2 / ca0 };
+        out[0] = cb0 / ca0;
+        out[1] = cb1 / ca0;
+        out[2] = cb2 / ca0;
+        out[3] = ca1 / ca0;
+        out[4] = ca2 / ca0;
     }
 
     void setEqualizer(boolean enabled, float[] rawBands) {
@@ -229,12 +240,12 @@ final class EqualizerAudioProcessor extends BaseAudioProcessor {
         double fs = configuredSampleRate;
         for (int i = 0; i < BAND_COUNT; i++) {
             double gainDb = cfg.bands[i];
-            double[] coefficients = computeBiquadCoefficients(FILTER_TYPES[i], FREQUENCIES[i], fs, gainDb);
-            b0[i] = coefficients[0];
-            b1[i] = coefficients[1];
-            b2[i] = coefficients[2];
-            a1[i] = coefficients[3];
-            a2[i] = coefficients[4];
+            computeBiquadCoefficients(FILTER_TYPES[i], FREQUENCIES[i], fs, gainDb, coeffScratch);
+            b0[i] = coeffScratch[0];
+            b1[i] = coeffScratch[1];
+            b2[i] = coeffScratch[2];
+            a1[i] = coeffScratch[3];
+            a2[i] = coeffScratch[4];
             bandActive[i] = Math.abs(gainDb) >= 0.01 && FREQUENCIES[i] < fs * 0.5;
         }
     }

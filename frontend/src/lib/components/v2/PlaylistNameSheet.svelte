@@ -16,7 +16,11 @@
   type Props = {
     open?: boolean;
     title: string;
+    /** Optional line of context rendered under the sheet header. */
+    description?: string;
     actionLabel: string;
+    /** Opened from inside Now Playing (z-60): lifts overlay and sheet to z-70. */
+    nested?: boolean;
     /** The name the field starts with (an edit's current name). */
     initialName?: string;
     /** Show the optional description textarea when true. */
@@ -36,7 +40,9 @@
   let {
     open = $bindable(false),
     title,
+    description,
     actionLabel,
+    nested = false,
     initialName = '',
     allowDescription = false,
     initialDescription = '',
@@ -133,6 +139,8 @@
 <BottomSheet.Root
   bind:open
   {title}
+  {description}
+  {nested}
   onOpenAutoFocus={(e) => {
     e.preventDefault();
     input?.focus();

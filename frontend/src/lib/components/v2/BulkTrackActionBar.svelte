@@ -46,11 +46,16 @@
       : `${selectedCount.toLocaleString()} tracks`
   );
 
-  /** Capture focus before the bar unmounts (e.g. Escape or Clear) and hand it to fallbacks. */
+  /**
+   * Capture focus before the bar and the list's checkboxes unmount (e.g. Escape or Clear) and hand
+   * it on: from a row's checkbox to that row, otherwise to the fallbacks.
+   */
   export function handoffOnDismiss(): void {
+    const checkbox = document.activeElement?.closest('[role="checkbox"]');
+    const row = checkbox?.parentElement?.querySelector<HTMLElement>('[data-row-main]');
     const handoff = captureBannerDismissHandoff({
-      containers: barEl,
-      fallbacks: fallbackFocus ? [fallbackFocus] : [],
+      containers: [barEl, checkbox],
+      fallbacks: [row, fallbackFocus],
       fallbackToMain: true
     });
     void handoff.complete();
