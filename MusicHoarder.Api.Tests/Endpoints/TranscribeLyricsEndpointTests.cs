@@ -420,7 +420,6 @@ public class TranscribeLyricsEndpointTests : IDisposable
 
     private sealed class FakeTranslator : ILyricsTranslationService
     {
-        public bool IsConfigured => true;
         public int Calls { get; private set; }
         public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
         public Task<LyricsTranslationResult> TranslateAsync(string? synced, string? plain, string? artist, string? title, CancellationToken ct = default)

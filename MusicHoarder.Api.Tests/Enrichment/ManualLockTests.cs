@@ -1,10 +1,8 @@
-using Microsoft.EntityFrameworkCore;
-using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
-public class ManualLockAndCooldownTests
+public class ManualLockTests
 {
     [Fact]
     public void ResetEnrichment_LockedSong_IsNoOp_UnlessForced()

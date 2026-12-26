@@ -465,7 +465,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
 
     private sealed class BlockingArtworkEmbedder(TaskCompletionSource entered, TaskCompletionSource allowFinish) : IDownloadArtworkEmbedder
     {
-        public async Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default)
+        public async Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default)
         {
             entered.TrySetResult();
             await allowFinish.Task.WaitAsync(ct);

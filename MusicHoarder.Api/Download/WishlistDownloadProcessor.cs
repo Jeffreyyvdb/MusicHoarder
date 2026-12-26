@@ -288,7 +288,7 @@ public class WishlistDownloadProcessor(
                             // image / YouTube thumbnail). yt-dlp embeds nothing, and the build's cover pass
                             // searches the external providers by album — which finds nothing for a one-off
                             // single. Network + disk only, and never fails the download.
-                            await artworkEmbedder.EmbedAsync(path, item.AlbumArt, item.OwnerUserId, token);
+                            await artworkEmbedder.EmbedAsync(path, item.AlbumArt, token);
                             // Hosted storage: hash the finished file here, in parallel; storing it needs the database.
                             if (hosted)
                             {

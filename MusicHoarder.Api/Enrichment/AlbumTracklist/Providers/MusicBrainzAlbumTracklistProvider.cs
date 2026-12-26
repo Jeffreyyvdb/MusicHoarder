@@ -24,7 +24,6 @@ public sealed class MusicBrainzAlbumTracklistProvider(
             var results = await musicBrainz.SearchReleasesAsync(query.AlbumArtist, query.Album, 5, ct);
             releaseId = results
                 .OrderByDescending(r => r.Score)
-                .ThenBy(r => query.TotalTracksHint is int hint ? Math.Abs((r.TrackCount ?? 0) - hint) : 0)
                 .FirstOrDefault()?.Id;
         }
 

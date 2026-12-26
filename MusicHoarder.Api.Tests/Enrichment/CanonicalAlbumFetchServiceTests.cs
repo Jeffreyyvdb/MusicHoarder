@@ -66,7 +66,6 @@ public class CanonicalAlbumFetchServiceTests
         var song = MatchedSong("/a.mp3", "Daft Punk", "Discovery");
         song.MusicBrainzReleaseId = "rel-1";
         song.SpotifyId = "track-1";
-        song.Isrc = "USABC1234567";
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
@@ -83,7 +82,6 @@ public class CanonicalAlbumFetchServiceTests
         Assert.Equal("Discovery", seen.Album);
         Assert.Equal("rel-1", seen.MusicBrainzReleaseId);
         Assert.Equal("track-1", seen.SpotifyTrackId);
-        Assert.Contains("USABC1234567", seen.Isrcs);
     }
 
     // The read-only demo library must never spawn fetches, and nor may any library but the library

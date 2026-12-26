@@ -513,7 +513,6 @@ public class PlaylistExportServiceTests
 
         Assert.True(result.Ran);
         Assert.Equal(0, result.PlaylistsWritten);
-        Assert.Empty(result.Playlists);
         Assert.False(File.Exists(existingFile));
         Assert.Empty(Directory.EnumerateFiles(playlistsDir));
 

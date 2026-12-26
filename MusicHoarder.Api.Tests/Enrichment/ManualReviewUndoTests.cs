@@ -1,9 +1,7 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Contracts;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;

@@ -625,16 +625,13 @@ public class EnrichmentRetrySweepTests
         MusicHoarderDbContext db,
         EnrichmentPipelineChannel channel,
         IReadOnlySet<EnrichmentProvider> enabled,
-        bool retryNeedsReview = false,
-        bool retryFailed = false,
-        Action<SongMetadata>? onApplicabilityCheck = null)
+        bool retryNeedsReview = false)
     {
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
             RetryNeedsReviewOnStartup = retryNeedsReview,
-            RetryFailedOnStartup = retryFailed,
         });
 
         return new EnrichmentBackgroundService(
@@ -642,7 +639,7 @@ public class EnrichmentRetrySweepTests
             new JobManager(),
             new EnrichmentProgressTracker(),
             channel,
-            new StubOrchestrator(enabled, onApplicabilityCheck),
+            new StubOrchestrator(enabled),
             opts,
             NullLogger<EnrichmentBackgroundService>.Instance);
     }
@@ -702,8 +699,7 @@ public class EnrichmentRetrySweepTests
         }
     }
 
-    private sealed class StubOrchestrator(
-        IReadOnlySet<EnrichmentProvider> enabled, Action<SongMetadata>? onApplicabilityCheck = null) : IEnrichmentOrchestrator
+    private sealed class StubOrchestrator(IReadOnlySet<EnrichmentProvider> enabled) : IEnrichmentOrchestrator
     {
         public Task<EnrichmentOutcome> ProcessSongAsync(int songId, CancellationToken ct = default)
             => Task.FromResult(EnrichmentOutcome.Skipped);
@@ -711,11 +707,7 @@ public class EnrichmentRetrySweepTests
         public Task<IReadOnlySet<EnrichmentProvider>> GetEnabledProviderEnumsAsync(CancellationToken ct = default) => Task.FromResult(enabled);
 
         public Task<IReadOnlySet<EnrichmentProvider>> GetApplicableProvidersAsync(
-            SongMetadata song, CancellationToken ct = default)
-        {
-            onApplicabilityCheck?.Invoke(song);
-            return GetEnabledProviderEnumsAsync(ct);
-        }
+            SongMetadata song, CancellationToken ct = default) => GetEnabledProviderEnumsAsync(ct);
 
         public Task<bool> FetchLyricsForSongAsync(int songId, CancellationToken ct = default) => Task.FromResult(false);
 

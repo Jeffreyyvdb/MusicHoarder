@@ -15,7 +15,7 @@ public class TrackerEnrichmentProviderTests
         {
             Search = _ =>
             [
-                new TrackerSong(3, "Lucid Dreams", [], "released", "gbgr", "JuiceTheKidd", null, 239, 2018),
+                new TrackerSong(3, "Lucid Dreams", [], "released", "gbgr", "JuiceTheKidd", 239, 2018),
             ],
         };
         var provider = Create(svc);
@@ -36,7 +36,7 @@ public class TrackerEnrichmentProviderTests
         {
             Search = _ =>
             [
-                new TrackerSong(4, "Totally Different Track", [], "released", "era", "Juice WRLD", null, 200, 2019),
+                new TrackerSong(4, "Totally Different Track", [], "released", "era", "Juice WRLD", 200, 2019),
             ],
         };
         var provider = Create(svc);

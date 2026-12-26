@@ -1326,11 +1326,14 @@ public class WishlistServiceTests
             .Select(i => new DeezerPlaylistTrack($"d{i:D3}", $"Song {i}", "Artist", "Album", 200_000, null))
             .ToList();
         var barrier = new ConcurrencyBarrier(WishlistService.DeezerMaxConcurrency);
-        var deezer = new DelayedDeezerCatalogService(delayMs: 0, barrier)
+        var deezer = new FakeDeezerCatalogService
         {
-            Playlist = new DeezerPlaylistSummary("pl1", "Big Deezer", null, trackCount, "chk-200"),
-            Tracks = tracks,
+            BeforeLookup = () => barrier.ArriveAsync(),
         };
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "Big Deezer", null, trackCount, "chk-200");
+        deezer.PlaylistTracks["pl1"] = tracks;
+        foreach (var track in tracks)
+            deezer.TracksById[track.Id] = DeezerDetail(track.Id, $"ISRC-{track.Id}");
 
         var scopeFactory = new CountingScopeFactory(dbName);
         var catalog = new FakeSpotifyCatalogSearch();
@@ -1356,7 +1359,7 @@ public class WishlistServiceTests
 
         Assert.Equal(trackCount, result.Added);
         Assert.False(barrier.WaitedAlone, $"Expected {WishlistService.DeezerMaxConcurrency} lookups to run at the same time, but they ran one after another.");
-        Assert.Equal(WishlistService.DeezerMaxConcurrency, deezer.MaxInFlight);
+        Assert.Equal(WishlistService.DeezerMaxConcurrency, barrier.MaxInFlight);
         // SpotifySettings queried exactly once via one DI scope for all 200 tracks.
         Assert.Equal(1, scopeFactory.ScopeCount);
         // 200 / 25 = 8 chunk commits + 2 finalization saves (RecordSourceTracksAsync + LastSyncedAtUtc).
@@ -1395,24 +1398,10 @@ public class WishlistServiceTests
         var reader = new FakeYouTubePlaylistReader();
         reader.Playlists[YouTubeListId] = FakeYouTubePlaylistReader.Playlist(YouTubeListId, "Big YouTube", [.. entries]);
 
-        var inFlight = 0;
-        var maxInFlight = 0;
         var barrier = new ConcurrencyBarrier(WishlistService.YouTubeMaxConcurrency);
         var videos = new FakeYouTubeMetadataResolver
         {
-            OnProbe = async _ =>
-            {
-                var current = Interlocked.Increment(ref inFlight);
-                UpdateMax(ref maxInFlight, current);
-                try
-                {
-                    await barrier.ArriveAsync();
-                }
-                finally
-                {
-                    Interlocked.Decrement(ref inFlight);
-                }
-            },
+            OnProbe = async _ => await barrier.ArriveAsync(),
         };
         foreach (var entry in entries)
             videos.Videos[$"https://www.youtube.com/watch?v={entry.VideoId}"] = new YouTubeProbeResult(entry.Title, "Artist", null, 200_000, null);
@@ -1432,7 +1421,7 @@ public class WishlistServiceTests
 
         Assert.Equal(videoCount, result.Added);
         Assert.False(barrier.WaitedAlone, $"Expected {WishlistService.YouTubeMaxConcurrency} probes to run at the same time, but they ran one after another.");
-        Assert.Equal(WishlistService.YouTubeMaxConcurrency, maxInFlight);
+        Assert.Equal(WishlistService.YouTubeMaxConcurrency, barrier.MaxInFlight);
         // 60 / 10 = 6 chunk commits + 2 finalization saves.
         Assert.Equal(6, batches.Count);
         Assert.True(saveCounter.Count <= 8, $"Expected <= 8 SaveChangesAsync calls (batched per chunk), got {saveCounter.Count}.");
@@ -1620,72 +1609,34 @@ public class WishlistServiceTests
         private readonly TaskCompletionSource _full = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _arrived;
         private int _waitedAlone;
-        public bool WaitedAlone => Volatile.Read(ref _waitedAlone) == 1;
-
-        public async Task ArriveAsync(CancellationToken ct = default)
-        {
-            var arrived = Interlocked.Increment(ref _arrived);
-            if (arrived == size) _full.TrySetResult();
-            if (arrived > size) return;
-            try
-            {
-                await _full.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
-            }
-            catch (TimeoutException)
-            {
-                Interlocked.Exchange(ref _waitedAlone, 1);
-            }
-        }
-    }
-
-    private sealed class DelayedDeezerCatalogService(int delayMs, ConcurrencyBarrier? barrier = null) : IDeezerCatalogService
-    {
         private int _inFlight;
         private int _maxInFlight;
+        public bool WaitedAlone => Volatile.Read(ref _waitedAlone) == 1;
         public int MaxInFlight => Volatile.Read(ref _maxInFlight);
-        public DeezerPlaylistSummary? Playlist { get; set; }
-        public List<DeezerPlaylistTrack> Tracks { get; set; } = [];
 
-        public Task<DeezerCatalogTrack?> LookupByIsrcAsync(string isrc, CancellationToken ct = default) =>
-            Task.FromResult<DeezerCatalogTrack?>(null);
-
-        public Task<IReadOnlyList<DeezerCatalogTrack>> SearchTracksAsync(string query, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DeezerCatalogTrack>>([]);
-
-        public Task<IReadOnlyList<DeezerCatalogTrack>> SearchTracksAsync(string query, int limit, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DeezerCatalogTrack>>([]);
-
-        public Task<string?> GetPreviewUrlAsync(string id, CancellationToken ct = default) =>
-            Task.FromResult<string?>(null);
-
-        public async Task<DeezerCatalogTrack?> LookupByIdAsync(string id, CancellationToken ct = default)
+        public async Task ArriveAsync(CancellationToken ct = default)
         {
             var current = Interlocked.Increment(ref _inFlight);
             UpdateMax(ref _maxInFlight, current);
             try
             {
-                if (barrier is not null) await barrier.ArriveAsync(ct);
-                await Task.Delay(delayMs, ct);
-                return new DeezerCatalogTrack(id, "Title", "Artist", "Album", 2024, 1, 200_000, $"ISRC-{id}");
+                var arrived = Interlocked.Increment(ref _arrived);
+                if (arrived == size) _full.TrySetResult();
+                if (arrived > size) return;
+                try
+                {
+                    await _full.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+                }
+                catch (TimeoutException)
+                {
+                    Interlocked.Exchange(ref _waitedAlone, 1);
+                }
             }
             finally
             {
                 Interlocked.Decrement(ref _inFlight);
             }
         }
-
-        public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default) => Task.FromResult<string?>(null);
-        public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>([]);
-        public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumsAsync(string query, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>([]);
-        public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>([]);
-        public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>([]);
-        public Task<IReadOnlyList<DeezerCatalogTrack>?> GetArtistTopTracksAsync(string artistId, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeezerCatalogTrack>?>([]);
-        public Task<DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default) => Task.FromResult<DeezerArtistCandidate?>(null);
-        public Task<IReadOnlyList<DeezerArtistRelease>?> GetArtistReleasesAsync(string artistId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>([]);
-        public Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default) => Task.FromResult<DeezerAlbumDetail?>(null);
-        public Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default) => Task.FromResult(Playlist);
-        public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default) =>
-            Task.FromResult(new DeezerPlaylistTracksResult(Tracks, IsComplete: true));
     }
 
     private static WishlistSource LikedSongsSource() => new()

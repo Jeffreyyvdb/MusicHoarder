@@ -84,11 +84,9 @@ public sealed class YeTrackerCatalogService : ITrackerCatalogService
                     CreditedArtists: string.IsNullOrWhiteSpace(row.CreditedArtists)
                         ? CreditedArtist
                         : row.CreditedArtists,
-                    Producers: row.Producers,
                     DurationSeconds: row.DurationSeconds,
                     Year: row.Year,
                     Availability: row.Availability,
-                    Quality: row.Quality,
                     Version: row.Version,
                     OgFilenames: row.OgFilenames ?? [],
                     Featured: row.Featured,
@@ -153,11 +151,9 @@ public sealed class YeTrackerCatalogService : ITrackerCatalogService
         [JsonPropertyName("altTitles")] public List<string>? AltTitles { get; set; }
         [JsonPropertyName("era")] public string? Era { get; set; }
         [JsonPropertyName("category")] public string? Category { get; set; }
-        [JsonPropertyName("producers")] public string? Producers { get; set; }
         [JsonPropertyName("durationSeconds")] public double? DurationSeconds { get; set; }
         [JsonPropertyName("year")] public int? Year { get; set; }
         [JsonPropertyName("availability")] public string? Availability { get; set; }
-        [JsonPropertyName("quality")] public string? Quality { get; set; }
         [JsonPropertyName("version")] public int? Version { get; set; }
         [JsonPropertyName("ogFilenames")] public List<string>? OgFilenames { get; set; }
         [JsonPropertyName("featured")] public string? Featured { get; set; }

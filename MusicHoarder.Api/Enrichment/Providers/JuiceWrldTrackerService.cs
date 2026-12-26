@@ -15,7 +15,6 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 /// How much of the song circulates — "OG File"/"Full" (complete), "Snippet"/"Partial"/"Beat Only"/
 /// "Stem Bounce" (fragment), or "Confirmed"/"Rumored" (known to exist, never leaked).
 /// </param>
-/// <param name="Quality">Best circulating fidelity ("Lossless", "CD Quality", "Recording", …).</param>
 /// <param name="Version">The <c>[Vn]</c> ordinal, the main disambiguator between same-title leaks.</param>
 /// <param name="OgFilenames">Filenames the leaked file itself carries — often how untagged files are named.</param>
 /// <param name="Featured">Guest credit exactly as the tracker wrote it ("Ty Dolla $ign &amp; Lil Durk").</param>
@@ -36,11 +35,9 @@ public sealed record TrackerSong(
     string? Category,
     string? Era,
     string? CreditedArtists,
-    string? Producers,
     double? DurationSeconds,
     int? Year,
     string? Availability = null,
-    string? Quality = null,
     int? Version = null,
     IReadOnlyList<string>? OgFilenames = null,
     string? Featured = null,
@@ -105,10 +102,6 @@ public sealed partial class JuiceWrldTrackerService(
             logger.LogWarning(ex, "Tracker API request failed for search '{Title}'", title);
             return [];
         }
-        catch (TaskCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
     }
 
     private static TrackerSong Map(SongDto r) => new(
@@ -118,7 +111,6 @@ public sealed partial class JuiceWrldTrackerService(
         Category: r.Category,
         Era: r.Era?.Name,
         CreditedArtists: r.CreditedArtists,
-        Producers: r.Producers,
         DurationSeconds: ParseLength(r.Length),
         Year: ParseYear(r.ReleaseDate) ?? ParseYear(r.RecordDates) ?? ParseYear(r.PreviewDate));
 
@@ -181,9 +173,6 @@ public sealed partial class JuiceWrldTrackerService(
 
         [JsonPropertyName("credited_artists")]
         public string? CreditedArtists { get; set; }
-
-        [JsonPropertyName("producers")]
-        public string? Producers { get; set; }
 
         [JsonPropertyName("length")]
         public string? Length { get; set; }

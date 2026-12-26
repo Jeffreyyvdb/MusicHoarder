@@ -114,7 +114,7 @@ public class AuthInvariantTests
                 if (hit is not null) yield return (ins.Offset, hit);
             }
 
-            Step(ins, stack, method, code, saved, out var stops);
+            Step(ins, stack, saved, out var stops);
             if (stops) stack = null;
         }
     }
@@ -162,7 +162,7 @@ public class AuthInvariantTests
         _ => 0,
     };
 
-    private static void Step(Il.Instr ins, List<string> stack, MethodBase method, List<Il.Instr> code,
+    private static void Step(Il.Instr ins, List<string> stack,
         Dictionary<int, List<string>> saved, out bool stops)
     {
         stops = false;
@@ -177,16 +177,6 @@ public class AuthInvariantTests
         {
             pops = mb.GetParameters().Length + (!mb.IsStatic && op != OpCodes.Newobj ? 1 : 0);
             pushes = op == OpCodes.Newobj || mb is MethodInfo { ReturnType: var rt } && rt != typeof(void) ? 1 : 0;
-        }
-        else if (op == OpCodes.Calli)
-        {
-            pops = 0;
-            pushes = 0;
-        }
-        else if (op == OpCodes.Ret)
-        {
-            pops = stack.Count;
-            pushes = 0;
         }
         else
         {

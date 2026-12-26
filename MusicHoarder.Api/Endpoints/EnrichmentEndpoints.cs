@@ -647,7 +647,7 @@ public static class EnrichmentEndpoints
 
                     // Backfill cover art for files downloaded before the downloader embedded any (no-op
                     // when the file already has art, the item has no image, or the file is gone).
-                    if (!stored && await artworkEmbedder.EmbedAsync(song.SourcePath, c.AlbumArt, ownerId, ct))
+                    if (!stored && await artworkEmbedder.EmbedAsync(song.SourcePath, c.AlbumArt, ct))
                         song.HasCoverArt = true;
 
                     song.Artist = c.Artist.NullIfBlank();

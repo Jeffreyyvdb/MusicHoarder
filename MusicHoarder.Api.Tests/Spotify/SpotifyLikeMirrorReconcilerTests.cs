@@ -1155,7 +1155,7 @@ public class SpotifyLikeMirrorReconcilerTests
                 : SpotifyIsrcLookup.NotFound);
         }
 
-        public Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ISpotifyIsrcSession> CreateSessionAsync(CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class FakeRegistry(Func<bool> enabled) : IProviderRegistry

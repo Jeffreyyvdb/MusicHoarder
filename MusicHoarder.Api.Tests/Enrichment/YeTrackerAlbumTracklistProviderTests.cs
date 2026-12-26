@@ -98,5 +98,5 @@ public class YeTrackerAlbumTracklistProviderTests
             isSetlist);
 
     private static AlbumQuery Query(string albumArtist, string album) =>
-        new(albumArtist, album, null, null, [], null);
+        new(albumArtist, album, null, null);
 }

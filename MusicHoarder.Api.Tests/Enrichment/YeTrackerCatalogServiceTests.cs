@@ -15,7 +15,7 @@ public class YeTrackerCatalogServiceTests
         }));
 
     private static TrackerSong Song(string name, params string[] aliases) =>
-        new(0, name, aliases, "unreleased", "Donda", "Kanye West", null, null, null);
+        new(0, name, aliases, "unreleased", "Donda", "Kanye West", null, null);
 
     [Fact]
     public async Task SearchAsync_RespectsSearchLimit()

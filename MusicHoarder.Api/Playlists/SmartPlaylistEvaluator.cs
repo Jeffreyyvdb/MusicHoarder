@@ -237,18 +237,8 @@ public static class SmartPlaylistEvaluator
 
         if (op is "equals" or "notEquals")
         {
-            if (string.IsNullOrWhiteSpace(rawGenre))
-                return op == "notEquals";
-
-            var anyExact = false;
-            foreach (var part in rawGenre.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                if (string.Equals(part, target, StringComparison.OrdinalIgnoreCase))
-                {
-                    anyExact = true;
-                    break;
-                }
-            }
+            var anyExact = (rawGenre ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Contains(target, StringComparer.OrdinalIgnoreCase);
             return op == "equals" ? anyExact : !anyExact;
         }
 

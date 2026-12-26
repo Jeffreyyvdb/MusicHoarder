@@ -14,7 +14,7 @@ public interface IDownloadArtworkEmbedder
     /// already carries artwork. Best-effort: every failure is logged and swallowed — artwork never
     /// fails a download. Returns true when art was written.
     /// </summary>
-    Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default);
+    Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -41,7 +41,7 @@ public sealed class DownloadArtworkEmbedder(
 {
     internal const int MaxArtworkBytes = 8 * 1024 * 1024;
 
-    public async Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default)
+    public async Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(imageUrl))
             return false;

@@ -1,6 +1,4 @@
 using System.Data.Common;
-using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -12,11 +10,10 @@ using MusicHoarder.Api.Tests.Audio;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Tests.Sharing;
-using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
-public sealed partial class HotEndpointProjectionPostgresTests(ITestOutputHelper output)
+public sealed class HotEndpointProjectionPostgresTests
 {
     private static CurrentUser Admin => new(TestUsers.OwnerId, "admin@test.local", UserRole.Admin, "Admin");
     private static CurrentUser Member => new(TestUsers.FriendId, "member@test.local", UserRole.Member, "Member", Capability.TrackListening);
@@ -371,7 +368,7 @@ public sealed partial class HotEndpointProjectionPostgresTests(ITestOutputHelper
         }
     }
 
-    private async Task VerifyEndpointAsync(
+    private static async Task VerifyEndpointAsync(
         PostgresTestDatabase database,
         CurrentUser user,
         string label,
@@ -384,60 +381,34 @@ public sealed partial class HotEndpointProjectionPostgresTests(ITestOutputHelper
         await using var db = database.NewContextFor(user, capture);
         await invoke(db);
 
-        var songsSelects = capture.Commands
-            .Where(c => c.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal) && c.Sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var songsColCounts = songsSelects.Select(c => CountProjectedColumns(c.Sql)).ToList();
-        var totalSongsBytes = songsSelects.Sum(c => c.RowBytes);
-
-        output.WriteLine(
-            $"{label,-20} | queries={capture.Commands.Count} | songsSelects={songsSelects.Count} " +
-            $"| songsCols=[{string.Join(",", songsColCounts)}] | songsRowBytes={totalSongsBytes}");
-
         foreach (var cmd in capture.Commands)
         {
             foreach (var forbidden in ForbiddenColumns)
             {
-                if (cmd.Sql.Contains(forbidden, StringComparison.Ordinal))
+                if (cmd.Contains(forbidden, StringComparison.Ordinal))
                     violations.Add($"{label}: SQL referenced forbidden column {forbidden}");
             }
 
-            if (isShared && cmd.Sql.Contains("FROM \"Users\"", StringComparison.Ordinal))
+            if (isShared && cmd.Contains("FROM \"Users\"", StringComparison.Ordinal))
                 violations.Add($"{label}: shared song request queried Users");
         }
 
         if (expectSingleSongsUpdate)
         {
             var updates = capture.Commands
-                .Where(c => c.Sql.Contains("UPDATE \"Songs\"", StringComparison.Ordinal))
+                .Where(c => c.Contains("UPDATE \"Songs\"", StringComparison.Ordinal))
                 .ToList();
             if (updates.Count != 1)
                 violations.Add($"{label}: expected 1 UPDATE Songs, got {updates.Count}");
             else
             {
-                if (!updates[0].Sql.Contains("\"OwnerUserId\"", StringComparison.Ordinal))
+                if (!updates[0].Contains("\"OwnerUserId\"", StringComparison.Ordinal))
                     violations.Add($"{label}: UPDATE Songs missing OwnerUserId tenancy filter");
-                if (!updates[0].Sql.Contains("\"LikedAtUtc\"", StringComparison.Ordinal))
+                if (!updates[0].Contains("\"LikedAtUtc\"", StringComparison.Ordinal))
                     violations.Add($"{label}: UPDATE Songs missing LikedAtUtc");
             }
         }
     }
-
-    private static int CountProjectedColumns(string sql)
-    {
-        if (sql.Contains("SELECT EXISTS", StringComparison.OrdinalIgnoreCase))
-            return 0;
-
-        var match = SelectListRegex().Match(sql);
-        if (!match.Success)
-            return 0;
-
-        var list = match.Groups[1].Value;
-        return list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
-    }
-
-    [GeneratedRegex(@"SELECT\s+(.*?)\s+FROM\s+""Songs""", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
-    private static partial Regex SelectListRegex();
 
     private static async Task<long> ReadVersionAsync(MusicHoarderDbContext db, int songId, string column) =>
         await db.Songs.IgnoreQueryFilters()
@@ -483,16 +454,14 @@ public sealed partial class HotEndpointProjectionPostgresTests(ITestOutputHelper
             await fs.FileStream.DisposeAsync();
     }
 
-    private sealed record CapturedCommand(string Sql, long RowBytes);
-
     private sealed class SqlCaptureInterceptor : DbCommandInterceptor
     {
-        public List<CapturedCommand> Commands { get; } = [];
+        public List<string> Commands { get; } = [];
 
         public override DbDataReader ReaderExecuted(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result)
         {
-            Commands.Add(new CapturedCommand(command.CommandText, MeasureRowBytes(command)));
+            Commands.Add(command.CommandText);
             return result;
         }
 
@@ -500,14 +469,14 @@ public sealed partial class HotEndpointProjectionPostgresTests(ITestOutputHelper
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
             CancellationToken cancellationToken = default)
         {
-            Commands.Add(new CapturedCommand(command.CommandText, MeasureRowBytes(command)));
+            Commands.Add(command.CommandText);
             return new ValueTask<DbDataReader>(result);
         }
 
         public override InterceptionResult<int> NonQueryExecuting(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
         {
-            Commands.Add(new CapturedCommand(command.CommandText, 0));
+            Commands.Add(command.CommandText);
             return result;
         }
 
@@ -515,14 +484,14 @@ public sealed partial class HotEndpointProjectionPostgresTests(ITestOutputHelper
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            Commands.Add(new CapturedCommand(command.CommandText, 0));
+            Commands.Add(command.CommandText);
             return new ValueTask<InterceptionResult<int>>(result);
         }
 
         public override InterceptionResult<object> ScalarExecuting(
             DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
         {
-            Commands.Add(new CapturedCommand(command.CommandText, 0));
+            Commands.Add(command.CommandText);
             return result;
         }
 
@@ -530,58 +499,8 @@ public sealed partial class HotEndpointProjectionPostgresTests(ITestOutputHelper
             DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
             CancellationToken cancellationToken = default)
         {
-            Commands.Add(new CapturedCommand(command.CommandText, 0));
+            Commands.Add(command.CommandText);
             return new ValueTask<InterceptionResult<object>>(result);
-        }
-
-        private static long MeasureRowBytes(DbCommand command)
-        {
-            if (!command.CommandText.Contains("FROM \"Songs\"", StringComparison.Ordinal)
-                || !command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
-                || command.CommandText.Contains("SELECT EXISTS", StringComparison.OrdinalIgnoreCase))
-            {
-                return 0;
-            }
-
-            // Re-run on a cloned command? No — use a lightweight estimate only when needed,
-            // or open a separate reader? Better: clone connection string to avoid interfering with active reader.
-            if (command.Connection is not ICloneable cloneable)
-                return 0;
-
-            using var cloneConn = (DbConnection)cloneable.Clone();
-            cloneConn.Open();
-            using var cloneCmd = cloneConn.CreateCommand();
-            cloneCmd.CommandText = command.CommandText;
-            foreach (DbParameter p in command.Parameters)
-            {
-                var cp = cloneCmd.CreateParameter();
-                cp.ParameterName = p.ParameterName;
-                cp.Value = p.Value;
-                cloneCmd.Parameters.Add(cp);
-            }
-
-            long total = 0;
-            using var reader = cloneCmd.ExecuteReader();
-            while (reader.Read())
-            {
-                for (var i = 0; i < reader.FieldCount; i++)
-                {
-                    if (reader.IsDBNull(i)) continue;
-                    var val = reader.GetValue(i);
-                    total += val switch
-                    {
-                        string s => Encoding.UTF8.GetByteCount(s),
-                        byte[] b => b.Length,
-                        Guid => 16,
-                        long or double or DateTime or DateTimeOffset => 8,
-                        int or float => 4,
-                        short => 2,
-                        bool or byte => 1,
-                        _ => Encoding.UTF8.GetByteCount(val.ToString() ?? ""),
-                    };
-                }
-            }
-            return total;
         }
     }
 

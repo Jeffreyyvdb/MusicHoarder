@@ -21,8 +21,6 @@ public interface ISpotifyIsrcSession
 
 public interface ISpotifyIsrcResolver
 {
-    Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default);
-
     /// <summary>
     /// The same lookup for a caller that remembers a miss: it says whether Spotify answered at all, so a
     /// lookup that failed is not remembered as "no such track". Never throws either.
@@ -33,17 +31,7 @@ public interface ISpotifyIsrcResolver
     /// Resolves Spotify app credentials once and returns a reusable, thread-safe session for batch ISRC
     /// lookups without opening a new DI scope or querying <see cref="SpotifySettings"/> per track.
     /// </summary>
-    Task<ISpotifyIsrcSession> CreateSessionAsync(CancellationToken ct = default) =>
-        Task.FromResult<ISpotifyIsrcSession>(new DelegatingSpotifyIsrcSession(this));
-}
-
-internal sealed class DelegatingSpotifyIsrcSession(ISpotifyIsrcResolver resolver) : ISpotifyIsrcSession
-{
-    public Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) =>
-        resolver.ResolveTrackIdByIsrcAsync(isrc, ct);
-
-    public Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) =>
-        resolver.LookupTrackIdByIsrcAsync(isrc, ct);
+    Task<ISpotifyIsrcSession> CreateSessionAsync(CancellationToken ct = default);
 }
 
 public sealed class SpotifyIsrcResolver(
@@ -53,9 +41,6 @@ public sealed class SpotifyIsrcResolver(
     IOptions<SpotifyOptions> options,
     ILogger<SpotifyIsrcResolver> logger) : ISpotifyIsrcResolver
 {
-    public async Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) =>
-        (await LookupTrackIdByIsrcAsync(isrc, ct)).TrackId;
-
     public async Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(isrc))

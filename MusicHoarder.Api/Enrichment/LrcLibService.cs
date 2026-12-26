@@ -232,15 +232,6 @@ public sealed class LrcLibService(
         [JsonPropertyName("id")]
         public int Id { get; set; }
 
-        [JsonPropertyName("trackName")]
-        public string? TrackName { get; set; }
-
-        [JsonPropertyName("artistName")]
-        public string? ArtistName { get; set; }
-
-        [JsonPropertyName("albumName")]
-        public string? AlbumName { get; set; }
-
         // LRCLIB sends "duration": null on some entries; a non-nullable double would throw and take every
         // other entry in a /api/search list down with it.
         [JsonPropertyName("duration")]

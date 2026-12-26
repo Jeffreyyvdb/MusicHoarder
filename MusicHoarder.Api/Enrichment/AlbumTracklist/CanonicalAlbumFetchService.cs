@@ -275,7 +275,6 @@ public sealed class CanonicalAlbumFetchService(
                 s.AcquisitionIntent,
                 s.MusicBrainzReleaseId,
                 s.SpotifyId,
-                s.Isrc,
             })
             .ToListAsync(ct);
 
@@ -298,7 +297,7 @@ public sealed class CanonicalAlbumFetchService(
 
             var hint = new SongHint(
                 r.AlbumArtist, r.Artist, r.Album, r.Title, r.AcquisitionIntent,
-                r.MusicBrainzReleaseId, r.SpotifyId, r.Isrc);
+                r.MusicBrainzReleaseId, r.SpotifyId);
             list.Add((hint, artistRaw, r.Album));
         }
 
@@ -477,9 +476,7 @@ public sealed class CanonicalAlbumFetchService(
             AlbumArtist: artist,
             Album: album,
             MusicBrainzReleaseId: hints.Select(h => h.MusicBrainzReleaseId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)),
-            SpotifyTrackId: hints.Select(h => h.SpotifyId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)),
-            Isrcs: hints.Select(h => h.Isrc).Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).Distinct().ToList(),
-            TotalTracksHint: null);
+            SpotifyTrackId: hints.Select(h => h.SpotifyId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)));
     }
 
     private static void UpsertReconciled(
@@ -561,6 +558,5 @@ public sealed class CanonicalAlbumFetchService(
         string? Title,
         SongAcquisitionIntent Intent,
         string? MusicBrainzReleaseId,
-        string? SpotifyId,
-        string? Isrc);
+        string? SpotifyId);
 }

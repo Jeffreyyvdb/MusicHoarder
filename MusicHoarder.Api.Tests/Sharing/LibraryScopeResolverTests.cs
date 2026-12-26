@@ -174,14 +174,6 @@ public class LibraryScopeResolverTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
 
-    private static ILibraryScopeResolver ResolverFor(Guid callerId)
-    {
-        var user = callerId == Guid.Empty
-            ? null
-            : new CurrentUser(callerId, "caller@test.local", UserRole.Member, null);
-        return new LibraryScopeResolver(new TestCurrentUserAccessor(user), new SharedLibraryGrantResolver());
-    }
-
     /// <summary>A context scoped to <paramref name="callerId"/>, so the ambient filter is live.</summary>
     private static MusicHoarderDbContext DbFor(
         DbContextOptions<MusicHoarderDbContext> options, Guid callerId)
@@ -196,14 +188,14 @@ public class LibraryScopeResolverTests
         DbContextOptions<MusicHoarderDbContext> options, Guid callerId)
     {
         await using var db = DbFor(options, callerId);
-        return await ResolverFor(callerId).ResolveAsync(db, default);
+        return await TestLibraryScope.For(callerId).ResolveAsync(db, default);
     }
 
     private static async Task<List<int>> VisibleIds(
         DbContextOptions<MusicHoarderDbContext> options, Guid callerId)
     {
         await using var db = DbFor(options, callerId);
-        var scope = await ResolverFor(callerId).ResolveAsync(db, default);
+        var scope = await TestLibraryScope.For(callerId).ResolveAsync(db, default);
 
         var ids = new List<int>();
         foreach (var slice in scope.Slices)
@@ -216,7 +208,7 @@ public class LibraryScopeResolverTests
         DbContextOptions<MusicHoarderDbContext> options, Guid callerId, int songId)
     {
         await using var db = DbFor(options, callerId);
-        return await ResolverFor(callerId).ResolveSongAsync(db, songId, default);
+        return await TestLibraryScope.For(callerId).ResolveSongAsync(db, songId, default);
     }
 
     private static async Task Seed(DbContextOptions<MusicHoarderDbContext> options, params SongMetadata[] songs)
@@ -247,7 +239,6 @@ public class LibraryScopeResolverTests
         ShareGrantScope scope,
         string? artistKey = null,
         string? albumKey = null,
-        bool revoked = false,
         Guid? ownerId = null,
         Guid? granteeId = null,
         bool built = true)
@@ -261,7 +252,7 @@ public class LibraryScopeResolverTests
             ArtistKey = artistKey,
             AlbumKey = albumKey,
             CreatedAtUtc = DateTime.UtcNow,
-            RevokedAtUtc = revoked ? DateTime.UtcNow : null,
+            RevokedAtUtc = null,
         });
         await db.SaveChangesAsync();
 

@@ -142,14 +142,13 @@ public class SharedLibraryGrantResolverTests
         ShareGrantScope Scope,
         string? artistKey = null,
         string? albumKey = null,
-        bool revoked = false,
-        Guid? granteeId = null)
+        bool revoked = false)
     {
         await using var db = new MusicHoarderDbContext(options);
         db.LibraryShareGrants.Add(new LibraryShareGrant
         {
             OwnerUserId = TestUsers.OwnerId,
-            GranteeUserId = granteeId ?? TestUsers.FriendId,
+            GranteeUserId = TestUsers.FriendId,
             Scope = Scope,
             ArtistKey = artistKey,
             AlbumKey = albumKey,
