@@ -276,3 +276,44 @@ export function peoplePickerStatusAnnouncement(
 ): string {
   return searchStatusAnnouncement({ query, shown, total, singular: 'person', plural: 'people' });
 }
+
+export type PairingCodeKind = 'pairing-qr' | 'quick-connect';
+
+export type PairingCountdownMilestone = 'ready' | 'one-minute' | 'thirty-seconds' | 'expired';
+
+function formatPairingValidityDuration(ttlSeconds: number): string {
+  const safeSeconds = Math.max(1, Math.round(ttlSeconds));
+  if (safeSeconds >= 60) {
+    const minutes = Math.round(safeSeconds / 60);
+    return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  }
+  return `${safeSeconds} ${safeSeconds === 1 ? 'second' : 'seconds'}`;
+}
+
+export function pairingCountdownAnnouncement(
+  kind: PairingCodeKind,
+  milestone: PairingCountdownMilestone,
+  ttlSeconds = 300
+): string {
+  const isQr = kind === 'pairing-qr';
+  switch (milestone) {
+    case 'ready': {
+      const duration = formatPairingValidityDuration(ttlSeconds);
+      return isQr
+        ? `Pairing QR code ready. Valid for ${duration}.`
+        : `6-digit Quick Connect code ready. Valid for ${duration}.`;
+    }
+    case 'one-minute':
+      return isQr
+        ? 'Pairing QR code expires in 1 minute.'
+        : 'Quick Connect code expires in 1 minute.';
+    case 'thirty-seconds':
+      return isQr
+        ? 'Pairing QR code expires in 30 seconds.'
+        : 'Quick Connect code expires in 30 seconds.';
+    case 'expired':
+      return isQr
+        ? 'This pairing QR code has expired. Generate a new one.'
+        : 'This 6-digit code has expired. Request a fresh code to try again.';
+  }
+}
