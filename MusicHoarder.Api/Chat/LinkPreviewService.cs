@@ -42,9 +42,7 @@ public interface ILinkPreviewService
 public sealed partial class LinkPreviewService(
     IHttpClientFactory httpClients,
     ISpotifyCatalogSearchService spotifyCatalog,
-    IServiceScopeFactory scopes,
-    IOwnerLookupService ownerLookup,
-    IOptions<SpotifyOptions> spotifyOptions,
+    ISpotifyAppCredentialsProvider credentials,
     ILogger<LinkPreviewService> logger) : ILinkPreviewService
 {
     public const string HttpClientName = "ChatLinkPreview";
@@ -115,13 +113,9 @@ public sealed partial class LinkPreviewService(
 
     private async Task<LinkPreview?> SpotifyTrackAsync(string trackId, CancellationToken ct)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
         // The instance's Spotify app belongs to the admin's settings row; a member's request has
         // none of its own, and the lookup is app-level (client credentials), not a user's account.
-        var settings = await db.SpotifySettings.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(s => s.OwnerUserId == ownerLookup.OwnerUserId, ct);
-        var (clientId, clientSecret) = SpotifyAppCredentialsResolver.Resolve(settings, spotifyOptions.Value);
+        var (clientId, clientSecret) = await credentials.ResolveAsync(ct);
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret)) return null;
 
         SpotifyCatalogTrack? track;

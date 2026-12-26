@@ -1,9 +1,8 @@
 global using static MusicHoarder.Api.Tests.TestDb;
-
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests;
 

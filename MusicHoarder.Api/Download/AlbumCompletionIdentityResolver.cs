@@ -38,10 +38,8 @@ public interface IAlbumCompletionIdentityResolver
 /// to decide what is missing, so both sides agree on what a track *is*.
 /// </summary>
 public sealed class SpotifyAlbumCompletionIdentityResolver(
-    MusicHoarderDbContext db,
+    ISpotifyAppCredentialsProvider credentials,
     ISpotifyCatalogSearchService catalog,
-    IOwnerLookupService ownerLookup,
-    IOptions<SpotifyOptions> spotifyOptions,
     IOptions<MusicEnricherOptions> enricherOptions,
     ILogger<SpotifyAlbumCompletionIdentityResolver> logger) : IAlbumCompletionIdentityResolver
 {
@@ -64,7 +62,7 @@ public sealed class SpotifyAlbumCompletionIdentityResolver(
         if (!opts.EnableSpotifyApiProvider)
             return None;
 
-        var (clientId, clientSecret) = await ResolveCredentialsAsync(ct);
+        var (clientId, clientSecret) = await credentials.ResolveAsync(ct);
         if (clientId is null || clientSecret is null)
         {
             logger.LogDebug("Album completion: no Spotify app credentials, filled tracks stay unidentified");
@@ -151,14 +149,5 @@ public sealed class SpotifyAlbumCompletionIdentityResolver(
         {
             return null;
         }
-    }
-
-    private async Task<(string? ClientId, string? ClientSecret)> ResolveCredentialsAsync(CancellationToken ct)
-    {
-        var settings = await db.SpotifySettings
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.OwnerUserId == ownerLookup.OwnerUserId, ct);
-        return SpotifyAppCredentialsResolver.Resolve(settings, spotifyOptions.Value);
     }
 }

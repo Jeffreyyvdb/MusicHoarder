@@ -1,4 +1,3 @@
-using MusicHoarder.Api.Tests.Download;
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,6 +14,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Download;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 

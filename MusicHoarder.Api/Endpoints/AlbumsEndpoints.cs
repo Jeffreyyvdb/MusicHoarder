@@ -419,33 +419,10 @@ public static class AlbumsEndpoints
             || !string.IsNullOrWhiteSpace(format)
             || unreleased;
 
-        List<AlbumTrackRow> rows;
-        if (sharedRows.Count == 0 && !hasAttributeFilter)
-        {
-            // OwnRows already applied builtOnly, so no extra copy/filter pass is needed on the default call.
-            rows = ownRows;
-        }
-        else if (!hasAttributeFilter)
-        {
-            // Both OwnRows and BuildAlbumRowsAsync already applied builtOnly.
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
-            rows.AddRange(ownRows);
-            rows.AddRange(sharedRows);
-        }
-        else
-        {
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
-            foreach (var r in ownRows)
-            {
-                if (Matches(r, builtOnly, artist, year, unreleased, genre, decade, format))
-                    rows.Add(r);
-            }
-            foreach (var r in sharedRows)
-            {
-                if (Matches(r, builtOnly, artist, year, unreleased, genre, decade, format))
-                    rows.Add(r);
-            }
-        }
+        // Both reads already applied builtOnly.
+        List<AlbumTrackRow> rows = sharedRows.Count == 0 ? ownRows : [.. ownRows, .. sharedRows];
+        if (hasAttributeFilter)
+            rows = rows.FindAll(r => Matches(r, artist, year, unreleased, genre, decade, format));
 
         return (scope, AlbumProjection.Build(rows, merge));
     }
@@ -519,7 +496,6 @@ public static class AlbumsEndpoints
     /// </summary>
     private static bool Matches(
         AlbumTrackRow row,
-        bool builtOnly,
         string? artist,
         string? year,
         bool unreleased,
@@ -527,7 +503,6 @@ public static class AlbumsEndpoints
         string? decade,
         string? format)
     {
-        if (builtOnly && !row.IsBuilt) return false;
         if (unreleased && !row.IsUnreleased) return false;
 
         if (!string.IsNullOrWhiteSpace(artist) && !CreditedTo(row, artist)) return false;

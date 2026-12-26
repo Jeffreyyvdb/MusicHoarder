@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -70,14 +71,8 @@ public class IngestRunMonitor(
                 logger.LogWarning(ex, "Ingest run monitor tick failed");
             }
 
-            try
-            {
-                await Task.Delay(pollInterval, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
+            if (!await BackgroundDelay.DelayAsync(pollInterval, stoppingToken))
                 break;
-            }
         }
     }
 

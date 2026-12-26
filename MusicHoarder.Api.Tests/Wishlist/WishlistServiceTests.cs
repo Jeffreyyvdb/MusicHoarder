@@ -3,11 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Deezer;
+using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
-using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using MusicHoarder.Api.Tests.Discover;
@@ -1325,9 +1325,8 @@ public class WishlistServiceTests
         var catalog = new FakeSpotifyCatalogSearch();
         var isrcResolver = new SpotifyIsrcResolver(
             catalog,
-            scopeFactory,
-            new TestOwnerLookupService(),
-            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
+            new SpotifyAppCredentialsProvider(
+                scopeFactory, new TestOwnerLookupService(), Microsoft.Extensions.Options.Options.Create(new SpotifyOptions())),
             NullLogger<SpotifyIsrcResolver>.Instance);
 
         var batches = new List<int>();

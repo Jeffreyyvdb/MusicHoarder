@@ -30,30 +30,17 @@ public static class StreamFormats
     /// </summary>
     public static bool TryParse(string? value, out StreamFormat format)
     {
-        format = StreamFormat.Original;
-        if (string.IsNullOrEmpty(value))
-            return true;
-        if (string.Equals(value, "wav", StringComparison.OrdinalIgnoreCase))
+        StreamFormat? parsed = value?.ToLowerInvariant() switch
         {
-            format = StreamFormat.Wav;
-            return true;
-        }
-        if (string.Equals(value, "aac", StringComparison.OrdinalIgnoreCase))
-        {
-            format = StreamFormat.Aac;
-            return true;
-        }
-        if (string.Equals(value, "opus", StringComparison.OrdinalIgnoreCase))
-        {
-            format = StreamFormat.Opus;
-            return true;
-        }
-        if (string.Equals(value, "mp3", StringComparison.OrdinalIgnoreCase))
-        {
-            format = StreamFormat.Mp3;
-            return true;
-        }
-        return false;
+            null or "" => StreamFormat.Original,
+            "wav" => StreamFormat.Wav,
+            "aac" => StreamFormat.Aac,
+            "opus" => StreamFormat.Opus,
+            "mp3" => StreamFormat.Mp3,
+            _ => null,
+        };
+        format = parsed ?? StreamFormat.Original;
+        return parsed is not null;
     }
 
     /// <summary>
@@ -62,18 +49,10 @@ public static class StreamFormats
     /// </summary>
     public static bool TryParseBitrate(int? value, out int bitrate)
     {
-        if (value is null)
-        {
-            bitrate = DefaultBitrate;
-            return true;
-        }
-        if (Array.IndexOf(AllowedBitrates, value.Value) >= 0)
-        {
-            bitrate = value.Value;
-            return true;
-        }
-        bitrate = 0;
-        return false;
+        var wanted = value ?? DefaultBitrate;
+        var allowed = AllowedBitrates.Contains(wanted);
+        bitrate = allowed ? wanted : 0;
+        return allowed;
     }
 
     public static bool IsTranscoded(StreamFormat format) =>

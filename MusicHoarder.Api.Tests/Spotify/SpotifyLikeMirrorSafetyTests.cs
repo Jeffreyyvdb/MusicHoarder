@@ -312,7 +312,7 @@ public class SpotifyLikeMirrorSafetyTests
                 new SpotifyClientCredentialsClient(
                     http, cache, enricherOptions, NullLogger<SpotifyClientCredentialsClient>.Instance, TimeProvider.System),
                 cache, enricherOptions);
-            _isrcResolver = new SpotifyIsrcResolver(catalog, _scopes, _owner, spotifyOptions, NullLogger<SpotifyIsrcResolver>.Instance);
+            _isrcResolver = new SpotifyIsrcResolver(catalog, new SpotifyAppCredentialsProvider(_scopes, _owner, spotifyOptions), NullLogger<SpotifyIsrcResolver>.Instance);
 
             WithDb(db => db.SpotifySettings.Add(new SpotifySettings
             {

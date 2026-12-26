@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Pipeline;
@@ -32,14 +33,8 @@ public sealed class AutoScanBackgroundService(
             "Automatic source re-scan started. Interval={IntervalMinutes}m",
             options.CurrentValue.AutoScanIntervalMinutes);
 
-        try
-        {
-            await Task.Delay(InitialDelay, stoppingToken);
-        }
-        catch (OperationCanceledException)
-        {
+        if (!await BackgroundDelay.DelayAsync(InitialDelay, stoppingToken))
             return;
-        }
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -56,14 +51,8 @@ public sealed class AutoScanBackgroundService(
             // the loop on the shortest allowed delay rather than exiting, so re-enabling also takes
             // effect live.
             var minutes = options.CurrentValue.AutoScanIntervalMinutes;
-            try
-            {
-                await Task.Delay(TimeSpan.FromMinutes(minutes > 0 ? minutes : 1), stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
+            if (!await BackgroundDelay.DelayAsync(TimeSpan.FromMinutes(minutes > 0 ? minutes : 1), stoppingToken))
                 break;
-            }
         }
     }
 
