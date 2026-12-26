@@ -40,6 +40,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import type { PlaylistSaveResult } from '#lib/components/v2/playlist-name-sheet-state.ts';
   import SmartPlaylistBuilderSheet from '#lib/components/v2/SmartPlaylistBuilderSheet.svelte';
   import type { SmartPlaylistRules } from '#lib/api/playlists.ts';
   import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
@@ -538,13 +539,21 @@
   async function uploadCover(file: File) {
     if (!playlist) return;
     await playlistsStore.uploadCover(playlist.id, file);
-    toast.success('Updated playlist cover');
   }
 
   async function removeCover() {
     if (!playlist) return;
     await playlistsStore.removeCover(playlist.id);
-    toast.success('Removed playlist cover');
+  }
+
+  function handlePlaylistSaved(result: PlaylistSaveResult) {
+    if (result.metadataChanged) {
+      toast.success('Updated playlist');
+    } else if (result.coverAction === 'upload') {
+      toast.success('Updated playlist cover');
+    } else if (result.coverAction === 'remove') {
+      toast.success('Removed playlist cover');
+    }
   }
 
   async function saveSmartRules(name: string, rules: SmartPlaylistRules) {
@@ -1200,6 +1209,7 @@
     onUploadCover={uploadCover}
     onRemoveCover={playlist.coverUrl ? removeCover : undefined}
     onsubmit={saveDetails}
+    onSaved={handlePlaylistSaved}
   />
 
   <AlertDialog.Root bind:open={deleteOpen}>
