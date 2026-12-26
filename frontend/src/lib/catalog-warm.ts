@@ -16,7 +16,12 @@ export function warmCatalog(deezerId: string): void {
   const now = Date.now();
   if (now - (askedAt.get(deezerId) ?? -Infinity) < WARM_FOR_MS) return;
   askedAt.set(deezerId, now);
-  warmCatalogSong(deezerId).catch(() => askedAt.delete(deezerId));
+  warmCatalogSong(deezerId).then(
+    ({ started }) => {
+      if (!started) askedAt.delete(deezerId);
+    },
+    () => askedAt.delete(deezerId)
+  );
 }
 
 /** Warms a row's song once a pointer rests on it, a finger lands on it or the keyboard reaches it. */

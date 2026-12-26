@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Web;
 using Microsoft.Extensions.Caching.Memory;
 using MusicHoarder.Api.Deezer;
@@ -16,9 +15,9 @@ public interface ICatalogAudioResolver
 
     /// <summary>
     /// Starts resolving a track somebody may play next, and returns at once. Does nothing while other
-    /// lookups are busy, so a guess never makes a listener wait.
+    /// lookups are busy, so a guess never makes a listener wait: false then.
     /// </summary>
-    void Warm(string deezerId);
+    bool Warm(string deezerId);
 
     /// <summary>Forgets <paramref name="staleUrl"/> if it is still the cached stream; a newer one stays.</summary>
     void Invalidate(string deezerId, string staleUrl);
@@ -55,26 +54,89 @@ public sealed class CatalogAudioResolver(
     internal const int YtDlpSlots = 3;
     private readonly SemaphoreSlim ytDlpSlots = new(YtDlpSlots);
 
-    private readonly ConcurrentDictionary<string, Lazy<Task<ResolvedAudio>>> inflight = new(StringComparer.Ordinal);
+    // Guards inflight and every Run's fields.
+    private readonly Lock gate = new();
+    private readonly Dictionary<string, Run> inflight = new(StringComparer.Ordinal);
 
-    public Task<ResolvedAudio> ResolveAsync(string deezerId, CancellationToken ct)
+    /// <summary>One shared resolve. While it waits for a slot it lasts only as long as somebody wants it.</summary>
+    private sealed class Run
+    {
+        public Lazy<Task<ResolvedAudio>> Task { get; }
+        public CancellationTokenSource Abandoned { get; } = new();
+        public int Waiters { get; set; }
+        public bool HasSlot { get; set; }
+
+        public Run(Func<Run, Task<ResolvedAudio>> start) => Task = new Lazy<Task<ResolvedAudio>>(() => start(this));
+    }
+
+    public async Task<ResolvedAudio> ResolveAsync(string deezerId, CancellationToken ct)
     {
         if (cache.TryGetValue(CacheKey(deezerId), out ResolvedAudio? hit) && hit is not null)
-            return Task.FromResult(hit);
+            return hit;
 
-        // A caller that leaves does not cancel the shared run; the next caller still wants it.
-        var run = inflight.GetOrAdd(deezerId, id => new Lazy<Task<ResolvedAudio>>(() => StartResolve(id))).Value;
-        return run.WaitAsync(ct);
+        Run run;
+        lock (gate)
+        {
+            run = GetOrAddRun(deezerId);
+            run.Waiters++;
+        }
+
+        try
+        {
+            return await run.Task.Value.WaitAsync(ct);
+        }
+        finally
+        {
+            Leave(deezerId, run);
+        }
     }
 
-    public void Warm(string deezerId)
+    public bool Warm(string deezerId)
     {
-        if (cache.TryGetValue(CacheKey(deezerId), out ResolvedAudio? _) || inflight.ContainsKey(deezerId))
-            return;
-        // Always leaves a slot for a song somebody pressed play on.
-        if (ytDlpSlots.CurrentCount > 1)
-            _ = inflight.GetOrAdd(deezerId, id => new Lazy<Task<ResolvedAudio>>(() => StartResolve(id))).Value;
+        if (cache.TryGetValue(CacheKey(deezerId), out ResolvedAudio? _))
+            return true;
+
+        Run run;
+        lock (gate)
+        {
+            if (inflight.ContainsKey(deezerId))
+                return true;
+            // Always leaves a slot for a song somebody pressed play on.
+            if (ytDlpSlots.CurrentCount <= 1)
+                return false;
+            run = GetOrAddRun(deezerId);
+        }
+
+        _ = run.Task.Value;
+        return true;
     }
+
+    private Run GetOrAddRun(string deezerId)
+    {
+        if (inflight.TryGetValue(deezerId, out var run))
+            return run;
+        run = new Run(self => StartResolve(deezerId, self));
+        inflight.Add(deezerId, run);
+        return run;
+    }
+
+    /// <summary>
+    /// A caller that leaves does not cancel a run at work: the next caller still wants its result. One that
+    /// only waits for its turn is dropped with its last caller, or somebody skipping through songs would
+    /// make everybody else wait for all of them.
+    /// </summary>
+    private void Leave(string deezerId, Run run)
+    {
+        lock (gate)
+        {
+            if (--run.Waiters > 0 || run.HasSlot || !IsCurrent(deezerId, run))
+                return;
+            inflight.Remove(deezerId);
+        }
+        run.Abandoned.Cancel();
+    }
+
+    private bool IsCurrent(string deezerId, Run run) => inflight.TryGetValue(deezerId, out var current) && ReferenceEquals(current, run);
 
     public void Invalidate(string deezerId, string staleUrl)
     {
@@ -82,24 +144,28 @@ public sealed class CatalogAudioResolver(
             cache.Remove(CacheKey(deezerId));
     }
 
-    private Task<ResolvedAudio> StartResolve(string deezerId)
+    private Task<ResolvedAudio> StartResolve(string deezerId, Run self)
     {
-        var run = ResolveCoreAsync(deezerId);
+        var run = ResolveCoreAsync(deezerId, self);
         // Every waiter may have left before it fails; observe the fault so it is not reported unobserved.
         _ = run.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         return run;
     }
 
-    private async Task<ResolvedAudio> ResolveCoreAsync(string deezerId)
+    private async Task<ResolvedAudio> ResolveCoreAsync(string deezerId, Run run)
     {
         try
         {
-            using var budget = new CancellationTokenSource(ResolveBudget);
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(run.Abandoned.Token);
+            budget.CancelAfter(ResolveBudget);
 
             ResolvedAudio audio;
             await ytDlpSlots.WaitAsync(budget.Token);
             try
             {
+                lock (gate)
+                    run.HasSlot = true;
+                budget.Token.ThrowIfCancellationRequested();
                 audio = await FindAndOpenAsync(deezerId, budget.Token);
             }
             finally
@@ -120,7 +186,11 @@ public sealed class CatalogAudioResolver(
         }
         finally
         {
-            inflight.TryRemove(deezerId, out _);
+            lock (gate)
+            {
+                if (IsCurrent(deezerId, run))
+                    inflight.Remove(deezerId);
+            }
         }
     }
 

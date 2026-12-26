@@ -2831,9 +2831,14 @@ export async function fetchCatalogArtist(
   });
 }
 
-/** Asks the server to find a track's audio in the background; `#lib/catalog-warm` decides when. */
-export async function warmCatalogSong(deezerId: string): Promise<void> {
-  await requestVoid(`/api/catalog/full/${encodeURIComponent(deezerId)}/warm`);
+/**
+ * Asks the server to find a track's audio in the background; `#lib/catalog-warm` decides when.
+ * `started` is false when it was too busy.
+ */
+export async function warmCatalogSong(deezerId: string): Promise<{ started: boolean }> {
+  return requestJson<{ started: boolean }>(
+    `/api/catalog/full/${encodeURIComponent(deezerId)}/warm`
+  );
 }
 
 /** Finds the YouTube audio for a catalog track (a few seconds cold, instant once warm). */

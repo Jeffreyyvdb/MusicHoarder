@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const warmCatalogSong = vi.fn((_id: string) => Promise.resolve());
+const warmCatalogSong = vi.fn((_id: string) => Promise.resolve({ started: true }));
 vi.mock('#lib/api-client.ts', () => ({ warmCatalogSong }));
 
 const { warmCatalog, warmsOnIntent } = await import('#lib/catalog-warm.ts');
@@ -30,6 +30,14 @@ describe('warming a catalog song', () => {
     warmCatalog('2');
     await vi.advanceTimersByTimeAsync(0);
     warmCatalog('2');
+    expect(warmCatalogSong).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again when the server was too busy to start', async () => {
+    warmCatalogSong.mockResolvedValueOnce({ started: false });
+    warmCatalog('4');
+    await vi.advanceTimersByTimeAsync(0);
+    warmCatalog('4');
     expect(warmCatalogSong).toHaveBeenCalledTimes(2);
   });
 

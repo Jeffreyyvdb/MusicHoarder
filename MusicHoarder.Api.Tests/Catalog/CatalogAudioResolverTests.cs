@@ -110,13 +110,43 @@ public class CatalogAudioResolverTests
             NullLogger<CatalogAudioResolver>.Instance);
 
         for (var id = 1; id <= 5; id++)
-            resolver.Warm($"{id}");
+            Assert.Equal(id < CatalogAudioResolver.YtDlpSlots, resolver.Warm($"{id}"));
         Assert.Equal(CatalogAudioResolver.YtDlpSlots - 1, locator.Calls);
 
         var play = resolver.ResolveAsync("1", default);
         gate.SetResult();
         await play;
         Assert.Equal(CatalogAudioResolver.YtDlpSlots - 1, locator.Calls);
+    }
+
+    [Fact]
+    public async Task SongsSkippedWhileTheyWaitTheirTurn_AreNeverLookedUp()
+    {
+        var gate = new TaskCompletionSource();
+        var locator = new FakeLocator(_ => CatalogTestData.Audio()) { Gate = gate };
+        var deezer = new FakeDeezerCatalogService();
+        for (var id = 1; id <= 20; id++)
+            deezer.TracksById[$"{id}"] = new DeezerCatalogTrack($"{id}", $"Song {id}", "Artist", "Album", 2001, 1, 200_000, null);
+        var resolver = new CatalogAudioResolver(deezer, locator, new FakeVideoStore(), new MemoryCache(new MemoryCacheOptions()), TimeProvider.System,
+            NullLogger<CatalogAudioResolver>.Instance);
+
+        using var skipping = new CancellationTokenSource();
+        var skipped = Enumerable.Range(1, 19).Select(id => resolver.ResolveAsync($"{id}", skipping.Token)).ToArray();
+        var wanted = resolver.ResolveAsync("20", default);
+        // A song two people wait for stays while one of them does.
+        var shared = resolver.ResolveAsync("19", default);
+        await skipping.CancelAsync();
+        foreach (var task in skipped)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+
+        gate.SetResult();
+        await wanted;
+        await shared;
+
+        // The ones already at work, and the two still wanted.
+        Assert.Equal(CatalogAudioResolver.YtDlpSlots + 2, locator.Calls);
+        // One that was dropped can be asked for again.
+        await resolver.ResolveAsync("10", default);
     }
 
     [Fact]

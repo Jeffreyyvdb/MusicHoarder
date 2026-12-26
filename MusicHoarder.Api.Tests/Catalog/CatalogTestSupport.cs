@@ -51,7 +51,7 @@ internal sealed class FakeResolver(Func<int, ResolvedAudio> resolve) : ICatalogA
 
     public Task<ResolvedAudio> ResolveAsync(string deezerId, CancellationToken ct) => Task.FromResult(resolve(Resolves++));
 
-    public void Warm(string deezerId) { }
+    public bool Warm(string deezerId) => true;
 
     public void Invalidate(string deezerId, string staleUrl) => Invalidations++;
 }

@@ -54,7 +54,7 @@ public static class CatalogEndpoints
 
         group.MapGet("/full/{deezerId}/warm", WarmFull)
             .WithName("CatalogFullWarm")
-            .WithSummary("Start finding a track's audio ahead of a likely play. Answers at once, and does nothing while the server is busy.")
+            .WithSummary("Start finding a track's audio ahead of a likely play. Answers at once; started is false when the server was too busy to.")
             .RequireNonDemo();
 
         group.MapGet("/full/{deezerId}", StreamFull)
@@ -295,8 +295,7 @@ public static class CatalogEndpoints
         if (!CatalogIds.IsValid(deezerId))
             return InvalidId();
 
-        resolver.Warm(deezerId);
-        return Results.NoContent();
+        return Results.Ok(new { started = resolver.Warm(deezerId) });
     }
 
     internal static async Task<IResult> StreamFull(

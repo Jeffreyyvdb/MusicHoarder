@@ -22,10 +22,13 @@ public static class YtDlpErrors
 
     /// <summary>
     /// True when this one video cannot be watched, or not from this server's country, whatever client asks:
-    /// another upload of the song may still play.
+    /// another upload of the song may still play. YouTube words a rate limit as an unavailable video too,
+    /// and that one is about this server.
     /// </summary>
     public static bool LooksLikeVideoGone(string? stderr) =>
         !string.IsNullOrWhiteSpace(stderr)
+        && !stderr.Contains("rate-limited", StringComparison.OrdinalIgnoreCase)
+        && !stderr.Contains("try again later", StringComparison.OrdinalIgnoreCase)
         && VideoGoneMessages.Any(s => stderr.Contains(s, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>

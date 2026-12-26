@@ -18,7 +18,8 @@ namespace MusicHoarder.Api.Catalog;
 /// <para>
 /// Every account streams what is found here, so the search goes without the instance's cookies: a video
 /// only their owner may watch is never chosen. Opening the chosen video uses them, because YouTube asks
-/// an anonymous server to sign in.
+/// an anonymous server to sign in. A video can be made private after it was chosen, so one that is not
+/// known to be open to everybody is opened without them.
 /// </para>
 /// </summary>
 public sealed class YtDlpAudioLocator(
@@ -70,6 +71,13 @@ public sealed class YtDlpAudioLocator(
                 (exitCode, stdout, stderr) = anonymous;
         }
 
+        // Whoever asked may not be the cookies' owner: what only the cookies can see must fail for them.
+        else if (exitCode == 0 && cookiesPath is not null && !IsOpenToEverybody(stdout))
+        {
+            logger.LogInformation("{VideoId} is not known to be public; opening it anonymously", video.Id);
+            (exitCode, stdout, stderr) = await ExtractAsync(opts, watchUrl, null, ct);
+        }
+
         if (exitCode != 0)
         {
             logger.LogWarning("yt-dlp url extraction exited {Code} for {VideoId}: {Error}", exitCode, video.Id, LogSanitizer.ForLog(YtDlpErrors.Tail(stderr)));
@@ -108,10 +116,19 @@ public sealed class YtDlpAudioLocator(
         psi.ArgumentList.Add("--print");
         psi.ArgumentList.Add("urls");
         psi.ArgumentList.Add("--print");
+        psi.ArgumentList.Add("availability");
+        psi.ArgumentList.Add("--print");
         psi.ArgumentList.Add("available_at");
         psi.ArgumentList.Add(watchUrl);
         return YtDlpProcess.RunAsync(psi, ct);
     }
+
+    /// <summary>
+    /// The second line printed. <c>needs_auth</c> is an age limit, which any account passes; what yt-dlp
+    /// could not tell ("NA") does not count as open.
+    /// </summary>
+    internal static bool IsOpenToEverybody(string stdout) =>
+        stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [_, "public" or "unlisted" or "needs_auth", ..];
 
     /// <summary>The last line printed: a unix time in seconds, or yt-dlp's "NA".</summary>
     internal static DateTimeOffset? AvailableAtOf(string stdout)
