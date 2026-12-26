@@ -64,8 +64,6 @@ export interface ScenarioResult {
   profile: string;
   name: string;
   kind: 'load' | 'interaction';
-  /** What the headline number is: "usable", "sound", "worst keystroke"… */
-  primaryLabel: string;
   primary: Summary;
   /** Supporting numbers, each the median of the runs. */
   metrics: Record<string, number | null>;
@@ -79,8 +77,6 @@ export interface ScenarioResult {
 }
 
 export interface WebReport {
-  target: string;
-  startedAt: string;
   chromium: string;
   profiles: Record<string, string>;
   scenarios: ScenarioResult[];
@@ -890,8 +886,6 @@ export async function runWebBench(target: Target, options: WebBenchOptions): Pro
   if (!target.webBase) throw new Error('This target has no web app to open.');
   const executablePath = findChromium();
   const report: WebReport = {
-    target: target.label,
-    startedAt: new Date().toISOString(),
     chromium: executablePath,
     profiles: {},
     scenarios: []
@@ -919,7 +913,6 @@ export async function runWebBench(target: Target, options: WebBenchOptions): Pro
           profile: profileName,
           name: scenario.name,
           kind: 'load',
-          primaryLabel: 'usable',
           primary: summarize([]),
           metrics: {},
           api: [],
@@ -963,15 +956,6 @@ export async function runWebBench(target: Target, options: WebBenchOptions): Pro
             profile: profileName,
             name,
             kind: 'interaction',
-            primaryLabel: name.includes('→ sound')
-              ? 'sound'
-              : name.includes('keystroke')
-                ? 'input to frame'
-                : name.includes('frame')
-                  ? 'frame'
-                  : name.includes('ready')
-                    ? 'images ready'
-                    : 'usable',
             primary: summarize(samples.map((s) => s.value)),
             metrics: medianMetrics(samples.map((s) => s.metrics)),
             api: samples.find((sample) => sample.api?.length)?.api ?? [],

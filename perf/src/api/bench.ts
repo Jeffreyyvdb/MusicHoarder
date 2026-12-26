@@ -181,9 +181,7 @@ async function pickSample(target: Target): Promise<{ sample: Sample; songs: numb
   }
   const album = [...byAlbum.values()].toSorted((a, b) => b.length - a.length)[0]!;
   const first = album[0]!;
-  const lyrics =
-    built.find((r) => r.syncedLyrics || r.lyricsStatus === 'Fetched' || r.lyricsStatus === 1) ??
-    first;
+  const lyrics = built.find((r) => r.lyricsStatus === 'Fetched') ?? first;
 
   let playlistId: number | null = null;
   const playlists = await fetch(`${target.apiBase}/api/playlists`, { headers: target.headers });
@@ -258,31 +256,29 @@ async function underLoad(
   };
 }
 
-function statements(target: Target, url: string, headers: Record<string, string>) {
+async function statements(target: Target, url: string, headers: Record<string, string>) {
   const cfg = target.local!;
   const requests = 3;
-  return (async () => {
-    psql(cfg, 'SELECT pg_stat_statements_reset()');
-    for (let i = 0; i < requests; i++) await timed(url, headers, false);
-    const rows = psql(
-      cfg,
-      `SELECT calls, round(total_exec_time::numeric, 3), rows, left(regexp_replace(query, '\\s+', ' ', 'g'), 260)
-         FROM pg_stat_statements
-        WHERE query NOT ILIKE '%pg_stat_statements%' AND query NOT ILIKE 'SET %' AND query NOT ILIKE 'DISCARD%'
-        ORDER BY total_exec_time DESC LIMIT 100`
-    );
-    const all = rows.map(([calls, ms, rowCount, sql]) => ({
-      callsPerRequest: Number(calls) / requests,
-      msPerRequest: Number(ms) / requests,
-      rowsPerRequest: Number(rowCount) / requests,
-      sql: sql ?? ''
-    }));
-    return {
-      queriesPerRequest: all.reduce((sum, s) => sum + s.callsPerRequest, 0),
-      msPerRequest: all.reduce((sum, s) => sum + s.msPerRequest, 0),
-      top: all.slice(0, 3)
-    };
-  })();
+  psql(cfg, 'SELECT pg_stat_statements_reset()');
+  for (let i = 0; i < requests; i++) await timed(url, headers, false);
+  const rows = psql(
+    cfg,
+    `SELECT calls, round(total_exec_time::numeric, 3), rows, left(regexp_replace(query, '\\s+', ' ', 'g'), 260)
+       FROM pg_stat_statements
+      WHERE query NOT ILIKE '%pg_stat_statements%' AND query NOT ILIKE 'SET %' AND query NOT ILIKE 'DISCARD%'
+      ORDER BY total_exec_time DESC LIMIT 100`
+  );
+  const all = rows.map(([calls, ms, rowCount, sql]) => ({
+    callsPerRequest: Number(calls) / requests,
+    msPerRequest: Number(ms) / requests,
+    rowsPerRequest: Number(rowCount) / requests,
+    sql: sql ?? ''
+  }));
+  return {
+    queriesPerRequest: all.reduce((sum, s) => sum + s.callsPerRequest, 0),
+    msPerRequest: all.reduce((sum, s) => sum + s.msPerRequest, 0),
+    top: all.slice(0, 3)
+  };
 }
 
 function blank(endpoint: Endpoint, path: string, first: Timed): EndpointResult {

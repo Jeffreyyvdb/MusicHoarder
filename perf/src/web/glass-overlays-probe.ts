@@ -50,11 +50,9 @@ const browser: Browser = await chromium.launch({
 /** What the page keeps for the checks, put in place before any script of the app runs. */
 type OverlayProbe = {
   painted: (canvas: Element | null | undefined) => boolean;
-  shown: (el: Element | null) => boolean;
   close: string[];
   frames: number[] | null;
   measures: number;
-  rafs: number;
   draws: number;
   images: number;
   /** Every WebGL2 context that has drawn. */
@@ -108,11 +106,9 @@ async function open(
         for (let i = 3; i < (pixels?.length ?? 0); i += 4) if (pixels?.[i]) return true;
         return false;
       },
-      shown: (el) => !!el && parseFloat(getComputedStyle(el).opacity) > 0.98,
       close: [],
       frames: null,
       measures: 0,
-      rafs: 0,
       draws: 0,
       images: 0,
       gls: new Set()
@@ -142,11 +138,6 @@ async function open(
     document.addEventListener('glass-measure', () => window.__overlays.measures++, {
       capture: true
     });
-    const raf = window.requestAnimationFrame;
-    window.requestAnimationFrame = (cb) => {
-      window.__overlays.rafs++;
-      return raf.call(window, cb);
-    };
   });
   const page = await context.newPage();
   const errors: string[] = [];
@@ -388,9 +379,9 @@ async function panes(page: Page, run: Run): Promise<void> {
   await page.fill(probe('dialog-input'), 'Road trip');
   let order = await closePane(page, run, 'dialog', D, () => page.click(probe('dialog-save')));
   check(
-    `${run} (a): typing and Save work, and bits-ui waits for the pane's own close animation`,
+    `${run} (a): typing and Save work${run === 'reduced' ? '' : ", and bits-ui waits for the pane's own close animation"}`,
     (await page.textContent(probe('saved'))) === 'Road trip' &&
-      order === (run === 'reduced' ? order : 'ending, held, left'),
+      (run === 'reduced' ? order.endsWith('left') : order === 'ending, held, left'),
     order
   );
   check(
@@ -505,9 +496,9 @@ async function panes(page: Page, run: Run): Promise<void> {
   );
   order = await closePane(page, run, 'alert', A, () => page.click(probe('alert-cancel')));
   check(
-    `${run} (c): Cancel closes it, the close animation awaited`,
+    `${run} (c): Cancel closes it${run === 'reduced' ? '' : ', the close animation awaited'}`,
     (await page.textContent(probe('confirmed'))) === '' &&
-      order === (run === 'reduced' ? order : 'ending, held, left'),
+      (run === 'reduced' ? order.endsWith('left') : order === 'ending, held, left'),
     order
   );
   await page.click(probe('open-alert'));
@@ -824,10 +815,7 @@ async function toasts(page: Page, run: Run): Promise<void> {
 }
 
 // ── The theme on ─────────────────────────────────────────────────────────────────────────────────
-/** PROBE_PHONE=only: the phone's sheet alone, for a quick look at its frame cost. */
-const phoneOnly = process.env.PROBE_PHONE === 'only';
-
-if (runs.includes('on') && !phoneOnly) {
+if (runs.includes('on')) {
   const run: Run = 'on';
   const { page, errors, done } = await open(run);
   check(
@@ -851,7 +839,7 @@ if (runs.includes('on') && !phoneOnly) {
 if (runs.includes('on')) await sheetOnPhone('on');
 
 // In dark mode the glass is tinted black and the text goes white with it.
-if (runs.includes('on') && !phoneOnly) {
+if (runs.includes('on')) {
   const run: Run = 'on';
   const { page, errors, done } = await open(run, false, true);
   await openPane(page, run, 'alert (dark)', probe('open-alert'), probe('alert'));
@@ -882,19 +870,17 @@ if (runs.includes('on') && !phoneOnly) {
 // ── The theme on, under reduced motion ───────────────────────────────────────────────────────────
 if (runs.includes('reduced')) {
   const run: Run = 'reduced';
-  if (!phoneOnly) {
-    const { page, errors, done } = await open(run);
-    check(
-      `${run}: the Glass theme is on`,
-      await page.evaluate(() => document.documentElement.hasAttribute('data-mh-glass'))
-    );
-    await panes(page, run);
-    await sheetOnDesktop(page, run);
-    await popover(page, run);
-    await toasts(page, run);
-    check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400));
-    await done();
-  }
+  const { page, errors, done } = await open(run);
+  check(
+    `${run}: the Glass theme is on`,
+    await page.evaluate(() => document.documentElement.hasAttribute('data-mh-glass'))
+  );
+  await panes(page, run);
+  await sheetOnDesktop(page, run);
+  await popover(page, run);
+  await toasts(page, run);
+  check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400));
+  await done();
   await sheetOnPhone(run);
 }
 
