@@ -1,4 +1,6 @@
-export const MAX_COVER_BYTES = 10 * 1024 * 1024;
+import { MAX_COVER_BYTES } from './metadata-edit-helpers.ts';
+
+export { MAX_COVER_BYTES };
 export const MAX_DESCRIPTION_LENGTH = 500;
 export const COVER_TOO_LARGE_ERROR = 'Cover image must be 10 MB or smaller.';
 

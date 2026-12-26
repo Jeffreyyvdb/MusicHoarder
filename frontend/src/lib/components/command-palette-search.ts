@@ -37,6 +37,13 @@ export interface PaletteSearchCaches {
   partialArtistBuilds: WeakMap<readonly ApiSong[], PartialArtistBuild>;
 }
 
+/**
+ * The one set of caches, shared by the palette and the Search page: per-row entries for playlists,
+ * tracks and albums (object-identity WeakMaps), plus string-keyed labels for artists, so unchanged
+ * names survive `builtSongs` refreshes without repeating Unicode normalization.
+ */
+export const paletteSearchCaches: PaletteSearchCaches = createPaletteSearchCaches();
+
 export type IdleScheduler = (fn: () => void) => () => void;
 
 export const trackSearchFields = (s: ApiSong) => [

@@ -6,6 +6,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { COVER_ACCEPT_ATTR } from './metadata-edit-helpers.ts';
   import {
     MAX_DESCRIPTION_LENGTH,
     canSavePlaylistDraft,
@@ -223,7 +224,7 @@
               <input
                 bind:this={fileInput}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
+                accept={COVER_ACCEPT_ATTR}
                 disabled={draft.saving}
                 class="sr-only"
                 tabindex="-1"

@@ -130,6 +130,8 @@ public static class PlaylistsEndpoints
 
     public sealed record SmartPlaylistPreviewResponse(
         int MatchCount,
+        int TotalMatchCount,
+        int IncludedCount,
         IReadOnlyList<SmartPlaylistPreviewTrackDto> SampleTracks);
 
     public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary, string? Description = null);
@@ -272,7 +274,8 @@ public static class PlaylistsEndpoints
         ILibraryScopeResolver scopeResolver,
         IOptions<MusicEnricherOptions> options,
         CancellationToken ct,
-        ZipDownloadConcurrencyGate? zipGate = null)
+        ZipDownloadConcurrencyGate? zipGate = null,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -290,7 +293,8 @@ public static class PlaylistsEndpoints
             "playlist",
             options.Value,
             zipGate,
-            ct);
+            ct,
+            preflight: preflight);
     }
 
     internal static async Task<IResult> ExportPlaylistFile(
@@ -299,7 +303,8 @@ public static class PlaylistsEndpoints
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
         IOptions<MusicEnricherOptions> options,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -355,6 +360,15 @@ public static class PlaylistsEndpoints
             var content = M3uPlaylistWriter.BuildContentWithLocations(m3uEntries);
             var bytes = Utf8NoBom.GetBytes(content);
             var fileName = DownloadFilename.ForPlaylistExport(playlistName, ".m3u8");
+            if (preflight)
+            {
+                return Results.Ok(new
+                {
+                    fileName,
+                    trackCount = m3uEntries.Count,
+                    byteSize = (long)bytes.Length,
+                });
+            }
             return Results.File(bytes, contentType: "audio/x-mpegurl; charset=utf-8", fileDownloadName: fileName);
         }
 
@@ -390,6 +404,15 @@ public static class PlaylistsEndpoints
         var csvContent = PlaylistCsvWriter.BuildContent(csvRows);
         var csvBytes = Utf8NoBom.GetBytes(csvContent);
         var csvFileName = DownloadFilename.ForPlaylistExport(playlistName, ".csv");
+        if (preflight)
+        {
+            return Results.Ok(new
+            {
+                fileName = csvFileName,
+                trackCount = csvRows.Count,
+                byteSize = (long)csvBytes.Length,
+            });
+        }
         return Results.File(csvBytes, contentType: "text/csv; charset=utf-8", fileDownloadName: csvFileName);
     }
 
@@ -615,7 +638,11 @@ public static class PlaylistsEndpoints
                 t.DurationSeconds))
             .ToList();
 
-        return Results.Ok(new SmartPlaylistPreviewResponse(evaluated.TotalMatchCount, samples));
+        return Results.Ok(new SmartPlaylistPreviewResponse(
+            MatchCount: evaluated.TotalMatchCount,
+            TotalMatchCount: evaluated.TotalMatchCount,
+            IncludedCount: evaluated.IncludedCount,
+            SampleTracks: samples));
     }
 
     internal const int MaxPreviewRows = 500;

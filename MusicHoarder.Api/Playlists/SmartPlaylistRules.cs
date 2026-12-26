@@ -107,21 +107,72 @@ public static class SmartPlaylistSerializer
 /// </summary>
 public static class SmartPlaylistValidator
 {
-    private static readonly Dictionary<string, (string Canonical, SmartFieldKind Kind, bool Nullable)> AllowedFields =
+    private static readonly Dictionary<string, (string Canonical, string Label, SmartFieldKind Kind, bool Nullable)> AllowedFields =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["genre"] = ("genre", SmartFieldKind.String, true),
-            ["artist"] = ("artist", SmartFieldKind.String, true),
-            ["album"] = ("album", SmartFieldKind.String, true),
-            ["title"] = ("title", SmartFieldKind.String, true),
-            ["year"] = ("year", SmartFieldKind.Numeric, true),
-            ["durationSeconds"] = ("durationSeconds", SmartFieldKind.Numeric, true),
-            ["acquiredAtUtc"] = ("acquiredAtUtc", SmartFieldKind.Date, true),
-            ["indexedAtUtc"] = ("indexedAtUtc", SmartFieldKind.Date, false),
-            ["likedAtUtc"] = ("likedAtUtc", SmartFieldKind.Date, true),
-            ["playCount"] = ("playCount", SmartFieldKind.Numeric, false),
-            ["lastPlayedAtUtc"] = ("lastPlayedAtUtc", SmartFieldKind.Date, true),
+            ["genre"] = ("genre", "Genre", SmartFieldKind.String, true),
+            ["artist"] = ("artist", "Artist", SmartFieldKind.String, true),
+            ["album"] = ("album", "Album", SmartFieldKind.String, true),
+            ["title"] = ("title", "Title", SmartFieldKind.String, true),
+            ["year"] = ("year", "Year", SmartFieldKind.Numeric, true),
+            ["durationSeconds"] = ("durationSeconds", "Duration (sec)", SmartFieldKind.Numeric, true),
+            ["acquiredAtUtc"] = ("acquiredAtUtc", "Date added", SmartFieldKind.Date, true),
+            ["indexedAtUtc"] = ("indexedAtUtc", "Date indexed", SmartFieldKind.Date, false),
+            ["likedAtUtc"] = ("likedAtUtc", "Favourite", SmartFieldKind.Date, true),
+            ["playCount"] = ("playCount", "Play count", SmartFieldKind.Numeric, false),
+            ["lastPlayedAtUtc"] = ("lastPlayedAtUtc", "Last played", SmartFieldKind.Date, true),
         };
+
+    private static readonly Dictionary<string, string> OperatorLabels =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["equals"] = "is",
+            ["notEquals"] = "is not",
+            ["contains"] = "contains",
+            ["notContains"] = "does not contain",
+            ["startsWith"] = "starts with",
+            ["endsWith"] = "ends with",
+            ["eq"] = "is",
+            ["neq"] = "is not",
+            ["gt"] = "is greater than",
+            ["gte"] = "is at least",
+            ["lt"] = "is less than",
+            ["lte"] = "is at most",
+            ["before"] = "before date",
+            ["after"] = "after date",
+            ["inLastDays"] = "in the last",
+            ["notInLastDays"] = "not in the last",
+            ["isEmpty"] = "is empty",
+            ["isNotEmpty"] = "is set",
+        };
+
+    private static string FormatOperator(string field, string op)
+    {
+        var trimmed = op.Trim();
+        if (string.Equals(field, "likedAtUtc", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(trimmed, "isNotEmpty", StringComparison.OrdinalIgnoreCase))
+                return "is liked";
+            if (string.Equals(trimmed, "isEmpty", StringComparison.OrdinalIgnoreCase))
+                return "is not liked";
+            if (string.Equals(trimmed, "inLastDays", StringComparison.OrdinalIgnoreCase))
+                return "liked in the last";
+            if (string.Equals(trimmed, "notInLastDays", StringComparison.OrdinalIgnoreCase))
+                return "not liked in the last";
+            if (string.Equals(trimmed, "after", StringComparison.OrdinalIgnoreCase))
+                return "liked after";
+            if (string.Equals(trimmed, "before", StringComparison.OrdinalIgnoreCase))
+                return "liked before";
+        }
+
+        if (AllowedFields.TryGetValue(field, out var info) && info.Kind == SmartFieldKind.Date
+            && string.Equals(trimmed, "isEmpty", StringComparison.OrdinalIgnoreCase))
+        {
+            return "is not set";
+        }
+
+        return OperatorLabels.TryGetValue(trimmed, out var label) ? label : trimmed;
+    }
 
     private static readonly HashSet<string> StringOperators = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -177,14 +228,14 @@ public static class SmartPlaylistValidator
             else if (string.Equals(dir, "desc", StringComparison.OrdinalIgnoreCase))
                 sortDirection = "desc";
             else
-                return (null, $"Unsupported sort direction '{rules.SortDirection}'. Use 'asc' or 'desc'.");
+                return (null, "Sort direction must be Ascending or Descending.");
         }
 
         int? limit = rules.Limit;
         if (limit is { } l)
         {
             if (l < 1 || l > SmartPlaylistLimits.MaxResultLimit)
-                return (null, $"Limit must be between 1 and {SmartPlaylistLimits.MaxResultLimit}.");
+                return (null, $"Track limit must be between 1 and {SmartPlaylistLimits.MaxResultLimit.ToString("N0", CultureInfo.InvariantCulture)}.");
         }
 
         return (new SmartPlaylistRules(normalizedRoot, sortBy, sortDirection, limit), null);
@@ -252,7 +303,7 @@ public static class SmartPlaylistValidator
             return (null, $"Unsupported field '{node.Field}'.");
 
         if (string.IsNullOrWhiteSpace(node.Operator))
-            return (null, $"Operator is required for field '{fieldInfo.Canonical}'.");
+            return (null, $"Choose an operator for {fieldInfo.Label}.");
 
         var opMap = fieldInfo.Kind switch
         {
@@ -263,10 +314,10 @@ public static class SmartPlaylistValidator
         };
 
         if (!opMap.TryGetValue(node.Operator.Trim(), out var canonicalOp))
-            return (null, $"Unsupported operator '{node.Operator}' for field '{fieldInfo.Canonical}'.");
+            return (null, $"Operator '{FormatOperator(fieldInfo.Canonical, node.Operator)}' is not supported for {fieldInfo.Label}.");
 
         if (!fieldInfo.Nullable && (canonicalOp is "isEmpty" or "isNotEmpty"))
-            return (null, $"Operator '{canonicalOp}' is not supported for non-nullable field '{fieldInfo.Canonical}'.");
+            return (null, $"Operator '{FormatOperator(fieldInfo.Canonical, canonicalOp)}' is not supported for {fieldInfo.Label}.");
 
         if (canonicalOp is "isEmpty" or "isNotEmpty")
         {
@@ -278,39 +329,39 @@ public static class SmartPlaylistValidator
         }
 
         if (node.Value is not { } rawValue || rawValue.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            return (null, $"A value is required for '{fieldInfo.Canonical}' with operator '{canonicalOp}'.");
+            return (null, $"Enter a value for {fieldInfo.Label} ({FormatOperator(fieldInfo.Canonical, canonicalOp)}).");
 
         return fieldInfo.Kind switch
         {
-            SmartFieldKind.String => ValidateStringValue(fieldInfo.Canonical, canonicalOp, rawValue),
-            SmartFieldKind.Numeric => ValidateNumericValue(fieldInfo.Canonical, canonicalOp, rawValue),
-            SmartFieldKind.Date => ValidateDateValue(fieldInfo.Canonical, canonicalOp, rawValue),
+            SmartFieldKind.String => ValidateStringValue(fieldInfo.Canonical, fieldInfo.Label, canonicalOp, rawValue),
+            SmartFieldKind.Numeric => ValidateNumericValue(fieldInfo.Canonical, fieldInfo.Label, canonicalOp, rawValue),
+            SmartFieldKind.Date => ValidateDateValue(fieldInfo.Canonical, fieldInfo.Label, canonicalOp, rawValue),
             _ => (null, "Unsupported field kind."),
         };
     }
 
-    private static (SmartRuleNode?, string?) ValidateStringValue(string field, string op, JsonElement rawValue)
+    private static (SmartRuleNode?, string?) ValidateStringValue(string field, string fieldLabel, string op, JsonElement rawValue)
     {
         if (rawValue.ValueKind != JsonValueKind.String)
-            return (null, $"Field '{field}' requires a text value.");
+            return (null, $"{fieldLabel} requires a text value.");
 
         var text = rawValue.GetString()?.Trim();
         if (string.IsNullOrEmpty(text))
-            return (null, $"Field '{field}' requires a non-empty text value.");
+            return (null, $"Enter a value for {fieldLabel}.");
         if (text.Length > SmartPlaylistLimits.MaxStringValueLength)
-            return (null, $"Value for '{field}' exceeds {SmartPlaylistLimits.MaxStringValueLength} characters.");
+            return (null, $"{fieldLabel} must be {SmartPlaylistLimits.MaxStringValueLength} characters or fewer.");
 
         var normalized = JsonSerializer.SerializeToElement(text);
         return (new SmartRuleNode(Type: "condition", Field: field, Operator: op, Value: normalized), null);
     }
 
-    private static (SmartRuleNode?, string?) ValidateNumericValue(string field, string op, JsonElement rawValue)
+    private static (SmartRuleNode?, string?) ValidateNumericValue(string field, string fieldLabel, string op, JsonElement rawValue)
     {
         if (!TryReadInt(rawValue, out var number))
-            return (null, $"Field '{field}' requires a whole number.");
+            return (null, $"Enter a whole number for {fieldLabel}.");
 
         if (number < 0)
-            return (null, $"Field '{field}' cannot be negative.");
+            return (null, $"{fieldLabel} cannot be negative.");
 
         var normalized = JsonSerializer.SerializeToElement(number);
         return (new SmartRuleNode(Type: "condition", Field: field, Operator: op, Value: normalized), null);
@@ -326,26 +377,27 @@ public static class SmartPlaylistValidator
             && int.TryParse(value.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
     }
 
-    private static (SmartRuleNode?, string?) ValidateDateValue(string field, string op, JsonElement rawValue)
+    private static (SmartRuleNode?, string?) ValidateDateValue(string field, string fieldLabel, string op, JsonElement rawValue)
     {
         if (op is "inLastDays" or "notInLastDays")
         {
+            var opLabel = FormatOperator(field, op);
             if (!TryReadInt(rawValue, out var days))
-                return (null, $"Operator '{op}' requires a whole number of days.");
+                return (null, $"Enter a whole number of days for {fieldLabel} ({opLabel}).");
 
             if (days < 1 || days > SmartPlaylistLimits.MaxRelativeDays)
-                return (null, $"Days for '{op}' must be between 1 and {SmartPlaylistLimits.MaxRelativeDays}.");
+                return (null, $"Enter between 1 and {SmartPlaylistLimits.MaxRelativeDays.ToString("N0", CultureInfo.InvariantCulture)} days for {fieldLabel} ({opLabel}).");
 
             var normalizedDays = JsonSerializer.SerializeToElement(days);
             return (new SmartRuleNode(Type: "condition", Field: field, Operator: op, Value: normalizedDays), null);
         }
 
         if (rawValue.ValueKind != JsonValueKind.String)
-            return (null, $"Field '{field}' with operator '{op}' requires an ISO date string.");
+            return (null, $"Choose a valid date for {fieldLabel} ({FormatOperator(field, op)}).");
 
         var raw = rawValue.GetString()?.Trim();
         if (string.IsNullOrEmpty(raw) || !TryParseUtcDate(raw, out var parsedUtc))
-            return (null, $"Field '{field}' requires a valid ISO date (e.g. 2024-01-15).");
+            return (null, $"Enter a valid date (e.g. 2024-01-15) for {fieldLabel}.");
 
         // Preserve YYYY-MM-DD if date-only, otherwise ISO-8601 UTC.
         var canonicalDate = raw.Length == 10 && raw[4] == '-' && raw[7] == '-'

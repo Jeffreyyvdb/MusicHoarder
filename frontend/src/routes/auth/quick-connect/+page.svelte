@@ -1,45 +1,52 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { CircleAlert, KeyRound, Loader2, RefreshCw } from '@lucide/svelte';
+  import { CircleAlert, KeyRound, Loader2, Pause, Play, RefreshCw } from '@lucide/svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import PublicButton from '#lib/components/landing/PublicButton.svelte';
+  import { pairingCountdownAnnouncement } from '#lib/announcements.ts';
   import { APP_HOME } from '#lib/app-home.ts';
   import { initiateQuickConnect, pollQuickConnect } from '#lib/auth/pairing-client.ts';
   import { captureFocusHandoff } from '#lib/focus-handoff.ts';
+  import { usePairingCountdown } from '#lib/hooks/pairing-countdown.svelte.ts';
 
   type QcState = 'loading' | 'pending' | 'denied' | 'expired' | 'error';
 
   let phase = $state<QcState>('loading');
   let code = $state('');
   let secret = $state('');
-  let expiresAtMs = $state<number | null>(null);
-  let remainingSeconds = $state(0);
   let message = $state<string | null>(null);
   let containerEl = $state<HTMLElement | null>(null);
   let phaseHeadingEl = $state<HTMLHeadingElement | null>(null);
   let newCodeBtnRef = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
-  let countdownTimer: ReturnType<typeof setInterval> | null = null;
   let disposed = false;
 
   const formattedCode = $derived(code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
 
-  function stopTimers() {
+  function stopPolling() {
     if (pollTimer !== null) {
       clearTimeout(pollTimer);
       pollTimer = null;
     }
-    if (countdownTimer !== null) {
-      clearInterval(countdownTimer);
-      countdownTimer = null;
-    }
   }
 
-  function formatCountdown(seconds: number): string {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  const countdown = usePairingCountdown({
+    kind: 'quick-connect',
+    channel: 'quick-connect-countdown',
+    onExpire: () => {
+      if (phase !== 'pending') return;
+      const expireHandoff = captureFocusHandoff(containerEl);
+      stopPolling();
+      phase = 'expired';
+      message = pairingCountdownAnnouncement('quick-connect', 'expired');
+      void expireHandoff.moveAfterTick([() => phaseHeadingEl, () => newCodeBtnRef]);
+    }
+  });
+
+  function stopTimers() {
+    stopPolling();
+    countdown.stop();
   }
 
   async function pollOnce(currentSecret: string) {
@@ -63,9 +70,10 @@
       }
       if (result.status === 'expired') {
         const handoff = captureFocusHandoff(containerEl);
-        stopTimers();
+        stopPolling();
+        countdown.expire();
         phase = 'expired';
-        message = 'This 6-digit code has expired. Request a fresh code to try again.';
+        message = pairingCountdownAnnouncement('quick-connect', 'expired');
         void handoff.moveAfterTick([() => phaseHeadingEl, () => newCodeBtnRef]);
         return;
       }
@@ -107,30 +115,16 @@
       }
       code = result.code;
       secret = result.secret;
-      // By this device's own clock, which need not agree with the server's.
-      expiresAtMs = Date.now() + result.ttlSeconds * 1000;
-      remainingSeconds = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
       phase = 'pending';
+      countdown.start(result.ttlSeconds);
       await handoff.moveAfterTick([() => phaseHeadingEl, () => newCodeBtnRef]);
       if (disposed) return;
 
-      // oxlint-disable-next-line local/no-bare-poll -- 1s local countdown display, not a network poll
-      countdownTimer = setInterval(() => {
-        if (expiresAtMs === null) return;
-        const left = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
-        remainingSeconds = left;
-        if (left <= 0 && phase === 'pending') {
-          const expireHandoff = captureFocusHandoff(containerEl);
-          stopTimers();
-          phase = 'expired';
-          message = 'This 6-digit code has expired. Request a fresh code to try again.';
-          void expireHandoff.moveAfterTick([() => phaseHeadingEl, () => newCodeBtnRef]);
-        }
-      }, 1000);
-
-      pollTimer = setTimeout(() => {
-        void pollOnce(result.secret);
-      }, 2500);
+      if (phase === 'pending') {
+        pollTimer = setTimeout(() => {
+          void pollOnce(result.secret);
+        }, 2500);
+      }
     } catch {
       if (disposed) return;
       phase = 'error';
@@ -191,8 +185,24 @@
       <div class="bg-muted border-border rounded-2xl border px-6 py-5">
         <p class="font-mono text-4xl font-bold tracking-widest tabular-nums">{formattedCode}</p>
         <p class="text-muted-foreground mt-2 text-xs tabular-nums">
-          Expires in {formatCountdown(remainingSeconds)} · Waiting for approval…
+          {#if countdown.paused}
+            Expires at {countdown.formattedExpiryTime} · Waiting for approval…
+          {:else}
+            Expires in {countdown.formattedRemaining} · Waiting for approval…
+          {/if}
         </p>
+        <PublicButton
+          type="button"
+          variant="ghost"
+          class="text-muted-foreground hover:text-foreground mt-1 min-h-11 gap-1.5 px-3 text-xs font-medium underline-offset-4 hover:underline"
+          onclick={countdown.togglePaused}
+        >
+          {#if countdown.paused}
+            <Play class="size-3.5" aria-hidden="true" /> Resume countdown
+          {:else}
+            <Pause class="size-3.5" aria-hidden="true" /> Pause countdown
+          {/if}
+        </PublicButton>
       </div>
 
       <div class="flex flex-col items-center gap-3">
@@ -213,7 +223,7 @@
         </a>
       </div>
     {:else}
-      <div class="space-y-3" role="alert">
+      <div class="space-y-3" role={phase === 'expired' ? undefined : 'alert'}>
         <CircleAlert class="text-destructive-text mx-auto size-8" aria-hidden="true" />
         <h1
           bind:this={phaseHeadingEl}
