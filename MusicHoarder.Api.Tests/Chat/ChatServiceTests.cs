@@ -412,6 +412,7 @@ public class ChatServiceTests
         var share = await SeedShareAsync(options);
         var hub = new ChatHub();
         using var aliceStream = hub.Subscribe(AliceId);
+        using var ownerStream = hub.Subscribe(TestUsers.OwnerId);
 
         await using (var aliceDb = TestChat.Db(options))
         {
@@ -432,8 +433,10 @@ public class ChatServiceTests
 
         // The owner is not told who opened their link.
         await using var adminDb = TestChat.Db(options);
-        var adminChat = TestChat.Service(adminDb);
+        var adminChat = TestChat.Service(adminDb, hub);
         Assert.Empty(await adminChat.ListConversationsAsync(Admin, CancellationToken.None));
+        Assert.Null((await adminChat.StartAsync(Admin, AliceId, CancellationToken.None)).Value!.LastMessage);
+        Assert.False(ownerStream.Reader.TryRead(out _));
         await using var adminView = TestChat.As(options, Admin);
         Assert.Empty(await adminView.ChatMessages.ToListAsync());
         await using var aliceView = TestChat.As(options, Alice);

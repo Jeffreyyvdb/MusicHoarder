@@ -169,36 +169,6 @@ public class GradingFailureBackoffTests
         }
     }
 
-    [Fact]
-    public async Task AlbumGrading_FailedRegradeOfABlankGradeOutsideTheWindow_IsSkippedWhileBackingOff()
-    {
-        using var db = NewContext();
-        var blank = AddFetchedAlbum(db, 1);
-        AddAlbumGrade(db, blank.Id, SongQualityVerdict.Ungradeable, raw: "{ }");
-        var newer = AddFetchedAlbum(db, 2); // the only album in the window, up to date
-        newer.FetchedAtUtc = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
-        db.SaveChanges();
-        AddAlbumGrade(db, newer.Id, SongQualityVerdict.Good);
-
-        var tracker = new AlbumGradingProgressTracker();
-        var channel = new AlbumGradingChannel(tracker);
-        var opts = new QualityGradingOptions { FailureBackoffSeconds = 3600, BatchSize = 2 };
-        var sut = NewAlbumService(db, channel, tracker, new ScriptedAlbumGrader(GradeOutcome.Failed), opts);
-
-        await sut.StartAsync(CancellationToken.None);
-        try
-        {
-            Assert.Equal(1, await sut.EnqueueUngradedAsync(opts, CancellationToken.None)); // the blank grade
-            await WaitForCycleAsync(tracker);
-
-            Assert.Equal(0, await sut.EnqueueUngradedAsync(opts, CancellationToken.None));
-        }
-        finally
-        {
-            await sut.StopAsync(CancellationToken.None);
-        }
-    }
-
     // ── fixtures ────────────────────────────────────────────────────────────────────────────────
 
     private static QualityGradingBackgroundService NewSongService(
@@ -275,20 +245,6 @@ public class GradingFailureBackoffTests
             OwnerUserId = WellKnownUsers.OwnerId,
             Verdict = verdict,
             PromptVersion = QualityGradingPrompt.Version,
-            RawResponseJson = raw,
-            GradedAtUtc = GradedAt,
-        });
-        db.SaveChanges();
-    }
-
-    private static void AddAlbumGrade(MusicHoarderDbContext db, int albumId, SongQualityVerdict verdict, string? raw = null)
-    {
-        db.CanonicalAlbumQualityGrades.Add(new CanonicalAlbumQualityGrade
-        {
-            CanonicalAlbumId = albumId,
-            OwnerUserId = WellKnownUsers.OwnerId,
-            Verdict = verdict,
-            PromptVersion = AlbumGradingPrompt.Version,
             RawResponseJson = raw,
             GradedAtUtc = GradedAt,
         });

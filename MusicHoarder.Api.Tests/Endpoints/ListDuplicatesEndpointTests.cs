@@ -117,7 +117,8 @@ public class ListDuplicatesEndpointTests
             Link(1, 2, DuplicateMatchReason.Metadata | DuplicateMatchReason.ExactFingerprint,
                 DuplicateConfidence.Confirmed, similarity: 1.0),
             Link(2, 3, DuplicateMatchReason.Isrc | DuplicateMatchReason.AcoustIdTrack,
-                DuplicateConfidence.Suspected, similarity: 0.8));
+                DuplicateConfidence.Suspected, similarity: 0.8),
+            Link(1, 3, DuplicateMatchReason.Isrc, DuplicateConfidence.Suspected));
         db.SaveChanges();
 
         var members = Assert.Single(Json(await SongsEndpoints.ListDuplicates(db))
@@ -127,7 +128,7 @@ public class ListDuplicatesEndpointTests
 
         Assert.Equal(["exact-fingerprint", "acoustid", "isrc", "metadata"], Strings(members[2], "Reasons"));
         Assert.Equal(1.0, members[2].GetProperty("Similarity").GetDouble());
-        Assert.Equal(["exact-fingerprint", "metadata"], Strings(members[1], "Reasons"));
+        Assert.Equal(["exact-fingerprint", "isrc", "metadata"], Strings(members[1], "Reasons"));
         Assert.Equal(["acoustid", "isrc"], Strings(members[3], "Reasons"));
         Assert.Equal(0.8, members[3].GetProperty("Similarity").GetDouble());
     }

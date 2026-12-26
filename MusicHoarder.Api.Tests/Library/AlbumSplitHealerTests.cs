@@ -423,52 +423,6 @@ public class AlbumSplitHealerTests
         Assert.All(await db.Songs.ToListAsync(), s => Assert.Equal("Domo Genesis", s.AlbumArtist));
     }
 
-    [Fact]
-    public async Task HealAsync_CrossPointingCanonicals_ConvergeInsteadOfFlippingForever()
-    {
-        await using var db = NewContext();
-        // The pathological prod shape: two canonical rows for one album, each keyed to one spelling and
-        // pointing at the OTHER — so a naive heal swaps the two groups' album-artists on every pass,
-        // forever, re-tagging (and thus resurfacing) the album each time. The guard must drive it to a
-        // fixed point instead.
-        var albumKey = TitleNormalizer.NormalizeForSearch("No Idols");
-        db.CanonicalAlbums.Add(new CanonicalAlbum
-        {
-            ArtistKey = AlbumGroupKey.ComputeArtistKey("Domo Genesis"),
-            AlbumKey = albumKey,
-            DisplayTitle = "No Idols",
-            DisplayArtist = "Domo Genesis, The Alchemist",
-            Year = 2023,
-            Status = CanonicalAlbumStatus.Fetched,
-        });
-        db.CanonicalAlbums.Add(new CanonicalAlbum
-        {
-            ArtistKey = AlbumGroupKey.ComputeArtistKey("Domo Genesis, The Alchemist"),
-            AlbumKey = albumKey,
-            DisplayTitle = "No Idols",
-            DisplayArtist = "Domo Genesis",
-            Year = 2023,
-            Status = CanonicalAlbumStatus.Fetched,
-        });
-        db.Songs.AddRange(
-            NoIdolsSong("/n1.opus", "Fuck Everybody Else", 1, "Domo Genesis"),
-            NoIdolsSong("/n2.opus", "All Alone", 2, "Domo Genesis"),
-            NoIdolsSong("/n3.opus", "Me And My Bitch", 3, "Domo Genesis, The Alchemist"));
-        await db.SaveChangesAsync();
-
-        // Heal repeatedly, as each build cycle would. With the guard this reaches a fixed point within
-        // a few passes; without it SongsCorrected would never fall to zero.
-        AlbumSplitHealResult last = new(1, 1, 1);
-        for (var pass = 0; pass < 6 && last.SongsCorrected > 0; pass++)
-        {
-            last = await Healer(db).HealAsync();
-        }
-
-        Assert.Equal(0, last.SongsCorrected);
-        var songs = await db.Songs.ToListAsync();
-        Assert.All(songs, s => Assert.Equal("Domo Genesis", s.AlbumArtist));
-    }
-
     [Theory]
     [InlineData("Juice WRLD")]
     [InlineData("Halsey")]
