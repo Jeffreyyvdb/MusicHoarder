@@ -8,12 +8,8 @@ import {
 } from './media-urls.ts';
 
 describe('browser download URLs', () => {
-  it('builds song download URLs with optional format and bitrate', () => {
+  it('builds song download URLs', () => {
     expect(getSongDownloadUrl(42)).toBe('/api/mh/songs/42/download');
-    expect(getSongDownloadUrl(42, { format: 'mp3' })).toBe('/api/mh/songs/42/download?format=mp3');
-    expect(getSongDownloadUrl(42, { format: 'opus', bitrate: 192 })).toBe(
-      '/api/mh/songs/42/download?format=opus&bitrate=192'
-    );
   });
 
   it('builds album ZIP and playlist ZIP/M3U8/CSV export URLs', () => {

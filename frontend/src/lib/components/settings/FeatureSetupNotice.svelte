@@ -28,8 +28,6 @@
     actionLabel?: string;
     /** Secondary trailing destination label (e.g. "Keys and integrations · AI grading"). */
     settingsLocation?: string;
-    /** Optional footer footnote rendered under the grouped section. */
-    footer?: string;
     /** Leading icon for the notice row (defaults to amber warning triangle). */
     icon?: Component<{ class?: string; strokeWidth?: number }>;
     /** Leading icon tile styling (defaults to amber warning tint). */
@@ -49,7 +47,6 @@
     settingsHref = null,
     actionLabel = 'Configure in Settings',
     settingsLocation,
-    footer,
     icon = TriangleAlert,
     iconClass = 'bg-warning/15 text-warning-text',
     class: className,
@@ -62,7 +59,7 @@
   const technicalDetailsId = $props.id();
 </script>
 
-<GroupedList.Section {footer} class={className} {contentClass}>
+<GroupedList.Section class={className} {contentClass}>
   <GroupedList.Row {icon} {iconClass} label={title} sublabel={bodyCopy}>
     {#if serverNote}
       <span class="text-footnote text-muted-foreground mt-1 block md:text-xs">{serverNote}</span>

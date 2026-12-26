@@ -16,18 +16,8 @@ export function getSongStreamUrl(songId: number): string {
   return `${API_PREFIX}/songs/${songId}/stream`;
 }
 
-export interface SongDownloadOptions {
-  format?: 'aac' | 'opus' | 'mp3';
-  bitrate?: 128 | 192 | 256 | 320;
-}
-
-export function getSongDownloadUrl(songId: number, options?: SongDownloadOptions): string {
-  const base = `${API_PREFIX}/songs/${songId}/download`;
-  const params = new URLSearchParams();
-  if (options?.format) params.set('format', options.format);
-  if (options?.bitrate) params.set('bitrate', String(options.bitrate));
-  const qs = params.size > 0 ? `?${params.toString()}` : '';
-  return `${base}${qs}`;
+export function getSongDownloadUrl(songId: number): string {
+  return `${API_PREFIX}/songs/${songId}/download`;
 }
 
 export function getAlbumDownloadUrl(albumKey: string): string {

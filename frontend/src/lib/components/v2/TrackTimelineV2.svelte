@@ -242,8 +242,7 @@
           : null,
         description: `Quality grade · ${grade.verdict ?? 'graded'}${
           grade.score != null ? ` (${grade.score}/100)` : ''
-        }${grade.summary ? ` — ${grade.summary}` : ''}`,
-        deltaMs: null
+        }${grade.summary ? ` — ${grade.summary}` : ''}`
       });
     }
     // Re-sort so the grade lands in chronological order with everything else.

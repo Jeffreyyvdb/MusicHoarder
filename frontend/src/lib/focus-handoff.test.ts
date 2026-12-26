@@ -198,8 +198,6 @@ describe('captureListRemovalHandoff', () => {
     });
 
     expect(handoff.hadFocus).toBe(true);
-    expect(handoff.nextKey).toBe('c');
-    expect(handoff.previousKey).toBe('a');
 
     // Simulate unmounting rowB dropping focus to document.body.
     rows.delete('b');
@@ -231,9 +229,6 @@ describe('captureListRemovalHandoff', () => {
       fallbacks: [heading]
     });
 
-    expect(handoff.nextKey).toBeUndefined();
-    expect(handoff.previousKey).toBe('a');
-
     rows.delete('b');
     doc.activeElement = doc.body;
 
@@ -258,9 +253,6 @@ describe('captureListRemovalHandoff', () => {
       resolveItem: (key) => rows.get(key),
       fallbacks: [() => (emptyMounted ? emptyState : null)]
     });
-
-    expect(handoff.nextKey).toBeUndefined();
-    expect(handoff.previousKey).toBeUndefined();
 
     rows.delete('a');
     emptyMounted = true;

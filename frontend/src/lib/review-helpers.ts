@@ -556,8 +556,6 @@ export interface TimelineEvent {
   searchQuery?: string | null;
   /** Public search URL to verify the query on the provider, if linkable. */
   searchUrl?: string | null;
-  /** ms since the previous event. */
-  deltaMs: number | null;
 }
 
 /** Reconstruct what the pipeline did, oldest-first, from stored timestamps + attempts. */
@@ -568,7 +566,7 @@ export function buildTimeline(
   // The pipeline stamps come with the track's detail; the library list does not carry them.
   const indexedAtUtc = detail?.indexedAtUtc ?? null;
   const libraryBuiltAtUtc = detail?.libraryBuiltAtUtc ?? null;
-  const events: Omit<TimelineEvent, 'deltaMs'>[] = [];
+  const events: TimelineEvent[] = [];
   const attempts = detail?.providerAttempts ?? [];
   const firstAttempt = attempts
     .map((a) => new Date(a.attemptedAtUtc).getTime())
@@ -679,16 +677,7 @@ export function buildTimeline(
     });
   }
 
-  // Sort and compute deltas.
-  const sorted = events
-    .map((e) => ({ ...e, t: new Date(e.time).getTime() }))
-    .sort((a, b) => a.t - b.t);
-  let prev: number | null = null;
-  return sorted.map(({ t, ...e }) => {
-    const deltaMs = prev != null && Number.isFinite(t) ? Math.max(0, t - prev) : null;
-    prev = Number.isFinite(t) ? t : prev;
-    return { ...e, deltaMs } satisfies TimelineEvent;
-  });
+  return events.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
 }
 
 /* ----- Origin matrix ----- */

@@ -78,9 +78,7 @@ describe('FieldRow', () => {
 
     expect(seen).toEqual({
       describedBy: 'client-secret-hint',
-      invalid: undefined,
-      hintId: 'client-secret-hint',
-      errorId: 'client-secret-error'
+      invalid: undefined
     });
     expect(body).toContain('id="client-secret" aria-describedby="client-secret-hint"');
     expect(body).not.toContain('aria-invalid');
@@ -100,9 +98,7 @@ describe('FieldRow', () => {
 
     expect(seen).toEqual({
       describedBy: 'instance-api-key-error instance-api-key-hint',
-      invalid: true,
-      hintId: 'instance-api-key-hint',
-      errorId: 'instance-api-key-error'
+      invalid: true
     });
     expect(body).toContain(
       'id="instance-api-key" aria-invalid="true" aria-describedby="instance-api-key-error instance-api-key-hint"'

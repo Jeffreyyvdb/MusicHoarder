@@ -12,11 +12,9 @@ export type SearchStatusAnnouncerOptions = {
   /** Total number of items when unfiltered (or current total for server-backed views). */
   total: () => number;
   /** Singular item noun (e.g. `'track'`, `'album'`). */
-  singular: string | (() => string);
+  singular: string;
   /** Plural item noun (e.g. `'tracks'`, `'albums'`). */
-  plural: string | (() => string);
-  /** Debounce delay in ms for active queries. Defaults to `250`. */
-  debounceMs?: number;
+  plural: string;
   /** Optional loading guard; while true, suppresses announcements until results settle. */
   loading?: () => boolean;
   /** Optional error guard; while true, suppresses announcements. */
@@ -40,7 +38,6 @@ const DEFAULT_DEBOUNCE_MS = 250;
  *   after results settle.
  */
 export function useSearchStatusAnnouncer(options: SearchStatusAnnouncerOptions): void {
-  const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   let initialQuery = untrack(() => options.query().trim());
   let hasFiltered = initialQuery.length > 0;
 
@@ -55,8 +52,7 @@ export function useSearchStatusAnnouncer(options: SearchStatusAnnouncerOptions):
     const trimmed = options.query().trim();
     const shown = options.shown();
     const total = options.total();
-    const singular = typeof options.singular === 'function' ? options.singular() : options.singular;
-    const plural = typeof options.plural === 'function' ? options.plural() : options.plural;
+    const { singular, plural } = options;
 
     if (initialQuery && trimmed === initialQuery) return;
     initialQuery = '';
@@ -77,7 +73,7 @@ export function useSearchStatusAnnouncer(options: SearchStatusAnnouncerOptions):
 
     const timer = setTimeout(() => {
       liveAnnouncer.announce(message, { politeness: 'polite', channel: options.channel });
-    }, debounceMs);
+    }, DEFAULT_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
   };

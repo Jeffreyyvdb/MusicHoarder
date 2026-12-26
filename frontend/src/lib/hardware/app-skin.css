@@ -85,8 +85,6 @@
   --radius: 0.625rem;
   --sidebar: #f3f2ee;
   --sidebar-foreground: #1b1b19;
-  --sidebar-primary: #c42a08;
-  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: rgb(27 27 25 / 0.05);
   --sidebar-accent-foreground: #1b1b19;
   --sidebar-border: #d6d5cf;
@@ -191,8 +189,6 @@
   --ring: #ff6b3d;
   --sidebar: #22221f;
   --sidebar-foreground: #ecebe5;
-  --sidebar-primary: #ff6b3d;
-  --sidebar-primary-foreground: #1b1b19;
   --sidebar-accent: rgb(236 235 229 / 0.06);
   --sidebar-accent-foreground: #ecebe5;
   --sidebar-border: #3a3a36;

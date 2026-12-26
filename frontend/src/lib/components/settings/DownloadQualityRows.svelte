@@ -8,9 +8,8 @@
     quality: StreamQuality;
     onPick: (quality: StreamQuality) => void;
     detail?: (quality: StreamQuality) => string;
-    class?: string;
   };
-  const { quality, onPick, detail, class: className }: Props = $props();
+  const { quality, onPick, detail }: Props = $props();
 </script>
 
 <div role="radiogroup" aria-label="Download quality">
@@ -23,7 +22,7 @@
       label={option.label}
       value={detail?.(option.value)}
       onclick={() => onPick(option.value)}
-      class={cn('tabular-nums', className)}
+      class="tabular-nums"
     >
       {#snippet trailing()}
         <Check class={cn('text-primary size-4 shrink-0', !selected && 'invisible')} />

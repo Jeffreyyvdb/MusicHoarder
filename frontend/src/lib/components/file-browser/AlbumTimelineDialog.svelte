@@ -69,8 +69,7 @@
       provider: e.provider
         ? { label: providerLabel(e.provider), color: providerColor(e.provider), pct: e.pct ?? null }
         : null,
-      description: e.description,
-      deltaMs: null
+      description: e.description
     };
   }
 
