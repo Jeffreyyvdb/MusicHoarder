@@ -434,16 +434,26 @@ export function createTrackListView(opts: {
   const searchQuery = $derived(opts.searchQuery());
   const chips = $derived(opts.chips?.() ?? []);
 
+  let cachedSearchSongs: ApiSong[] | null = null;
+  let cachedSearchIndex: SearchEntry<ApiSong>[] | null = null;
+
   // Folded once per row rather than per keystroke — see `#lib/search/match.ts` for what a query means
   // (every term, any field, punctuation and order ignored). Built from `cachedSearchFields` rather than
   // `indexForSearch` directly, so a row that was already folded (by a previous search, or by
   // `warmSearchCache` before typing started) is reused instead of refolded.
-  const searchIndex = $derived(
-    songs.map((song): SearchEntry<ApiSong> => {
+  const searchIndex = $derived.by(() => {
+    const currentSongs = songs;
+    if (cachedSearchIndex !== null && cachedSearchSongs === currentSongs) {
+      return cachedSearchIndex;
+    }
+    const index = currentSongs.map((song): SearchEntry<ApiSong> => {
       const fields = cachedSearchFields(song);
       return { value: song, fields, haystack: fields.join(' ') };
-    })
-  );
+    });
+    cachedSearchSongs = currentSongs;
+    cachedSearchIndex = index;
+    return index;
+  });
 
   /** Search applied, chips not yet — the base every per-chip count is measured against. */
   const searched = $derived.by(() => {
@@ -573,10 +583,36 @@ export function createTrackListView(opts: {
     return count;
   });
 
-  const sorted = $derived.by(() => {
+  let cachedSortedSongs: ApiSong[] | null = null;
+  let cachedSortedKey: SortKey | null = null;
+  let cachedSortedDir: 'asc' | 'desc' | null = null;
+  let cachedSortedAll: ApiSong[] | null = null;
+
+  /**
+   * The full library sorted by the active column and direction, independent of the search query
+   * and filter chips. Because `Array.prototype.sort` is stable and `filtered` is a subsequence of
+   * `songs`, filtering `sortedAll` preserves the exact same order as sorting `filtered`, without
+   * repeating an O(N log N) `Intl.Collator` sort on every keystroke or chip toggle.
+   */
+  const sortedAll = $derived.by(() => {
+    const currentSongs = songs;
     // Read once: a rune read inside the comparator is a tracked read per comparison.
     const key = sortKey;
-    const asc = sortDir === 'asc';
+    const dir = sortDir;
+    const asc = dir === 'asc';
+    const liveOverlaySort =
+      (key === 'playCount' && opts.playCountOf !== undefined) ||
+      (key === 'liked' && opts.likedAtOf !== undefined);
+    if (
+      !liveOverlaySort &&
+      cachedSortedAll !== null &&
+      cachedSortedSongs === currentSongs &&
+      cachedSortedKey === key &&
+      cachedSortedDir === dir
+    ) {
+      return cachedSortedAll;
+    }
+
     // null = "not known for this track" (only Match today); those always sort last.
     const pick = (s: ApiSong): string | number | null => {
       switch (key) {
@@ -608,7 +644,7 @@ export function createTrackListView(opts: {
       }
     };
     const deterministicTieBreak = key === 'playCount' || key === 'bitrate';
-    const keyed = filtered.map((song) => ({ song, key: pick(song) }));
+    const keyed = currentSongs.map((song) => ({ song, key: pick(song) }));
     keyed.sort(({ song: a, key: av }, { song: b, key: bv }) => {
       let cmp = 0;
       if (av == null || bv == null) {
@@ -623,7 +659,23 @@ export function createTrackListView(opts: {
       const byTitle = textCollator.compare(titleOf(a).toLowerCase(), titleOf(b).toLowerCase());
       return byTitle !== 0 ? byTitle : a.id - b.id;
     });
-    return keyed.map((k) => k.song);
+    const result = keyed.map((k) => k.song);
+    if (!liveOverlaySort) {
+      cachedSortedSongs = currentSongs;
+      cachedSortedKey = key;
+      cachedSortedDir = dir;
+      cachedSortedAll = result;
+    }
+    return result;
+  });
+
+  const sorted = $derived.by(() => {
+    const currentFiltered = filtered;
+    const allSorted = sortedAll;
+    if (currentFiltered === songs) return allSorted;
+    if (currentFiltered.length === 0) return [];
+    const kept = new Set(currentFiltered);
+    return allSorted.filter((s) => kept.has(s));
   });
 
   const stats = $derived.by(() => ({

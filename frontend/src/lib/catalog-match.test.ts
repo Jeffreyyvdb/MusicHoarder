@@ -28,4 +28,21 @@ describe('isInLibrary', () => {
   it('never matches a result whose title or artist folds to nothing', () => {
     expect(isInLibrary(index, { title: '???', artist: 'Beyoncé' })).toBe(false);
   });
+
+  it('memoizes the index per songs array reference and rebuilds for a new array', () => {
+    const rows = [
+      { title: 'Song A', artist: 'Artist One', artists: 'Artist One' },
+      { title: 'Song B', artist: 'Artist One & Artist Two', artists: 'Artist One; Artist Two' }
+    ];
+    const first = buildOwnedIndex(rows);
+    const second = buildOwnedIndex(rows);
+    expect(second).toBe(first);
+    expect(isInLibrary(first, { title: 'Song A', artist: 'Artist One' })).toBe(true);
+    expect(isInLibrary(first, { title: 'Song B', artist: 'Artist One' })).toBe(true);
+    expect(isInLibrary(first, { title: 'Song B', artist: 'Artist One & Artist Two' })).toBe(true);
+
+    const rebuilt = buildOwnedIndex([...rows]);
+    expect(rebuilt).not.toBe(first);
+    expect(isInLibrary(rebuilt, { title: 'Song A', artist: 'Artist One' })).toBe(true);
+  });
 });
