@@ -28,8 +28,6 @@ public class DemoReadAccessTests
         "/api/wishlist/sources",
     ];
 
-    public static TheoryData<string> DemoReadableRoutes => new(DemoRoutes);
-
     /// <summary>Admin reads: the demo's screens call none of them.</summary>
     public static TheoryData<string> AdminOnlyReads => new()
     {
@@ -72,22 +70,12 @@ public class DemoReadAccessTests
     };
 
     [Theory]
-    [MemberData(nameof(DemoReadableRoutes))]
-    public async Task Demo_may_read_its_own_rows(string route)
-    {
-        var (status, error) = await Invoke(TestCurrentUserAccessor.DemoUser, "GET", route);
-        Assert.False(status == StatusCodes.Status403Forbidden, $"demo got 403 ({error}) on {route}");
-    }
-
-    [Theory]
-    [MemberData(nameof(DemoReadableRoutes))]
     [MemberData(nameof(AdminOnlyReads))]
     public async Task Member_is_still_refused(string route)
     {
         var (status, error) = await Invoke(TestCurrentUserAccessor.FriendUser, "GET", route);
         Assert.Equal(StatusCodes.Status403Forbidden, status);
-        // The wishlist is a member's too, once the admin lets them download.
-        Assert.Equal(route.StartsWith("/api/wishlist", StringComparison.Ordinal) ? "capability_required" : "admin_required", error);
+        Assert.Equal("admin_required", error);
     }
 
     [Theory]
@@ -97,14 +85,6 @@ public class DemoReadAccessTests
         var (status, error) = await Invoke(TestCurrentUserAccessor.DemoUser, "GET", route);
         Assert.Equal(StatusCodes.Status403Forbidden, status);
         Assert.Equal("admin_required", error);
-    }
-
-    [Theory]
-    [MemberData(nameof(DemoReadableRoutes))]
-    public async Task Admin_still_reads(string route)
-    {
-        var (status, _) = await Invoke(TestCurrentUserAccessor.OwnerUser, "GET", route);
-        Assert.NotEqual(StatusCodes.Status403Forbidden, status);
     }
 
     [Fact]

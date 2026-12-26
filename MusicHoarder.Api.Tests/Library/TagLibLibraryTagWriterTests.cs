@@ -141,49 +141,6 @@ public class TagLibLibraryTagWriterTests : TempFixtureTests
     }
 
     [Fact]
-    public async Task WriteTags_Mp3_WritesMusicBrainzIdsInCorrectSlots()
-    {
-        var path = CopyFixture("silence.mp3");
-        var song = BasicSong();
-        song.MusicBrainzId = "rec-111";              // recording id
-        song.MusicBrainzReleaseId = "rel-222";
-        song.MusicBrainzReleaseGroupId = "rg-333";
-        song.AlbumArtistMusicBrainzId = "aa-444";
-
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
-
-        using var file = TagLib.File.Create(path);
-        var tag = file.Tag;
-        // Gotcha: MusicBrainzTrackId is the RECORDING id field.
-        Assert.Equal("rec-111", tag.MusicBrainzTrackId);
-        Assert.Equal("rel-222", tag.MusicBrainzReleaseId);
-        Assert.Equal("rg-333", tag.MusicBrainzReleaseGroupId);
-        Assert.Equal("aa-444", tag.MusicBrainzReleaseArtistId);
-    }
-
-    [Fact]
-    public async Task WriteTags_Mp3_Compilation_SetsVariousArtistsAndTcmp()
-    {
-        var path = CopyFixture("silence.mp3");
-        var song = BasicSong();
-        song.Artist = "Some Performer";
-        song.AlbumArtist = "Some Performer";
-        song.IsCompilation = true;
-
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
-
-        using var file = TagLib.File.Create(path);
-        var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
-
-        Assert.Equal(["Various Artists"], file.Tag.AlbumArtists);
-        Assert.Equal("89ad4ac3-39f7-470e-963a-56509c546377", file.Tag.MusicBrainzReleaseArtistId);
-
-        var tcmp = TagLib.Id3v2.TextInformationFrame.Get(id3, "TCMP", false);
-        Assert.NotNull(tcmp);
-        Assert.Equal(["1"], tcmp!.Text);
-    }
-
-    [Fact]
     public async Task WriteTags_Mp3_WritesDiscAndTrackTotals()
     {
         var path = CopyFixture("silence.mp3");
@@ -365,6 +322,7 @@ public class TagLibLibraryTagWriterTests : TempFixtureTests
         Assert.Equal("Track Title", tag.Title);
         Assert.Equal(7u, tag.Track);
         Assert.Equal("USABC1234567", tag.ISRC);
+        // Gotcha: MusicBrainzTrackId is the RECORDING id field.
         Assert.Equal("rec-song", tag.MusicBrainzTrackId);
     }
 
@@ -386,6 +344,7 @@ public class TagLibLibraryTagWriterTests : TempFixtureTests
         using var file = TagLib.File.Create(path);
         var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
         Assert.Equal(["Various Artists"], file.Tag.AlbumArtists);
+        Assert.Equal("89ad4ac3-39f7-470e-963a-56509c546377", file.Tag.MusicBrainzReleaseArtistId);
         var tcmp = TagLib.Id3v2.TextInformationFrame.Get(id3, "TCMP", false);
         Assert.NotNull(tcmp);
         Assert.Equal(["1"], tcmp!.Text);

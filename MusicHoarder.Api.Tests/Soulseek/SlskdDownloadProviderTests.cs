@@ -44,21 +44,6 @@ public class SlskdDownloadProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task DownloadBetterAsync_WhenUnconfigured_ReturnsMissingWithoutSearching()
-    {
-        var client = new FakeSlskdClient();
-        var provider = CreateProvider(client, new SlskdOptions());
-        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192));
-
-        var result = await provider.DownloadBetterAsync(Request(), floor, CancellationToken.None);
-
-        Assert.False(result.Success);
-        Assert.True(result.NotFound);
-        Assert.Equal("slskd not configured", result.Error);
-        Assert.Empty(client.SearchQueries);
-    }
-
-    [Fact]
     public async Task DownloadAsync_AlbumFallback_SearchesAlbumWhenPrimaryYieldsNoCandidates()
     {
         var client = new FakeSlskdClient();

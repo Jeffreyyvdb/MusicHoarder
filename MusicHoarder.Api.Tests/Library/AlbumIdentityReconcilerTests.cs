@@ -128,11 +128,14 @@ public class AlbumIdentityReconcilerTests
     [Fact]
     public void Reconcile_SingleMember_ReturnsItsOwnIdentityUnchanged()
     {
-        var song = Song(releaseId: "rel-solo", album: "Solo", year: 2020);
+        var song = Song(releaseId: "rel-solo", album: "Solo", year: 2020,
+            releaseGroupId: "rg-solo", albumArtistMbid: "aa-solo");
 
         var identity = reconciler.Reconcile([song]);
 
-        Assert.Equal(AlbumIdentity.FromSong(song), identity);
+        Assert.Equal("rel-solo", identity.MusicBrainzReleaseId);
+        Assert.Equal("rg-solo", identity.MusicBrainzReleaseGroupId);
+        Assert.Equal("aa-solo", identity.AlbumArtistMusicBrainzId);
     }
 
     private static SongMetadata Song(

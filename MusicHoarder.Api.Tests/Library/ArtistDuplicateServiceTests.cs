@@ -177,6 +177,7 @@ public class ArtistDuplicateServiceTests
 
         var candidate = Assert.Single(report.CombinedCredits, c => c.Credit == "JAY-Z & Kanye West");
         Assert.Equal(["JAY-Z", "Kanye West"], candidate.Parts);
+        Assert.Equal((1, 0), (candidate.SongCount, candidate.AlbumArtistSongCount));
     }
 
     [Fact]
@@ -911,22 +912,6 @@ public class ArtistDuplicateServiceTests
         var report = await Service(db).DetectAsync(Owner);
 
         Assert.Empty(report.CombinedCredits);
-    }
-
-    [Fact]
-    public async Task Detect_CreditOnlyCombinedCredit_MovesNoAlbumArtist()
-    {
-        await using var db = NewContext();
-        db.Songs.AddRange(
-            Song("/a/1.mp3", artist: "JAY-Z & Kanye West"),
-            Song("/a/2.mp3", artist: "JAY-Z", artists: "JAY-Z"),
-            Song("/a/3.mp3", artist: "Kanye West", artists: "Kanye West"));
-        await db.SaveChangesAsync();
-
-        var report = await Service(db).DetectAsync(Owner);
-
-        var credit = Assert.Single(report.CombinedCredits);
-        Assert.Equal((1, 0), (credit.SongCount, credit.AlbumArtistSongCount));
     }
 
     [Fact]

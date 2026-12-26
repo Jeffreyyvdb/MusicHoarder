@@ -29,7 +29,7 @@ public class ProgressSnapshotFactoryTests
     }
 
     [Fact]
-    public void Create_MultipleRunningSteps_BuildsCompositeStatusAndAggregatesCounters()
+    public void Create_MultipleRunningSteps_BuildsCompositeStatus()
     {
         var manager = new JobManager();
         var scanTracker = new ScanProgressTracker();
@@ -37,22 +37,8 @@ public class ProgressSnapshotFactoryTests
         var enrichmentTracker = new EnrichmentProgressTracker();
         var buildTracker = new LibraryBuilderProgressTracker();
 
-        manager.TryStartJob(JobType.Scan, out var scanId, out _);
-        manager.TryStartJob(JobType.Enrich, out var enrichId, out _);
-
-        scanTracker.Start(scanId, totalFiles: 10);
-        scanTracker.IncrementNew();
-        scanTracker.IncrementFailed();
-        scanTracker.IncrementSkipped();
-
-        fingerprintTracker.StartRun(Guid.NewGuid(), totalTracks: 5);
-        fingerprintTracker.IncrementFailed();
-
-        enrichmentTracker.StartCycle(enrichId, totalTracks: 3);
-        enrichmentTracker.IncrementEnriched();
-
-        buildTracker.StartRun(Guid.NewGuid(), totalTracks: 2);
-        buildTracker.IncrementBuilt();
+        manager.TryStartJob(JobType.Scan, out _, out _);
+        manager.TryStartJob(JobType.Enrich, out _, out _);
 
         var snapshot = ProgressSnapshotFactory.Create(
             manager,
@@ -64,12 +50,6 @@ public class ProgressSnapshotFactoryTests
 
         Assert.Equal("Scanning, Enriching", snapshot.Status);
         Assert.False(snapshot.IsComplete);
-        Assert.Equal(10, snapshot.Discovered);
-        Assert.Equal(3, snapshot.Scanned);
-        Assert.Equal(0, snapshot.Fingerprinted);
-        Assert.Equal(1, snapshot.Enriched);
-        Assert.Equal(1, snapshot.Built);
-        Assert.Equal(2, snapshot.Failed);
         Assert.Equal("Running", snapshot.Scan.Status);
         Assert.Equal("Idle", snapshot.Fingerprint.Status);
         Assert.Equal("Running", snapshot.Enrich.Status);

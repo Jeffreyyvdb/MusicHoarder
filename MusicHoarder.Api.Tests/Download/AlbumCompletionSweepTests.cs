@@ -353,22 +353,6 @@ public class AlbumCompletionSweepTests
     }
 
     [Fact]
-    public async Task Sweep_SkippedAlbum_GetsNoRevisitTimer()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, "Various Artists", "Now 42", "One", "Two", "Three");
-        var song = Song("/a.mp3", "Various Artists", "Now 42", title: "One", track: 1);
-        song.IsCompilation = true;
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        await CreateSweep(db).SweepAsync(CancellationToken.None);
-
-        var marker = await db.AlbumCompletionStates.IgnoreQueryFilters().SingleAsync();
-        Assert.Null(marker.NextSweepAfterUtc);
-    }
-
-    [Fact]
     public async Task Sweep_CanonicalRefetchedSinceLastSweep_LooksAgain()
     {
         await using var db = NewContext();
@@ -619,6 +603,7 @@ public class AlbumCompletionSweepTests
         var marker = await db.AlbumCompletionStates.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(AlbumCompletionStatus.Skipped, marker.Status);
         Assert.Equal(reason, marker.SkipReason);
+        Assert.Null(marker.NextSweepAfterUtc);
         Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
     }
 
