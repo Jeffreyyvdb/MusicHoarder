@@ -416,17 +416,9 @@ public class AuthInvariantTests
         var auth = new AuthService(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new HostEnv(),
+            new TestHostEnvironment(),
             new MutableOptionsMonitor<AuthOptions>(new AuthOptions { SessionLifetimeDays = 30, DemoSessionLimit = demoSessionLimit }),
             NullLogger<AuthService>.Instance);
         return (auth, () => new MusicHoarderDbContext(options));
-    }
-
-    private sealed class HostEnv : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Development";
-        public string ApplicationName { get; set; } = "tests";
-        public string ContentRootPath { get; set; } = "/";
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }

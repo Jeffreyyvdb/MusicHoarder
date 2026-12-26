@@ -541,7 +541,7 @@ public class FirstRunSetupAndPasswordAuthTests
         var svc = new AuthService(
             sp.GetRequiredService<IServiceScopeFactory>(),
             new NullMagicLinkSender(isConsoleFallback),
-            new FakeHostEnv(),
+            new TestHostEnvironment(),
             new MutableOptionsMonitor<AuthOptions>(options),
             NullLogger<AuthService>.Instance);
 
@@ -558,14 +558,5 @@ public class FirstRunSetupAndPasswordAuthTests
 
         public Task<LinkDelivery> SendInviteAsync(User inviter, string recipientEmail, string inviteUrl, CancellationToken ct) =>
             Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
-    }
-
-    private sealed class FakeHostEnv : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = Environments.Development;
-        public string ApplicationName { get; set; } = "Tests";
-        public string ContentRootPath { get; set; } = "/tmp";
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
-            new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
 }

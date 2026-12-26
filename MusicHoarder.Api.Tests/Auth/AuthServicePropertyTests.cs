@@ -65,7 +65,7 @@ public class AuthServicePropertyTests
         return new AuthService(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new DevelopmentHost(),
+            new TestHostEnvironment(),
             new MutableOptionsMonitor<AuthOptions>(new AuthOptions
             {
                 OwnerEmail = Email,
@@ -75,14 +75,6 @@ public class AuthServicePropertyTests
                 MagicLinkLimitWindowMinutes = WindowMinutes,
             }),
             NullLogger<AuthService>.Instance);
-    }
-
-    private sealed class DevelopmentHost : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Development";
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 
     private enum Ended { No, Revoked, Expired }
@@ -189,7 +181,7 @@ public class AuthServicePropertyTests
         return new AuthService(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new DevelopmentHost(),
+            new TestHostEnvironment(),
             new MutableOptionsMonitor<AuthOptions>(new AuthOptions { DemoUserEmail = "demo@example.com", DemoSessionLimit = limit }),
             NullLogger<AuthService>.Instance);
     }

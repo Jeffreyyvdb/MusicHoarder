@@ -377,12 +377,4 @@ public class AccountSwitchServiceTests
             }
         }
     }
-
-    private sealed class TestHostEnvironment(string env) : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = env;
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
 }

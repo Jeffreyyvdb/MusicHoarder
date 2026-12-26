@@ -1,3 +1,5 @@
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using MusicHoarder.Api.Auth;
 
 namespace MusicHoarder.Api.Tests.Auth;
@@ -42,4 +44,12 @@ internal sealed class TestCurrentUserAccessor : ICurrentUserAccessor
 
     public static CurrentUser FriendUser =>
         new(TestUsers.FriendId, "friend@test.local", UserRole.Member, "Friend");
+}
+
+internal sealed class TestHostEnvironment(string env = "Development") : IHostEnvironment
+{
+    public string EnvironmentName { get; set; } = env;
+    public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
+    public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+    public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
 }
