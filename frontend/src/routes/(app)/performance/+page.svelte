@@ -324,7 +324,6 @@
       {#if loading}
         <SkeletonRegion
           label="Loading performance snapshots…"
-          announceChannel="performance-loading"
           contentClass="mx-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:mx-0 xl:grid-cols-3"
         >
           {#each Array(5) as _, i (i)}

@@ -122,8 +122,7 @@ public record DeezerPlaylistTrack(
 
 /// <summary>
 /// A playlist's fetched tracklist plus whether it was paged to completion. <see cref="IsComplete"/> is
-/// false when a page fetch failed mid-run (a transient error) or the fetch was capped by a caller-supplied
-/// max. Callers that persist a skip-if-unchanged checksum must only advance it on a complete fetch, else
+/// false when a page fetch failed mid-run (a transient error). Callers that persist a skip-if-unchanged checksum must only advance it on a complete fetch, else
 /// the never-fetched tail stays hidden until the upstream playlist changes.
 /// </summary>
 public record DeezerPlaylistTracksResult(IReadOnlyList<DeezerPlaylistTrack> Tracks, bool IsComplete);

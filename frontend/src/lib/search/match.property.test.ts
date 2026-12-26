@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { matchesQuery } from './match.ts';
+import { matchesQuery } from './match-query.fixture.ts';
 
 const word = fc.stringMatching(/^[a-z0-9]{1,8}$/);
 const separator = fc.constantFrom(' ', ' (', ') ', ' - ', ', ', ' & ', '/', ' feat. ');

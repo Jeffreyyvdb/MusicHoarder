@@ -493,7 +493,6 @@
             detail={detailError}
             onRetry={() => loadDetail(p.id)}
             retrying={loadingDetail}
-            announceChannel="discover-detail-error"
           />
         {:else if loadingDetail && detail.tracks.length === 0}
           <TrackListSkeleton />
@@ -563,7 +562,6 @@
           detail={detailError}
           onRetry={() => (playlistParam ? loadDetail(playlistParam) : undefined)}
           retrying={loadingDetail}
-          announceChannel="discover-detail-error"
           class="py-16"
         />
       {:else}
@@ -633,7 +631,6 @@
           detail={playlistsError}
           onRetry={() => loadPlaylists()}
           retrying={loadingPlaylists}
-          announceChannel="discover-error"
         />
       {:else if loadingPlaylists}
         <PlaylistGridSkeleton />

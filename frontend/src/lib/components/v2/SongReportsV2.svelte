@@ -84,7 +84,7 @@
           retrying={loading}
         />
       {:else if !loaded}
-        <SkeletonRegion label="Loading reported downloads…" announceChannel="song-reports-loading">
+        <SkeletonRegion label="Loading reported downloads…">
           <GroupedList.Section>
             {#each Array(4) as _, i (i)}
               <div class="space-y-1.5 px-4 py-2.5">

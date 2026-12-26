@@ -432,7 +432,6 @@
           class="mx-0"
           title="Couldn't load playlists"
           detail={error}
-          announceChannel="playlist-sync-error"
           onRetry={() => void load()}
           retrying={loading}
         />

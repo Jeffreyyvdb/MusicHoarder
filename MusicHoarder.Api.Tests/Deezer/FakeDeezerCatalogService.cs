@@ -122,11 +122,9 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     public Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default) =>
         Task.FromResult(Playlists.GetValueOrDefault(id));
 
-    public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default)
+    public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default)
     {
         IReadOnlyList<DeezerPlaylistTrack> tracks = PlaylistTracks.GetValueOrDefault(id) ?? [];
-        if (maxTracks is { } cap && tracks.Count > cap)
-            tracks = tracks.Take(cap).ToList();
         return Task.FromResult(new DeezerPlaylistTracksResult(tracks, IsComplete: !IncompletePlaylistTracks.Contains(id)));
     }
 }

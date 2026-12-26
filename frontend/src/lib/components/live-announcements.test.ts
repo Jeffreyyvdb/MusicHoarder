@@ -1,7 +1,6 @@
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LiveAnnouncer from './LiveAnnouncer.svelte';
-import { Root as AlertRoot } from './ui/alert/index.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
   albumGradeAnnouncement,
@@ -58,14 +57,6 @@ describe('LiveAnnouncer component', () => {
     expect(body).toMatch(
       /role="alert"[^>]*aria-live="assertive"[^>]*>[\s\S]*Library source directory unreachable\./
     );
-  });
-});
-
-describe('Alert component role alignment', () => {
-  it('strips conflicting aria-live="polite" when role="alert" is active', () => {
-    const { body } = render(AlertRoot, { props: { 'aria-live': 'polite' } });
-    expect(body).toContain('role="alert"');
-    expect(body).not.toContain('aria-live="polite"');
   });
 });
 
@@ -158,30 +149,18 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(
       musicVideoAuditAnnouncement({
         measured: 0,
-        staticCount: 0,
-        staticBytes: 0,
-        totalBytes: 0
+        staticCount: 0
       })
     ).toBe('No stored videos could be measured.');
     expect(
       musicVideoAuditAnnouncement({
         measured: 12,
-        staticCount: 0,
-        staticBytes: 0,
-        totalBytes: 100 * 1024 * 1024
+        staticCount: 0
       })
     ).toBe('Scanned 12 videos: no still-image videos found.');
-    expect(
-      musicVideoAuditAnnouncement(
-        {
-          measured: 1,
-          staticCount: 1,
-          staticBytes: 5 * 1024 * 1024,
-          totalBytes: 5 * 1024 * 1024
-        },
-        5 * 1024 * 1024
-      )
-    ).toBe('Scanned 1 video: 1 still image found, 5 MB reclaimed.');
+    expect(musicVideoAuditAnnouncement({ measured: 1, staticCount: 1 })).toBe(
+      'Scanned 1 video: 1 still image found.'
+    );
 
     expect(qualityListAnnouncement(0, 0)).toBe('No tracks in this bucket.');
     expect(qualityListAnnouncement(1, 1)).toBe('1 track.');

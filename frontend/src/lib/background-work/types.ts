@@ -15,8 +15,8 @@ export type BackgroundJobState = 'off' | 'idle' | 'working' | 'waiting' | 'faili
 /** What a mark means, not its colour. */
 export type BackgroundTone = 'good' | 'ai' | 'neutral' | 'pending' | 'warning' | 'bad' | 'muted';
 
-/** `duration` is seconds; `percent` is a 0–1 fraction. */
-export type BackgroundFormat = 'count' | 'duration' | 'bytes' | 'percent';
+/** `duration` is seconds. */
+export type BackgroundFormat = 'count' | 'duration' | 'bytes';
 
 export interface BackgroundHeadline {
   value: number;

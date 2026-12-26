@@ -43,11 +43,6 @@ export type NearViewportOptions = {
    * observing (and reporting on focus or fallback) elements whose key is already built.
    */
   isBuilt?: (key: string) => boolean;
-  /**
-   * Hold tiles back while the scroller is flinging (default true). Off where every tile must
-   * exist immediately.
-   */
-  gateOnVelocity?: boolean;
 };
 
 export type NearViewportWatcher = {
@@ -126,7 +121,6 @@ export function watchNearViewport(
   options: NearViewportOptions
 ): NearViewportWatcher {
   const { attribute, onnear, isBuilt } = options;
-  const gate = options.gateOnVelocity ?? true;
   const selector = `[${attribute}]`;
   const tiles = Array.from(container.querySelectorAll<HTMLElement>(selector));
 
@@ -145,7 +139,7 @@ export function watchNearViewport(
   const observer = new IntersectionObserver(
     (entries) => {
       const now = performance.now();
-      const fast = gate && tracker.velocity() > FLING_VELOCITY_PX_S;
+      const fast = tracker.velocity() > FLING_VELOCITY_PX_S;
       const keys: string[] = [];
       for (const entry of entries) {
         const key = entry.target.getAttribute(attribute);
@@ -186,7 +180,7 @@ export function watchNearViewport(
     timer = null;
     if (held.size === 0) return;
     const now = performance.now();
-    const slow = !gate || tracker.velocity() <= FLING_VELOCITY_PX_S;
+    const slow = tracker.velocity() <= FLING_VELOCITY_PX_S;
     const keys: string[] = [];
     for (const [key, h] of held) {
       if (slow || now - h.at >= HOLD_MAX_MS) {
@@ -219,47 +213,4 @@ export function watchNearViewport(
       tracker.destroy();
     }
   };
-}
-
-/**
- * The built tiles to carry into a list that just changed.
- *
- * Those still in it stay built. A tile that left the list was torn down with its element, and is
- * forgotten: when it comes back — a search cleared, a filter lifted — it waits for the viewport
- * again, instead of every tile ever scrolled past being rebuilt in one go.
- *
- * The first `firstScreen` items join them. The grid builds those in its first frame by position,
- * so a page never opens on empty tiles; recording them here is what keeps a tile built that way
- * from being torn down when a longer list moves it further down.
- *
- * Returns `built` itself when nothing changed, so the caller's state write is a no-op.
- */
-export function carryBuiltTiles(
-  built: ReadonlySet<string>,
-  items: readonly { readonly key: string }[],
-  firstScreen: number
-): ReadonlySet<string>;
-export function carryBuiltTiles<T>(
-  built: ReadonlySet<string>,
-  items: readonly T[],
-  firstScreen: number,
-  keyOf: (item: T) => string
-): ReadonlySet<string>;
-export function carryBuiltTiles<T>(
-  built: ReadonlySet<string>,
-  items: readonly T[],
-  firstScreen: number,
-  keyOf: (item: T) => string = (item) => (item as { readonly key: string }).key
-): ReadonlySet<string> {
-  const next = new Set<string>();
-  let added = false;
-  for (let i = 0; i < items.length; i++) {
-    const key = keyOf(items[i]);
-    if (built.has(key)) next.add(key);
-    else if (i < firstScreen) {
-      next.add(key);
-      added = true;
-    }
-  }
-  return !added && next.size === built.size ? built : next;
 }

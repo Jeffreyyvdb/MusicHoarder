@@ -72,7 +72,6 @@ export type LibraryPinnedItem =
       subtitle: string;
       href: '/tracks?f=mh-liked';
       trackCount: number;
-      pinned: true;
       searchTerms: string[];
     }
   | {
@@ -83,7 +82,6 @@ export type LibraryPinnedItem =
       href: '/tracks?f=local';
       trackCount: number;
       needsReviewCount: number;
-      pinned: true;
       searchTerms: string[];
     };
 
@@ -231,8 +229,6 @@ export type LibraryFeed = {
   localTrackCount: number;
   /** Scanned local files currently at `NeedsReview`. */
   localNeedsReviewCount: number;
-  /** Favourite tracks (`likedAtUtc`) count. */
-  likedCount: number;
   /** Whether at least one synced playlist or Spotify Liked collection is present. */
   hasSynced: boolean;
 };
@@ -641,7 +637,6 @@ export function buildLibraryPinned(
       subtitle: `Playlist · ${trackCountText(likedCount)}`,
       href: '/tracks?f=mh-liked',
       trackCount: likedCount,
-      pinned: true,
       searchTerms: ['Liked Songs', 'Favourites', 'Favorites', 'Hearts', 'Playlist']
     }
   ];
@@ -655,7 +650,6 @@ export function buildLibraryPinned(
       href: '/tracks?f=local',
       trackCount: base.localTrackCount,
       needsReviewCount: base.localNeedsReviewCount,
-      pinned: true,
       searchTerms: ['Local Files', 'Watched folder', 'Scanned', 'Folder', 'Local']
     });
   }

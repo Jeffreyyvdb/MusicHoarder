@@ -69,7 +69,6 @@ describe('download-status', () => {
     expect(summary.unfetchedCount).toBe(1);
     expect(summary.hasSpaceFailure).toBe(true);
     expect(summary.hasAuthFailure).toBe(true);
-    expect(summary.authOnly).toBe(false);
     expect(summary.groups.map((group) => [group.reason, group.count])).toEqual([
       ['space', 1],
       ['auth', 1],
@@ -77,7 +76,7 @@ describe('download-status', () => {
     ]);
   });
 
-  it('detects auth-only failures when no other failures or unfetched songs exist', () => {
+  it('groups failures that only need a new sign-in', () => {
     const songs = [song(1), song(2)];
     const library = makeLibrary([
       { id: 1, state: 'ready' },
@@ -85,7 +84,6 @@ describe('download-status', () => {
     ]);
 
     const summary = summarizeCollectionFailures('album:1', songs, library);
-    expect(summary.authOnly).toBe(true);
     expect(summary.groups[0]?.title).toBe('Sign in again to continue');
   });
 
@@ -143,7 +141,6 @@ describe('download-status', () => {
     const summary = summarizeCollectionFailures('album:1', [{ id: 1 } as ApiSong], library);
     expect(summary.hasSpaceFailure).toBe(false);
     expect(summary.groups[0]?.title).toBe('Couldn’t save on this phone');
-    expect(summary.groups[0]?.shortReason).toBe('Couldn’t save on this phone');
     expect(summary.groups[0]?.detail).toContain('your phone has space left');
   });
 
@@ -152,7 +149,6 @@ describe('download-status', () => {
     const summary = summarizeCollectionFailures('album:1', [{ id: 1 } as ApiSong], library);
     expect(summary.hasSpaceFailure).toBe(true);
     expect(summary.groups[0]?.title).toBe('Not enough space on this phone');
-    expect(summary.groups[0]?.shortReason).toBe('Not enough space on this phone');
     expect(summary.groups[0]?.detail).toContain('Free up space on your phone');
   });
 
@@ -193,7 +189,7 @@ describe('download-status', () => {
     expect(summary.hasSpaceFailure).toBe(true);
   });
 
-  it('summarizes library failures with retryableSongIds, goneSongIds, and goneOnly', () => {
+  it('summarizes library failures with retryableSongIds and goneSongIds', () => {
     const mixed = makeLibrary([
       { id: 1, state: 'ready' },
       { id: 2, state: 'failed', failure: 'space' },
@@ -207,7 +203,6 @@ describe('download-status', () => {
     expect(mixedSummary.retryableSongIds).toEqual([2, 3]);
     expect(mixedSummary.goneSongIds).toEqual([4]);
     expect(mixedSummary.hasSpaceFailure).toBe(true);
-    expect(mixedSummary.goneOnly).toBe(false);
 
     const goneOnlyLibrary = makeLibrary([
       { id: 1, state: 'ready' },
@@ -221,6 +216,5 @@ describe('download-status', () => {
     expect(goneOnlySummary.retryableSongIds).toEqual([]);
     expect(goneOnlySummary.goneSongIds).toEqual([2, 3]);
     expect(goneOnlySummary.hasSpaceFailure).toBe(false);
-    expect(goneOnlySummary.goneOnly).toBe(true);
   });
 });

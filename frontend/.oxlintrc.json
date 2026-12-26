@@ -386,13 +386,6 @@
     },
     {
       "files": ["src/**/*.ts", "src/**/*.svelte"],
-      "excludeFiles": ["src/**/*.test.ts"],
-      "rules": {
-        "local/no-match-in-filter": "error"
-      }
-    },
-    {
-      "files": ["src/**/*.ts", "src/**/*.svelte"],
       "excludeFiles": ["src/lib/components/file-browser/LyricsPanel.svelte", "src/**/*.test.ts"],
       "rules": {
         "local/no-class-opacity": "error"

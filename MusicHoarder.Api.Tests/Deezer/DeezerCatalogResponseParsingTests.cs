@@ -342,18 +342,6 @@ public class DeezerCatalogResponseParsingTests
         Assert.Equal(100, result.Tracks.Count);
     }
 
-    [Fact]
-    public async Task GetPlaylistTracks_Capped_IsTrimmedAndIncomplete()
-    {
-        var stub = new RoutingStub(_ => Json(TracksPage(1, 100, next: "more")));
-
-        var result = await CreateService(stub).GetPlaylistTracksAsync("pl", maxTracks: 30);
-
-        Assert.False(result.IsComplete);
-        Assert.Equal(30, result.Tracks.Count);
-        Assert.Single(stub.Requests);
-    }
-
     // --- quota body ---
 
     [Fact]

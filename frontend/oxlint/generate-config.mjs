@@ -230,11 +230,6 @@ function buildConfig(off) {
       },
       {
         files: SOURCES,
-        excludeFiles: TESTS,
-        rules: { 'local/no-match-in-filter': 'error' }
-      },
-      {
-        files: SOURCES,
         excludeFiles: [OPACITY_EXEMPT_FILE, ...TESTS],
         rules: { 'local/no-class-opacity': 'error' }
       },

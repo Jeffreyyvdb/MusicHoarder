@@ -758,6 +758,6 @@ public class ArtistSongsAndQueuerPerformanceTests
         public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerArtistRelease>?> GetArtistReleasesAsync(string artistId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerArtistRelease>?>([]);
         public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default) => Task.FromResult<string?>(null);
         public Task<MusicHoarder.Api.Deezer.DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default) => Task.FromResult<MusicHoarder.Api.Deezer.DeezerPlaylistSummary?>(null);
-        public Task<MusicHoarder.Api.Deezer.DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default) => Task.FromResult(new MusicHoarder.Api.Deezer.DeezerPlaylistTracksResult([], true));
+        public Task<MusicHoarder.Api.Deezer.DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default) => Task.FromResult(new MusicHoarder.Api.Deezer.DeezerPlaylistTracksResult([], true));
     }
 }

@@ -10,7 +10,6 @@ import Compass from '@lucide/svelte/icons/compass';
 import Copy from '@lucide/svelte/icons/copy';
 import Disc from '@lucide/svelte/icons/disc';
 import Disc3 from '@lucide/svelte/icons/disc-3';
-import Download from '@lucide/svelte/icons/download';
 import FileMusic from '@lucide/svelte/icons/file-music';
 import Flag from '@lucide/svelte/icons/flag';
 import FolderTree from '@lucide/svelte/icons/folder-tree';
@@ -19,7 +18,6 @@ import Gift from '@lucide/svelte/icons/gift';
 import Heart from '@lucide/svelte/icons/heart';
 import History from '@lucide/svelte/icons/history';
 import House from '@lucide/svelte/icons/house';
-import Inbox from '@lucide/svelte/icons/inbox';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Library from '@lucide/svelte/icons/library';
 import Link2 from '@lucide/svelte/icons/link-2';
@@ -28,7 +26,6 @@ import ListVideo from '@lucide/svelte/icons/list-video';
 import MessageCircle from '@lucide/svelte/icons/message-circle';
 import Music2 from '@lucide/svelte/icons/music-2';
 import Settings from '@lucide/svelte/icons/settings';
-import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import Tags from '@lucide/svelte/icons/tags';
 import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -158,17 +155,8 @@ export type NavItem = {
 export type NavGroup = {
   id: NavGroupId;
   label: string;
-  /** The group's landing route. Must be one of its own items' hrefs. */
-  href: string;
-  /**
-   * The group's root on a phone: the page its bottom tab opens on and pops back to. Distinct from
-   * `href` because a phone lands on a list of the group's pages (the iOS Settings / Music Library
-   * pattern), where the desktop sidebar lands on the first page itself. Listen's hub IS a page —
-   * the Overview already reads as the group's front door — so there the two coincide.
-   */
+  /** The group's page on a phone: its bottom tab opens on it and pops back to it. */
   hub: string;
-  icon: LucideIcon;
-  live?: boolean;
   /**
    * Extra routes the group owns beyond its items' own paths — e.g. /track/[id] under Listen.
    * A group already claims every path one of its items lives on, so this is only for routes
@@ -182,9 +170,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'listen',
     label: 'Listen',
-    href: APP_HOME,
     hub: APP_HOME,
-    icon: Library,
     // A track page belongs to Listen without being one of its items: the sidebar lights the group
     // header, and on a phone the tab bar keeps whichever tab pushed the track page (tabFor).
     // So does the Downloads page, opened from Your Library in the apps that keep music.
@@ -264,9 +250,7 @@ export const NAV_GROUPS: NavGroup[] = [
     // Everyone's, not administration: a member gets it as a fifth tab beside Listen's four pages.
     id: 'chats',
     label: 'Chats',
-    href: '/chats',
     hub: '/chats',
-    icon: MessageCircle,
     items: [
       {
         id: 'messages',
@@ -280,11 +264,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'inbox',
     label: 'Inbox',
-    href: '/inbox',
     // A bare /inbox is the hub list of queues; each queue carries ?tab=. isInboxHub() tells the
     // two apart.
     hub: '/inbox',
-    icon: Inbox,
     items: [
       {
         id: 'review',
@@ -333,11 +315,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'add',
     label: 'Add',
-    href: '/discover',
     hub: '/add',
-    // Deliberately not `Plus`: the top bar's Add-from-URL button already owns that glyph, and
-    // two different targets sharing an icon in the same chrome is the confusion to avoid.
-    icon: Download,
     // The hub is a route of its own that no item represents, so it must be claimed here. Exact,
     // like the conveyor: nothing below /add should inherit the hub.
     match: exact('/add'),
@@ -377,10 +355,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'manage',
     label: 'Manage',
-    href: '/pipeline',
     hub: '/manage',
-    icon: SlidersHorizontal,
-    live: true,
     match: exact('/manage'),
     items: [
       {

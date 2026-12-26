@@ -8,7 +8,6 @@ const feedForMock = vi.fn(() => ({
   items: [],
   localTrackCount: 0,
   localNeedsReviewCount: 0,
-  likedCount: 0,
   hasSynced: false
 }));
 const queryLibraryItemsMock = vi.fn(() => []);

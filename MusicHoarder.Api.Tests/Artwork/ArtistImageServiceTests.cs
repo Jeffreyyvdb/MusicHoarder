@@ -456,7 +456,7 @@ public class ArtistImageServiceTests
         public Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default)
             => Task.FromResult<DeezerPlaylistSummary?>(null);
 
-        public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default)
+        public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default)
             => Task.FromResult(new DeezerPlaylistTracksResult([], IsComplete: true));
     }
 

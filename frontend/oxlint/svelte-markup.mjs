@@ -1,5 +1,5 @@
 // local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
-// local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter,
+// local/no-tailwind-v3-utilities, local/no-substring-search,
 // local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
@@ -22,7 +22,6 @@ import {
   hasTailwindV3Utility,
   hasTokenOpacity,
   isSidewaysWithoutY,
-  matchInFilterMessage,
   OPACITY_EXEMPT_FILE,
   opacityMessage,
   pxFontSizeMessage,
@@ -67,7 +66,6 @@ function collectStrings(node, inAttribute, inCn, found) {
   return found;
 }
 
-const LIST_FILTER = /^(filter|find|some|every)$/;
 const LOWER_CASE = /^to(Locale)?LowerCase$/;
 const ERROR_ICONS = new Set(['TriangleAlert', 'AlertCircle']);
 export const emptyStateLoadErrorMessage =
@@ -1102,16 +1100,6 @@ function collectGenericAriaLabels(node, found) {
   return found;
 }
 
-/** Whether `node` holds a call to matchesQuery anywhere below it. */
-function callsMatchesQuery(node) {
-  if (Array.isArray(node)) return node.some(callsMatchesQuery);
-  if (!node || typeof node !== 'object') return false;
-  if (node.type === 'CallExpression' && node.callee?.name === 'matchesQuery') return true;
-  return Object.entries(node).some(
-    ([key, child]) => key !== 'metadata' && key !== 'parent' && callsMatchesQuery(child)
-  );
-}
-
 /** Adds [start offset, message] for each search the script rules would reject, to `found`. */
 function collectSearches(node, found) {
   if (Array.isArray(node)) {
@@ -1121,9 +1109,6 @@ function collectSearches(node, found) {
   if (!node || typeof node !== 'object') return found;
   if (node.type === 'CallExpression' && node.callee?.type === 'MemberExpression') {
     const method = node.callee.property?.name;
-    const callback = node.arguments?.find((a) => /FunctionExpression$/.test(a.type));
-    if (LIST_FILTER.test(method ?? '') && callback && callsMatchesQuery(callback.body))
-      found.push([node.start, `local(no-match-in-filter): ${matchInFilterMessage}`]);
     const object = node.callee.object;
     if (
       method === 'includes' &&
@@ -1620,7 +1605,7 @@ export function checkSvelteMarkup(path, source) {
   const tailwindV3 =
     !relPath.startsWith(TAILWIND_V3_EXEMPT_PREFIX) &&
     (/bg-gradient-to-/.test(source) || /![a-z-]/.test(source));
-  const search = /matchesQuery|LowerCase/.test(source);
+  const search = /LowerCase/.test(source);
   const emptyStateError = /EmptyState/.test(source) && /TriangleAlert|AlertCircle/.test(source);
   const inlineLink =
     /<a\b/.test(source) && /text-primary/.test(source) && /hover:underline/.test(source);

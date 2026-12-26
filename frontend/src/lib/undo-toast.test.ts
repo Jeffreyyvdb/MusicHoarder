@@ -41,7 +41,7 @@ describe('scheduleUndoableToast', () => {
     const onUndo = vi.fn();
     const onCommit = vi.fn();
 
-    const handle = scheduleUndoableToast({
+    scheduleUndoableToast({
       message: 'Removed from Favorites',
       onUndo,
       onCommit
@@ -53,7 +53,6 @@ describe('scheduleUndoableToast', () => {
     opts.onAutoClose?.();
     opts.action?.onClick();
 
-    expect(handle.settled).toBe(true);
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(onCommit).not.toHaveBeenCalled();
   });
@@ -62,7 +61,7 @@ describe('scheduleUndoableToast', () => {
     const onUndo = vi.fn();
     const onCommit = vi.fn();
 
-    const handle = scheduleUndoableToast({
+    scheduleUndoableToast({
       message: 'Removed from wishlist',
       onUndo,
       onCommit
@@ -73,7 +72,6 @@ describe('scheduleUndoableToast', () => {
     opts.onDismiss?.();
     opts.action?.onClick();
 
-    expect(handle.settled).toBe(true);
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onUndo).not.toHaveBeenCalled();
   });
@@ -111,7 +109,6 @@ describe('scheduleUndoableToast', () => {
     lastToastOptions().onDismiss?.();
     handle.undo();
 
-    expect(handle.settled).toBe(true);
     expect(dismissMock).toHaveBeenCalledTimes(1);
     expect(dismissMock).toHaveBeenCalledWith('toast-1');
     expect(onUndo).toHaveBeenCalledTimes(1);
@@ -123,7 +120,7 @@ describe('scheduleUndoableToast', () => {
     vi.stubGlobal('fetch', fetchMock);
     const onUndo = vi.fn();
     const undone = vi.fn();
-    const waiting = scheduleUndoableToast({
+    scheduleUndoableToast({
       message: 'Removed from wishlist',
       onUndo,
       onCommit: async () => {
@@ -135,7 +132,6 @@ describe('scheduleUndoableToast', () => {
     page.dispatchEvent(new Event('pagehide'));
     page.dispatchEvent(new Event('pagehide'));
 
-    expect(waiting.settled).toBe(true);
     expect(undone).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'DELETE', keepalive: true });

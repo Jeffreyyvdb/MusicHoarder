@@ -155,7 +155,7 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     flushSync();
 
     const feed = libraryFeedStore.feedFor(true);
-    const initialLikedCount = feed.likedCount;
+    const initialLikedCount = feed.pinned[0].trackCount;
     expect(initialLikedCount).toBe(1000);
 
     // Reset spy after initial load so we count only interaction-triggered rebuilds.
@@ -173,7 +173,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
       if (curItems !== prevItems) likeItemsRefChanges++;
       prevItems = curItems;
       const expectedLiked = i % 2 === 0 ? initialLikedCount + 1 : initialLikedCount;
-      expect(feed.likedCount).toBe(expectedLiked);
       expect(feed.pinned[0].trackCount).toBe(expectedLiked);
     }
     const likeElapsedMs = performance.now() - tLike0;

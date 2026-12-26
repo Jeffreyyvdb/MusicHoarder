@@ -189,7 +189,7 @@
           retrying={loading}
         />
       {:else if !data}
-        <SkeletonRegion label="Loading unused files…" announceChannel="unused-files-loading">
+        <SkeletonRegion label="Loading unused files…">
           <GroupedList.Section>
             {#each Array(4) as _, i (i)}
               <div class="space-y-1.5 px-4 py-2.5">

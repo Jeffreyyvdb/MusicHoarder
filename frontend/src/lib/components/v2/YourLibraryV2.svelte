@@ -1152,7 +1152,7 @@
         onRetry={() => void songsStore.loadSongs()}
       />
     {:else if isLoading}
-      <SkeletonRegion label={loadingLabel} announceChannel="your-library-loading">
+      <SkeletonRegion label={loadingLabel}>
         {#if viewMode === 'list'}
           <div class="flex flex-col gap-3">
             {#each { length: 8 } as _, i (i)}

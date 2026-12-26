@@ -289,7 +289,6 @@
             detail={load.refreshError}
             onRetry={load.refresh}
             retrying={load.refreshing}
-            announceChannel="catalog-album-refresh-error"
             class="mb-4"
           />
         {/if}

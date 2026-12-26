@@ -490,7 +490,6 @@
           detail={error}
           onRetry={load}
           retrying={loading}
-          announceChannel="history-load-error"
         />
       {:else if range === 'custom' && dateWindow === null}
         <div class="flex flex-col items-center">
@@ -701,7 +700,6 @@
                 detail={loadMoreError}
                 onRetry={loadMore}
                 retrying={loadingMore}
-                announceChannel="history-load-more-error"
               />
             {:else}
               <GroupedList.Row onclick={loadMore} busy={loadingMore}>

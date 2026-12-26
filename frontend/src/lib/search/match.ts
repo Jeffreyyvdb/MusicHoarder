@@ -95,13 +95,6 @@ export function matchesTerms(fields: NormalizedFields, terms: readonly string[])
   return true;
 }
 
-/** Fold `fields` and match `query` against them in one call — for one-off checks, not hot loops. */
-export function matchesQuery(query: string, ...fields: (string | null | undefined)[]): boolean {
-  const terms = searchTerms(query);
-  if (terms.length === 0) return true;
-  return matchesTerms(normalizeFields(...fields), terms);
-}
-
 /**
  * Relevance, higher is better; `0` means "does not match" (so a caller can score-and-filter in one
  * pass). Fields are weighted by the order they are passed — first field matters most, which for a

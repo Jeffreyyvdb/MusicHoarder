@@ -35,10 +35,6 @@ export function axisScale(format: BackgroundFormat, max: number): AxisScale {
     const scale = niceTicks(max / unit);
     return { top: scale.top * unit, ticks: scale.ticks.map((t) => t * unit) };
   }
-  if (format === 'percent') {
-    const scale = niceTicks(Math.min(max, 1) * 100, 4);
-    return { top: scale.top / 100, ticks: scale.ticks.map((t) => t / 100) };
-  }
   return niceTicks(max);
 }
 
@@ -49,8 +45,6 @@ export function formatTick(format: BackgroundFormat, value: number): string {
       return value >= 10_000 ? formatCompactCount(value) : Math.round(value).toLocaleString();
     case 'bytes':
       return formatBytesShort(value);
-    case 'percent':
-      return `${Math.round(value * 100)}%`;
     case 'duration': {
       if (value < 60) return `${Math.round(value)} s`;
       if (value < 3600) return `${+(value / 60).toFixed(1)} min`;

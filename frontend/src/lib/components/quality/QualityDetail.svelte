@@ -449,7 +449,6 @@
       title="Couldn't load provenance dossier"
       detail={detailError}
       retrying={loading}
-      announceChannel="quality-dossier-error"
       onRetry={() => (row ? loader.retry(row.songId) : undefined)}
     />
   {:else if loading}

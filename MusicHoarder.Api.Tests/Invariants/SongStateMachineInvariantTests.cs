@@ -153,10 +153,6 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
     {
         if (s.IsBuilt && s.LibraryBuildStatus != LibraryBuildStatus.Done)
             yield return "IsBuilt without Done";
-        if (s.IsReadyForBuild && (s.IsDeleted || s.IsDuplicate || s.EnrichmentStatus != EnrichmentStatus.Matched || s.LibraryBuildStatus == LibraryBuildStatus.Done))
-            yield return "IsReadyForBuild on a deleted/duplicate/unmatched/done row";
-        if (s.IsReadyForEnrichment && (s.IsDeleted || s.EnrichmentStatus != EnrichmentStatus.Pending))
-            yield return "IsReadyForEnrichment off Pending";
         if (s.IsReadyForLyricsFetch && (s.LyricsStatus != LyricsStatus.NotFetched || s.EnrichmentStatus is not (EnrichmentStatus.Matched or EnrichmentStatus.NeedsReview)))
             yield return "IsReadyForLyricsFetch off NotFetched or before a match";
         foreach (var text in new[] { s.SyncedLyrics, s.PlainLyrics, s.TranscribedSyncedLyrics, s.TranscribedPlainLyrics })
@@ -171,7 +167,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
     private static IEnumerable<string> DoneButNotBuilt(SongMetadata s)
     {
         if (s.LibraryBuildStatus == LibraryBuildStatus.Done && !s.IsBuilt)
-            yield return "Done but neither a destination copy nor an asset (invisible, and IsReadyForBuild skips Done)";
+            yield return "Done but neither a destination copy nor an asset (invisible, and LibraryBuildQuery skips Done)";
     }
 
     private static IEnumerable<string> InstrumentalCarriesWords(SongMetadata s)
@@ -319,7 +315,6 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
         hosted.ApplySourceUpgrade("/src/b.flac", 1, "b.flac", ".flac", DateTime.UtcNow, null, "fp2", null, null);
         Assert.Equal(LibraryBuildStatus.Done, hosted.LibraryBuildStatus);
         Assert.False(hosted.IsBuilt);
-        Assert.False(hosted.IsReadyForBuild);
 
         var linkless = Fresh();
         linkless.MarkBuiltInPlace();

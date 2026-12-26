@@ -38,7 +38,6 @@
       kind="loading"
       message="Tracing how it got here…"
       announce={open}
-      announceChannel="provenance-loading"
       class="mx-4"
     />
   {:else if error}
@@ -46,7 +45,6 @@
       variant="row"
       title="Couldn't trace how it got here"
       detail={error}
-      announceChannel="provenance-error"
       onRetry={() => onRetry?.()}
     />
   {:else if groups.length === 0}
@@ -54,7 +52,6 @@
       kind="empty"
       message="Nothing recorded about how these tracks arrived."
       announce={open}
-      announceChannel="provenance-empty"
       class="mx-4"
     />
   {:else}

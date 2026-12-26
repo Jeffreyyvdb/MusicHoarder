@@ -18,8 +18,6 @@
     grouped?: boolean;
     /** Route the error announcement through the persistent assertive live region. Defaults to `true`. */
     announce?: boolean;
-    /** Optional channel key passed to `liveAnnouncer.announce` to isolate throttling. */
-    announceChannel?: string;
     class?: string;
   };
 
@@ -33,7 +31,6 @@
     secondaryLink,
     grouped = true,
     announce = true,
-    announceChannel,
     class: className
   }: Props = $props();
 
@@ -41,8 +38,7 @@
     announceLoadError({
       announce,
       title,
-      detail,
-      channel: announceChannel
+      detail
     });
   });
 

@@ -61,16 +61,6 @@ const APP_ROUTES: [path: string, group: NavGroupId][] = [
 ];
 
 describe('NAV_GROUPS', () => {
-  // Clicking a group header must land inside that group — never on a dead route, and never on
-  // some other group's page. (Inbox's items carry ?tab=, so compare by resolution, not string.)
-  it('points every group header at a route inside that group', () => {
-    for (const group of NAV_GROUPS) {
-      const match = at(group.href);
-      expect(match?.group.id, group.href).toBe(group.id);
-      expect(match?.item, group.href).not.toBeNull();
-    }
-  });
-
   it('assigns every Manage item an explicit hubSection so GroupHubV2 has no untitled fallback', () => {
     const manage = NAV_GROUPS.find((g) => g.id === 'manage');
     expect(manage).toBeDefined();

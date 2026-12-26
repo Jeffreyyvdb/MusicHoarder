@@ -465,7 +465,6 @@
         detail={error}
         retryLabel="Try again"
         onRetry={() => openConversation(conversationId)}
-        announceChannel="chat-error"
       />
     {:else}
       {#if hasMore}

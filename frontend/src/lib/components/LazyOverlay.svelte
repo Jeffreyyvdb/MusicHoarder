@@ -24,16 +24,12 @@
     active: boolean;
     load: () => Promise<{ default: T }>;
     keepMounted?: boolean;
-    maxAutoRetries?: number;
-    retryDelayMs?: number;
     onError?: (err: unknown) => void;
     errorMessage?: string | null;
     /** Optional polite screen-reader announcement emitted when `active` starts loading the chunk. */
     loadingAnnouncement?: string | null;
     /** Optional assertive screen-reader announcement emitted when the chunk fails to load. */
     errorAnnouncement?: string | null;
-    /** Optional `liveAnnouncer` channel key shared by this overlay's opt-in announcements. */
-    announceChannel?: string;
     /** Optional render snippet receiving the loaded component so callers can pass props or bindings. */
     children?: Snippet<[T]>;
     /** Optional loading UI shown while `active` is true and the chunk is still being fetched. */
@@ -46,13 +42,10 @@
     active,
     load,
     keepMounted = true,
-    maxAutoRetries = 1,
-    retryDelayMs = 400,
     onError,
     errorMessage = "Couldn't load that view. Check your connection and try again.",
     loadingAnnouncement,
     errorAnnouncement,
-    announceChannel,
     children,
     fallback,
     error
@@ -74,11 +67,9 @@
   const controller = untrack(() =>
     createLazyOverlayController<T>({
       load: () => load(),
-      maxAutoRetries,
-      retryDelayMs,
       isNewBuildLive,
       onLoadStart: () => {
-        announceLazyOverlayLoading(loadingAnnouncement, announceChannel);
+        announceLazyOverlayLoading(loadingAnnouncement);
       },
       onLoaded: (component) => {
         Loaded = component;
@@ -91,7 +82,7 @@
       },
       onExhaustedError: (err) => {
         onError?.(err);
-        announceLazyOverlayError(errorAnnouncement, announceChannel);
+        announceLazyOverlayError(errorAnnouncement);
         if (errorMessage) toastLoadFailure(errorMessage, updateReady);
       }
     })

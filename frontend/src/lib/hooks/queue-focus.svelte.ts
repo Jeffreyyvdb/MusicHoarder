@@ -16,8 +16,6 @@ export type QueueFocusCaptureOptions = {
   index?: number;
   /** Value of `[data-queue-focus]` to match on the next item or swapped control. */
   control?: string | null;
-  /** Optional fallback element or getter for this specific action. */
-  fallback?: HTMLElement | null | (() => HTMLElement | null);
   /**
    * Treat focus as belonging to this queue even when `document.activeElement` is currently
    * outside the container (e.g. inside a portalled confirmation dialog whose trigger lived here).
@@ -25,19 +23,11 @@ export type QueueFocusCaptureOptions = {
   force?: boolean;
 };
 
-export type QueueFocusRestoreOptions = {
-  /** Optional fallback element or getter checked before `[data-queue-empty]` / `[data-queue-fallback]`. */
-  fallback?: HTMLElement | null | (() => HTMLElement | null);
-  /** Optional `[data-queue-focus]` value to prefer when matching a swapped or next control. */
-  preferControl?: string | null;
-};
-
 type CapturedSnapshot = {
   activeElement: HTMLElement | null;
   itemKey: string | number | null;
   index: number;
   control: string | null;
-  fallback: HTMLElement | null | (() => HTMLElement | null);
   forced: boolean;
 };
 
@@ -90,13 +80,6 @@ function escapeAttrValue(value: string): string {
     return CSS.escape(value);
   }
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
-}
-
-function resolveFallback(
-  target: HTMLElement | null | (() => HTMLElement | null) | undefined
-): HTMLElement | null {
-  if (!target) return null;
-  return typeof target === 'function' ? target() : target;
 }
 
 function nextFrame(): Promise<void> {
@@ -152,7 +135,7 @@ export class QueueFocus {
 
   /**
    * Checks whether `document.activeElement` is inside the queue container and records the active
-   * element, item key, list index, control token, and optional fallback target.
+   * element, item key, list index and control token.
    */
   capture(opts: QueueFocusCaptureOptions = {}): boolean {
     if (typeof document === 'undefined') {
@@ -222,7 +205,6 @@ export class QueueFocus {
       itemKey,
       index,
       control,
-      fallback: opts.fallback ?? null,
       forced: opts.force === true
     };
     return true;
@@ -238,7 +220,7 @@ export class QueueFocus {
    * 4. Focus the fallback target, empty-state heading (`[data-queue-empty]`), or toolbar Refresh
    *    button (`[data-queue-fallback]`).
    */
-  async restore(overrides: QueueFocusRestoreOptions = {}): Promise<boolean> {
+  async restore(): Promise<boolean> {
     const snapshot = this.#snapshot;
     this.#snapshot = null;
     if (!snapshot || typeof document === 'undefined') return false;
@@ -271,7 +253,7 @@ export class QueueFocus {
       return true;
     }
 
-    const preferredControl = overrides.preferControl ?? snapshot.control;
+    const preferredControl = snapshot.control;
 
     // 2. Focus the matching [data-queue-focus] control in the next item at the same index,
     //    or at the previous index if the last item unmounted.
@@ -305,9 +287,7 @@ export class QueueFocus {
 
     // 4. Focus the explicit fallback, empty-state heading, or toolbar Refresh button.
     const candidates = [
-      resolveFallback(overrides.fallback),
-      resolveFallback(snapshot.fallback),
-      resolveFallback(this.#opts.fallback),
+      this.#opts.fallback?.(),
       queryScopedFirst(container, QUEUE_EMPTY_SELECTOR),
       queryScopedFirst(container, QUEUE_FALLBACK_SELECTOR)
     ];

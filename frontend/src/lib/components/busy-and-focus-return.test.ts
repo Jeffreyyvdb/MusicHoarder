@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import AlertDialogActionHarness from '#lib/components/AlertDialogActionHarness.test.svelte';
 import { Button } from '#lib/components/ui/button/index.ts';
 import { Input } from '#lib/components/ui/input/index.ts';
-import PublicButton from '#lib/components/landing/PublicButton.svelte';
 import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
 import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
 
@@ -67,40 +66,6 @@ describe('shared busy primitives', () => {
     expect(body).not.toMatch(/\sdisabled(?:=|\s|>)/);
     expect(body).toContain('aria-disabled="true"');
     expect(body).toContain('aria-busy="true"');
-  });
-
-  it('PublicButton keeps role="link" and tabindex="0" when busy on an href variant', () => {
-    const { body } = render(PublicButton, {
-      props: {
-        href: '/login',
-        busy: true,
-        children: labelSnippet
-      }
-    });
-
-    expect(body).toContain('<a ');
-    expect(body).not.toContain('href="/login"');
-    expect(body).toContain('role="link"');
-    expect(body).toContain('tabindex="0"');
-    expect(body).toContain('aria-disabled="true"');
-    expect(body).toContain('aria-busy="true"');
-  });
-
-  it('PublicButton sets role="link" and tabindex="-1" when disabled without busy on an href variant', () => {
-    const { body } = render(PublicButton, {
-      props: {
-        href: '/login',
-        disabled: true,
-        children: labelSnippet
-      }
-    });
-
-    expect(body).toContain('<a ');
-    expect(body).not.toContain('href="/login"');
-    expect(body).toContain('role="link"');
-    expect(body).toContain('tabindex="-1"');
-    expect(body).toContain('aria-disabled="true"');
-    expect(body).not.toContain('aria-busy="true"');
   });
 
   it('GroupedList.Row keeps role="link" and tabindex="0" on busy anchor rows', () => {

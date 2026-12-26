@@ -280,7 +280,6 @@
         title="Couldn't load playlist tracks"
         detail={error}
         retrying={isLoading}
-        announceChannel="spotify-playlist-tracks-error"
         onRetry={() => loadTracks(requestedOffset)}
       />
     {:else if isLoading}

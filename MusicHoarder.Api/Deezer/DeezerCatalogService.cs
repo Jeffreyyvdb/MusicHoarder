@@ -273,7 +273,7 @@ public sealed class DeezerCatalogService(
         return playlist;
     }
 
-    public async Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default)
+    public async Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(id)) return new DeezerPlaylistTracksResult([], IsComplete: true);
 
@@ -291,15 +291,6 @@ public sealed class DeezerCatalogService(
             if (ParsePlaylistTracksPage(json) is not var (page, hasNext))
                 return new DeezerPlaylistTracksResult(all, IsComplete: false);
             all.AddRange(page);
-
-            // Honor a caller-supplied cap (the detail browse view only previews a bounded slice) so a
-            // huge editorial playlist can't page thousands of tracks in the request path. A capped fetch
-            // is not "complete".
-            if (maxTracks is { } cap && all.Count >= cap)
-            {
-                if (all.Count > cap) all.RemoveRange(cap, all.Count - cap);
-                return new DeezerPlaylistTracksResult(all, IsComplete: false);
-            }
 
             // Follow paging via the presence of a `next` link; fall back to page-size heuristics so a
             // provider that omits `next` still terminates. Guard against runaway loops.

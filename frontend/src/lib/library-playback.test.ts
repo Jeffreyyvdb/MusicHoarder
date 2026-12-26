@@ -137,7 +137,6 @@ describe('library-playback', () => {
       subtitle: 'Playlist · 1 song',
       href: '/tracks?f=mh-liked',
       trackCount: 1,
-      pinned: true,
       searchTerms: ['Liked Songs']
     };
 
@@ -171,7 +170,6 @@ describe('library-playback', () => {
       href: '/tracks?f=local',
       trackCount: 1,
       needsReviewCount: 1,
-      pinned: true,
       searchTerms: ['Local Files']
     };
 
@@ -335,7 +333,6 @@ describe('library-playback', () => {
       subtitle: 'Playlist · 0 songs',
       href: '/tracks?f=mh-liked',
       trackCount: 0,
-      pinned: true,
       searchTerms: ['Liked Songs']
     };
     const emptyLocal: LibraryPinnedItem = {
@@ -346,7 +343,6 @@ describe('library-playback', () => {
       href: '/tracks?f=local',
       trackCount: 0,
       needsReviewCount: 0,
-      pinned: true,
       searchTerms: ['Local Files']
     };
     const emptyPlaylist: LibraryCollectionItem = {

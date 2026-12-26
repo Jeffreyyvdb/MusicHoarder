@@ -244,7 +244,6 @@
         title="Couldn't load tracks"
         detail={songsStore.error}
         retrying={songsStore.isLoading}
-        announceChannel="add-tracks-sheet-error"
         onRetry={() => void songsStore.loadSongs()}
       />
     {:else if isInitialLoading}

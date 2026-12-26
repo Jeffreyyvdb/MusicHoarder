@@ -355,7 +355,6 @@
     keepMounted={false}
     load={() => import('#lib/components/file-browser/AlbumPage.svelte')}
     loadingAnnouncement="Loading album…"
-    announceChannel="library-album-loading"
   >
     {#snippet children(AlbumPageView)}
       <AlbumPageView album={openAlbum} isLoading={isLoading || libraryPending} />
@@ -394,7 +393,6 @@
     keepMounted={false}
     load={() => import('#lib/components/v2/LibraryArtistDetailV2.svelte')}
     loadingAnnouncement="Loading artist…"
-    announceChannel="library-artist-loading"
   >
     {#snippet children(ArtistDetailView)}
       <ArtistDetailView

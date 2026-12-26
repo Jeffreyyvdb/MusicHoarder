@@ -112,7 +112,6 @@ vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
       items: [],
       localTrackCount: 0,
       localNeedsReviewCount: 0,
-      likedCount: 0,
       hasSynced: false
     })
   }

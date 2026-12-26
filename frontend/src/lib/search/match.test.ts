@@ -3,7 +3,6 @@ import {
   filterBySearch,
   filterRowsBySearch,
   indexForSearch,
-  matchesQuery,
   matchesTerms,
   normalizeFields,
   normalizeForSearch,
@@ -14,6 +13,7 @@ import {
   searchTerms,
   type SearchEntry
 } from './match';
+import { matchesQuery } from './match-query.fixture.ts';
 
 /*
  * The cases here are the bugs that motivated the module — a real library's punctuation, a real

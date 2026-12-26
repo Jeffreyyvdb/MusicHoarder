@@ -16,7 +16,6 @@ const mockPinned: LibraryPinnedItem[] = [
     subtitle: 'Playlist · 12 songs',
     href: '/tracks?f=mh-liked',
     trackCount: 12,
-    pinned: true,
     searchTerms: ['liked', 'songs']
   }
 ];
@@ -84,7 +83,6 @@ vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
       items: mockItems,
       localTrackCount: 0,
       localNeedsReviewCount: 0,
-      likedCount: 12,
       hasSynced: false
     })
   }

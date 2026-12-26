@@ -78,10 +78,8 @@ public interface IDeezerCatalogService
     /// <summary>Full playlist metadata incl. checksum (<c>GET /playlist/{id}</c>); null if not found.</summary>
     Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default);
 
-    /// <summary>Tracks of a playlist (<c>GET /playlist/{id}/tracks</c>), paged to completion unless
-    /// <paramref name="maxTracks"/> caps the fetch. Lightweight (no ISRC); hydrate a track with
+    /// <summary>Tracks of a playlist (<c>GET /playlist/{id}/tracks</c>), paged to completion. Lightweight (no ISRC); hydrate a track with
     /// <see cref="LookupByIdAsync"/> only when about to insert it. The result's
-    /// <see cref="DeezerPlaylistTracksResult.IsComplete"/> is false when a page failed mid-run or the cap
-    /// was hit — callers persisting a checksum must only advance it on a complete fetch.</summary>
-    Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default);
+    /// <see cref="DeezerPlaylistTracksResult.IsComplete"/> is false when a page failed mid-run — callers persisting a checksum must only advance it on a complete fetch.</summary>
+    Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default);
 }

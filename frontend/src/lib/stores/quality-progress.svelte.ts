@@ -38,11 +38,7 @@ export interface QualityProgressSubscribeOptions {
 
 export interface QualityProgressStore {
   readonly data: QualityProgress | null;
-  readonly loaded: boolean;
   readonly lastError: QualityProgress['lastError'];
-  readonly aiGradingConfigured: boolean;
-  readonly aiGradingEnabled: boolean;
-  readonly lastFetchAt: number | null;
   readonly activeIntervalMs: number | null;
   subscribe(options: QualityProgressSubscribeOptions): () => void;
   refresh(): Promise<QualityProgress | null>;
@@ -59,7 +55,6 @@ export function createQualityProgressStore(
   fetcher: () => Promise<QualityProgress> = () => fetchQualityProgress()
 ): QualityProgressStore {
   let data = $state<QualityProgress | null>(null);
-  let loaded = $state(false);
 
   // Non-reactive scheduling fields so `subscribe()` and `syncPoll()` never create accidental
   // Svelte `$effect` dependencies on the snapshot they write.
@@ -114,7 +109,6 @@ export function createQualityProgressStore(
       try {
         const next = await fetcher();
         data = next;
-        loaded = true;
         hasLoaded = true;
         aiGradingDisabled = next.aiGradingConfigured === false || next.aiGradingEnabled === false;
         // Snapshot subscribers before invoking callbacks so unsubscribes inside `onUpdate` are safe.
@@ -166,20 +160,8 @@ export function createQualityProgressStore(
     get data() {
       return data;
     },
-    get loaded() {
-      return loaded;
-    },
     get lastError() {
       return data?.lastError ?? null;
-    },
-    get aiGradingConfigured() {
-      return data?.aiGradingConfigured ?? true;
-    },
-    get aiGradingEnabled() {
-      return data?.aiGradingEnabled ?? true;
-    },
-    get lastFetchAt() {
-      return lastFetchAt;
     },
     get activeIntervalMs() {
       return activeIntervalMs;

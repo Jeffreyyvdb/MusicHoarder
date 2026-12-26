@@ -1134,7 +1134,6 @@
               detail={settingsError}
               onRetry={loadSettings}
               retrying={settingsRetrying}
-              announceChannel="wishlist-settings-error"
             />
           {:else}
             {@render downloadsRows('md:px-7')}
@@ -1160,7 +1159,6 @@
               detail={sourcesError}
               onRetry={loadSources}
               retrying={sourcesRetrying}
-              announceChannel="wishlist-sources-error"
             />
           {:else}
             {@render sourcesRows('md:px-7')}
@@ -1190,10 +1188,9 @@
         detail={error}
         onRetry={retryWishlistLoad}
         retrying={loading}
-        announceChannel="wishlist-error"
       />
     {:else if sectionsPending}
-      <SkeletonRegion label="Loading the wishlist…" announceChannel="wishlist-loading" class="pb-8">
+      <SkeletonRegion label="Loading the wishlist…" class="pb-8">
         <div class="px-4 pt-5 md:max-w-3xl md:px-7">
           <Skeleton class="mb-2 h-4 w-24" />
           <div class="space-y-3 py-2">
@@ -1368,7 +1365,6 @@
               detail={settingsError}
               onRetry={loadSettings}
               retrying={settingsRetrying}
-              announceChannel="wishlist-settings-error"
             />
           {:else}
             {@render downloadsRows('')}
@@ -1397,7 +1393,6 @@
               detail={sourcesError}
               onRetry={loadSources}
               retrying={sourcesRetrying}
-              announceChannel="wishlist-sources-error"
             />
           {:else}
             {@render sourcesRows('')}

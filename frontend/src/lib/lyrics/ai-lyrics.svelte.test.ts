@@ -465,11 +465,9 @@ describe('syncToSong', () => {
     expect(ai.enhanceError).toBeNull();
     expect(ai.showAiInViewer).toBe(false);
     expect(ai.secondarySynced).toBeUndefined();
-    expect(ai.viewerProvenance).toBe('Human');
     expect(ai.lrclibProvenance).toBe('Human');
     expect(ai.aiProvenance).toBe('AiGenerated');
     expect(ai.viewerKey).toBe('lrclib');
-    expect(ai.viewerDoc.synced).toBeUndefined();
 
     ai.syncToSong();
     await flushMicrotasks();
@@ -1024,13 +1022,12 @@ describe('capability and label rules', () => {
     expect(ai.canTranscribe).toBe(true);
   });
 
-  it('translates and expands lyrics a song gained after the AI heard no singing in it', () => {
+  it('translates lyrics a song gained after the AI heard no singing in it', () => {
     const { ai } = setup({
       song: songWithLyrics({ isInstrumental: true, lyricsStatus: 'NotFound' })
     });
     ai.syncToSong();
     expect(ai.canTranslate).toBe(true);
-    expect(ai.expandable).toBe(true);
   });
 
   it('only offers translation once there are lyrics to work from', () => {
@@ -1076,18 +1073,10 @@ describe('capability and label rules', () => {
 });
 
 describe('viewer document selection', () => {
-  it('shows LRCLIB by default, with its status and lrclib provenance', () => {
+  it('shows LRCLIB by default', () => {
     const { ai } = setup({ song: songWithLyrics({ plainLyrics: 'la' }) });
     ai.syncToSong();
     expect(ai.showAiInViewer).toBe(false);
-    expect(ai.viewerDoc).toEqual({
-      synced: '[00:01.00] la',
-      plain: 'la',
-      status: 'Fetched',
-      hasSynced: true,
-      hasPlain: false
-    });
-    expect(ai.viewerProvenance).toBe('Human');
     expect(ai.viewerKey).toBe('lrclib');
   });
 
@@ -1148,9 +1137,6 @@ describe('viewer document selection', () => {
     ai.syncToSong();
     await flushMicrotasks();
     expect(ai.showAiInViewer).toBe(true);
-    expect(ai.viewerDoc).toMatchObject({ synced: '[00:01.00] ai', status: 'Fetched' });
-    // Words are the machine's own guess → fully AI-generated.
-    expect(ai.viewerProvenance).toBe('AiGenerated');
     expect(ai.viewerKey).toBe('ai-2026-01-02T00:00:00Z');
   });
 
@@ -1178,7 +1164,6 @@ describe('viewer document selection', () => {
     });
     ai.syncToSong();
     await flushMicrotasks();
-    expect(ai.viewerProvenance).toBe('AiEnhanced');
     expect(ai.lrclibProvenance).toBe('AiEnhanced');
   });
 
@@ -1210,16 +1195,5 @@ describe('viewer document selection', () => {
     // Toggling compare without the prerequisites shows nothing.
     ai.toggleCompare();
     expect(ai.comparing).toBe(false);
-  });
-
-  it('collapses expandability for an instrumental and for an AI viewer with no document', () => {
-    const instrumental = setup({
-      song: songWithLyrics({ isInstrumental: true, lyricsStatus: 'Instrumental' })
-    });
-    instrumental.ai.syncToSong();
-    expect(instrumental.ai.expandable).toBe(false);
-    const withLyrics = setup();
-    withLyrics.ai.syncToSong();
-    expect(withLyrics.ai.expandable).toBe(true);
   });
 });

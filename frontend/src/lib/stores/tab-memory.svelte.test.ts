@@ -220,16 +220,6 @@ describe('tabMemory', () => {
     expect(memory.backTarget(u('/library?album=a'), admin)?.href).toBe('/tracks');
   });
 
-  it('applies a URL-less replace flag to the next navigation', async () => {
-    const memory = await load();
-    const { markReplace } = await import('./tab-memory.svelte');
-    memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
-    nav(memory, admin, 'link', '/tracks');
-    markReplace();
-    nav(memory, admin, 'goto', '/tracks?f=mh-liked');
-    expect(memory.backTarget(u('/tracks?f=mh-liked'), admin)?.href).toBe('/overview');
-  });
-
   it('pops the active tab to its root', async () => {
     const memory = await load();
     memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);

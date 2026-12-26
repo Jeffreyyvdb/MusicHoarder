@@ -686,7 +686,6 @@
           detail={loadError}
           retryLabel="Try again"
           retrying={isRetrying}
-          announceChannel="people-load-error"
           onRetry={() => refresh({ retrying: true })}
         />
       {:else if hasLoaded}
@@ -1133,7 +1132,6 @@
         detail={loadError}
         retryLabel="Try again"
         retrying={isRetrying}
-        announceChannel="people-load-error"
         onRetry={() => refresh({ retrying: true })}
       />
     </GroupedList.Section>

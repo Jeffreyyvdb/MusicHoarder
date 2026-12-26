@@ -431,7 +431,6 @@
           title="Couldn't load your library"
           detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
           retrying={isLoading}
-          announceChannel="library-overview-error"
           onRetry={() => void songsStore.loadSongs()}
         />
       {:else if isLoading && songCount === 0}
@@ -692,7 +691,6 @@
             title="Couldn't load playlists"
             detail={playlistsStore.error}
             retrying={playlistsStore.isLoading}
-            announceChannel="library-overview-playlists-error"
             onRetry={() => void playlistsStore.load()}
           />
         {:else if effectiveFilter === 'playlists' && filterBodyState === 'empty'}
@@ -879,7 +877,6 @@
             title="Couldn't load recents"
             detail={playlistsStore.error}
             retrying={playlistsStore.isLoading}
-            announceChannel="library-overview-recents-error"
             onRetry={() => void playlistsStore.load()}
           />
         {:else if effectiveFilter === 'recents' && filterBodyState === 'empty'}

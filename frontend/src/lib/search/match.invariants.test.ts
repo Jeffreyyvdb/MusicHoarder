@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   filterBySearch,
   indexForSearch,
-  matchesQuery,
   matchesTerms,
   normalizeFields,
   normalizeForSearch,
@@ -10,6 +9,7 @@ import {
   scoreFields,
   searchTerms
 } from './match';
+import { matchesQuery } from './match-query.fixture.ts';
 
 /*
  * Exhaustive bounded checks of what a search query means (one rule,

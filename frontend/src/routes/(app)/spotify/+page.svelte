@@ -766,7 +766,6 @@
             title="Couldn't load playlist"
             detail={playlistsError}
             retrying={isLoadingPlaylists}
-            announceChannel="spotify-playlists-error"
             onRetry={loadPlaylists}
           />
         {:else}
@@ -844,7 +843,6 @@
               title="Couldn't load liked songs"
               detail={likedError}
               retrying={isLoadingLiked}
-              announceChannel="spotify-liked-error"
               onRetry={() => loadLikedSongs(requestedLikedOffset)}
             />
           {:else if isLoadingLiked}
@@ -917,7 +915,6 @@
             title="Couldn't load playlists"
             detail={playlistsError}
             retrying={isLoadingPlaylists}
-            announceChannel="spotify-playlists-error"
             onRetry={loadPlaylists}
           />
         {:else if isLoadingPlaylists}

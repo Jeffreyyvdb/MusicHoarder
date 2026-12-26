@@ -209,7 +209,7 @@
           retrying={loading}
         />
       {:else if loading && !data}
-        <SkeletonRegion label="Loading library stats…" announceChannel="stats-loading">
+        <SkeletonRegion label="Loading library stats…">
           <GroupedList.Section>
             {#each Array(4) as _, i (i)}
               <div class="flex items-center gap-3 px-4 py-3">

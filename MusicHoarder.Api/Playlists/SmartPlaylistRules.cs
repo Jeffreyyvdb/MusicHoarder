@@ -123,54 +123,22 @@ public static class SmartPlaylistValidator
             ["lastPlayedAtUtc"] = ("lastPlayedAtUtc", SmartFieldKind.Date, true),
         };
 
-    private static readonly Dictionary<string, string> StringOperators = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> StringOperators = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["equals"] = "equals",
-        ["notEquals"] = "notEquals",
-        ["contains"] = "contains",
-        ["notContains"] = "notContains",
-        ["startsWith"] = "startsWith",
-        ["endsWith"] = "endsWith",
-        ["isEmpty"] = "isEmpty",
-        ["isNotEmpty"] = "isNotEmpty",
+        "equals", "notEquals", "contains", "notContains", "startsWith", "endsWith", "isEmpty", "isNotEmpty",
     };
 
-    private static readonly Dictionary<string, string> NumericOperators = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> NumericOperators = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["eq"] = "eq",
-        ["neq"] = "neq",
-        ["gt"] = "gt",
-        ["gte"] = "gte",
-        ["lt"] = "lt",
-        ["lte"] = "lte",
-        ["isEmpty"] = "isEmpty",
-        ["isNotEmpty"] = "isNotEmpty",
+        "eq", "neq", "gt", "gte", "lt", "lte", "isEmpty", "isNotEmpty",
     };
 
-    private static readonly Dictionary<string, string> DateOperators = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> DateOperators = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["before"] = "before",
-        ["after"] = "after",
-        ["inLastDays"] = "inLastDays",
-        ["notInLastDays"] = "notInLastDays",
-        ["isEmpty"] = "isEmpty",
-        ["isNotEmpty"] = "isNotEmpty",
+        "before", "after", "inLastDays", "notInLastDays", "isEmpty", "isNotEmpty",
     };
 
-    public static bool TryGetFieldInfo(string field, out string canonical, out SmartFieldKind kind, out bool nullable)
-    {
-        if (AllowedFields.TryGetValue(field, out var info))
-        {
-            canonical = info.Canonical;
-            kind = info.Kind;
-            nullable = info.Nullable;
-            return true;
-        }
-        canonical = string.Empty;
-        kind = default;
-        nullable = false;
-        return false;
-    }
+
 
     public static (SmartPlaylistRules? Rules, string? Error) Validate(SmartPlaylistRules? rules)
     {

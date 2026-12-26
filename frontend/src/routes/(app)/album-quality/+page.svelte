@@ -209,7 +209,7 @@
           retrying={loading}
         />
       {:else if loading && (!overview || lib === undefined)}
-        <SkeletonRegion label="Loading album grades…" announceChannel="album-quality-loading">
+        <SkeletonRegion label="Loading album grades…">
           <GroupedList.Section>
             {#each Array(5) as _, i (i)}
               <div class="flex items-center justify-between px-4 py-3">

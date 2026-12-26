@@ -180,7 +180,7 @@ describe('the route guard and the nav it is derived from', () => {
     for (const user of AUDIENCES) {
       const groups = navGroupsFor(user);
       const hrefs = [
-        ...groups.flatMap((g) => [g.href, g.hub, ...g.items.map((i) => i.href)]),
+        ...groups.flatMap((g) => [g.hub, ...g.items.map((i) => i.href)]),
         ...tabsFor(user).map((t) => t.root)
       ];
       for (const href of hrefs) if (!allowed(u(href), user)) failures.push(`${show(user)} ${href}`);

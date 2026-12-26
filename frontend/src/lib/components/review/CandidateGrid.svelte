@@ -63,7 +63,6 @@
       title="Couldn't load candidates"
       detail={error}
       retrying={loading}
-      announceChannel="tag-review-detail-error"
       onRetry={() => onretry?.()}
     />
   {:else if loading && candidates.length === 0}
@@ -126,7 +125,6 @@
     title="Couldn't load candidates"
     detail={error}
     retrying={loading}
-    announceChannel="tag-review-detail-error"
     onRetry={() => onretry?.()}
   />
 {:else if loading && candidates.length === 0}

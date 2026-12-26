@@ -799,7 +799,7 @@
   border-top: 1px dashed var(--mh-tray-rule);
 }
 
-/* ── Panels: menus, sheets, dialogs and cards are molded bodies ─────────────────────────────── */
+/* ── Panels: menus, sheets and dialogs are molded bodies ─────────────────────────────── */
 
 :root[data-mh-skin='hardware']
   :is(
@@ -835,23 +835,6 @@
 :root[data-mh-skin='hardware'] [data-slot='dropdown-menu-separator'] {
   background: none;
   border-top: 1px dashed var(--mh-lcd-rule);
-}
-/* A card is a plate recessed into the body. */
-:root[data-mh-skin='hardware'] [data-slot='card'] {
-  border: 0;
-  border-radius: 18px;
-  background: var(--surface-sunken);
-  box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / 0.09),
-    inset 0 0 0 1px rgb(0 0 0 / 0.05),
-    0 1px 0 rgb(255 255 255 / 0.7);
-}
-:root[data-mh-skin='hardware'].dark [data-slot='card'],
-:root[data-mh-skin='hardware'] .mh-np[data-mh-tv-on] [data-slot='card'] {
-  box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / 0.5),
-    inset 0 0 0 1px rgb(0 0 0 / 0.4),
-    0 1px 0 rgb(255 255 255 / 0.04);
 }
 
 /* ── Fields: a small tray you type into ─────────────────────────────────────────────────────── */
@@ -905,31 +888,6 @@
     inset 0 1px 0 #fff,
     0 0 0 1px rgb(0 0 0 / 0.3),
     0 2px 2px rgb(0 0 0 / 0.3);
-}
-
-/* ── Slider: a fader cap in a black groove ──────────────────────────────────────────────────── */
-
-:root[data-mh-skin='hardware'] [data-slot='slider-track'] {
-  background: var(--mh-groove);
-  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5);
-  border-radius: 3px;
-}
-:root[data-mh-skin='hardware'] [data-slot='slider-range'] {
-  background: transparent;
-}
-:root[data-mh-skin='hardware'] [data-slot='slider-thumb'] {
-  width: 14px;
-  height: 22px;
-  border-radius: 4px;
-  border: 0;
-  background:
-    repeating-linear-gradient(90deg, transparent 0 4px, rgb(0 0 0 / 0.14) 4px 5px) center / 9px 12px
-      no-repeat,
-    linear-gradient(180deg, #fefefd, #e2e1db);
-  box-shadow:
-    inset 0 1px 0 #fff,
-    0 0 0 1px rgb(0 0 0 / 0.18),
-    0 2px 3px rgb(0 0 0 / 0.3);
 }
 
 /* ── Progress: an LED bar graph ──────────────────────────────────────────────────────────────── */

@@ -915,7 +915,6 @@
               keepMounted={false}
               loadingAnnouncement="Loading lyrics…"
               errorAnnouncement="Couldn’t load lyrics."
-              announceChannel="share-lyrics"
             >
               {#snippet children(LyricsPanelView)}
                 {#key activeTrack.id}
@@ -991,7 +990,6 @@
           keepMounted={false}
           loadingAnnouncement="Loading video…"
           errorAnnouncement="Couldn’t load video player."
-          announceChannel="share-video"
         >
           {#snippet children(VideoWatchTabView)}
             <VideoWatchTabView

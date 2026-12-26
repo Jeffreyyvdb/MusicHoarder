@@ -45,7 +45,7 @@ public sealed class SyncIngestService(
 
         var remoteScore = AudioQuality.Score(existing);
 
-        // A duplicate-flagged row is never built or served (see SongMetadata.IsReadyForBuild), so
+        // A duplicate-flagged row is never built or served (see LibraryBuildQuery), so
         // there is nothing here worth upgrading or byte-repairing — but the track IS present, and
         // saying so is what settles the pusher's outbox instead of re-offering the file forever.
         if (existing.IsDuplicate)

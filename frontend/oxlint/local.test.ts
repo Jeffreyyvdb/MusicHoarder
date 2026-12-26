@@ -231,31 +231,11 @@ describe('no-silent-fetch-catch inline disable directives', () => {
 });
 
 tester.run('no-substring-search', rules['no-substring-search'], {
-  valid: [
-    'const hit = matchesQuery(query, row.name, row.path);',
-    'const has = row.name.includes(q);',
-    'const lower = row.name.toLowerCase();'
-  ],
+  valid: ['const has = row.name.includes(q);', 'const lower = row.name.toLowerCase();'],
   invalid: [
     { code: 'const hit = row.name.toLowerCase().includes(q);', errors: 1 },
     { code: 'const hit = row.name.toLocaleLowerCase().includes(q.toLowerCase());', errors: 1 },
     { code: 'const hit = (row.email ?? "").toLowerCase()?.includes(q);', errors: 1 }
-  ]
-});
-
-tester.run('no-match-in-filter', rules['no-match-in-filter'], {
-  valid: [
-    'const hit = matchesQuery(query, row.name);',
-    'const rows = filterBySearch(index, searchTerms(query));',
-    'const rows = list.filter((row) => row.ok);'
-  ],
-  invalid: [
-    { code: 'const rows = list.filter((p) => matchesQuery(query, p.name));', errors: 1 },
-    {
-      code: 'const rows = list.filter(function (p) { return matchesQuery(q, p.a, p.b); });',
-      errors: 1
-    },
-    { code: 'const hit = list.some((p) => p.ok && matchesQuery(q, p.name));', errors: 1 }
   ]
 });
 
@@ -352,19 +332,14 @@ describe('search rules in .svelte markup', () => {
     '  const rows = list.filter((r) => r.ok);',
     '</script>',
     '',
-    '{#each rows.filter((r) => matchesQuery(query, r.name)) as row}{row.name}{/each}',
     '{#each rows.filter((r) => r.name.toLowerCase().includes(q)) as row}{row.name}{/each}',
-    '{#each filterBySearch(index, searchTerms(query)) as row}{row.name}{/each}',
-    '{#if matchesQuery(query, title)}<p>{title}</p>{/if}'
+    '{#each filterBySearch(index, searchTerms(query)) as row}{row.name}{/each}'
   ].join('\n');
 
-  it('reports a matchesQuery list filter and a lowercase-includes search in markup', () => {
+  it('reports a lowercase-includes search in markup', () => {
     expect(
       checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
-    ).toEqual([
-      'Row.svelte:5:8: local(no-match-in-filter)',
-      'Row.svelte:6:27: local(no-substring-search)'
-    ]);
+    ).toEqual(['Row.svelte:5:27: local(no-substring-search)']);
   });
 });
 

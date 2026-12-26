@@ -524,7 +524,6 @@
             keepMounted={false}
             errorMessage={null}
             errorAnnouncement="Couldn’t load this song."
-            announceChannel="song-detail-catalog-error"
           >
             {#snippet children(CatalogTrackPanelView)}
               <CatalogTrackPanelView
@@ -538,7 +537,6 @@
               <SheetStatusNotice
                 kind="loading"
                 message="Loading track…"
-                announceChannel="song-detail-loading"
                 class="h-full py-0"
                 spinnerClass="motion-reduce:animate-none"
               />
@@ -602,7 +600,6 @@
             kind="loading"
             message="Loading track…"
             announce={songDetail.isOpen}
-            announceChannel="song-detail-loading"
             class="h-full py-0"
           />
         {/if}

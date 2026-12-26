@@ -445,7 +445,6 @@
           <SheetStatusNotice
             kind="loading"
             message="Loading quality rollups…"
-            announceChannel="quality-rollups-loading"
             class="text-body md:text-nav"
           />
         {:else if overview && lib}

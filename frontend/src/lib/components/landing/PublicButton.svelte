@@ -114,12 +114,8 @@
     data-slot="button"
     data-variant={variant}
     class={classes}
-    href={disabled || busy ? undefined : href}
-    aria-disabled={disabled || busy ? 'true' : undefined}
-    aria-busy={busy ? 'true' : undefined}
-    role={disabled || busy ? 'link' : undefined}
-    tabindex={busy ? 0 : disabled ? -1 : undefined}
-    onclick={disabled || busy ? suppressClick : onclick}
+    {href}
+    {onclick}
     {...restProps}
   >
     {@render children?.()}

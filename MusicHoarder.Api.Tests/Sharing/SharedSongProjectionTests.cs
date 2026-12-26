@@ -37,7 +37,7 @@ public class SharedSongProjectionTests(ITestOutputHelper output)
             .ToArray();
 
     [Fact]
-    public async Task BuildAsync_matches_SharedSongRowDto_From_across_all_fields_lyrics_and_is_built_cases()
+    public async Task BuildAsync_fills_every_field_across_lyrics_and_is_built_cases()
     {
         var options = NewInMemoryOptions();
         var indexedAt = new DateTime(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc);
@@ -266,7 +266,7 @@ public class SharedSongProjectionTests(ITestOutputHelper output)
         var actualById = actualRows.ToDictionary(r => r.Id);
         foreach (var song in songs)
         {
-            var expected = SharedSongRowDto.From(
+            var expected = ExpectedRow(
                 song,
                 TestUsers.OwnerId,
                 hasMusicVideo: song.Id == 1,
@@ -957,4 +957,51 @@ public class SharedSongProjectionTests(ITestOutputHelper output)
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseNpgsql("Host=unused")
             .Options);
+
+    private static SharedSongRowDto ExpectedRow(
+        SongMetadata song,
+        Guid sharedByUserId,
+        bool hasMusicVideo,
+        UserSongState? state) => new()
+        {
+            Id = song.Id,
+            FileName = song.FileName,
+            Extension = song.Extension,
+            FileSizeBytes = song.FileSizeBytes,
+            Artist = song.Artist,
+            Artists = song.Artists,
+            AlbumArtist = song.AlbumArtist,
+            Album = song.Album,
+            Title = song.Title,
+            Year = song.Year,
+            TrackNumber = song.TrackNumber,
+            DiscNumber = song.DiscNumber,
+            DurationSeconds = song.DurationSeconds ?? song.DurationMs / 1000,
+            DurationMs = song.DurationMs,
+            Bitrate = song.Bitrate,
+            ReplayGainTrackGain = song.ReplayGainTrackGain,
+            ReplayGainTrackPeak = song.ReplayGainTrackPeak,
+            ReplayGainAlbumGain = song.ReplayGainAlbumGain,
+            ReplayGainAlbumPeak = song.ReplayGainAlbumPeak,
+            Genre = song.Genre,
+            ReleaseDate = song.ReleaseDate,
+            OriginalReleaseDate = song.OriginalReleaseDate,
+            Label = song.Label,
+            MusicBrainzId = song.MusicBrainzId,
+            MusicBrainzReleaseId = song.MusicBrainzReleaseId,
+            Isrc = song.Isrc,
+            SpotifyId = song.SpotifyId,
+            HasCoverArt = song.HasCoverArt,
+            HasSyncedLyrics = !string.IsNullOrWhiteSpace(song.DisplaySyncedLyrics),
+            HasPlainLyrics = !string.IsNullOrWhiteSpace(song.DisplayPlainLyrics),
+            IsInstrumental = song.ShowsAsInstrumental,
+            HasMusicVideo = hasMusicVideo,
+            AcquiredAtUtc = song.AcquiredAtUtc ?? song.IndexedAtUtc,
+            IsBuilt = song.LibraryBuildStatus == LibraryBuildStatus.Done
+                && (!string.IsNullOrWhiteSpace(song.DestinationPath) || song.AudioAssetId != null),
+            SharedByUserId = sharedByUserId,
+            LikedAtUtc = state?.LikedAtUtc,
+            PlayCount = state?.PlayCount ?? 0,
+            LastPlayedAtUtc = state?.LastPlayedAtUtc,
+        };
 }

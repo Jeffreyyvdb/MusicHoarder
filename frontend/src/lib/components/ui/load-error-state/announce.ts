@@ -4,7 +4,6 @@ export type LoadErrorAnnouncementInput = {
   announce: boolean;
   title: string;
   detail?: string | null;
-  channel?: string;
 };
 
 export function formatLoadErrorAnnouncement(title: string, detail?: string | null): string {
@@ -18,12 +17,10 @@ export function formatLoadErrorAnnouncement(title: string, detail?: string | nul
 export function announceLoadError({
   announce,
   title,
-  detail,
-  channel
+  detail
 }: LoadErrorAnnouncementInput): boolean {
   if (!announce) return false;
   return liveAnnouncer.announce(formatLoadErrorAnnouncement(title, detail), {
-    politeness: 'assertive',
-    channel
+    politeness: 'assertive'
   });
 }

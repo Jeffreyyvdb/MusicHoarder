@@ -171,16 +171,10 @@ export function videoClipEndedAnnouncement(): string {
   return 'Clip ended — song continues.';
 }
 
-export function musicVideoAuditAnnouncement(
-  audit: {
-    measured: number;
-    staticCount: number;
-    staticBytes: number;
-    totalBytes: number;
-    more?: boolean;
-  },
-  reclaimedBytes = 0
-): string {
+export function musicVideoAuditAnnouncement(audit: {
+  measured: number;
+  staticCount: number;
+}): string {
   if (audit.measured === 0) {
     return 'No stored videos could be measured.';
   }
@@ -189,9 +183,7 @@ export function musicVideoAuditAnnouncement(
     return `Scanned ${checked}: no still-image videos found.`;
   }
   const stillLabel = audit.staticCount === 1 ? 'still image' : 'still images';
-  const reclaimedPart =
-    reclaimedBytes > 0 ? `, ${Math.round(reclaimedBytes / 1024 / 1024)} MB reclaimed` : '';
-  return `Scanned ${checked}: ${audit.staticCount} ${stillLabel} found${reclaimedPart}.`;
+  return `Scanned ${checked}: ${audit.staticCount} ${stillLabel} found.`;
 }
 
 export function qualityListAnnouncement(shown: number, total: number | null): string {

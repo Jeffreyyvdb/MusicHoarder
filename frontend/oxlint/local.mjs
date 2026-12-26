@@ -114,19 +114,6 @@ const noSubstringSearch = restrictedSyntax(
   ]
 );
 
-// matchesQuery folds every field on every call, so inside a list filter it re-normalises the
-// whole list on each keystroke. A list filter indexes once and filters by terms.
-export const matchInFilterMessage =
-  'Do not call `matchesQuery` inside a list filter: it re-folds every field of every row on each keystroke. Build `indexForSearch(rows, fieldsOf)` once in a `$derived` and filter with `filterBySearch(index, searchTerms(query))` (#lib/search/match.ts).';
-
-const noMatchInFilter = restrictedSyntax('Disallow matchesQuery inside a list filter callback.', [
-  {
-    selector:
-      "CallExpression[callee.property.name=/^(filter|find|some|every)$/] > :matches(ArrowFunctionExpression, FunctionExpression) CallExpression[callee.name='matchesQuery']",
-    message: matchInFilterMessage
-  }
-]);
-
 // vitest reuses each worker across test files (isolate: false), so an assignment to a global or
 // to process.env leaks into whichever file runs next. Only the vi.stub* helpers are undone.
 const globalRoots = '/^(globalThis|window|global)$/';
@@ -587,7 +574,6 @@ const local = {
     'no-goto-replace': noGotoReplace,
     'no-role-branch': noRoleBranch,
     'no-substring-search': noSubstringSearch,
-    'no-match-in-filter': noMatchInFilter,
     'no-global-assignment-in-tests': noGlobalAssignmentInTests,
     'no-class-opacity': noClassOpacity,
     'no-px-font-size': noPxFontSize,

@@ -1798,7 +1798,7 @@ public class WishlistServiceTests
         public Task<IReadOnlyList<DeezerArtistRelease>?> GetArtistReleasesAsync(string artistId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>([]);
         public Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default) => Task.FromResult<DeezerAlbumDetail?>(null);
         public Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default) => Task.FromResult(Playlist);
-        public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default) =>
+        public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default) =>
             Task.FromResult(new DeezerPlaylistTracksResult(Tracks, IsComplete: true));
     }
 
