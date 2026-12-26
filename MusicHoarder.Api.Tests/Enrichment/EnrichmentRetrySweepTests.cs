@@ -723,7 +723,7 @@ public class EnrichmentRetrySweepTests
         });
 
         return new EnrichmentBackgroundService(
-            new SimpleScopeFactory(db),
+            new FixedScopeFactory(db),
             new JobManager(),
             new EnrichmentProgressTracker(),
             channel,
@@ -748,7 +748,7 @@ public class EnrichmentRetrySweepTests
         });
 
         return new EnrichmentBackgroundService(
-            new SimpleScopeFactory(db),
+            new FixedScopeFactory(db),
             jobs ?? new JobManager(),
             new EnrichmentProgressTracker(),
             new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker()),
@@ -806,22 +806,5 @@ public class EnrichmentRetrySweepTests
 
         public Task<bool> RecheckLyricsForSongAsync(int songId, bool force = false, CancellationToken ct = default)
             => Task.FromResult(false);
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SimpleScope(new SimpleProvider(db));
-    }
-
-    private sealed class SimpleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class SimpleProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 }

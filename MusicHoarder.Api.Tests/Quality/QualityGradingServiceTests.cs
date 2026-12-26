@@ -226,7 +226,7 @@ public class QualityGradingServiceTests
         var opts = new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = "test/model" });
         var factory = new QualityDossierFactory(new FixedResolver(), opts);
         return new QualityGradingService(
-            new SimpleScopeFactory(db), client, factory, opts,
+            new FixedScopeFactory(db), client, factory, opts,
             NullLogger<QualityGradingService>.Instance);
     }
 
@@ -260,7 +260,7 @@ public class QualityGradingServiceTests
             });
 
         var svc = new QualityGradingService(
-            new SimpleScopeFactory(db), chatClient, factory, monitor,
+            new FixedScopeFactory(db), chatClient, factory, monitor,
             NullLogger<QualityGradingService>.Instance);
 
         var result = await svc.GradeSongAsync(song.Id);
@@ -315,20 +315,5 @@ public class QualityGradingServiceTests
     private sealed class FixedResolver : IDestinationPathResolver
     {
         public string ResolvePath(SongMetadata song) => "/dest/preview.mp3";
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

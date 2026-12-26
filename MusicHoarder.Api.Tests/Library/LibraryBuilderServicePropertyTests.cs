@@ -89,7 +89,7 @@ public class LibraryBuilderServicePropertyTests
             NullLogger<AlbumCoverWriter>.Instance);
 
         return new LibraryBuilderService(
-            new SingleScopeFactory(db, tagWriter),
+            new FixedScopeFactory(db, tagWriter),
             new DestinationPathResolver(options),
             fileSystem,
             new LibraryDestinationCleaner(fileSystem),
@@ -124,30 +124,6 @@ public class LibraryBuilderServicePropertyTests
     private sealed class NoOpTrackSyncEnqueuer : MusicHoarder.Api.Sync.ITrackSyncEnqueuer
     {
         public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
-
-    private sealed class SingleScopeFactory(MusicHoarderDbContext db, ILibraryTagWriter tagWriter) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SingleScope(new SingleScopeProvider(db, tagWriter));
-    }
-
-    private sealed class SingleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-
-        public void Dispose()
-        {
-        }
-    }
-
-    private sealed class SingleScopeProvider(MusicHoarderDbContext db, ILibraryTagWriter tagWriter) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            if (serviceType == typeof(ILibraryTagWriter)) return tagWriter;
-            return null;
-        }
     }
 
     private const string Folder = "/dest/Artist/2026 - Album";

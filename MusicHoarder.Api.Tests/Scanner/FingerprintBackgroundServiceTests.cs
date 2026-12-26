@@ -152,7 +152,7 @@ public sealed class FingerprintBackgroundServiceTests : IDisposable
     {
         var jobManager = new JobManager();
         return new FingerprintBackgroundService(
-            new TestScopeFactory(db),
+            new FixedScopeFactory(db),
             jobManager,
             new FingerprintProgressTracker(),
             fpcalc,
@@ -206,22 +206,5 @@ public sealed class FingerprintBackgroundServiceTests : IDisposable
                 ? FpcalcOutcome.Success(new FpcalcResult(200, "AQAA"))
                 : FpcalcOutcome.Failure("exited 3: Error reading from the audio source (Invalid data found when processing input)"));
         }
-    }
-
-    private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new TestScope(new TestServiceProvider(db));
-    }
-
-    private sealed class TestScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class TestServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 }

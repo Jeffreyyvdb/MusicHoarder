@@ -824,7 +824,7 @@ public class SpotifyLibraryComparisonServiceTests
         ITrackSyncEnqueuer? trackSync = null,
         bool autoLike = true)
     {
-        var scopeFactory = new TestScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var logger = NullLogger<SpotifyLibraryComparisonService>.Instance;
         var options = Microsoft.Extensions.Options.Options.Create(new SpotifyOptions { AutoLikeMatchedSongs = autoLike });
         return new SpotifyLibraryComparisonService(
@@ -911,23 +911,6 @@ public class SpotifyLibraryComparisonServiceTests
         public Task SaveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task RemoveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
-    }
-
-    private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new TestScope(new TestServiceProvider(db));
-    }
-
-    private sealed class TestScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class TestServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 
     #endregion

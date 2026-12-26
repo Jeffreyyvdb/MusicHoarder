@@ -367,7 +367,7 @@ public class CanonicalAlbumFetchServiceTests
             DestinationDirectory = "/dest",
         });
         return new CanonicalAlbumFetchService(
-            new SimpleScopeFactory(db), providers, options, NullLogger<CanonicalAlbumFetchService>.Instance);
+            new FixedScopeFactory(db), providers, options, NullLogger<CanonicalAlbumFetchService>.Instance);
     }
 
     private static SongMetadata MatchedSong(
@@ -395,22 +395,5 @@ public class CanonicalAlbumFetchServiceTests
         public bool IsEnabled(MusicEnricherOptions options) => true;
         public Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
             => Task.FromResult(fetch(query));
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SimpleScope(new SimpleProvider(db));
-    }
-
-    private sealed class SimpleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class SimpleProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 }

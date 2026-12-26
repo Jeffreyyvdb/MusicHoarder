@@ -282,7 +282,7 @@ public class ProviderApplicabilityTests
                 Provider("YeTracker", canHandle: false),
                 Provider("Deezer", canHandle: true),
             ];
-            var scopes = new DbScopeFactory(db);
+            var scopes = new FixedScopeFactory(db);
             Metrics = new PipelineMetrics(_meterFactory);
             Channel = new EnrichmentPipelineChannel(_jobs, new EnrichmentProgressTracker());
             var registry = new StaticProviderRegistry()
@@ -375,12 +375,4 @@ public class ProviderApplicabilityTests
                 ? DateTime.UtcNow.AddDays(retryDue ? -1 : 30)
                 : null,
         });
-
-    private sealed class DbScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider
-    {
-        public IServiceScope CreateScope() => this;
-        public IServiceProvider ServiceProvider => this;
-        public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        public void Dispose() { }
-    }
 }

@@ -2063,7 +2063,7 @@ public class EnrichmentOrchestratorTests
     {
         var opts = CreateOptions();
         var matchValidator = new AcoustIdMatchValidator();
-        var scopeFactory = new OrchestratorScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
 
         var acoustIdProvider = new AcoustIdEnrichmentProvider(
             acoustIdService, matchValidator,
@@ -2096,7 +2096,7 @@ public class EnrichmentOrchestratorTests
         IAppleMusicLyricsService? appleService = null)
     {
         opts ??= CreateOptions();
-        var scopeFactory = new OrchestratorScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var registry = CreateProviderRegistry(providerList, opts.Value);
         var lyricsFetcher = CreateLyricsFetcher(
             registry,
@@ -2230,28 +2230,5 @@ public class EnrichmentOrchestratorTests
         public bool CanHandle(SongMetadata song) => canHandle(song);
         public Task<ProviderOutcome> TryEnrichAsync(SongMetadata song, CancellationToken ct = default)
             => enrich(song, ct);
-    }
-
-    private sealed class OrchestratorScopeFactory(
-        MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() =>
-            new SimpleScope(new SimpleServiceProvider(db));
-    }
-
-    private sealed class SimpleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class SimpleServiceProvider(
-        MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            return null;
-        }
     }
 }

@@ -2086,7 +2086,7 @@ public class LibraryBuilderServiceTests
         IDestinationPathResolver pathResolver = new DestinationPathResolver(options);
         if (wrapPathResolver is not null)
             pathResolver = wrapPathResolver(pathResolver);
-        var scopeFactory = scopeFactoryOverride ?? new SingleScopeFactory(db, tagWriter);
+        var scopeFactory = scopeFactoryOverride ?? new FixedScopeFactory(db, tagWriter);
 
         var cleaner = new LibraryDestinationCleaner(fileSystem);
 
@@ -2362,12 +2362,6 @@ public class LibraryBuilderServiceTests
         }
     }
 
-    private sealed class SingleScopeFactory(MusicHoarderDbContext db, ILibraryTagWriter tagWriter)
-        : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SingleScope(new SingleScopeProvider(db, tagWriter));
-    }
-
     // Hands out the shared context, but from the SECOND scope onward first applies a mutation —
     // modeling another actor changing rows after the builder selected its candidates and ran its
     // guards (scope 1: candidate query) but before ProcessTrackAsync re-reads them (scope 2+).
@@ -2383,16 +2377,7 @@ public class LibraryBuilderServiceTests
             {
                 mutate(db);
             }
-            return new SingleScope(new SingleScopeProvider(db, tagWriter));
-        }
-    }
-
-    private sealed class SingleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-
-        public void Dispose()
-        {
+            return new FixedScopeFactory(db, tagWriter);
         }
     }
 

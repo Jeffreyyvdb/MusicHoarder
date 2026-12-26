@@ -94,20 +94,12 @@ public class EnrichmentOrchestratorPropertyTests
             .Register(ProviderModuleIds.EnrichmentSpotify, ProviderCategory.Enrichment, 200, o.EnableSpotifyApiProvider)
             .Register(ProviderModuleIds.EnrichmentTracker, ProviderCategory.Enrichment, 300, o.EnableTrackerProvider);
         return new EnrichmentOrchestrator(
-            new SingleContextScopeFactory(db),
+            new FixedScopeFactory(db),
             providers,
             options,
             TestPipelineMetrics.Create(),
             NullLogger<EnrichmentOrchestrator>.Instance,
             registry,
             new LyricsFetcher([], registry));
-    }
-
-    private sealed class SingleContextScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider
-    {
-        public IServiceScope CreateScope() => this;
-        public IServiceProvider ServiceProvider => this;
-        public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        public void Dispose() { }
     }
 }

@@ -110,7 +110,7 @@ public class AlbumGradingSweepTests
 
     private static AlbumGradingBackgroundService NewService(MusicHoarderDbContext db, AlbumGradingChannel channel) =>
         new(
-            new SimpleScopeFactory(db), channel, new AlbumGradingProgressTracker(),
+            new FixedScopeFactory(db), channel, new AlbumGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!,
             new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
             NullLogger<AlbumGradingBackgroundService>.Instance);
@@ -155,20 +155,5 @@ public class AlbumGradingSweepTests
             GradedAtUtc = gradedAt,
         });
         db.SaveChanges();
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

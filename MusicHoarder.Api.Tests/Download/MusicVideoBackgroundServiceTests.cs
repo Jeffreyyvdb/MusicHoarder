@@ -29,7 +29,7 @@ public class MusicVideoBackgroundServiceTests
     };
 
     private static MusicVideoBackgroundService Worker(MusicHoarderDbContext db, MusicVideoChannel channel) =>
-        new(new SingleContextScopeFactory(db), channel, downloader: null!, fileAnalyzer: null!, httpClientFactory: null!,
+        new(new FixedScopeFactory(db), channel, downloader: null!, fileAnalyzer: null!, httpClientFactory: null!,
             NullLogger<MusicVideoBackgroundService>.Instance);
 
     [Fact]
@@ -107,21 +107,5 @@ public class MusicVideoBackgroundServiceTests
         await db.SaveChangesAsync();
 
         Assert.True(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, default));
-    }
-
-    private sealed class SingleContextScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

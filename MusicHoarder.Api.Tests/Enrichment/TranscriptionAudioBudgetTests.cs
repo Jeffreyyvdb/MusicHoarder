@@ -205,12 +205,3 @@ internal static class TestBudget
             new MutableOptionsMonitor<LyricsTimingOptions>(options ?? new LyricsTimingOptions()),
             NullLogger<TranscriptionAudioBudget>.Instance);
 }
-
-/// <summary>Hands every scope the same context, so a test can see what a scoped service wrote.</summary>
-internal sealed class FixedScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider
-{
-    public IServiceScope CreateScope() => this;
-    public IServiceProvider ServiceProvider => this;
-    public void Dispose() { }
-    public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-}

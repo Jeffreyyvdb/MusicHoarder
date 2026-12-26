@@ -571,26 +571,6 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         }
     }
 
-    private sealed class FixedScopeFactory(
-        MusicHoarderDbContext db,
-        IFileSystem fs,
-        ICoverArtResolver resolver,
-        IAlbumCoverWriter writer) : IServiceScopeFactory, IServiceScope, IServiceProvider
-    {
-        public IServiceScope CreateScope() => this;
-        public IServiceProvider ServiceProvider => this;
-        public void Dispose() { }
-
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            if (serviceType == typeof(IFileSystem)) return fs;
-            if (serviceType == typeof(ICoverArtResolver)) return resolver;
-            if (serviceType == typeof(IAlbumCoverWriter)) return writer;
-            return null;
-        }
-    }
-
     private sealed class CountingSweepFileSystem : MockFileSystem
     {
         private readonly ThreadLocal<int> _depth = new(() => 0);

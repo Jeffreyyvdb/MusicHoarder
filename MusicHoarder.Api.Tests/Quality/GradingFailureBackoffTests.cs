@@ -204,7 +204,7 @@ public class GradingFailureBackoffTests
         MusicHoarderDbContext db, QualityGradingChannel channel, QualityGradingProgressTracker tracker,
         IQualityGradingService grader, QualityGradingOptions opts) =>
         new(
-            new SimpleScopeFactory(db), channel, tracker, grader,
+            new FixedScopeFactory(db), channel, tracker, grader,
             new StubRuntimeSettings(), new OwnerLookupService(),
             new MutableOptionsMonitor<QualityGradingOptions>(opts), NullLogger<QualityGradingBackgroundService>.Instance);
 
@@ -212,7 +212,7 @@ public class GradingFailureBackoffTests
         MusicHoarderDbContext db, AlbumGradingChannel channel, AlbumGradingProgressTracker tracker,
         IAlbumGradingService grader, QualityGradingOptions opts) =>
         new(
-            new SimpleScopeFactory(db), channel, tracker, grader,
+            new FixedScopeFactory(db), channel, tracker, grader,
             new StubRuntimeSettings(), new MutableOptionsMonitor<QualityGradingOptions>(opts),
             NullLogger<AlbumGradingBackgroundService>.Instance);
 
@@ -342,22 +342,5 @@ public class GradingFailureBackoffTests
     {
         public Task<EnrichmentSnapshot?> CaptureAsync(Guid ownerId, SnapshotTrigger trigger, string? triggerLabel, CancellationToken ct = default)
             => Task.FromResult<EnrichmentSnapshot?>(null);
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db
-                : serviceType == typeof(IEnrichmentSnapshotService) ? new NoOpSnapshotService()
-                : null;
-        }
     }
 }

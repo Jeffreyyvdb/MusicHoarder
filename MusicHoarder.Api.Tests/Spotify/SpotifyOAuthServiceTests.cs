@@ -733,7 +733,7 @@ public class SpotifyOAuthServiceTests
         HttpMessageHandler? handler = null,
         IOptions<SpotifyOptions>? spotifyOptions = null)
     {
-        var scopeFactory = new SpotifyScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var httpClient = new HttpClient(handler ?? new FakeHttpHandler(HttpStatusCode.OK, "{}"));
         var logger = NullLogger<SpotifyOAuthService>.Instance;
         spotifyOptions ??= Microsoft.Extensions.Options.Options.Create(new SpotifyOptions());
@@ -760,25 +760,5 @@ public class SpotifyOAuthServiceTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => sendAsync(request, cancellationToken);
-    }
-
-    private sealed class SpotifyScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SimpleScope(new SimpleServiceProvider(db));
-    }
-
-    private sealed class SimpleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class SimpleServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            return null;
-        }
     }
 }

@@ -55,7 +55,7 @@ public class SpotifyApiServicePropertyTests
 
     private static SpotifyApiService Service(MusicHoarderDbContext db, HttpMessageHandler apiHandler)
     {
-        var scopeFactory = new ScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var ownerLookup = new TestOwnerLookupService();
         var oauth = new SpotifyOAuthService(
             scopeFactory, new HttpClient(new Scripted(200)), ownerLookup,
@@ -81,21 +81,5 @@ public class SpotifyApiServicePropertyTests
                 Content = new StringContent(status == HttpStatusCode.OK ? Empty : "{}", System.Text.Encoding.UTF8, "application/json"),
             });
         }
-    }
-
-    private sealed class ScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-    }
-
-    private sealed class Scope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 }

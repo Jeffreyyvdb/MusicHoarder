@@ -118,7 +118,7 @@ public class RuntimeSettingsServiceTests
     private static RuntimeSettingsService CreateService(
         MusicHoarderDbContext db, bool qualityEnabledDefault, bool? autoSyncConfigured = null,
         bool autoDownloadMusicVideosConfigured = false, bool automaticExplicitUpgradesConfigured = true) =>
-        new(new SimpleScopeFactory(db),
+        new(new FixedScopeFactory(db),
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
@@ -128,19 +128,4 @@ public class RuntimeSettingsServiceTests
             }),
             new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = qualityEnabledDefault }),
             new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }));
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
-    }
 }

@@ -483,7 +483,7 @@ public class DuplicateDetectionServiceTests
         IFingerprintSimilarityGate? gate = null,
         MusicEnricherOptions? options = null)
     {
-        var scopeFactory = new TestScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         return new DuplicateDetectionService(
             scopeFactory,
             new DuplicateCandidateGenerator(NullLogger<DuplicateCandidateGenerator>.Instance),
@@ -544,25 +544,5 @@ public class DuplicateDetectionServiceTests
         }
 
         public double Similarity(uint[] a, uint[] b) => similarity;
-    }
-
-    private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new TestScope(db);
-    }
-
-    private sealed class TestScope(MusicHoarderDbContext db) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = new TestServiceProvider(db);
-        public void Dispose() { }
-    }
-
-    private sealed class TestServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            return null;
-        }
     }
 }

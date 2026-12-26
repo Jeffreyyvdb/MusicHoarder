@@ -510,7 +510,7 @@ public class SpotifyApiEnrichmentProviderTests
             DestinationDirectory = "/d",
         });
         spotifyOpts ??= Microsoft.Extensions.Options.Options.Create(new SpotifyOptions());
-        var scopeFactory = new DbOnlyScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         return new SpotifyApiEnrichmentProvider(
             scopeFactory,
             catalog,
@@ -558,22 +558,5 @@ public class SpotifyApiEnrichmentProviderTests
 
         public Task<string?> SearchTrackIdByIsrcAsync(string clientId, string clientSecret, string isrc, CancellationToken ct = default)
             => Task.FromResult<string?>(null);
-    }
-
-    private sealed class DbOnlyScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-
-        private sealed class Scope(IServiceProvider sp) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = sp;
-            public void Dispose() { }
-        }
-
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

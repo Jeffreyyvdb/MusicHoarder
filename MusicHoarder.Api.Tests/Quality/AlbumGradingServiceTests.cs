@@ -200,7 +200,7 @@ public class AlbumGradingServiceTests
             DestinationDirectory = "/d",
         });
         return new AlbumGradingService(
-            new SimpleScopeFactory(db), client, new AlbumGradingDossierFactory(), new StubOwnerLookup(),
+            new FixedScopeFactory(db), client, new AlbumGradingDossierFactory(), new StubOwnerLookup(),
             enricher, new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = "test/model" }),
             NullLogger<AlbumGradingService>.Instance);
     }
@@ -238,7 +238,7 @@ public class AlbumGradingServiceTests
             });
 
         var svc = new AlbumGradingService(
-            new SimpleScopeFactory(db), chatClient, factory, new StubOwnerLookup(),
+            new FixedScopeFactory(db), chatClient, factory, new StubOwnerLookup(),
             enricher, monitor, NullLogger<AlbumGradingService>.Instance);
 
         var result = await svc.GradeAlbumAsync(albumId);
@@ -593,20 +593,5 @@ public class AlbumGradingServiceTests
     private sealed class StubOwnerLookup : IOwnerLookupService
     {
         public Guid OwnerUserId => WellKnownUsers.OwnerId;
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

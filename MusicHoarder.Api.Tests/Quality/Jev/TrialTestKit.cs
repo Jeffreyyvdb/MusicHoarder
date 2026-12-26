@@ -69,20 +69,6 @@ internal static class TrialTestKit
         GradedAtUtc = DateTime.UtcNow,
     };
 
-    public sealed class ScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
-    }
-
     public sealed class FixedResolver : IDestinationPathResolver
     {
         public string ResolvePath(SongMetadata song) => "/dest/preview.mp3";

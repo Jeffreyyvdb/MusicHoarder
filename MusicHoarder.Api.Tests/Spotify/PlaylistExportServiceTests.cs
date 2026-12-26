@@ -639,7 +639,7 @@ public class PlaylistExportServiceTests
                 _ => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
             });
 
-        var scopeFactory = new TestScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var owner = new TestOwnerLookupService();
         var innerComparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
@@ -703,7 +703,7 @@ public class PlaylistExportServiceTests
                 _ => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
             });
 
-        var scopeFactory = new TestScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var owner = new TestOwnerLookupService();
         var innerComparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
@@ -797,7 +797,7 @@ public class PlaylistExportServiceTests
     }
 
     internal static PlaylistExportService CreateService(MusicHoarderDbContext db, ISpotifyApiService api, string destinationRoot) =>
-        CreateService(new TestScopeFactory(db), api, destinationRoot);
+        CreateService(new FixedScopeFactory(db), api, destinationRoot);
 
     private static PlaylistExportService CreateService(IServiceScopeFactory scopeFactory, ISpotifyApiService api, string destinationRoot)
     {
@@ -865,23 +865,6 @@ public class PlaylistExportServiceTests
             return Task.FromResult(lookup?.Invoke(playlistId)
                 ?? new SpotifyPlaylistLookupResult(false, null, true, "not found"));
         }
-    }
-
-    private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new TestScope(new TestServiceProvider(db));
-    }
-
-    private sealed class TestScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class TestServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 
     internal sealed class TempDir : IDisposable

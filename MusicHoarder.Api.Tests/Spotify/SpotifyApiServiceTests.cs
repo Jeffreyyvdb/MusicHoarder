@@ -396,7 +396,7 @@ public class SpotifyApiServiceTests
         HttpMessageHandler? apiHandler = null,
         HttpMessageHandler? oauthHandler = null)
     {
-        var scopeFactory = new SpotifyScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var oauthHttpClient = new HttpClient(oauthHandler ?? new FakeHttpHandler(HttpStatusCode.OK, "{}"));
         var oauthLogger = NullLogger<SpotifyOAuthService>.Instance;
         var oauthOpts = Microsoft.Extensions.Options.Options.Create(new SpotifyOptions());
@@ -493,26 +493,6 @@ public class SpotifyApiServiceTests
             }
 
             return Task.FromResult(response);
-        }
-    }
-
-    private sealed class SpotifyScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SimpleScope(new SimpleServiceProvider(db));
-    }
-
-    private sealed class SimpleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class SimpleServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            return null;
         }
     }
 }

@@ -410,7 +410,7 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
     // --- helpers -----------------------------------------------------------------------------------
 
     private LibraryPlaylistExporter CreateExporter(MusicHoarderDbContext db) =>
-        CreateExporter(new SingleContextScopeFactory(db), new M3uPlaylistWriter());
+        CreateExporter(new FixedScopeFactory(db), new M3uPlaylistWriter());
 
     private LibraryPlaylistExporter CreateExporter(IServiceScopeFactory scopeFactory, IM3uPlaylistWriter writer) =>
         new(
@@ -461,14 +461,6 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
         LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
         IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
     };
-
-    private sealed class SingleContextScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider
-    {
-        public IServiceScope CreateScope() => this;
-        public IServiceProvider ServiceProvider => this;
-        public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        public void Dispose() { }
-    }
 
     private sealed class PerScopeInMemoryDbFactory(string dbName) : IServiceScopeFactory
     {

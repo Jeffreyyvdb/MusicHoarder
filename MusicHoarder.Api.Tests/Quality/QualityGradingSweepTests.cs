@@ -39,7 +39,7 @@ public class QualityGradingSweepTests
 
         var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
         var sut = new QualityGradingBackgroundService(
-            new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
+            new FixedScopeFactory(db), channel, new QualityGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
             new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
             NullLogger<QualityGradingBackgroundService>.Instance);
@@ -70,7 +70,7 @@ public class QualityGradingSweepTests
 
         var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
         var sut = new QualityGradingBackgroundService(
-            new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
+            new FixedScopeFactory(db), channel, new QualityGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
             new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
             NullLogger<QualityGradingBackgroundService>.Instance);
@@ -176,7 +176,7 @@ public class QualityGradingSweepTests
 
     private static QualityGradingBackgroundService NewService(MusicHoarderDbContext db, QualityGradingChannel channel) =>
         new(
-            new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
+            new FixedScopeFactory(db), channel, new QualityGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
             new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
             NullLogger<QualityGradingBackgroundService>.Instance);
@@ -226,20 +226,5 @@ public class QualityGradingSweepTests
             GradedAtUtc = gradedAt,
         });
         db.SaveChanges();
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

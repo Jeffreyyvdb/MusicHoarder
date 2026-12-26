@@ -98,12 +98,4 @@ public class SignInRoutePostTests
         await authenticate.InvokeAsync(http, provider.GetRequiredService<IAuthService>(), provider.GetRequiredService<ISessionCookieService>());
         return (http.Response.StatusCode, http.Response.Headers.SetCookie.Select(c => c!).ToArray());
     }
-
-    private sealed class TestHostEnvironment(string env) : Microsoft.Extensions.Hosting.IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = env;
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
 }
