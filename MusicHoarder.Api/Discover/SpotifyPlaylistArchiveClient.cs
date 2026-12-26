@@ -138,7 +138,7 @@ public sealed class SpotifyPlaylistArchiveClient(
                     ? uri.ToString()
                     : null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !caller.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException && !caller.IsCancellationRequested)
         {
             logger.LogDebug(ex, "No Spotify oEmbed cover for playlist {PlaylistId}", playlistId);
             return null;
@@ -160,7 +160,7 @@ public sealed class SpotifyPlaylistArchiveClient(
             await using var body = await response.Content.ReadAsStreamAsync(deadline.Token);
             return await ArchiveFormat.ParseTracksAsync(new BoundedReadStream(body, MaxArchiveJsonBytes), deadline.Token);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not read playlist {PlaylistId} from archive source {Source}", playlistId, baseUrl);
             return null;

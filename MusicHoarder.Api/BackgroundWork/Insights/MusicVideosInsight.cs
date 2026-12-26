@@ -93,7 +93,7 @@ public sealed class MusicVideosInsight(
         if (never > 0)
         {
             etaLabel = rate > 0
-                ? $"First pass through the library: {BackgroundText.Count(never)} songs never searched, at the last {RateWindowDays} days' rate of {BackgroundText.Count(rate)} searches a day."
+                ? $"First pass through the library: {BackgroundText.Count(never)} songs never searched, at the last {RateWindowDays} days' rate of {BackgroundText.Rate(rate)} searches a day."
                 : $"First pass through the library: {BackgroundText.Count(never)} songs never searched, and no searches in the last {RateWindowDays} days to estimate a rate from.";
         }
 

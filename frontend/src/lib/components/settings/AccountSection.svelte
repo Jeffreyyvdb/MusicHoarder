@@ -976,6 +976,7 @@
               placeholder={defaultPasskeyName(platform)}
               autocapitalize="words"
               enterkeyhint="done"
+              maxlength={100}
               bind:value={drafts.passkeyName}
               oninput={() => (passkeyError = null)}
               aria-invalid={passkeyError ? true : undefined}

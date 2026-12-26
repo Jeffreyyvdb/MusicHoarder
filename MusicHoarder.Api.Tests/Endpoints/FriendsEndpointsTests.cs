@@ -241,7 +241,7 @@ public class FriendsEndpointsTests
         public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
         public Task<PairingExchangeResult> ExchangePairingTokenAsync(string rawToken, string? expectedOrigin, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
         public Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, string? ip, CancellationToken ct) => throw new NotImplementedException();
+        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, CancellationToken ct) => throw new NotImplementedException();
         public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
     }
 

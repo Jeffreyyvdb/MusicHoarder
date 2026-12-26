@@ -40,8 +40,8 @@ public class DownloadBackgroundService(
     {
         var opts = options.Value;
         logger.LogInformation(
-            "Download background service started. Enabled={Enabled}, Provider={Provider}, Concurrency={Concurrency}",
-            opts.EnableWishlistDownloads, opts.DownloadProvider, opts.DownloadConcurrency);
+            "Download background service started. Enabled={Enabled}, Providers={Providers}, Concurrency={Concurrency}",
+            opts.EnableWishlistDownloads, string.Join(", ", DownloadProviderChain.Names(opts)), opts.DownloadConcurrency);
 
         var recoveryNeeded = true;
         var lastRecoveryUtc = DateTime.MinValue;
@@ -111,55 +111,69 @@ public class DownloadBackgroundService(
             CancellationToken jobToken;
             int pendingCount;
 
-            // Downloads land in the dedicated writable staging dir (not the read-only source mount).
-            // Ready = feature on + a directory configured that we can create + at least one enabled download provider.
-            var hasProvider = providerRegistry is null
-                || await providerRegistry.HasAnyEnabledAsync(ProviderCategory.Download, stoppingToken);
-            var ready = opts.EnableWishlistDownloads && hasProvider && EnsureDownloadDirectory(opts.DownloadDirectory);
-
-            if (jobManager.DownloadTriggers.TryRead(out var manualJobId))
+            Guid? claimedJobId = null;
+            try
             {
-                jobId = manualJobId;
-                jobToken = jobManager.GetCancellationToken(JobType.Download);
-                if (!ready)
+                // Downloads land in the dedicated writable staging dir (not the read-only source mount).
+                // Ready = feature on + a directory configured that we can create + at least one enabled download provider.
+                var hasProvider = providerRegistry is null
+                    || await providerRegistry.HasAnyEnabledAsync(ProviderCategory.Download, stoppingToken);
+                var ready = opts.EnableWishlistDownloads && hasProvider && EnsureDownloadDirectory(opts.DownloadDirectory);
+
+                if (jobManager.DownloadTriggers.TryRead(out var manualJobId))
                 {
-                    logger.LogInformation(
-                        "Download {JobId} skipped — {Reason}", jobId,
-                        !opts.EnableWishlistDownloads
-                            ? "wishlist downloads are disabled"
-                            : !hasProvider
-                                ? "all download providers are disabled in Settings"
-                                : "no writable download directory is configured");
-                    jobManager.SignalComplete(JobType.Download, jobId, cancelled: true);
-                    continue;
+                    claimedJobId = manualJobId;
+                    jobId = manualJobId;
+                    jobToken = jobManager.GetCancellationToken(JobType.Download);
+                    if (!ready)
+                    {
+                        logger.LogInformation(
+                            "Download {JobId} skipped — {Reason}", jobId,
+                            !opts.EnableWishlistDownloads
+                                ? "wishlist downloads are disabled"
+                                : !hasProvider
+                                    ? "all download providers are disabled in Settings"
+                                    : "no writable download directory is configured");
+                        jobManager.SignalComplete(JobType.Download, jobId, cancelled: true);
+                        continue;
+                    }
+                    pendingCount = await CountPendingAsync(stoppingToken);
                 }
-                pendingCount = await CountPendingAsync(stoppingToken);
+                else
+                {
+                    // No explicit trigger queued. Only auto-sweep Pending items in the background when the
+                    // feature is ready AND auto-download is enabled; otherwise wait for an explicit trigger
+                    // so the instance never fetches on its own (e.g. PR previews stay manual/opt-in, while
+                    // production auto-downloads for the owner). The auto-download flag is a runtime setting
+                    // (overlays MusicEnricher:AutoDownloadWishlist) so the owner can flip it from the UI.
+                    var autoDownload = (await runtimeSettings.GetAsync(stoppingToken)).AutoDownloadWishlist;
+                    var autoSweep = ready && autoDownload;
+                    pendingCount = autoSweep ? await CountPendingAsync(stoppingToken) : 0;
+
+                    if (!autoSweep || pendingCount == 0)
+                    {
+                        await WaitForWorkAsync(
+                            jobManager, TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken,
+                            providerRegistry, observedChange);
+                        continue;
+                    }
+
+                    jobId = Guid.NewGuid();
+                    if (!jobManager.TryRegisterAutoJob(JobType.Download, jobId, out jobToken))
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
+                        continue;
+                    }
+                }
             }
-            else
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
-                // No explicit trigger queued. Only auto-sweep Pending items in the background when the
-                // feature is ready AND auto-download is enabled; otherwise wait for an explicit trigger
-                // so the instance never fetches on its own (e.g. PR previews stay manual/opt-in, while
-                // production auto-downloads for the owner). The auto-download flag is a runtime setting
-                // (overlays MusicEnricher:AutoDownloadWishlist) so the owner can flip it from the UI.
-                var autoDownload = (await runtimeSettings.GetAsync(stoppingToken)).AutoDownloadWishlist;
-                var autoSweep = ready && autoDownload;
-                pendingCount = autoSweep ? await CountPendingAsync(stoppingToken) : 0;
-
-                if (!autoSweep || pendingCount == 0)
-                {
-                    await WaitForWorkAsync(
-                        jobManager, TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken,
-                        providerRegistry, observedChange);
-                    continue;
-                }
-
-                jobId = Guid.NewGuid();
-                if (!jobManager.TryRegisterAutoJob(JobType.Download, jobId, out jobToken))
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
-                    continue;
-                }
+                // The database can be away here as well; the next pass asks again.
+                logger.LogError(ex, "Looking for wishlist downloads failed");
+                if (claimedJobId is { } claimed)
+                    jobManager.SignalFailed(JobType.Download, claimed);
+                await Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
+                continue;
             }
 
             var runStarted = false;

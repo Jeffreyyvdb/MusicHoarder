@@ -287,7 +287,8 @@ public class StagedSourceReleaseService(
                     HasOtherOwnerSong = db.Songs.IgnoreQueryFilters().Any(
                         other => other.OwnerUserId != ownerId && other.DeletedAtUtc == null && other.SourcePath == sourcePath),
                 })
-                .FirstAsync(ct);
+                // Not cancellable: a stamped row must be finished or reverted.
+                .FirstAsync(CancellationToken.None);
             if (current.LibraryBuildStatus != LibraryBuildStatus.Done
                 || current.PreviousDestinationPath is not null
                 || current.DeletedAtUtc is not null

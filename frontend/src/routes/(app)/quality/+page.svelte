@@ -226,7 +226,7 @@
   const avgScore = $derived(lib?.averageScore ?? null);
   const headerMeta = $derived(
     lib
-      ? `${lib.graded.toLocaleString()} of ${overview?.gradeableTotal.toLocaleString()} graded · ${coveragePct}% coverage${avgScore != null ? ` · avg ${avgScore}` : ''}`
+      ? `${overview?.gradeableGradedCount.toLocaleString()} of ${overview?.gradeableTotal.toLocaleString()} graded · ${coveragePct}% coverage${avgScore != null ? ` · avg ${avgScore}` : ''}`
       : isLoading
         ? null
         : 'An AI grader checks each enrichment so you can benchmark the algorithm'

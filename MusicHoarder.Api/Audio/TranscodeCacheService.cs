@@ -1261,6 +1261,8 @@ public sealed class TranscodeCacheService(
         }
     }
 
+    private static readonly TimeSpan AbandonedTempAge = TimeSpan.FromHours(1);
+
     private async Task<long> RunEvictionPassAsync(CancellationToken ct)
     {
         if (OnBeforeEvictionScanAsync is { } beforeScan)
@@ -1290,8 +1292,13 @@ public sealed class TranscodeCacheService(
             if (ct.IsCancellationRequested)
                 return -1;
 
-            if (file.Contains(".tmp", StringComparison.OrdinalIgnoreCase))
+            if (Path.GetFileName(file).Contains(".tmp", StringComparison.OrdinalIgnoreCase))
+            {
+                // An encode writes all the time, so one this old belongs to a server that was killed.
+                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > AbandonedTempAge)
+                    TryDeleteFile(file);
                 continue;
+            }
             try
             {
                 var info = new FileInfo(file);

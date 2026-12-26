@@ -58,6 +58,13 @@ internal sealed class RunProgressCore
         Interlocked.Increment(ref _failed);
     }
 
+    /// <summary>Moves one item already processed from <paramref name="counter"/> to the failures.</summary>
+    public void TurnIntoFailed(ref int counter)
+    {
+        Interlocked.Decrement(ref counter);
+        Interlocked.Increment(ref _failed);
+    }
+
     public void Complete(Guid runId)
     {
         if (_runId != runId) return;

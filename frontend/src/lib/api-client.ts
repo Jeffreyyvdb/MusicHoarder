@@ -4396,6 +4396,8 @@ export interface QualityDirectoryRollup {
 
 export interface QualityOverview {
   gradeableTotal: number;
+  /** Of those, how many have a grade. */
+  gradeableGradedCount: number;
   coverage: number;
   library: QualityRollupView;
   /** Auto-asked-for-review (NeedsReview at grade time). */

@@ -115,7 +115,7 @@ public sealed class SpotifyAlbumCompletionIdentityResolver(
                 resolved.Count, tracks.Count, LogSanitizer.ForLog(album.DisplayTitle ?? album.AlbumKey));
             return resolved;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }

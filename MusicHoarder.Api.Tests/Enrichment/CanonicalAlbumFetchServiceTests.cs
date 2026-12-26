@@ -52,7 +52,7 @@ public class CanonicalAlbumFetchServiceTests
 
         var fetched = await CreateService(db, providers).RunSweepAsync(CancellationToken.None);
 
-        Assert.Equal(0, fetched);
+        Assert.Equal(1, fetched);
         var row = await db.CanonicalAlbums.SingleAsync();
         Assert.Equal(CanonicalAlbumStatus.NotFound, row.Status);
         Assert.NotNull(row.NextRetryAfterUtc);
@@ -129,7 +129,7 @@ public class CanonicalAlbumFetchServiceTests
 
         var fetched = await CreateService(db, providers).RunSweepAsync(CancellationToken.None);
 
-        Assert.Equal(0, fetched);
+        Assert.Equal(1, fetched);
         var row = await db.CanonicalAlbums.SingleAsync();
         Assert.Equal(CanonicalAlbumStatus.NotFound, row.Status);
         Assert.Empty(db.CanonicalAlbumTracks);
@@ -193,7 +193,7 @@ public class CanonicalAlbumFetchServiceTests
                 [new CandidateTrack(1, 1, "Lambo Wrist", 200000, null), new CandidateTrack(1, 2, "Grey Area", 180000, null)])),
         };
 
-        Assert.Equal(0, await CreateService(db, providers).RunSweepAsync(CancellationToken.None));
+        Assert.Equal(1, await CreateService(db, providers).RunSweepAsync(CancellationToken.None));
         Assert.Equal(CanonicalAlbumStatus.NotFound, (await db.CanonicalAlbums.SingleAsync()).Status);
     }
 

@@ -116,10 +116,9 @@ public class CatalogAudioResolverTests
     {
         var gate = new TaskCompletionSource();
         var running = 0;
-        var peak = 0;
         var locator = new FakeLocator(_ =>
         {
-            peak = Math.Max(peak, Interlocked.Increment(ref running));
+            Interlocked.Increment(ref running);
             gate.Task.Wait();
             Interlocked.Decrement(ref running);
             return CatalogTestData.Audio();
@@ -137,7 +136,8 @@ public class CatalogAudioResolverTests
         while (Volatile.Read(ref running) < 2 && DateTime.UtcNow < deadline)
             await Task.Delay(10);
         await Task.Delay(300);
-        var peakWhileBlocked = Volatile.Read(ref peak);
+        // Every run that started is still waiting on the gate, so this is how many went at once.
+        var peakWhileBlocked = Volatile.Read(ref running);
         gate.SetResult();
         await Task.WhenAll(calls);
 

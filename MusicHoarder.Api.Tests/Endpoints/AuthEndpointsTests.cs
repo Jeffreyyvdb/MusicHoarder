@@ -23,7 +23,7 @@ public class AuthEndpointsTests
         await using var db = new MusicHoarderDbContext(options);
 
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody("  Jeffrey  "), OwnerAccessor(), db, Storage(StorageMode.Folders), CancellationToken.None);
+            new UpdateMeBody("  Jeffrey  "), OwnerAccessor(), db, Storage(StorageMode.Folders), new StubPasswordAuthService(), CancellationToken.None);
 
         var value = Value(result);
         Assert.Equal("Jeffrey", GetProperty<string?>(value, "displayName"));
@@ -44,7 +44,7 @@ public class AuthEndpointsTests
         await using var db = new MusicHoarderDbContext(options);
 
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody(input), OwnerAccessor(), db, Storage(StorageMode.Folders), CancellationToken.None);
+            new UpdateMeBody(input), OwnerAccessor(), db, Storage(StorageMode.Folders), new StubPasswordAuthService(), CancellationToken.None);
 
         Assert.Null(GetProperty<string?>(Value(result), "displayName"));
 
@@ -59,7 +59,7 @@ public class AuthEndpointsTests
         await using var db = new MusicHoarderDbContext(options);
 
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody(new string('x', 101)), OwnerAccessor(), db, Storage(StorageMode.Folders), CancellationToken.None);
+            new UpdateMeBody(new string('x', 101)), OwnerAccessor(), db, Storage(StorageMode.Folders), new StubPasswordAuthService(), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)result).StatusCode);
 
@@ -74,7 +74,7 @@ public class AuthEndpointsTests
         await using var db = new MusicHoarderDbContext(options);
 
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody("Anyone"), new TestCurrentUserAccessor(null), db, Storage(StorageMode.Folders), CancellationToken.None);
+            new UpdateMeBody("Anyone"), new TestCurrentUserAccessor(null), db, Storage(StorageMode.Folders), new StubPasswordAuthService(), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status401Unauthorized, ((IStatusCodeHttpResult)result).StatusCode);
     }
@@ -92,7 +92,7 @@ public class AuthEndpointsTests
 
         await using var db = new MusicHoarderDbContext(options);
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody("Jeffrey"), OwnerAccessor(), db, Storage(StorageMode.Folders), CancellationToken.None);
+            new UpdateMeBody("Jeffrey"), OwnerAccessor(), db, Storage(StorageMode.Folders), new StubPasswordAuthService(), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status403Forbidden, ((IStatusCodeHttpResult)result).StatusCode);
     }
@@ -136,7 +136,7 @@ public class AuthEndpointsTests
         var accessor = new TestCurrentUserAccessor(new CurrentUser(id, "a@example.com", role, "A", Capability.DownloadMusic));
 
         var me = Value(AuthEndpoints.GetMe(accessor, new StubMagicLinkSender(isConsoleFallback: true), Storage(storage)));
-        var renamed = Value(await AuthEndpoints.UpdateMe(new UpdateMeBody("B"), accessor, db, Storage(storage), default));
+        var renamed = Value(await AuthEndpoints.UpdateMe(new UpdateMeBody("B"), accessor, db, Storage(storage), new StubPasswordAuthService(), default));
 
         foreach (var answer in new[] { me, renamed })
             Assert.Equal(offered, GetProperty<IEnumerable<string>>(answer, "capabilities").Contains("DownloadMusic"));
@@ -235,7 +235,7 @@ public class AuthEndpointsTests
         public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
         public Task<PairingExchangeResult> ExchangePairingTokenAsync(string rawToken, string? expectedOrigin, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
         public Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, string? ip, CancellationToken ct) => throw new NotSupportedException();
+        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, CancellationToken ct) => throw new NotSupportedException();
         public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
     }
 

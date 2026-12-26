@@ -29,8 +29,10 @@ public sealed class ArtistImagePrefetcher : IArtistImagePrefetcher
 {
     private const int Capacity = 100_000;
 
+    // Wait, not DropWrite: with DropWrite a full queue still answers TryWrite with true, and the name
+    // would count as in flight for good.
     private readonly Channel<string> _queue = Channel.CreateBounded<string>(
-        new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+        new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
     private readonly ConcurrentDictionary<string, byte> _inFlight = new(StringComparer.Ordinal);
 
     public void Enqueue(string name)

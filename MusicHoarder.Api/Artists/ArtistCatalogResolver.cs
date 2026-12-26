@@ -38,7 +38,7 @@ public sealed class ArtistCatalogResolver(
     public async Task<ArtistCatalogResolution> ResolveAsync(
         string artistName, IReadOnlyList<ArtistSongFacts> ownedByArtist, CancellationToken ct)
     {
-        var key = TitleNormalizer.NormalizeForSearch(artistName);
+        var key = KeyOf(artistName);
         var now = DateTime.UtcNow;
         var link = await db.ArtistCatalogLinks.FirstOrDefaultAsync(l => l.ArtistKey == key, ct);
 
@@ -84,14 +84,13 @@ public sealed class ArtistCatalogResolver(
         {
             link.Status = ArtistCatalogLinkStatus.NotFound;
             link.NextCheckAfterUtc = now + UnprovenRetry;
-            await db.SaveChangesAsync(ct);
-            return new ArtistCatalogResolution(link, candidates);
+            return new ArtistCatalogResolution(await SaveAsync(link, ct), candidates);
         }
 
         if (proven is not null)
         {
             Apply(link, proven, ArtistCatalogLinkStatus.Linked, now);
-            await db.SaveChangesAsync(ct);
+            link = await SaveAsync(link, ct);
             logger.LogInformation("Linked artist {Artist} to Deezer artist {DeezerId} ({Name})",
                 artistName, proven.Id, proven.Name);
             return new ArtistCatalogResolution(link, []);
@@ -105,8 +104,30 @@ public sealed class ArtistCatalogResolver(
         link.Fans = candidates[0].Fans;
         // A candidate whose releases could not be read was not ruled out, so it is tried again next time.
         link.NextCheckAfterUtc = listingFailed ? null : now + UnprovenRetry;
-        await db.SaveChangesAsync(ct);
-        return new ArtistCatalogResolution(link, candidates);
+        return new ArtistCatalogResolution(await SaveAsync(link, ct), candidates);
+    }
+
+    /// <summary>The stored key of an artist, cut to the column: a credit of dozens of performers is longer.</summary>
+    private static string KeyOf(string artistName) =>
+        TitleNormalizer.NormalizeForSearch(artistName).Truncate(ArtistCatalogLink.MaxKeyLength)!;
+
+    /// <summary>Saves the link. When another visit stored this artist first, its link is the answer.</summary>
+    private async Task<ArtistCatalogLink> SaveAsync(ArtistCatalogLink link, CancellationToken ct)
+    {
+        var entry = db.Entry(link);
+        var isNew = entry.State == EntityState.Added;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return link;
+        }
+        catch (DbUpdateException) when (isNew)
+        {
+            entry.State = EntityState.Detached;
+            var stored = await db.ArtistCatalogLinks.FirstOrDefaultAsync(l => l.ArtistKey == link.ArtistKey, ct);
+            if (stored is null) throw;
+            return stored;
+        }
     }
 
     /// <summary>
@@ -116,7 +137,7 @@ public sealed class ArtistCatalogResolver(
     /// </summary>
     public async Task<ArtistCatalogResolution> CandidatesOnlyAsync(string artistName, CancellationToken ct)
     {
-        var key = TitleNormalizer.NormalizeForSearch(artistName);
+        var key = KeyOf(artistName);
         IReadOnlyList<DeezerArtistCandidate> candidates;
         try
         {
@@ -146,12 +167,18 @@ public sealed class ArtistCatalogResolver(
         var artist = await deezer.GetArtistAsync(deezerArtistId, ct);
         if (artist is null) return null;
 
-        var key = TitleNormalizer.NormalizeForSearch(artistName);
+        var key = KeyOf(artistName);
         var link = await db.ArtistCatalogLinks.FirstOrDefaultAsync(l => l.ArtistKey == key, ct)
             ?? db.ArtistCatalogLinks.Add(new ArtistCatalogLink { ArtistKey = key }).Entity;
-        Apply(link, artist with { Id = artist.Id ?? deezerArtistId }, ArtistCatalogLinkStatus.Chosen, DateTime.UtcNow);
-        await db.SaveChangesAsync(ct);
-        return link;
+        var chosen = artist with { Id = artist.Id ?? deezerArtistId };
+        Apply(link, chosen, ArtistCatalogLinkStatus.Chosen, DateTime.UtcNow);
+        var saved = await SaveAsync(link, ct);
+        if (saved != link)
+        {
+            Apply(saved, chosen, ArtistCatalogLinkStatus.Chosen, DateTime.UtcNow);
+            await db.SaveChangesAsync(ct);
+        }
+        return saved;
     }
 
     /// <summary>Same-name catalog artists, the exact spelling first, then the most followed.</summary>

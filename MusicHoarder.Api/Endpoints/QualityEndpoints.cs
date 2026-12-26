@@ -137,7 +137,8 @@ public static class QualityEndpoints
         DateTime GradedAtUtc,
         int PromptVersion,
         string? Model,
-        DateTime? DismissedAtUtc);
+        DateTime? DismissedAtUtc,
+        bool Gradeable);
 
     private readonly record struct ParsedOverviewRow(
         GradeOverviewRowDto Row,
@@ -158,7 +159,8 @@ public static class QualityEndpoints
                     g.Id, s.Id, s.SourcePath,
                     g.Score, g.Verdict, g.IssuesJson,
                     g.EnrichmentStatusAtGrade, g.GradedAtUtc,
-                    g.PromptVersion, g.Model, g.DismissedAtUtc))
+                    g.PromptVersion, g.Model, g.DismissedAtUtc,
+                    !s.IsDuplicate && GradeableStatuses.Contains(s.EnrichmentStatus)))
             .ToListAsync(ct);
     }
 
@@ -298,6 +300,7 @@ public static class QualityEndpoints
         public int SilentFailureCount { get; init; }
         public int VerifiedCleanCount { get; init; }
         public int OutdatedCount { get; init; }
+        public int GradeableGradedCount { get; init; }
         public int AiFlaggedCount { get; init; }
         public string TopIssuesJson { get; init; } = "[]";
     }
@@ -419,7 +422,8 @@ public static class QualityEndpoints
                   g."EnrichmentStatusAtGrade",
                   g."PromptVersion",
                   g."Model",
-                  g."DismissedAtUtc"
+                  g."DismissedAtUtc",
+                  (NOT s."IsDuplicate" AND s."EnrichmentStatus" = ANY(@gradeableStatuses)) AS gradeable
               """
             : string.Empty;
 
@@ -472,7 +476,8 @@ public static class QualityEndpoints
                   COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'needsreview')::int AS flagged_count,
                   COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'matched' AND "Verdict" IN (@wrong, @questionable))::int AS silent_failure_count,
                   COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'matched' AND "Verdict" = @excellent)::int AS verified_clean_count,
-                  COUNT(*) FILTER (WHERE "PromptVersion" <> @promptVersion OR "Model" IS DISTINCT FROM @currentModel)::int AS outdated_count,
+                  COUNT(*) FILTER (WHERE gradeable AND ("PromptVersion" <> @promptVersion OR "Model" IS DISTINCT FROM @currentModel))::int AS outdated_count,
+                  COUNT(*) FILTER (WHERE gradeable)::int AS gradeable_graded_count,
                   COUNT(*) FILTER (WHERE "Verdict" IN (@wrong, @questionable) AND "DismissedAtUtc" IS NULL)::int AS ai_flagged_count
               """
             : string.Empty;
@@ -520,6 +525,7 @@ public static class QualityEndpoints
                 COALESCE(SUM(silent_failure_count), 0)::int AS silent_failure_count,
                 COALESCE(SUM(verified_clean_count), 0)::int AS verified_clean_count,
                 COALESCE(SUM(outdated_count), 0)::int AS outdated_count,
+                COALESCE(SUM(gradeable_graded_count), 0)::int AS gradeable_graded_count,
                 COALESCE(SUM(ai_flagged_count), 0)::int AS ai_flagged_count
             FROM dir_stats
         ),
@@ -582,6 +588,7 @@ public static class QualityEndpoints
             s.silent_failure_count AS "SilentFailureCount",
             s.verified_clean_count AS "VerifiedCleanCount",
             s.outdated_count AS "OutdatedCount",
+            s.gradeable_graded_count AS "GradeableGradedCount",
             s.ai_flagged_count AS "AiFlaggedCount",
             t.top_issues_json AS "TopIssuesJson"
         FROM summary s
@@ -603,6 +610,7 @@ public static class QualityEndpoints
             0 AS "SilentFailureCount",
             0 AS "VerifiedCleanCount",
             0 AS "OutdatedCount",
+            0 AS "GradeableGradedCount",
             0 AS "AiFlaggedCount",
             COALESCE(dti.top_issues_json, '[]') AS "TopIssuesJson"
         FROM top_dirs td
@@ -658,7 +666,7 @@ public static class QualityEndpoints
     private static object[] BuildRollupSqlParameters(
         Guid? ownerId, int maxDirectories, bool includeOverviewParameters, string? currentModel = null)
     {
-        var parameters = new List<object>(includeOverviewParameters ? 9 : 7)
+        var parameters = new List<object>(includeOverviewParameters ? 10 : 7)
         {
             new NpgsqlParameter<int>("ungradeable", (int)SongQualityVerdict.Ungradeable),
             new NpgsqlParameter<int>("wrong", (int)SongQualityVerdict.Wrong),
@@ -675,6 +683,7 @@ public static class QualityEndpoints
         {
             parameters.Add(new NpgsqlParameter<int>("promptVersion", QualityGradingPrompt.Version));
             parameters.Add(new NpgsqlParameter<string?>("currentModel", currentModel));
+            parameters.Add(new NpgsqlParameter<int[]>("gradeableStatuses", [.. GradeableStatuses.Select(s => (int)s)]));
         }
 
         return [.. parameters];
@@ -761,7 +770,7 @@ public static class QualityEndpoints
             await worstRead;
 
         QualityAggregate agg;
-        int flagged, silent, verified, outdatedCount, aiFlaggedCount;
+        int flagged, silent, verified, outdatedCount, gradeableGradedCount, aiFlaggedCount;
         List<object> directories;
 
         if (db.Database.IsRelational())
@@ -776,6 +785,7 @@ public static class QualityEndpoints
             silent = summary.SilentFailureCount;
             verified = summary.VerifiedCleanCount;
             outdatedCount = summary.OutdatedCount;
+            gradeableGradedCount = summary.GradeableGradedCount;
             aiFlaggedCount = summary.AiFlaggedCount;
 
             directories = summary.Graded == 0
@@ -793,6 +803,7 @@ public static class QualityEndpoints
             silent = 0;
             verified = 0;
             outdatedCount = 0;
+            gradeableGradedCount = 0;
             aiFlaggedCount = 0;
 
             for (var i = 0; i < rawRows.Count; i++)
@@ -809,8 +820,12 @@ public static class QualityEndpoints
                     case QualityBucket.Verified: verified++; break;
                 }
 
-                if (GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel))
-                    outdatedCount++;
+                if (r.Gradeable)
+                {
+                    gradeableGradedCount++;
+                    if (GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel))
+                        outdatedCount++;
+                }
                 if (VerdictSeverity.IsAiFlagged(r.Verdict) && r.DismissedAtUtc is null)
                     aiFlaggedCount++;
             }
@@ -824,7 +839,9 @@ public static class QualityEndpoints
         return Results.Ok(new
         {
             gradeableTotal,
-            coverage = gradeableTotal == 0 ? 0d : Math.Round((double)agg.Graded / gradeableTotal, 3),
+            // A song graded before it became a duplicate keeps its grade, and is not part of the total.
+            gradeableGradedCount,
+            coverage = gradeableTotal == 0 ? 0d : Math.Round((double)gradeableGradedCount / gradeableTotal, 3),
             library = QualityEndpointHelpers.AggregateToDto(agg),
             flaggedCount = flagged,
             silentFailureCount = silent,
@@ -1066,6 +1083,9 @@ public static class QualityEndpoints
         return Results.Ok(new { enqueued = ids.Count });
     }
 
+    /// <summary>What every path in the folder starts with, and no path in "/music/ACDC" for "/music/AC".</summary>
+    private static string FolderPrefix(string path) => path.TrimEnd('/') + "/";
+
     internal record GradeDirectoryRequest(string Path);
 
     internal static async Task<IResult> GradeDirectory(
@@ -1081,11 +1101,12 @@ public static class QualityEndpoints
         if (string.IsNullOrWhiteSpace(request.Path))
             return Results.BadRequest(new { message = "path is required." });
 
+        var folder = FolderPrefix(request.Path);
         var ids = await db.Songs
             .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
                 && GradeableStatuses.Contains(s.EnrichmentStatus)
-                && s.SourcePath.StartsWith(request.Path))
+                && s.SourcePath.StartsWith(folder))
             .Select(s => s.Id)
             .ToListAsync(ct);
 
@@ -1213,9 +1234,10 @@ public static class QualityEndpoints
         if (string.IsNullOrWhiteSpace(path))
             return Results.BadRequest(new { message = "path query parameter is required." });
 
+        var folder = FolderPrefix(path);
         var ids = await db.Songs
             .AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null && s.SourcePath.StartsWith(path))
+            .Where(s => s.DeletedAtUtc == null && s.SourcePath.StartsWith(folder))
             .OrderBy(s => s.SourcePath)
             .Select(s => s.Id)
             .ToListAsync(ct);

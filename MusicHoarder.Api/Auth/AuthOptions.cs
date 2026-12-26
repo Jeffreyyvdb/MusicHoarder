@@ -73,24 +73,27 @@ public class AuthOptions
 
     /// <summary>
     /// Maximum QR pairing token exchange attempts per IP within <see cref="PairingRateLimitWindowMinutes"/>.
+    /// Without a reverse proxy that passes the client's address on, everyone shares one address.
     /// </summary>
     [Range(1, 200)]
     public int PairingExchangeLimitPerIpPerWindow { get; set; } = 20;
 
     /// <summary>
     /// Maximum Quick Connect code generations per IP within <see cref="PairingRateLimitWindowMinutes"/>.
+    /// Without a reverse proxy that passes the client's address on, everyone shares one address.
     /// </summary>
     [Range(1, 100)]
     public int QuickConnectInitiateLimitPerIpPerWindow { get; set; } = 10;
 
     /// <summary>
-    /// Maximum Quick Connect poll requests per IP within <see cref="PairingRateLimitWindowMinutes"/>.
+    /// Maximum poll requests for one Quick Connect code within <see cref="PairingRateLimitWindowMinutes"/>.
+    /// The name is from when polls were counted per IP.
     /// </summary>
     [Range(1, 1000)]
     public int QuickConnectPollLimitPerIpPerWindow { get; set; } = 180;
 
     /// <summary>
-    /// Maximum Quick Connect approval/denial attempts per account (and per IP) within
+    /// Maximum Quick Connect approval/denial attempts per account within
     /// <see cref="PairingRateLimitWindowMinutes"/>.
     /// </summary>
     [Range(1, 100)]

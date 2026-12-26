@@ -184,6 +184,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMagicLinkSender>(sp => new ResendMagicLinkSender(
             SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(10)),
             sp.GetRequiredService<IOptionsMonitor<ResendOptions>>(),
+            sp.GetRequiredService<IOptionsMonitor<AuthOptions>>(),
             sp.GetRequiredService<ConsoleMagicLinkSender>(),
             sp.GetRequiredService<ILogger<ResendMagicLinkSender>>()));
 
@@ -334,11 +335,9 @@ public static class ServiceCollectionExtensions
         {
             var opts = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
             var configured = Environment.GetEnvironmentVariable("Audio__TranscodeCacheDir");
-            var preferred = !string.IsNullOrWhiteSpace(configured)
-                ? configured
-                : !string.IsNullOrWhiteSpace(opts.Value.TranscodeCacheDir)
-                    ? opts.Value.TranscodeCacheDir
-                    : "/data/transcode-cache";
+            var preferred = opts.Value.TranscodeCacheDir.TrimToNull()
+                ?? configured.TrimToNull()
+                ?? "/data/transcode-cache";
             var dir = ResolveWritableDirectory(preferred, "transcode-cache", disposable: true);
             return new TranscodeCacheService(
                 dir.FullName,

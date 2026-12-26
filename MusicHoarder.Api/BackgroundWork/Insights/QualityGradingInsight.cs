@@ -573,9 +573,9 @@ public sealed class QualityGradingInsight(
             new BackgroundHeadlineDto(
                 graded, d.Gradeable, BackgroundFormat.Count,
                 $"of {BackgroundText.Count(d.Gradeable)} enriched songs have a current grade",
-                EtaEstimator.Eta(d.Waiting, d.RatePerDay, d.Now),
-                d.RatePerDay > 0
-                    ? $"at the last {RateWindowDays} days' rate of {BackgroundText.Count(d.RatePerDay)} grades a day"
+                d.OffReason is null ? EtaEstimator.Eta(d.Waiting, d.RatePerDay, d.Now) : null,
+                d.OffReason is null && d.RatePerDay > 0
+                    ? $"at the last {RateWindowDays} days' rate of {BackgroundText.Rate(d.RatePerDay)} grades a day"
                     : null),
             d.Trend,
             "songs graded per day");

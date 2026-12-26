@@ -153,13 +153,12 @@ public interface IAuthService
 
     /// <summary>
     /// Approves or denies a pending 6-digit Quick Connect request on behalf of a signed-in user.
-    /// Enforces both per-account and per-IP rate limiting.
+    /// Rate limited per account.
     /// </summary>
     Task<QuickConnectDecisionResult> RespondQuickConnectAsync(
         Guid userId,
         string code,
         bool approve,
-        string? ip,
         CancellationToken ct);
 
     /// <summary>

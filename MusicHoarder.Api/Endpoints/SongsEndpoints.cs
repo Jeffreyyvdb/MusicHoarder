@@ -1013,7 +1013,8 @@ public static class SongsEndpoints
     {
         var target = request.Target?.Trim().ToLowerInvariant();
 
-        IQueryable<SongMetadata> active = db.Songs.Where(s => s.DeletedAtUtc == null);
+        // A manually approved song is locked: a reset leaves it as it is, so it is neither counted nor queued.
+        IQueryable<SongMetadata> active = db.Songs.Where(s => s.DeletedAtUtc == null && !s.IsManuallyApproved);
         IQueryable<SongMetadata>? query = target switch
         {
             "all" => active,
@@ -1865,6 +1866,23 @@ public static class SongsEndpoints
 
         // Fast path for ?size= requests: check folder art first (Navidrome priority) and probe the
         // on-disk WebP thumbnail cache BEFORE calling TagLib.File.Create to extract embedded bytes.
+        // Remembers what was found, so that warm requests skip the directory scan / TagLib / probes.
+        async Task RememberAsync(ResolvedCover? found, string identity, string? videoThumbnail)
+        {
+            if (coverCache is null) return;
+            var identityStamp = await RunCoverIoAsync(() => CoverThumbnailService.SafeLastWriteTicks(identity), ioCt);
+            coverCache.Store(song.Id, new CoverResolutionEntry(
+                AudioFilePath: filePath,
+                CoverFilePath: found?.FilePath,
+                CoverContentType: found?.ContentType,
+                IdentityPath: identity,
+                IdentityStamp: identityStamp,
+                VideoThumbnailPath: videoThumbnail,
+                Version: version ?? CoverVersionStamp.ForMedia(song),
+                ResolvedAtUtc: DateTime.UtcNow,
+                LastStatAtUtc: DateTime.UtcNow));
+        }
+
         ResolvedCover? folderCover = null;
         var checkedFolderCover = false;
         if (size is int requestedFast && requestedFast > 0)
@@ -1875,6 +1893,7 @@ public static class SongsEndpoints
             var cached = await thumbnails.TryGetCachedThumbnailAsync(fastIdentity, requestedFast, ioCt);
             if (cached?.FilePath is not null)
             {
+                await RememberAsync(folderCover, fastIdentity, videoThumbnail: null);
                 http.Response.Headers.CacheControl = thumbCacheControl ?? "private, max-age=604800";
                 return Results.File(cached.FilePath, contentType: cached.ContentType);
             }
@@ -1916,21 +1935,10 @@ public static class SongsEndpoints
         if (cover is null)
             return Results.NotFound();
 
-        // Remember the resolution so warm requests skip the directory scan / TagLib / probes.
         if (coverCache is not null)
         {
             var identity = cover.FilePath ?? coverSourceAudioPath;
-            var identityStamp = await RunCoverIoAsync(() => CoverThumbnailService.SafeLastWriteTicks(identity), ioCt);
-            coverCache.Store(song.Id, new CoverResolutionEntry(
-                AudioFilePath: filePath,
-                CoverFilePath: cover.FilePath,
-                CoverContentType: cover.ContentType,
-                IdentityPath: identity,
-                IdentityStamp: identityStamp,
-                VideoThumbnailPath: videoThumb,
-                Version: version ?? CoverVersionStamp.ForMedia(song),
-                ResolvedAtUtc: DateTime.UtcNow,
-                LastStatAtUtc: DateTime.UtcNow));
+            await RememberAsync(cover, identity, videoThumb);
 
             // Prewarm the grid thumbnail sizes in the background so a scroll never pays the
             // first-generation cost.
@@ -2016,6 +2024,17 @@ public static class SongsEndpoints
 
     private const int MaxReviewTextLength = 512;
 
+    /// <summary>A person's artist name, on every field that credits one.</summary>
+    private static void SetArtist(SongMetadata song, string? artist)
+    {
+        if (string.Equals(artist, song.Artist, StringComparison.Ordinal)) return;
+        song.Artist = artist;
+        // The ARTISTS tag is written from this list, so the old names would live on in players
+        // that read it. Not cleared: the credit healer refills an empty list from the old match.
+        song.Artists = artist;
+        song.ArtistMusicBrainzIds = null;
+    }
+
     internal static async Task<IResult> ManualReviewTrack(
         int id, ManualReviewRequest request, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
     {
@@ -2046,7 +2065,7 @@ public static class SongsEndpoints
             // already captured the file's originals.
             song.CaptureOriginalMetadata();
 
-            if (request.Artist is not null) song.Artist = request.Artist.TrimToNull();
+            if (request.Artist is not null) SetArtist(song, request.Artist.TrimToNull());
             if (request.Album is not null) song.Album = request.Album.TrimToNull();
             if (request.Title is not null) song.Title = request.Title.TrimToNull();
             if (request.ClearYear) song.Year = null;
@@ -2124,17 +2143,7 @@ public static class SongsEndpoints
         if (request.Title is not null)
             song.Title = NormalizeOptionalTag(request.Title);
         if (request.Artist is not null)
-        {
-            var artist = NormalizeOptionalTag(request.Artist);
-            if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
-            {
-                song.Artist = artist;
-                // The ARTISTS tag is written from this list, so the old names would live on in players
-                // that read it. Not cleared: the credit healer refills an empty list from the old match.
-                song.Artists = artist;
-                song.ArtistMusicBrainzIds = null;
-            }
-        }
+            SetArtist(song, NormalizeOptionalTag(request.Artist));
         if (request.AlbumArtist is not null)
             song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
         if (request.Album is not null)

@@ -81,7 +81,7 @@ public sealed class ExternalCoverArtFetcher : IExternalCoverArtFetcher
             if (!provider.CanHandle(query))
                 continue;
 
-            var (cover, failed) = await TryProviderAsync(provider.Source, () => provider.FetchAsync(query, ct))
+            var (cover, failed) = await TryProviderAsync(provider.Source, () => provider.FetchAsync(query, ct), ct)
                 .ConfigureAwait(false);
             hadTransientFailure |= failed;
             if (cover is not null)
@@ -109,19 +109,21 @@ public sealed class ExternalCoverArtFetcher : IExternalCoverArtFetcher
 
         var (cover, failed) = await TryProviderAsync(
             spotifyProvider.Source,
-            () => spotifyProvider.FetchWithCredentialsAsync(clientId, clientSecret, query, ct))
+            () => spotifyProvider.FetchWithCredentialsAsync(clientId, clientSecret, query, ct),
+            ct)
             .ConfigureAwait(false);
         return new ExternalCoverArtFetchResult(cover, failed);
     }
 
     private async Task<(FetchedCoverArt? Cover, bool Failed)> TryProviderAsync(
-        string source, Func<Task<FetchedCoverArt?>> fetch)
+        string source, Func<Task<FetchedCoverArt?>> fetch, CancellationToken ct)
     {
         try
         {
             return (await fetch().ConfigureAwait(false), false);
         }
-        catch (OperationCanceledException)
+        // Without a cancel it is the provider's own timeout, and the next provider still gets its turn.
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }

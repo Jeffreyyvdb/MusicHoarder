@@ -69,7 +69,17 @@ public sealed class AppleMusicAlbumIndex(
 
     private async Task<IReadOnlyList<AppleMusicCatalogTrack>> LoadAsync(string key, string artist, string album)
     {
-        var tracks = await FetchAsync(artist, album);
+        IReadOnlyList<AppleMusicCatalogTrack> tracks;
+        try
+        {
+            tracks = await FetchAsync(artist, album);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // No answer is not "no such album": this track is searched by itself, and the next one asks again.
+            logger.LogWarning(ex, "Apple Music could not be asked for album '{Album}' by {Artist}", album, artist);
+            return [];
+        }
         cache.Set(key, tracks, new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, options.Value.AppleMusicApiSearchCacheMinutes)),

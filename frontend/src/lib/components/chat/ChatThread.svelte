@@ -144,9 +144,6 @@
     void chatStore.markRead(conversationId);
   }
 
-  /** The server's page size for messages after an id. */
-  const CATCH_UP_PAGE = 50;
-
   /** What arrived after the newest message the server has given this thread. */
   async function catchUp() {
     const id = conversationId;
@@ -171,7 +168,7 @@
       scrollToBottom();
     }
     if (next.messages.some((m) => !m.mine)) markRead();
-    if (last != null && next.messages.length >= CATCH_UP_PAGE) return catchUp();
+    if (last != null && next.hasMore) return catchUp();
   }
 
   $effect(() =>

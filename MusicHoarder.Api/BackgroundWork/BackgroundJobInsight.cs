@@ -112,6 +112,10 @@ public static class BackgroundText
 {
     public static string Count(double n) => ((long)Math.Round(n)).ToString("N0", CultureInfo.InvariantCulture);
 
+    /// <summary>A daily rate: with a decimal under 10, so that a few a week does not read as none a day.</summary>
+    public static string Rate(double perDay) =>
+        perDay < 10 ? Math.Max(0.1, perDay).ToString("0.#", CultureInfo.InvariantCulture) : Count(perDay);
+
     public static string Bytes(double bytes)
     {
         const double Kib = 1024;

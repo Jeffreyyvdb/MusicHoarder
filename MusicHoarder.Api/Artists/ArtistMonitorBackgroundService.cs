@@ -37,23 +37,22 @@ public sealed class ArtistMonitorBackgroundService(
             var minutes = Math.Clamp(options.CurrentValue.ArtistMonitorSweepIntervalMinutes, 1, 1440);
             var interval = TimeSpan.FromMinutes(minutes);
 
-            if (providerRegistry is not null
-                && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, stoppingToken))
-            {
-                status?.Idle(BackgroundJobIds.AlbumFillAndFollows, DateTime.UtcNow + interval, false, Source);
-                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken, observedChange))
-                    return;
-                continue;
-            }
-
             var next = DateTime.UtcNow + interval;
-            status?.Working(BackgroundJobIds.AlbumFillAndFollows, Source);
             try
             {
-                await using var scope = scopes.CreateAsyncScope();
-                var sweep = scope.ServiceProvider.GetRequiredService<ArtistMonitorSweep>();
-                var result = await sweep.SweepAsync(stoppingToken);
-                status?.Idle(BackgroundJobIds.AlbumFillAndFollows, next, result.NewReleases > 0, Source);
+                if (providerRegistry is not null
+                    && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, stoppingToken))
+                {
+                    status?.Idle(BackgroundJobIds.AlbumFillAndFollows, next, false, Source);
+                }
+                else
+                {
+                    status?.Working(BackgroundJobIds.AlbumFillAndFollows, Source);
+                    await using var scope = scopes.CreateAsyncScope();
+                    var sweep = scope.ServiceProvider.GetRequiredService<ArtistMonitorSweep>();
+                    var result = await sweep.SweepAsync(stoppingToken);
+                    status?.Idle(BackgroundJobIds.AlbumFillAndFollows, next, result.NewReleases > 0, Source);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

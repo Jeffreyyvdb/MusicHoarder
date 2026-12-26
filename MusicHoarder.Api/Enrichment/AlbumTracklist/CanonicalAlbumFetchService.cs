@@ -46,7 +46,7 @@ public sealed class CanonicalAlbumFetchService(
         while (!stoppingToken.IsCancellationRequested)
         {
             var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.AlbumTracklist);
-            int fetched;
+            int processed;
             try
             {
                 if (providerRegistry is not null
@@ -59,7 +59,7 @@ public sealed class CanonicalAlbumFetchService(
                     continue;
                 }
 
-                fetched = await RunSweepAsync(stoppingToken);
+                processed = await RunSweepAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -68,10 +68,10 @@ public sealed class CanonicalAlbumFetchService(
             catch (Exception ex)
             {
                 logger.LogError(ex, "Canonical-album fetch sweep failed");
-                fetched = 0;
+                processed = 0;
             }
 
-            if (fetched > 0)
+            if (processed > 0)
             {
                 // Active: reset the backoff and process the next batch promptly.
                 currentIdle = baseIdle;
@@ -197,7 +197,7 @@ public sealed class CanonicalAlbumFetchService(
         }
 
         logger.LogInformation("Canonical-album sweep: {Count} album(s) to reconcile", toFetchKeys.Count);
-        var fetched = 0;
+        var processed = 0;
 
         foreach (var key in toFetchKeys)
         {
@@ -229,13 +229,13 @@ public sealed class CanonicalAlbumFetchService(
             else
             {
                 UpsertReconciled(db, ref row, key, query, reconciled, currentSignature, now);
-                fetched++;
             }
 
             await db.SaveChangesAsync(ct);
+            processed++;
         }
 
-        return fetched;
+        return processed;
     }
 
     private static IQueryable<SongMetadata> OwnerMatchedAlbumSongs(MusicHoarderDbContext db) =>
