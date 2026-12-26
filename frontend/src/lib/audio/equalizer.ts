@@ -7,15 +7,11 @@
 
 export const EQUALIZER_BAND_COUNT = 10;
 
-export const EQUALIZER_FREQUENCIES = [
-  31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000
-] as const;
-
 export type EqualizerFilterType = 'lowshelf' | 'peaking' | 'highshelf';
 
 export interface EqualizerBandMeta {
   readonly index: number;
-  readonly frequency: (typeof EQUALIZER_FREQUENCIES)[number];
+  readonly frequency: number;
   readonly label: string;
   readonly shortLabel: string;
   readonly filterType: EqualizerFilterType;
@@ -68,7 +64,6 @@ export type EqualizerPresetId = BuiltInEqualizerPresetId | 'custom';
 export interface EqualizerPresetDefinition {
   readonly id: EqualizerPresetId;
   readonly label: string;
-  readonly bands: readonly number[] | null;
 }
 
 export const EQUALIZER_PRESET_BANDS: Record<BuiltInEqualizerPresetId, readonly number[]> = {
@@ -82,14 +77,14 @@ export const EQUALIZER_PRESET_BANDS: Record<BuiltInEqualizerPresetId, readonly n
 };
 
 export const EQUALIZER_PRESETS: readonly EqualizerPresetDefinition[] = [
-  { id: 'flat', label: 'Flat', bands: EQUALIZER_PRESET_BANDS.flat },
-  { id: 'bass-boost', label: 'Bass Boost', bands: EQUALIZER_PRESET_BANDS['bass-boost'] },
-  { id: 'vocal', label: 'Vocal', bands: EQUALIZER_PRESET_BANDS.vocal },
-  { id: 'acoustic', label: 'Acoustic', bands: EQUALIZER_PRESET_BANDS.acoustic },
-  { id: 'electronic', label: 'Electronic', bands: EQUALIZER_PRESET_BANDS.electronic },
-  { id: 'rock', label: 'Rock', bands: EQUALIZER_PRESET_BANDS.rock },
-  { id: 'treble-boost', label: 'Treble Boost', bands: EQUALIZER_PRESET_BANDS['treble-boost'] },
-  { id: 'custom', label: 'Custom', bands: null }
+  { id: 'flat', label: 'Flat' },
+  { id: 'bass-boost', label: 'Bass Boost' },
+  { id: 'vocal', label: 'Vocal' },
+  { id: 'acoustic', label: 'Acoustic' },
+  { id: 'electronic', label: 'Electronic' },
+  { id: 'rock', label: 'Rock' },
+  { id: 'treble-boost', label: 'Treble Boost' },
+  { id: 'custom', label: 'Custom' }
 ] as const;
 
 export const VALID_EQUALIZER_PRESETS = new Set<EqualizerPresetId>(

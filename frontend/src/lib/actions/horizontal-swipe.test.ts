@@ -11,7 +11,6 @@ import {
 
 class FakeElement extends EventTarget {
   style: Record<string, string> = {};
-  children: unknown[] = [];
 }
 
 let node: FakeElement;
@@ -19,8 +18,6 @@ let clock = 0;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('HTMLElement', FakeElement);
-  vi.stubGlobal('navigator', { vibrate: vi.fn() });
   node = new FakeElement();
   clock = 0;
 });

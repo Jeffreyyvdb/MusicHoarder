@@ -9,7 +9,6 @@ import {
   LARGE_DOWNLOAD_BYTES,
   needsSizeCheck,
   planDownload,
-  libraryFailures,
   summarizeCollectionFailures,
   summarizeLibraryFailures
 } from '#lib/download-status.ts';
@@ -95,12 +94,14 @@ describe('download-status', () => {
       { id: 4, state: 'failed', failure: 'space' },
       { id: 5, state: 'failed' }
     ]);
-    expect(libraryFailures(library).map((group) => [group.reason, group.count])).toEqual([
+    expect(
+      summarizeLibraryFailures(library).groups.map((group) => [group.reason, group.count])
+    ).toEqual([
       ['space', 1],
       ['network', 2],
       ['unknown', 1]
     ]);
-    expect(libraryFailures(makeLibrary([{ id: 1, state: 'ready' }]))).toEqual([]);
+    expect(summarizeLibraryFailures(makeLibrary([{ id: 1, state: 'ready' }])).groups).toEqual([]);
   });
 
   it('marks a collection as downloaded only when every one of its songs is', () => {

@@ -6,10 +6,6 @@ vi.mock('$app/state', () => ({
   page: { data: {} }
 }));
 
-vi.mock('#lib/components/v2/AccountAvatar.svelte', () => ({
-  avatar: createRawSnippet(() => ({ render: () => '<span></span>' }))
-}));
-
 import FieldRow from './FieldRow.svelte';
 import ProviderModulesPanel from './ProviderModulesPanel.svelte';
 import { validateGrantFields, type FieldRowContext } from './field-wiring.ts';

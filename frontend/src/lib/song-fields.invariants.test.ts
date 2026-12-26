@@ -112,8 +112,7 @@ describe(`song fields across ${FILES.length} source files`, () => {
       'lib/stores/songs.svelte.ts: s.likedAtUtc',
       'lib/track-list-view.svelte.ts: (song) => song.likedAtUtc',
       'lib/track-list-view.svelte.ts: (song: ApiSong) => song.likedAtUtc',
-      'lib/track-list-view.svelte.ts: (s) => Boolean(s.likedAtUtc',
-      'lib/webmcp/listen-tools.ts: (song) => song.likedAtUtc'
+      'lib/track-list-view.svelte.ts: (s) => Boolean(s.likedAtUtc'
     ];
     const hits: string[] = [];
     for (const file of FILES) {

@@ -613,7 +613,6 @@
   <LazyOverlay
     active={playlistAddOpen}
     load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
-    keepMounted={true}
     onError={() => (playlistAddOpen = false)}
   >
     {#snippet children(AddToPlaylistSheetView)}
@@ -632,7 +631,6 @@
   <LazyOverlay
     active={reportOpen}
     load={() => import('#lib/components/v2/ReportDownloadSheet.svelte')}
-    keepMounted={true}
     onError={() => (reportOpen = false)}
   >
     {#snippet children(ReportDownloadSheetView)}
@@ -651,7 +649,6 @@
   <LazyOverlay
     active={removalOpen}
     load={() => import('#lib/components/v2/RemoveSongDialog.svelte')}
-    keepMounted={true}
     onError={() => (removalOpen = false)}
   >
     {#snippet children(RemoveSongDialogView)}

@@ -519,7 +519,6 @@ export function generateQrMatrix(text: string): boolean[][] {
   }
 
   // Evaluate all 8 masks and select the lowest penalty
-  let bestMask = 0;
   let bestScore = Number.POSITIVE_INFINITY;
   let bestMatrix = baseModules;
 
@@ -531,12 +530,10 @@ export function generateQrMatrix(text: string): boolean[][] {
     const score = penaltyScore(candidate);
     if (score < bestScore) {
       bestScore = score;
-      bestMask = mask;
       bestMatrix = candidate;
     }
   }
 
-  applyFormatBits(bestMatrix, isFunction, bestMask);
   return bestMatrix;
 }
 

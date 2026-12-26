@@ -264,7 +264,6 @@ export function createWishlistItemsLoader<TFilter extends string>(
       if (seq !== reqSeq || loadMoreInFlight[source] !== controller) return;
       const latestItems = source === 'user' ? deps.getItems() : deps.getAlbumFillItems();
       const merged = mergeUniqueById(latestItems, res.items);
-      deps.onLoadMoreErrorChange(source, null);
       deps.onAppendPage(source, merged, res.total, res.failedCount);
     } catch (err) {
       if (seq !== reqSeq || loadMoreInFlight[source] !== controller || isAbortError(err)) return;

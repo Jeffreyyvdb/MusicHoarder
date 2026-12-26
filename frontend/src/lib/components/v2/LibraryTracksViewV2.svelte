@@ -565,7 +565,6 @@
     <div class="px-4 pt-1.5 pb-1 md:px-7">
       <a
         href="/inbox?tab=review"
-        data-mh-local-review-banner=""
         class="border-border bg-card hover:bg-accent focus-visible:ring-ring flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
       >
         <span class="flex min-w-0 items-center gap-2.5">

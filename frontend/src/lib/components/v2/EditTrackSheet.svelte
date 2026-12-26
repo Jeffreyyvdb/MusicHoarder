@@ -1,7 +1,3 @@
-<script lang="ts" module>
-  export type { TrackEditInitial } from './edit-track-sheet-state.ts';
-</script>
-
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Dialog as DialogPrimitive } from 'bits-ui';

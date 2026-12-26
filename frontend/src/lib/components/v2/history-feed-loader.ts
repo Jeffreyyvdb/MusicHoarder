@@ -117,7 +117,6 @@ export function createHistoryFeedLoader(deps: HistoryFeedLoaderDeps) {
       // shipped that crash twice.
       const existing = deps.getSummaries();
       const seen = new Set(existing.map((s) => s.id));
-      deps.onLoadMoreErrorChange(null);
       deps.onAppendPage(
         [...existing, ...res.summaries.filter((s) => !seen.has(s.id))],
         res.nextCursor ?? null

@@ -4,7 +4,6 @@ import {
   computeEqualizerHeadroomDb,
   computeEqualizerHeadroomLinear,
   EQUALIZER_BANDS,
-  EQUALIZER_FREQUENCIES,
   EQUALIZER_MAX_DB,
   EQUALIZER_MIN_DB,
   EQUALIZER_PRESET_BANDS,
@@ -15,7 +14,9 @@ import {
 
 describe('equalizer model', () => {
   it('defines 10 ISO center frequencies with lowshelf, peaking, and highshelf filter types', () => {
-    expect(EQUALIZER_FREQUENCIES).toEqual([31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]);
+    expect(EQUALIZER_BANDS.map((b) => b.frequency)).toEqual([
+      31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000
+    ]);
     expect(EQUALIZER_BANDS).toHaveLength(10);
     expect(EQUALIZER_BANDS[0].filterType).toBe('lowshelf');
     for (let i = 1; i <= 8; i++) {

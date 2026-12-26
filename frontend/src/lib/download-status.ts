@@ -160,11 +160,6 @@ export function summarizeLibraryFailures(library: DownloadLibrary): LibraryFailu
   };
 }
 
-/** Every failed song on the phone, grouped by reason, the most actionable first. */
-export function libraryFailures(library: DownloadLibrary): DownloadFailureGroup[] {
-  return summarizeLibraryFailures(library).groups;
-}
-
 /**
  * Groups failed songs in `collectionId` by plain-language reason and counts newly added songs
  * that are not yet in the kept collection.

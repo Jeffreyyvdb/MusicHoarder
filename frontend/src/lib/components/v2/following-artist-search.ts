@@ -66,7 +66,6 @@ export function createFollowingArtistSearchRunner(deps: FollowingArtistSearchRun
         const found = await deps.search(q, controller.signal);
         if (controller.signal.aborted || token !== activeToken) return;
         deps.onResultsChange(found);
-        deps.onErrorChange(null);
         if (found.length === 0) {
           deps.onAnnounce(`No artist called “${q}”.`, 'polite');
         }

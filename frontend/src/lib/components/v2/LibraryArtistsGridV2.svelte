@@ -312,7 +312,6 @@
           <span
             bind:this={() => indexMarkers[l], (el) => (indexMarkers[l] = el)}
             aria-hidden="true"
-            data-index-letter={l}
             data-active={active || undefined}
             class={cn(
               // 16pt a letter (the iOS index pitch), shrinking evenly on a short screen. Centred in

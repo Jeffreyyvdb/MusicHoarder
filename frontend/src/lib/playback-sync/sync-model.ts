@@ -113,7 +113,6 @@ export interface World {
     discarded: Record<Dev, string[]>;
     /** Per device, the commands already on their way to it when a person last pressed Play there. */
     staleFor: Record<Dev, string[]>;
-    moves: number;
     /** The device the most recent user action asked to play here (intent or Play here), if that was the latest action. */
     lastPlay: Dev | null;
     violations: string[];
@@ -173,7 +172,6 @@ export function initialWorld(
       executed: Object.fromEntries(devices.map((d) => [d, []])),
       discarded: Object.fromEntries(devices.map((d) => [d, []])),
       staleFor: Object.fromEntries(devices.map((d) => [d, []])),
-      moves: 0,
       lastPlay: null,
       violations: []
     }
@@ -269,7 +267,6 @@ function serverReport(
   w.server.reported[d] = true;
   if (accepted) {
     if (w.server.session?.active !== d) {
-      w.ghost.moves++;
       if (!w.ghost.owed[d])
         w.ghost.violations.push(
           `a claim from ${d} no user action asked for moved the session from ${w.server.session?.active ?? 'nobody'}`

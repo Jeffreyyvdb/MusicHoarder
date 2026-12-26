@@ -414,7 +414,6 @@
           <Button
             variant="bordered"
             href="/pipeline"
-            data-mh-live-pipeline-pill=""
             class="bg-card dark:bg-card hover:bg-accent md:text-nav h-auto max-w-full gap-2.5 rounded-full px-3.5 py-2 text-xs"
           >
             <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
