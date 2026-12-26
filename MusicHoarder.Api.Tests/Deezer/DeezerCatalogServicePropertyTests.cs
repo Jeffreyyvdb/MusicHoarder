@@ -42,7 +42,7 @@ public class DeezerCatalogServicePropertyTests
                     .GetAwaiter().GetResult();
 
                 Assert.True(thrown.RetryAfter > TimeSpan.FromSeconds(30));
-                Assert.Equal(1, handler.Requests.Count);
+                Assert.Single(handler.Requests);
             }, threads: 1, iter: 30);
     }
 }
