@@ -490,6 +490,95 @@ public sealed class ListImportTests
         Assert.Equal(4, (await import).Requested);
     }
 
+    [PostgresFact]
+    public async Task Importing_many_playlists_uses_a_constant_number_of_queries_and_at_most_two_saves()
+    {
+        await using var database = await UsePostgresAsync();
+        await using (var seed = database.NewContext())
+        {
+            seed.Users.Add(DownloadOwnersTests.Account(TestUsers.SecondFriendId, UserRole.Member, Capability.DownloadMusic));
+            await seed.SaveChangesAsync();
+        }
+
+        static string BuildCsv(int playlistCount, int tracksPerPlaylist)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("Track name,Artist name,Playlist name");
+            for (var p = 0; p < playlistCount; p++)
+            {
+                for (var t = 0; t < tracksPerPlaylist; t++)
+                    sb.AppendLine($"Track {p}-{t},Artist {p},Playlist {p:D3}");
+            }
+            return sb.ToString();
+        }
+
+        async Task<(PlaylistImportResponse Response, SqlCaptureInterceptor Sql, SaveChangesCounter Saves)> RunAsync(
+            CurrentUser user, string csv)
+        {
+            var sql = new SqlCaptureInterceptor();
+            var saves = new SaveChangesCounter();
+            var result = await Import(user, "list.csv", csv, request: true, limit: 1_000, interceptors: [sql, saves]);
+            return (Value<PlaylistImportResponse>(result), sql, saves);
+        }
+
+        static int SelectCount(SqlCaptureInterceptor sql) =>
+            sql.Captured.Count(q => q.Sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
+
+        var smallInitial = await RunAsync(OtherMember, BuildCsv(playlistCount: 5, tracksPerPlaylist: 2));
+        var largeInitial = await RunAsync(Member, BuildCsv(playlistCount: 50, tracksPerPlaylist: 2));
+
+        Assert.Equal(50, largeInitial.Response.CreatedPlaylists);
+        Assert.Equal(50, largeInitial.Response.PlaylistIds.Count);
+        Assert.Equal(100, largeInitial.Response.Requested);
+        Assert.Equal(SelectCount(smallInitial.Sql), SelectCount(largeInitial.Sql));
+        Assert.InRange(largeInitial.Saves.Count, 1, 2);
+        Assert.Equal(1, largeInitial.Sql.Captured.Count(q => SqlCapture.IsSelectFrom(q.Sql, "WishlistSources")));
+        Assert.Equal(0, largeInitial.Sql.Captured.Count(q => SqlCapture.IsSelectFrom(q.Sql, "Playlists")));
+        Assert.Equal(0, largeInitial.Sql.Captured.Count(q => SqlCapture.IsSelectFrom(q.Sql, "WishlistSourceTracks")));
+
+        // Re-import with one new track appended to every playlist.
+        var smallUpdated = await RunAsync(OtherMember, BuildCsv(playlistCount: 5, tracksPerPlaylist: 3));
+        var largeUpdated = await RunAsync(Member, BuildCsv(playlistCount: 50, tracksPerPlaylist: 3));
+
+        Assert.Equal(0, largeUpdated.Response.CreatedPlaylists);
+        Assert.Equal(50, largeUpdated.Response.PlaylistIds.Count);
+        Assert.Equal(50, largeUpdated.Response.Requested);
+        Assert.Equal(100, largeUpdated.Response.AlreadyRequested);
+        Assert.Equal(SelectCount(smallUpdated.Sql), SelectCount(largeUpdated.Sql));
+        Assert.InRange(largeUpdated.Saves.Count, 1, 2);
+        Assert.Equal(1, largeUpdated.Sql.Captured.Count(q => SqlCapture.IsSelectFrom(q.Sql, "WishlistSources")));
+        Assert.Equal(1, largeUpdated.Sql.Captured.Count(q => SqlCapture.IsSelectFrom(q.Sql, "Playlists")));
+        Assert.Equal(1, largeUpdated.Sql.Captured.Count(q => SqlCapture.IsSelectFrom(q.Sql, "WishlistSourceTracks")));
+
+        // Re-import unchanged: constant queries, no changes reported, at most 2 saves.
+        var smallUnchanged = await RunAsync(OtherMember, BuildCsv(playlistCount: 5, tracksPerPlaylist: 3));
+        var largeUnchanged = await RunAsync(Member, BuildCsv(playlistCount: 50, tracksPerPlaylist: 3));
+
+        Assert.Empty(largeUnchanged.Response.PlaylistIds);
+        Assert.Equal(0, largeUnchanged.Response.Requested);
+        Assert.Equal(150, largeUnchanged.Response.AlreadyRequested);
+        Assert.Equal(SelectCount(smallUnchanged.Sql), SelectCount(largeUnchanged.Sql));
+        Assert.InRange(largeUnchanged.Saves.Count, 0, 2);
+
+        await using var db = new MusicHoarderDbContext(_options);
+        Assert.Equal(50, await db.WishlistSources.CountAsync(s => s.OwnerUserId == MemberId));
+        Assert.Equal(50, await db.Playlists.CountAsync(p => p.OwnerUserId == MemberId));
+        Assert.Equal(150, await db.WishlistItems.CountAsync(w => w.OwnerUserId == MemberId));
+        Assert.Equal(150, await db.WishlistSourceTracks.CountAsync(t => t.WishlistSource.OwnerUserId == MemberId));
+    }
+
+    private sealed class SaveChangesCounter : SaveChangesInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
     private sealed class LosesTheFirstCommitReply : DbTransactionInterceptor
     {
         private bool _lost;
