@@ -67,7 +67,8 @@ public sealed class SyncActivitySource(MusicHoarderDbContext db) : IActivitySour
                 detail: ActivityText.Clip(rows[0].LastError),
                 items: rows.Select(r => new ActivityItem(
                     r.SongId, r.Title, r.Album, r.AlbumArtist, r.UpdatedAtUtc,
-                    ActivityText.Clip(r.LastError)) { TrackArtist = r.Artist }).ToList()));
+                    ActivityText.Clip(r.LastError))
+                { TrackArtist = r.Artist }).ToList()));
         }
 
         return summaries;

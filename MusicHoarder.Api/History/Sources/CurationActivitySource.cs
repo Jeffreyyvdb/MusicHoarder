@@ -181,7 +181,8 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
             grades
                 .Where(g => g.Verdict is not (SongQualityVerdict.Wrong or SongQualityVerdict.Questionable))
                 .Select(g => new ActivityItem(
-                    g.SongId, g.Title, g.Album, g.AlbumArtist, g.GradedAtUtc, $"{g.Score}/100") { TrackArtist = g.Artist }),
+                    g.SongId, g.Title, g.Album, g.AlbumArtist, g.GradedAtUtc, $"{g.Score}/100")
+                { TrackArtist = g.Artist }),
             rows => $"Graded {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
             rows => $"Average {ActivityText.Round(rows.Average(r => ParseScore(r.Detail)))}/100"));
 
@@ -191,7 +192,8 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
                 .Where(g => g.Verdict is SongQualityVerdict.Wrong or SongQualityVerdict.Questionable)
                 .Select(g => new ActivityItem(
                     g.SongId, g.Title, g.Album, g.AlbumArtist, g.GradedAtUtc,
-                    $"{g.Verdict} · {g.Score}/100") { TrackArtist = g.Artist }),
+                    $"{g.Verdict} · {g.Score}/100")
+                { TrackArtist = g.Artist }),
             rows => $"The grader flagged {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
             _ => "Metadata looks wrong or unverified"));
 

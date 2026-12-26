@@ -55,7 +55,8 @@ public sealed class ListeningActivitySource(MusicHoarderDbContext db) : IActivit
                     ? rows[0].AlbumArtist ?? rows[0].Artist
                     : NameThem(rows.Select(r => r.Title)),
                 items: rows.Select(r => new ActivityItem(
-                    r.Id, r.Title, r.Album, r.AlbumArtist, r.At) { TrackArtist = r.Artist }).ToList()));
+                    r.Id, r.Title, r.Album, r.AlbumArtist, r.At)
+                { TrackArtist = r.Artist }).ToList()));
         }
 
         var playlists = await context.ExportedPlaylists
