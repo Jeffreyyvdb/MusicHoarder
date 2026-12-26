@@ -17,6 +17,14 @@ public interface IDestinationPathResolver
     string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity) => ResolvePath(song);
 
     /// <summary>
+    /// The song's path written by <paramref name="template"/>. The overloads without a template use
+    /// <see cref="LibraryPathTemplate.Default"/>: whoever writes or lists library files passes the one from
+    /// <see cref="Settings.EffectiveSettings.LibraryPath"/>. Defaults to those overloads for test doubles.
+    /// </summary>
+    string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity, LibraryPathTemplate template)
+        => ResolvePath(song, albumIdentity);
+
+    /// <summary>
     /// Resolves the path the pre-reconciliation builder would have written for this song, used to
     /// locate (and relocate) files that historic builds put on disk. The scheme is frozen — see the
     /// production override for the deliberate divergences from the current layout. Defaults to the

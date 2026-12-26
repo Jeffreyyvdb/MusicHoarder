@@ -17,8 +17,16 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     /// Songs arrived on the device, or left it. Posted on the main thread.
     static let filesChanged = Notification.Name("MusicHoarderDownloadedFilesChanged")
 
+    struct Policy: Equatable, Sendable {
+        let allowCellular: Bool
+        let storageCapBytes: Int64
+    }
+
     private static let sessionIdentifier = "com.musichoarder.downloads"
+    private static let cellularSessionIdentifier = "com.musichoarder.downloads.cellular"
     private static let ownerKey = "MusicHoarderDownloadsOwner"
+    private static let allowCellularKey = "MusicHoarderDownloadsAllowCellular"
+    private static let storageCapBytesKey = "MusicHoarderDownloadsStorageCapBytes"
     /// An error of the server's own (a restart, a slow disk), or a file the phone could not save
     /// though it has room, is tried again this often per song.
     private static let serverRetries = 2
@@ -50,7 +58,15 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     // All mutable state below is accessed exclusively on `queue`.
     private var store: DownloadStore?
-    private lazy var media = OfflineMediaSync(queue: queue, delegateQueue: delegateQueue) { [weak self] in
+    private var allowCellular: Bool
+    private var storageCapBytes: Int64
+    private var currentlyPlayingURL: String?
+    private var activeBatchSongIds: Set<Int> = []
+    private lazy var media = OfflineMediaSync(
+        queue: queue,
+        delegateQueue: delegateQueue,
+        allowsCellular: allowCellular
+    ) { [weak self] in
         self?.drainPendingOnQueue()
     }
     private var parent: URL?
@@ -64,16 +80,38 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     private var generation: UInt64 = 0
     private var serverObserver: NSObjectProtocol?
 
-    private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
-        // Albums are lossless files, often hundreds of megabytes: never from a data plan.
-        config.allowsCellularAccess = false
+    private lazy var wifiSession: URLSession = Self.makeBackgroundSession(
+        identifier: Self.sessionIdentifier,
+        allowsCellular: false,
+        delegate: self,
+        delegateQueue: delegateQueue
+    )
+
+    private lazy var cellularSession: URLSession = Self.makeBackgroundSession(
+        identifier: Self.cellularSessionIdentifier,
+        allowsCellular: true,
+        delegate: self,
+        delegateQueue: delegateQueue
+    )
+
+    private var session: URLSession {
+        allowCellular ? cellularSession : wifiSession
+    }
+
+    private static func makeBackgroundSession(
+        identifier: String,
+        allowsCellular: Bool,
+        delegate: URLSessionDownloadDelegate,
+        delegateQueue: OperationQueue
+    ) -> URLSession {
+        let config = URLSessionConfiguration.background(withIdentifier: identifier)
+        config.allowsCellularAccess = allowsCellular
         config.httpMaximumConnectionsPerHost = 3
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.sessionSendsLaunchEvents = false
-        return URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
-    }()
+        return URLSession(configuration: config, delegate: delegate, delegateQueue: delegateQueue)
+    }
 
     /// The transfer each job is waiting for. An answer from any other one is an old one's.
     private var active: [DownloadJob: URLSessionTask] = [:]
@@ -87,7 +125,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     /// Starts the queue again when the current pause runs out.
     private var pauseEnd: DispatchWorkItem?
     private let network = NWPathMonitor()
-    /// Only mobile data is there to fetch with, and that is never used.
+    /// Whether the phone is currently on a cellular-only connection (no Wi-Fi).
+    private var onCellularOnly = false
+    /// Only mobile data is there to fetch with, and cellular downloads are disabled.
     private var waitsForWifi = false
     /// Tracks monotonic library versions and O(K) changed song/collection deltas on `queue`.
     private let deltaAccumulator = DownloadDeltaAccumulator()
@@ -102,6 +142,11 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     override private init() {
+        allowCellular = UserDefaults.standard.bool(forKey: Self.allowCellularKey)
+        storageCapBytes = max(0, Int64(UserDefaults.standard.integer(forKey: Self.storageCapBytesKey)))
+        if let storedCap = UserDefaults.standard.object(forKey: Self.storageCapBytesKey) as? NSNumber {
+            storageCapBytes = max(0, storedCap.int64Value)
+        }
         super.init()
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(handleAppWillResignActive),
@@ -128,11 +173,14 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         }
         network.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
-            self.media.setWifi(path.status == .satisfied && path.usesInterfaceType(.wifi))
+            let wifi = path.status == .satisfied && path.usesInterfaceType(.wifi)
+            let cellular = path.status == .satisfied && path.usesInterfaceType(.cellular)
+            self.media.setNetwork(wifi: wifi, cellular: cellular)
             if self.media.hasPendingToStart { self.drainPendingOnQueue() }
-            let waits = path.status == .satisfied && path.usesInterfaceType(.cellular)
-                && !path.usesInterfaceType(.wifi)
-            guard waits != self.waitsForWifi else { return }
+            let cellularOnly = cellular && !wifi
+            let waits = !self.allowCellular && cellularOnly
+            guard cellularOnly != self.onCellularOnly || waits != self.waitsForWifi else { return }
+            self.onCellularOnly = cellularOnly
             self.waitsForWifi = waits
             self.deltaAccumulator.recordSummaryChanged()
             self.notifyChange()
@@ -324,6 +372,69 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    /// Records the currently playing track URL so LRU eviction never removes it and updates its
+    /// last-used timestamp in the download store.
+    func setCurrentlyPlaying(url: URL?) {
+        let absolute = url?.absoluteString
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.currentlyPlayingURL = absolute
+            if let absolute, (try? self.store?.touch(url: absolute)) == true {
+                self.scheduleManifestFlushIfNeeded()
+            }
+        }
+    }
+
+    func policy(completion: @escaping (Policy) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            completion(Policy(allowCellular: self.allowCellular, storageCapBytes: self.storageCapBytes))
+        }
+    }
+
+    func setPolicy(
+        allowCellular nextCellular: Bool?,
+        storageCapBytes nextCap: Int64?,
+        completion: @escaping (Policy) -> Void
+    ) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var changed = false
+            var shouldResume = false
+
+            if let nextCellular, nextCellular != self.allowCellular {
+                for task in self.active.values { task.cancel() }
+                self.active.removeAll()
+                self.scheduler.halt()
+                self.allowCellular = nextCellular
+                UserDefaults.standard.set(nextCellular, forKey: Self.allowCellularKey)
+                self.media.setAllowsCellular(nextCellular)
+                let waits = !self.allowCellular && self.onCellularOnly
+                if waits != self.waitsForWifi {
+                    self.waitsForWifi = waits
+                }
+                self.deltaAccumulator.recordSummaryChanged()
+                changed = true
+                shouldResume = true
+            }
+
+            if let nextCap {
+                let normalizedCap = max(0, nextCap)
+                if normalizedCap != self.storageCapBytes {
+                    self.storageCapBytes = normalizedCap
+                    UserDefaults.standard.set(NSNumber(value: normalizedCap), forKey: Self.storageCapBytesKey)
+                    if self.evictIfNeeded() {
+                        changed = true
+                    }
+                }
+            }
+
+            if changed { self.notifyChange() }
+            if shouldResume { self.resumeOnQueue() }
+            completion(Policy(allowCellular: self.allowCellular, storageCapBytes: self.storageCapBytes))
+        }
+    }
+
     /// Drains the accumulated O(K) delta on `queue` and invokes `completion` on `queue` (off main).
     func drainDelta(completion: @escaping (DownloadDelta?) -> Void) {
         queue.async { [weak self] in
@@ -331,7 +442,11 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 completion(nil)
                 return
             }
-            let delta = self.deltaAccumulator.drain(from: self.store, waitsForWifi: self.waitsForWifi)
+            let delta = self.deltaAccumulator.drain(
+                from: self.store,
+                waitsForWifi: self.waitsForWifi,
+                metered: self.onCellularOnly
+            )
             completion(delta)
         }
     }
@@ -357,6 +472,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 return
             }
             if let store = self.store { self.media.prune(store: store) }
+            self.activeBatchSongIds = Set(songs.map(\.id))
+            _ = self.evictIfNeeded()
             let currentSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
             let removed = previousSongIds.subtracting(currentSongIds)
             let changed = Set(songs.map(\.id)).intersection(currentSongIds)
@@ -542,7 +659,29 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     private func makeSnapshot() -> DownloadSnapshot {
         let version = deltaAccumulator.version
-        return store?.snapshot(waitsForWifi: waitsForWifi, version: version) ?? .empty(version: version)
+        return store?.snapshot(waitsForWifi: waitsForWifi, version: version, metered: onCellularOnly)
+            ?? .empty(version: version)
+    }
+
+    @discardableResult
+    private func evictIfNeeded() -> Bool {
+        guard let store, storageCapBytes > 0, store.readyBytes > storageCapBytes else { return false }
+        let evicted = (try? store.evictLRU(
+            capBytes: storageCapBytes,
+            protectedSongIds: activeBatchSongIds,
+            protectedURL: currentlyPlayingURL
+        )) ?? []
+        guard !evicted.isEmpty else { return false }
+        media.prune(store: store)
+        deltaAccumulator.recordStructuralChange(
+            changedSongIds: [],
+            removedSongIds: Set(evicted),
+            collectionsChanged: true
+        )
+        cancelUnwanted()
+        syncLookupIndex()
+        postFilesChanged(immediate: true)
+        return true
     }
 
     private func notifyChange() {
@@ -880,6 +1019,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                     retries[job] = nil
                     backoff.succeeded(job)
                     deltaAccumulator.recordSongChanged(id)
+                    _ = evictIfNeeded()
                     scheduleManifestFlushIfNeeded()
                     postFilesChanged()
                 case .retry:
@@ -924,6 +1064,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         // Runs on `delegateQueue` (backed by `queue`).
+        guard session === self.session else { return }
         guard let job = DownloadJob(taskDescription: task.taskDescription) else { return }
         // Cancelled and asked for again: the newer transfer speaks for it.
         if let current = active[job], current.taskIdentifier != task.taskIdentifier { return }
@@ -957,6 +1098,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         }
         drainPendingOnQueue()
         if active.isEmpty {
+            if store.manifest.waiting.isEmpty {
+                activeBatchSongIds.removeAll()
+            }
             flushManifestIfNeeded()
             removeLeftoversWhenIdle()
         }
