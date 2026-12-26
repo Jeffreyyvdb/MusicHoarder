@@ -1,5 +1,3 @@
-/** Formatters shared across the file-browser components. */
-
 /** "3:58" or "1:02:14" — for individual tracks. */
 export function formatDuration(seconds: number | null | undefined): string {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '—';

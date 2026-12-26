@@ -217,7 +217,6 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         // My tracks' heart chip, named in the sidebar because a desktop otherwise met Favourites
         // only as the Overview's "Favourite tracks" shelf and could not tell it from My tracks.
-        // A phone gets the same pair as Overview rows, so it is not a member's tab.
         id: 'favourites',
         label: 'Favourites',
         href: '/tracks?f=mh-liked',
@@ -247,7 +246,7 @@ export const NAV_GROUPS: NavGroup[] = [
     ]
   },
   {
-    // Everyone's, not administration: a member gets it as a fifth tab beside Listen's four pages.
+    // Everyone's, not administration: Chats sits on the tab bar with Home, Library and Discover.
     id: 'chats',
     label: 'Chats',
     hub: '/chats',
@@ -584,9 +583,8 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
     ...new Set([
       ...fromNav,
       // Listen routes that are reachable from the UI but are not themselves nav items: a track
-      // page (opened from Now Playing) and the liked-songs view (opened from the
-      // library chips). Both must stay listed by hand — deriving from nav items alone silently
-      // drops them, which is exactly the bug this function replaced.
+      // page (opened from Now Playing) and /liked, the redirect that old links use. Both must
+      // stay listed by hand — deriving from nav items alone silently drops them.
       '/track',
       '/liked',
       // The music on this phone, opened from Your Library in the app.
@@ -691,7 +689,7 @@ export function resolveNav(url: ReadonlyURL): NavMatch | null {
 /**
  * One tab of the compact tab bar.
  *
- * Option A consumer-first navigation:
+ * Current tabs:
  * - Admin / Requester: Home (/overview), Library (/library), Discover (/discover), Chats (/chats)
  * - Demo: Home (/overview), Library (/library), Discover (/discover) (Chats hidden)
  * - Listener-only Member: Home (/overview), Library (/library), Chats (/chats)
@@ -764,7 +762,7 @@ function listenItem(id: string): NavItem {
 }
 
 /**
- * The tabs the compact tab bar shows (Option A: consumer-first, zero admin tabs on the bar).
+ * The tabs the compact tab bar shows: Home, Library, Discover and Chats, with no admin tabs.
  * Discover is an Add page, so the iOS app's bar goes without it.
  */
 export function tabsFor(user: NavAudience): NavTab[] {

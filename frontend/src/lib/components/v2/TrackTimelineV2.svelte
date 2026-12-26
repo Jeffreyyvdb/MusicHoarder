@@ -276,7 +276,7 @@
     compact ? undefined : tabMemory.backTarget(page.url, page.data.user)
   );
 
-  // Re-enrich is an admin endpoint; it used to be offered to everyone and fail silently.
+  // Re-enrich is an admin endpoint.
   async function handleReenrich() {
     if (!song || reenriching) return;
     reenriching = true;
@@ -341,7 +341,6 @@
         return { label: 'Sync pending', cls: 'bg-secondary text-foreground', ok: false };
     }
   });
-  // The failure reason used to be a hover tooltip; it is a resting line under the badges now.
   const syncError = $derived(
     detail?.trackSync?.status === 'Failed' ? (detail.trackSync.lastError ?? null) : null
   );
@@ -353,7 +352,7 @@
 </script>
 
 <!-- The page is one scroller with the nav bar as its first child, so the large title scrolls away
-     and the bar collapses. Back is the bar's (it replaced a trailing "← Back" pill). It is an info
+     and the bar collapses. Back is the bar's. It is an info
      page on the grouped background — Match, File, Identifiers as inset sections, the way Now
      Playing's Info reads — rather than bordered cards, stat tiles and a paragraph of values. -->
 <ScrollArea class="min-h-0 flex-1">

@@ -457,7 +457,6 @@
         </p>
       {/if}
       {#if admin}
-        <!-- Was a Privacy section holding one "Soon" row; the news fits in a sentence. -->
         <p>
           MusicHoarder sends nothing about you or your library back to its maker. An opt-in for
           anonymous pipeline-performance stats is coming.

@@ -144,9 +144,8 @@
   const tint = $derived(albumTint(playlist.ownerName ?? 'Spotify', playlist.name));
   const initials = $derived(computeInitials(playlist.name));
 
-  // Total duration is summed from the *loaded page* — Spotify's playlist endpoint
-  // doesn't return a total in the list response, so the figure reflects what's
-  // visible and grows as the user paginates.
+  // The total covers the loaded page only, because the endpoint returns no total and each page
+  // replaces the last.
   const visibleDurationSeconds = $derived(
     Math.floor(tracks.reduce((acc, t) => acc + (t.durationMs ?? 0), 0) / 1000)
   );

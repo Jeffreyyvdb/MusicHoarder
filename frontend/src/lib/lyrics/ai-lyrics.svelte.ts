@@ -172,8 +172,7 @@ function freshState(song: ApiSong | null): SongState {
  * viewer shows, the LRCLIB-vs-AI player default, and the staleness rule that keeps a
  * generated translation aligned with whatever lyrics are on screen.
  *
- * This used to live inline in TrackPanel.svelte, where none of it was reachable from a
- * test. Like `createTrackListView`, it is deliberately component-free: the caller owns
+ * Like `createTrackListView`, it is deliberately component-free: the caller owns
  * the `$effect` that drives `syncToSong()` on song changes, and rendering reads the
  * getters — so the whole decision surface runs under vitest with a stubbed API.
  */

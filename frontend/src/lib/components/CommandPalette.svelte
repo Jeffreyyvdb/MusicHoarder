@@ -96,10 +96,9 @@
   };
 
   // Every nav destination, flattened from the shared role-filtered groups so the "Pages" results
-  // read exactly like the sidebar and can never miss (or over-offer) a route — the hand-kept
-  // list this replaced had no entry for Overview, Liked songs, Wishlist, Playlist sync, Stats
-  // or History. The group name joins the haystack, so typing "manage" surfaces everything
-  // under Manage; a member only gets Listen destinations.
+  // read exactly like the sidebar and can never miss (or over-offer) a route. The group name
+  // joins the haystack, so typing "manage" surfaces everything under Manage; a member only gets
+  // Listen destinations.
   const NAV_COMMANDS = $derived.by<NavCommand[]>(() => {
     const groups = navGroupsFor(page.data.user);
     const commands: NavCommand[] = groups.flatMap((group) =>
@@ -350,8 +349,7 @@
 
   // A query is its terms: every term has to be found, in any field and in any order, over text
   // folded to letters and digits. That is what makes "best friend with fall out" find
-  // "Best Friend (with Fall Out Boy)" — the old contiguous-substring match was stopped by the
-  // bracket — and what lets "juice best friend" match a title plus its artist.
+  // "Best Friend (with Fall Out Boy)", and what lets "juice best friend" match a title plus its artist.
   const terms = $derived(searchTerms(query));
   const hasQuery = $derived(terms.length > 0);
   const canRestorePlayer = $derived(

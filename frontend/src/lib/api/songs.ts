@@ -54,7 +54,6 @@ export interface ApiSong {
   genre?: string | null;
   /** Full release date as an ISO string (YYYY-MM-DD or partial); {@link year} is the coarse form. */
   releaseDate?: string | null;
-  /** Original (first) release date of the release-group, ISO string. */
   label?: string | null;
   enrichmentStatus?: string | number | null;
   /** Set on a soft-deleted row, which the list only carries when asked to include them. */

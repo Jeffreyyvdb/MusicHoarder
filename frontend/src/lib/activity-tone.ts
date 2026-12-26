@@ -1,10 +1,8 @@
 import type { ApiOverviewActivity } from '#lib/api-client.ts';
 
 /**
- * Shared colour mapping for `ApiOverviewActivity.kind`, used by both
- * PipelineLogRow (the drawer's live log) and PipelineHomeV2 (the pipeline
- * page's Recent activity) so the same event kind always reads the same
- * colour regardless of which panel is showing it, in both themes.
+ * Shared colour mapping for `ApiOverviewActivity.kind`. activityTone is the text
+ * colour for PipelineLogRow; activityDot is the matching dot for PipelineHomeV2.
  *
  * Colour only for status: a failure is the destructive text token, a review
  * the warning token, and progress (a match, a landed copy) plain text — tint

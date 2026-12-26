@@ -68,7 +68,7 @@
    *
    * Owns every lazy load behind the inspectors (provider attempts, the AI grade, the Soulseek
    * probe). It stays mounted while the overlay is open, so a load settles once per song however
-   * often the mode changes — the guards below are the ones TrackPanel had, moved verbatim.
+   * often the mode changes.
    */
   type Section = 'details' | 'fingerprint' | 'enrichment';
   type Props = {
@@ -490,9 +490,7 @@
 
   const enrichmentNormalized = $derived(mapEnrichmentStatus(song.enrichmentStatus));
 
-  // The Metadata tab's "Status" row reads its value straight off the domain vocabulary
-  // (Pending/Matched/NeedsReview/Failed, the backend's EnrichmentStatus), not the
-  // raw normalized code, which a viewer would otherwise see verbatim as e.g. "needsreview".
+  // The labels are the backend's EnrichmentStatus words.
   const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
     pending: 'Pending',
     processing: 'Processing',

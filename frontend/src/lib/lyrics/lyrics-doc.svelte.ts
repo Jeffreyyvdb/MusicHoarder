@@ -133,11 +133,8 @@ export type LyricsAnswerSource = {
  * known), the Synced/Plain choice, and the two maintenance actions on the stored LRCLIB copy —
  * "Search for lyrics again" and "Check the timing" — with their results.
  *
- * This used to be LyricsPanel's own state. It moved out so Now Playing can offer those actions
- * from its ⋯ menu and show the timing verdict in the lyrics status row while no panel is mounted
- * (the artwork view), and so a remounted panel (a view change re-keys it) keeps what was loaded.
- * A panel that is handed no document still makes its own from its props — the share page and the
- * compare columns work exactly as before.
+ * The document outlives any panel, so the menu can act on it and a remounted panel
+ * keeps what was loaded.
  *
  * Component-free like `createAiLyrics`: the owner's `$effect`s call `syncToSong()` and
  * `ensureLoaded()`; everything else is getters and actions.

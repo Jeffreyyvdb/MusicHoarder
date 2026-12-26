@@ -6,8 +6,7 @@ import type { ApiSong, TrackLyricsResponse } from '#lib/api-client.ts';
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 /**
- * This state machine used to live inline in TrackPanel.svelte, where none of it was reachable from
- * a test. The behaviours pinned here are the ones with real decision content:
+ * The behaviours pinned here are the ones with real decision content:
  *
  *  • the two-stage "Enhance with AI" run — stage 1 can fail while stage 2 still lands, so the
  *    outcome is reported per stage instead of one pass/fail;
@@ -1051,7 +1050,6 @@ describe('capability and label rules', () => {
   });
 
   it('says an English song needs no translation once, as a toast, only when one was asked for', async () => {
-    vi.mocked(toast).mockClear();
     const englishTranslation = {
       id: 1,
       lyricsStatus: 'Fetched',

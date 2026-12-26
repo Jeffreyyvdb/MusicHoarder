@@ -504,8 +504,7 @@
     }
   }
 
-  // Account-to-account sharing (grants) and public links are an owner power; friends/demo get
-  // neither (and no ⋯ at all — every item in it is an admin action).
+  // Sharing is the owner's; others' menu has only Add to playlist and Download ZIP.
   const isOwner = $derived(isAdmin(page.data.user));
 
   function openShare() {
@@ -548,7 +547,6 @@
     };
   });
 
-  /** `H` toggles hiding missing tracks — page-scoped, guarded by single-key shortcut prefs. */
   let bulkBar = $state<BulkTrackActionBar | undefined>(undefined);
   const ownedTracks = $derived(
     visibleRows
@@ -579,6 +577,7 @@
     }
   }
 
+  /** `H` toggles hiding missing tracks — page-scoped, guarded by single-key shortcut prefs. */
   function onKeydown(e: KeyboardEvent) {
     if (selection.handleKeydown(e)) return;
     if (!canTriggerCharacterShortcut(e)) return;
@@ -859,7 +858,6 @@
               <Pencil /> Edit album
             </DropdownMenu.Item>
             {#if destinationFolder}
-              <!-- What Re-tag does used to be a hover tooltip; it is the item's second line now. -->
               <DropdownMenu.Item onSelect={retagAlbum} disabled={retagState === 'loading'}>
                 {#if retagState === 'loading'}
                   <Loader2 class="animate-spin" />

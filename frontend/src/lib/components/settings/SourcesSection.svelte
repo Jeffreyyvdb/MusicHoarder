@@ -839,9 +839,7 @@
       </AlertDialog.Header>
       <AlertDialog.Footer>
         <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-        <!-- Every Action here closes its dialog before starting its work (the Action would close
-             it after the handler anyway), so a failure's toast never lands under a stale confirm
-             or leaves a purge armed for a second one. -->
+        <!-- Closed before the work starts, so a failure line is not left hidden behind the dialog. -->
         <AlertDialog.Action
           variant="destructive"
           onclick={() => {

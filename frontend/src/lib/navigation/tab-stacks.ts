@@ -145,8 +145,8 @@ export type TabNavContext = {
   replace?: boolean;
   /**
    * The tab the navigation was made FOR — set when the tab bar switches tabs. Without it a
-   * member's tab switch to, say, an album on the Albums stack would be claimed by the tab they
-   * are leaving (tabFor rule 2 lets any Listen page live on any member tab).
+   * tab switch to, say, an album would be claimed by the tab they are leaving (tabFor keeps a
+   * pushed page on the active tab).
    */
   tabId?: string | null;
 };
