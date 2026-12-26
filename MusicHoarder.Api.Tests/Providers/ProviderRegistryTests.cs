@@ -160,7 +160,6 @@ public class ProviderRegistryTests
                 DestinationDirectory = "/dst",
                 EnableDeezerProvider = true,
             }),
-            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = true }),
             new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions()),
             registry);
 

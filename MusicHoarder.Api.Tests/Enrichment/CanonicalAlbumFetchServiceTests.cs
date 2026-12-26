@@ -6,6 +6,7 @@ using MusicHoarder.Api.Enrichment.AlbumTracklist;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
@@ -364,8 +365,11 @@ public class CanonicalAlbumFetchServiceTests
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
         });
+        var registry = new StaticProviderRegistry();
+        foreach (var (index, provider) in providers.Index())
+            registry.Register(provider.ModuleId, ProviderCategory.AlbumTracklist, defaultPriority: index);
         return new CanonicalAlbumFetchService(
-            new FixedScopeFactory(db), providers, options, NullLogger<CanonicalAlbumFetchService>.Instance);
+            new FixedScopeFactory(db), providers, options, NullLogger<CanonicalAlbumFetchService>.Instance, registry);
     }
 
     private static SongMetadata MatchedSong(
@@ -390,7 +394,6 @@ public class CanonicalAlbumFetchServiceTests
     private sealed class StubProvider(EnrichmentProvider source, Func<AlbumQuery, AlbumTracklistCandidate?> fetch) : IAlbumTracklistProvider
     {
         public EnrichmentProvider Source => source;
-        public bool IsEnabled(MusicEnricherOptions options) => true;
         public Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
             => Task.FromResult(fetch(query));
     }

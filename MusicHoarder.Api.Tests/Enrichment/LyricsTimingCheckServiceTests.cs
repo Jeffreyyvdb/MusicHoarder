@@ -10,6 +10,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
@@ -1505,8 +1506,8 @@ public class LyricsTimingCheckServiceTests : IDisposable
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
             }),
-            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
-            monitor);
+            monitor,
+            new StaticProviderRegistry());
         return new LyricsTimingCheckService(
             new FixedScopeFactory(db),
             probe,

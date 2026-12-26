@@ -1,4 +1,3 @@
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
 
@@ -15,8 +14,6 @@ public sealed class SpotifyAlbumTracklistProvider(
     ILogger<SpotifyAlbumTracklistProvider> logger) : IAlbumTracklistProvider
 {
     public EnrichmentProvider Source => EnrichmentProvider.SpotifyAPI;
-
-    public bool IsEnabled(MusicEnricherOptions options) => options.EnableSpotifyApiProvider;
 
     public async Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
     {

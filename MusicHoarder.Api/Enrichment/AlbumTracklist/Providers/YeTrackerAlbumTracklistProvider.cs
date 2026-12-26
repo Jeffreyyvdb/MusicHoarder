@@ -21,8 +21,6 @@ public sealed class YeTrackerAlbumTracklistProvider(
 {
     public EnrichmentProvider Source => EnrichmentProvider.YeTracker;
 
-    public bool IsEnabled(MusicEnricherOptions opts) => opts.EnableYeTrackerProvider;
-
     public Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
     {
         if (!MatchesArtistAllowlist(query.AlbumArtist))

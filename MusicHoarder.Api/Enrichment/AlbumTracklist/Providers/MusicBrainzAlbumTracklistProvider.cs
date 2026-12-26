@@ -1,4 +1,3 @@
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
@@ -12,8 +11,6 @@ public sealed class MusicBrainzAlbumTracklistProvider(
     ILogger<MusicBrainzAlbumTracklistProvider> logger) : IAlbumTracklistProvider
 {
     public EnrichmentProvider Source => EnrichmentProvider.MusicBrainzWeb;
-
-    public bool IsEnabled(MusicEnricherOptions options) => options.EnableMusicBrainzWebProvider;
 
     public async Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
     {
