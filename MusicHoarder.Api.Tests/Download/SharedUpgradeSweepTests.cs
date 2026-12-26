@@ -276,7 +276,8 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         await ScanAsync(db);
         Assert.Empty(await db.Songs.IgnoreQueryFilters().ToListAsync());
 
-        TestAudioAssets.Registry(Options()).TouchReferenced(asset);
+        var trackedAsset = await db.AudioAssets.SingleAsync(a => a.Id == asset.Id);
+        TestAudioAssets.Registry(Options()).TouchReferenced(trackedAsset);
         await db.SaveChangesAsync();
         await ScanAsync(db);
         Assert.Single(await db.Songs.IgnoreQueryFilters().ToListAsync());

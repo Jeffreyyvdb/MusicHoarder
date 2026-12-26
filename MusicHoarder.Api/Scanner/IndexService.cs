@@ -28,6 +28,12 @@ public interface IIndexService
     /// clobber that scan's progress display (<see cref="ScanProgressTracker.Start"/> overwrites the
     /// current state unconditionally).
     /// </summary>
+    /// <summary>
+    /// Scans <paramref name="directoryPath"/> and reconciles discovered files against the database.
+    /// Clears the scoped <see cref="MusicHoarderDbContext"/> change tracker between batches so
+    /// large scans stay bounded in memory and <c>DetectChanges</c> work; callers should not hold
+    /// tracked entities on the same context across an index call.
+    /// </summary>
     Task<IndexResult> IndexAsync(
         Guid scanId,
         string directoryPath,
@@ -642,6 +648,8 @@ public class IndexService(
             song.SoftDelete();
 
         await dbContext.SaveChangesAsync(ct);
+        // The scan's context outlives this pass; drop soft-deleted rows before Phase 4 writes batches.
+        dbContext.ChangeTracker.Clear();
         logger.LogInformation("Marked {Count} files as deleted", deletedSongs.Count);
         return deletedSongs.Count;
     }
@@ -782,6 +790,10 @@ public class IndexService(
         // Every promoted video visits the worker, as when the download linker promotes one.
         foreach (var song in promotedVideos)
             musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
+
+        // The scan runs on one context across all batches; clearing it here keeps DetectChanges and
+        // memory O(batch) instead of growing with the whole library.
+        dbContext.ChangeTracker.Clear();
     }
 
     /// <summary>
