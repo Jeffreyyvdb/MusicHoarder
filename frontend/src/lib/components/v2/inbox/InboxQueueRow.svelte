@@ -26,6 +26,12 @@
     titleMono?: boolean;
     /** Decided rows (Tag review's skipped ones) drop to secondary text — never an opacity. */
     muted?: boolean;
+    /** Passed to `Cover` so virtualized rows don't stall cover loads on scroll in WebKit. */
+    eager?: boolean;
+    /** Fills a fixed-height virtual slot without overflowing or extra vertical margins. */
+    virtual?: boolean;
+    /** Hides the compact inset hairline on the last row of a flattened virtual group. */
+    lastInGroup?: boolean;
     /** The second line: status glyph + word, then context. */
     detail: Snippet;
     trailing?: Snippet;
@@ -40,6 +46,9 @@
     title,
     titleMono = false,
     muted = false,
+    eager = false,
+    virtual = false,
+    lastInGroup = false,
     detail,
     trailing
   }: Props = $props();
@@ -51,8 +60,9 @@
   aria-current={selected && !compact ? 'true' : undefined}
   class={cn(
     'group/row focus-ring-inset relative flex w-full items-center gap-3 pl-4 text-left',
-    'active:bg-accent min-h-[60px] transition-colors duration-100',
-    'md:hover:bg-accent md:mb-0.5 md:min-h-0 md:gap-2.5 md:rounded-md md:border-l-2 md:border-transparent md:py-2 md:pr-2.5 md:pl-2',
+    'active:bg-accent transition-colors duration-100',
+    virtual ? 'h-full min-h-0 overflow-hidden' : 'min-h-[60px] md:mb-0.5 md:min-h-0',
+    'md:hover:bg-accent md:gap-2.5 md:rounded-md md:border-l-2 md:border-transparent md:py-2 md:pr-2.5 md:pl-2',
     selected && 'md:border-l-primary md:bg-sidebar-accent md:hover:bg-sidebar-accent'
   )}
 >
@@ -63,11 +73,15 @@
     size={compact ? 44 : 40}
     corner={6}
     dprCap={3}
+    {eager}
   />
   <!-- The hairline belongs to the text column, so it starts where the text does (UITableView's
        inset separator) and is dropped under the last row of a group. -->
   <div
-    class="after:bg-separator relative flex min-w-0 flex-1 items-center gap-2 self-stretch py-2 pr-4 after:absolute after:inset-x-0 after:bottom-0 after:h-(--hairline) group-last/row:after:hidden md:py-0 md:pr-0 md:after:hidden"
+    class={cn(
+      'after:bg-separator relative flex min-w-0 flex-1 items-center gap-2 self-stretch py-2 pr-4 after:absolute after:inset-x-0 after:bottom-0 after:h-(--hairline) group-last/row:after:hidden md:py-0 md:pr-0 md:after:hidden',
+      lastInGroup && 'after:hidden'
+    )}
   >
     <div class="min-w-0 flex-1">
       <div
