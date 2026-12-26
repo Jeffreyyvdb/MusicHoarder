@@ -188,6 +188,9 @@
         margin: 0 0 12px;
         min-height: 1.25em;
       }
+      #qr-scan-again {
+        margin-top: 12px;
+      }
       input.confirming {
         box-shadow: inset 0 0 0 2px var(--tint);
       }
@@ -516,8 +519,8 @@
       </form>
 
       <section id="qr-panel" aria-label="Scan pairing QR code" hidden>
-        <h1>Scan pairing QR code</h1>
-        <p>
+        <h1 id="qr-title">Scan pairing QR code</h1>
+        <p id="qr-instructions">
           Open MusicHoarder in a signed-in browser, go to Settings → Account → Pair mobile app, and
           point your camera at the QR code.
         </p>
@@ -525,7 +528,7 @@
           <video id="qr-video" playsinline muted></video>
         </div>
         <p id="qr-status" role="status" aria-live="polite"></p>
-        <label for="qr-link-input">Or paste pairing link</label>
+        <label id="qr-link-label" for="qr-link-input">Or paste pairing link</label>
         <input
           id="qr-link-input"
           type="url"
@@ -537,6 +540,7 @@
         />
         <div id="qr-error" role="alert" aria-live="polite"></div>
         <button id="qr-link-apply" type="button">Use pairing link</button>
+        <button id="qr-scan-again" class="secondary" type="button" hidden>Scan QR Code again</button>
         <button id="qr-close" class="quiet" type="button">Back</button>
       </section>
     </main>
@@ -624,12 +628,16 @@
         var scanQrBtn = document.getElementById('scan-qr');
         var quickConnectBtn = document.getElementById('quick-connect');
         var qrPanel = document.getElementById('qr-panel');
+        var qrTitle = document.getElementById('qr-title');
+        var qrInstructions = document.getElementById('qr-instructions');
         var qrVideoWrap = document.getElementById('qr-video-wrap');
         var qrVideo = document.getElementById('qr-video');
         var qrStatus = document.getElementById('qr-status');
+        var qrLinkLabel = document.getElementById('qr-link-label');
         var qrLinkInput = document.getElementById('qr-link-input');
         var qrError = document.getElementById('qr-error');
         var qrLinkApply = document.getElementById('qr-link-apply');
+        var qrScanAgain = document.getElementById('qr-scan-again');
         var qrClose = document.getElementById('qr-close');
         var server = null;
         var returnToDownloads = false;
@@ -638,6 +646,7 @@
         var pendingStartPath = null;
         var qrStream = null;
         var qrScanTimer = null;
+        var nativeQrScanActive = false;
         // Loaded only where there can be downloads. Android serves this one file when a server cannot
         // be reached, and no script beside it, so the build puts the script inside this page
         // (scripts/inline-offline.mjs).
@@ -892,12 +901,120 @@
           return true;
         }
 
-        function showQrScanner() {
+        var DEFAULT_QR_TITLE = 'Scan pairing QR code';
+        var DEFAULT_QR_INSTRUCTIONS =
+          'Open MusicHoarder in a signed-in browser, go to Settings → Account → Pair mobile app, and point your camera at the QR code.';
+
+        function openQrFallbackPanel(opts) {
+          stopQrCamera();
           form.hidden = true;
           offline.hidden = true;
           downloads.hidden = true;
           main.hidden = false;
           qrPanel.hidden = false;
+          if (qrTitle) qrTitle.textContent = opts.title || 'Paste pairing link';
+          if (qrInstructions) {
+            qrInstructions.textContent = opts.instructions || '';
+            qrInstructions.hidden = !opts.instructions;
+          }
+          if (qrStatus) qrStatus.textContent = opts.status || '';
+          if (qrLinkLabel) qrLinkLabel.textContent = opts.linkLabel || 'Pairing link';
+          if (qrLinkInput) qrLinkInput.value = '';
+          if (qrError) qrError.textContent = opts.error || '';
+          if (qrScanAgain) qrScanAgain.hidden = !opts.canScanAgain;
+          if (opts.focusInput !== false && qrLinkInput) qrLinkInput.focus();
+        }
+
+        function showQrScanner() {
+          if (hasMethod('ShellServer', 'scanQrCode')) {
+            if (nativeQrScanActive) return;
+            nativeQrScanActive = true;
+            if (scanQrBtn) scanQrBtn.disabled = true;
+            if (qrScanAgain) qrScanAgain.disabled = true;
+            plugin('scanQrCode').then(
+              function (result) {
+                nativeQrScanActive = false;
+                if (scanQrBtn) scanQrBtn.disabled = false;
+                if (qrScanAgain) qrScanAgain.disabled = false;
+
+                var scannedValue = result && typeof result.value === 'string' ? result.value : '';
+                if (scannedValue) {
+                  var ok = handlePairingLinkText(scannedValue, qrError);
+                  if (!ok) {
+                    openQrFallbackPanel({
+                      title: 'Pair with QR code',
+                      instructions:
+                        'Scan the QR code in Settings → Account → Pair mobile app, or paste the pairing link below.',
+                      linkLabel: 'Or paste pairing link',
+                      error: qrError ? qrError.textContent : MESSAGES.invalid_pair,
+                      canScanAgain: true,
+                      focusInput: false
+                    });
+                  }
+                  return;
+                }
+
+                if (result && result.action === 'paste') {
+                  openQrFallbackPanel({
+                    title: 'Paste pairing link',
+                    instructions:
+                      'Open MusicHoarder in a signed-in browser, go to Settings → Account → Pair mobile app, and copy the pairing link below — or scan the QR code with the iPhone Camera app.',
+                    linkLabel: 'Pairing link',
+                    canScanAgain: true,
+                    focusInput: true
+                  });
+                  return;
+                }
+
+                // Dismissed via Close or swipe: return cleanly to the connect shell.
+                stopQrCamera();
+                qrPanel.hidden = true;
+                form.hidden = false;
+                input.focus();
+              },
+              function (failure) {
+                nativeQrScanActive = false;
+                if (scanQrBtn) scanQrBtn.disabled = false;
+                if (qrScanAgain) qrScanAgain.disabled = false;
+
+                var code = failure && failure.code;
+                if (code === 'in_progress') return;
+                if (code === 'permission_denied') {
+                  openQrFallbackPanel({
+                    title: 'Camera access is off',
+                    instructions:
+                      'To scan with your phone, open the built-in iPhone Camera app and point it at the QR code in Settings → Account → Pair mobile app, or paste the pairing link below.',
+                    linkLabel: 'Pairing link',
+                    canScanAgain: false,
+                    focusInput: true
+                  });
+                  return;
+                }
+                openQrFallbackPanel({
+                  title: 'Paste pairing link',
+                  instructions:
+                    'Camera scanning is unavailable on this device. Use the built-in iPhone Camera app on the QR code in Settings → Account → Pair mobile app, or paste the pairing link below.',
+                  linkLabel: 'Pairing link',
+                  canScanAgain: false,
+                  focusInput: true
+                });
+              }
+            );
+            return;
+          }
+
+          form.hidden = true;
+          offline.hidden = true;
+          downloads.hidden = true;
+          main.hidden = false;
+          qrPanel.hidden = false;
+          if (qrTitle) qrTitle.textContent = DEFAULT_QR_TITLE;
+          if (qrInstructions) {
+            qrInstructions.textContent = DEFAULT_QR_INSTRUCTIONS;
+            qrInstructions.hidden = false;
+          }
+          if (qrLinkLabel) qrLinkLabel.textContent = 'Or paste pairing link';
+          if (qrScanAgain) qrScanAgain.hidden = true;
           if (qrError) qrError.textContent = '';
           if (qrLinkInput) qrLinkInput.value = '';
           if (qrStatus) qrStatus.textContent = '';
@@ -1112,12 +1229,17 @@
           input.focus();
         });
 
-        // iOS and some Android phones cannot read a code here; the panel still takes a pasted link.
+        // Phones without either the native scanner or BarcodeDetector still take a pasted link.
         var scanQrLabel = document.getElementById('scan-qr-label');
-        if (scanQrLabel && typeof window.BarcodeDetector !== 'function') {
+        if (
+          scanQrLabel &&
+          !hasMethod('ShellServer', 'scanQrCode') &&
+          typeof window.BarcodeDetector !== 'function'
+        ) {
           scanQrLabel.textContent = 'Paste Pairing Link';
         }
         scanQrBtn.addEventListener('click', showQrScanner);
+        if (qrScanAgain) qrScanAgain.addEventListener('click', showQrScanner);
 
         qrClose.addEventListener('click', function () {
           stopQrCamera();

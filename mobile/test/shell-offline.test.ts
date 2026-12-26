@@ -77,6 +77,10 @@ interface HarnessOptions {
   checkServerStatus?: string;
   setServerResult?: { ok: true } | { ok: false; code: string };
   pendingPairing?: { url: string | null; token: string | null } | null;
+  hasNativeQrScanner?: boolean;
+  scanQrResult?:
+    | { ok: true; value?: string; cancelled?: boolean; action?: string }
+    | { ok: false; code: string };
 }
 
 async function mountShell(options: HarnessOptions = {}) {
@@ -86,8 +90,21 @@ async function mountShell(options: HarnessOptions = {}) {
     musicInUse = false,
     checkServerStatus = 'ok',
     setServerResult = { ok: true },
-    pendingPairing = null
+    pendingPairing = null,
+    hasNativeQrScanner = false,
+    scanQrResult = { ok: true, cancelled: true, action: 'close' }
   } = options;
+
+  let focusedId: string | null = null;
+  const trackFocus = (el: FakeElement) => {
+    el.focus = () => {
+      focusedId = el.id;
+    };
+    return el;
+  };
+
+  const scanQrLabel = makeElement('scan-qr-label', false);
+  scanQrLabel.textContent = 'Scan QR Code';
 
   const elements = {
     main: makeElement('main', false),
@@ -95,7 +112,7 @@ async function mountShell(options: HarnessOptions = {}) {
     player: makeElement('player', !musicInUse),
     offline: makeElement('offline', true),
     connect: makeElement('connect', true),
-    address: makeElement('address', false),
+    address: trackFocus(makeElement('address', false)),
     'local-http-notice': makeElement('local-http-notice', true),
     'local-http-cancel': makeElement('local-http-cancel', true),
     error: makeElement('error', false),
@@ -103,14 +120,19 @@ async function mountShell(options: HarnessOptions = {}) {
     cancel: makeElement('cancel', true),
     'pairing-section': makeElement('pairing-section', false),
     'scan-qr': makeElement('scan-qr', false),
+    'scan-qr-label': scanQrLabel,
     'quick-connect': makeElement('quick-connect', false),
     'qr-panel': makeElement('qr-panel', true),
+    'qr-title': makeElement('qr-title', false),
+    'qr-instructions': makeElement('qr-instructions', false),
     'qr-video-wrap': makeElement('qr-video-wrap', true),
     'qr-video': makeElement('qr-video', false),
     'qr-status': makeElement('qr-status', false),
-    'qr-link-input': makeElement('qr-link-input', false),
+    'qr-link-label': makeElement('qr-link-label', false),
+    'qr-link-input': trackFocus(makeElement('qr-link-input', false)),
     'qr-error': makeElement('qr-error', false),
     'qr-link-apply': makeElement('qr-link-apply', false),
+    'qr-scan-again': makeElement('qr-scan-again', true),
     'qr-close': makeElement('qr-close', false),
     retry: makeElement('retry', false),
     other: makeElement('other', false),
@@ -130,7 +152,8 @@ async function mountShell(options: HarnessOptions = {}) {
     { name: 'setServer' },
     { name: 'clearServer' },
     { name: 'checkServer' },
-    ...(pendingPairing ? [{ name: 'takePendingPairing' }] : [])
+    ...(pendingPairing ? [{ name: 'takePendingPairing' }] : []),
+    ...(hasNativeQrScanner ? [{ name: 'scanQrCode' }] : [])
   ];
   const headers: { name: string; methods?: { name: string }[] }[] = [
     { name: 'ShellServer', methods: shellMethods },
@@ -155,6 +178,18 @@ async function mountShell(options: HarnessOptions = {}) {
         }
         if (pluginName === 'ShellServer' && method === 'takePendingPairing') {
           return Promise.resolve(pendingPairing ?? { url: null, token: null });
+        }
+        if (pluginName === 'ShellServer' && method === 'scanQrCode') {
+          if (scanQrResult.ok) {
+            return Promise.resolve({
+              ...(scanQrResult.value !== undefined ? { value: scanQrResult.value } : {}),
+              ...(scanQrResult.cancelled !== undefined
+                ? { cancelled: scanQrResult.cancelled }
+                : {}),
+              ...(scanQrResult.action !== undefined ? { action: scanQrResult.action } : {})
+            });
+          }
+          return Promise.reject({ code: scanQrResult.code });
         }
         return Promise.resolve({});
       }
@@ -198,7 +233,7 @@ async function mountShell(options: HarnessOptions = {}) {
   // Flush getServer() + loadMusic() microtasks.
   await flush();
 
-  return { elements, calls, navigatedTo, window: fakeWindow };
+  return { elements, calls, navigatedTo, window: fakeWindow, getFocusedId: () => focusedId };
 }
 
 async function flush() {
@@ -507,5 +542,137 @@ describe('mobile/www/index.html server verification', () => {
         startPath: '/auth/quick-connect'
       }
     });
+  });
+
+  test('native ShellServer.scanQrCode keeps Scan QR Code label and pairs HTTPS QR directly', async () => {
+    const { elements, calls } = await mountShell({
+      server: null,
+      hasDownloads: false,
+      hasNativeQrScanner: true,
+      scanQrResult: {
+        ok: true,
+        value: 'musichoarder://pair?url=https%3A%2F%2Fmusic.example.com&token=ios-tok'
+      }
+    });
+
+    expect(elements['scan-qr-label'].textContent).toBe('Scan QR Code');
+
+    elements['scan-qr'].click();
+    await flush();
+
+    expect(calls).toContainEqual({ plugin: 'ShellServer', method: 'scanQrCode', options: {} });
+    expect(calls).toContainEqual({
+      plugin: 'ShellServer',
+      method: 'setServer',
+      options: {
+        url: 'https://music.example.com',
+        startPath: '/auth/pair?token=ios-tok'
+      }
+    });
+  });
+
+  test('native ShellServer.scanQrCode routes private-LAN HTTP QR through local confirmation', async () => {
+    const { elements, calls } = await mountShell({
+      server: null,
+      hasDownloads: false,
+      hasNativeQrScanner: true,
+      scanQrResult: {
+        ok: true,
+        value: 'musichoarder://pair?url=http%3A%2F%2F192.168.1.50%3A3000&token=lan-tok'
+      }
+    });
+
+    elements['scan-qr'].click();
+    await flush();
+
+    expect(elements['local-http-notice'].hidden).toBe(false);
+    expect(elements.address.value).toBe('http://192.168.1.50:3000');
+    expect(calls.some((c) => c.method === 'setServer')).toBe(false);
+
+    elements.connect.dispatch('submit', { preventDefault() {} });
+    await flush();
+
+    expect(calls).toContainEqual({
+      plugin: 'ShellServer',
+      method: 'setServer',
+      options: {
+        url: 'http://192.168.1.50:3000',
+        startPath: '/auth/pair?token=lan-tok'
+      }
+    });
+  });
+
+  test('native ShellServer.scanQrCode rejects invalid and public HTTP QR codes with retry and paste fallback', async () => {
+    for (const [value, expectedError] of [
+      ['https://example.com/not-a-pairing-link', 'not a valid MusicHoarder pairing link'],
+      ['musichoarder://pair?url=http%3A%2F%2Fmusic.example.com&token=bad', 'must use https']
+    ]) {
+      const { elements, calls } = await mountShell({
+        server: null,
+        hasDownloads: false,
+        hasNativeQrScanner: true,
+        scanQrResult: { ok: true, value }
+      });
+
+      elements['scan-qr'].click();
+      await flush();
+
+      expect(elements['qr-panel'].hidden).toBe(false);
+      expect(elements['qr-error'].textContent).toContain(expectedError);
+      expect(elements['qr-scan-again'].hidden).toBe(false);
+      expect(calls.some((c) => c.method === 'setServer')).toBe(false);
+    }
+  });
+
+  test('native ShellServer.scanQrCode Close and Paste actions dismiss cleanly and return focus', async () => {
+    const closeRun = await mountShell({
+      server: null,
+      hasDownloads: false,
+      hasNativeQrScanner: true,
+      scanQrResult: { ok: true, cancelled: true, action: 'close' }
+    });
+    closeRun.elements['scan-qr'].click();
+    await flush();
+
+    expect(closeRun.elements.connect.hidden).toBe(false);
+    expect(closeRun.elements['qr-panel'].hidden).toBe(true);
+    expect(closeRun.getFocusedId()).toBe('address');
+
+    const pasteRun = await mountShell({
+      server: null,
+      hasDownloads: false,
+      hasNativeQrScanner: true,
+      scanQrResult: { ok: true, cancelled: true, action: 'paste' }
+    });
+    pasteRun.elements['scan-qr'].click();
+    await flush();
+
+    expect(pasteRun.elements['qr-panel'].hidden).toBe(false);
+    expect(pasteRun.elements['qr-instructions'].textContent).toContain('iPhone Camera app');
+    expect(pasteRun.elements['qr-scan-again'].hidden).toBe(false);
+    expect(pasteRun.getFocusedId()).toBe('qr-link-input');
+  });
+
+  test('native ShellServer.scanQrCode permission_denied and unavailable show iPhone Camera fallback without in-app viewfinder prompt', async () => {
+    for (const code of ['permission_denied', 'unavailable']) {
+      const { elements, getFocusedId } = await mountShell({
+        server: null,
+        hasDownloads: false,
+        hasNativeQrScanner: true,
+        scanQrResult: { ok: false, code }
+      });
+
+      elements['scan-qr'].click();
+      await flush();
+
+      expect(elements['qr-panel'].hidden).toBe(false);
+      expect(elements['qr-instructions'].textContent).toContain('iPhone Camera app');
+      expect(elements['qr-instructions'].textContent).not.toContain(
+        'point your camera at the QR code'
+      );
+      expect(elements['qr-status'].textContent).toBe('');
+      expect(elements['qr-scan-again'].hidden).toBe(true);
+      expect(getFocusedId()).toBe('qr-link-input');
+    }
   });
 });
