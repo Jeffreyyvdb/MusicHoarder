@@ -616,6 +616,14 @@ assert_wait_ci "non-advisory-codeql-failed" 1 "Non-advisory CI checks failed: An
 assert_wait_ci "advisory-invariants-failed-allowed" 0 "All 2 required CI checks passed" \
   "$(jq '.check_runs += [{"id": 21, "name": "invariants", "status": "completed", "conclusion": "failure"}, {"id": 22, "name": "z3-invariants", "status": "completed", "conclusion": "failure"}]' <<< "$ALL_GREEN_CHECKS")"
 
+# Cancelled non-required check (e.g. CodeQL Detect changed languages) must NOT block merge.
+assert_wait_ci "non-required-check-cancelled-allowed" 0 "All 2 required CI checks passed" \
+  "$(jq '.check_runs += [{"id": 23, "name": "Detect changed languages", "status": "completed", "conclusion": "cancelled"}]' <<< "$ALL_GREEN_CHECKS")"
+
+# Cancelled required check must still fail fast.
+assert_wait_ci "required-check-cancelled-fails" 1 "Required CI checks did not succeed: ci-gate (cancelled)" \
+  "$(jq '.check_runs |= map(if .name == "ci-gate" then .conclusion = "cancelled" else . end)' <<< "$ALL_GREEN_CHECKS")"
+
 # Re-run: older failed ci-gate (id 9) superseded by newer passing ci-gate (id 99).
 assert_wait_ci "rerun-latest-wins" 0 "All 2 required CI checks passed" \
   "$(jq '.check_runs |= map(if .name == "ci-gate" then .conclusion = "failure" else . end) | .check_runs += [{"id": 99, "name": "ci-gate", "status": "completed", "conclusion": "success"}]' <<< "$ALL_GREEN_CHECKS")"

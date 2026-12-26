@@ -41,14 +41,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
+          filter: blob:none
+          fetch-tags: false
 
       - name: Detect changed languages
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: bash scripts/codeql-languages.sh | tee -a "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" = pull_request || "$EVENT_NAME" = push ]] &&
+            [[ -n "${BASE_SHA:-}" && ! "$BASE_SHA" =~ ^0+$ ]]; then
+            head_sha="$(git rev-parse HEAD)"
+            if ! git merge-base "$BASE_SHA" HEAD >/dev/null 2>&1; then
+              if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null ||
+                git fetch --no-tags --filter=blob:none --depth=1 origin "$BASE_SHA"; then
+                for deepen in 1 10 50; do
+                  git merge-base "$BASE_SHA" HEAD >/dev/null 2>&1 && break
+                  git fetch --no-tags --filter=blob:none --deepen="$deepen" origin "$head_sha" || break
+                done
+              fi
+            fi
+          fi
+          bash scripts/codeql-languages.sh | tee -a "$GITHUB_OUTPUT"
 
   analyze:
     name: Analyze (${{ matrix.language }})
