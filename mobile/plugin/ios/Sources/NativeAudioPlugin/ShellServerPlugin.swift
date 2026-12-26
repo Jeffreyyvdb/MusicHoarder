@@ -1,5 +1,7 @@
+import AVFoundation
 import Capacitor
 import Foundation
+import UIKit
 
 /// Which MusicHoarder server the app loads. The app ships without one (a build may still name a
 /// default, `MH_SERVER_URL`), so the bundled page asks for an address and hands it here. The app
@@ -16,8 +18,13 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setServer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "checkServer", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "takePendingPairing", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "takePendingPairing", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "scanQrCode", returnType: CAPPluginReturnPromise)
     ]
+
+    /// Active QR scanner sheet or pending permission request, touched only on the main queue.
+    private weak var activeQrScanner: QrScannerViewController?
+    private var isRequestingQrCamera = false
 
     /// UserDefaults keys shared with the iOS app (`CapacitorView.swift` and `App.swift`).
     public static let storageKey = "MusicHoarderServerURL"
@@ -126,7 +133,97 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// Present a native iOS QR scanner sheet and resolve with `{ value }` when a QR code is read,
+    /// or `{ cancelled: true, action: "close" | "paste" }` when dismissed. Rejects with
+    /// `permission_denied`, `unavailable`, or `in_progress`.
+    @objc func scanQrCode(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if self.activeQrScanner != nil || self.isRequestingQrCamera {
+                call.reject("A QR scanner is already open.", "in_progress")
+                return
+            }
+            let hasCamera = AVCaptureDevice.default(for: .video) != nil
+            let status = AVCaptureDevice.authorizationStatus(for: .video)
+            switch Self.qrCameraReadiness(hasCamera: hasCamera, authorizationStatus: status) {
+            case .unavailable:
+                call.reject("No camera is available on this device.", "unavailable")
+            case .permissionDenied:
+                call.reject("Camera access was not granted.", "permission_denied")
+            case .ready:
+                self.presentQrScanner(call)
+            case .requestPermission:
+                self.isRequestingQrCamera = true
+                AVCaptureDevice.requestAccess(for: .video) { granted in
+                    DispatchQueue.main.async {
+                        self.isRequestingQrCamera = false
+                        if granted {
+                            self.presentQrScanner(call)
+                        } else {
+                            call.reject("Camera access was not granted.", "permission_denied")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func presentQrScanner(_ call: CAPPluginCall) {
+        guard let presenter = Self.topViewController(from: bridge?.viewController) else {
+            call.reject("Camera preview could not be opened.", "unavailable")
+            return
+        }
+        let scanner = QrScannerViewController { [weak self] outcome in
+            self?.activeQrScanner = nil
+            call.resolve(Self.qrScanResponse(for: outcome))
+        }
+        activeQrScanner = scanner
+        presenter.present(scanner, animated: true)
+    }
+
+    private static func topViewController(from root: UIViewController?) -> UIViewController? {
+        var current = root
+        while let presented = current?.presentedViewController {
+            current = presented
+        }
+        return current
+    }
+
     // MARK: - Helpers
+
+    enum QrCameraReadiness: Equatable {
+        case ready
+        case requestPermission
+        case permissionDenied
+        case unavailable
+    }
+
+    static func qrCameraReadiness(
+        hasCamera: Bool,
+        authorizationStatus: AVAuthorizationStatus
+    ) -> QrCameraReadiness {
+        guard hasCamera else { return .unavailable }
+        switch authorizationStatus {
+        case .authorized:
+            return .ready
+        case .notDetermined:
+            return .requestPermission
+        case .denied, .restricted:
+            return .permissionDenied
+        @unknown default:
+            return .permissionDenied
+        }
+    }
+
+    static func qrScanResponse(for outcome: QrScanOutcome) -> [String: Any] {
+        switch outcome {
+        case .scanned(let value):
+            return ["value": value]
+        case .cancelled:
+            return ["cancelled": true, "action": "close"]
+        case .pasteLink:
+            return ["cancelled": true, "action": "paste"]
+        }
+    }
 
     /// After the reply has had a moment to reach the page that asked.
     private static func announceChange() {
