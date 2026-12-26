@@ -20,7 +20,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task GradeAlbum_Configured_PersistsGrade()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
 
         var client = new FakeChatClient(configured: true,
@@ -44,7 +44,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task GradeAlbum_NotConfigured_DoesNotPersist()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
 
         var service = CreateService(db, new FakeChatClient(configured: false, content: "{}"));
@@ -57,7 +57,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task GradeAlbum_UnchangedDossier_SkipsSecondCall()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
 
         var client = new FakeChatClient(configured: true, content: """{"score": 92, "verdict": "excellent"}""");
@@ -75,7 +75,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task GradeAlbum_ReplyWithoutAGrade_FailsAndPersistsNothing()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
 
         var service = CreateService(db, new FakeChatClient(configured: true, content: AnalysisOnlyReply));
@@ -89,7 +89,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task GradeAlbum_LatestIsALegacyBlankGrade_RegradesDespiteUnchangedInput()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
 
         var client = new FakeChatClient(configured: true,
@@ -118,7 +118,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task GradeAlbum_LatestIsAGenuineSummarylessUngradeable_Skips()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
 
         var client = new FakeChatClient(configured: true, content: """{"score": 0, "verdict": "ungradeable"}""");
@@ -136,7 +136,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task GradeAlbum_NotFetched_ReturnsNotFound()
     {
-        var db = CreateDb();
+        var db = NewContext();
         db.CanonicalAlbums.Add(new CanonicalAlbum { Id = 5, ArtistKey = "x", AlbumKey = "y", Status = CanonicalAlbumStatus.NotFound });
         await db.SaveChangesAsync();
 
@@ -192,10 +192,6 @@ public class AlbumGradingServiceTests
         MusicBrainzId = mbid,
     };
 
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static AlbumGradingService CreateService(MusicHoarderDbContext db, FakeChatClient client)
     {
         var enricher = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -212,7 +208,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task Live_model_change_mid_album_grade_does_not_mislabel_the_persisted_grade()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
 
         var monitor = new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
@@ -255,7 +251,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task BuildDossier_MatchesDiacriticsCyrillicParentheticalsAndPunctuation()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var beyonce = new CanonicalAlbum
         {
             ArtistKey = "beyonce",
@@ -308,7 +304,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task BuildDossier_UsesAlbumArtistWhenSet_AndFallsBackToArtistWhenNull()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var album = new CanonicalAlbum
         {
             ArtistKey = "daft punk",
@@ -446,7 +442,7 @@ public class AlbumGradingServiceTests
     [Fact]
     public async Task BuildDossier_ExcludesUnrelatedDeletedSyntheticUnmatchedAndOtherOwnerSongs()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
 
         var deleted = OwnedSong("/deleted.mp3", 3, "Deleted Track");

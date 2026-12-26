@@ -25,7 +25,7 @@ public class LibraryBuilderServicePropertyTests
             .Sample((statuses, buildNeedsReview) =>
             {
                 var fileSystem = new MockFileSystem();
-                using var db = CreateDb();
+                using var db = NewContext();
                 for (var i = 0; i < statuses.Length; i++)
                     db.Songs.Add(Track(fileSystem, i, statuses[i], size: 5));
                 db.SaveChanges();
@@ -103,11 +103,6 @@ public class LibraryBuilderServicePropertyTests
             NullLogger<LibraryBuilderService>.Instance);
     }
 
-    private static MusicHoarderDbContext CreateDb() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     private sealed class CountingTagWriter : ILibraryTagWriter
     {
         private int _writes;
@@ -182,7 +177,7 @@ public class LibraryBuilderServicePropertyTests
         {
             const string source = "/source/track.mp3";
             var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData> { [source] = new("abcde") });
-            await using var db = LibraryBuilderServiceTests.CreateDbContext();
+            await using var db = TestDb.NewContext();
             var song = LibraryBuilderServiceTests.CreateMatchedSong(source, 5);
             db.Songs.Add(song);
             await db.SaveChangesAsync();

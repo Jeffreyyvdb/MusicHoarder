@@ -29,7 +29,7 @@ public class SyncUploadPathContainmentTests : IDisposable
     [InlineData(".exe")]
     public async Task ExtensionThatIsNotAnAudioSuffix_IsRejectedAndWritesNothingOutside(string extension)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var service = CreateService(db);
 
         await Assert.ThrowsAsync<InvalidDataException>(() =>
@@ -44,7 +44,7 @@ public class SyncUploadPathContainmentTests : IDisposable
     [InlineData(".")]
     public async Task DotOnlyArtistFolder_StaysInsideManagedDirectory(string artist)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var service = CreateService(db);
 
         await service.IngestAsync(Payload(".flac", artist), Bytes(), default);
@@ -93,8 +93,4 @@ public class SyncUploadPathContainmentTests : IDisposable
             db, new OwnerLookupService(), new JobManager(), options,
             NullLogger<SyncIngestService>.Instance);
     }
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 }

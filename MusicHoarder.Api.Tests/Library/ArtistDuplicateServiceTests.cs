@@ -1195,14 +1195,6 @@ public class ArtistDuplicateServiceTests
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()),
         NullLogger<ArtistDuplicateService>.Instance);
 
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     private static SongMetadata Song(
         string sourcePath,
         string artist,

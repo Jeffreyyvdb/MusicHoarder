@@ -129,7 +129,7 @@ public class InboxCountsEndpointsTests
     public async Task DecisionCounts_counts_active_live_duplicate_clusters_and_latest_ai_flagged_grades()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
 
         var s1 = AddSong(db, 1);
         var s2 = AddSong(db, 2);
@@ -184,7 +184,7 @@ public class InboxCountsEndpointsTests
     public async Task DecisionCounts_excludes_dismissed_ai_flagged_grades()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
 
         var s1 = AddSong(db, 1);
         var s2 = AddSong(db, 2);
@@ -209,9 +209,6 @@ public class InboxCountsEndpointsTests
         Assert.Equal(StatusCodes.Status403Forbidden, (await GetDecisionCounts(TestCurrentUserAccessor.FriendUser, dbName)).Status);
         Assert.Equal(StatusCodes.Status401Unauthorized, (await GetDecisionCounts(null, dbName)).Status);
     }
-
-    private static MusicHoarderDbContext NewDb(string name) =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(name).Options);
 
     private static SongMetadata AddSong(MusicHoarderDbContext db, int n, bool deleted = false)
     {

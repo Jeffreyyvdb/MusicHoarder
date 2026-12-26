@@ -7,10 +7,6 @@ namespace MusicHoarder.Api.Tests.Quality;
 
 public class LatestGradeQueriesTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static SongQualityGrade SongGrade(int songId, SongQualityVerdict verdict, DateTime at) => new()
     {
         SongId = songId,

@@ -12,10 +12,6 @@ public class HistoryEndpointsTests
     private static readonly Guid OwnerA = Api.Auth.WellKnownUsers.OwnerId;
     private static readonly Guid OwnerB = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static HistoryFeedResponse Value(IResult result)
         => (HistoryFeedResponse)((IValueHttpResult)result).Value!;
 

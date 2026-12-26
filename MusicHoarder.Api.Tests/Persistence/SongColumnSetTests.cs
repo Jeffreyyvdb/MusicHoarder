@@ -11,11 +11,6 @@ namespace MusicHoarder.Api.Tests.Persistence;
 /// </summary>
 public class SongColumnSetTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options);
-
     // Column by column: a copy carries a column exactly when the set names it.
     [Fact]
     public void ACopyCarries_ExactlyTheColumnsTheSetNames()

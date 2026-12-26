@@ -144,11 +144,6 @@ public class VerifyLyricsTimingEndpointTests : IDisposable
         return JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
     }
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     private SongMetadata AddSong(MusicHoarderDbContext db)
     {
         var path = Path.Combine(_tmpDir.FullName, $"{Guid.NewGuid():N}.mp3");

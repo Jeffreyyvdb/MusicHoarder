@@ -47,7 +47,7 @@ public class EnrichmentOrchestratorTests
     public async Task ProcessSong_WhenAnotherSongPlaysTheSameStoredFile_TakesOverItsProviderAnswers(
         string because, StorageMode mode, Action<SongMetadata, SongMetadata> change, bool asksAgain)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var (first, second) = (AddPendingSong(db), AddPendingSong(db));
         second.OwnerUserId = Guid.NewGuid();
         first.AudioAssetId = second.AudioAssetId = 7;
@@ -72,7 +72,7 @@ public class EnrichmentOrchestratorTests
     [InlineData(true)]
     public async Task ProcessSong_WhenTheOtherSongWasAskedForWithItsOwnersNames_AsksForItself(bool merged)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var (first, second) = (AddPendingSong(db), AddPendingSong(db));
         second.OwnerUserId = Guid.NewGuid();
         first.AudioAssetId = second.AudioAssetId = 7;
@@ -103,7 +103,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_TakingOverAnAnswer_KeepsItsOwnAlbumArtist()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var (first, second) = (AddPendingSong(db), AddPendingSong(db));
         second.OwnerUserId = Guid.NewGuid();
         first.AudioAssetId = second.AudioAssetId = 7;
@@ -196,7 +196,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_WhileItFetchesLyrics_LetsTheNextSongOnTheFileGoAhead()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.AudioAssetId = 7;
         await db.SaveChangesAsync();
@@ -220,7 +220,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_WhenAnotherSongOnTheFileWasRateLimited_AsksForItself()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var (first, second) = (AddPendingSong(db), AddPendingSong(db));
         first.AudioAssetId = second.AudioAssetId = 7;
         await db.SaveChangesAsync();
@@ -240,7 +240,7 @@ public class EnrichmentOrchestratorTests
     {
         // The row a quality upgrade's download is scanned as is hard-deleted by the merge sweep; work
         // started on it wrote rows whose saves failed on the foreign key once it was gone.
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var target = AddPendingSong(db);
         var provisional = AddPendingSong(db);
         await db.SaveChangesAsync();
@@ -300,7 +300,7 @@ public class EnrichmentOrchestratorTests
     {
         // A rate-limited provider must not stall a song two others already agree on, and the attempt
         // records when the rate-limit began so the deferral window can later expire.
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Daft Punk", title: "One More Time");
         await db.SaveChangesAsync();
 
@@ -333,7 +333,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_ManuallyApprovedSong_IsSkipped()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.LockManualApproval();
@@ -354,7 +354,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_CooldownNotElapsed_SkipsProvider()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         song.EnrichmentStatus = EnrichmentStatus.NeedsReview;
         song.ProviderAttempts.Add(new SongProviderAttempt
@@ -380,7 +380,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_NoMatch_StampsCooldown()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         await db.SaveChangesAsync();
 
@@ -401,7 +401,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_DeletedSong_Skipped()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.DeletedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
@@ -417,7 +417,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_CapturesOriginalMetadata_BeforeOverwriting()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Original Artist", title: "Original Title");
         song.Album = "Original Album";
         song.Isrc = "USRC12345";
@@ -458,7 +458,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_ProviderChain_SkipsProviderThatCannotHandle()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(new SongMetadata
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -505,7 +505,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_DisabledProvider_IsSkipped()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         await db.SaveChangesAsync();
 
@@ -529,7 +529,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_MatchedSong_LyricsFound_SetsFetchedLyricsState()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         await db.SaveChangesAsync();
 
@@ -560,7 +560,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_MatchedSong_InstrumentalLyrics_SetsInstrumentalState()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         await db.SaveChangesAsync();
 
@@ -588,7 +588,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_MatchedSong_LyricsFetchThrows_MarksLyricsFailedButKeepsMatch()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         await db.SaveChangesAsync();
 
@@ -616,7 +616,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_UpgradesPlainOnlyToSynced_AndRetagsTheBuiltFile()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, "Hello", instrumental: false);   // plain only, no LRC at the time
@@ -644,7 +644,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task FetchLyrics_LeavesAloneWordsTheAiButtonStoredWhileLrclibWasAsked()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         await db.SaveChangesAsync();
@@ -672,7 +672,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_AppliesItsAnswerToTheSongAsSavedWhileLrclibWasAsked()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, null, instrumental: false);
@@ -702,7 +702,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_StillNothingOnLrclib_KeepsLyricsAndBacksOff()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, "Hello", instrumental: false);
@@ -726,7 +726,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_FetchThrows_LeavesLyricsIntact()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, "Hello", instrumental: false);
@@ -746,7 +746,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_HonoursTheBackoffUnlessForced()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.MarkLyricsNotFound();
@@ -769,7 +769,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_SkipsSongsWithNothingToImprove()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult("[00:00.00]Hello", "Hello", instrumental: false);
@@ -812,7 +812,7 @@ public class EnrichmentOrchestratorTests
     [InlineData(true)]
     public async Task HostedStorage_NewLyricsKeepABuiltSongInTheLibrary(bool recheck)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.AudioAssetId = 7;
@@ -840,7 +840,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task FetchLyrics_ReportsNothingAndLeavesTheBuildAloneWhenTheSongNoLongerNeededIt()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.MarkBuildDone("/dest/Some Song.mp3");
@@ -866,7 +866,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task FetchLyrics_LrclibEmpty_UsesGeniusAndLabelsTheOrigin()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         await db.SaveChangesAsync();
@@ -888,7 +888,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task FetchLyrics_GeniusUnavailable_LeavesTheSongAsLrclibLeftIt()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         await db.SaveChangesAsync();
@@ -909,7 +909,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_NotFoundSong_GetsGeniusWhenLrclibStillHasNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.MarkLyricsNotFound();
@@ -930,7 +930,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_SongWithGeniusLyrics_IsUpgradedToLrclibSyncedAndRelabelled()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, "Scheisse", false, origin: LyricsOrigin.Genius, geniusSongId: 4242);
@@ -954,7 +954,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_SongWithLyrics_IsNeverReplacedByGenius()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, "Hello", false, lrclibId: 7);
@@ -975,7 +975,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_MatchPreservesExistingArtist_WhenMatchArtistIsBlank()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Existing Artist", title: "Existing Title");
         await db.SaveChangesAsync();
 
@@ -1007,7 +1007,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_RateLimited_RecordsRateLimitedAttempt_StatusStaysPending()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         await db.SaveChangesAsync();
 
@@ -1032,7 +1032,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_ExistingTerminalAttempt_SkipsProvider()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         song.ProviderAttempts.Add(new SongProviderAttempt
         {
@@ -1060,7 +1060,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_ProviderNoMatch_WithBestCandidate_PersistsCandidateJson()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         await db.SaveChangesAsync();
 
@@ -1109,7 +1109,7 @@ public class EnrichmentOrchestratorTests
         // the orchestrator applied the wrong metadata to the row anyway, so when Spotify ran next
         // it saw "Arctic Monkeys / Balaclava" instead of the original "EsDeeKid / 4 Raws", then
         // happily found that exact track on Spotify and persisted IDs/album for the wrong song.
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "EsDeeKid", title: "4 Raws");
         song.Album = "Rebel";
         await db.SaveChangesAsync();
@@ -1185,7 +1185,7 @@ public class EnrichmentOrchestratorTests
         // seeded itself. The MB stub here only matches when handed an MBID (modelling an exact
         // lookup), so without the gossip it returns no match and the lone fingerprint stays in
         // review instead of auto-matching on manufactured corroboration.
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Juice WRLD", title: "Lucid Dreams");
         await db.SaveChangesAsync();
 
@@ -1227,7 +1227,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_TrackerCannotHandleSong_CleanFingerprintMatchesAlone()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Some Artist", title: "Some Song");
         await db.SaveChangesAsync();
 
@@ -1246,7 +1246,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_TrackerCannotHandleSong_ReviewKeepsTheBestCandidate()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Some Artist", title: "Some Song");
         await db.SaveChangesAsync();
 
@@ -1269,7 +1269,7 @@ public class EnrichmentOrchestratorTests
     {
         // A match AcoustID stored before this check existed is kept and never re-run, so the
         // check has to hold for it too.
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddUntaggedSong(db, "/source/Some Band/Demo Album/My Demo.mp3");
         song.ProviderAttempts.Add(new SongProviderAttempt
         {
@@ -1417,7 +1417,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_BuiltMatchedSong_WinnerDisabled_AppliesTheRemainingWinner()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Some Artist", title: "Some Song");
         await db.SaveChangesAsync();
 
@@ -1460,7 +1460,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_FailedSong_RetryFailsDifferently_RecordsTheNewError()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Some Artist", title: "Some Song");
         await db.SaveChangesAsync();
 
@@ -1560,7 +1560,7 @@ public class EnrichmentOrchestratorTests
     {
         // The refresh sweep flips a song to Pending when a provider is switched on; a new provider that
         // adds nothing leaves the verdict as it was, which must still bring the song back to Matched.
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Some Artist", title: "Some Song");
         await db.SaveChangesAsync();
         var opts = CreateOptions();
@@ -1636,14 +1636,6 @@ public class EnrichmentOrchestratorTests
         return song;
     }
 
-    private static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     private static IOptions<MusicEnricherOptions> CreateOptions()
     {
         return Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -1668,7 +1660,7 @@ public class EnrichmentOrchestratorTests
     private static async Task<(SongMetadata Song, StubAppleService Apple, StubGeniusService Genius)> FetchWith(
         LyricsResult? lrcLib, LyricsResult? apple, LyricsResult? genius = null, bool appleEnabled = true)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         await db.SaveChangesAsync();
@@ -1754,7 +1746,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_LrclibPlainSong_IsUpgradedToAppleSynced()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, "Hello", false, lrclibId: 7);
@@ -1774,7 +1766,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_GeniusPlainSong_IsReplacedByApplePlain()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, "Scheisse", false, origin: LyricsOrigin.Genius, geniusSongId: 4242);
@@ -1797,7 +1789,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_PlainSong_AsksAppleWhenLrclibReturnsInstrumental()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.ApplyLyricsResult(null, "Held plain words", false, origin: LyricsOrigin.Genius, geniusSongId: 4242);
@@ -1819,7 +1811,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task RecheckLyrics_LrclibPlainWithMismatchedDuration_UpgradesToAppleSyncedWithoutStaleSuspectVerdict()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db);
         song.EnrichmentStatus = EnrichmentStatus.Matched;
         song.DurationSeconds = 200;
@@ -1846,7 +1838,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_MultipleProviders_RunConcurrently()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Daft Punk", title: "One More Time");
         await db.SaveChangesAsync();
 
@@ -1912,7 +1904,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_ConcurrentProviderException_IsolatesFailureAndPreservesProviderOrder()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song1 = AddPendingSong(db, artist: "Artist", title: "Title");
         var song2 = AddPendingSong(db, artist: "Other Artist", title: "Other Title");
         await db.SaveChangesAsync();
@@ -1990,7 +1982,7 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_CancelledMidRun_AwaitsStartedProvidersAndReleasesSemaphores()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song1 = AddPendingSong(db, artist: "Artist 1", title: "Title 1");
         var song2 = AddPendingSong(db, artist: "Artist 2", title: "Title 2");
         await db.SaveChangesAsync();

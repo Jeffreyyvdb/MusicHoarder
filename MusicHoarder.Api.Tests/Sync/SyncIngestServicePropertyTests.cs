@@ -28,7 +28,7 @@ public class SyncIngestServicePropertyTests
         Gen.Select(Gen.Enum<Rung>(), Copy.Array[1, 5], Gen.OneOf(".mp3", ".opus", ".flac"), Gen.OneOf(128, 320, 900))
             .Sample((rung, copies, extension, bitrate) =>
             {
-                using var db = CreateDb();
+                using var db = NewContext();
                 for (var i = 0; i < copies.Length; i++)
                     db.Songs.Add(Song(i + 1, copies[i]));
                 db.SaveChanges();
@@ -84,11 +84,6 @@ public class SyncIngestServicePropertyTests
             DurationToleranceMs = 3000,
         }),
         NullLogger<SyncIngestService>.Instance);
-
-    private static MusicHoarderDbContext CreateDb() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private const string SyncedDir = "/synced";
 
@@ -165,7 +160,7 @@ public class SyncIngestServicePropertyTests
                 Directory.CreateDirectory(synced);
                 try
                 {
-                    await using var db = CreateDb();
+                    await using var db = NewContext();
                     var service = new SyncIngestService(
                         db, new OwnerLookupService(), new JobManager(),
                         new MutableOptionsMonitor<SyncOptions>(new SyncOptions

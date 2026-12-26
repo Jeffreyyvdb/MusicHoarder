@@ -25,7 +25,7 @@ public class TranscriptionAudioBudgetTests
     [Fact]
     public async Task the_request_wait_ends_when_the_oldest_request_ages_out()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var now = DateTime.UtcNow;
         db.TranscriptionAudioSpends.AddRange(
             new TranscriptionAudioSpend { AtUtc = now.AddHours(-20), AudioSeconds = 1, Purpose = TranscriptionPurpose.TimingProbe },
@@ -43,7 +43,7 @@ public class TranscriptionAudioBudgetTests
     [Fact]
     public async Task a_restart_does_not_hand_the_sweeps_a_fresh_allowance()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         await Spend(TestBudget.Over(db, Ceiling), TranscriptionPurpose.AutoResync, 900);
 
         var afterRestart = TestBudget.Over(db, Ceiling);
@@ -56,7 +56,7 @@ public class TranscriptionAudioBudgetTests
     [Fact]
     public async Task a_probe_past_the_probes_own_share_is_refused_by_that_share_and_other_background_work_is_not()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var budget = TestBudget.Over(db, new LyricsTimingOptions
         {
             AudioSecondsPerHour = 1000,
@@ -75,7 +75,7 @@ public class TranscriptionAudioBudgetTests
     [Fact]
     public async Task a_refusal_says_when_the_oldest_spend_ages_out()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.TranscriptionAudioSpends.Add(new TranscriptionAudioSpend
         {
             AtUtc = DateTime.UtcNow.AddMinutes(-50),
@@ -94,7 +94,7 @@ public class TranscriptionAudioBudgetTests
     [Fact]
     public async Task spend_older_than_a_day_no_longer_counts_but_is_kept_as_history_until_the_retention_ends()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.TranscriptionAudioSpends.AddRange(
             new TranscriptionAudioSpend
             {
@@ -120,7 +120,7 @@ public class TranscriptionAudioBudgetTests
     [Fact]
     public async Task a_request_the_provider_refused_gives_its_audio_back()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var budget = TestBudget.Over(db, Ceiling);
 
         await Assert.ThrowsAsync<TranscriptionRateLimitedException>(() => budget.SpendAsync<string>(
@@ -136,7 +136,7 @@ public class TranscriptionAudioBudgetTests
     [Fact]
     public async Task each_retry_uploads_the_audio_again_and_is_metered_again()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var budget = TestBudget.Over(db, Ceiling);
 
         await budget.SpendAsync(
@@ -158,7 +158,7 @@ public class TranscriptionAudioBudgetTests
     [Fact]
     public async Task a_background_retry_with_no_room_left_fails_the_request_and_the_upload_already_sent_stays_counted()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var budget = TestBudget.Over(db, Ceiling);
         await Spend(budget, TranscriptionPurpose.AutoSync, 500);
 
@@ -195,11 +195,6 @@ public class TranscriptionAudioBudgetTests
 
     private static Task<string> Spend(TranscriptionAudioBudget budget, TranscriptionPurpose purpose, double seconds)
         => budget.SpendAsync(purpose, seconds, _ => Task.FromResult("ok"), CancellationToken.None);
-
-    private static MusicHoarderDbContext NewDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 }
 
 internal static class TestBudget

@@ -30,7 +30,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("12345")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -57,7 +57,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -85,7 +85,7 @@ public class LibraryBuilderServiceTests
             [goodSource] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(goodSource, 5, "Good Track"));
         db.Songs.Add(CreateMatchedSong(missingSource, 5, "Missing Track"));
         await db.SaveChangesAsync();
@@ -113,7 +113,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("different")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -141,7 +141,7 @@ public class LibraryBuilderServiceTests
             [unknownPath] = new("keep me")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(
             sourcePath,
             5,
@@ -175,7 +175,7 @@ public class LibraryBuilderServiceTests
             [legacyPath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5, libraryBuildStatus: LibraryBuildStatus.Done);
         song.Title = null;
         db.Songs.Add(song);
@@ -204,7 +204,7 @@ public class LibraryBuilderServiceTests
             innerFileSystem,
             path => path.Contains(".tmp.", StringComparison.Ordinal));
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -238,7 +238,7 @@ public class LibraryBuilderServiceTests
             new MockFileSystem(new Dictionary<string, MockFileData> { [sourcePath] = new("abcde") }),
             cts);
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -287,7 +287,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -330,7 +330,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("built")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5, libraryBuildStatus: LibraryBuildStatus.Done);
         song.DestinationPath = destinationPath;
         song.RequeueForRetag();
@@ -366,7 +366,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -403,7 +403,7 @@ public class LibraryBuilderServiceTests
             [sourcePath2] = new("fghij")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath1, 5, title: "Unknown Title", artist: "Artist", albumArtist: "Artist"));
         db.Songs.Add(CreateMatchedSong(sourcePath2, 5, title: "Unknown Title", artist: "Artist", albumArtist: "Artist"));
         await db.SaveChangesAsync();
@@ -441,7 +441,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("xxxxx") // same size -> skip-copy would fire without the force-signal
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5, libraryBuildStatus: LibraryBuildStatus.Done);
         song.DestinationPath = destinationPath;
         db.Songs.Add(song);
@@ -479,7 +479,7 @@ public class LibraryBuilderServiceTests
             [sourceC] = new("ccccc")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-keep", totalTracks: 12));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-keep", totalTracks: 12));
         db.Songs.Add(CreateMatchedSong(sourceC, 5, title: "T3", trackNumber: 3, musicBrainzReleaseId: "rel-stray", totalTracks: 3));
@@ -559,7 +559,7 @@ public class LibraryBuilderServiceTests
             [demoE] = new("eeeee")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-owner"));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-owner"));
         db.Songs.Add(CreateMatchedSong(demoC, 5, title: "T3", trackNumber: 3, musicBrainzReleaseId: "rel-demo",
@@ -596,7 +596,7 @@ public class LibraryBuilderServiceTests
             [sourceB] = new("bbbbb")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-aaa"));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-bbb"));
         await db.SaveChangesAsync();
@@ -621,7 +621,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -648,7 +648,7 @@ public class LibraryBuilderServiceTests
             [sourceCover] = new(jpgBytes)
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -672,7 +672,7 @@ public class LibraryBuilderServiceTests
             [existingCover] = new("user-provided")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -696,7 +696,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5, isUnreleased: true));
         await db.SaveChangesAsync();
 
@@ -724,7 +724,7 @@ public class LibraryBuilderServiceTests
             [legacyCover] = new("stale cover")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(
             sourcePath,
             5,
@@ -756,7 +756,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5);
         song.CaptureOriginalMetadata();   // originals = current (Album = "Album")
         song.Album = "Greatest Hits";     // an enrichment correction the first build will write
@@ -791,7 +791,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("12345")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -813,7 +813,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5);
         song.CaptureOriginalMetadata();
         song.Album = "Greatest Hits";
@@ -851,7 +851,7 @@ public class LibraryBuilderServiceTests
             [sourceC] = new("ccccc")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-keep"));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-keep"));
 
@@ -893,7 +893,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5, musicBrainzReleaseId: "rel-1"));
         await db.SaveChangesAsync();
 
@@ -927,7 +927,7 @@ public class LibraryBuilderServiceTests
             ["/dest/Artist/2026 - Album/01 - Completely Different Song.flac"] = new("flac-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/old.flac", 10, title: "Completely Different Song", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.Extension = ".flac";
         occupant.DestinationPath = "/dest/Artist/2026 - Album/01 - Completely Different Song.flac";
@@ -954,7 +954,7 @@ public class LibraryBuilderServiceTests
             ["/source/track.opus"] = new("opus-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var flac = CreateMatchedSong("/source/track.flac", 10);
         flac.Extension = ".flac";
         var opus = CreateMatchedSong("/source/track.opus", 5);
@@ -994,7 +994,7 @@ public class LibraryBuilderServiceTests
             ["/source/c-new.mp3"] = new("mp3-c"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupantA = CreateMatchedSong("/source/a-old.flac", 10, artist: "Artist A", albumArtist: "Artist A", album: "Album A", libraryBuildStatus: LibraryBuildStatus.Done);
         occupantA.Extension = ".flac";
         occupantA.DestinationPath = "/dest/Artist A/2026 - Album A/01 - Track.flac";
@@ -1051,7 +1051,7 @@ public class LibraryBuilderServiceTests
             ["/source/nested.opus"] = new("opus-nested"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var nestedOccupant = CreateMatchedSong("/source/nested-old.flac", 10, libraryBuildStatus: LibraryBuildStatus.Done);
         nestedOccupant.Extension = ".flac";
         nestedOccupant.DestinationPath = nestedOccupantPath;
@@ -1250,7 +1250,7 @@ public class LibraryBuilderServiceTests
             [sourceB] = new("bbbbb")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, year: 2011));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, year: 2012));
         await db.SaveChangesAsync();
@@ -1285,7 +1285,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/track.mp3"] = new("much-bigger-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         // Same tags + same extension => byte-identical destination path, but two different source files
         // (a re-download from another folder). Different encodings never share a fingerprint, so the
         // fingerprint duplicate pass misses them and both reach the builder claiming the same file.
@@ -1323,7 +1323,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -1377,7 +1377,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/Track.mp3"] = new("BBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/a/occupant.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.TrackNumber = null;
         occupant.DestinationPath = occupantDestination;
@@ -1414,7 +1414,7 @@ public class LibraryBuilderServiceTests
             [sharedDestination] = new("BBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var retagged = CreateMatchedSong("/source/a/track.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         retagged.TrackNumber = null;
         retagged.DestinationPath = sharedDestination;
@@ -1456,7 +1456,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/other.mp3"] = new("BBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/a/occupant.mp3", 10, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.TrackNumber = null;
         occupant.DestinationPath = occupantDestination;
@@ -1487,7 +1487,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/other.mp3"] = new("BBBBBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/a/occupant.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.TrackNumber = null;
         occupant.DestinationPath = occupantDestination;
@@ -1529,7 +1529,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/keeper.mp3"] = new("BBBBBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var keeper = CreateMatchedSong("/source/b/keeper.mp3", 10, title: "Track");
         keeper.TrackNumber = null;
         db.Songs.Add(keeper);
@@ -1568,7 +1568,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/keeper.mp3"] = new("BBBBBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var keeper = CreateMatchedSong("/source/b/keeper.mp3", 10, title: "Track");
         keeper.TrackNumber = null;
         db.Songs.Add(keeper);
@@ -1608,7 +1608,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/other.mp3"] = new("BBBBBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/a/occupant.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.TrackNumber = null;
         occupant.DestinationPath = occupantDestination;
@@ -1653,7 +1653,7 @@ public class LibraryBuilderServiceTests
             ["/staging/upgrade.mp3"] = new("abcdefghij"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var target = CreateMatchedSong("/source/track.mp3", 5);
         var provisional = CreateMatchedSong("/staging/upgrade.mp3", 10);
         db.Songs.AddRange(target, provisional);
@@ -1696,7 +1696,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("library-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 13);
         song.MarkBuildDone(destinationPath);
         song.MarkSourceReleased();
@@ -1731,7 +1731,7 @@ public class LibraryBuilderServiceTests
             [oldDestination] = new("library-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 13);
         song.MarkBuildDone(oldDestination);
         song.MarkSourceReleased();
@@ -1767,7 +1767,7 @@ public class LibraryBuilderServiceTests
             [sharedDestination] = new("BBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var mover = CreateMatchedSong("/source/a/track.mp3", 5);
         mover.MarkBuildDone(sharedDestination);
         mover.ResetLibraryBuild();   // e.g. artist credit healed → new folder
@@ -1800,7 +1800,7 @@ public class LibraryBuilderServiceTests
             [sharedDestination] = new("BBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var mover = CreateMatchedSong("/source/a/track.mp3", 5);
         mover.MarkBuildDone(sharedDestination);
         mover.ResetLibraryBuild();
@@ -1832,7 +1832,7 @@ public class LibraryBuilderServiceTests
             ["/source/a/track.mp3"] = new("AAAAA"),
             [oldDestination] = new("BBBBB"),
         });
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var asset = new AudioAsset { Sha256 = "a", StoragePath = oldDestination, SizeBytes = 5, Container = "mp3" };
         db.AudioAssets.Add(asset);
         var mover = CreateMatchedSong("/source/a/track.mp3", 5);
@@ -1869,7 +1869,7 @@ public class LibraryBuilderServiceTests
         var sourcePath = "/downloads/track.mp3";
         var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>());
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 13);
         song.MarkBuildDone("/dest/Artist/2026 - Album/01 - Track.mp3");
         song.MarkSourceReleased();
@@ -1901,7 +1901,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("library-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 14);
         song.MarkBuildDone(destinationPath);
         song.MarkSourceReleased();
@@ -1934,7 +1934,7 @@ public class LibraryBuilderServiceTests
             [normalSource] = new("fghij")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(escapingSource, 5, title: "Escape", trackNumber: 1));
         db.Songs.Add(CreateMatchedSong(normalSource, 5, title: "Track", trackNumber: 1));
         await db.SaveChangesAsync();
@@ -2152,14 +2152,6 @@ public class LibraryBuilderServiceTests
             EnrichmentStatus = enrichmentStatus,
             LibraryBuildStatus = libraryBuildStatus
         };
-    }
-
-    internal static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     internal sealed class RecordingTagWriter : ILibraryTagWriter

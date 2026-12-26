@@ -32,7 +32,7 @@ public sealed class SharedDestinationPathReportTests
     [Fact]
     public async Task Ignores_deleted_duplicate_and_unbuilt_rows()
     {
-        await using var db = LibraryBuilderServiceTests.CreateDbContext();
+        await using var db = TestDb.NewContext();
         var keeper = Built("/source/a.mp3", SharedPath);
         db.Songs.Add(keeper);
         await db.SaveChangesAsync();
@@ -54,7 +54,7 @@ public sealed class SharedDestinationPathReportTests
     [Fact]
     public async Task Stops_at_the_limit()
     {
-        await using var db = LibraryBuilderServiceTests.CreateDbContext();
+        await using var db = TestDb.NewContext();
         for (var i = 0; i < 3; i++)
         {
             var path = $"/dest/Artist/2026 - Album/Track {i}.mp3";

@@ -692,14 +692,6 @@ public class AlbumCompletionSweepTests
             NullLogger<AlbumCompletionSweep>.Instance);
     }
 
-    internal static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     /// <summary>Identifies canonical tracks by title, standing in for the Spotify album lookup.</summary>
     private sealed class StubIdentityResolver(params (string Title, string SpotifyId)[] ids)
         : IAlbumCompletionIdentityResolver

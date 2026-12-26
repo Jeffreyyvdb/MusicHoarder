@@ -23,7 +23,7 @@ public class AutomaticUpgradeSweepPropertyTests
         Gen.Select(Identity.Array[1, 10], Gen.Bool, Gen.Bool)
             .Sample((identities, unconfiguredSlskd, ytDlpFirst) =>
             {
-                using var db = Db();
+                using var db = NewContext();
                 db.Songs.AddRange(identities.Select((identity, i) => Song(i + 1, identity)));
                 db.SaveChanges();
 
@@ -51,7 +51,7 @@ public class AutomaticUpgradeSweepPropertyTests
     {
         Identity.Array[1, 10].Sample(identities =>
         {
-            using var db = Db();
+            using var db = NewContext();
             db.Songs.AddRange(identities.Select((identity, i) => Song(i + 1, identity)));
             db.SaveChanges();
 
@@ -79,9 +79,6 @@ public class AutomaticUpgradeSweepPropertyTests
                 QualityUpgradeBatchSize = 50,
             }),
             logger);
-
-    private static MusicHoarderDbContext Db() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static SongMetadata Song(int id, (bool Unreleased, string? SpotifyId, string? Isrc) identity) => new()
     {

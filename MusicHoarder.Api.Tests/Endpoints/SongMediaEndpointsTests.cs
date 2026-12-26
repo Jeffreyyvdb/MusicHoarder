@@ -24,11 +24,6 @@ public class SongMediaEndpointsTests : IDisposable
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     private static SongMetadata NewSong(string sourcePath, string fileName) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,

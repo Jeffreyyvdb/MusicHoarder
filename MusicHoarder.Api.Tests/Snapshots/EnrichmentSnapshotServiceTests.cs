@@ -15,7 +15,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_ComputesAggregatesAndPerSongRows()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var a = AddSong(db, EnrichmentStatus.Matched, confidence: 0.9, matchedBy: "SpotifyAPI");
         var b = AddSong(db, EnrichmentStatus.NeedsReview, confidence: 0.4);
         AddSong(db, EnrichmentStatus.Failed);
@@ -60,7 +60,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_SkipsWhenNothingChanged()
     {
-        var db = CreateDb();
+        var db = NewContext();
         AddSong(db, EnrichmentStatus.Matched, confidence: 0.9);
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -76,7 +76,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_UpdatesInPlaceWhenMetricsChangeOnSameVersion()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview, confidence: 0.4);
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -104,7 +104,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_CollapsesPreExistingDuplicatesForTheSameVersion()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview, confidence: 0.4);
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -140,7 +140,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_PrunesToRetentionCap()
     {
-        var db = CreateDb();
+        var db = NewContext();
         // 55 pre-existing snapshots, oldest first; distinct metrics so the new one won't de-dup.
         var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         for (var i = 0; i < 55; i++)
@@ -168,10 +168,6 @@ public class EnrichmentSnapshotServiceTests
     }
 
     // --- helpers ---
-
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     internal static EnrichmentSnapshotService CreateService(
         MusicHoarderDbContext db, MusicEnricherOptions? enricherOptions = null) =>

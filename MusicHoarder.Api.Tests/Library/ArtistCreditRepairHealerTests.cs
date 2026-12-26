@@ -744,11 +744,6 @@ public class ArtistCreditRepairHealerTests
             RevertedAtUtc = reverted ? at.AddHours(1) : null,
         });
 
-    private static MusicHoarderDbContext NewContext() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     private static IArtistCreditRepairHealer Healer(MusicHoarderDbContext db, bool canonicalDrivenBuild = true)
         => new ArtistCreditRepairHealer(
             db,

@@ -15,10 +15,6 @@ namespace MusicHoarder.Api.Tests.Catalog;
 
 public class ImportDeezerTrackTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static FakeDeezerCatalogService DeezerWith(string id = "3135556", string? isrc = "GBDUW0000059")
     {
         var deezer = new FakeDeezerCatalogService();

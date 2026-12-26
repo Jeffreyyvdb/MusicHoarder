@@ -5,11 +5,6 @@ namespace MusicHoarder.Api.Tests.Persistence;
 
 public class SongMetadataLightQueryTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options);
-
     // The include list is the opposite promise: a column that is not named is not read, however
     // many the entity has grown since. Checked over every mapped column rather than a sample.
     [Fact]

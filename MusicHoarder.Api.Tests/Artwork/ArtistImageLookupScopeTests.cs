@@ -19,7 +19,7 @@ public class ArtistImageLookupScopeTests
     [Fact]
     public async Task NamesOutsideTheLibraryGetNoProviderLookupAndNoRow()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         var (service, prefetcher, deezer, spotify) = CreateService(db);
 
         for (var i = 0; i < 5; i++)
@@ -40,7 +40,7 @@ public class ArtistImageLookupScopeTests
     [Fact]
     public async Task OverlongNamesAreRejectedEvenWhenInTheLibrary()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         var longName = new string('a', 500);
         SeedArtist(db, longName);
         var (service, prefetcher, deezer, _) = CreateService(db);
@@ -55,7 +55,7 @@ public class ArtistImageLookupScopeTests
     [Fact]
     public async Task FollowedArtistsGetALookupEvenWithoutOwnedSongs()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         db.FollowedArtists.Add(new FollowedArtist
         {
             OwnerUserId = TestUsers.OwnerId,
@@ -126,11 +126,6 @@ public class ArtistImageLookupScopeTests
             }));
         return (service, prefetcher, deezer, spotify);
     }
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private sealed class Creds : ISpotifyAppCredentialsProvider
     {

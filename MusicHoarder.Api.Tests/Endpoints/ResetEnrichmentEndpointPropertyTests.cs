@@ -41,14 +41,14 @@ public class ResetEnrichmentEndpointPropertyTests
             var ids = Seed(dbName, rows);
 
             var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
-            using (var db = CreateDb(dbName))
+            using (var db = NewContext(dbName))
                 SongsEndpoints.ResetEnrichmentBatch(new EnrichmentResetRequest(target), db, channel).GetAwaiter().GetResult();
 
             var queued = new HashSet<int>();
             while (channel.Reader.TryRead(out var id))
                 queued.Add(id);
 
-            using var verify = CreateDb(dbName);
+            using var verify = NewContext(dbName);
             for (var i = 0; i < rows.Length; i++)
             {
                 var attempts = verify.SongProviderAttempts.Count(a => a.SongId == ids[i]);
@@ -68,7 +68,7 @@ public class ResetEnrichmentEndpointPropertyTests
 
     private static int[] Seed(string dbName, Row[] rows)
     {
-        using var seed = CreateDb(dbName);
+        using var seed = NewContext(dbName);
         var songs = rows.Select((row, i) => new SongMetadata
         {
             OwnerUserId = WellKnownUsers.OwnerId,
@@ -101,7 +101,4 @@ public class ResetEnrichmentEndpointPropertyTests
         seed.SaveChanges();
         return songs.Select(s => s.Id).ToArray();
     }
-
-    private static MusicHoarderDbContext CreateDb(string name) => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(name).Options);
 }

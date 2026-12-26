@@ -119,7 +119,7 @@ public class ProviderRegistryTests
         Assert.True(reset.Enabled);
         Assert.False(reset.EnabledOverridden);
 
-        await using var db = CreateDb(dbName);
+        await using var db = NewContext(dbName);
         Assert.Null(await db.ProviderModuleSettings.FindAsync(ProviderModuleIds.CoverSpotify));
         Assert.NotNull(await db.ProviderModuleSettings.FindAsync(ProviderModuleIds.CoverDeezer));
     }
@@ -130,7 +130,7 @@ public class ProviderRegistryTests
         var dbName = Guid.NewGuid().ToString("N");
 
         // Seed a pre-existing RuntimeSettings row from before ProviderModuleSettings existed.
-        await using (var seedDb = CreateDb(dbName))
+        await using (var seedDb = NewContext(dbName))
         {
             seedDb.RuntimeSettings.Add(new RuntimeSettings
             {
@@ -177,7 +177,7 @@ public class ProviderRegistryTests
         Assert.True(afterRegistryWrite.EnableDeezerProvider);
         Assert.True(afterRegistryWrite.QualityGradingEnabled);
 
-        await using (var checkDb = CreateDb(dbName))
+        await using (var checkDb = NewContext(dbName))
         {
             var legacyRow = await checkDb.RuntimeSettings.SingleAsync();
             Assert.True(legacyRow.EnableDeezerProvider);
@@ -849,10 +849,6 @@ public class ProviderRegistryTests
 
     // --- helpers ---
 
-    private static MusicHoarderDbContext CreateDb(string dbName) =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName).Options);
-
     private static ProviderRegistry CreateRegistry(string dbName, IEnumerable<IProviderDescriptor> descriptors) =>
         new(new DbNameScopeFactory(dbName), descriptors);
 
@@ -867,7 +863,7 @@ public class ProviderRegistryTests
 
     private sealed class DbNameScopeFactory(string dbName) : IServiceScopeFactory
     {
-        public IServiceScope CreateScope() => new Scope(CreateDb(dbName));
+        public IServiceScope CreateScope() => new Scope(NewContext(dbName));
 
         private sealed class Scope(MusicHoarderDbContext db) : IServiceScope
         {

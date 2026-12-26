@@ -14,10 +14,6 @@ namespace MusicHoarder.Api.Tests.Download;
 /// </summary>
 public class MusicVideoBackgroundServiceTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static SongMetadata Song(int id, Guid owner) => new()
     {
         Id = id,

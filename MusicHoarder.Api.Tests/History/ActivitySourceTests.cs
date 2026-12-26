@@ -18,10 +18,6 @@ public class ActivitySourceTests
     private static readonly DateTime Now = new(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
     private static readonly ActivityWindow Window = new(Now.AddDays(-7), Now.AddDays(1), 4000);
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static SongMetadata AddSong(
         MusicHoarderDbContext db, int n, string title, string album = "Album", string artist = "Artist")
     {

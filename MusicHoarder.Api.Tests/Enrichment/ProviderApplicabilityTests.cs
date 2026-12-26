@@ -27,7 +27,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task EnqueueMissing_SkipsSong_WhoseOnlyMissingProviderCannotHandleIt()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
         await db.SaveChangesAsync();
@@ -58,7 +58,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task Worker_RecordsNoTerminalOutcome_ForASongItLeavesUnchanged()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         // Due for a retry, so SpotifyAPI runs again, finds nothing again, and the song is saved
         // with the status it already had.
@@ -75,7 +75,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task RetrySweep_AdvancesApplicableAttemptOnce_AndDoesNotReenqueueOverStaleInapplicableAttempt()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         // Both attempts are due: SpotifyAPI can handle the song, YeTracker cannot.
         AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.NoMatch, retryDue: true);
@@ -101,7 +101,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task RetrySweep_SkipsDeletedSyntheticAndDemoSongs()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var deleted = AddSong(db, EnrichmentStatus.NeedsReview);
         deleted.DeletedAtUtc = DateTime.UtcNow.AddHours(-1);
         AddAttempt(deleted, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.NoMatch, retryDue: true);
@@ -125,7 +125,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task StartupBackfill_SkipsRetryableAttemptsFromDisabledOrInapplicableProviders()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var disabledAttemptSong = AddSong(db, EnrichmentStatus.Matched);
         AddAttempt(disabledAttemptSong, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
         AddAttempt(disabledAttemptSong, EnrichmentProvider.Deezer, ProviderAttemptStatus.NoMatch, retryDue: true);
@@ -150,7 +150,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task RetryableSongIds_PagesAcrossMultipleBatches_FilteringInapplicableAttempts()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var s1 = AddSong(db, EnrichmentStatus.NeedsReview);
         AddAttempt(s1, EnrichmentProvider.YeTracker, ProviderAttemptStatus.NoMatch, retryDue: true);
 
@@ -178,7 +178,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task Worker_RecordsATerminalOutcome_WhenASongReachesOne()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Pending);
         await db.SaveChangesAsync();
         var pipeline = new Pipeline(db);
@@ -195,7 +195,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task CanHandle_ReadsOnlyCanHandleColumns()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
@@ -375,11 +375,6 @@ public class ProviderApplicabilityTests
                 ? DateTime.UtcNow.AddDays(retryDue ? -1 : 30)
                 : null,
         });
-
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private sealed class DbScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider
     {

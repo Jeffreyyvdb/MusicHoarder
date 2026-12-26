@@ -12,7 +12,7 @@ public class RuntimeSettingsServiceTests
     [Fact]
     public async Task QualityGradingEnabled_FallsBackToConfiguredDefault_WhenNoRow()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var service = CreateService(db, qualityEnabledDefault: false);
 
         var effective = await service.GetAsync();
@@ -23,7 +23,7 @@ public class RuntimeSettingsServiceTests
     [Fact]
     public async Task QualityGradingEnabled_RowOverridesConfiguredDefault()
     {
-        var db = CreateDb();
+        var db = NewContext();
         // Configured default is on, but the persisted overlay turns it off.
         var service = CreateService(db, qualityEnabledDefault: true);
 
@@ -37,7 +37,7 @@ public class RuntimeSettingsServiceTests
     [Fact]
     public async Task ReleaseStagedSourcesEnabled_DefaultsOff_AndRowOverridesIt()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var service = CreateService(db, qualityEnabledDefault: true);
 
         Assert.False((await service.GetAsync()).ReleaseStagedSourcesEnabled);
@@ -52,7 +52,7 @@ public class RuntimeSettingsServiceTests
     [Fact]
     public async Task AutoDownloadMusicVideos_DefaultsOff_AndRowOverridesIt()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var service = CreateService(db, qualityEnabledDefault: true);
 
         Assert.False((await service.GetAsync()).AutoDownloadMusicVideos);
@@ -70,7 +70,7 @@ public class RuntimeSettingsServiceTests
     [Fact]
     public async Task AutoDownloadMusicVideos_FollowsTheConfiguredValueUntilTheRowSaysOtherwise()
     {
-        var service = CreateService(CreateDb(), qualityEnabledDefault: true, autoDownloadMusicVideosConfigured: true);
+        var service = CreateService(NewContext(), qualityEnabledDefault: true, autoDownloadMusicVideosConfigured: true);
 
         Assert.True((await service.GetAsync()).AutoDownloadMusicVideos);
         Assert.False((await service.UpdateAsync(new RuntimeSettingsUpdate { AutoDownloadMusicVideos = false }))
@@ -80,7 +80,7 @@ public class RuntimeSettingsServiceTests
     [Fact]
     public async Task LyricsAutoSync_IsOffAndUnchosen_UntilConfiguredOrAnswered()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var service = CreateService(db, qualityEnabledDefault: true);
 
         var unset = await service.GetAsync();
@@ -91,7 +91,7 @@ public class RuntimeSettingsServiceTests
         Assert.False(answered.LyricsAutoSyncEnabled);
         Assert.True(answered.LyricsAutoSyncChosen);
 
-        var configured = CreateService(CreateDb(), qualityEnabledDefault: true, autoSyncConfigured: true);
+        var configured = CreateService(NewContext(), qualityEnabledDefault: true, autoSyncConfigured: true);
         Assert.True((await configured.GetAsync()).LyricsAutoSyncEnabled);
         Assert.True((await configured.GetAsync()).LyricsAutoSyncChosen);
     }
@@ -99,7 +99,7 @@ public class RuntimeSettingsServiceTests
     [Fact]
     public async Task AutomaticExplicitUpgradesEnabled_FollowsConfiguredDefault_AndRowOverridesIt()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var service = CreateService(db, qualityEnabledDefault: true, automaticExplicitUpgradesConfigured: true);
 
         Assert.True((await service.GetAsync()).AutomaticExplicitUpgradesEnabled);
@@ -109,15 +109,11 @@ public class RuntimeSettingsServiceTests
         Assert.False((await service.GetAsync()).AutomaticExplicitUpgradesEnabled);
         Assert.False(await db.RuntimeSettings.Select(r => r.AutomaticExplicitUpgradesEnabled).SingleAsync());
 
-        var disabledByDefault = CreateService(CreateDb(), qualityEnabledDefault: true, automaticExplicitUpgradesConfigured: false);
+        var disabledByDefault = CreateService(NewContext(), qualityEnabledDefault: true, automaticExplicitUpgradesConfigured: false);
         Assert.False((await disabledByDefault.GetAsync()).AutomaticExplicitUpgradesEnabled);
     }
 
     // --- helpers ---
-
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static RuntimeSettingsService CreateService(
         MusicHoarderDbContext db, bool qualityEnabledDefault, bool? autoSyncConfigured = null,

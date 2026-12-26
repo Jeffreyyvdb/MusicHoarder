@@ -266,8 +266,8 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_import_never_asks_for_the_music_video_and_the_library_owners_keeps_its_choice()
     {
-        await using var members = ArtistTestKit.NewContext();
-        await using var libraryOwners = ArtistTestKit.NewContext();
+        await using var members = TestDb.NewContext();
+        await using var libraryOwners = TestDb.NewContext();
 
         await Import(members, MemberUser, new JobManager(), downloadMusicVideo: true);
         await Import(libraryOwners, LibraryOwnerUser, new JobManager(), downloadMusicVideo: true);
@@ -281,8 +281,8 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_import_keeps_the_videos_own_thumbnail_and_never_the_cover_it_named()
     {
-        await using var members = ArtistTestKit.NewContext();
-        await using var libraryOwners = ArtistTestKit.NewContext();
+        await using var members = TestDb.NewContext();
+        await using var libraryOwners = TestDb.NewContext();
         const string internalUrl = "http://169.254.169.254/latest/meta-data/";
         const string cdnUrl = "https://i.scdn.co/image/ab67616d0000b273";
 
@@ -304,7 +304,7 @@ public sealed class MemberRequestTests
     [InlineData("short")]
     public async Task A_member_is_refused_a_spotify_track_id_that_is_not_one(string spotifyTrackId)
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
 
         var result = await Import(db, MemberUser, new JobManager(), spotifyTrackId: spotifyTrackId);
 
@@ -317,8 +317,8 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_member_may_import_a_real_spotify_track_id_and_the_library_owner_is_not_checked()
     {
-        await using var members = ArtistTestKit.NewContext();
-        await using var libraryOwners = ArtistTestKit.NewContext();
+        await using var members = TestDb.NewContext();
+        await using var libraryOwners = TestDb.NewContext();
 
         await Import(members, MemberUser, new JobManager(), spotifyTrackId: "4uLU6hMCjMI75M1A2tKUQC");
         await Import(libraryOwners, LibraryOwnerUser, new JobManager(), spotifyTrackId: "not/an-id");
@@ -332,7 +332,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_import_wakes_the_worker_and_leaves_a_paused_download_step_paused()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var jobs = PausedDownloads();
 
         var result = await Import(db, MemberUser, jobs);
@@ -345,7 +345,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task The_library_owners_import_starts_the_download_job_as_it_always_has()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var jobs = PausedDownloads();
 
         var result = await Import(db, LibraryOwnerUser, jobs);
@@ -359,7 +359,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_get_album_wakes_the_worker_and_leaves_a_paused_download_step_paused()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var deezer = new FakeDeezerCatalogService();
         deezer.Albums["d"] = ArtistTestKit.Album("d", "Discovery", "Daft Punk", "One", "Two");
         var options = ArtistTestKit.EnricherOptions();
@@ -378,7 +378,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_retry_wakes_the_worker_and_the_library_owners_waits_for_the_next_sweep()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var mine = Item(Member, "mine", WishlistItemStatus.Failed);
         var theirs = Item(WellKnownUsers.OwnerId, "theirs", WishlistItemStatus.Failed);
         db.WishlistItems.AddRange(mine, theirs);
@@ -401,7 +401,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_artist_page_stores_no_catalog_link_and_shows_the_candidates_unconfirmed()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var song = ArtistTestKit.Song("Digital Love", "Discovery");
         song.OwnerUserId = Member;
         db.Songs.Add(song);
@@ -421,7 +421,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_artist_page_never_shows_the_link_the_library_owners_songs_proved()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.ArtistCatalogLinks.Add(TrustedDaftPunkLink());
         await db.SaveChangesAsync();
 
@@ -435,7 +435,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_artist_page_lists_the_discography_of_the_catalog_artist_they_follow()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.ArtistCatalogLinks.Add(TrustedDaftPunkLink());
         db.FollowedArtists.Add(new FollowedArtist
         {
@@ -453,7 +453,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task A_members_artist_page_counts_no_tracks_from_the_library_owners_canonical_albums()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.CanonicalAlbums.Add(new CanonicalAlbum
         {
             ArtistKey = "daft punk", AlbumKey = "discovery", DisplayArtist = "Daft Punk", DisplayTitle = "Discovery",
@@ -528,7 +528,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task The_library_owners_artist_page_still_reads_the_stored_link()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.ArtistCatalogLinks.Add(TrustedDaftPunkLink());
         await db.SaveChangesAsync();
 
@@ -546,7 +546,7 @@ public sealed class MemberRequestTests
     [Fact]
     public async Task The_library_owners_artist_page_still_proves_and_stores_the_link()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.Songs.Add(ArtistTestKit.Song("Digital Love", "Discovery"));
         await db.SaveChangesAsync();
 

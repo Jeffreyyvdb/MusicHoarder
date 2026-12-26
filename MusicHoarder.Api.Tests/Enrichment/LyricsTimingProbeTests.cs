@@ -107,15 +107,10 @@ public class LyricsTimingProbeTests : IDisposable
         var options = new MutableOptionsMonitor<LyricsTimingOptions>(opts ?? Options());
         return new LyricsTimingProbe(
             new FakeTranscriber(words),
-            TestBudget.Over(NewDb(), opts ?? Options()),
+            TestBudget.Over(NewContext(), opts ?? Options()),
             options,
             NullLogger<LyricsTimingProbe>.Instance);
     }
-
-    private static MusicHoarderDbContext NewDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private SongMetadata NewSong(string lrc, int durationSeconds = (int)TrackSeconds)
     {

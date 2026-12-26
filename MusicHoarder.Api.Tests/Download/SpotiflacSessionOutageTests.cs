@@ -47,7 +47,7 @@ public class SpotiflacSessionOutageTests : IDisposable
     [Fact]
     public async Task FallbackSong_IsUpgradedOnceTheSessionIsBack_AndThenLeftAlone()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await DownloadLossyFallbackAsync(db);
 
         // Still down: the attempt is deferred, and the next sweep does not ask again straight away.
@@ -80,7 +80,7 @@ public class SpotiflacSessionOutageTests : IDisposable
     [Fact]
     public async Task FallbackSong_ThatSpotiflacDoesNotHave_KeepsItsLossyFile()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await DownloadLossyFallbackAsync(db);
         sidecar = _ => NoLosslessSource;
 
@@ -228,10 +228,6 @@ public class SpotiflacSessionOutageTests : IDisposable
         SpotifyId = "4u7EnebtmKWzUH433cf5Qv",
         EnrichmentStatus = EnrichmentStatus.Matched,
     };
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private sealed class LossyProvider(string filePath) : IDownloadProvider
     {

@@ -16,7 +16,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetLikedSongs_WhenNotConnected_ThrowsSpotifyNotConnectedException()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var service = CreateService(db);
 
         await Assert.ThrowsAsync<SpotifyNotConnectedException>(
@@ -26,7 +26,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetLikedSongs_ReturnsParsedTracks()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var spotifyResponse = new
@@ -93,7 +93,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetLikedSongs_ExtractsIsrcAndFallsBackToFirstValidAlbumArt()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var json = """
@@ -140,7 +140,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetLikedSongs_ClampsLimitTo50()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var spotifyResponse = new { total = 0, items = Array.Empty<object>() };
@@ -155,7 +155,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetLikedSongs_ClampsNegativeOffset()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var spotifyResponse = new { total = 0, items = Array.Empty<object>() };
@@ -170,7 +170,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetPlaylists_ReturnsParsedPlaylists()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var spotifyResponse = JsonSerializer.Serialize(new
@@ -220,7 +220,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetPlaylists_CachesResponse()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var spotifyResponse = new
@@ -243,7 +243,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetPlaylists_PaginatesThroughAllPages()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var page1 = JsonSerializer.Serialize(new
@@ -271,7 +271,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task GetPlaylistTracks_SkipsNullTracks()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var json = """
@@ -308,7 +308,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task SendAuthenticatedRequest_Handles429WithRetry()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var successResponse = JsonSerializer.Serialize(new { total = 0, items = Array.Empty<object>() });
@@ -328,7 +328,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task SendAuthenticatedRequest_Handles401WithTokenRefresh()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
 
         var successResponse = JsonSerializer.Serialize(new { total = 0, items = Array.Empty<object>() });
@@ -349,7 +349,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task A_rate_limit_too_long_to_wait_out_still_reaches_a_reader_as_an_http_429()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
         var service = CreateService(db, new RateLimitHandler([(HttpStatusCode.TooManyRequests, "{}", TimeSpan.FromHours(2))]));
 
@@ -361,7 +361,7 @@ public class SpotifyApiServiceTests
     [Fact]
     public async Task A_rate_limit_too_long_to_wait_out_reaches_the_bound_library_with_spotifys_retry_after()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedConnectedSettings(db);
         var service = CreateService(db, new RateLimitHandler(
         [
@@ -374,14 +374,6 @@ public class SpotifyApiServiceTests
 
         Assert.Equal("me", library.AccountId);
         Assert.Equal(TimeSpan.FromHours(2), ex.RetryAfter);
-    }
-
-    private static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     private static void SeedConnectedSettings(MusicHoarderDbContext db)

@@ -19,7 +19,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_PossibleMatch_StillDownloads()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("track-1"));
         db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
         {
@@ -44,7 +44,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_SuccessfulDownload_StampsFileWithWishlistIdentity()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("track-1");
         item.Artist = "¥$";
         item.Title = "PROBLEMATIC";
@@ -76,7 +76,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_SuccessfulDownload_EmbedsTheItemsCoverArt()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("track-1");
         item.AlbumArt = "https://i.scdn.example/cover.jpg";
         db.WishlistItems.Add(item);
@@ -97,7 +97,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_PicksUpFailedItemWhoseRetryIsDue_AndBacksOffExponentially()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("track-1");
         item.Status = WishlistItemStatus.Failed;
         item.AttemptCount = 2;
@@ -120,7 +120,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_SkipsFailedItemWhoseRetryIsInFuture_AndParkedOnes()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var scheduled = MakePending("track-1");
         scheduled.Status = WishlistItemStatus.Failed;
         scheduled.NextAttemptAtUtc = DateTime.UtcNow.AddHours(1);
@@ -140,7 +140,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_ParksAfterMaxAttempts()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("track-1");
         item.Status = WishlistItemStatus.Failed;
         item.AttemptCount = 4;
@@ -160,7 +160,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_FreshPendingGoesBeforeScheduledRetry()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var retry = MakePending("track-retry");
         retry.Status = WishlistItemStatus.Failed;
         retry.NextAttemptAtUtc = DateTime.UtcNow.AddMinutes(-1);
@@ -180,7 +180,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ResetStaleDownloading_RevertsDownloadingItemsToPending()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var stuck = MakePending("track-stuck");
         stuck.Status = WishlistItemStatus.Downloading; // leftover from a crash/restart mid-fetch
         var pending = MakePending("track-pending");
@@ -203,7 +203,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task LinkDownloadedItems_ReLinksWhenPreviousSongSoftDeletedAndFileReScanned()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var deadSong = new SongMetadata
         {
             OwnerUserId = Owner,
@@ -246,7 +246,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task LinkDownloadedItems_ClearsDanglingLinkWhenSongSoftDeletedAndNoLiveSong()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var deadSong = new SongMetadata
         {
             OwnerUserId = Owner,
@@ -279,7 +279,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task LinkDownloadedItems_AlbumFillItem_StampsSongAsAlbumFill()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, "/downloads/fill.opus");
         db.WishlistItems.Add(MakeLinkable(song.SourcePath, WishlistItemOrigin.AlbumCompletion));
         await db.SaveChangesAsync();
@@ -297,7 +297,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     {
         // Explicit is absorbing: the owner liking an album-fill track on Spotify creates a second,
         // user-requested row pointing at the same song, and that alone moves it into "My music".
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, "/downloads/promoted.opus");
         db.WishlistItems.Add(MakeLinkable(song.SourcePath, WishlistItemOrigin.AlbumCompletion));
         db.WishlistItems.Add(MakeLinkable(song.SourcePath, WishlistItemOrigin.UserRequested, "track-liked"));
@@ -313,7 +313,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_MusicVideosEnabled_SameVideoId_RecordsSameSourceVideo()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("track-1"));
         await db.SaveChangesAsync();
 
@@ -340,7 +340,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     {
         // Audio from a provider without a video id (slskd/spotiflac) → the clip comes from a search
         // and can never be same-source, even when the fetch succeeds.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("track-1"));
         await db.SaveChangesAsync();
 
@@ -363,7 +363,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_VideoFailure_NeverFailsTheItem()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("track-1"));
         await db.SaveChangesAsync();
 
@@ -385,7 +385,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_MusicVideosDisabled_NeverCallsVideoDownloader()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("track-1"));
         await db.SaveChangesAsync();
 
@@ -403,7 +403,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     public async Task ProcessBatch_PerItemOptIn_OverridesDisabledServerFlag()
     {
         // The import dialog's "Also download the music video" choice wins over the global default.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("track-1");
         item.DownloadMusicVideo = true;
         db.WishlistItems.Add(item);
@@ -427,7 +427,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task ProcessBatch_PerItemOptOut_OverridesEnabledServerFlag()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("track-1");
         item.DownloadMusicVideo = false;
         db.WishlistItems.Add(item);
@@ -449,7 +449,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     {
         // A folder-mode download is built into the library owner's destination tree, so nobody else's
         // request is fetched there, and nothing of theirs is: no audio, no video.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("track-1");
         item.OwnerUserId = TestUsers.FriendId;
         item.DownloadMusicVideo = true;
@@ -474,7 +474,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task LinkDownloadedItems_SameSourceVideo_PromotesToReadyRow_KeepingExactOffset()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var videoPath = MakeTempVideoFile();
         var song = AddSong(db, "/downloads/song.opus");
         var item = MakeLinkable(song.SourcePath, WishlistItemOrigin.UserRequested);
@@ -502,7 +502,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task LinkDownloadedItems_ForeignVideo_PromotesUnalignedAndEnqueuesAlignment()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var videoPath = MakeTempVideoFile();
         var song = AddSong(db, "/downloads/song.flac");
         var item = MakeLinkable(song.SourcePath, WishlistItemOrigin.UserRequested);
@@ -525,7 +525,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     [Fact]
     public async Task LinkDownloadedItems_ExistingVideoRow_IsLeftAlone()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var videoPath = MakeTempVideoFile();
         var song = AddSong(db, "/downloads/song.opus");
         db.SongMusicVideos.Add(new SongMusicVideo
@@ -634,14 +634,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
             TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance);
-    }
-
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     private string CopyFixtureToTemp(string fixtureName)

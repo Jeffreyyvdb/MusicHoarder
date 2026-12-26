@@ -281,7 +281,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_SkipsDemoSong()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         AddSong(db, EnrichmentStatus.Matched, owner: MusicHoarder.Api.Auth.WellKnownUsers.DemoId);
         await db.SaveChangesAsync();
 
@@ -298,7 +298,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task Retry_ResetsNeedsReview_WhenFlagSet_PreservesCurrentMetadata()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         // Capture original + apply enrichment so RestoreOriginalMetadata would
         // change Title/Artist if invoked with restoreOriginal: true.
@@ -341,7 +341,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task Retry_NoOp_WhenBothFlagsOff()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         AddSong(db, EnrichmentStatus.NeedsReview);
         AddSong(db, EnrichmentStatus.Failed);
         await db.SaveChangesAsync();
@@ -360,7 +360,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_EnqueuesMatchedSong_WhenNewProviderHasNoAttempt_WithoutFlippingStatus()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.ProviderAttempts.Add(new SongProviderAttempt
         {
@@ -388,7 +388,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_SkipsSong_WhenAllEnabledProvidersAttempted()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.ProviderAttempts.Add(new SongProviderAttempt
         {
@@ -419,7 +419,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_SkipsManuallyApprovedSong()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.IsManuallyApproved = true;
         song.ProviderAttempts.Add(new SongProviderAttempt
@@ -444,7 +444,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_SkipsNonEnrichableSong()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         // Strip everything a provider could act on.
         song.Fingerprint = null;
@@ -467,7 +467,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task AlgorithmStale_ResetsReviewRow_BelowCurrentVersion_AndEnqueues()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
         song.ProviderAttempts.Add(new SongProviderAttempt
@@ -494,7 +494,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task AlgorithmStale_SkipsMatchedRow()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
         await db.SaveChangesAsync();
@@ -512,7 +512,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task AlgorithmStale_SkipsRowAlreadyAtCurrentVersion()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion;
         await db.SaveChangesAsync();
@@ -532,7 +532,7 @@ public class EnrichmentRetrySweepTests
     [InlineData(false, true)]  // manually approved
     public async Task AlgorithmStale_SkipsDemoAndManuallyApprovedRows(bool demo, bool manuallyApproved)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview,
             owner: demo ? MusicHoarder.Api.Auth.WellKnownUsers.DemoId : null);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
@@ -552,7 +552,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsBackfill_FetchesOnlyEligibleStrandedSongs()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         // Eligible: matched/needs-review with NotFetched lyrics and a name.
         var matchedStranded = AddSong(db, EnrichmentStatus.Matched);
         var reviewStranded = AddSong(db, EnrichmentStatus.NeedsReview);
@@ -576,7 +576,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsBackfill_Disabled_FetchesNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         AddSong(db, EnrichmentStatus.Matched);
         await db.SaveChangesAsync();
 
@@ -591,7 +591,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsRecheck_PicksUpImprovableOutcomesOnly()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         // Improvable: LRCLIB may have gained lyrics (or an LRC) since these resolved.
         var notFound = AddSong(db, EnrichmentStatus.Matched);
         notFound.LyricsStatus = LyricsStatus.NotFound;
@@ -625,7 +625,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsRecheck_SkipsSongsStillWithinTheirBackoff()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var due = AddSong(db, EnrichmentStatus.Matched);
         due.LyricsStatus = LyricsStatus.NotFound;
         due.LyricsNextRecheckAfterUtc = DateTime.UtcNow.AddMinutes(-1);
@@ -649,7 +649,7 @@ public class EnrichmentRetrySweepTests
     [InlineData(true, false)]
     public async Task LyricsSweeps_WakeTheBuilder_UnlessItIsPaused(bool recheck, bool paused)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         if (recheck)
             song.LyricsStatus = LyricsStatus.NotFound;
@@ -671,7 +671,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsRecheck_Disabled_ChecksNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.LyricsStatus = LyricsStatus.NotFound;
         await db.SaveChangesAsync();
@@ -704,14 +704,6 @@ public class EnrichmentRetrySweepTests
         };
         db.Songs.Add(song);
         return song;
-    }
-
-    private static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     internal static EnrichmentBackgroundService CreateService(

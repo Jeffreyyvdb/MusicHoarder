@@ -15,10 +15,6 @@ namespace MusicHoarder.Api.Tests.Catalog;
 
 public class CatalogBrowseTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static DeezerAlbumTrackItem Item(string id, int disc, int position, string? artist = null) =>
         new(disc, position, $"Song {id}", 200_000, id, artist, artist is null ? null : "99", HasPreview: true);
 

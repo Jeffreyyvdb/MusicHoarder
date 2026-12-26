@@ -225,12 +225,4 @@ public class ListSongsTests
         LastModifiedUtc = DateTime.UtcNow,
         IndexedAtUtc = DateTime.UtcNow,
     };
-
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 }

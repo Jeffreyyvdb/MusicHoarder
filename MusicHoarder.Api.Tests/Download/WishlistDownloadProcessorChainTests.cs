@@ -18,7 +18,7 @@ public class WishlistDownloadProcessorChainTests
     [Fact]
     public async Task Chain_FirstProviderNotFound_FallsThroughToSecond()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("t1"));
         await db.SaveChangesAsync();
 
@@ -39,7 +39,7 @@ public class WishlistDownloadProcessorChainTests
     [Fact]
     public async Task Chain_FirstProviderSucceeds_SecondNeverCalled()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("t1"));
         await db.SaveChangesAsync();
 
@@ -58,7 +58,7 @@ public class WishlistDownloadProcessorChainTests
     [Fact]
     public async Task Chain_FirstProviderTransientError_StopsChainAndFailsItem()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("t1"));
         await db.SaveChangesAsync();
 
@@ -78,7 +78,7 @@ public class WishlistDownloadProcessorChainTests
     [Fact]
     public async Task Chain_AllUnavailable_DefersWithoutBumpingAttempts()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("t1"));
         await db.SaveChangesAsync();
 
@@ -103,7 +103,7 @@ public class WishlistDownloadProcessorChainTests
     {
         // The down provider might well have had the track; "not found" from the fallback alone is not
         // a verdict on it.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("t1"));
         await db.SaveChangesAsync();
 
@@ -125,7 +125,7 @@ public class WishlistDownloadProcessorChainTests
         // The preferred provider was never asked, so a failing fallback must not use up the track's
         // attempts: an outage longer than the attempt cap would park every wanted song. The fallback
         // did fail, though, so it is not asked again every base delay either.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var pending = MakePending("t1");
         pending.AttemptCount = 4; // one short of the cap
         db.WishlistItems.Add(pending);
@@ -149,7 +149,7 @@ public class WishlistDownloadProcessorChainTests
     [Fact]
     public async Task Chain_AllProvidersNotFound_ItemGoesNotFound()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("t1"));
         await db.SaveChangesAsync();
 
@@ -192,7 +192,7 @@ public class WishlistDownloadProcessorChainTests
     [Fact]
     public async Task A_reported_source_is_not_fetched_again_for_the_track_it_was_reported_for()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var reported = MakePending("t1");
         var other = MakePending("t2");
         db.WishlistItems.AddRange(reported, other);
@@ -224,7 +224,7 @@ public class WishlistDownloadProcessorChainTests
     public async Task A_track_only_the_reported_source_has_is_not_found_once_another_copy_was_asked_for(
         bool replacement, int calls, WishlistItemStatus expected)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("t1");
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
@@ -242,7 +242,7 @@ public class WishlistDownloadProcessorChainTests
     [Fact]
     public async Task A_link_somebody_pasted_is_fetched_though_it_was_reported()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("t1");
         (item.SourceUrl, item.YouTubeVideoId) = ("https://www.youtube.com/watch?v=wrong-video", "wrong-video");
         db.WishlistItems.Add(item);
@@ -261,7 +261,7 @@ public class WishlistDownloadProcessorChainTests
     [InlineData(false, WishlistItemStatus.SkippedOwned)]
     public async Task A_song_removed_since_it_was_matched_is_downloaded_again(bool removed, WishlistItemStatus expected)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = new SongMetadata
         {
             OwnerUserId = Owner,
@@ -337,14 +337,6 @@ public class WishlistDownloadProcessorChainTests
             TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance);
-    }
-
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     private sealed class NamedFakeProvider(string name, Func<DownloadRequest, DownloadResult> fn) : IDownloadProvider

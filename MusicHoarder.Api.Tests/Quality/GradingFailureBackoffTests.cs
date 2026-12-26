@@ -294,10 +294,6 @@ public class GradingFailureBackoffTests
         db.SaveChanges();
     }
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     /// <summary>Returns the scripted outcomes in order, repeating the last one once the script runs out.</summary>
     private sealed class ScriptedSongGrader(params GradeOutcome[] outcomes) : IQualityGradingService
     {

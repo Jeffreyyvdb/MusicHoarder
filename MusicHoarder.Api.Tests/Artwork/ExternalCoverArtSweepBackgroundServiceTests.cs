@@ -17,7 +17,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task SweepsOneAttemptPerBuiltAlbumFolder()
     {
         var fs = Fs("/dest/Artist/Album A", "/dest/Artist/Album B");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/Artist/Album A/01.mp3", mbReleaseId: "mbid-a"),
             Song(2, "/dest/Artist/Album A/02.mp3"),
@@ -38,7 +38,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     {
         var fs = Fs(
             "/dest/A/Demo", "/dest/A/Member", "/dest/A/Synthetic", "/dest/A/Unreleased", "/dest/A/Deleted", "/dest/A/Pending");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/A/Demo/01.mp3", owner: WellKnownUsers.DemoId),
             Song(6, "/dest/A/Member/01.mp3", owner: TestUsers.FriendId),
@@ -58,7 +58,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task RespectsCooldowns()
     {
         var fs = Fs("/dest/A/Future", "/dest/A/Never", "/dest/A/Due");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/A/Future/01.mp3"),
             Song(2, "/dest/A/Never/01.mp3"),
@@ -94,7 +94,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task NotFoundAndTransientFailuresGetDistinctCooldowns()
     {
         var fs = Fs("/dest/A/NotFound", "/dest/A/Transient");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/A/NotFound/01.mp3"),
             Song(2, "/dest/A/Transient/01.mp3"));
@@ -122,7 +122,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task NotFoundRetryDisabledLeavesNullNextRetry()
     {
         var fs = Fs("/dest/A/Album");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/dest/A/Album/01.mp3"));
         await db.SaveChangesAsync();
 
@@ -136,7 +136,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task SuccessDeletesCooldownAndRecordsSourceTaggedEvent()
     {
         var fs = Fs("/dest/Artist/Album A");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/dest/Artist/Album A/01.mp3"));
         db.AlbumCoverFetchAttempts.Add(new AlbumCoverFetchAttempt
         {
@@ -164,7 +164,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task BatchSizeCapsAttemptsPerSweep()
     {
         var fs = Fs("/dest/A/One", "/dest/A/Two", "/dest/A/Three");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/A/One/01.mp3"),
             Song(2, "/dest/A/Two/01.mp3"),
@@ -184,7 +184,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         // on disk but HasCoverArt = false. The sweep's heal pass reflects it back into the flag.
         var fs = Fs("/dest/Artist/Album A");
         fs.AddFile("/dest/Artist/Album A/cover.jpg", new MockFileData("art"));
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/Artist/Album A/01.mp3"),
             Song(2, "/dest/Artist/Album A/02.mp3"));
@@ -202,7 +202,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task FlagsHasCoverArtWhenACoverIsFetched()
     {
         var fs = Fs("/dest/Artist/Album A");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/Artist/Album A/01.mp3"),
             Song(2, "/dest/Artist/Album A/02.mp3"));
@@ -228,7 +228,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
             fs.AddFile($"/dest/A/{dir}/cover.jpg", new MockFileData("art"));
         }
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/A/Demo/01.mp3", owner: WellKnownUsers.DemoId),
             Song(6, "/dest/A/Member/01.mp3", owner: TestUsers.FriendId),
@@ -252,7 +252,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         fs.AddFile("/dest/Artist/AlreadySpotify/cover.jpg", new MockFileData("spotify"));
 
         var t0 = DateTime.UtcNow.AddDays(-2);
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/Artist/CaaAlbum/01.mp3", mbReleaseId: "mbid-1"),
             Song(2, "/dest/Artist/CaaAlbum/02.mp3", spotifyId: "sp-track-1"),
@@ -297,7 +297,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     {
         var fs = Fs("/dest/Artist/CaaAlbum");
         fs.AddFile("/dest/Artist/CaaAlbum/cover.png", new MockFileData("caa"));
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/dest/Artist/CaaAlbum/01.mp3"));
         db.LibraryWriteEvents.Add(CoverEvent("/dest/Artist/CaaAlbum", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
         await db.SaveChangesAsync();
@@ -326,7 +326,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         var fs = Fs("/dest/Artist/CaaOne", "/dest/Artist/CaaTwo");
         fs.AddFile("/dest/Artist/CaaOne/cover.png", new MockFileData("caa"));
         fs.AddFile("/dest/Artist/CaaTwo/cover.png", new MockFileData("caa"));
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/Artist/CaaOne/01.mp3"),
             Song(2, "/dest/Artist/CaaTwo/01.mp3"));
@@ -351,7 +351,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     {
         var fs = Fs("/dest/Artist/CaaAlbum");
         fs.AddFile("/dest/Artist/CaaAlbum/cover.png", new MockFileData("caa"));
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/dest/Artist/CaaAlbum/01.mp3"));
         db.LibraryWriteEvents.Add(CoverEvent("/dest/Artist/CaaAlbum", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
         await db.SaveChangesAsync();
@@ -374,7 +374,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task SourceCoverWriteRecordsWrittenEventWithoutOldValue()
     {
         var fs = Fs("/dest/Artist/Album A");
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/dest/Artist/Album A/01.mp3"));
         await db.SaveChangesAsync();
 
@@ -394,7 +394,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     public async Task RunSweepAsync_DoesNotEnumerateCoveredFolders_AndProbesEachMissingFolderOnce()
     {
         var files = new Dictionary<string, MockFileData>();
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
 
         var id = 1;
         for (var i = 0; i < 200; i++)
@@ -448,7 +448,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         fs.AddFile("/dest/A/Healed2/cover.jpg", new MockFileData("art"));
         fs.AddFile("/dest/A/Healed3/cover.jpg", new MockFileData("art"));
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, "/dest/A/Healed1/01.mp3"),
             Song(2, "/dest/A/Healed2/01.mp3"),
@@ -543,11 +543,6 @@ public class ExternalCoverArtSweepBackgroundServiceTests
             DeletedAtUtc = deleted ? DateTime.UtcNow : null,
             HasCoverArt = hasCoverArt,
         };
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private sealed class NoEmbeddedPictureReader : IEmbeddedPictureReader
     {

@@ -915,7 +915,7 @@ public sealed class HostedStorageTests : IDisposable
         => LibraryBuildQuery.BuildCandidates(db.Songs.IgnoreQueryFilters(), null, 5, hostedStorage: true);
 
     private MusicHoarderDbContext NewContext()
-        => new(new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(_databaseName).Options);
+        => TestDb.NewContext(_databaseName);
 
     private MusicHoarderDbContext NewContextFor(CurrentUser caller)
         => new(

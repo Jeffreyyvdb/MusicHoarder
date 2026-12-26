@@ -22,7 +22,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task CompareAsync_ReturnsAnnotatedLikedSongs()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db,
             ("spotify:1", "Matched Artist", "Matched Title"),
             (null, "Normalized Artist", "Normalized Title"),
@@ -56,7 +56,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task CompareAsync_WithMatchStatusFilter_ReturnsPagedSubset()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db,
             ("spotify:1", "Artist 1", "Title 1"),
             (null, "Artist 2", "Title 2"));
@@ -138,7 +138,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task CompareAsync_FlagsTracksOnTheWishlist()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist 1", "Title 1")); // one track is also in the library
         SeedWishlist(db, "spotify:1", "spotify:wish");          // both wishlisted; spotify:wish isn't in library
 
@@ -162,7 +162,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task CompareAsync_WithMatchStatusFilter_FlagsWishlistedTracks()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var t0 = DateTime.UtcNow;
         db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
         {
@@ -201,7 +201,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task CompareAsync_ExcludesDeletedTracks()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(new SongMetadata
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -238,7 +238,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_ExactMatch_AutoLikesAndEnqueuesSync()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist", "Title"));
         var songId = db.Songs.Single().Id;
 
@@ -257,7 +257,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_NormalizedMatch_AutoLikes()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, (null, "Drake", "God's Plan"));
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[]
@@ -276,7 +276,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_FuzzyMatch_DoesNotAutoLike()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, (null, "Kendrik Lamar", "HUMBLE")); // misspelled → fuzzy PossibleMatch only
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("no-id", "Kendrick Lamar", "HUMBLE") });
@@ -292,7 +292,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_AlreadyLiked_DoesNotReEnqueue()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist", "Title"));
         var song = db.Songs.Single();
         var likedAt = DateTime.UtcNow.AddDays(-3);
@@ -314,7 +314,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_AutoLikeDisabled_DoesNotLike()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist", "Title"));
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
@@ -334,7 +334,7 @@ public class SpotifyLibraryComparisonServiceTests
     [InlineData(false, false)]
     public async Task SyncLikedSongsMatches_UnlikeTheLikeMirrorHasNotSentYet_DoesNotAutoLike(bool lastSyncedLiked, bool? pendingLiked)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist", "Title"));
         SeedLikeMirror(db, db.Songs.Single().Id, lastSyncedLiked, pendingLiked);
 
@@ -355,7 +355,7 @@ public class SpotifyLibraryComparisonServiceTests
     public async Task SyncLikedSongsMatches_TrackTheLikeMirrorHoldsForAnotherSongsUnlike_DoesNotAutoLikeTheMatch(
         bool otherSongLiked, string mirrorAccount, bool expectAutoLike)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         Assert.Equal(expectAutoLike, await AutoLikesWhileAnotherSongHoldsTheTrackAsync(db, otherSongLiked, mirrorAccount));
     }
 
@@ -388,7 +388,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_AnotherAccountConnectedDuringTheSweep_DoesNotAutoLikeItsPage()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist", "Title"));
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
         var api = new StubSpotifyApiService(liked);
@@ -403,7 +403,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_AccountLookupFails_StopsBeforeWritingAnyPage()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist", "Title"));
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
         var service = CreateService(db, new StubSpotifyApiService(liked) { BindFails = true });
@@ -417,7 +417,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_UnlikeTheLikeMirrorAlreadySent_AutoLikesWhenLikedOnSpotifyAgain()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist", "Title"));
         SeedLikeMirror(db, db.Songs.Single().Id, lastSyncedLiked: false, pendingLiked: null);
 
@@ -436,7 +436,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task CompareAsync_WithMatchStatusFilter_LeavesOutPlaylistTracksThatWereOnlyBrowsed()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("sp:liked", "Artist", "Liked"), ("sp:browsed", "Artist", "Browsed"));
         var api = new StubSpotifyApiService(Feed(LikedAt("sp:liked", "Artist", "Liked", Day(1))));
         var service = CreateService(db, api);
@@ -485,7 +485,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_SweepFailsMidway_RemovesNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var all = Enumerable.Range(0, 60).Select(i => LikedAt($"sp:{i}", "Artist", $"Song {i}", Day(i))).ToArray();
         var api = new StubSpotifyApiService(Feed(all));
         var service = CreateService(db, api);
@@ -504,7 +504,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_FeedChangesMidSweep_KeepsTracksStillLiked()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var all = Enumerable.Range(0, 60).Select(i => LikedAt($"sp:{i}", "Artist", $"Song {i}", Day(i))).ToArray();
         var api = new StubSpotifyApiService(Feed(all));
         var service = CreateService(db, api);
@@ -525,7 +525,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_LikeAndUnlikeMidSweepKeepTheTotal_KeepsTheTrackStillLiked()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var all = Enumerable.Range(0, 60).Select(i => LikedAt($"sp:{i}", "Artist", $"Song {i}", Day(i))).ToArray();
         var relikedTrack = LikedAt("sp:x", "Artist", "Song X", Day(100));
         var api = new StubSpotifyApiService(Feed([relikedTrack, .. all]));
@@ -551,7 +551,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_UnavailableTrackInTheFeed_StillRetiresUnlikedTracks()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("sp:kept", "Artist", "Kept"), ("sp:unliked", "Artist", "Unliked"));
         var api = new StubSpotifyApiService(Feed(
             LikedAt("sp:kept", "Artist", "Kept", Day(1)),
@@ -598,7 +598,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task SyncLikedSongsMatches_SpotifyCannotConfirmTheUnlike_RemovesNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var api = new StubSpotifyApiService(Feed(
             LikedAt("sp:kept", "Artist", "Kept", Day(1)),
             LikedAt("sp:unliked", "Artist", "Unliked", Day(2))));
@@ -617,7 +617,7 @@ public class SpotifyLibraryComparisonServiceTests
     [Fact]
     public async Task UpsertMatchesForTracks_PlaylistExportOfALikedTrack_KeepsItLikedWithItsSaveDate()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedTracks(db, ("sp:liked", "Artist", "Liked"));
         var songId = db.Songs.Single().Id;
         var api = new StubSpotifyApiService(Feed(LikedAt("sp:liked", "Artist", "Liked", Day(1))));
@@ -775,14 +775,6 @@ public class SpotifyLibraryComparisonServiceTests
 
     private static SpotifyTrackItem MakeLikedSong(string spotifyId, string artist, string title) =>
         new(spotifyId, title, artist, "Album", null, 200000, DateTime.UtcNow);
-
-    private static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 
     private static void SeedTracks(MusicHoarderDbContext db, params (string? spotifyId, string artist, string title)[] tracks)
     {

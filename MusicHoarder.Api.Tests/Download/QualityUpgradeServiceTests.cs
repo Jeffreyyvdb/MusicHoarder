@@ -32,7 +32,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Process_TriesProvidersInOrder_FirstOkWins()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedSongWithQueuedRequest(db);
         var downloaded = WriteStagingFile("better.flac");
         var first = new FakeUpgradeProvider("a", DownloadResult.Missing("nope"));
@@ -51,7 +51,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Process_TransientErrorStopsChain()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedSongWithQueuedRequest(db);
         var first = new FakeUpgradeProvider("a", DownloadResult.Failed("boom"));
         var second = new FakeUpgradeProvider("b", DownloadResult.Ok(WriteStagingFile("x.flac")));
@@ -68,7 +68,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Process_UnavailableThenMissing_MarksDeferred()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedSongWithQueuedRequest(db);
         var first = new FakeUpgradeProvider("spotiflac", DownloadResult.ProviderUnavailable("dns"));
         var second = new FakeUpgradeProvider("slskd", DownloadResult.Missing("nothing better"));
@@ -87,7 +87,7 @@ public class QualityUpgradeServiceTests : IDisposable
     {
         // The preferred provider was never asked, so the song must not wait out the 30-day cooldown
         // because the one after it had a bad moment.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedSongWithQueuedRequest(db);
         var first = new FakeUpgradeProvider("spotiflac", DownloadResult.ProviderUnavailable("provider session unavailable"));
         var second = new FakeUpgradeProvider("slskd", DownloadResult.Failed("search timed out")) { Throws = throws };
@@ -103,7 +103,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Process_SkipsProvidersThatCannotBeatTarget()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedSongWithQueuedRequest(db);
         var incapable = new FakeUpgradeProvider("a", DownloadResult.Ok(WriteStagingFile("x.flac")))
         {
@@ -123,7 +123,7 @@ public class QualityUpgradeServiceTests : IDisposable
     public async Task Process_SkipsStreamingOnlyProviderWithoutCalling_FallsThroughToNonStreamingProvider(
         string? spotifyId, string? isrc, bool isUnreleased)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedSongWithQueuedRequest(db, spotifyId: spotifyId, isrc: isrc, isUnreleased: isUnreleased);
         var downloaded = WriteStagingFile("soulseek.flac");
         var spotiflac = new FakeUpgradeProvider("spotiflac", DownloadResult.Ok(WriteStagingFile("wrong.flac")))
@@ -146,7 +146,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Explicit_ACopyThatIsAlsoClean_IsDeletedAndTheNextProviderIsAsked()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedCleanEditWithQueuedRequest(db);
         var clean = WriteStagingFile("clean.flac");
         var original = WriteStagingFile("original.flac");
@@ -166,7 +166,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Explicit_OnlyCleanCopies_EndsNotFoundWithTheReason()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedCleanEditWithQueuedRequest(db);
         var clean = WriteStagingFile("clean.flac");
         verifier.Rejections[clean] = "the downloaded file is also the clean edit";
@@ -181,7 +181,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Explicit_WhenTheCatalogsDoNotAnswer_NothingIsAcceptedAndTheSongIsDeferred()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedCleanEditWithQueuedRequest(db);
         var unknown = WriteStagingFile("unknown.flac");
         verifier.CatalogsDown = true;
@@ -195,7 +195,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Explicit_ASongNoLongerFoundClean_IsLeftAlone()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedCleanEditWithQueuedRequest(db, CleanEditVerdict.Explicit);
         var provider = new FakeUpgradeProvider("a", DownloadResult.Ok(WriteStagingFile("x.flac")));
 
@@ -208,7 +208,7 @@ public class QualityUpgradeServiceTests : IDisposable
     [Fact]
     public async Task Explicit_KeptWhileTheDownloadRan_IsCancelledAndTheFileRemoved()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         await SeedCleanEditWithQueuedRequest(db);
         var original = WriteStagingFile("original.flac");
         verifier.OnCheck = async () =>
@@ -315,10 +315,6 @@ public class QualityUpgradeServiceTests : IDisposable
         File.WriteAllBytes(path, new byte[1024]);
         return path.Replace('\\', '/');
     }
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private sealed class FakeUpgradeProvider(string name, DownloadResult result) : IUpgradeProvider
     {

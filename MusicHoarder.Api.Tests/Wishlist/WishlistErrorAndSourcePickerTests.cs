@@ -20,7 +20,7 @@ public class WishlistErrorAndSourcePickerTests
     [Fact]
     public async Task Processor_records_per_provider_attempts_without_overwriting_with_not_reached()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.WishlistItems.Add(MakePending("t1"));
         await db.SaveChangesAsync();
 
@@ -48,7 +48,7 @@ public class WishlistErrorAndSourcePickerTests
     [Fact]
     public async Task Processor_honors_preferred_download_provider_first()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var pending = MakePending("t2");
         pending.PreferredDownloadProvider = "yt-dlp";
         pending.SourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
@@ -131,7 +131,7 @@ public class WishlistErrorAndSourcePickerTests
     [Fact]
     public async Task Failed_download_keeps_the_picked_provider_for_the_next_retry()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var pending = MakePending("t4");
         pending.PreferredDownloadProvider = "yt-dlp";
         pending.SourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
@@ -154,7 +154,7 @@ public class WishlistErrorAndSourcePickerTests
     [Fact]
     public async Task RetryItem_leaves_the_video_id_with_the_request_that_already_has_it()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var holder = MakePending("t5");
         holder.YouTubeVideoId = "dQw4w9WgXcQ";
         var item = MakePending("t6");
@@ -176,7 +176,7 @@ public class WishlistErrorAndSourcePickerTests
     [Fact]
     public async Task RetryItem_accepts_sourceUrl_and_provider_and_rejects_invalid_url()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var item = MakePending("t3");
         item.Status = WishlistItemStatus.Failed;
         item.LastError = "failed";
@@ -213,14 +213,6 @@ public class WishlistErrorAndSourcePickerTests
         Assert.Equal("yt-dlp", reloaded.PreferredDownloadProvider);
         Assert.Null(reloaded.ProviderAttemptsJson);
         Assert.Null(reloaded.LastError);
-    }
-
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var opts = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(opts);
     }
 
     private static WishlistItem MakePending(string trackId) => new()

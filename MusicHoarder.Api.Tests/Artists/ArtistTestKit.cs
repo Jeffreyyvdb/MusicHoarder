@@ -15,11 +15,6 @@ internal static class ArtistTestKit
 {
     public static Guid Owner => WellKnownUsers.OwnerId;
 
-    public static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     public static MusicEnricherOptions EnricherOptions(Action<MusicEnricherOptions>? configure = null)
     {
         var opts = new MusicEnricherOptions

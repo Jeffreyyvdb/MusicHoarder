@@ -312,10 +312,6 @@ public class ListDuplicatesEndpointTests
         Assert.Equal(longFp[..12], keeper.GetProperty("FingerprintStart").GetString());
     }
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static JsonElement Json(IResult result)
     {
         var value = ((IValueHttpResult)result).Value!;

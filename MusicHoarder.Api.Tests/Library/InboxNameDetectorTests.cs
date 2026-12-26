@@ -217,11 +217,6 @@ public class InboxNameDetectorTests
         Microsoft.Extensions.Options.Options.Create(
             new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     internal static SongMetadata Song(
         string sourcePath,
         string title,

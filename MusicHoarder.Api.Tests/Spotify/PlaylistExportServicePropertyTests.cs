@@ -23,7 +23,7 @@ public class PlaylistExportServicePropertyTests
         Gen.OneOf(Enum.GetValues<OnSpotify>()).Array[1, 5].SampleAsync(async states =>
         {
             using var temp = new PlaylistExportServiceTests.TempDir();
-            await using var db = PlaylistExportServiceTests.CreateDb();
+            await using var db = NewContext();
             for (var i = 0; i < states.Length; i++)
             {
                 db.ExportedPlaylists.Add(new ExportedPlaylist

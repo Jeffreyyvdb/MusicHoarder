@@ -27,11 +27,6 @@ public class TranscribeLyricsEndpointTests : IDisposable
         catch { /* best-effort */ }
     }
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     private static IOptions<MusicEnricherOptions> Storage(StorageMode mode) =>
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {

@@ -62,7 +62,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         await File.WriteAllBytesAsync(reportPath, fixtureBytes);
 
         int reportSongId;
-        await using (var seedDb = NewDb(dbName))
+        await using (var seedDb = NewContext(dbName))
         {
             for (var i = 0; i < HostedSongs; i++)
             {
@@ -120,8 +120,8 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             TestPipelineMetrics.Create(),
             NullLogger<HostedLibraryBuilder>.Instance);
 
-        await using var restampDb = NewDb(dbName);
-        await using var reportDb = NewDb(dbName);
+        await using var restampDb = NewContext(dbName);
+        await using var reportDb = NewContext(dbName);
 
         var restampTask = EnrichmentEndpoints.RestampWishlistDownloadsAsync(
             restampDb, Owner, slowEmbedder, _ => { }, NullLogger.Instance, CancellationToken.None, registry);
@@ -179,7 +179,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var fs = new FailingDeleteFileSystem(inner, staged);
 
         var dbName = Guid.NewGuid().ToString("N");
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
         var asset = new AudioAsset
         {
             Sha256 = new string('a', 64),
@@ -236,7 +236,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var result = await service.ReportAsync(Owner, song.Id, SongReportReason.WrongSong, "bad", remove: true, CancellationToken.None);
 
         Assert.Equal(SongReportOutcome.DeleteFailed, result.Outcome);
-        await using var check = NewDb(dbName);
+        await using var check = NewContext(dbName);
         var reloadedAsset = await check.AudioAssets.SingleAsync();
         Assert.Null(reloadedAsset.PurgedAtUtc);
 
@@ -273,7 +273,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var activeOriginalSha = Sha256Of(activeAssetPath);
 
         int reservedSongId;
-        await using (var db = NewDb(dbName))
+        await using (var db = NewContext(dbName))
         {
             var reservedSong = NewSong(reservedPath);
             reservedSong.EnrichmentStatus = EnrichmentStatus.Matched;
@@ -289,7 +289,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
 
         using (AudioAssetRegistry.ReserveRestampPaths([reservedPath]))
         {
-            await using var adoptDb = NewDb(dbName);
+            await using var adoptDb = NewContext(dbName);
             var adoption = new AudioAssetAdoptionService(
                 adoptDb, registry, opts, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
             var page = await adoption.AdoptNextPageAsync(0, CancellationToken.None);
@@ -302,14 +302,14 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             var build = await builder.ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None);
             Assert.Equal(0, build.Done);
 
-            await using var verifySkipped = NewDb(dbName);
+            await using var verifySkipped = NewContext(dbName);
             var song = await verifySkipped.Songs.SingleAsync(s => s.Id == reservedSongId);
             Assert.Null(song.AudioAssetId);
             Assert.Equal(LibraryBuildStatus.Pending, song.LibraryBuildStatus);
         }
 
         // Once the restamp reservation is released, adoption links it cleanly.
-        await using (var adoptDb = NewDb(dbName))
+        await using (var adoptDb = NewContext(dbName))
         {
             var adoption = new AudioAssetAdoptionService(
                 adoptDb, registry, opts, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
@@ -322,7 +322,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         }
 
         // Part B: RestampWishlistDownloadsAsync must never write tags or embed artwork into an active AudioAsset.
-        await using (var db = NewDb(dbName))
+        await using (var db = NewContext(dbName))
         {
             var activeSong = NewSong(activeAssetPath);
             activeSong.Artist = "Wrong Channel";
@@ -360,7 +360,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         }
 
         var embedder = new FakeDownloadArtworkEmbedder();
-        await using (var restampDb = NewDb(dbName))
+        await using (var restampDb = NewContext(dbName))
         {
             var (requeued, fileStamped) = await EnrichmentEndpoints.RestampWishlistDownloadsAsync(
                 restampDb, Owner, embedder, _ => { }, NullLogger.Instance, CancellationToken.None, registry);
@@ -392,7 +392,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var localSha = new string('2', 64);
         var missingSha = new string('3', 64);
 
-        await using (var seed = NewDb(dbName))
+        await using (var seed = NewContext(dbName))
         {
             seed.AudioAssets.Add(new AudioAsset
             {
@@ -406,7 +406,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
         var localAsset = new AudioAsset
         {
             Sha256 = localSha,
@@ -438,11 +438,6 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             LibraryBuilderBatchSize = 100,
             AudioAssetAdoptionBatchSize = 200,
         });
-
-    private static MusicHoarderDbContext NewDb(string name) => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name)
-            .Options);
 
     private static SongMetadata NewSong(string path)
     {

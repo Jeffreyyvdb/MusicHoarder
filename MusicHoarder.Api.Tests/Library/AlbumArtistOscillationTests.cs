@@ -28,7 +28,7 @@ public class AlbumArtistOscillationTests
     public async Task SplitSpelling_FirstBuildElectsOneFolder_AndBothWritersAgree()
     {
         var fileSystem = SourceFiles(6);
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         SeedSplitAlbum(db, LibraryBuildStatus.Pending, destinationPath: null);
         await db.SaveChangesAsync();
 
@@ -63,7 +63,7 @@ public class AlbumArtistOscillationTests
     {
         // The state prod was actually in: the album already on disk under both spellings.
         var fileSystem = SourceFiles(6);
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         SeedSplitAlbum(db, LibraryBuildStatus.Done, destinationPath: "per-spelling");
         await db.SaveChangesAsync();
 
@@ -195,11 +195,6 @@ public class AlbumArtistOscillationTests
             options,
             NullLogger<AlbumSplitHealer>.Instance);
     }
-
-    private static MusicHoarderDbContext CreateDbContext() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private sealed class RecordingTagWriter : ILibraryTagWriter
     {

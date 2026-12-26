@@ -25,7 +25,7 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
         Gen.Select(Gen.Bool.Array[1, 8], Gen.Int[1, 3])
             .Sample((missing, batchSize) =>
             {
-                using var db = Db();
+                using var db = NewContext();
                 var songs = missing.Select((gone, i) => AddSong(db, i + 1, probeAttempts: 0, gone)).ToList();
                 db.SaveChanges();
                 var transcriber = new ClipRecorder();
@@ -46,7 +46,7 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
         Gen.Bool.Array[1, 8]
             .Sample(missing =>
             {
-                using var db = Db();
+                using var db = NewContext();
                 var songs = missing.Select((gone, i) => AddSong(db, i + 1, probeAttempts: 1, gone)).ToList();
                 db.SaveChanges();
                 var transcriber = new ClipRecorder();
@@ -71,7 +71,7 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
         Gen.Select(Duration.Array[1, 6], Gen.Int[60, 600])
             .Sample((durations, ceiling) =>
             {
-                using var db = Db();
+                using var db = NewContext();
                 var songs = durations.Select((d, i) => AddSong(db, i + 1, probeAttempts: 1, fileMissing: false, durationSeconds: d)).ToList();
                 db.SaveChanges();
                 var transcriber = new ClipRecorder();
@@ -117,9 +117,6 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
         db.Songs.Add(song);
         return song;
     }
-
-    private static MusicHoarderDbContext Db() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static LyricsTimingCheckService NewService(MusicHoarderDbContext db, ClipRecorder transcriber, LyricsTimingOptions opts)
     {

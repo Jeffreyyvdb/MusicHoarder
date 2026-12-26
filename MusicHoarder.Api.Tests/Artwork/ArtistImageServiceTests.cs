@@ -20,7 +20,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task LargePrefersTheHeroUrlAndFallsBackToTheGridUrl()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -51,7 +51,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task MissingRowEnqueuesAKnownArtistAndReturnsNullUntilTheWorkerLands()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, prefetcher, deezer, spotify) = CreateService(db);
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg", "https://i.scdn.example/dp-xl.jpg")];
@@ -78,7 +78,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task StaleRowIsServedImmediatelyAndEnqueuedForRefresh()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -107,7 +107,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task BulkMapReturnsCachedRowsAndEnqueuesTheMissingKnownOnes()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         SeedLibraryArtist(db, "Drake");
         db.ArtistImages.Add(new ArtistImage
@@ -134,7 +134,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_VerifiedSpotifyHitWinsOverDeezerAndIsCached()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db);
         deezer.Candidates = [new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg")];
@@ -157,7 +157,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_UnverifiedSpotifyHitFallsThroughToDeezer()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Drake");
         var (service, _, deezer, spotify) = CreateService(db);
         spotify.Candidates = [new SpotifyArtistCandidate("Drake Bell", "https://i.scdn.example/wrong.jpg")];
@@ -174,7 +174,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_SpotifyIsSkippedWithoutCredentialsAndFallsBackToDeezer()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Drake");
         var (service, _, deezer, spotify) = CreateService(db, hasSpotifyCredentials: false);
         spotify.Candidates = [new SpotifyArtistCandidate("Drake", "https://i.scdn.example/drake.jpg")];
@@ -192,7 +192,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_InvalidatedDeezerRowUpgradesToSpotifyEvenWhenPeriodicRefreshIsDisabled()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -220,7 +220,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_SpotifyRateLimitKeepsInvalidatedDeezerRowEligibleForUpgrade()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -255,7 +255,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_SpotifyRateLimitOnUncachedArtistServesDeezerAndUpgradesOnceCleared()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db);
         spotify.RateLimited = true;
@@ -279,7 +279,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_NotFoundIsNegativeCachedUntilRetryWindow()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Garage Band Nobody Heard");
         var (service, _, deezer, spotify) = CreateService(db);
 
@@ -307,7 +307,7 @@ public class ArtistImageServiceTests
     {
         // A provider search for "Unknown Artist" answers with whoever is called that, and every
         // untagged song in the library then wore a stranger's face.
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Unknown Artist");
         SeedLibraryArtist(db, "Various Artists");
         var (service, _, deezer, spotify) = CreateService(db);
@@ -327,7 +327,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_ThatFindsNothingKeepsTheOldUrl()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -351,7 +351,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_DisabledFeatureDoesNothing()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db, configure: o => o.EnableArtistImages = false);
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg")];
@@ -412,11 +412,6 @@ public class ArtistImageServiceTests
             Microsoft.Extensions.Options.Options.Create(options));
         return (service, prefetcher, deezer, spotify);
     }
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private sealed class StubCredentials(bool hasCredentials) : ISpotifyAppCredentialsProvider
     {

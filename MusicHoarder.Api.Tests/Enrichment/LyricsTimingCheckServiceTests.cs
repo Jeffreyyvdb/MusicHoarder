@@ -50,7 +50,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_sweep_with_nothing_to_do_reports_idle_and_keeps_running()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var status = new BackgroundWorkStatus(TimeProvider.System);
         var service = NewService(db, new FakeTranscriber(), new LyricsTimingOptions(), status);
 
@@ -67,7 +67,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task probe_pass_listens_to_songs_only_the_free_checks_passed_after_the_suspect_ones()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var suspect = AddSong(db, 1, LyricsSyncStatus.Suspect);
         var unconfirmed = AddSong(db, 2, LyricsSyncStatus.Plausible);
         var alreadyProbed = AddSong(db, 3, LyricsSyncStatus.Ok, probeAttempts: 1);
@@ -99,7 +99,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     {
         // An API from before Plausible saved the free checks' pass as Ok; one may still do so beside this one
         // during a start-first deploy, after the migration has moved the rest.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var legacyFreeOk = AddSong(db, 1, LyricsSyncStatus.Ok, durationSeconds: 70);
         var heardOk = AddSong(db, 2, LyricsSyncStatus.Ok, probeAttempts: 1, durationSeconds: 70);
         var corrected = AddSong(db, 3, LyricsSyncStatus.Corrected, durationSeconds: 70);
@@ -116,7 +116,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task free_pass_judges_every_library_but_the_demo()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var owners = AddSong(db, 1, LyricsSyncStatus.NotChecked);
         var members = AddSong(db, 2, LyricsSyncStatus.NotChecked, owner: TestUsers.FriendId);
         var demos = AddSong(db, 3, LyricsSyncStatus.NotChecked, owner: WellKnownUsers.DemoId);
@@ -422,7 +422,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task probe_pass_leaves_unconfirmed_songs_alone_when_switched_off()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         AddSong(db, 1, LyricsSyncStatus.Plausible);
         await db.SaveChangesAsync();
 
@@ -460,7 +460,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_retimes_a_drifting_song_and_shows_it()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
         await db.SaveChangesAsync();
 
@@ -486,7 +486,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     public async Task ai_passes_requeue_a_built_song_only_where_its_file_carries_the_lyrics(
         StorageMode storageMode, LibraryBuildStatus expected)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var suspect = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
         var unsynced = AddUnsynced(db, 2);
         unsynced.LibraryBuildStatus = LibraryBuildStatus.Done;
@@ -506,7 +506,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_keeps_lrclib_shown_when_the_lyrics_could_not_be_aligned()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1);
         await db.SaveChangesAsync();
 
@@ -523,7 +523,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_keeps_an_lrc_the_line_timer_heard_in_place_and_marks_it_ok()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
         await db.SaveChangesAsync();
 
@@ -542,7 +542,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [InlineData(null)]
     public async Task resync_pass_shows_the_aligned_resync_when_the_line_timer_heard_too_little(LineTimingVerdict? verdict)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
         await db.SaveChangesAsync();
 
@@ -563,7 +563,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     public async Task resync_pass_backfills_a_shown_resync_made_before_the_line_timer_once(
         LineTimingVerdict verdict, PreferredLyricsSource shownAfter)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
         song.ApplyTranscriptionResult(AlignedLrc, "line 0 words here", "whisper-old", alignedToReference: true);
         song.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
@@ -586,7 +586,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_takes_songs_a_probe_heard_drifting_before_the_backfill()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var shown = AddSong(db, 2, LyricsSyncStatus.Suspect, probeAttempts: 1);
         shown.ApplyTranscriptionResult(AlignedLrc, "line 0 words here", "whisper-old", alignedToReference: true);
         shown.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
@@ -603,7 +603,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_only_takes_songs_a_probe_heard_drifting_that_were_never_transcribed()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         AddSong(db, 1, LyricsSyncStatus.Suspect); // free checks only, no probe yet
         AddSong(db, 2, LyricsSyncStatus.Ok, probeAttempts: 1);
         AddSong(db, 3, LyricsSyncStatus.Corrected, probeAttempts: 1);
@@ -626,7 +626,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_stops_at_the_daily_cap()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         for (var id = 1; id <= 5; id++)
             AddSong(db, id, LyricsSyncStatus.Suspect, probeAttempts: 1);
         await db.SaveChangesAsync();
@@ -643,7 +643,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_does_nothing_when_the_cap_is_zero_or_it_is_switched_off()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1);
         await db.SaveChangesAsync();
 
@@ -658,7 +658,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_spends_the_songs_length_from_the_audio_budget_and_waits_when_it_is_gone()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, durationSeconds: 200);
         AddSong(db, 2, LyricsSyncStatus.Suspect, probeAttempts: 1, durationSeconds: 200);
         await db.SaveChangesAsync();
@@ -679,7 +679,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [InlineData(6_000, 1_000)]
     public async Task resync_pass_passes_over_a_song_longer_than_the_background_ceiling(int perHour, int perDay)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var older = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, durationSeconds: 200);
         var tooLong = AddSong(db, 2, LyricsSyncStatus.Suspect, probeAttempts: 1, durationSeconds: 1_200);
         await db.SaveChangesAsync();
@@ -724,7 +724,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_rate_limited_resync_is_not_recorded_and_gives_its_audio_back()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1);
         await db.SaveChangesAsync();
 
@@ -740,7 +740,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_failed_resync_is_recorded_so_it_is_not_retried_every_pass()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1);
         await db.SaveChangesAsync();
 
@@ -759,7 +759,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task probe_pass_stops_at_its_daily_share_of_the_audio()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         for (var id = 1; id <= 5; id++)
             AddSong(db, id, LyricsSyncStatus.Suspect);
         await db.SaveChangesAsync();
@@ -783,7 +783,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         // A song whose LRC runs 15s early, with room for exactly one probe window: either in the probe pass's
         // own daily share, or in the background hour. The pass must stay inside the share, and any audio it
         // does spend must be recorded as an attempt, or the same song is picked (and paid for) again forever.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, durationSeconds: 220);
         var texts = Enumerable.Range(0, 40)
             .Select(i => string.Join(' ', Enumerable.Range(0, 5).Select(w => $"w{i}x{w}")))
@@ -833,7 +833,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     {
         // Each clip upload fails twice before it goes through, and each retry is a paid upload of its own. The
         // probe pass's daily share is a ceiling on all of it, not only on the first upload of each window.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         AddSong(db, 1, LyricsSyncStatus.Suspect);
         await db.SaveChangesAsync();
 
@@ -848,7 +848,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_throttled_second_window_still_records_a_bounded_attempt()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, durationSeconds: 220);
         song.SyncedLyrics = ProbeLrc();
         await db.SaveChangesAsync();
@@ -874,7 +874,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     public async Task a_probe_that_never_listened_is_no_attempt_and_the_song_is_not_taken_again(LyricsSyncStatus status)
     {
         // Four stamps for the free checks, but the last is blank: three sung lines are too few to listen for.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, status);
         song.SyncedLyrics = "[00:05.00]line 0 words here\n[00:15.00]line 1 words here\n[00:25.00]line 2 words here\n[00:35.00]";
         await db.SaveChangesAsync();
@@ -898,7 +898,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     {
         // Shutdown arrives just as the second song's window comes back. Both windows were listened to and
         // paid for; both verdicts and attempts must be on disk, or they are bought again after the restart.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         for (var id = 1; id <= 3; id++)
             AddSong(db, id, LyricsSyncStatus.Suspect);
         await db.SaveChangesAsync();
@@ -925,7 +925,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_shutdown_during_the_second_window_keeps_the_first_windows_verdict()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Plausible, durationSeconds: 220);
         song.SyncedLyrics = ProbeLrc();
         await db.SaveChangesAsync();
@@ -956,7 +956,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_works_inwards_from_the_newest_and_the_oldest_songs()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         for (var id = 1; id <= 6; id++)
             AddUnsynced(db, id, acquiredDaysAgo: 10 - id);
         await db.SaveChangesAsync();
@@ -974,7 +974,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_times_official_words_and_shows_them()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, built: true);
         await db.SaveChangesAsync();
 
@@ -989,7 +989,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_shows_the_ai_words_for_a_song_with_no_official_lyrics()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1003,7 +1003,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_marks_a_song_nobody_sings_in_instrumental_and_does_not_try_again()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1024,7 +1024,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_syncs_a_song_it_heard_no_singing_in_once_a_recheck_finds_lyrics()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1041,7 +1041,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_hears_singing_in_a_language_written_without_spaces()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1056,7 +1056,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_hears_singing_in_a_transcript_that_came_back_without_timestamps()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1070,7 +1070,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_drops_its_result_when_the_song_gained_an_lrc_while_it_was_transcribed()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1092,7 +1092,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_drops_a_guess_made_before_official_words_arrived_and_aligns_them_next()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1164,7 +1164,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_keeps_the_words_the_transcriber_found_so_a_recheck_does_not_sync_them_again()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1182,7 +1182,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_transcription_that_hears_words_lifts_the_ai_instrumental_mark_but_not_lrclibs()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var heardNothing = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         var lrclibSays = AddUnsynced(db, 2, plainLyrics: null, lyricsStatus: LyricsStatus.Instrumental, instrumental: true);
         heardNothing.ApplyHeardNoSinging("whisper-test");
@@ -1197,7 +1197,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_never_marks_a_song_with_official_words_instrumental()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1);
         await db.SaveChangesAsync();
 
@@ -1283,7 +1283,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_retimes_ai_words_once_a_recheck_brings_official_ones()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
 
@@ -1306,7 +1306,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_result_aligned_to_words_replaced_meanwhile_keeps_the_new_words_and_is_timed_again()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         await db.SaveChangesAsync();
         var stampWhenStarted = song.LyricsTextChangedAtUtc;
@@ -1331,7 +1331,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_failed_alignment_to_new_official_words_shows_and_tags_the_words_not_the_ai_guess()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1);
         await db.SaveChangesAsync();
         await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunAutoSyncPassAsync(CancellationToken.None);
@@ -1350,7 +1350,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_new_transcription_that_cannot_time_the_words_gives_way_to_them_and_retags_the_file()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1);
         await db.SaveChangesAsync();
         await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunAutoSyncPassAsync(CancellationToken.None);
@@ -1367,7 +1367,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task a_song_left_with_the_ai_mark_beside_official_words_is_synced_and_the_mark_lifted()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddUnsynced(db, 1, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         song.ApplyHeardNoSinging("whisper-test");
         song.ApplyLyricsResult(null, "line 0 words here\nline 1 words here", instrumental: false);
@@ -1409,7 +1409,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_leaves_out_a_song_a_millisecond_too_long_for_the_ceiling()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var tooLong = AddUnsynced(db, 1, durationSeconds: null, acquiredDaysAgo: 0);
         tooLong.DurationMs = 60_001;
         var fits = AddUnsynced(db, 2, durationSeconds: 30, acquiredDaysAgo: 5);
@@ -1426,7 +1426,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task resync_pass_does_not_overwrite_a_resync_the_button_stored_meanwhile()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1);
         await db.SaveChangesAsync();
 
@@ -1455,7 +1455,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_follows_the_choice_stored_in_settings_over_the_config()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         AddUnsynced(db, 1);
         db.RuntimeSettings.Add(new RuntimeSettings { LyricsAutoSyncEnabled = false });
         await db.SaveChangesAsync();
@@ -1469,7 +1469,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_does_nothing_when_switched_off()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         AddUnsynced(db, 1);
         await db.SaveChangesAsync();
 
@@ -1482,7 +1482,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public async Task ai_sync_pass_waits_when_the_background_audio_is_spent_and_records_nothing()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var first = AddUnsynced(db, 1, durationSeconds: 200);
         var second = AddUnsynced(db, 2, durationSeconds: 200);
         await db.SaveChangesAsync();
@@ -1616,11 +1616,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
             logger ?? NullLogger<LyricsTimingCheckService>.Instance,
             status);
     }
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private sealed class FakeTranscriber : ILyricsTranscriptionService
     {

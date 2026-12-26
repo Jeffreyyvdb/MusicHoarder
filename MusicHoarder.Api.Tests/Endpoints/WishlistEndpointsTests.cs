@@ -18,7 +18,7 @@ public class WishlistEndpointsTests
     [Fact]
     public async Task AddWishlistSource_MapsSpotifyAndValidationExceptions()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var request = new AddWishlistSourceRequest(Type: "LikedSongs", SourceType: null, PlaylistId: null, DeezerPlaylistId: null, AutoSync: false);
 
         var notConnected = await RouteHarness.SendAsync(
@@ -70,7 +70,7 @@ public class WishlistEndpointsTests
     [Fact]
     public async Task AddWishlistSource_AllowsNonOwnerMemberToReachHandlerForNonSpotifySource()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var member = new CurrentUser(TestUsers.FriendId, "member@test.local", UserRole.Member, "Member", CapabilityDefaults.All);
         var request = new AddWishlistSourceRequest(Type: null, SourceType: "DeezerPlaylist", PlaylistId: null, DeezerPlaylistId: "12345", AutoSync: false);
         var called = false;
@@ -110,7 +110,7 @@ public class WishlistEndpointsTests
     [Fact]
     public async Task GetWishlist_ReturnsFullFailedCount_WhenTotalExceedsLimit()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var now = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
 
         // Seed 225 user-requested items: 213 Pending, 7 Failed (spread past offset 200),
@@ -197,14 +197,6 @@ public class WishlistEndpointsTests
         var filteredBody = filtered.Body.Value;
         Assert.Equal(7, filteredBody.GetProperty("total").GetInt32());
         Assert.Equal(0, filteredBody.GetProperty("failedCount").GetInt32());
-    }
-
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     private sealed class ThrowingWishlistService(Func<Exception> exceptionFactory) : IWishlistService

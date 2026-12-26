@@ -207,12 +207,4 @@ public class CanonicalAlbumConsolidatorTests
         LibraryBuildStatus = LibraryBuildStatus.Done,
         DestinationPath = $"/dest/Trippie Redd/{year} - A Love Letter to You 4/{trackNumber:00} - {title}.flac",
     };
-
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 }

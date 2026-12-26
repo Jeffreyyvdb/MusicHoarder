@@ -17,7 +17,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task A_base_recorded_before_targets_existed_still_counts_on_the_first_sweep_after_the_upgrade()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         // Synced liked before the upgrade (no target column then), unliked in MH since.
         var song = Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: true);
         song.LikeLastSyncedTarget = null;
@@ -36,7 +36,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task A_pre_target_row_that_already_agrees_has_its_target_recorded()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: true);
         song.LikeLastSyncedTarget = null;
         db.Songs.Add(song);
@@ -53,7 +53,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Pull_MatchesBySourcePath_AcrossLibraries()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         // Enrichment reorganized the destination, but the source path is unchanged and equals the star's path.
         var song = Song(1, sourceRel: "Raw/loose file.mp3", destRel: "Clean/Album/01.flac", liked: false, mergeBase: null);
         db.Songs.Add(song);
@@ -70,7 +70,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Agreement_RecordsBase_WithoutRemoteWrites()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -84,7 +84,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task LikedSong_WithNoNavidromeMatch_IsLeftPendingForRetry()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -98,7 +98,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Push_StarsEveryLibraryCopyOfTheSameSong()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -115,7 +115,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task DisabledNavidrome_DoesNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -132,7 +132,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Switching_navidrome_accounts_does_not_clear_local_likes_and_pushes_them_to_new_account()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: true, mergeTarget: "http://navidrome:4533|alice");
         song.NavidromeSongId = "old-alice-id";
         db.Songs.Add(song);
@@ -166,7 +166,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Mid_sweep_connection_change_aborts_without_committing_or_writing_to_new_server()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: null));
         db.Songs.Add(Song(2, destRel: "B/Bl/02.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
@@ -216,7 +216,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Turning_Navidrome_off_mid_sweep_aborts_without_committing_or_writing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: null));
         db.Songs.Add(Song(2, destRel: "B/Bl/02.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
@@ -262,7 +262,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task PushSongAsync_aborts_without_committing_or_writing_when_connection_switches_mid_search()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -308,7 +308,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task PushSongAsync_aborts_without_committing_or_writing_when_Navidrome_turns_off_mid_search()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -351,7 +351,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task PushSongAsync_aborts_without_committing_when_connection_switches_mid_star()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -398,7 +398,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Push_BatchesMultipleStarAndUnstarCallsIntoMinimalRoundTrips()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var navSongs = new List<NavidromeSong>();
         var starred = new HashSet<string>();
 
@@ -448,7 +448,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task BatchFailure_FallsBackToPerSongCalls_AdvancingValidAndKeepingFailedPending()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/01.flac", title: "S1", liked: true, mergeBase: null));
         db.Songs.Add(Song(2, destRel: "A/02.flac", title: "S2", liked: true, mergeBase: null));
         db.Songs.Add(Song(3, destRel: "A/03.flac", title: "S3", liked: true, mergeBase: null));
@@ -494,7 +494,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Push_ResolvesSearchesWithBoundedConcurrency()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var navSongs = new List<NavidromeSong>();
         for (var i = 1; i <= 20; i++)
         {
@@ -536,7 +536,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Mid_sweep_connection_change_during_concurrent_search_aborts_without_committing_or_starring()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var navSongs = new List<NavidromeSong>();
         for (var i = 1; i <= 12; i++)
         {
@@ -592,7 +592,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task PushSongAsync_BatchesAllLibraryCopiesIntoSingleStarBatchCall()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -614,7 +614,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Switching_navidrome_accounts_clears_stale_NavidromeSongId_on_baseOnly_and_pull_rows()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var baseOnlySong = Song(1, destRel: "A/01.flac", liked: false, mergeBase: false, mergeTarget: "http://navidrome:4533|alice");
         baseOnlySong.NavidromeSongId = "alice-1";
         var pullSong = Song(2, destRel: "A/02.flac", liked: false, mergeBase: false, mergeTarget: "http://navidrome:4533|alice");
@@ -736,10 +736,6 @@ public class NavidromeLikeReconcilerTests
 
     private static NavidromeSong Nav(string id, string path, string? mbid = null, string? artist = null, string? title = null, int? dur = null)
         => new(id, title, artist, null, path, mbid, dur, null);
-
-    private static MusicHoarderDbContext CreateDb()
-        => new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private sealed class FakeClient : INavidromeClient
     {

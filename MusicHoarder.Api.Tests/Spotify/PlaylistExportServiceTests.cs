@@ -21,7 +21,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_WritesLikedSongsM3uWithOnlyBuiltMatches_InOrder()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
 
         // Two built library tracks (matched by Spotify id) + one matched-but-not-built song.
         SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "2020 - Album", "01 - First.flac"));
@@ -70,7 +70,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_RemovesOrphanedFileAndRow_WhenPlaylistGone()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         await db.SaveChangesAsync();
 
         // Pre-existing export row + file for a playlist that no longer exists on Spotify.
@@ -105,7 +105,7 @@ public class PlaylistExportServiceTests
         // /me/playlists no longer lists the playlist (another Spotify account, a short answer), but a
         // direct lookup still finds it: that is not proof it is gone, so it keeps syncing.
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl1", "My Mix");
         await db.SaveChangesAsync();
@@ -134,7 +134,7 @@ public class PlaylistExportServiceTests
         // The playlist is unlisted and the direct lookup errors (not a 404): nothing is known, so the
         // subscription and its current file are left exactly as they are.
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var playlistsDir = Path.Combine(temp.Root, "Playlists");
         Directory.CreateDirectory(playlistsDir);
         var file = Path.Combine(playlistsDir, "My Mix.m3u8");
@@ -168,7 +168,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_ExportsTheRest_WhenOnePlaylistsTracksCannotBeRead()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
         // Subscriptions export Liked Songs first, then playlists by name: "Broken" before "Works".
         Subscribe(db, ExportedPlaylistKind.Playlist, "broken", "Broken");
@@ -198,7 +198,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_ExportsPlaylistsInPlaylistOrder()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
         SeedBuilt(db, 2, "sp:b", "B", "Bbb", Path.Combine(temp.Root, "B", "Album", "01 - Bbb.flac"));
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl1", "My Mix");
@@ -260,7 +260,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_WritesNothing_WhenNoSubscriptions()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         await db.SaveChangesAsync();
 
@@ -279,7 +279,7 @@ public class PlaylistExportServiceTests
     public async Task Subscribe_ThenRunExport_WritesTheSubscribedCollection()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         await db.SaveChangesAsync();
 
@@ -298,7 +298,7 @@ public class PlaylistExportServiceTests
     public async Task Unsubscribe_DeletesFileAndRow()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         Subscribe(db, ExportedPlaylistKind.LikedSongs, null, "Liked Songs");
         await db.SaveChangesAsync();
@@ -610,7 +610,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_MultipleSubscribedPlaylists_LoadsTrackIndexOncePerRun()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
         SeedBuilt(db, id: 2, spotifyId: "sp:2", artist: "Artist B", title: "Second", dest: Path.Combine(temp.Root, "Artist B", "Second.flac"));
         SeedBuilt(db, id: 3, spotifyId: "sp:3", artist: "Artist C", title: "Third", dest: Path.Combine(temp.Root, "Artist C", "Third.flac"));
@@ -681,7 +681,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_EmptyDeletedOrFailingPlaylists_DoesNotLoadTrackIndex()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
 
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl:empty", "Empty Mix");
@@ -739,14 +739,6 @@ public class PlaylistExportServiceTests
 
     private static SpotifyTrackItem Track(string id, string artist, string title) =>
         new(id, title, artist, "Album", null, 200_000, DateTime.UtcNow);
-
-    internal static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 
     private static void SeedBuilt(MusicHoarderDbContext db, int id, string spotifyId, string artist, string title, string dest)
     {

@@ -120,7 +120,7 @@ public class LibraryBuilderCommitTests
     [Fact]
     public async Task AFinishedFileWhoseSaveWasLostIsBuiltAgain_NotTakenForAnOlderOne()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(Source, 5);
         song.CaptureOriginalMetadata();
         song.Album = "Greatest Hits";

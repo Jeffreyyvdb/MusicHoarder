@@ -228,10 +228,6 @@ public class QualityGradingSweepTests
         db.SaveChanges();
     }
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
     {
         public IServiceScope CreateScope() => new Scope(new Provider(db));

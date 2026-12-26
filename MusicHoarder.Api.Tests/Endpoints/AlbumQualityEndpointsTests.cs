@@ -224,8 +224,4 @@ public class AlbumQualityEndpointsTests
             Model = model,
             GradedAtUtc = at ?? DateTime.UtcNow,
         };
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 }

@@ -14,7 +14,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_Configured_PersistsGrade()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -38,7 +38,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_NotConfigured_DoesNotPersist()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -55,7 +55,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_UnchangedDossier_SkipsSecondCall()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -75,7 +75,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_Force_RegradesAndKeepsHistory()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -94,7 +94,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_PaymentRequired_ClassifiesAsOutOfCredits()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -115,7 +115,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_ReplyWithoutAGrade_FailsAndPersistsNothing()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -133,7 +133,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_LatestIsALegacyBlankGrade_RegradesDespiteUnchangedInput()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -163,7 +163,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_LatestIsAGenuineSummarylessUngradeable_Skips()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -183,7 +183,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_AnotherAccountsSong_IsSkippedWithoutACall()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         song.OwnerUserId = Guid.NewGuid();
         await db.SaveChangesAsync();
@@ -201,10 +201,6 @@ public class QualityGradingServiceTests
 
     private const string AnalysisOnlyReply =
         """{"analysis":"We need to grade the final chosen metadata ... So just looks_correct. Score 95. Let's output. }" }""";
-
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static SongMetadata AddSong(MusicHoarderDbContext db)
     {
@@ -237,7 +233,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task Live_model_change_mid_grade_does_not_mislabel_the_persisted_grade()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 

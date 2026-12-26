@@ -38,7 +38,7 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
     [Fact]
     public async Task Writes_the_built_tracks_in_playlist_order_and_leaves_an_unchanged_file_alone()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"),
             Built(2, "Artist B", "Second", "Artist B/Album/02 - Second.flac"),
@@ -64,7 +64,7 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
     [Fact]
     public async Task A_rename_moves_the_file()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
         var playlist = Playlist("Old name", TestUsers.OwnerId, 1);
         db.Playlists.Add(playlist);
@@ -84,7 +84,7 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
     [Fact]
     public async Task Never_takes_a_file_name_Playlist_sync_holds()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
         db.ExportedPlaylists.Add(new ExportedPlaylist
         {
@@ -107,7 +107,7 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
     [Fact]
     public async Task Exports_only_the_library_owners_playlists_that_ask_for_it()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
         db.Playlists.Add(Playlist("A member's", TestUsers.FriendId, 1));
         var off = Playlist("Not exported", TestUsers.OwnerId, 1);
@@ -423,11 +423,6 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
                 PlaylistsFolderName = "Playlists",
             }),
             NullLogger<LibraryPlaylistExporter>.Instance);
-
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private static Playlist Playlist(string name, Guid owner, params int[] songIds)
     {

@@ -29,7 +29,7 @@ public class ArtistCreditRepairOscillationTests
         // an artist merge that cut their display credit to "Hef". A stale canonical row for the collab
         // spelling and the merge's aliases are still around.
         var fileSystem = SourceFiles(8);
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         SeedHefAlbum(db);
         db.CanonicalAlbums.AddRange(
             Canonical("hef", "Hef"),
@@ -90,7 +90,7 @@ public class ArtistCreditRepairOscillationTests
         // album onto "Hef met Jayh". The repair must never write the lead into that — every such write
         // would be overlaid right back, re-tagging and relocating the tracks on each pass.
         var fileSystem = SourceFiles(5);
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         for (var i = 1; i <= 5; i++)
         {
             var collab = i > 3;
@@ -132,7 +132,7 @@ public class ArtistCreditRepairOscillationTests
         // Both writers resolve it through ArtistAliasMap, which ignores it, so the repair's lead is
         // also what the split heal elects — one move, then a fixed point, never a flip.
         var fileSystem = SourceFiles(5);
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         for (var i = 1; i <= 5; i++)
         {
             var collab = i > 3;
@@ -318,11 +318,6 @@ public class ArtistCreditRepairOscillationTests
             new NoOpTrackSyncEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);
     }
-
-    private static MusicHoarderDbContext CreateDbContext() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private sealed class RecordingTagWriter : ILibraryTagWriter
     {

@@ -84,10 +84,6 @@ public class MusicVideoCandidateCacheTests
         return items;
     }
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static async Task SeedUsersAsync(MusicHoarderDbContext db, bool withAVideo = true)
     {
         db.Users.AddRange(

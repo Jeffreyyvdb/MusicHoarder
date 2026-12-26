@@ -22,7 +22,7 @@ public class RestampWishlistDownloadsTests : IDisposable
     [Fact]
     public async Task Restamp_FixesPoisonedSongIdentityFileAndDb_AndRequeues()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var file = CopyFixtureToTemp("silence.mp3");
         using (var seed = TagLib.File.Create(file))
         {
@@ -87,7 +87,7 @@ public class RestampWishlistDownloadsTests : IDisposable
     [Fact]
     public async Task Restamp_MissingFile_StillFixesDbRowAndRequeues()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = NewSong("/data/downloads/gone.opus"); // no such file on disk
         song.Artist = "Channel";
         song.Title = "vid title";
@@ -125,7 +125,7 @@ public class RestampWishlistDownloadsTests : IDisposable
     {
         // A pasted YouTube video has no album. Left blank it builds into a shared "Unknown Album"
         // folder, so the heal names it after the track — in the file and the DB row alike.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var file = CopyFixtureToTemp("silence.mp3");
         var song = NewSong(file);
         db.Songs.Add(song);
@@ -158,7 +158,7 @@ public class RestampWishlistDownloadsTests : IDisposable
     [Fact]
     public async Task Restamp_EmbedsTheItemsCoverArt_IntoArtlessFiles()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = NewSong("/data/downloads/song.opus");
         db.Songs.Add(song);
         await db.SaveChangesAsync();
@@ -190,7 +190,7 @@ public class RestampWishlistDownloadsTests : IDisposable
     [Fact]
     public async Task Restamp_SkipsManuallyApprovedSongs()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = NewSong("/data/downloads/locked.opus");
         song.LockManualApproval(); // owner approved this match; must not be clobbered
         db.Songs.Add(song);
@@ -237,14 +237,6 @@ public class RestampWishlistDownloadsTests : IDisposable
         File.Copy(source, dest, overwrite: true);
         tempFiles.Add(dest);
         return dest;
-    }
-
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     public void Dispose()

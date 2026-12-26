@@ -16,10 +16,6 @@ public class CatalogSearchTests
 {
     private const string SecretPreviewUrl = "https://cdnt-preview.dzcdn.net/stream/c-abc-1.mp3?hdnea=exp=1~hmac=secret";
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static DeezerCatalogTrack Hit(string id, string title = "Song", string? preview = SecretPreviewUrl,
         string? cover = "https://cdn-images.dzcdn.net/cover.jpg", bool isExplicit = false, string album = "Album") =>
         new(id, title, "Artist", album, null, null, 200_000, null, CoverUrl: cover, PreviewUrl: preview, Explicit: isExplicit);

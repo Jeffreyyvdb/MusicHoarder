@@ -16,7 +16,7 @@ public class LibraryBuildQueryTests
     [Fact]
     public async Task FreshMatch_WaitingOnLyrics_IsExcludedUntilLyricsResolveOrWaitElapses()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             // 1: fresh match, lyrics still pending, enriched just now → held back.
             Song(1, LyricsStatus.NotFetched, enrichedAtUtc: Now),
@@ -44,7 +44,7 @@ public class LibraryBuildQueryTests
     [Fact]
     public async Task DisabledGate_IncludesFreshMatchEvenWithoutLyrics()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, LyricsStatus.NotFetched, enrichedAtUtc: Now));
         await db.SaveChangesAsync();
 
@@ -59,7 +59,7 @@ public class LibraryBuildQueryTests
     [Fact]
     public async Task NonBuildable_AreAlwaysExcluded()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, LyricsStatus.Fetched, enrichedAtUtc: Now, status: LibraryBuildStatus.Done, dest: "/dest/1.flac"),
             Song(2, LyricsStatus.Fetched, enrichedAtUtc: Now, isDuplicate: true),
@@ -178,9 +178,4 @@ public class LibraryBuildQueryTests
             IsSynthetic = isSynthetic,
             DeletedAtUtc = deleted ? Now : null,
         };
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 }

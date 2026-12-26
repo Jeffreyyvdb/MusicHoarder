@@ -389,14 +389,6 @@ public class CanonicalAlbumFetchServiceTests
             AcquisitionIntent = intent,
         };
 
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     private sealed class StubProvider(EnrichmentProvider source, Func<AlbumQuery, AlbumTracklistCandidate?> fetch) : IAlbumTracklistProvider
     {
         public EnrichmentProvider Source => source;
