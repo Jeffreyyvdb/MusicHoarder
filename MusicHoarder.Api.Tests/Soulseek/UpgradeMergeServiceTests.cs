@@ -548,23 +548,13 @@ public class UpgradeMergeServiceTests : IDisposable
         };
 
     private static SongMetadata ProvisionalSong(
-        int id, string sourcePath, string extension, int? bitrate, string? fingerprint) => new()
-        {
-            Id = id,
-            OwnerUserId = Owner,
-            SourcePath = sourcePath.Replace('\\', '/'),
-            FileSizeBytes = 2048,
-            FileName = Path.GetFileName(sourcePath),
-            Extension = extension,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            Fingerprint = fingerprint,
-            Bitrate = bitrate,
-            DurationSeconds = 200,
-            DurationMs = 200_000,
-            Artist = "Artist",
-            Title = "Song",
-        };
+        int id, string sourcePath, string extension, int? bitrate, string? fingerprint)
+    {
+        var song = TargetSong(id, sourcePath, extension, bitrate, fingerprint);
+        song.FileSizeBytes = 2048;
+        song.EnrichmentStatus = EnrichmentStatus.Pending;
+        return song;
+    }
 
     private static WishlistItem DownloadedRequest(string path) => new()
     {

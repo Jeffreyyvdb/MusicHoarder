@@ -44,7 +44,14 @@ public class AuthServicePropertyTests
                     }));
                     await seed.SaveChangesAsync();
                 }
-                var auth = Service(options, limit);
+                var auth = Service(options, new AuthOptions
+                {
+                    OwnerEmail = Email,
+                    DemoUserEmail = "demo@example.com",
+                    MagicLinkTtlMinutes = 15,
+                    MagicLinkLimitPerWindow = limit,
+                    MagicLinkLimitWindowMinutes = WindowMinutes,
+                });
 
                 var sent = 0;
                 for (var i = 0; i < requests; i++)
@@ -58,7 +65,7 @@ public class AuthServicePropertyTests
                 Assert.True(newest.IsConsumable(DateTime.UtcNow));
             });
 
-    private static AuthService Service(DbContextOptions<MusicHoarderDbContext> options, int limit)
+    private static AuthService Service(DbContextOptions<MusicHoarderDbContext> options, AuthOptions authOptions)
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => new MusicHoarderDbContext(options));
@@ -66,14 +73,7 @@ public class AuthServicePropertyTests
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
             new TestHostEnvironment(),
-            new MutableOptionsMonitor<AuthOptions>(new AuthOptions
-            {
-                OwnerEmail = Email,
-                DemoUserEmail = "demo@example.com",
-                MagicLinkTtlMinutes = 15,
-                MagicLinkLimitPerWindow = limit,
-                MagicLinkLimitWindowMinutes = WindowMinutes,
-            }),
+            new MutableOptionsMonitor<AuthOptions>(authOptions),
             NullLogger<AuthService>.Instance);
     }
 
@@ -118,7 +118,7 @@ public class AuthServicePropertyTests
                     seed.SaveChanges();
                 }
 
-                var created = DemoService(options, limit).StartDemoSessionAsync(null, null, default).GetAwaiter().GetResult()!;
+                var created = Service(options, new AuthOptions { DemoUserEmail = "demo@example.com", DemoSessionLimit = limit }).StartDemoSessionAsync(null, null, default).GetAwaiter().GetResult()!;
 
                 using var db = new MusicHoarderDbContext(options);
                 var demo = db.Sessions.Where(s => s.UserId == WellKnownUsers.DemoId).ToList();
@@ -156,7 +156,7 @@ public class AuthServicePropertyTests
                     await seed.SaveChangesAsync();
                 }
 
-                await DemoService(options, 1).RevokeAsync(session.Id, allForUser, default);
+                await Service(options, new AuthOptions { DemoUserEmail = "demo@example.com", DemoSessionLimit = 1 }).RevokeAsync(session.Id, allForUser, default);
 
                 await using var db = new MusicHoarderDbContext(options);
                 var left = await db.WebPushSubscriptions.IgnoreQueryFilters().ToListAsync();
@@ -173,16 +173,4 @@ public class AuthServicePropertyTests
         Auth = "auth",
         CreatedAtUtc = DateTime.UtcNow,
     };
-
-    private static AuthService DemoService(DbContextOptions<MusicHoarderDbContext> options, int limit)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => new MusicHoarderDbContext(options));
-        return new AuthService(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new TestHostEnvironment(),
-            new MutableOptionsMonitor<AuthOptions>(new AuthOptions { DemoUserEmail = "demo@example.com", DemoSessionLimit = limit }),
-            NullLogger<AuthService>.Instance);
-    }
 }

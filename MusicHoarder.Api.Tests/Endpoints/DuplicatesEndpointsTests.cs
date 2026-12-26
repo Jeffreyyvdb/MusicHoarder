@@ -72,23 +72,7 @@ public class DuplicatesEndpointsTests
     {
         var options = CreateOptions();
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
-        var a = CreateSong(1, "/a/track.flac");
-        var b = CreateSong(2, "/b/track.mp3");
-        b.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
-        var c = CreateSong(3, "/c/other.mp3");
-        c.MarkAsDuplicate(99, DuplicateFlagOwner.Detection); // flagged against a song OUTSIDE the dismissed set — must keep its flag
-        db.Songs.AddRange(a, b, c);
-        db.SongDuplicateLinks.Add(new SongDuplicateLink
-        {
-            OwnerUserId = Owner,
-            SongIdLow = 1,
-            SongIdHigh = 2,
-            Status = DuplicateLinkStatus.Active,
-            Confidence = DuplicateConfidence.Confirmed,
-            Reasons = DuplicateMatchReason.ExactFingerprint,
-            DetectedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
+        await SeedDismissSetAsync(db);
 
         var result = await DuplicatesEndpoints.Dismiss(
             new DuplicateDismissRequest([1, 2, 3]), db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }), CancellationToken.None);
@@ -151,23 +135,7 @@ public class DuplicatesEndpointsTests
     {
         var options = CreateOptions();
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
-        var a = CreateSong(1, "/a/track.flac");
-        var b = CreateSong(2, "/b/track.mp3");
-        b.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
-        var c = CreateSong(3, "/c/other.mp3");
-        c.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
-        db.Songs.AddRange(a, b, c);
-        db.SongDuplicateLinks.Add(new SongDuplicateLink
-        {
-            OwnerUserId = Owner,
-            SongIdLow = 1,
-            SongIdHigh = 2,
-            Status = DuplicateLinkStatus.Active,
-            Confidence = DuplicateConfidence.Confirmed,
-            Reasons = DuplicateMatchReason.ExactFingerprint,
-            DetectedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
+        var (a, b, c) = await SeedDismissSetAsync(db);
 
         var dismissResult = await DuplicatesEndpoints.Dismiss(
             new DuplicateDismissRequest([a.Id, b.Id, c.Id]), db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }), CancellationToken.None);
@@ -213,6 +181,28 @@ public class DuplicatesEndpointsTests
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
+
+    private static async Task<(SongMetadata A, SongMetadata B, SongMetadata C)> SeedDismissSetAsync(MusicHoarderDbContext db)
+    {
+        var a = CreateSong(1, "/a/track.flac");
+        var b = CreateSong(2, "/b/track.mp3");
+        b.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
+        var c = CreateSong(3, "/c/other.mp3");
+        c.MarkAsDuplicate(99, DuplicateFlagOwner.Detection); // flagged against a song OUTSIDE the dismissed set — must keep its flag
+        db.Songs.AddRange(a, b, c);
+        db.SongDuplicateLinks.Add(new SongDuplicateLink
+        {
+            OwnerUserId = Owner,
+            SongIdLow = 1,
+            SongIdHigh = 2,
+            Status = DuplicateLinkStatus.Active,
+            Confidence = DuplicateConfidence.Confirmed,
+            Reasons = DuplicateMatchReason.ExactFingerprint,
+            DetectedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        return (a, b, c);
+    }
 
     private static SongMetadata CreateSong(int id, string sourcePath, Guid? owner = null) => new()
     {

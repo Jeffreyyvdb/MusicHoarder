@@ -833,26 +833,17 @@ public class MusicVideoCandidateCacheTests
         DateTime acquired,
         string? sourcePath = null,
         SongAcquisitionIntent intent = SongAcquisitionIntent.Explicit,
-        DateTime? likedAt = null) => new()
-        {
-            Id = id,
-            OwnerUserId = Admin,
-            SourcePath = sourcePath ?? $"/src/{id}.opus",
-            DestinationPath = $"/dst/Artist/Album/{id}.opus",
-            LibraryBuildStatus = LibraryBuildStatus.Done,
-            FileName = $"{id}.opus",
-            Extension = ".opus",
-            FileSizeBytes = 1,
-            LastModifiedUtc = Now,
-            IndexedAtUtc = acquired,
-            AcquiredAtUtc = acquired,
-            EnrichmentStatus = EnrichmentStatus.Matched,
-            AcquisitionIntent = intent,
-            LikedAtUtc = likedAt,
-            Artist = "Artist",
-            Title = $"Title {id}",
-            DurationSeconds = 200,
-        };
+        DateTime? likedAt = null)
+    {
+        var song = Song(id, acquired: acquired);
+        song.SourcePath = sourcePath ?? $"/src/{id}.opus";
+        song.DestinationPath = $"/dst/Artist/Album/{id}.opus";
+        song.LibraryBuildStatus = LibraryBuildStatus.Done;
+        song.IndexedAtUtc = acquired;
+        song.AcquisitionIntent = intent;
+        song.LikedAtUtc = likedAt;
+        return song;
+    }
 
     private static SongVideoCandidateSet StoredConfidentSet(
         SongMetadata song, DateTime searchedAt, DateTime nextSearchAt, long estimatedBytes = 50_000_000) => new()

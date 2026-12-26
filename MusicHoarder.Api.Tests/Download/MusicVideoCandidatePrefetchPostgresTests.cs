@@ -20,13 +20,6 @@ public class MusicVideoCandidatePrefetchPostgresTests
 {
     private static readonly DateTime Now = new(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);
 
-    private sealed class InstantProbe : IMusicVideoProbe
-    {
-        public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct) =>
-            Task.FromResult(new MusicVideoProbeResult(videoIdOrUrl, $"probed {videoIdOrUrl}", "Channel", 200,
-                MusicVideoMotion.RealVideo, 50_000_000, false, null));
-    }
-
     private static SongMetadata Song(int n, DateTime? acquired) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,

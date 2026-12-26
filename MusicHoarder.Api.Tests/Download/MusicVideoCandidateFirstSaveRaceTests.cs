@@ -56,13 +56,6 @@ public class MusicVideoCandidateFirstSaveRaceTests
             Entries.Enqueue($"{logLevel}: {formatter(state, exception)} {exception?.Message}");
     }
 
-    private sealed class InstantProbe : IMusicVideoProbe
-    {
-        public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct) =>
-            Task.FromResult(new MusicVideoProbeResult(videoIdOrUrl, $"probed {videoIdOrUrl}", "Channel", 200,
-                MusicVideoMotion.RealVideo, 50_000_000, false, null));
-    }
-
     private readonly Captured _cacheLog = new();
     private readonly Captured _dbLog = new();
 

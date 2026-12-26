@@ -413,7 +413,7 @@ public class ActivitySourceTests
         });
         db.SaveChanges();
 
-        var entries = await new CurationActivitySource(db, new NoDedupHistory()).CollectAsync(Window, default);
+        var entries = await new CurationActivitySource(db, new CurationDedupActionTests.StubDedupHistory()).CollectAsync(Window, default);
 
         Assert.Contains(entries, e => e.Kind == "track-removed");
         Assert.Contains(entries, e => e.Kind == "graded");
@@ -608,16 +608,5 @@ public class ActivitySourceTests
             e => e.Kind == "built");
         Assert.Contains("Built 1 track", entry.Headline);
         Assert.Equal(ActivityCategory.Written, entry.Category);
-    }
-
-    private sealed class NoDedupHistory : IDedupActionHistory
-    {
-        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
-            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<DedupActionSummary>>([]);
-
-        public Task<DedupActionRevertResult> RevertAsync(
-            Guid ownerUserId, string source, long batchTicks, CancellationToken ct = default)
-            => throw new NotSupportedException();
     }
 }

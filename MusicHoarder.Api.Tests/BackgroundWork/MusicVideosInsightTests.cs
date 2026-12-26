@@ -87,7 +87,7 @@ public class MusicVideosInsightTests
                     ? [new MusicVideoCandidate("vid-weak", "Artist - Song 2 (Lyrics)", "Fan", 200, 30, "https://t/2.jpg")]
                     : [],
         };
-        var probe = new RealVideoProbe();
+        var probe = new InstantProbe();
 
         SeedLibrary(h, db =>
         {
@@ -148,12 +148,12 @@ public class MusicVideosInsightTests
         using (var scope = h.Scope())
         {
             var cache = new MusicVideoCandidateCache(
-                new FakeMusicVideoDownloader(), new RealVideoProbe(), Microsoft.Extensions.Options.Options.Create(h.Enricher),
+                new FakeMusicVideoDownloader(), new InstantProbe(), Microsoft.Extensions.Options.Options.Create(h.Enricher),
                 BackgroundWorkTestData.Clock(h.Now), scope.ServiceProvider.GetRequiredService<MusicVideoOutcomeMemo>(),
                 NullLogger<MusicVideoCandidateCache>.Instance);
             await cache.RecordProbeAsync(
                 scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>(), song.Id,
-                await new RealVideoProbe().ProbeAsync("vid-confident", CancellationToken.None), CancellationToken.None);
+                await new InstantProbe().ProbeAsync("vid-confident", CancellationToken.None), CancellationToken.None);
         }
 
         Assert.Equal(1, (await h.DescribeAsync(BackgroundJobIds.MusicVideos)).Panel<BreakdownPanelDto>("What the last search found").Segment("clip"));
@@ -186,13 +186,6 @@ public class MusicVideosInsightTests
         var breakdown = (await h.DescribeAsync(BackgroundJobIds.MusicVideos)).Panel<BreakdownPanelDto>("What the last search found");
         Assert.Equal(0, breakdown.Segment("clip"));
         Assert.Equal(1, breakdown.Segment("no-clip"));
-    }
-
-    private sealed class RealVideoProbe : IMusicVideoProbe
-    {
-        public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct)
-            => Task.FromResult(new MusicVideoProbeResult(
-                videoIdOrUrl, "probed", "Channel", 200, MusicVideoMotion.RealVideo, 50_000_000, false, "https://i.ytimg.com/x.jpg"));
     }
 
     [Fact]

@@ -720,28 +720,19 @@ public class LyricsTimingCheckServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task a_probe_pass_never_spends_audio_it_does_not_account_for(bool useProbeDailyCap)
+    [InlineData(true, 0, 0)]
+    [InlineData(false, 30, 1)]
+    public async Task a_probe_pass_never_spends_audio_it_does_not_account_for(bool useProbeDailyCap, int spend, int attempts)
     {
         // A song whose LRC runs 15s early, with room for exactly one probe window: either in the probe pass's
         // own daily share, or in the background hour. The pass must stay inside the share, and any audio it
         // does spend must be recorded as an attempt, or the same song is picked (and paid for) again forever.
         await using var db = NewContext();
         var song = AddSong(db, 1, LyricsSyncStatus.Suspect, durationSeconds: 220);
-        var texts = Enumerable.Range(0, 40)
-            .Select(i => string.Join(' ', Enumerable.Range(0, 5).Select(w => $"w{i}x{w}")))
-            .ToArray();
-        song.SyncedLyrics = LrcBuilder.Format(texts.Select((line, i) => (10 + i * 5.0, line)).ToList());
+        song.SyncedLyrics = ProbeLrc();
         await db.SaveChangesAsync();
 
-        var transcriber = new FakeTranscriber
-        {
-            ClipWords = (start, length) => texts.SelectMany((text, i) =>
-                text.Split(' ').Select((word, j) =>
-                    new TimedWord(word, 25 + i * 5 + j * 0.4, 25 + i * 5 + (j + 1) * 0.4)))
-                .Where(word => word.Start >= start && word.Start < start + length).ToList(),
-        };
+        var transcriber = new FakeTranscriber { ClipWords = SungLate };
         var opts = new LyricsTimingOptions();
         if (useProbeDailyCap)
             opts.ProbeAudioSecondsPerDay = 30;
@@ -751,12 +742,8 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         await service.RunProbePassAsync(CancellationToken.None);
 
-        var spend = await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds);
-        if (useProbeDailyCap)
-            Assert.InRange(spend, 0, 30);
-        else
-            Assert.True(spend == 0 || song.LyricsSyncProbeAttempts > 0,
-                $"Spent {spend}s on a probe with {song.LyricsSyncProbeAttempts} recorded attempts.");
+        Assert.Equal(spend, await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds));
+        Assert.Equal(attempts, song.LyricsSyncProbeAttempts);
     }
 
     /// <summary>Forty five-word lines at 0:10, 0:15, …, every word unique, as a 220s song's LRC.</summary>

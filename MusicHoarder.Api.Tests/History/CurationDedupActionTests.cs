@@ -74,7 +74,7 @@ public class CurationDedupActionTests
         Assert.Equal([Now.AddDays(-6), Now.AddDays(-7), Now.AddDays(-8)], entries.Select(e => e.LatestWrittenAtUtc));
     }
 
-    private sealed class StubDedupHistory(params DedupActionSummary[] actions) : IDedupActionHistory
+    internal sealed class StubDedupHistory(params DedupActionSummary[] actions) : IDedupActionHistory
     {
         public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
             int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)

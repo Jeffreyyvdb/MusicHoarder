@@ -290,19 +290,8 @@ public class InboxCountsEndpointsTests
         builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
         var app = builder.Build();
         app.MapInboxCountsEndpoints();
-        var endpoint = Assert.Single(
-            ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>(),
-            e => e.RoutePattern.RawText == "/api/inbox/decision-counts");
-        Assert.Equal(["GET"], endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
-
-        using var scope = app.Services.CreateScope();
-        var body = new MemoryStream();
-        var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-        http.Request.Method = HttpMethods.Get;
-        http.Response.Body = body;
-        http.SetEndpoint(endpoint);
-        await endpoint.RequestDelegate!(http);
-        return (http.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+        await using var testApp = new TestApp(app);
+        return await testApp.Send(HttpMethods.Get, "/api/inbox/decision-counts");
     }
 
     /// <summary>Builds a route table without the handlers' services: every class or interface parameter counts as one.</summary>

@@ -167,9 +167,7 @@ public class ArtistSongsAndQueuerPerformanceTests
             toPending.UpdatedAtUtc = DateTime.UtcNow;
             await other.SaveChangesAsync();
         });
-        var queuer = new ArtistReleaseQueuer(
-            db, deezer, resolver, Microsoft.Extensions.Options.Options.Create(opts),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<ArtistReleaseQueuer>.Instance);
+        var queuer = Queuer(db, deezer, opts, resolver);
 
         var result = await queuer.QueueAsync(
             memberId, "Daft Punk", ["d"], ArtistReleaseKinds.Album,
@@ -442,10 +440,7 @@ public class ArtistSongsAndQueuerPerformanceTests
         deezer.PerAlbumDelay["ed-2"] = TimeSpan.FromMilliseconds(15);
         deezer.PerAlbumDelay["ed-3"] = TimeSpan.FromMilliseconds(15);
 
-        var queuer = new ArtistReleaseQueuer(
-            db, deezer, new NoIdentities(),
-            Microsoft.Extensions.Options.Options.Create(EnricherOptions()),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<ArtistReleaseQueuer>.Instance);
+        var queuer = Queuer(db, deezer);
 
         var best = await queuer.ReadBiggestEditionAsync(["ed-0", "ed-1", "ed-2", "ed-3", "ed-4"], default);
 
@@ -486,10 +481,7 @@ public class ArtistSongsAndQueuerPerformanceTests
                 await firstWaveDone.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
         };
 
-        var queuer = new ArtistReleaseQueuer(
-            db, deezer, new NoIdentities(),
-            Microsoft.Extensions.Options.Options.Create(EnricherOptions()),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<ArtistReleaseQueuer>.Instance);
+        var queuer = Queuer(db, deezer);
 
         var isrcs = await queuer.ResolveIsrcsAsync(ids, default);
 
@@ -518,10 +510,7 @@ public class ArtistSongsAndQueuerPerformanceTests
                 .AddInterceptors(interceptor)
                 .Options);
         var deezer = BuildColdCacheFake(releaseCount, editionsPerRelease, tracksPerRelease, delayMs);
-        var queuer = new ArtistReleaseQueuer(
-            db, deezer, new NoIdentities(),
-            Microsoft.Extensions.Options.Options.Create(EnricherOptions()),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<ArtistReleaseQueuer>.Instance);
+        var queuer = Queuer(db, deezer);
 
         var requests = Enumerable.Range(0, releaseCount)
             .Select(r => new ReleaseQueueRequest(

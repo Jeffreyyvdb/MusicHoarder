@@ -199,17 +199,7 @@ public class ConsensusEvaluatorPropertyTests
 
     private static SongMetadata Song(EnrichmentProvider[] providers, Answer[] answers)
     {
-        var song = new SongMetadata
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            SourcePath = "/x.mp3",
-            FileName = "x.mp3",
-            Extension = ".mp3",
-            FileSizeBytes = 1,
-            LastModifiedUtc = Now,
-            IndexedAtUtc = Now,
-            EnrichmentStatus = EnrichmentStatus.Pending,
-        };
+        var song = Song();
         for (var i = 0; i < providers.Length; i++)
         {
             var answer = answers[i];

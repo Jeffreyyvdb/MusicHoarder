@@ -67,7 +67,7 @@ public class FriendsEndpointsTests
     {
         var (options, auth) = Setup();
         await using var db = OwnerContext(options);
-        var sender = new FlippingInviteSender();
+        var sender = new InviteSender(() => LinkDelivery.Console);
 
         var response = Value(await FriendsEndpoints.CreateInvite(
             new FriendsEndpoints.CreateInviteRequest("friend@example.com", SendEmail: true),
@@ -84,7 +84,7 @@ public class FriendsEndpointsTests
     {
         var (options, auth) = Setup();
         await using var db = OwnerContext(options);
-        var sender = new ThrowingInviteSender();
+        var sender = new InviteSender(() => throw new InvalidOperationException("SMTP unavailable"));
 
         var result = await FriendsEndpoints.CreateInvite(
             new FriendsEndpoints.CreateInviteRequest("friend@example.com", SendEmail: true),
@@ -107,28 +107,16 @@ public class FriendsEndpointsTests
         Assert.Equal(id, saved.Id);
     }
 
-    private sealed class FlippingInviteSender : IMagicLinkSender
+    private sealed class InviteSender(Func<LinkDelivery> deliver) : IMagicLinkSender
     {
         public bool IsConsoleFallback => false;
         public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
-            => Task.FromResult(LinkDelivery.Console);
+            => Task.FromResult(deliver());
         public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
             Task.FromResult(LinkDelivery.Console);
 
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
-            => Task.FromResult(LinkDelivery.Console);
-    }
-
-    private sealed class ThrowingInviteSender : IMagicLinkSender
-    {
-        public bool IsConsoleFallback => false;
-        public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
-            => throw new InvalidOperationException("SMTP unavailable");
-        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
-            Task.FromResult(LinkDelivery.Console);
-
-        public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
-            => throw new InvalidOperationException("SMTP unavailable");
+            => Task.FromResult(deliver());
     }
 
     [Fact]

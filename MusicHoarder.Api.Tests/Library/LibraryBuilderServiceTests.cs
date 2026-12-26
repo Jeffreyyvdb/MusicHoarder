@@ -1899,7 +1899,7 @@ public class LibraryBuilderServiceTests
         // Whatever the tags said, the resolver hands back a path outside /dest for one song; the builder
         // is the last line of defence before a directory or file is created.
         var service = CreateService(db, fileSystem, new RecordingTagWriter(),
-            wrapPathResolver: real => new EscapingPathResolver(real, escapingSource, escapingPath));
+            wrapPathResolver: real => new OverridePathResolver(real, new Dictionary<string, string> { [escapingSource] = escapingPath }));
         var pathsBefore = fileSystem.AllPaths.ToHashSet(StringComparer.Ordinal);
 
         var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
@@ -1921,19 +1921,6 @@ public class LibraryBuilderServiceTests
             Assert.True(path == "/dest" || path.StartsWith("/dest/", StringComparison.Ordinal), $"Created outside the library root: {path}"));
         Assert.False(fileSystem.Directory.Exists("/outside"));
         Assert.False(fileSystem.Directory.Exists("/dest-sibling"));
-    }
-
-    private sealed class EscapingPathResolver(
-        IDestinationPathResolver inner, string sourcePath, string escapingPath) : IDestinationPathResolver
-    {
-        public string ResolvePath(SongMetadata song) =>
-            song.SourcePath == sourcePath ? escapingPath : inner.ResolvePath(song);
-
-        public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity) =>
-            song.SourcePath == sourcePath ? escapingPath : inner.ResolvePath(song, albumIdentity);
-
-        public string ResolveLegacyPath(SongMetadata song) =>
-            song.SourcePath == sourcePath ? escapingPath : inner.ResolveLegacyPath(song);
     }
 
     private sealed class OverridePathResolver(
