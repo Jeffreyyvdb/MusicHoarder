@@ -47,6 +47,7 @@ checks=(
   scripts/test-looping-validate-triage.sh
   scripts/test-budget-action.sh
   scripts/test-dokploy-preview-room.sh
+  scripts/test-dokploy-preview-provision.sh
   scripts/test-looping-apply-verification.sh
   scripts/test-codeql-languages.sh
   scripts/check-looping-verify-parity.sh

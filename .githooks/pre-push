@@ -73,6 +73,7 @@ script_test_needs_jq() {
   case "$1" in
     scripts/test-codeql-languages.sh|\
     scripts/test-dependabot-auto-merge.sh|\
+    scripts/test-dokploy-preview-provision.sh|\
     scripts/test-dokploy-preview-room.sh|\
     scripts/test-looping-apply-verification.sh|\
     scripts/test-looping-validate-triage.sh|\
@@ -192,6 +193,9 @@ for file in "${changed[@]}"; do
         .github/workflows/aspire-deploy.yml)
           add_script_test "scripts/test-aspire-deploy-paths.sh"
           ;;
+        .github/workflows/pr-preview.yml)
+          add_script_test "scripts/test-dokploy-preview-provision.sh"
+          ;;
       esac
       ;;
     scripts/lib/test-cases.sh)
@@ -272,8 +276,15 @@ for file in "${changed[@]}"; do
     scripts/codeql-languages.sh|scripts/test-codeql-languages.sh)
       add_script_test "scripts/test-codeql-languages.sh"
       ;;
-    scripts/dokploy-preview.sh|scripts/test-dokploy-preview-room.sh)
+    scripts/dokploy-preview.sh)
       add_script_test "scripts/test-dokploy-preview-room.sh"
+      add_script_test "scripts/test-dokploy-preview-provision.sh"
+      ;;
+    scripts/test-dokploy-preview-room.sh)
+      add_script_test "scripts/test-dokploy-preview-room.sh"
+      ;;
+    scripts/test-dokploy-preview-provision.sh)
+      add_script_test "scripts/test-dokploy-preview-provision.sh"
       ;;
     scripts/check-aspire-deploy-paths.sh|scripts/test-aspire-deploy-paths.sh)
       add_script_test "scripts/test-aspire-deploy-paths.sh"
