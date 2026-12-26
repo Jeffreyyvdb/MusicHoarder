@@ -523,10 +523,22 @@ public sealed class TranscodeCacheServiceTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
+        var held = Path.Combine(_root.FullName, "held.flac");
+        await File.WriteAllBytesAsync(held, [5]);
+        var startedFile = Path.Combine(_root.FullName, "started");
+        var releaseFile = Path.Combine(_root.FullName, "release");
         var ffmpeg = WriteStubFfmpeg(
+            $"case \"$*\" in *held.flac*) touch '{startedFile}'; while [ ! -f '{releaseFile}' ]; do sleep 0.05; done;; esac\n" +
             "for last; do true; done\n" +
             "printf 'OPUS-SHARED-DATA' > \"$last\"");
-        var service = CreateService(ffmpeg);
+        var service = CreateService(ffmpeg, concurrency: 1, shareConcurrency: 1);
+
+        // The library pool's only slot stays taken, so the shared song can only get through its own pool.
+        var libraryTask = service.GetOrTranscodeAsync(held, StreamFormat.Opus, 192, DecodePool.Library);
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!File.Exists(startedFile) && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+        Assert.True(File.Exists(startedFile));
 
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(user: null));
         var result = await SharesEndpoints.StreamSharedSong(
@@ -538,5 +550,8 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.Equal(StatusCodes.Status200OK, http.Response.StatusCode);
         Assert.Equal("audio/ogg", http.Response.ContentType);
         Assert.Equal("OPUS-SHARED-DATA"u8.ToArray(), ((MemoryStream)http.Response.Body).ToArray());
+
+        await File.WriteAllTextAsync(releaseFile, "go");
+        Assert.Equal(TranscodeOutcome.Ok, (await libraryTask).Outcome);
     }
 }

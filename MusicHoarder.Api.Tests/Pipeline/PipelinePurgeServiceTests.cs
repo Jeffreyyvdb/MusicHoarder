@@ -212,12 +212,14 @@ public class PipelinePurgeServiceTests
     [Fact]
     public async Task ResetPostFingerprint_PausesAllStepsAndResumesAfter()
     {
-        var fileSystem = new MockFileSystem();
         await using var db = CreateDbContext();
-        db.Songs.Add(CreateEnrichedSong("/src/track.mp3"));
+        var song = CreateEnrichedSong("/src/track.mp3");
+        song.DestinationPath = "/dest/track.mp3";
+        db.Songs.Add(song);
         await db.SaveChangesAsync();
 
         var jobManager = new JobManager();
+        var cleaner = new PauseRecordingCleaner(jobManager);
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
@@ -226,7 +228,7 @@ public class PipelinePurgeServiceTests
         var service = new PipelinePurgeService(
             db,
             options,
-            new LibraryDestinationCleaner(fileSystem),
+            cleaner,
             jobManager,
             new PurgeStatusTracker(),
             new StagedSourceReleaseTracker(),
@@ -235,6 +237,7 @@ public class PipelinePurgeServiceTests
 
         await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
 
+        Assert.True(cleaner.AllPausedAtDelete, "every step should be paused while files are deleted.");
         foreach (var step in new[] { JobType.Scan, JobType.Fingerprint, JobType.Enrich, JobType.Build })
         {
             Assert.False(jobManager.IsStepPaused(step), $"{step} should be resumed after purge completes.");
@@ -563,6 +566,15 @@ public class PipelinePurgeServiceTests
     {
         public void DeleteManagedPathAndPrune(string path, string destinationRoot)
             => throw new IOException("simulated permission error");
+    }
+
+    private sealed class PauseRecordingCleaner(JobManager jobs) : ILibraryDestinationCleaner
+    {
+        public bool AllPausedAtDelete { get; private set; }
+
+        public void DeleteManagedPathAndPrune(string path, string destinationRoot)
+            => AllPausedAtDelete = new[] { JobType.Scan, JobType.Fingerprint, JobType.Enrich, JobType.Build }
+                .All(jobs.IsStepPaused);
     }
 
     private static (PipelinePurgeService service, PurgeStatusTracker tracker) CreateService(

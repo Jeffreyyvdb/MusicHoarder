@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
@@ -45,12 +46,12 @@ public class SecretColumnProtectorTests
         Assert.Equal("v", second.Unprotect((string)fromB.ConvertToProvider("v")!));
     }
 
-    [Fact]
+    [PostgresFact]
     public async Task Startup_rewrites_only_rows_that_still_hold_plain_text()
     {
-        var options = NewOptions();
+        await using var database = await PostgresTestDatabase.CreateAsync();
         var protector = NewProtector();
-        await using (var plain = new MusicHoarderDbContext(options))
+        await using (var plain = database.NewContext())
         {
             plain.SpotifySettings.AddRange(
                 new SpotifySettings { OwnerUserId = Guid.NewGuid(), RefreshToken = "legacy-refresh" },
@@ -66,7 +67,28 @@ public class SecretColumnProtectorTests
             await plain.SaveChangesAsync();
         }
 
-        Assert.Equal(2, await LegacySecretColumns.ProtectAsync(options, new NoUser(), protector));
+        var protectedRow = await ReadStoredAsync(database, s => s.AccessToken != null && s.RefreshToken != null);
+
+        Assert.Equal(2, await LegacySecretColumns.ProtectAsync(database.ContextOptions, new NoUser(), protector));
+
+        var refreshOnly = await ReadStoredAsync(database, s => s.RefreshToken != null && s.AccessToken == null);
+        var clientOnly = await ReadStoredAsync(database, s => s.ClientSecret != null && s.AccessToken == null && s.RefreshToken == null);
+        Assert.StartsWith(SecretColumnProtector.Prefix, refreshOnly.RefreshToken);
+        Assert.Equal("legacy-refresh", protector.Unprotect(refreshOnly.RefreshToken!));
+        Assert.StartsWith(SecretColumnProtector.Prefix, clientOnly.ClientSecret);
+        Assert.Equal("legacy-secret", protector.Unprotect(clientOnly.ClientSecret!));
+        var after = await ReadStoredAsync(database, s => s.Id == protectedRow.Id);
+        Assert.Equal(
+            (protectedRow.ClientSecret, protectedRow.AccessToken, protectedRow.RefreshToken),
+            (after.ClientSecret, after.AccessToken, after.RefreshToken));
+    }
+
+    /// <summary>A row as stored: a context without the protector reads the column text unchanged.</summary>
+    private static async Task<SpotifySettings> ReadStoredAsync(
+        PostgresTestDatabase database, Expression<Func<SpotifySettings, bool>> row)
+    {
+        await using var db = database.NewContext();
+        return await db.SpotifySettings.IgnoreQueryFilters().AsNoTracking().SingleAsync(row);
     }
 
     private static SecretColumnProtector NewProtector() => new(new EphemeralDataProtectionProvider());

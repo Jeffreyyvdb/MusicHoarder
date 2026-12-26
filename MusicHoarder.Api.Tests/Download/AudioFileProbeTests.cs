@@ -51,11 +51,12 @@ public class AudioFileProbeTests
 
         using var stub = FfprobeStub.Create("""
             #!/bin/sh
-            sleep 30
+            echo $$ > "$0.pid"
+            exec sleep 30
             """);
         var probe = new FfprobeAudioFileProbe(stub.Options, NullLogger<FfprobeAudioFileProbe>.Instance)
         {
-            ProbeTimeout = TimeSpan.FromMilliseconds(200),
+            ProbeTimeout = TimeSpan.FromSeconds(1),
         };
 
         var sw = Stopwatch.StartNew();
@@ -64,6 +65,7 @@ public class AudioFileProbeTests
 
         Assert.Null(result);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Expected quick timeout, took {sw.Elapsed}");
+        await AssertExitedAsync(await stub.ReadPidAsync());
     }
 
     [Fact]
@@ -74,19 +76,24 @@ public class AudioFileProbeTests
 
         using var stub = FfprobeStub.Create("""
             #!/bin/sh
-            sleep 30
+            echo $$ > "$0.pid"
+            exec sleep 30
             """);
         var probe = new FfprobeAudioFileProbe(stub.Options, NullLogger<FfprobeAudioFileProbe>.Instance)
         {
             ProbeTimeout = TimeSpan.FromSeconds(10),
         };
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+        using var cts = new CancellationTokenSource();
 
+        var probing = probe.ProbeAsync(Path, cts.Token);
+        var pid = await stub.ReadPidAsync();
         var sw = Stopwatch.StartNew();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe.ProbeAsync(Path, cts.Token));
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probing);
         sw.Stop();
 
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Expected prompt cancellation, took {sw.Elapsed}");
+        await AssertExitedAsync(pid);
     }
 
     [Fact]
@@ -133,6 +140,27 @@ public class AudioFileProbeTests
             => Task.FromResult(probe(path));
     }
 
+    private static async Task AssertExitedAsync(int pid)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (IsRunning(pid) && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+        Assert.False(IsRunning(pid), $"ffprobe process {pid} is still running");
+    }
+
+    private static bool IsRunning(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
     private sealed class FfprobeStub : IDisposable
     {
         private readonly string _dir;
@@ -163,6 +191,20 @@ public class AudioFileProbeTests
                 FfmpegPath = System.IO.Path.Combine(dir, "ffmpeg"),
             });
             return new FfprobeStub(dir, options);
+        }
+
+        /// <summary>Waits for the script to write its process id to <c>ffprobe.pid</c>.</summary>
+        public async Task<int> ReadPidAsync()
+        {
+            var path = System.IO.Path.Combine(_dir, "ffprobe.pid");
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (File.Exists(path) && int.TryParse(await File.ReadAllTextAsync(path), out var pid))
+                    return pid;
+                await Task.Delay(20);
+            }
+            throw new TimeoutException("the ffprobe stub never wrote its process id");
         }
 
         public void Dispose()
