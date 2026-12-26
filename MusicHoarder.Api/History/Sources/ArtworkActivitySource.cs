@@ -60,9 +60,13 @@ public sealed class ArtworkActivitySource(MusicHoarderDbContext db) : IActivityS
                 notFound ? "cover-not-found" : "cover-fetch-failed",
                 notFound ? ActivityTint.Info : ActivityTint.Warn,
                 idKey: $"{group.Key.Status}|{group.Key.Day:yyyyMMdd}|{rows.Min(r => r.Id)}",
-                headline: rows.Count == 1
-                    ? $"No cover art anywhere for {ActivityText.Quote(first.Album)}"
-                    : $"No cover art found for {ActivityText.Plural(rows.Count, "album")}",
+                headline: (notFound, rows.Count) switch
+                {
+                    (true, 1) => $"No cover art anywhere for {ActivityText.Quote(first.Album)}",
+                    (true, _) => $"No cover art found for {ActivityText.Plural(rows.Count, "album")}",
+                    (false, 1) => $"Could not fetch cover art for {ActivityText.Quote(first.Album)}",
+                    _ => $"Could not fetch cover art for {ActivityText.Plural(rows.Count, "album")}",
+                },
                 detail: notFound
                     ? "Every artwork provider answered, none had it"
                     : "A provider errored or rate-limited — MusicHoarder will retry",

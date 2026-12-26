@@ -262,6 +262,8 @@ internal static class ComposeFileExtensions
         // stages (fingerprint/enrich/build) are driven manually from the UI; no background wishlist sync.
         api.Environment["MusicEnricher__AutoStartPipeline"] = "false";
         api.Environment["Spotify__WishlistSyncIntervalMinutes"] = "0";
+        // The one redirect URI registered with Spotify is the relay's; scripts/dokploy-preview.sh sets it.
+        api.Environment["Spotify__OAuthRelayUrl"] = "${SPOTIFY_OAUTH_RELAY_URL}";
 
         // No swarm depends_on conditions (the api retries Postgres via Npgsql; the frontend's health
         // probe is independent). No demo media on previews (MountDemoMedia is swarm-only).

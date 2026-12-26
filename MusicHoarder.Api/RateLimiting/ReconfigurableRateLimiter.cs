@@ -40,29 +40,53 @@ public sealed class ReconfigurableRateLimiter
     /// tokens every <paramref name="period"/>. Use <c>permitsPerPeriod: 1</c> with a multi-second period
     /// for a strictly smooth, burst-free rate (e.g. one request every 4s for ~15/min).
     /// </summary>
-    public ValueTask<RateLimitLease> AcquireAsync(int permitsPerPeriod, TimeSpan period, CancellationToken ct = default)
-        => GetOrCreate(permitsPerPeriod, period).AcquireAsync(permitCount: 1, ct);
-
-    private TokenBucketRateLimiter GetOrCreate(int permitsPerPeriod, TimeSpan period)
+    /// <remarks>A change of rate moves the callers still waiting on the old limiter to the new one.</remarks>
+    public async ValueTask<RateLimitLease> AcquireAsync(int permitsPerPeriod, TimeSpan period, CancellationToken ct = default)
     {
+        TokenBucketRateLimiter limiter;
+        ValueTask<RateLimitLease> pending;
         lock (_gate)
         {
-            if (_limiter is not null && _permitsPerPeriod == permitsPerPeriod && _period == period)
-                return _limiter;
-
-            _limiter?.Dispose();
-            _permitsPerPeriod = permitsPerPeriod;
-            _period = period;
-            _limiter = new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
-            {
-                TokenLimit = permitsPerPeriod,
-                TokensPerPeriod = permitsPerPeriod,
-                ReplenishmentPeriod = period,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = int.MaxValue,
-                AutoReplenishment = true,
-            });
-            return _limiter;
+            limiter = GetOrCreate(permitsPerPeriod, period);
+            // Inside the lock, so it cannot be replaced and disposed before this call has its place in it.
+            pending = limiter.AcquireAsync(permitCount: 1, ct);
         }
+
+        while (true)
+        {
+            var lease = await pending;
+            if (lease.IsAcquired)
+                return lease;
+            lock (_gate)
+            {
+                if (ReferenceEquals(limiter, _limiter) || _limiter is null)
+                    return lease;
+                lease.Dispose();
+                limiter = _limiter;
+                pending = limiter.AcquireAsync(permitCount: 1, ct);
+            }
+        }
+    }
+
+    /// <summary>Call with <see cref="_gate"/> held.</summary>
+    private TokenBucketRateLimiter GetOrCreate(int permitsPerPeriod, TimeSpan period)
+    {
+        if (_limiter is not null && _permitsPerPeriod == permitsPerPeriod && _period == period)
+            return _limiter;
+
+        var replaced = _limiter;
+        _permitsPerPeriod = permitsPerPeriod;
+        _period = period;
+        _limiter = new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = permitsPerPeriod,
+            TokensPerPeriod = permitsPerPeriod,
+            ReplenishmentPeriod = period,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = int.MaxValue,
+            AutoReplenishment = true,
+        });
+        replaced?.Dispose();
+        return _limiter;
     }
 }

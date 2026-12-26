@@ -16,7 +16,7 @@ public class ReleaseClassifierTests
     {
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: "Tracker", matchWarnings: [$"category:{category}"],
-            isrc: null, spotifyId: null);
+            isrc: null, spotifyId: null, everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Unreleased, result);
     }
@@ -29,7 +29,7 @@ public class ReleaseClassifierTests
     {
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: "YeTracker", matchWarnings: [$"category:{category}"],
-            isrc: null, spotifyId: null);
+            isrc: null, spotifyId: null, everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Released, result);
     }
@@ -39,7 +39,7 @@ public class ReleaseClassifierTests
     {
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: "YeTracker", matchWarnings: ["duration_mismatch"],
-            isrc: null, spotifyId: null);
+            isrc: null, spotifyId: null, everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Unreleased, result);
     }
@@ -50,7 +50,7 @@ public class ReleaseClassifierTests
         // SyncIngestService rewrites MatchedBy to "<provider>+sync", so equality checks would miss it.
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: "Tracker+sync", matchWarnings: ["category:unreleased"],
-            isrc: null, spotifyId: null);
+            isrc: null, spotifyId: null, everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Unreleased, result);
     }
@@ -60,7 +60,7 @@ public class ReleaseClassifierTests
     {
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: "Tracker", matchWarnings: ["category:unreleased"],
-            isrc: "USUM71703861", spotifyId: null);
+            isrc: "USUM71703861", spotifyId: null, everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Unreleased, result);
     }
@@ -70,7 +70,7 @@ public class ReleaseClassifierTests
     {
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: true, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: "SpotifyAPI", matchWarnings: null,
-            isrc: "USUM71703861", spotifyId: "6f2Y5W6t1E");
+            isrc: "USUM71703861", spotifyId: "6f2Y5W6t1E", everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Unreleased, result);
     }
@@ -84,7 +84,7 @@ public class ReleaseClassifierTests
     {
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: provider, matchWarnings: null,
-            isrc: null, spotifyId: null);
+            isrc: null, spotifyId: null, everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Released, result);
     }
@@ -94,10 +94,10 @@ public class ReleaseClassifierTests
     {
         var fromIsrc = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: null, matchWarnings: null,
-            isrc: "USUM71703861", spotifyId: null);
+            isrc: "USUM71703861", spotifyId: null, everyProviderFoundNothing: false);
         var fromSpotify = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.Matched, matchedBy: null, matchWarnings: null,
-            isrc: null, spotifyId: "6f2Y5W6t1E");
+            isrc: null, spotifyId: "6f2Y5W6t1E", everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Released, fromIsrc);
         Assert.Equal(ReleaseClassification.Released, fromSpotify);
@@ -110,9 +110,20 @@ public class ReleaseClassifierTests
         // non-error status and not one produced a candidate, so MatchedBy was never set.
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.NeedsReview, matchedBy: null,
-            matchWarnings: null, isrc: null, spotifyId: null);
+            matchWarnings: null, isrc: null, spotifyId: null, everyProviderFoundNothing: true);
 
         Assert.Equal(ReleaseClassification.LikelyUnreleased, result);
+    }
+
+    [Fact]
+    public void ReviewWithoutAPlainNoMatchFromEveryProvider_StaysUnknown()
+    {
+        // A weak candidate below the bar, or nothing searchable at all: MatchedBy is null here too.
+        var result = ReleaseClassifier.Classify(
+            isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.NeedsReview, matchedBy: null,
+            matchWarnings: null, isrc: null, spotifyId: null, everyProviderFoundNothing: false);
+
+        Assert.Equal(ReleaseClassification.Unknown, result);
     }
 
     [Fact]
@@ -122,7 +133,7 @@ public class ReleaseClassifierTests
         // mismatches. Providers DID find things; the row just couldn't clear the confidence bar.
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.NeedsReview, matchedBy: "AcoustID",
-            matchWarnings: ["title_mismatch"], isrc: null, spotifyId: null);
+            matchWarnings: ["title_mismatch"], isrc: null, spotifyId: null, everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Unknown, result);
     }
@@ -136,7 +147,7 @@ public class ReleaseClassifierTests
         // Failed = a provider errored. Neither is evidence about the recording.
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: status, matchedBy: null,
-            matchWarnings: null, isrc: null, spotifyId: null);
+            matchWarnings: null, isrc: null, spotifyId: null, everyProviderFoundNothing: false);
 
         Assert.Equal(ReleaseClassification.Unknown, result);
     }
@@ -148,7 +159,7 @@ public class ReleaseClassifierTests
         // the absence of a match.
         var result = ReleaseClassifier.Classify(
             isUnreleasedFlag: false, enrichmentStatus: EnrichmentStatus.NeedsReview, matchedBy: null,
-            matchWarnings: null, isrc: "USUM71703861", spotifyId: null);
+            matchWarnings: null, isrc: "USUM71703861", spotifyId: null, everyProviderFoundNothing: true);
 
         Assert.Equal(ReleaseClassification.Released, result);
     }
@@ -160,6 +171,6 @@ public class ReleaseClassifierTests
         // here would be wrong as often as it's right.
         Assert.Equal(
             ReleaseClassification.Unknown,
-            ReleaseClassifier.Classify(false, EnrichmentStatus.Matched, "AcoustID", ["low_confidence"], null, null));
+            ReleaseClassifier.Classify(false, EnrichmentStatus.Matched, "AcoustID", ["low_confidence"], null, null, false));
     }
 }

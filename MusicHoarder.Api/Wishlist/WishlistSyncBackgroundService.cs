@@ -175,7 +175,17 @@ public class WishlistSyncBackgroundService(
                             ? (batchAdded, batchCt) => MaybeKickDownloadOnceAsync(batchAdded, batchCt)
                             : null;
 
-                        var result = await wishlist.SyncSourceAsync(item.OwnerId, source, itemCt, maxPages, onBatchPersisted);
+                        WishlistSyncResult result;
+                        try
+                        {
+                            result = await wishlist.SyncSourceAsync(item.OwnerId, source, itemCt, maxPages, onBatchPersisted);
+                        }
+                        // How a wait too long to sit out surfaces for the owner's own login.
+                        catch (HttpRequestException ex)
+                            when (source.NeedsSpotify && ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+                        {
+                            throw new SpotifyRateLimitException(ex.Message);
+                        }
                         Interlocked.Add(ref added, result.Added);
                         if (isLibraryOwner && result.Added > 0)
                             await MaybeKickDownloadOnceAsync(result.Added, itemCt);

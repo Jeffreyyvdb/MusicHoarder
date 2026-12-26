@@ -74,9 +74,8 @@ public class FingerprintBackgroundService(
                 // Manual mode: don't auto-discover pending work — wait for an explicit trigger.
                 if (!opts.AutoStartPipeline || _stopped)
                 {
-                    var manualTrigger = jobManager.FingerprintTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var manualDelay = Task.Delay(TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
-                    await Task.WhenAny(manualTrigger, manualDelay);
+                    await BackgroundDelay.WaitForTriggerAsync(
+                        jobManager.FingerprintTriggers, TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
                     continue;
                 }
 
@@ -84,9 +83,8 @@ public class FingerprintBackgroundService(
 
                 if (pendingCount == 0)
                 {
-                    var triggerTask = jobManager.FingerprintTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var delayTask = Task.Delay(TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
-                    await Task.WhenAny(triggerTask, delayTask);
+                    await BackgroundDelay.WaitForTriggerAsync(
+                        jobManager.FingerprintTriggers, TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
                     continue;
                 }
 

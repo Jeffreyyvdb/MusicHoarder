@@ -167,8 +167,26 @@ public sealed class PushDispatcher(
             if (Settle(device, result.Outcome)) delivered++;
         }
 
-        await db.SaveChangesAsync(ct);
+        await SaveOutcomesAsync(ct);
         return new(subscriptions.Count + devices.Count, delivered);
+    }
+
+    // A browser may unsubscribe while its push is on the way. Its row is then gone, which is what the
+    // others' bookkeeping must not be lost over.
+    private async Task SaveOutcomesAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count > 0)
+            {
+                foreach (var entry in ex.Entries) entry.State = EntityState.Detached;
+            }
+        }
     }
 
     private bool Settle(IPushTarget target, PushOutcome outcome)

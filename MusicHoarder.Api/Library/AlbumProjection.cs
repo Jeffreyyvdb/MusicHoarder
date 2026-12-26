@@ -160,13 +160,7 @@ internal static class AlbumProjection
         }
 
         foreach (var entry in order)
-        {
             entry.Tracks = SortTracks(entry.Tracks);
-            // Nothing of the owner's own in this album — completion filled one in whole, or its owned
-            // tracks were soft-deleted. Date it from what is there so it still sorts.
-            if (entry.AddedAtUtc is null && entry.AnyTrackAddedAtUtc is { } fallback)
-                entry.AddedAtUtc = fallback;
-        }
 
         return order;
     }
@@ -239,6 +233,7 @@ internal static class AlbumProjection
                 combined.MusicBrainzReleaseId ??= other.MusicBrainzReleaseId;
                 combined.CoverSongId ??= other.CoverSongId;
                 if (IsLater(other.AddedAtUtc, combined.AddedAtUtc)) combined.AddedAtUtc = other.AddedAtUtc;
+                if (IsLater(other.AnyTrackAddedAtUtc, combined.AnyTrackAddedAtUtc)) combined.AnyTrackAddedAtUtc = other.AnyTrackAddedAtUtc;
             }
 
             merged.Add(combined);
@@ -358,7 +353,9 @@ internal static class AlbumProjection
             ReleaseDate = ReleaseDate,
             MusicBrainzReleaseId = MusicBrainzReleaseId,
             CoverSongId = CoverSongId,
-            AddedAtUtc = AddedAtUtc,
+            // With nothing of the owner's own in this album (completion filled it in whole, or its owned
+            // tracks were deleted), date it from what is there so it still sorts.
+            AddedAtUtc = AddedAtUtc ?? AnyTrackAddedAtUtc,
             PlayCount = PlayCount,
             TrackIds = Tracks.Select(t => t.Id).ToList(),
         };

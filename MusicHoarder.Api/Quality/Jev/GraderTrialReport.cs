@@ -158,7 +158,9 @@ public static class GraderTrialReport
 
         // Weights come from the primary model's pairs, the population the labels were drawn from.
         var primaryPairs = primaryModel is null ? [] : Pairs(rows, incumbentByInput, primaryModel);
-        var weights = StratumWeights(primaryPairs, labelByInput.Values);
+        var pairedInputs = primaryPairs.Select(p => (p.Incumbent.SubjectId, p.Incumbent.Fingerprint)).ToHashSet();
+        var weights = StratumWeights(
+            primaryPairs, labelByInput.Where(l => pairedInputs.Contains(l.Key)).Select(l => l.Value));
 
         var incumbentSummaries = summaries.Where(s => s.IsIncumbent).ToList();
         var comparisons = arms.Where(a => a.Arm == GraderArm.Decision)

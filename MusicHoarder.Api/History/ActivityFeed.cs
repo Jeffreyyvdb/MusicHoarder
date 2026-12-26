@@ -106,7 +106,13 @@ public readonly record struct ActivityItem(
     string? Album,
     string? AlbumArtist,
     DateTime AtUtc,
-    string? Detail = null);
+    string? Detail = null)
+{
+    /// <summary>The track's own artist, shown where the album has none.</summary>
+    public string? TrackArtist { get; init; }
+
+    public string? ShownArtist => AlbumArtist ?? TrackArtist;
+}
 
 /// <summary>Shared sentence-building and grouping so every source phrases things the same way.</summary>
 public static class ActivityText
@@ -155,7 +161,7 @@ public static class ActivityText
         // Only claim an album when every occurrence agrees on one. A day's likes, or a wishlist sync,
         // spans albums — and labelling those with whichever one happened to sort first is worse than
         // saying nothing, because the row's album and artist links would then go somewhere wrong.
-        var albums = items.Select(i => (i.AlbumArtist, i.Album)).Distinct().ToList();
+        var albums = items.Select(i => (i.ShownArtist, i.Album)).Distinct().ToList();
         var (albumArtist, album) = albums.Count == 1 ? albums[0] : (null, null);
 
         return new HistorySummary(
@@ -182,7 +188,8 @@ public static class ActivityText
     }
 
     /// <summary>
-    /// Groups occurrences into one entry per (album, UTC day).
+    /// Groups occurrences into one entry per (album, album artist, UTC day). A track artist does not split a
+    /// group: a compilation without an album artist is still one album.
     /// <para>The day half matters for paging: the feed's cursor is a timestamp, so an entry that spanned
     /// the whole window would straddle every page boundary. Confining an entry to a day keeps each one
     /// on exactly one page (the client still de-dupes on append, belt and braces).</para>
@@ -195,13 +202,12 @@ public static class ActivityText
         Func<IReadOnlyList<ActivityItem>, string> headline,
         Func<IReadOnlyList<ActivityItem>, string?>? detail = null)
     {
-        foreach (var group in items.GroupBy(i => (Album: i.Album ?? "", Day: i.AtUtc.Date)))
+        foreach (var group in items.GroupBy(i => (Album: i.Album ?? "", Artist: i.AlbumArtist.TrimToNull(), Day: i.AtUtc.Date)))
         {
             var rows = group.OrderByDescending(i => i.AtUtc).ToList();
             yield return Summary(
                 category, kind, tint,
-                // Album name + day, plus the lowest song id in the group so two same-named albums in
-                // one day (a rename, a compilation split across folders) still get distinct keys.
+                // The lowest song id in the group keeps two same-named albums of one day apart.
                 idKey: $"{group.Key.Album}|{group.Key.Day:yyyyMMdd}|{rows.Min(r => r.SongId) ?? 0}",
                 headline: headline(rows),
                 detail: detail?.Invoke(rows),

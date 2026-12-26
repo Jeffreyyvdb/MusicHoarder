@@ -714,9 +714,12 @@ public class MusicHoarderDbContext : DbContext
         modelBuilder.Entity<WishlistSource>(entity =>
         {
             entity.HasKey(e => e.Id);
-            // One source row per (user, kind, playlist). LikedSongs has a null playlist id, so a user
-            // can only register their Liked Songs once; playlists are keyed by their Spotify id.
+            // One source row per (user, kind, playlist); playlists are keyed by their Spotify id.
             entity.HasIndex(e => new { e.OwnerUserId, e.SourceType, e.SpotifyPlaylistId }).IsUnique();
+            // LikedSongs has no playlist id, and nulls never collide in the index above.
+            entity.HasIndex(e => e.OwnerUserId, "IX_WishlistSources_OwnerUserId_LikedSongs")
+                .IsUnique()
+                .HasFilter("\"SourceType\" = 0");
             // Deezer discover playlists are keyed by their Deezer id; the filtered unique index keeps
             // one row per (user, kind, deezer playlist) without colliding with the null-Deezer rows above.
             entity.HasIndex(e => new { e.OwnerUserId, e.SourceType, e.DeezerPlaylistId })
@@ -832,10 +835,13 @@ public class MusicHoarderDbContext : DbContext
         modelBuilder.Entity<ExportedPlaylist>(entity =>
         {
             entity.HasKey(e => e.Id);
-            // One export row per (user, kind, playlist). LikedSongs has a null playlist id, so the
-            // owner's Liked Songs export is a singleton; playlists are keyed by their Spotify id, so a
+            // One export row per (user, kind, playlist). Playlists are keyed by their Spotify id, so a
             // rename keeps the same row (and the old .m3u8 is deleted when the computed path changes).
             entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.SpotifyPlaylistId }).IsUnique();
+            // LikedSongs has no playlist id, and nulls never collide in the index above.
+            entity.HasIndex(e => e.OwnerUserId, "IX_ExportedPlaylists_OwnerUserId_LikedSongs")
+                .IsUnique()
+                .HasFilter("\"Kind\" = 0");
             entity.HasIndex(e => new { e.OwnerUserId, e.LastGeneratedAtUtc })
                 .HasFilter("\"LastGeneratedAtUtc\" IS NOT NULL");
 

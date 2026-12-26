@@ -30,9 +30,10 @@ public class StreamingFlacOptions
     /// <summary>
     /// Ordered list of lossless services the sidecar should try, highest priority first. Restricted
     /// to services that return ready lossless audio (Tidal / Qobuz; Deezer optionally). Passed through
-    /// verbatim to the sidecar.
+    /// verbatim to the sidecar. Empty means Qobuz, then Tidal: configuration adds to a list that is not
+    /// empty, so naming them here would leave no way to change the order.
     /// </summary>
-    public string[] Services { get; set; } = ["qobuz", "tidal"];
+    public string[] Services { get; set; } = [];
 
     /// <summary>Requested quality tier. <c>LOSSLESS</c> keeps a HI_RES→LOSSLESS fallback (still lossless).</summary>
     public string Quality { get; set; } = "LOSSLESS";

@@ -195,11 +195,14 @@ async function pickSample(target: Target): Promise<{ sample: Sample; songs: numb
     playlistId = (biggest?.id as number | undefined) ?? null;
   }
 
+  const others = built.filter((r) => r.id !== first.id);
+  const next = others.find((r) => r.album !== first.album) ?? others[0]!;
+
   return {
     songs: rows.length,
     sample: {
       songId: first.id as number,
-      nextSongId: built.find((r) => r.id !== first.id && r.album !== first.album)!.id as number,
+      nextSongId: next.id as number,
       lyricsSongId: lyrics.id as number,
       artist: String(first.albumArtist ?? first.artist),
       album: String(first.album),
@@ -391,6 +394,8 @@ async function measure(
     );
     const sent = await timed(`${target.proxyBase}${path}`, headers, false);
     if (sent.status >= 400) result.error = `Proxy answered HTTP ${sent.status}`;
+    else if (endpoint.revalidate && sent.status !== 304)
+      result.error = `Proxy answered HTTP ${sent.status} to an unchanged list, not 304`;
     result.proxy = {
       status: sent.status,
       cacheControl: sent.headers.get('cache-control'),

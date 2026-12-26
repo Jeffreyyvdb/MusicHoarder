@@ -21,13 +21,38 @@ public static class ProviderSearchQuery
         if (provider == EnrichmentProvider.AcoustID)
             return null;
 
-        var (artist, title) = SongSearchText.Resolve(song, sourceRoot);
+        var resolved = SongSearchText.ResolveDetailed(song, sourceRoot);
+        var (artist, title) = (resolved.Artist, resolved.Title);
 
         // Community trackers are single-artist catalogs searched by title only.
         if (provider is EnrichmentProvider.Tracker or EnrichmentProvider.YeTracker)
             return string.IsNullOrWhiteSpace(title) ? null : title!.Trim();
 
+        // Untagged files are searched by their cleaned file name. MusicBrainz takes artist and title apart
+        // when the file name holds both.
+        if (resolved.IdentityFromPath)
+        {
+            if (provider != EnrichmentProvider.MusicBrainzWeb || !resolved.FilenameCarriesArtist)
+                return resolved.PathQuery.TrimToNull() ?? Combined(artist, title);
+            (artist, title) = (resolved.SplitArtist, resolved.SplitTitle);
+        }
+
         // Name-based catalogs search on artist + title.
+        return Combined(artist, title);
+    }
+
+    /// <summary>
+    /// What <see cref="For"/> answered for the name catalogs before it followed the file name of untagged
+    /// files. Attempts stored then still hold it.
+    /// </summary>
+    public static string? BeforePathQueries(SongMetadata song, string? sourceRoot)
+    {
+        var (artist, title) = SongSearchText.Resolve(song, sourceRoot);
+        return Combined(artist, title);
+    }
+
+    private static string? Combined(string? artist, string? title)
+    {
         var combined = string.Join(' ', new[] { artist, title }
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .Select(s => s!.Trim()));

@@ -55,7 +55,7 @@ public sealed class MusicVideoActivitySource(MusicHoarderDbContext db) : IActivi
                 detail: v.Pick == MusicVideoPick.Automatic
                     ? $"{PickedAutomatically} · {DescribeChoice(v.SyncSource, v.SyncOffsetMs, v.YouTubeVideoId)}"
                     : DescribeChoice(v.SyncSource, v.SyncOffsetMs, v.YouTubeVideoId),
-                items: [new ActivityItem(v.SongId, v.Title, v.Album, v.AlbumArtist ?? v.Artist, v.FetchedAtUtc)]));
+                items: [new ActivityItem(v.SongId, v.Title, v.Album, v.AlbumArtist, v.FetchedAtUtc) { TrackArtist = v.Artist }]));
         }
 
         summaries.AddRange(ActivityText.GroupByAlbumDay(
@@ -63,8 +63,8 @@ public sealed class MusicVideoActivitySource(MusicHoarderDbContext db) : IActivi
             videos
                 .Where(v => v.Status == MusicVideoStatus.Failed)
                 .Select(v => new ActivityItem(
-                    v.SongId, v.Title, v.Album, v.AlbumArtist ?? v.Artist, v.FetchedAtUtc,
-                    ActivityText.Clip(v.LastError))),
+                    v.SongId, v.Title, v.Album, v.AlbumArtist, v.FetchedAtUtc,
+                    ActivityText.Clip(v.LastError)) { TrackArtist = v.Artist }),
             rows => $"No music video for {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
             rows => ActivityText.Clip(rows[0].Detail)));
 

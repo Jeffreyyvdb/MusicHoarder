@@ -31,7 +31,7 @@ public sealed class PipelineActivitySource(MusicHoarderDbContext db) : IActivity
 
     /// <summary>
     /// Whether a run belongs in History. A run still going, failed or cancelled always does. A finished
-    /// one only when it changed something a person can act on: new tracks, or tracks that need review
+    /// or interrupted one only when it changed something a person can act on: new tracks, or tracks that need review
     /// or failed. <c>NewlyBuilt</c> deliberately does not count, since Copied also rises when an
     /// earlier re-tag or rebuild finishes and a new song already shows as a new track. Runs recorded
     /// before the delta columns existed (null) only kept library-wide totals, so they are left out.
@@ -74,6 +74,11 @@ public sealed class PipelineActivitySource(MusicHoarderDbContext db) : IActivity
                 IngestRunStatus.Cancelled => (
                     "scan-cancelled", ActivityTint.Info,
                     "Scan cancelled"),
+                IngestRunStatus.Interrupted => (
+                    "scan-interrupted", ActivityTint.Warn,
+                    newTracks > 0
+                        ? $"The scan was interrupted after finding {ActivityText.Plural(newTracks, "new track")}"
+                        : "The pipeline run was interrupted"),
                 _ => (
                     "scan-completed", ActivityTint.Ok,
                     newTracks > 0

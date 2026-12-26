@@ -9,9 +9,11 @@ namespace MusicHoarder.Api.Quality;
 /// </summary>
 public static class GradingErrorCode
 {
+    public const string OutOfCredits = "out_of_credits";
+
     public static string Of(Exception ex) => ex switch
     {
-        HttpRequestException { StatusCode: System.Net.HttpStatusCode.PaymentRequired } => "out_of_credits",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.PaymentRequired } => OutOfCredits,
         HttpRequestException => "http_error",
         JsonException => "bad_response",
         InvalidOperationException => "empty_response",

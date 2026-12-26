@@ -84,6 +84,7 @@ internal sealed class OwnSongColumns
     public required DateTime? LastPlayedAtUtc { get; init; }
     public required SongAcquisitionIntent AcquisitionIntent { get; init; }
     public required bool HasMusicVideo { get; init; }
+    public required bool EveryProviderFoundNothing { get; init; }
 
     public bool IsBuilt =>
         LibraryBuildStatus == LibraryBuildStatus.Done && (DestinationPath != null || AudioAssetId != null);
@@ -176,6 +177,7 @@ internal sealed class OwnSongColumns
             && s.MusicVideo.Status == MusicVideoStatus.Ready
             && s.MusicVideo.FilePath != null
             && s.MusicVideo.PurgedAtUtc == null,
+        EveryProviderFoundNothing = s.EveryProviderFoundNothing,
     });
 }
 

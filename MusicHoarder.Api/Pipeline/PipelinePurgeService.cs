@@ -40,11 +40,11 @@ public class PipelinePurgeService(
     {
         tracker.Start("post-fingerprint", jobId);
         var pausedHere = PausePipelineSteps();
-        // A staged-source release verifies destination files right before deleting their sources;
-        // it must not be mid-row while this deletes those destinations.
-        await releaseTracker.CancelAndWaitAsync(ct);
         try
         {
+            // A staged-source release verifies destination files right before deleting their sources;
+            // it must not be mid-row while this deletes those destinations.
+            await releaseTracker.CancelAndWaitAsync(ct);
             var destinationRoot = options.Value.DestinationDirectory;
 
             // Runs in a background scope with no HttpContext, so the per-user query filter would
@@ -92,9 +92,9 @@ public class PipelinePurgeService(
     {
         tracker.Start("all", jobId);
         var pausedHere = PausePipelineSteps();
-        await releaseTracker.CancelAndWaitAsync(ct);
         try
         {
+            await releaseTracker.CancelAndWaitAsync(ct);
             var destinationRoot = options.Value.DestinationDirectory;
 
             // Runs in a background scope with no HttpContext, so the per-user query filter would

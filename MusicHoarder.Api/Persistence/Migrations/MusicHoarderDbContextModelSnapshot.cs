@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224211120_AddPlaylistSmartRules";
+    public override string LastMigrationId => "20261226102639_AddEveryProviderFoundNothing";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1299,6 +1299,10 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "Kind", "SpotifyPlaylistId")
                     .IsUnique();
 
+                b.HasIndex(new[] { "OwnerUserId" }, "IX_ExportedPlaylists_OwnerUserId_LikedSongs")
+                    .IsUnique()
+                    .HasFilter("\"Kind\" = 0");
+
                 b.ToTable("ExportedPlaylists");
             });
 
@@ -2396,6 +2400,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("EnrichmentStatus")
                     .HasColumnType("integer");
+
+                b.Property<bool>("EveryProviderFoundNothing")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("Extension")
                     .IsRequired()
@@ -4135,6 +4142,10 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "SourceType", "YouTubePlaylistId")
                     .IsUnique()
                     .HasFilter("\"YouTubePlaylistId\" IS NOT NULL");
+
+                b.HasIndex(new[] { "OwnerUserId" }, "IX_WishlistSources_OwnerUserId_LikedSongs")
+                    .IsUnique()
+                    .HasFilter("\"SourceType\" = 0");
 
                 b.ToTable("WishlistSources");
             });

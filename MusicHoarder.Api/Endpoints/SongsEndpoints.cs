@@ -1116,7 +1116,8 @@ public static class SongsEndpoints
         if (change.AppliedAtUtc is null || change.RevertedAtUtc is not null)
             return Results.UnprocessableEntity(new { message = "Only an applied, not-yet-reverted change can be reverted." });
 
-        SongFieldReverter.Apply(song, change.FieldName, change.OldValue);
+        if (!SongFieldReverter.Apply(song, change.FieldName, change.OldValue))
+            return Results.UnprocessableEntity(new { message = $"A change to {change.FieldName} can't be reverted." });
         change.RevertedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
 

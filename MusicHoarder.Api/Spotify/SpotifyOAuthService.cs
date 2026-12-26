@@ -271,18 +271,15 @@ public class SpotifyOAuthService(
         return new SpotifyCredentialsResult(clientId, !string.IsNullOrWhiteSpace(clientSecret));
     }
 
-    public async Task EnsureValidTokenAsync(CancellationToken ct = default)
+    public async Task<SpotifyTokenResult> EnsureValidTokenAsync(CancellationToken ct = default)
     {
         var settings = await ReadSettingsAsync(ct);
 
-        if (!settings.IsConnected)
-            return;
+        if (!settings.IsConnected || !settings.IsTokenExpiringSoon(RefreshBuffer))
+            return new SpotifyTokenResult(true);
 
-        if (settings.IsTokenExpiringSoon(RefreshBuffer))
-        {
-            logger.LogInformation("Spotify token expiring soon, refreshing...");
-            await RefreshAsync(onlyIfExpiring: true, ct);
-        }
+        logger.LogInformation("Spotify token expiring soon, refreshing...");
+        return await RefreshAsync(onlyIfExpiring: true, ct);
     }
 
     private async Task<SpotifySettings> ReadSettingsAsync(CancellationToken ct)

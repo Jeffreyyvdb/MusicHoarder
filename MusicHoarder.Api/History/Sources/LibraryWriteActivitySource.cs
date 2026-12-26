@@ -43,7 +43,7 @@ public sealed class LibraryWriteActivitySource(MusicHoarderDbContext db) : IActi
 
         summaries.AddRange(ActivityText.GroupByAlbumDay(
             ActivityCategory.Written, "built", ActivityTint.Ok,
-            built.Select(b => new ActivityItem(b.Id, b.Title, b.Album, b.AlbumArtist ?? b.Artist, b.At)),
+            built.Select(b => new ActivityItem(b.Id, b.Title, b.Album, b.AlbumArtist, b.At) { TrackArtist = b.Artist }),
             rows => $"Built {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)} into the library"));
 
         var failed = await context.Songs
@@ -64,7 +64,7 @@ public sealed class LibraryWriteActivitySource(MusicHoarderDbContext db) : IActi
         summaries.AddRange(ActivityText.GroupByAlbumDay(
             ActivityCategory.Written, "build-failed", ActivityTint.Error,
             failed.Select(f => new ActivityItem(
-                f.Id, f.Title, f.Album, f.AlbumArtist ?? f.Artist, f.At, ActivityText.Clip(f.LibraryBuildError))),
+                f.Id, f.Title, f.Album, f.AlbumArtist, f.At, ActivityText.Clip(f.LibraryBuildError)) { TrackArtist = f.Artist }),
             rows => $"Build failed for {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
             rows => ActivityText.Clip(rows[0].Detail)));
 

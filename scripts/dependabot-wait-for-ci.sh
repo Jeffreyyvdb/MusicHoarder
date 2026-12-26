@@ -193,7 +193,10 @@ evaluate_once() {
   local pr_state pr_draft pr_head_sha
   local eval_json verdict message
 
-  pr_json="$(fetch_pr_json)"
+  if ! pr_json="$(fetch_pr_json)"; then
+    echo "Could not read the pull request; trying again"
+    return 2
+  fi
   if [ -n "$pr_json" ] && [ "$pr_json" != "{}" ]; then
     pr_state="$(jq -r '.state // ""' <<< "$pr_json")"
     pr_draft="$(jq -r '.draft // false' <<< "$pr_json")"
@@ -213,8 +216,10 @@ evaluate_once() {
     fi
   fi
 
-  checks_json="$(fetch_check_runs_json)"
-  statuses_json="$(fetch_statuses_json)"
+  if ! checks_json="$(fetch_check_runs_json)" || ! statuses_json="$(fetch_statuses_json)"; then
+    echo "Could not read the CI checks; trying again"
+    return 2
+  fi
 
   eval_json="$(jq -n \
     --argjson required "$REQUIRED_CHECKS_JSON" \

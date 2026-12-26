@@ -2,7 +2,7 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 
 /// <summary>
 /// The shared free-text search strategy for the catalog (name-based) enrichment providers that query
-/// by artist/title (Deezer, Apple Music). Each provider talks to its own catalog client, but the
+/// by artist/title (Deezer, Apple Music, Spotify). Each provider talks to its own catalog client, but the
 /// <b>decision of which query strings to try, and in what order</b> is identical across them:
 /// <list type="bullet">
 /// <item>a <b>path-derived</b> identity queries on the cleaned filename free-text alone

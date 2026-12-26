@@ -62,13 +62,14 @@ export function compare(before: RunResult, after: RunResult): string {
     });
     const bytes = a.decodedBytes - b.decodedBytes;
     const queries = (a.db?.queriesPerRequest ?? 0) - (b.db?.queriesPerRequest ?? 0);
-    if (Math.abs(bytes) > Math.max(1024, b.decodedBytes * 0.05) || Math.abs(queries) >= 1)
+    const byteLimit = Math.max(1024, b.decodedBytes * 0.05);
+    if (Math.abs(bytes) > byteLimit || Math.abs(queries) >= 1)
       sizeRows.push({
         name: b.name,
         before: `${formatBytes(b.decodedBytes)} · ${Math.round(b.db?.queriesPerRequest ?? 0)} SQL`,
         after: `${formatBytes(a.decodedBytes)} · ${Math.round(a.db?.queriesPerRequest ?? 0)} SQL`,
         change: `${bytes >= 0 ? '+' : '−'}${formatBytes(Math.abs(bytes))}${queries ? `, ${queries > 0 ? '+' : '−'}${Math.abs(Math.round(queries))} SQL` : ''}`,
-        verdict: bytes < 0 || queries < 0 ? 'lighter' : 'HEAVIER'
+        verdict: bytes > byteLimit || queries >= 1 ? 'HEAVIER' : 'lighter'
       });
   }
   out.push(table('API, median time', apiRows), table('API, payload and SQL statements', sizeRows));

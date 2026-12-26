@@ -531,7 +531,7 @@ public static class AlbumsEndpoints
             {
                 var warnings = SongsEndpoints.DeserializeWarnings(s.MatchWarnings);
                 var classification = ReleaseClassifier
-                    .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, warnings, s.Isrc, s.SpotifyId);
+                    .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, warnings, s.Isrc, s.SpotifyId, s.EveryProviderFoundNothing);
                 isUnreleased = classification is ReleaseClassification.Unreleased
                     or ReleaseClassification.LikelyUnreleased;
             }

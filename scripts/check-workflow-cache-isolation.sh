@@ -114,6 +114,11 @@ is_pr_only_if() {
   return 1
 }
 
+# Narrower than is_non_pr_if: "not a pull request" also lets a workflow_dispatch run through.
+is_push_if() {
+  is_non_pr_if "$1" && [[ "$1" =~ github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"] ]]
+}
+
 is_non_pr_if() {
   local cond
   trim "$1"
@@ -492,7 +497,7 @@ check_file() {
       fi
     elif [[ "$step_uses" == "docker/build-push-action" || "$step_uses" == docker/build-push-action@* ]]; then
       if [ "$step_has_cache_to" -eq 1 ]; then
-        if ! is_pr_only_if "$step_if" && ! is_non_pr_if "$step_if"; then
+        if ! is_pr_only_if "$step_if" && ! is_push_if "$step_if"; then
           if ! is_pr_gated_cache_to "$step_cache_to" && ! is_main_push_gated_cache_to "$step_cache_to"; then
             job_findings+=("Job '${current_job}' (${step_label}) sets 'cache-to' without gating on \"github.event_name == 'pull_request'\". Gate it with \"\${{ github.event_name == 'pull_request' && '...' || '' }}\" so default-branch caches are not poisoned.")
           fi
@@ -507,7 +512,7 @@ check_file() {
         fi
       fi
     elif [ "$step_uses" = "./.github/actions/setup-bun-cached" ] || [ "$step_uses" = "./.github/actions/setup-dotnet-cached" ]; then
-      if ! is_pr_only_if "$step_if" && ! is_non_pr_if "$step_if"; then
+      if ! is_pr_only_if "$step_if" && ! is_push_if "$step_if"; then
         if [ "$step_has_read_only_cache" -eq 0 ]; then
           job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without 'read-only-cache'. Set \"read-only-cache: \${{ github.event_name != 'pull_request' && 'true' || 'false' }}\" (or 'true') so default-branch caches are not poisoned.")
         elif ! is_safe_read_only_cache "$step_read_only_cache"; then
@@ -721,7 +726,7 @@ check_file() {
                   in_block_scalar=1
                   block_scalar_indent="$indent"
                 else
-                  record_step_entry "$key" "$val" "$indent"
+                  record_step_entry "$key" "$val" "$((indent + 2))"
                 fi
               fi
               continue

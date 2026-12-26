@@ -137,7 +137,10 @@ internal static class StoredFileMatches
         List<SongProviderAttempt> attempts, SongMetadata arrived, string? sourceRoot)
     {
         var searches = attempts
-            .Where(a => a.SearchQuery is not null && a.SearchQuery == ProviderSearchQuery.For(a.Provider, arrived, sourceRoot))
+            .Where(a => a.SearchQuery is not null
+                && (a.SearchQuery == ProviderSearchQuery.For(a.Provider, arrived, sourceRoot)
+                    || (a.Provider is not (EnrichmentProvider.Tracker or EnrichmentProvider.YeTracker)
+                        && a.SearchQuery == ProviderSearchQuery.BeforePathQueries(arrived, sourceRoot))))
             .ToList();
         return searches.Concat(attempts.Where(a => a.Provider == EnrichmentProvider.AcoustID
             && searches.Any(s => (s.AttemptedAtUtc - a.AttemptedAtUtc).Duration() <= SamePass)));

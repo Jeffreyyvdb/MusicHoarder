@@ -474,6 +474,12 @@ public class SongMetadata
     public string? MatchedBy { get; set; }
     public double? MatchConfidence { get; set; }
     public string? MatchWarnings { get; set; }
+
+    /// <summary>
+    /// The last time the providers were asked, each answered with a plain NoMatch and no candidate.
+    /// Kept here because the library lists are cached on this row's version and never see the attempts.
+    /// </summary>
+    public bool EveryProviderFoundNothing { get; set; }
     public DateTime? EnrichedAtUtc { get; set; }
     public DateTime? EnrichmentLastAttemptedAtUtc { get; set; }
     public string? EnrichmentError { get; set; }
@@ -1356,6 +1362,7 @@ public class SongMetadata
         MatchedBy = null;
         MatchConfidence = null;
         MatchWarnings = null;
+        EveryProviderFoundNothing = false;
         EnrichedAtUtc = null;
         EnrichmentLastAttemptedAtUtc = null;
         EnrichmentError = null;

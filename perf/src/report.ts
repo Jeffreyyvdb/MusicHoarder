@@ -121,18 +121,24 @@ export function findings(run: RunResult): string[] {
   return out;
 }
 
+/** How many callers the load column measured at once. */
+function concurrentCallers(api: ApiReport): number {
+  return api.endpoints.find((e) => e.load)?.load?.concurrency ?? 1;
+}
+
 function apiMarkdown(api: ApiReport): string {
+  const callers = concurrentCallers(api);
   const lines: string[] = [
     '## API',
     '',
-    `${api.songs?.toLocaleString('en') ?? '?'} songs in the library. Times are for one caller, called directly; "×8" is eight callers at once.`,
+    `${api.songs?.toLocaleString('en') ?? '?'} songs in the library. Times are for one caller, called directly; "×${callers}" is ${callers} callers at once.`,
     ''
   ];
   for (const [group, endpoints] of groups(api.endpoints, (e) => e.group)) {
     lines.push(
       `### ${group}`,
       '',
-      '| Request | Median | p95 | Size | Gzipped | SQL | CPU | ×8 p95 | Budget |',
+      `| Request | Median | p95 | Size | Gzipped | SQL | CPU | ×${callers} p95 | Budget |`,
       '|---|--:|--:|--:|--:|--:|--:|--:|---|'
     );
     for (const e of endpoints) {
@@ -357,13 +363,14 @@ export function renderHtml(run: RunResult): string {
   );
 
   if (run.api) {
+    const callers = concurrentCallers(run.api);
     for (const [group, endpoints] of groups(run.api.endpoints, (e) => e.group)) {
       const max = scale(
         endpoints.map((e) => e.total.p95),
         endpoints.map((e) => e.budget.p95Ms)
       );
       sections.push(`<section><h2>API · ${esc(group)}</h2>
-        <div class="scroll"><table><thead><tr><th>Request</th><th class="n">Median</th><th class="n">p95</th><th>p95 against budget</th><th class="n">Size</th><th class="n">Gzipped</th><th class="n">SQL</th><th class="n">DB time</th><th class="n">CPU</th><th class="n">×8 p95</th><th></th></tr></thead>
+        <div class="scroll"><table><thead><tr><th>Request</th><th class="n">Median</th><th class="n">p95</th><th>p95 against budget</th><th class="n">Size</th><th class="n">Gzipped</th><th class="n">SQL</th><th class="n">DB time</th><th class="n">CPU</th><th class="n">×${callers} p95</th><th></th></tr></thead>
         <tbody>${endpoints.map((e) => endpointRow(e, max)).join('')}</tbody></table></div></section>`);
     }
   }

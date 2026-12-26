@@ -49,14 +49,14 @@ public sealed class EnrichmentActivitySource(MusicHoarderDbContext db) : IActivi
             enriched
                 .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched && !approvedIds.Contains(s.Id))
                 .Select(s => new ActivityItem(
-                    s.Id, s.Title, s.Album, s.AlbumArtist ?? s.Artist, s.At, ConfidenceOf(s.MatchConfidence))),
+                    s.Id, s.Title, s.Album, s.AlbumArtist, s.At, ConfidenceOf(s.MatchConfidence)) { TrackArtist = s.Artist }),
             rows => $"Identified {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}"));
 
         summaries.AddRange(ActivityText.GroupByAlbumDay(
             ActivityCategory.Enriched, "needs-review", ActivityTint.Warn,
             enriched
                 .Where(s => s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
-                .Select(s => new ActivityItem(s.Id, s.Title, s.Album, s.AlbumArtist ?? s.Artist, s.At)),
+                .Select(s => new ActivityItem(s.Id, s.Title, s.Album, s.AlbumArtist, s.At) { TrackArtist = s.Artist }),
             rows => $"{ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}"
                 + (rows.Count == 1 ? " needs a decision" : " need a decision"),
             _ => "The providers did not agree — waiting for you in Review"));
@@ -66,7 +66,7 @@ public sealed class EnrichmentActivitySource(MusicHoarderDbContext db) : IActivi
             enriched
                 .Where(s => s.EnrichmentStatus == EnrichmentStatus.Failed)
                 .Select(s => new ActivityItem(
-                    s.Id, s.Title, s.Album, s.AlbumArtist ?? s.Artist, s.At, ActivityText.Clip(s.EnrichmentError))),
+                    s.Id, s.Title, s.Album, s.AlbumArtist, s.At, ActivityText.Clip(s.EnrichmentError)) { TrackArtist = s.Artist }),
             rows => $"Could not identify {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
             rows => ActivityText.Clip(rows[0].Detail)));
 
@@ -87,7 +87,7 @@ public sealed class EnrichmentActivitySource(MusicHoarderDbContext db) : IActivi
 
         summaries.AddRange(ActivityText.GroupByAlbumDay(
             ActivityCategory.Enriched, "review-approved", ActivityTint.Ok,
-            approved.Select(s => new ActivityItem(s.Id, s.Title, s.Album, s.AlbumArtist ?? s.Artist, s.At)),
+            approved.Select(s => new ActivityItem(s.Id, s.Title, s.Album, s.AlbumArtist, s.At) { TrackArtist = s.Artist }),
             rows => $"You approved {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}"));
 
         return summaries;

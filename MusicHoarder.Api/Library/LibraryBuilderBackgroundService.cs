@@ -1,3 +1,4 @@
+using MusicHoarder.Api.BackgroundWork;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
@@ -68,10 +69,8 @@ public class LibraryBuilderBackgroundService(
                 // Manual mode: don't auto-discover pending work — wait for an explicit trigger.
                 if (!opts.AutoStartPipeline || stopped)
                 {
-                    var manualTrigger = jobManager.BuildTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var manualDelay = Task.Delay(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
-                    try { await Task.WhenAny(manualTrigger, manualDelay); }
-                    catch (OperationCanceledException) { break; }
+                    await BackgroundDelay.WaitForTriggerAsync(
+                        jobManager.BuildTriggers, TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
                     continue;
                 }
 
@@ -88,9 +87,8 @@ public class LibraryBuilderBackgroundService(
                         continue;
 
                     // Idle: wait for a manual trigger or the idle delay, whichever comes first.
-                    var triggerTask = jobManager.BuildTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var delayTask = Task.Delay(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
-                    await Task.WhenAny(triggerTask, delayTask);
+                    await BackgroundDelay.WaitForTriggerAsync(
+                        jobManager.BuildTriggers, TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
                     continue;
                 }
 

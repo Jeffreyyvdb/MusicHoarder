@@ -219,13 +219,17 @@ if expect_pass "fail-spotiflac-checks" "$dir" "false" "$spotiflac_checks"; then
 fi
 
 dir="$tmp_dir/fail-all-checks-long-body"
-long_body="$(python3 -c 'print("x" * 31990)')"
+long_body="$(python3 -c 'print("x" * 31950 + "\n\n<sub>Looping report `lp_abc2345678`</sub>")')"
 write_pr_fixture "$dir" "$long_body"
 all_checks='["bash frontend/scripts/ci-checks.sh","dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"","bun --cwd mobile run check","bun --cwd mobile run lint","bun --cwd mobile run test","ruff check sidecars/spotiflac","ruff format --check sidecars/spotiflac","mypy sidecars/spotiflac","python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v"]'
 if expect_pass "fail-all-checks-long-body" "$dir" "false" "$all_checks"; then
   body_len="$(jq -r '.issue.body | length' "$dir/triage-result.json")"
   if [[ "$body_len" -gt 32000 ]]; then
     echo "FAIL [fail-all-checks-long-body]: .issue.body exceeded 32000 chars (${body_len})" >&2
+    failed=$((failed + 1))
+  fi
+  if ! jq -e '.issue.body | contains("Looping report `lp_abc2345678`")' "$dir/triage-result.json" >/dev/null; then
+    echo "FAIL [fail-all-checks-long-body]: the report line was cut from .issue.body" >&2
     failed=$((failed + 1))
   fi
   if ! jq -e '.issue.body | endswith("Automated draft PR was skipped because patch verification failed (bash frontend/scripts/ci-checks.sh, dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\", bun --cwd mobile run check, bun --cwd mobile run lint, bun --cwd mobile run test, ruff check sidecars/spotiflac, ruff format --check sidecars/spotiflac, mypy sidecars/spotiflac, python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v).")' "$dir/triage-result.json" >/dev/null; then

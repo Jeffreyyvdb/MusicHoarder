@@ -302,7 +302,7 @@ public class SpotifyCallbackAuthorizationTests
         public Task DisconnectAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task SaveCredentialsAsync(string clientId, string clientSecret, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<SpotifyCredentialsResult> GetCredentialsAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task EnsureValidTokenAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<SpotifyTokenResult> EnsureValidTokenAsync(CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class ThrowingSpotifyApiService(Func<Exception> exceptionFactory) : ISpotifyApiService

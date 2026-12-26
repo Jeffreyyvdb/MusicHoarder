@@ -56,9 +56,10 @@ public static partial class ArtistCreditNormalizer
             return artistCredit.Split(" & ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         }
 
-        if (artistCredit.Contains(" x ", StringComparison.OrdinalIgnoreCase))
+        var collaboration = CollaborationRegex().Split(artistCredit);
+        if (collaboration.Length > 1)
         {
-            return artistCredit.Split(" x ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            return collaboration.Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
         }
 
         if (artistCredit.Contains(", "))
@@ -159,6 +160,9 @@ public static partial class ArtistCreditNormalizer
     // and the artist-dedup view would offer a merge that deletes the featuring clause. The group
     // must stay NON-capturing: Regex.Split returns captured groups as elements, which is how
     // "feat." itself ended up written into the ARTISTS tag as an artist.
+    [GeneratedRegex(@"\s+x\s+", RegexOptions.IgnoreCase)]
+    private static partial Regex CollaborationRegex();
+
     [GeneratedRegex(@"\s+(?:feat\.?|ft\.?|featuring|with)\s+", RegexOptions.IgnoreCase)]
     private static partial Regex FeatRegex();
 

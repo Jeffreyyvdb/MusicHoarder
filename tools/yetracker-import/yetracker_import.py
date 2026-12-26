@@ -482,6 +482,20 @@ def main():
             errors.append(f"{sheet}: present on disk but yielded 0 songs")
         all_rows.extend(rows)
 
+    # The Tracklists tab gets its own catalog: a tracklist is an album, not a song. Read before anything
+    # is written, so a sheet that no longer parses leaves both files as they are.
+    tracklists = None
+    path = available.get(TRACKLIST_SHEET.lower())
+    if path is None:
+        print(f"  skip (missing): {TRACKLIST_SHEET}.csv")
+    else:
+        try:
+            tracklists = parse_tracklist_sheet(path)
+            if not tracklists:
+                errors.append(f"{TRACKLIST_SHEET}: present on disk but yielded 0 tracklists")
+        except SheetParseError as ex:
+            errors.append(str(ex))
+
     if errors:
         print("\nAborting without writing; fix these and re-run:")
         for e in errors:
@@ -533,21 +547,11 @@ def main():
     write_json(out_path, deduped)
     print(f"\nWrote {len(deduped)} songs -> {out_path}")
 
-    # The Tracklists tab gets its own catalog: a tracklist is an album, not a song.
-    for sheet, parser, suffix, label in ((TRACKLIST_SHEET, parse_tracklist_sheet, "-tracklists", "tracklists"),):
-        path = available.get(sheet.lower())
-        if path is None:
-            print(f"  skip (missing): {sheet}.csv")
-            continue
-        try:
-            rows = parser(path)
-        except SheetParseError as ex:
-            print(f"  {sheet}: ERROR — {ex}")
-            sys.exit(1)
+    if tracklists is not None:
         base, ext = os.path.splitext(out_path)
-        sheet_out = f"{base}{suffix}{ext}"
-        write_json(sheet_out, rows)
-        print(f"Wrote {len(rows)} {label} -> {sheet_out}")
+        sheet_out = f"{base}-tracklists{ext}"
+        write_json(sheet_out, tracklists)
+        print(f"Wrote {len(tracklists)} tracklists -> {sheet_out}")
 
 
 def variant_of(row):

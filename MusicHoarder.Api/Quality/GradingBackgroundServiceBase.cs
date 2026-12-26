@@ -85,13 +85,17 @@ public abstract class GradingBackgroundServiceBase<TItem>(
         await Task.WhenAll([sweep, .. workers]);
     }
 
-    private Task RunAutoSweepLoopAsync(CancellationToken ct) =>
-        IdleBackoffSweepLoop.RunAsync(
+    private Task RunAutoSweepLoopAsync(CancellationToken ct)
+    {
+        // Whether the last sweep found work; null when it did not look, or failed.
+        bool? swept = null;
+        return IdleBackoffSweepLoop.RunAsync(
             initialDelay: InitialSweepDelay,
             baseIdleSeconds: () => Options.CurrentValue.IdleDelaySeconds,
             maxIdleSeconds: 300,
             sweep: async token =>
             {
+                swept = null;
                 var opts = Options.CurrentValue;
                 var enabled = (await runtimeSettings.GetAsync(token).ConfigureAwait(false)).QualityGradingEnabled;
                 if (!(enabled && opts.HasCredentials && IsAutoGradeEnabled(opts)))
@@ -102,12 +106,7 @@ public abstract class GradingBackgroundServiceBase<TItem>(
 
                 var enqueued = await EnqueueUngradedAsync(opts, token);
 
-                if (statusJobId is not null)
-                    status?.Idle(
-                        statusJobId,
-                        DateTime.UtcNow.AddSeconds(Math.Max(1, opts.IdleDelaySeconds)),
-                        worked: enqueued > 0);
-
+                swept = enqueued > 0;
                 return enqueued > 0;
             },
             onSweepFailed: ex =>
@@ -116,7 +115,13 @@ public abstract class GradingBackgroundServiceBase<TItem>(
                 if (statusJobId is not null)
                     status?.Failing(statusJobId, ex, null);
             },
-            ct);
+            ct,
+            onWaiting: wait =>
+            {
+                if (statusJobId is not null && swept is { } worked)
+                    status?.Idle(statusJobId, DateTime.UtcNow + wait, worked);
+            });
+    }
 
     /// <summary>Finds gradeable entities whose latest grade is missing, stale or blank and enqueues them. Returns the count enqueued.</summary>
     internal async Task<int> EnqueueUngradedAsync(QualityGradingOptions opts, CancellationToken ct)

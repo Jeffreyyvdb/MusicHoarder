@@ -305,8 +305,8 @@ public static class RadioRanker
         Dictionary<string, string> normalizedCache,
         Dictionary<string, bool> creditMatchCache)
     {
-        if (hasSeedMbids && HasSharedMbid(row.ArtistMusicBrainzIds, seedMbidLookup)) return SharedArtistMbid;
         if (seedLead.Length > 0 && lead == seedLead) return SameLeadArtist;
+        if (hasSeedMbids && HasSharedMbid(row.ArtistMusicBrainzIds, seedMbidLookup)) return SharedArtistMbid;
         if (seedCredits.Count > 0 && HasSharedCredit(row, seedCredits, normalizedCache, creditMatchCache))
             return SharedCreditedArtist;
         return 0;

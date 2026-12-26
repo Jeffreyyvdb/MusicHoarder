@@ -39,7 +39,7 @@ public static class SnapshotComparison
         var (fromAi, toAi) = (AiJudgement(from), AiJudgement(to));
         var statusDelta = StatusRank(to.Status) - StatusRank(from.Status);
         var verdictDelta = VerdictDelta(fromAi.Verdict, toAi.Verdict);
-        var scoreDelta = (fromAi.Score, toAi.Score) is ({ } fs, { } ts) ? ts - fs : 0;
+        var scoreDelta = ScoreDelta(fromAi.Score, toAi.Score);
 
         var reasons = new List<string>();
         var regressed = false;
@@ -71,10 +71,12 @@ public static class SnapshotComparison
     {
         var (fromAi, toAi) = (AiJudgement(from), AiJudgement(to));
         var status = (StatusRank(to.Status) - StatusRank(from.Status)) * 100;
-        var score = (toAi.Score ?? 0) - (fromAi.Score ?? 0);
+        var score = ScoreDelta(fromAi.Score, toAi.Score);
         var verdict = VerdictDelta(fromAi.Verdict, toAi.Verdict) * 25;
         return status + verdict + score;
     }
+
+    private static int ScoreDelta(int? from, int? to) => (from, to) is ({ } f, { } t) ? t - f : 0;
 
     // An Ungradeable grade is no judgement — its score means "no info" — so a side holding one is
     // compared as if it had not been graded, rather than as a drop to (or a climb from) the bottom.

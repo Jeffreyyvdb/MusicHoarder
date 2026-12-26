@@ -7,7 +7,7 @@ namespace MusicHoarder.Api.Navidrome;
 
 /// <summary>
 /// Singleton queue of song ids to push to Navidrome immediately after a like toggles, so the star
-/// shows up without waiting for the periodic sweep. Dedupes ids already queued/in-flight. The
+/// shows up without waiting for the periodic sweep. Dedupes ids already queued. The
 /// periodic <see cref="NavidromeLikeSyncBackgroundService"/> sweep is the backstop and owns the
 /// Navidrome → MH direction.
 /// </summary>
@@ -30,6 +30,7 @@ public sealed class NavidromeLikeSyncChannel
         _channel.Writer.TryWrite(songId);
     }
 
+    /// <summary>Called when the push of a song starts, so a toggle during it queues the song again.</summary>
     public void MarkProcessed(int songId)
     {
         lock (_lock) { _queued.Remove(songId); }

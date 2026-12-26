@@ -166,9 +166,11 @@ public sealed class JevGradingService(
         GraderRunSource source, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
+        // Kept for the failure row: an answer without a usable verdict was billed all the same.
+        DecisionResult? result = null;
         try
         {
-            var result = await decisionClient.DecideAsync(new DecisionRequest(model, state.State, questions), ct);
+            result = await decisionClient.DecideAsync(new DecisionRequest(model, state.State, questions), ct);
             var grade = map(result.Answers);
             return GraderTrialRows.Decision(kind, subjectId, owner, model, version, fingerprint,
                 state, grade, result, Elapsed(sw), null, null, source);
@@ -181,7 +183,7 @@ public sealed class JevGradingService(
         {
             logger.LogWarning(ex, "Decision model {Model} failed on {Kind} {SubjectId}", model, kind, subjectId);
             return GraderTrialRows.Decision(kind, subjectId, owner, model, version, fingerprint,
-                state, null, null, Elapsed(sw), GradingErrorCode.Of(ex), ex.Message, source);
+                state, null, result, Elapsed(sw), GradingErrorCode.Of(ex), ex.Message, source);
         }
     }
 

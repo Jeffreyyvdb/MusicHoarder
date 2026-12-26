@@ -20,8 +20,11 @@ public class SpotifyTokenRefreshService(
         {
             try
             {
-                await spotifyOAuth.EnsureValidTokenAsync(stoppingToken);
-                health.RecordSuccess();
+                var result = await spotifyOAuth.EnsureValidTokenAsync(stoppingToken);
+                if (result.Success)
+                    health.RecordSuccess();
+                else
+                    ReportFailure(result.Error ?? "The token was not refreshed.", null);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -29,14 +32,7 @@ public class SpotifyTokenRefreshService(
             }
             catch (Exception ex)
             {
-                var failures = health.RecordFailure(ex.Message);
-
-                // Escalate to Error exactly once, when the streak first crosses the degraded threshold,
-                // so a persistent failure surfaces loudly without spamming the log every interval after.
-                if (failures == SpotifyTokenRefreshHealthCheck.DegradedThreshold)
-                    logger.LogError(ex, "Spotify token refresh has failed {Failures} times in a row; downstream Spotify stages will degrade until it recovers", failures);
-                else
-                    logger.LogWarning(ex, "Error during Spotify token refresh check (failure #{Failures})", failures);
+                ReportFailure(ex.Message, ex);
             }
 
             try
@@ -50,5 +46,17 @@ public class SpotifyTokenRefreshService(
         }
 
         logger.LogInformation("Spotify token refresh service stopped");
+    }
+
+    private void ReportFailure(string error, Exception? exception)
+    {
+        var failures = health.RecordFailure(error);
+
+        // Escalate to Error exactly once, when the streak first crosses the degraded threshold,
+        // so a persistent failure surfaces loudly without spamming the log every interval after.
+        if (failures == SpotifyTokenRefreshHealthCheck.DegradedThreshold)
+            logger.LogError(exception, "Spotify token refresh has failed {Failures} times in a row; downstream Spotify stages will degrade until it recovers. Last error: {Error}", failures, error);
+        else
+            logger.LogWarning(exception, "Spotify token refresh check failed (failure #{Failures}): {Error}", failures, error);
     }
 }

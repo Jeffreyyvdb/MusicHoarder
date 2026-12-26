@@ -93,13 +93,14 @@ public class WishlistService(
 
         var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
         using var admission = await MemberQuotas.AdmitSourcesAsync(db, options.Value, holder, ct);
-        var source = await db.WishlistSources
+        var existing = db.WishlistSources
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(s => s.OwnerUserId == ownerId
+            .Where(s => s.OwnerUserId == ownerId
                 && s.SourceType == type
                 && s.SpotifyPlaylistId == spotifyPlaylistId
                 && s.DeezerPlaylistId == deezerPlaylistId
-                && s.YouTubePlaylistId == youTubePlaylistId, ct);
+                && s.YouTubePlaylistId == youTubePlaylistId);
+        var source = await existing.FirstOrDefaultAsync(ct);
 
         if (source is null)
         {
@@ -126,7 +127,16 @@ public class WishlistService(
             source.ImageUrl = imageUrl;
         }
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // Another request added the same source first.
+            db.Entry(source).State = EntityState.Detached;
+            source = await existing.FirstAsync(ct);
+        }
         return source;
     }
 

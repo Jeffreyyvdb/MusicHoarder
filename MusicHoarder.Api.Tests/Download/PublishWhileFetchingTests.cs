@@ -171,7 +171,8 @@ public sealed class PublishWhileFetchingTests : IDisposable
             if (!crash.Died) break;
             died++;
         }
-        Assert.True(died >= 4, $"only {died} saves were tried");
+        // Claim, record and publish. More when the downloads do not all finish in time to be published together.
+        Assert.True(died >= 3, $"only {died} saves were tried");
     }
 
     [PostgresTheory]

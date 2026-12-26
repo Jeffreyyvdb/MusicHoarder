@@ -136,7 +136,7 @@ public class IndexService(
         // before they are re-indexed, and restamped instead when the hash still matches.
         var hashChecks = new Dictionary<string, (string Sha256, Restamp Restamp)>(StringComparer.Ordinal);
 
-        logger.LogInformation("dEnumerating {Directory}…", directoryPath);
+        logger.LogInformation("Enumerating {Directory}…", directoryPath);
 
         // Files still being written are left for a later scan. Without this an automatic scan that
         // lands mid-copy indexes a truncated file: TagLib reads garbage (or nothing), and the row

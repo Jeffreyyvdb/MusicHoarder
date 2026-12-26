@@ -66,7 +66,7 @@ public static class NavidromeLikeMatcher
             return null;
 
         var rel = Path.GetRelativePath(baseDirectory, absolutePath);
-        if (string.IsNullOrEmpty(rel) || rel.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(rel))
+        if (string.IsNullOrEmpty(rel) || rel == ".." || rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(rel))
             return null;
 
         return NormalizePath(rel);

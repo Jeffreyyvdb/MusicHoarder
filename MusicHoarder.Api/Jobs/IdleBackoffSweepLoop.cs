@@ -15,6 +15,7 @@ public static class IdleBackoffSweepLoop
     /// <param name="sweep">Runs one sweep and returns whether it found work.</param>
     /// <param name="onSweepFailed">Receives a sweep's exception; the loop then backs off as if the sweep were idle.</param>
     /// <param name="ct">Ends the loop.</param>
+    /// <param name="onWaiting">Receives the delay chosen after each sweep, before the wait for the next one.</param>
     /// <param name="delay">Seam for tests; defaults to <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.</param>
     public static async Task RunAsync(
         TimeSpan initialDelay,
@@ -23,7 +24,8 @@ public static class IdleBackoffSweepLoop
         Func<CancellationToken, Task<bool>> sweep,
         Action<Exception> onSweepFailed,
         CancellationToken ct,
-        Func<TimeSpan, CancellationToken, Task>? delay = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null,
+        Action<TimeSpan>? onWaiting = null)
     {
         delay ??= Task.Delay;
 
@@ -50,6 +52,7 @@ public static class IdleBackoffSweepLoop
             }
 
             currentIdle = NextIdleSeconds(active, baseIdle, maxIdle, currentIdle);
+            onWaiting?.Invoke(TimeSpan.FromSeconds(currentIdle));
 
             try { await delay(TimeSpan.FromSeconds(currentIdle), ct); }
             catch (OperationCanceledException) { break; }

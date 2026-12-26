@@ -191,6 +191,9 @@ public sealed class PlaylistExportService(
         try
         {
             var usedFileNames = await LoadLibraryPlaylistFileNamesAsync(ct);
+            // A collection this run could not read keeps its file, so no other may take its name.
+            usedFileNames.UnionWith(await LoadOtherExportFileNamesAsync(
+                [.. prepared.Select(c => c.SubscriptionId), .. confirmedMissing.Select(m => m.Id)], ct));
 
             foreach (var missing in confirmedMissing)
             {
@@ -209,21 +212,33 @@ public sealed class PlaylistExportService(
                 // unlocked preparation must not recreate its row or leave an orphaned .m3u8 on disk.
                 var activeSubscriptionIds = await LoadActiveSubscriptionIdsAsync(ct);
 
-                foreach (var collection in prepared)
+                // Old files go last and only when nothing was written there: names can move between collections.
+                var written = new HashSet<string>(StringComparer.Ordinal);
+                var replaced = new List<string>();
+                try
                 {
-                    ct.ThrowIfCancellationRequested();
-                    if (!activeSubscriptionIds.Contains(collection.SubscriptionId))
+                    foreach (var collection in prepared)
                     {
-                        logger.LogInformation(
-                            "Skipping export for {Name} ({SubscriptionId}): unsubscribed during preparation",
-                            collection.Name, collection.SubscriptionId);
-                        continue;
-                    }
+                        ct.ThrowIfCancellationRequested();
+                        if (!activeSubscriptionIds.Contains(collection.SubscriptionId))
+                        {
+                            logger.LogInformation(
+                                "Skipping export for {Name} ({SubscriptionId}): unsubscribed during preparation",
+                                collection.Name, collection.SubscriptionId);
+                            continue;
+                        }
 
-                    var (total, matched, summary) = await CommitCollectionAsync(collection, playlistsDir, usedFileNames, ct);
-                    totalTracks += total;
-                    matchedTracks += matched;
-                    summaries.Add(summary);
+                        var (total, matched, summary) = await CommitCollectionAsync(collection, playlistsDir, usedFileNames, replaced, ct);
+                        written.Add(summary.FilePath);
+                        totalTracks += total;
+                        matchedTracks += matched;
+                        summaries.Add(summary);
+                    }
+                }
+                finally
+                {
+                    foreach (var path in replaced.Where(path => !written.Contains(path)))
+                        PlaylistFolder.TryDelete(path, playlistsDir, logger);
                 }
             }
         }
@@ -282,7 +297,18 @@ public sealed class PlaylistExportService(
             row.UpdatedAtUtc = now;
         }
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // Another request subscribed the same collection first.
+            db.Entry(row).State = EntityState.Detached;
+            row = await db.ExportedPlaylists
+                .IgnoreQueryFilters()
+                .FirstAsync(e => e.OwnerUserId == ownerId && e.Kind == kind && e.SpotifyPlaylistId == normalizedId, ct);
+        }
         return row;
     }
 
@@ -314,7 +340,7 @@ public sealed class PlaylistExportService(
             return false;
 
         if (playlistsDir is not null)
-            TryDeletePlaylistFile(row.FilePath, playlistsDir);
+            PlaylistFolder.TryDelete(row.FilePath, playlistsDir, logger);
         db.ExportedPlaylists.Remove(row);
         await db.SaveChangesAsync(ct);
         return true;
@@ -380,6 +406,20 @@ public sealed class PlaylistExportService(
         return new HashSet<string>(paths.Select(Path.GetFileName).OfType<string>(), StringComparer.OrdinalIgnoreCase);
     }
 
+    private async Task<List<string>> LoadOtherExportFileNamesAsync(List<int> subscriptionIds, CancellationToken ct)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        var ownerId = ownerLookup.OwnerUserId;
+        var paths = await db.ExportedPlaylists
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(e => e.OwnerUserId == ownerId && !subscriptionIds.Contains(e.Id))
+            .Select(e => e.FilePath)
+            .ToListAsync(ct);
+        return paths.Select(Path.GetFileName).Where(name => !string.IsNullOrEmpty(name)).ToList()!;
+    }
+
     private async Task<HashSet<int>> LoadActiveSubscriptionIdsAsync(CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
@@ -436,13 +476,14 @@ public sealed class PlaylistExportService(
         List<M3uEntry> Entries);
 
     private async Task<(int Total, int Matched, ExportedPlaylistSummary Summary)> CommitCollectionAsync(
-        PreparedCollection collection, string playlistsDir, HashSet<string> usedFileNames, CancellationToken ct)
+        PreparedCollection collection, string playlistsDir, HashSet<string> usedFileNames, List<string> replaced, CancellationToken ct)
     {
         var fileName = BuildUniqueFileName(collection, usedFileNames);
         var filePath = Path.Combine(playlistsDir, fileName);
 
         await writer.WriteAsync(filePath, playlistsDir, collection.Entries, ct);
-        await UpsertRowAsync(collection, filePath, collection.SpotifyTrackTotal, collection.Entries.Count, ct);
+        if (await UpsertRowAsync(collection, filePath, collection.SpotifyTrackTotal, collection.Entries.Count, ct) is { } oldPath)
+            replaced.Add(oldPath);
 
         logger.LogInformation(
             "Exported playlist {Name}: {Matched}/{Total} tracks → {Path}",
@@ -547,7 +588,8 @@ public sealed class PlaylistExportService(
         return rows.ToDictionary(r => r.Id);
     }
 
-    private async Task UpsertRowAsync(PreparedCollection collection, string filePath, int total, int matched, CancellationToken ct)
+    /// <summary>Records the export and returns the collection's previous file when it now has another.</summary>
+    private async Task<string?> UpsertRowAsync(PreparedCollection collection, string filePath, int total, int matched, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -559,13 +601,12 @@ public sealed class PlaylistExportService(
             .FirstOrDefaultAsync(e => e.Id == collection.SubscriptionId && e.OwnerUserId == ownerId, ct);
 
         if (row is null)
-            return;
+            return null;
 
-        if (!string.IsNullOrEmpty(row.FilePath) && !string.Equals(row.FilePath, filePath, StringComparison.Ordinal))
-        {
-            // The collection was renamed on Spotify (same id, new sanitized filename): drop the old file.
-            TryDeletePlaylistFile(row.FilePath, Path.GetDirectoryName(filePath));
-        }
+        // The collection was renamed on Spotify: same id, new file name.
+        var oldPath = string.IsNullOrEmpty(row.FilePath) || string.Equals(row.FilePath, filePath, StringComparison.Ordinal)
+            ? null
+            : row.FilePath;
 
         row.Name = collection.Name;
         row.FilePath = filePath;
@@ -575,45 +616,15 @@ public sealed class PlaylistExportService(
         row.UpdatedAtUtc = now;
 
         await db.SaveChangesAsync(ct);
+        return oldPath;
     }
 
-    // Only ever delete files that live inside the playlists directory — never follow a stale absolute
-    // path out of the managed folder.
-    private void TryDeletePlaylistFile(string? filePath, string? playlistsDir)
-    {
-        if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(playlistsDir))
-            return;
-        try
-        {
-            var full = Path.GetFullPath(filePath);
-            var dir = Path.GetFullPath(playlistsDir);
-            if (!full.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                return;
-            if (File.Exists(full))
-                File.Delete(full);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to delete playlist file {Path}", filePath);
-        }
-    }
-
-    private string? ResolvePlaylistsDir()
-    {
-        var opts = options.Value;
-        if (string.IsNullOrWhiteSpace(opts.DestinationDirectory))
-            return null;
-        var folderName = string.IsNullOrWhiteSpace(opts.PlaylistsFolderName) ? "Playlists" : opts.PlaylistsFolderName;
-        return Path.Combine(opts.DestinationDirectory, folderName);
-    }
+    private string? ResolvePlaylistsDir() => PlaylistFolder.Resolve(options.Value);
 
     private static string BuildUniqueFileName(PreparedCollection collection, HashSet<string> used)
     {
-        var baseName = DestinationPathResolver.Sanitize(collection.Name).Trim();
-        if (baseName.Length == 0)
-            baseName = collection.Kind == ExportedPlaylistKind.LikedSongs ? "Liked Songs" : "Playlist";
-        if (baseName.Length > 100)
-            baseName = baseName[..100].Trim();
+        var baseName = PlaylistFolder.FileStem(
+            collection.Name, collection.Kind == ExportedPlaylistKind.LikedSongs ? "Liked Songs" : "Playlist");
 
         var candidate = baseName;
         // Disambiguate collisions deterministically with a short slice of the Spotify playlist id.

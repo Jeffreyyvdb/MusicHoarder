@@ -84,6 +84,8 @@ public sealed class NavidromeLikeSyncBackgroundService(
                 if (!await IsActiveAsync(ct))
                     continue; // config or runtime module toggle may flip at runtime; drain quietly when off
 
+                // First, so a like toggled again while this push is on its way is queued again.
+                channel.MarkProcessed(songId);
                 using var scope = scopeFactory.CreateScope();
                 var reconciler = scope.ServiceProvider.GetRequiredService<NavidromeLikeReconciler>();
                 await reconciler.PushSongAsync(songId, ct);
@@ -95,10 +97,6 @@ public sealed class NavidromeLikeSyncBackgroundService(
             catch (Exception ex)
             {
                 logger.LogError(ex, "Navidrome like push failed for song {SongId}", songId);
-            }
-            finally
-            {
-                channel.MarkProcessed(songId);
             }
         }
     }

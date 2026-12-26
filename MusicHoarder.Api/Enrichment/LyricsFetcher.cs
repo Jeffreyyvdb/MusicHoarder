@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 
@@ -9,7 +10,8 @@ namespace MusicHoarder.Api.Enrichment;
 /// kept as fallback while any later synced-capable provider (e.g. Apple Music after LRCLIB) is still
 /// asked for synced lyrics. Returns <see cref="LyricsFetchOutcome.NoneEnabled"/> when no eligible
 /// provider is turned on so callers avoid poisoning songs with <see cref="LyricsStatus.NotFound"/>
-/// cooldowns.
+/// cooldowns. A provider that throws does not stop the others; its error is thrown when none of them
+/// found anything, since "no lyrics anywhere" is then not known.
 /// </summary>
 public sealed class LyricsFetcher(
     IEnumerable<ILyricsProvider> providers,
@@ -31,6 +33,7 @@ public sealed class LyricsFetcher(
 
         LyricsResult? bestPlain = null;
         LyricsResult? bestNonAnswer = null;
+        ExceptionDispatchInfo? failure = null;
 
         foreach (var provider in eligible)
         {
@@ -39,7 +42,16 @@ public sealed class LyricsFetcher(
             if (bestPlain is not null && !provider.SupportsSyncedLyrics)
                 continue;
 
-            var result = await provider.FetchLyricsAsync(song, ct).ConfigureAwait(false);
+            LyricsResult? result;
+            try
+            {
+                result = await provider.FetchLyricsAsync(song, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(ex);
+                continue;
+            }
             if (result is null)
                 continue;
 
@@ -58,6 +70,9 @@ public sealed class LyricsFetcher(
                 bestNonAnswer ??= result;
         }
 
-        return LyricsFetchOutcome.Answered(bestPlain ?? bestNonAnswer);
+        var best = bestPlain ?? bestNonAnswer;
+        if (best is null)
+            failure?.Throw();
+        return LyricsFetchOutcome.Answered(best);
     }
 }
