@@ -14,6 +14,7 @@ import {
   pipelineStateAnnouncement,
   qualityListAnnouncement,
   quoteJumpAnnouncement,
+  sleepTimerAnnouncement,
   videoSkipAnnouncement,
   videoVolumeAnnouncement,
   wishlistFilterAnnouncement,
@@ -214,5 +215,10 @@ describe('announcement copy for video, quality, history, albums and people', () 
 
     expect(peoplePickerStatusAnnouncement('sam', 1, 8)).toBe('1 person matching "sam".');
     expect(peoplePickerStatusAnnouncement('al', 3, 8)).toBe('3 people matching "al".');
+
+    expect(sleepTimerAnnouncement('duration', 900)).toBe('Sleep timer: pausing in 15:00.');
+    expect(sleepTimerAnnouncement('duration', 3665)).toBe('Sleep timer: pausing in 1:01:05.');
+    expect(sleepTimerAnnouncement('end_of_track', 0)).toBe('Sleep timer: pausing at end of track.');
+    expect(sleepTimerAnnouncement('off', 0)).toBe('Sleep timer cancelled.');
   });
 });
