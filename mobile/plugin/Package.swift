@@ -46,7 +46,12 @@ let package = Package(
         ),
         .testTarget(
             name: "NativeAudioPluginTests",
-            dependencies: ["NativeAudioPlugin", "OfflineMusic", "WidgetBridge"],
+            dependencies: [
+                "NativeAudioPlugin",
+                "OfflineMusic",
+                "WidgetBridge",
+                .product(name: "Capacitor", package: "capacitor-ios")
+            ],
             path: "ios/Tests/NativeAudioPluginTests"
         )
     ]

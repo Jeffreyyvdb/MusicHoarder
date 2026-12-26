@@ -4,7 +4,7 @@
   import { toast } from 'svelte-sonner';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { keepOpenForToasts } from '#lib/components/ui/sonner/index.ts';
+  import { keepOpenForToasts } from '#lib/components/ui/sonner/keep-open.ts';
   import {
     fetchPlaylistCollaborators,
     type LibraryPlaylist,
@@ -220,7 +220,7 @@
                     void handleInvite();
                   }
                 }}
-                class="border-input bg-background/60 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring h-10 w-full rounded-lg border px-3 text-sm outline-hidden focus-visible:ring-2 disabled:opacity-50"
+                class="border-control-border bg-background/60 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring h-10 w-full rounded-lg border px-3 text-sm outline-hidden focus-visible:ring-2 disabled:opacity-50"
               />
 
               {#if showSuggestions && filteredEligible.length > 0}
@@ -278,7 +278,7 @@
             <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading collaborators…
           </p>
         {:else if loadError && !details}
-          <p class="text-destructive py-4 text-sm">{loadError}</p>
+          <p class="text-destructive-text py-4 text-sm">{loadError}</p>
         {:else}
           <div
             class="border-border bg-background/40 divide-border divide-y overflow-hidden rounded-xl border"
@@ -365,7 +365,7 @@
               busy={leaving}
               disabled={!online}
               onclick={() => void handleLeave()}
-              class="text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10 w-full gap-2"
+              class="text-destructive-text hover:text-destructive-text border-destructive/30 hover:bg-destructive/10 w-full gap-2"
             >
               {#if leaving}
                 <Loader2 class="size-4 animate-spin" aria-hidden="true" />

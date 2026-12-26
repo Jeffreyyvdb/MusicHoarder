@@ -30,6 +30,7 @@
     desktopListClass?: string;
     desktopListInnerClass?: string;
     queueContainer?: HTMLElement | null;
+    listScroller?: HTMLElement | null;
     queueList: Snippet<[openRow: OpenRow]>;
     queueStates: Snippet;
     compactListMore?: Snippet;
@@ -61,6 +62,7 @@
     desktopListClass,
     desktopListInnerClass = 'p-1.5',
     queueContainer = $bindable<HTMLElement | null>(null),
+    listScroller = $bindable<HTMLElement | null>(null),
     queueList,
     queueStates,
     compactListMore,
@@ -75,11 +77,12 @@
   const position = $derived(selection.position);
 
   // The phone's list unmounts while a detail is pushed; put it back where it was on return.
-  let listScroller = $state<HTMLElement | null>(null);
   let listScrollTop = 0;
   $effect(() => {
     const el = listScroller;
-    if (el && listScrollTop > 0) requestAnimationFrame(() => (el.scrollTop = listScrollTop));
+    if (compact && !hasSelection && el && listScrollTop > 0) {
+      requestAnimationFrame(() => (el.scrollTop = listScrollTop));
+    }
   });
   // Each item opens at its top: the chevrons and an auto-advance reuse the same scroller.
   let detailScroller = $state<HTMLElement | null>(null);
@@ -202,7 +205,10 @@
           aria-label={listLabel}
           class="border-separator bg-surface-sunken flex min-h-0 flex-col border-r"
         >
-          <ScrollArea class={cn('min-h-0 flex-1', desktopListClass)}>
+          <ScrollArea
+            bind:viewportRef={listScroller}
+            class={cn('min-h-0 flex-1', desktopListClass)}
+          >
             <div class={desktopListInnerClass}>
               {#if loading}
                 {@render queueStates()}

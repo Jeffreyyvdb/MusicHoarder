@@ -12,6 +12,7 @@
   } from '@lucide/svelte';
   import { page } from '$app/state';
   import { canEditLibrary, isAdmin } from '#lib/auth/capabilities.ts';
+  import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from '#lib/api-client.ts';
@@ -60,6 +61,13 @@
   import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
+  import InboxVirtualList from './InboxVirtualList.svelte';
+  import {
+    flattenTagReviewGroups,
+    inboxAlbumHeaderHeight,
+    inboxRowHeight,
+    type TagReviewVirtualItem
+  } from './virtual-window';
   import { reviewSongToPlayerSong } from './inbox-preview';
   import { QueueSelection } from './queue-selection.svelte';
   import { publishQueueCount } from './queue-count.svelte';
@@ -141,6 +149,21 @@
   let bulkConfirming = false;
   let bulkThreshold = $state(0.9);
   let queueContainer = $state<HTMLElement | null>(null);
+  let listScroller = $state<HTMLElement | null>(null);
+  let virtualList = $state<{
+    scrollToKey: (
+      key: string | number,
+      opts?: { align?: 'nearest' | 'start' | 'center' }
+    ) => boolean;
+  } | null>(null);
+  let typeScale = $state(dynamicTypeScale());
+  $effect(() => {
+    const onChange = () => (typeScale = dynamicTypeScale());
+    window.addEventListener(DYNAMIC_TYPE_CHANGE, onChange);
+    return () => window.removeEventListener(DYNAMIC_TYPE_CHANGE, onChange);
+  });
+  const rowH = $derived(inboxRowHeight(compact, typeScale));
+  const albumHeaderH = $derived(inboxAlbumHeaderHeight(compact, typeScale));
   const queueFocus = new QueueFocus({
     container: () => queueContainer,
     items: () => orderedIds
@@ -171,7 +194,7 @@
 
   // Render-only grouping of the flat queue by album (artist + album), biggest group
   // first so the largest batches surface at the top. Pure $derived — writes no state.
-  type AlbumGroup = { key: string; album: string; artist: string; items: ApiSong[] };
+  type AlbumGroup = { key: string; album: string; artist: string; items: ReviewQueueSong[] };
   const grouped = $derived.by<AlbumGroup[]>(() => {
     const map = new Map<string, AlbumGroup>();
     for (const t of tracks) {
@@ -184,6 +207,10 @@
     }
     return [...map.values()].sort((a, b) => b.items.length - a.items.length);
   });
+  const flatItems = $derived(flattenTagReviewGroups(grouped));
+  function itemHeightOf(item: TagReviewVirtualItem<ReviewQueueSong>): number {
+    return item.kind === 'header' ? albumHeaderH : rowH;
+  }
   // The order the list shows, which is the order "next", the chevrons and "3 of 57" follow.
   const orderedIds = $derived(grouped.flatMap((g) => g.items.map((t) => t.id)));
 
@@ -290,6 +317,20 @@
     });
   });
 
+  // Keep the selected row mounted and scrolled into view for deep links (?song=), keyboard
+  // navigation, and auto-advance across large virtualized queues.
+  let initialScrolled = false;
+  $effect(() => {
+    const id = selectedId;
+    const list = virtualList;
+    const count = flatItems.length;
+    if (id == null || !list || count === 0) return;
+    untrack(() => {
+      list.scrollToKey(id, { align: initialScrolled ? 'nearest' : 'center' });
+      initialScrolled = true;
+    });
+  });
+
   function pickCandidate(c: ReviewCandidate) {
     const id = selectedTrack?.id;
     if (id == null) return;
@@ -386,8 +427,12 @@
   // desktop shows the first remaining row.
   function advanceAfter(id: number, removed: boolean) {
     const next = nextAfterDecision(id, orderedIds, (c) => c !== id && !decisions[c]);
-    if (next != null) selection.select(next);
-    else if (removed || compact) selection.select(null);
+    if (next != null) {
+      selection.select(next);
+      virtualList?.scrollToKey(next);
+    } else if (removed || compact) {
+      selection.select(null);
+    }
   }
 
   async function handleAccept() {
@@ -513,7 +558,9 @@
     if (pool.length === 0) return;
     const idx = pool.findIndex((id) => id === selectedId);
     const next = Math.max(0, Math.min(pool.length - 1, (idx < 0 ? 0 : idx) + delta));
-    selection.select(pool[next]);
+    const nextId = pool[next];
+    selection.select(nextId);
+    virtualList?.scrollToKey(nextId);
   }
 
   // Keyboard (desktop): ⇧A accept · S skip · ⇧R reject · ←/→ nav. Ignore while typing.
@@ -586,31 +633,68 @@
 {/snippet}
 
 {#snippet queueList(openRow: (event: MouseEvent, id: number) => void)}
-  {#each grouped as group, gi (group.key)}
-    <!-- A labelled group, not a <section>: a named section is a region landmark, and ten albums
-         of them crowded VoiceOver's Landmarks rotor. -->
-    <div role="group" aria-labelledby="{listUid}-album-{gi}">
-      <!-- Sticky album header: below the phone's nav bar, at the top of the desktop pane. -->
+  <InboxVirtualList
+    bind:this={virtualList}
+    items={flatItems}
+    getKey={(item) => item.key}
+    itemHeight={itemHeightOf}
+    scrollEl={listScroller}
+    listLabel="Tracks awaiting review"
+    stickyHeaderHeight={albumHeaderH}
+  >
+    {#snippet stickyHeader(activeItem)}
+      <!-- Sticky active album header: mirrors the current group at the top of the scroller
+           without duplicating height (negative bottom margin overlays the in-list header slot). -->
       <div
-        id="{listUid}-album-{gi}"
+        aria-hidden="true"
+        data-sticky-album-header=""
+        style="height: {albumHeaderH}px; margin-bottom: -{albumHeaderH}px;"
         class="bg-background md:bg-surface-sunken text-footnote md:text-nav-xs sticky top-[var(--mh-navbar-h,0px)] z-10 flex items-baseline gap-2 px-4 pt-4 pb-1 md:top-0 md:px-2.5 md:pt-1.5 md:pb-1.5 md:leading-4"
       >
         <div class="min-w-0 flex-1 truncate">
-          <span class="font-semibold">{group.album}</span>
-          <span class="text-muted-foreground"> · {group.artist}</span>
+          <span class="font-semibold">{activeItem.album}</span>
+          <span class="text-muted-foreground"> · {activeItem.artist}</span>
         </div>
-        <span class="text-muted-foreground shrink-0 tabular-nums">{group.items.length}</span>
+        <span class="text-muted-foreground shrink-0 tabular-nums">{activeItem.count}</span>
       </div>
-      <div>
-        {#each group.items as track (track.id)}
-          {@const r = reasonFor(track)}
-          {@const info = rowOriginal(track)}
-          {@const decided = decisions[track.id] != null}
+    {/snippet}
+
+    {#snippet row(item, _index, top, height)}
+      {#if item.kind === 'header'}
+        <!-- A labelled group, not a <section>: a named section is a region landmark, and ten albums
+             of them crowded VoiceOver's Landmarks rotor. -->
+        <div
+          role="group"
+          aria-labelledby="{listUid}-album-{item.groupIndex}"
+          style="top: {top}px; height: {height}px;"
+          class="bg-background md:bg-surface-sunken text-footnote md:text-nav-xs absolute inset-x-0 flex items-baseline gap-2 px-4 pt-4 pb-1 md:px-2.5 md:pt-1.5 md:pb-1.5 md:leading-4"
+        >
+          <div id="{listUid}-album-{item.groupIndex}" class="min-w-0 flex-1 truncate">
+            <span class="font-semibold">{item.album}</span>
+            <span class="text-muted-foreground"> · {item.artist}</span>
+          </div>
+          <span class="text-muted-foreground shrink-0 tabular-nums">{item.count}</span>
+        </div>
+      {:else}
+        {@const track = item.track}
+        {@const r = reasonFor(track)}
+        {@const info = rowOriginal(track)}
+        {@const decided = decisions[track.id] != null}
+        <div
+          role="listitem"
+          aria-setsize={orderedIds.length}
+          aria-posinset={item.trackIndex + 1}
+          style="top: {top}px; height: {height}px;"
+          class="absolute inset-x-0 md:pb-0.5"
+        >
           <InboxQueueRow
             href={selection.href(track.id)}
             onclick={(e) => openRow(e, track.id)}
             selected={selectedId === track.id}
             {compact}
+            eager
+            virtual
+            lastInGroup={item.isLastInGroup}
             cover={{
               artist: track.artist ?? 'Unknown',
               title: info.title,
@@ -629,10 +713,10 @@
               </span>
             {/snippet}
           </InboxQueueRow>
-        {/each}
-      </div>
-    </div>
-  {/each}
+        </div>
+      {/if}
+    {/snippet}
+  </InboxVirtualList>
 {/snippet}
 
 {#snippet listMore()}
@@ -709,6 +793,7 @@
 
 <InboxQueueShell
   bind:queueContainer
+  bind:listScroller
   {compact}
   {loading}
   hasSelection={selectedTrack != null && banner != null && original != null && guess != null}

@@ -1,22 +1,14 @@
-<script module lang="ts">
+<script lang="ts">
   import type { AlbumSummary, ApiSong, PaletteArtistSummary } from '#lib/api-client.ts';
   import {
     albumSearchFields,
-    createPaletteSearchCaches,
     getPaletteArtistSummaries,
     indexPaletteArtists,
+    paletteSearchCaches,
     playlistSearchFields,
     trackSearchFields,
     warmPaletteSearchCache
   } from '#lib/components/command-palette-search.ts';
-
-  // Per-row search entry caches for playlists, tracks, and albums (object-identity WeakMaps), plus
-  // a string-keyed normalized-label cache for artists so unchanged artist names survive `builtSongs`
-  // refreshes without repeating Unicode normalization.
-  const paletteSearchCaches = createPaletteSearchCaches();
-</script>
-
-<script lang="ts">
   import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -27,8 +19,10 @@
     Cpu,
     FlaskConical,
     Globe,
+    Keyboard,
     Link,
     Loader2,
+    Search,
     Settings,
     SlidersHorizontal,
     Sparkles,
@@ -53,6 +47,7 @@
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { sectionHref } from '#lib/components/settings/sections.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
+  import { shortcutHelp } from '#lib/stores/shortcut-help.svelte.ts';
   import { parseMusicLink } from '#lib/music-link.ts';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
@@ -60,6 +55,7 @@
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { indexForSearch, rankBySearch, searchTerms } from '#lib/search/match.ts';
+  import { MAX_RECENT, recentSearches } from '#lib/search/recent-searches.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { glassOverlay } from '#lib/glass/glass-overlay.svelte.ts';
   import { toast } from 'svelte-sonner';
@@ -332,6 +328,16 @@
     ],
     (a) => [a.label, a.keywords]
   );
+  const shortcutHelpActionIndex = indexForSearch(
+    [
+      {
+        id: 'keyboard-shortcuts',
+        label: 'Keyboard shortcuts',
+        keywords: 'keyboard shortcuts hotkeys keybindings keys help'
+      }
+    ],
+    (a) => [a.label, a.keywords]
+  );
 
   // A query is its terms: every term has to be found, in any field and in any order, over text
   // folded to letters and digits. That is what makes "best friend with fall out" find
@@ -347,6 +353,9 @@
   const detectedLink = $derived(canSearchCatalog ? parseMusicLink(query) : null);
   const matchesAddLink = $derived(
     canSearchCatalog && !detectedLink && hasQuery && rankBySearch(actionIndex, terms, 1).length > 0
+  );
+  const matchesShortcutHelp = $derived(
+    hasQuery && rankBySearch(shortcutHelpActionIndex, terms, 1).length > 0
   );
   // The easter egg (#lib/hardware): a whole-query secret phrase reveals the hardware skin's switch.
   // Phones have no arrow keys for the Konami code, and search is where they type.
@@ -396,6 +405,12 @@
       libraryTracks.length > 0
   );
 
+  // The Search page has the same results with room for them, and the catalog's among them. First, so
+  // Enter goes there; not offered when it would have nothing more to show.
+  const offersSearchPage = $derived(
+    hasQuery && !secret && !loopingCommand && !detectedLink && (hasLibraryResults || offersCatalog)
+  );
+
   const statusMessage = $derived(
     commandPaletteStatus({
       open: dialogOpen,
@@ -409,6 +424,7 @@
         matchesShowPlayer ||
         Boolean(detectedLink) ||
         matchesAddLink ||
+        matchesShortcutHelp ||
         secret ||
         Boolean(loopingCommand) ||
         hasLibraryResults ||
@@ -432,22 +448,8 @@
   // Suggestions, not the whole map: recent searches, recently played tracks and a short "Go to"
   // (the tab roots and Settings). Listing every destination here only repeated the tab bar and the
   // hubs; typing still finds any page ("Pages" below).
-  // Per account: the next one signed in here must not see what this one searched for.
-  const RECENT_KEY = `mh:palette-recent:${untrack(() => page.data.user?.id) ?? ''}`;
-  const MAX_RECENT = 5;
-  function readRecent(): string[] {
-    try {
-      const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(RECENT_KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed)
-        ? parsed.filter((q) => typeof q === 'string').slice(0, MAX_RECENT)
-        : [];
-    } catch {
-      return [];
-    }
-  }
-  // Per viewer and per browser — a convenience, so a blocked storage just starts empty.
-  let recentSearches = $state<string[]>(readRecent());
+  const userId = $derived(page.data.user?.id ?? '');
+  const recent = $derived(recentSearches.of(userId));
   // A search counts once the typing pauses. How many results it had, never what was typed.
   $effect(() => {
     if (!dialogOpen || !query.trim() || secret || loopingCommand || loading) return;
@@ -465,17 +467,7 @@
   });
 
   function rememberSearch() {
-    const term = query.trim();
-    if (!term) return;
-    recentSearches = [
-      term,
-      ...recentSearches.filter((q) => q.toLowerCase() !== term.toLowerCase())
-    ].slice(0, MAX_RECENT);
-    try {
-      localStorage.setItem(RECENT_KEY, JSON.stringify(recentSearches));
-    } catch {
-      /* not remembered */
-    }
+    recentSearches.remember(userId, query);
   }
 
   const recentlyPlayed = $derived.by(() => {
@@ -514,6 +506,11 @@
   function openAddFromLink(initialUrl?: string) {
     dismiss();
     addLinkDialog.open(initialUrl ? { initialUrl } : undefined);
+  }
+
+  function openShortcutHelp() {
+    dismiss();
+    shortcutHelp.setOpen(true);
   }
 
   function restorePlayer() {
@@ -661,6 +658,24 @@
           </Command.Group>
         {/if}
 
+        {#if offersSearchPage && !catalogShown}
+          <Command.Group>
+            <Command.Item
+              data-ui="CommandPalette: Search page"
+              value="search-page"
+              onSelect={() => navigate(`/search?q=${encodeURIComponent(query.trim())}`)}
+            >
+              <Search class="text-muted-foreground" />
+              <span class="min-w-0 flex-1 truncate">Search for “{query.trim()}”</span>
+              <kbd
+                class="text-muted-foreground text-footnote hidden shrink-0 pl-3 font-sans md:inline md:text-xs"
+              >
+                ↵
+              </kbd>
+            </Command.Item>
+          </Command.Group>
+        {/if}
+
         <!-- Asked for, so first: the library groups below stay where they were. -->
         {#if catalogShown && catalogQuery}
           <CatalogPaletteResults
@@ -676,25 +691,38 @@
           />
         {/if}
 
-        {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !libraryLoadError && !offersCatalog}
+        {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !matchesShortcutHelp && !hasLibraryResults && navMatches.length === 0 && !loading && !libraryLoadError && !offersCatalog}
           <Command.Empty class="max-md:text-body text-muted-foreground">
             No results for “{query}”.
           </Command.Empty>
         {/if}
 
-        {#if matchesAddLink}
+        {#if matchesAddLink || matchesShortcutHelp}
           <Command.Group heading="Actions">
-            <Command.Item value="action-add-from-link" onSelect={() => openAddFromLink()}>
-              <Link class="text-muted-foreground" />
-              <span class="min-w-0 flex-1 truncate">Add from link…</span>
-            </Command.Item>
+            {#if matchesAddLink}
+              <Command.Item value="action-add-from-link" onSelect={() => openAddFromLink()}>
+                <Link class="text-muted-foreground" />
+                <span class="min-w-0 flex-1 truncate">Add from link…</span>
+              </Command.Item>
+            {/if}
+            {#if matchesShortcutHelp}
+              <Command.Item value="action-keyboard-shortcuts" onSelect={openShortcutHelp}>
+                <Keyboard class="text-muted-foreground" />
+                <span class="min-w-0 flex-1 truncate">Keyboard shortcuts</span>
+                <kbd
+                  class="text-muted-foreground text-footnote hidden shrink-0 pl-3 font-sans md:inline md:text-xs"
+                >
+                  ?
+                </kbd>
+              </Command.Item>
+            {/if}
           </Command.Group>
         {/if}
 
         {#if !hasQuery}
-          {#if recentSearches.length > 0}
+          {#if recent.length > 0}
             <Command.Group heading="Recent searches">
-              {#each recentSearches as term (term)}
+              {#each recent as term (term)}
                 <Command.Item
                   data-ui="CommandPalette: Recent search"
                   value={`recent-${term}`}

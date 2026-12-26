@@ -122,6 +122,19 @@ describe('createTrackSelection', () => {
     expect(selection.isSelected(1)).toBe(true);
   });
 
+  it('stays in selection mode when every track is deselected, until it is cleared', () => {
+    const songs = [makeSong(1), makeSong(2)];
+    const selection = createTrackSelection({ tracks: () => songs });
+
+    selection.selectAll();
+    selection.selectNone();
+    expect(selection.count).toBe(0);
+    expect(selection.active).toBe(true);
+
+    selection.clear();
+    expect(selection.active).toBe(false);
+  });
+
   it('handles Cmd+A / Ctrl+A up to the 1000-track batch limit and Escape to clear', () => {
     const announceSpy = vi.spyOn(liveAnnouncer, 'announce').mockImplementation(() => true);
     const onBeforeEscapeClear = vi.fn();
@@ -135,7 +148,8 @@ describe('createTrackSelection', () => {
     expect(selection.handleKeydown(cmdA)).toBe(true);
     expect(cmdA.preventDefault).toHaveBeenCalled();
     expect(selection.count).toBe(MAX_TRACK_SELECTION);
-    expect(selection.allSelected).toBe(true);
+    expect(selection.atLimit).toBe(true);
+    expect(selection.allSelected).toBe(false);
     expect(announceSpy).toHaveBeenLastCalledWith(
       '1,000 tracks selected (maximum batch size).',
       expect.objectContaining({ channel: 'track-selection' })
@@ -146,6 +160,100 @@ describe('createTrackSelection', () => {
     expect(onBeforeEscapeClear).toHaveBeenCalledTimes(1);
     expect(selection.active).toBe(false);
     expect(selection.count).toBe(0);
+    expect(selection.atLimit).toBe(false);
+    expect(selection.allSelected).toBe(false);
+  });
+
+  it('distinguishes full list selection from capped selection at MAX_TRACK_SELECTION', () => {
+    vi.spyOn(liveAnnouncer, 'announce').mockImplementation(() => true);
+
+    // List smaller than MAX_TRACK_SELECTION: selectAll() sets allSelected=true, atLimit=false.
+    const smallSongs = Array.from({ length: 3 }, (_, i) => makeSong(i + 1));
+    const smallSelection = createTrackSelection({ tracks: () => smallSongs });
+    expect(smallSelection.allSelected).toBe(false);
+    expect(smallSelection.atLimit).toBe(false);
+
+    smallSelection.selectAll();
+    expect(smallSelection.count).toBe(3);
+    expect(smallSelection.allSelected).toBe(true);
+    expect(smallSelection.atLimit).toBe(false);
+
+    // List equal to MAX_TRACK_SELECTION: selectAll() sets both allSelected=true and atLimit=true.
+    const exactSongs = Array.from({ length: MAX_TRACK_SELECTION }, (_, i) => makeSong(i + 1));
+    const exactSelection = createTrackSelection({ tracks: () => exactSongs });
+    exactSelection.selectAll();
+    expect(exactSelection.count).toBe(MAX_TRACK_SELECTION);
+    expect(exactSelection.allSelected).toBe(true);
+    expect(exactSelection.atLimit).toBe(true);
+
+    // List above MAX_TRACK_SELECTION (1,500 tracks): selectAll() caps at 1,000 with allSelected=false, atLimit=true.
+    const largeSongs = Array.from({ length: 1500 }, (_, i) => makeSong(i + 1));
+    const largeSelection = createTrackSelection({ tracks: () => largeSongs });
+    largeSelection.selectAll();
+    expect(largeSelection.count).toBe(MAX_TRACK_SELECTION);
+    expect(largeSelection.atLimit).toBe(true);
+    expect(largeSelection.allSelected).toBe(false);
+    expect(largeSelection.isSelected(1000)).toBe(true);
+    expect(largeSelection.isSelected(1001)).toBe(false);
+
+    // Toggling an unselected track beyond the cap is ignored and keeps atLimit=true.
+    largeSelection.toggle(1001, 1000);
+    expect(largeSelection.count).toBe(MAX_TRACK_SELECTION);
+    expect(largeSelection.isSelected(1001)).toBe(false);
+    expect(largeSelection.atLimit).toBe(true);
+    expect(largeSelection.allSelected).toBe(false);
+
+    // Deselecting one track drops below the cap.
+    largeSelection.toggle(1, 0);
+    expect(largeSelection.count).toBe(MAX_TRACK_SELECTION - 1);
+    expect(largeSelection.atLimit).toBe(false);
+    expect(largeSelection.allSelected).toBe(false);
+
+    // Clearing resets both flags.
+    largeSelection.clear();
+    expect(largeSelection.active).toBe(false);
+    expect(largeSelection.count).toBe(0);
+    expect(largeSelection.atLimit).toBe(false);
+    expect(largeSelection.allSelected).toBe(false);
+  });
+
+  it('toggles selection mode and invokes dismiss handoff before clearing active selection', () => {
+    const announceSpy = vi.spyOn(liveAnnouncer, 'announce').mockImplementation(() => true);
+    const events: string[] = [];
+    const songs = [makeSong(1), makeSong(2)];
+    const selection = createTrackSelection({
+      tracks: () => songs,
+      onBeforeEscapeClear: () => {
+        events.push(`handoff:active=${selection.active}:count=${selection.count}`);
+      }
+    });
+
+    // Inactive -> enters selection mode without invoking dismiss handoff.
+    selection.toggleMode();
+    expect(selection.active).toBe(true);
+    expect(selection.count).toBe(0);
+    expect(events).toEqual([]);
+
+    // Active with 0 tracks selected -> runs handoff while still active, then clears.
+    selection.toggleMode();
+    expect(events).toEqual(['handoff:active=true:count=0']);
+    expect(selection.active).toBe(false);
+    expect(selection.count).toBe(0);
+    expect(announceSpy).toHaveBeenLastCalledWith('Selection cleared.', {
+      politeness: 'polite',
+      channel: 'track-selection'
+    });
+
+    // Active with selected tracks -> runs handoff before clearing tracks and mode.
+    selection.toggle(1, 0);
+    selection.toggleMode();
+    expect(events).toEqual(['handoff:active=true:count=0', 'handoff:active=true:count=1']);
+    expect(selection.active).toBe(false);
+    expect(selection.count).toBe(0);
+    expect(announceSpy).toHaveBeenLastCalledWith('Selection cleared.', {
+      politeness: 'polite',
+      channel: 'track-selection'
+    });
   });
 
   it('ignores Cmd+A and Escape when focus is inside a text input', () => {

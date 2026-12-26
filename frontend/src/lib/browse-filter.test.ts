@@ -8,7 +8,12 @@ import {
   isLosslessSong,
   isLossySong
 } from './api/songs';
-import { applyBrowseFilter, browseFilterLabel, parseBrowseFilter } from './browse-filter';
+import {
+  applyBrowseFilter,
+  browseFilterChips,
+  browseFilterLabel,
+  parseBrowseFilter
+} from './browse-filter';
 
 function song(id: number, over: Partial<ApiSong> = {}): ApiSong {
   return {
@@ -155,5 +160,29 @@ describe('browse-filter URL parsing, application, and labeling', () => {
 
     const lossy = parseBrowseFilter(new URLSearchParams('format=lossy'));
     expect(applyBrowseFilter(rows, lossy).map((s) => s.id)).toEqual([2]);
+  });
+
+  it('builds individual removable chips for every active browse facet including unknown year and decade', () => {
+    const allFacets = parseBrowseFilter(
+      new URLSearchParams('artist=Bjork&genre=Electronic&decade=1990s&year=1997&format=lossless')
+    );
+    expect(browseFilterChips(allFacets!)).toEqual([
+      { key: 'artist', label: 'Bjork', ariaLabel: 'Remove artist filter Bjork' },
+      { key: 'genre', label: 'Electronic', ariaLabel: 'Remove genre filter Electronic' },
+      { key: 'decade', label: '1990s', ariaLabel: 'Remove decade filter 1990s' },
+      { key: 'year', label: '1997', ariaLabel: 'Remove year filter 1997' },
+      { key: 'format', label: 'Lossless', ariaLabel: 'Remove format filter Lossless' }
+    ]);
+
+    const unknownYear = parseBrowseFilter(new URLSearchParams('year=unknown'));
+    expect(browseFilterChips(unknownYear!)).toEqual([
+      { key: 'year', label: 'Unknown', ariaLabel: 'Remove year filter Unknown' }
+    ]);
+
+    const unknownDecade = parseBrowseFilter(new URLSearchParams('decade=unknown&format=lossy'));
+    expect(browseFilterChips(unknownDecade!)).toEqual([
+      { key: 'decade', label: 'Unknown', ariaLabel: 'Remove decade filter Unknown' },
+      { key: 'format', label: 'Lossy', ariaLabel: 'Remove format filter Lossy' }
+    ]);
   });
 });

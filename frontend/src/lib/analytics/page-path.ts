@@ -46,6 +46,7 @@ export const PAGE_ROUTES = [
   '/privacy',
   '/quality',
   '/reports',
+  '/search',
   '/settings',
   '/share/:token',
   '/shared-with-me',
