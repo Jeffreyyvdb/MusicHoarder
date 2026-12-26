@@ -84,8 +84,9 @@ trim() {
   printf '%s' "$s"
 }
 
-# Parses `major.minor` from a semver-like string (with optional leading `v` or backticks).
-# Prints "<major> <minor>" on stdout and returns 0, or returns 1 if not semver-like.
+# Parses `major.minor` from a 2-to-4-segment SemVer or PEP 440 version string
+# (with optional leading `v` or backticks).
+# Prints "<major> <minor>" on stdout and returns 0, or returns 1 if not parseable.
 parse_major_minor() {
   local raw="$1"
   local clean
@@ -93,7 +94,7 @@ parse_major_minor() {
   clean="${clean#\`}"
   clean="${clean%\`}"
   clean="${clean#v}"
-  if [[ "$clean" =~ ^([0-9]+)\.([0-9]+)(\.[0-9]+)?([+-].*)?$ ]]; then
+  if [[ "$clean" =~ ^([0-9]+)\.([0-9]+)(\.[0-9]+){0,2}((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?([+-].*)?$ ]]; then
     printf '%s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
     return 0
   fi
@@ -155,13 +156,13 @@ check_version_pair_breaking() {
 # never collapses empty fields). Dependabot writes them as a table (`| [pkg](url) | 0.85.0 | 0.86.0 |`),
 # as present/past-tense update sentences (`Updates `pkg` from 0.85.0 to 0.86.0`,
 # `Updated [pkg](url) from 1.21.0 to 1.22.0.`), or as transitive pin sentences
-# (`Pinned [pkg](url) at 17.0.2.`).
+# (`Pinned [pkg](url) at 17.0.2.`, ``Pinned `pkg` at 11.1.0.``, `Pinned pkg at 18.1.2.`).
 list_body_updates() {
   local body="$1"
   # shellcheck disable=SC2016 # the backticks are Markdown, not a command
   local prose_re='^(Updates|Updated|Bumps|Bumped) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
   # shellcheck disable=SC2016 # the backticks are Markdown, not a command
-  local pinned_re='^(Pinned|Pins) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) at ([^[:space:]]+)$'
+  local pinned_re='^(Pinned|Pins) (`([^`]+)`|\[([^]]+)\]\([^)]*\)|([^[:space:]`[][^[:space:]]*)) at ([^[:space:]]+)$'
   local line kind pkg_name from to
 
   while IFS= read -r line; do
@@ -188,9 +189,9 @@ list_body_updates() {
       to="${BASH_REMATCH[6]%.}"
     elif [[ "$line" =~ $pinned_re ]]; then
       kind="pinned"
-      pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+      pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}${BASH_REMATCH[5]}"
       from="-"
-      to="${BASH_REMATCH[5]%.}"
+      to="${BASH_REMATCH[6]%.}"
     else
       continue
     fi
@@ -277,15 +278,38 @@ if [ -n "$previous_version" ] && [ -n "$new_version" ]; then
   if [ -n "$dependency_names" ]; then
     pkg_label=" for ${dependency_names}"
   fi
+  if [ "$effective_update_type" != "digest-update" ]; then
+    if ! parse_major_minor "$previous_version" >/dev/null || ! parse_major_minor "$new_version" >/dev/null; then
+      emit_result "false" "breaking" "Unable to parse semver versions${pkg_label} (${previous_version} -> ${new_version}); manual review is required."
+      exit 0
+    fi
+  fi
   if breaking_reason="$(check_version_pair_breaking "$pkg_label" "$previous_version" "$new_version")"; then
     emit_result "false" "breaking" "$breaking_reason"
     exit 0
   fi
-elif [ "$update_type" = "version-update:semver-minor" ] && [ -n "$previous_version" ]; then
-  if old_pair="$(parse_major_minor "$previous_version")"; then
-    read -r old_major _ <<< "$old_pair"
-    if [ "$old_major" = "0" ]; then
-      emit_result "false" "breaking" "Pre-1.0 (0.x) minor update from ${previous_version} may contain breaking changes; manual review is required."
+elif [ "$effective_update_type" != "digest-update" ] && { [ -n "$previous_version" ] || [ -n "$new_version" ]; }; then
+  pkg_label=""
+  if [ -n "$dependency_names" ]; then
+    pkg_label=" for ${dependency_names}"
+  fi
+  if [ -n "$previous_version" ]; then
+    if old_pair="$(parse_major_minor "$previous_version")"; then
+      if [ "$update_type" = "version-update:semver-minor" ]; then
+        read -r old_major _ <<< "$old_pair"
+        if [ "$old_major" = "0" ]; then
+          emit_result "false" "breaking" "Pre-1.0 (0.x) minor update from ${previous_version} may contain breaking changes; manual review is required."
+          exit 0
+        fi
+      fi
+    else
+      emit_result "false" "breaking" "Unable to parse semver version${pkg_label} (${previous_version}); manual review is required."
+      exit 0
+    fi
+  fi
+  if [ -n "$new_version" ]; then
+    if ! parse_major_minor "$new_version" >/dev/null; then
+      emit_result "false" "breaking" "Unable to parse semver version${pkg_label} (${new_version}); manual review is required."
       exit 0
     fi
   fi
