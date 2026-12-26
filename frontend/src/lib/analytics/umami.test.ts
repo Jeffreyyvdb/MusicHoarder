@@ -3,20 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const env = vi.hoisted(() => ({}) as Record<string, string | undefined>);
 vi.mock('$app/env', () => ({ version: '1.2.3' }));
 // Getters, so a test can change a variable after umami.ts has imported it.
-vi.mock('$app/env/public', () => ({
-  get PUBLIC_ANALYTICS_ENABLED() {
-    return env.PUBLIC_ANALYTICS_ENABLED;
-  },
-  get PUBLIC_UMAMI_SRC() {
-    return env.PUBLIC_UMAMI_SRC;
-  },
-  get PUBLIC_UMAMI_WEBSITE_ID() {
-    return env.PUBLIC_UMAMI_WEBSITE_ID;
-  },
-  get PUBLIC_UMAMI_RECORDER_SRC() {
-    return env.PUBLIC_UMAMI_RECORDER_SRC;
-  }
-}));
+vi.mock('$app/env/public', () => env);
 
 type Script = { src: string; dataset: Record<string, string>; onload: () => void };
 type Payload = Record<string, unknown>;

@@ -74,15 +74,13 @@ const sampleAlbum: CatalogAlbum = {
   tracks: []
 };
 
-describe('CatalogArtistPage recovery actions', () => {
-  beforeEach(() => {
-    mockLoadState.state = { status: 'loading' };
-    mockLoadState.refreshing = false;
-    mockLoadState.refreshError = null;
-    mockLoadState.retry.mockReset();
-    mockLoadState.refresh.mockReset();
-  });
+beforeEach(() => {
+  mockLoadState.state = { status: 'loading' };
+  mockLoadState.refreshing = false;
+  mockLoadState.refreshError = null;
+});
 
+describe('CatalogArtistPage recovery actions', () => {
   it('renders LoadErrorState banner for releasesUnavailable while keeping hero and Popular mounted', () => {
     mockLoadState.state = { status: 'ready', data: sampleArtist };
     mockLoadState.refreshing = true;
@@ -103,14 +101,6 @@ describe('CatalogArtistPage recovery actions', () => {
 });
 
 describe('CatalogAlbumPage recovery actions', () => {
-  beforeEach(() => {
-    mockLoadState.state = { status: 'loading' };
-    mockLoadState.refreshing = false;
-    mockLoadState.refreshError = null;
-    mockLoadState.retry.mockReset();
-    mockLoadState.refresh.mockReset();
-  });
-
   it('offers Retry and Browse Discover without View artist when artistId is missing', () => {
     mockLoadState.state = { status: 'ready', data: { ...sampleAlbum, artistId: null } };
 

@@ -6,13 +6,17 @@ afterEach(() => {
 });
 
 /** The bridge Capacitor injects into a page the app shell loads, with the plugins it carries. */
-function shellWith(plugins: string[]) {
-  const nativePromise = vi.fn(() => Promise.resolve(undefined));
+function shellWith(
+  plugins: Array<string | { name: string; methods?: { name: string }[] }>,
+  nativePromise = vi.fn(() => Promise.resolve(undefined))
+) {
   vi.stubGlobal('window', {
     Capacitor: {
       isNativePlatform: () => true,
       getPlatform: () => 'ios',
-      PluginHeaders: plugins.map((name) => ({ name })),
+      PluginHeaders: plugins.map((plugin) =>
+        typeof plugin === 'string' ? { name: plugin } : plugin
+      ),
       nativePromise,
       addListener: vi.fn()
     }
@@ -35,26 +39,8 @@ describe('changing the server the app loads', () => {
 });
 
 describe('setting a server in-app through ShellServer.setServer', () => {
-  function shellWithMethods(
-    headers: { name: string; methods?: { name: string }[] }[],
-    nativePromise = vi.fn(() => Promise.resolve(undefined))
-  ) {
-    vi.stubGlobal('window', {
-      Capacitor: {
-        isNativePlatform: () => true,
-        getPlatform: () => 'ios',
-        PluginHeaders: headers,
-        nativePromise,
-        addListener: vi.fn()
-      }
-    });
-    return nativePromise;
-  }
-
   it('passes the url argument to ShellServer.setServer', async () => {
-    const nativePromise = shellWithMethods([
-      { name: 'ShellServer', methods: [{ name: 'setServer' }] }
-    ]);
+    const nativePromise = shellWith([{ name: 'ShellServer', methods: [{ name: 'setServer' }] }]);
     await setServer('https://music.example.com');
     expect(nativePromise).toHaveBeenCalledWith('ShellServer', 'setServer', {
       url: 'https://music.example.com'
@@ -63,14 +49,8 @@ describe('setting a server in-app through ShellServer.setServer', () => {
 });
 
 describe('asking whether a build has a plugin method', () => {
-  function shellWithHeaders(headers: unknown[]) {
-    vi.stubGlobal('window', {
-      Capacitor: { isNativePlatform: () => true, PluginHeaders: headers }
-    });
-  }
-
   it('is yes only for a method the build lists under that plugin', () => {
-    shellWithHeaders([
+    shellWith([
       { name: 'NativeAudio', methods: [{ name: 'loadTrack' }, { name: 'pendingSkips' }] },
       { name: 'Widgets', methods: [{ name: 'clear' }] }
     ]);
@@ -81,7 +61,7 @@ describe('asking whether a build has a plugin method', () => {
   });
 
   it('is no for a plugin that lists no methods, and in a browser', () => {
-    shellWithHeaders([{ name: 'NativeAudio' }]);
+    shellWith([{ name: 'NativeAudio' }]);
     expect(hasMethod('NativeAudio', 'loadTrack')).toBe(false);
     vi.stubGlobal('window', {});
     expect(hasMethod('NativeAudio', 'loadTrack')).toBe(false);

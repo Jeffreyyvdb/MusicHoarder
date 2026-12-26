@@ -87,19 +87,9 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: mockSongsState
 }));
-vi.mock('#lib/stores/playlists.svelte.ts', () => ({
-  playlistsStore: mockPlaylistsState,
-  playlistSongs: (
-    playlist: Pick<LibraryPlaylist, 'songIds'>,
-    songsById: ReadonlyMap<number, ApiSong>
-  ) => {
-    const out: ApiSong[] = [];
-    for (const songId of playlist.songIds) {
-      const song = songsById.get(songId);
-      if (song) out.push(song);
-    }
-    return out;
-  }
+vi.mock('#lib/stores/playlists.svelte.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/stores/playlists.svelte.ts')>()),
+  playlistsStore: mockPlaylistsState
 }));
 vi.mock('#lib/components/ui/row-action-menu/index.ts', () => ({
   RowActionMenuShell: (_renderer: unknown, props?: { groups?: RowAction[][] }) => {

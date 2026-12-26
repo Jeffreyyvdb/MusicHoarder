@@ -250,7 +250,7 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
 });
 
 describe('dossier clipboard helpers', () => {
-  it.each([
+  const DOSSIERS = [
     [
       'copyAlbumDossier',
       () => copyAlbumDossier('M83', 'Hurry Up'),
@@ -263,7 +263,9 @@ describe('dossier clipboard helpers', () => {
       '/api/mh/api/quality/export/songs/99',
       { songId: 99, verdict: 'excellent' }
     ]
-  ])(
+  ] as const;
+
+  it.each(DOSSIERS)(
     '%s initiates ClipboardItem write synchronously and formats pretty JSON',
     async (_name, call, expectedUrl, payload) => {
       let resolveFetch!: (res: Response) => void;
@@ -298,20 +300,7 @@ describe('dossier clipboard helpers', () => {
     }
   );
 
-  it.each([
-    [
-      'copyAlbumDossier',
-      () => copyAlbumDossier('M83', 'Hurry Up'),
-      '/api/mh/api/albums/quality/export?artist=M83&album=Hurry+Up',
-      { artist: 'M83', album: 'Hurry Up', grade: 'A' }
-    ],
-    [
-      'copyQualitySongDossier',
-      () => copyQualitySongDossier(99),
-      '/api/mh/api/quality/export/songs/99',
-      { songId: 99, verdict: 'excellent' }
-    ]
-  ])(
+  it.each(DOSSIERS)(
     '%s falls back to navigator.clipboard.writeText when ClipboardItem is unavailable',
     async (_name, call, expectedUrl, payload) => {
       const fetchMock = vi.fn(async () => new Response(JSON.stringify(payload), { status: 200 }));
