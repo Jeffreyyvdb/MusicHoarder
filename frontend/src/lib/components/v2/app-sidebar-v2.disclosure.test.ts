@@ -29,8 +29,6 @@ const mockChatStore = { unreadTotal: 0 };
 const mockInbox = { total: 0 };
 const mockPipelineOverlay = { isAnyRunning: false };
 
-vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({
   goto: vi.fn()
 }));

@@ -50,7 +50,6 @@ function stubIos({
   const win = new EventTarget();
   const dispatch = vi.spyOn(win, 'dispatchEvent');
   let size = bodyPx;
-  let rootSize = rootPx;
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', { userAgent: IPHONE_UA, maxTouchPoints: 5 });
@@ -59,18 +58,8 @@ function stubIos({
     vi.fn((el: unknown) =>
       el === probe
         ? { fontSize: `${size}px` }
-        : { fontSize: `${rootSize}px`, getPropertyValue: () => '' }
+        : { fontSize: `${rootPx}px`, getPropertyValue: () => '' }
     )
-  );
-  vi.stubGlobal(
-    'CustomEvent',
-    class extends Event {
-      detail: unknown;
-      constructor(type: string, init?: { detail?: unknown }) {
-        super(type);
-        this.detail = init?.detail;
-      }
-    }
   );
   return {
     doc,
@@ -78,8 +67,7 @@ function stubIos({
     removeProperty,
     probe,
     dispatch,
-    setSize: (px: number) => (size = px),
-    setRootSize: (px: number) => (rootSize = px)
+    setSize: (px: number) => (size = px)
   };
 }
 

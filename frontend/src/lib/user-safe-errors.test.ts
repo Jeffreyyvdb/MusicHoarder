@@ -20,7 +20,6 @@ import {
   revokeSongShare,
   savePushDevice,
   savePushSubscription,
-  signInAsDemo,
   signOut,
   switchAccount,
   unfollowArtist
@@ -100,7 +99,6 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
     ['switchAccount', () => switchAccount('user-1'), '/api/auth/switch'],
     ['signOut', () => signOut(), '/api/auth/logout'],
     ['signOut (all sessions)', () => signOut(true), '/api/auth/logout'],
-    ['signInAsDemo', () => signInAsDemo(), '/api/auth/demo-login'],
     ['fetchCurrentUser', () => fetchCurrentUser(), '/api/auth/me'],
     ['getVersion', () => getVersion(), '/api/version'],
     ['fetchLatestVersion', () => fetchLatestVersion(), '/api/version/latest'],
@@ -209,12 +207,6 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
     await unfollowArtist(42);
     expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/artists/following/42', {
       method: 'DELETE',
-      cache: 'no-store'
-    });
-
-    await signInAsDemo();
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/auth/demo-login', {
-      method: 'POST',
       cache: 'no-store'
     });
 

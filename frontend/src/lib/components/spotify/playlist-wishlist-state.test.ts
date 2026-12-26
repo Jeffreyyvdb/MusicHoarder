@@ -3,12 +3,6 @@ import { render } from 'svelte/server';
 import type { SpotifyApiPlaylist, WishlistSource } from '#lib/api-client.ts';
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
-vi.mock('$app/navigation', () => ({
-  afterNavigate: vi.fn(),
-  goto: vi.fn(),
-  replaceState: vi.fn()
-}));
 vi.mock('$app/state', () => ({
   page: {
     url: new URL('http://localhost/spotify?tab=playlists&playlist=pl-1'),

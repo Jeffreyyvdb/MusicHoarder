@@ -13,7 +13,6 @@ let mockLibrary: DownloadLibrary = {
 
 let canRetryFailed = true;
 
-vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/components/v2/PageToolbarV2.svelte', () => ({ default: () => {} }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));

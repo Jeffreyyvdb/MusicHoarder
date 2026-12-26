@@ -3493,10 +3493,6 @@ export async function switchAccount(userId: string): Promise<AccountView | null>
   return body.user;
 }
 
-export async function signInAsDemo(): Promise<void> {
-  return requestVoid('/api/auth/demo-login', { method: 'POST' });
-}
-
 // ---------------------------------------------------------------------------
 // Passkey (WebAuthn) API
 // ---------------------------------------------------------------------------

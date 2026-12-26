@@ -23,14 +23,7 @@ function createFakeScroller(opts: FakeScrollerOptions = {}) {
     },
     getBoundingClientRect: () => ({
       top,
-      bottom,
-      left: 0,
-      right: 320,
-      width: 320,
-      height: bottom - top,
-      x: 0,
-      y: top,
-      toJSON: () => ({})
+      bottom
     })
   };
 
@@ -107,7 +100,6 @@ function createFakeRaf() {
   vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame);
 
   return {
-    requestAnimationFrame,
     cancelAnimationFrame,
     pendingCount: () => callbacks.size,
     flushOne() {

@@ -144,7 +144,6 @@ describe('createTrackSelection', () => {
     expect(selection.handleKeydown(cmdA)).toBe(true);
     expect(cmdA.preventDefault).toHaveBeenCalled();
     expect(selection.count).toBe(MAX_TRACK_SELECTION);
-    expect(selection.atLimit).toBe(true);
     expect(selection.allSelected).toBe(true);
     expect(announceSpy).toHaveBeenLastCalledWith(
       '1,000 tracks selected (maximum batch size).',
