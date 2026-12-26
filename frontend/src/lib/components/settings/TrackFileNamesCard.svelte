@@ -89,9 +89,7 @@
     {#if error}
       <StatusLine tone="error">{error}</StatusLine>
     {:else if justSaved}
-      <StatusLine tone="success">
-        Saved. The next library build renames your files, which can take a while.
-      </StatusLine>
+      <StatusLine tone="success">Saved. The next library build renames your files.</StatusLine>
     {/if}
     <p>
       Folders stay the same, and the track number is always in the file’s tags.

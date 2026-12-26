@@ -22,7 +22,8 @@ public class LibraryBuilderBackgroundService(
     // that were split by builds pre-dating the safeguard.
     private DateTime _lastHealUtc = DateTime.MinValue;
 
-    private RenameProgress? _renames;
+    // The settings the built files were last renamed for. Null until the first check of this process.
+    private (TrackFileNameFormat Format, DateTime? SavedAtUtc)? _renamedFor;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -80,11 +81,8 @@ public class LibraryBuilderBackgroundService(
                 // 2. Auto-poll: check if there is pending work.
                 var pendingCount = await CountPendingAsync(stoppingToken);
 
-                if (pendingCount == 0)
+                if (pendingCount == 0 && !await RenamesDueAsync(stoppingToken))
                 {
-                    if (await QueueRenamesAsync(onlyIfSettingsChanged: false, stoppingToken) > 0)
-                        continue;
-
                     // Fully built, nothing pending — the run-start heal below would never be
                     // reached, so legacy split albums (all rows Done) would persist forever.
                     // Sweep for them here, at most once per interval; any re-queued rows make the
@@ -132,24 +130,20 @@ public class LibraryBuilderBackgroundService(
 
                 while (!ct.IsCancellationRequested)
                 {
-                    // Before every batch, so a format changed during a long run applies to the rest of it.
-                    await QueueRenamesAsync(onlyIfSettingsChanged: true, ct);
-
                     using var scope = scopeFactory.CreateScope();
                     var builder = scope.ServiceProvider.GetRequiredService<ILibraryBuilderService>();
 
                     var result = await builder.ProcessNextBatchAsync(jobId, ct);
-                    if (result.TotalTracks == 0)
-                    {
-                        if (await QueueRenamesAsync(onlyIfSettingsChanged: false, ct) > 0)
-                            continue;
-                        break;
-                    }
+                    if (result.TotalTracks == 0) break;
 
                     progressTracker.AddTotal(result.TotalTracks);
                     for (var i = 0; i < result.Done; i++) progressTracker.IncrementBuilt();
                     for (var i = 0; i < result.Failed; i++) progressTracker.IncrementFailed();
                 }
+
+                // Last, so a name a build of this run gave up is free by now.
+                if (!ct.IsCancellationRequested)
+                    await RenameFilesAsync(ct);
 
                 progressTracker.CompleteRun(jobId);
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
@@ -270,34 +264,22 @@ public class LibraryBuilderBackgroundService(
         }
     }
 
-    // Queues files named in the other format, once at startup and again after every settings change. One pass
-    // is not always enough: a file can only be renamed once the track that has its new name has moved. So a
-    // pass is repeated until it finds nothing, never queueing a song twice for the same settings.
-    private async Task<int> QueueRenamesAsync(bool onlyIfSettingsChanged, CancellationToken ct)
+    // Whether the settings changed since the last renames and some file still has the other format's name.
+    // The save time counts too: a format changed and changed back during a batch left files behind.
+    private async Task<bool> RenamesDueAsync(CancellationToken ct)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var settings = await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsService>().GetAsync(ct);
-            // The save time counts too: a format changed and changed back during a batch left files behind.
             var wanted = (settings.TrackFileNameFormat, settings.UpdatedAtUtc);
-            var renames = _renames;
-            if (renames is null || renames.Wanted != wanted)
-                _renames = renames = new RenameProgress(wanted);
-            else if (onlyIfSettingsChanged || renames.Settled)
-                return 0;
+            if (_renamedFor == wanted)
+                return false;
+            if (await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>().HasWorkAsync(settings.TrackFileNameFormat, ct))
+                return true;
 
-            var queued = await scope.ServiceProvider.GetRequiredService<TrackFileRenameSweep>()
-                .QueueAsync(settings.TrackFileNameFormat, renames.Queued, ct);
-            renames.Settled = queued == 0;
-            if (queued > 0)
-            {
-                logger.LogInformation(
-                    "Queued {Count} library files to be renamed to the {Format} file name format",
-                    queued, settings.TrackFileNameFormat);
-            }
-
-            return queued;
+            _renamedFor = wanted;
+            return false;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -305,16 +287,36 @@ public class LibraryBuilderBackgroundService(
         }
         catch (Exception ex)
         {
-            // The old names still work, and the next run or idle poll tries again.
-            logger.LogError(ex, "Could not queue library files for the configured file name format");
-            return 0;
+            logger.LogError(ex, "Could not check library files for the configured file name format");
+            return false;
         }
     }
 
-    private sealed record RenameProgress((TrackFileNameFormat Format, DateTime? SavedAtUtc) Wanted)
+    // A failure never stops the build: the old names still work, and the next run tries again.
+    private async Task RenameFilesAsync(CancellationToken ct)
     {
-        public HashSet<int> Queued { get; } = [];
-        public bool Settled { get; set; }
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var settings = await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsService>().GetAsync(ct);
+            _renamedFor = (settings.TrackFileNameFormat, settings.UpdatedAtUtc);
+            var renamed = await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>()
+                .RenameAsync(settings.TrackFileNameFormat, ct);
+            if (renamed > 0)
+            {
+                logger.LogInformation(
+                    "Renamed {Count} library files to the {Format} file name format", renamed, settings.TrackFileNameFormat);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _renamedFor = null;
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not rename library files to the configured file name format");
+        }
     }
 
     // Same failure isolation as the split-album heal: a missing discrete credit only costs the

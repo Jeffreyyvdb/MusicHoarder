@@ -719,7 +719,7 @@ public class LibraryBuilderService(
             .IgnoreQueryFilters()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
             .Where(BuildPathStartsWithAnyPredicate(
-                folderPrefixes, nameof(SongMetadata.DestinationPath), nameof(SongMetadata.PreviousDestinationPath)))
+                folderPrefixes, ignoreCase: true, nameof(SongMetadata.DestinationPath), nameof(SongMetadata.PreviousDestinationPath)))
             .WithOnly(db, NameHolderColumns)
             .ToListAsync(ct);
 
@@ -729,6 +729,14 @@ public class LibraryBuilderService(
             foreach (var path in new[] { holder.DestinationPath, holder.PreviousDestinationPath }.OfType<string>())
                 Take(path, NamesOf(holder, path));
         }
+        var batchIds = resolved.Select(x => x.Song.Id).ToHashSet();
+        // How a copy of the same track outside this batch spells its path. A later copy whose title differs
+        // only in case takes that spelling, so the guards below see one path.
+        var builtSpelling = holders
+            .Where(h => !batchIds.Contains(h.Id))
+            .SelectMany(h => new[] { h.DestinationPath, h.PreviousDestinationPath }.OfType<string>().Select(p => (Path: p, Names: NamesOf(h, p))))
+            .DistinctBy(x => x.Names)
+            .ToDictionary(x => x.Names, x => x.Path);
 
         var pathOf = new Dictionary<TrackNames, string>();
         var tracks = resolved
@@ -747,8 +755,10 @@ public class LibraryBuilderService(
                 Path.GetDirectoryName(plainPath)!, destinationPathResolver.ResolveFileName(song, TrackFileNameFormat.Numbered));
             var path = IsFree(plainPath, names) ? plainPath : numberedPath;
             for (var counter = 2; !IsFree(path, names); counter++)
-                path = TrackFileRenameSweep.WithCounter(numberedPath, counter);
+                path = TrackFileRenamer.WithCounter(numberedPath, counter);
 
+            if (builtSpelling.TryGetValue(names, out var spelled) && string.Equals(spelled, path, StringComparison.OrdinalIgnoreCase))
+                path = spelled;
             pathOf[names] = path;
             Take(path, names);
         }
@@ -954,7 +964,7 @@ public class LibraryBuilderService(
             var folderPrefixes = distinctFolders
                 .Select(folder => folder + Path.DirectorySeparatorChar)
                 .ToList();
-            var prefixPredicate = BuildPathStartsWithAnyPredicate(folderPrefixes, nameof(SongMetadata.DestinationPath));
+            var prefixPredicate = BuildPathStartsWithAnyPredicate(folderPrefixes, ignoreCase: false, nameof(SongMetadata.DestinationPath));
             var occupants = await db.Songs
                 .IgnoreQueryFilters()
                 .AsNoTracking()
@@ -1033,6 +1043,9 @@ public class LibraryBuilderService(
     private static readonly MethodInfo StringStartsWithMethod =
         typeof(string).GetMethod(nameof(string.StartsWith), [typeof(string)])!;
 
+    private static readonly MethodInfo StringToLowerMethod =
+        typeof(string).GetMethod(nameof(string.ToLower), Type.EmptyTypes)!;
+
     // Box each prefix behind a member access on a constant object so EF Core parameterizes the
     // value instead of baking string literals into the compiled query cache key and SQL.
     private sealed class PrefixParameter(string value)
@@ -1041,16 +1054,22 @@ public class LibraryBuilderService(
     }
 
     private static Expression<Func<SongMetadata, bool>> BuildPathStartsWithAnyPredicate(
-        IReadOnlyList<string> prefixes, params string[] pathProperties)
+        IReadOnlyList<string> prefixes, bool ignoreCase, params string[] pathProperties)
     {
         var songParam = Expression.Parameter(typeof(SongMetadata), "s");
         Expression? body = null;
+        // The exact spelling is asked for too: the database may not lower-case every letter .NET does.
+        if (ignoreCase)
+            prefixes = [.. prefixes, .. prefixes.Select(p => p.ToLowerInvariant())];
         foreach (var (property, prefix) in pathProperties.SelectMany(property => prefixes.Select(prefix => (property, prefix))))
         {
             var paramValue = Expression.Property(
                 Expression.Constant(new PrefixParameter(prefix)),
                 nameof(PrefixParameter.Value));
-            var call = Expression.Call(Expression.Property(songParam, property), StringStartsWithMethod, paramValue);
+            Expression path = Expression.Property(songParam, property);
+            Expression call = Expression.Call(path, StringStartsWithMethod, paramValue);
+            if (ignoreCase)
+                call = Expression.OrElse(call, Expression.Call(Expression.Call(path, StringToLowerMethod), StringStartsWithMethod, paramValue));
             body = body is null ? call : Expression.OrElse(body, call);
         }
 
@@ -1291,17 +1310,6 @@ public class LibraryBuilderService(
             && duplicateHolders.Count == 0
             && (song.PreviousDestinationPath is null || PathsEqual(song.PreviousDestinationPath, destinationPath));
 
-        // A built song queued only for another file name (SongMetadata.QueueRename): its library file is
-        // carried over as it is, so edits made to that file outside MusicHoarder survive the rename.
-        var renameFrom = song.LibraryBuildStatus == LibraryBuildStatus.Done
-            && song.DestinationPath is { } built
-            && song.PreviousDestinationPath == built
-            && !PathsEqual(built, destinationPath)
-            && PathsEqual(fileSystem.Path.GetDirectoryName(built)!, destinationDirectory)
-            && fileSystem.File.Exists(built)
-                ? built
-                : null;
-
         var tempPath = BuildTempPath(destinationPath, songId);
         song.LibraryBuildLastAttemptedAtUtc = DateTime.UtcNow;
 
@@ -1342,26 +1350,18 @@ public class LibraryBuilderService(
 
             DeleteStaleTempFiles(destinationPath, songId);
 
-            if (renameFrom is not null)
-            {
-                // The row stays Done, so a stopped rename is still a rename on the next run.
-                await StreamCopyAsync(renameFrom, tempPath, ct);
-            }
-            else
-            {
-                var copySource = ResolveCopySource(song, songId);
-                await StreamCopyAsync(copySource, tempPath, ct);
-                song.MarkCopied();
-                await SaveTrackAsync(db, canBuildAgain, ct);
-                logger.LogInformation("Copied {Track} (SongId={SongId}) to temp file {TempPath}",
-                    song.TrackLabel, songId, tempPath);
+            var copySource = ResolveCopySource(song, songId);
+            await StreamCopyAsync(copySource, tempPath, ct);
+            song.MarkCopied();
+            await SaveTrackAsync(db, canBuildAgain, ct);
+            logger.LogInformation("Copied {Track} (SongId={SongId}) to temp file {TempPath}",
+                song.TrackLabel, songId, tempPath);
 
-                await tagWriter.WriteTagsAsync(tempPath, song, identity, ct);
-                song.MarkTagged();
-                await SaveTrackAsync(db, canBuildAgain, ct);
-                logger.LogInformation("Tagged temp file for {Track} (SongId={SongId})",
-                    song.TrackLabel, songId);
-            }
+            await tagWriter.WriteTagsAsync(tempPath, song, identity, ct);
+            song.MarkTagged();
+            await SaveTrackAsync(db, canBuildAgain, ct);
+            logger.LogInformation("Tagged temp file for {Track} (SongId={SongId})",
+                song.TrackLabel, songId);
 
             // One overwrite-move rather than delete-then-move: for a released row re-tagged in place
             // the destination is the only copy of the audio, and a crash between a delete and the
@@ -1373,8 +1373,7 @@ public class LibraryBuilderService(
             // source-original baseline on first build), as the destination-side change history the
             // History feed reads. Same transaction as MarkBuildDone below, so the build can't be marked
             // Done without its events. A no-op re-tag (empty diff) adds nothing.
-            if (renameFrom is null)
-                RecordTrackWrite(db, song, identity, destinationPath, runId);
+            RecordTrackWrite(db, song, identity, destinationPath, runId);
 
             song.MarkBuildDone(destinationPath);
             YieldToBuiltSong(duplicateHolders, songId, destinationPath);

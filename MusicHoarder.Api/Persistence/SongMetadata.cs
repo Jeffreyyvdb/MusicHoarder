@@ -1429,12 +1429,8 @@ public class SongMetadata
         PreviousDestinationPath = DestinationPath;
     }
 
-    /// <summary>
-    /// Queues a built song for a rebuild that gives its file another name. Unlike
-    /// <see cref="RequeueForRetag"/> it stays <see cref="LibraryBuildStatus.Done"/>: this is queued for a
-    /// whole library at once, and its songs must stay in the library until their turn.
-    /// </summary>
-    public void QueueRename() => PreviousDestinationPath = DestinationPath;
+    /// <summary>Records that a built song's library file was moved. Nothing in the file changed, so it stays built.</summary>
+    public void MarkLibraryFileMoved(string destinationPath) => DestinationPath = destinationPath;
 
     /// <summary>
     /// <see cref="RequeueForRetag"/> for a built song whose lyrics changed, so its file carries the new
