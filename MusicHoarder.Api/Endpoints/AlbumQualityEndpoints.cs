@@ -52,7 +52,7 @@ public static class AlbumQualityEndpoints
     }
 
     private record GradeRowDto(
-        int CanonicalAlbumId, string? Artist, string? Album, int? Year,
+        int CanonicalAlbumId, string ArtistKey, string AlbumKey, string? Artist, string? Album, int? Year,
         int Score, SongQualityVerdict Verdict, string? Summary, string? IssuesJson,
         int OwnedTrackCount, int CanonicalTrackCount, DateTime GradedAtUtc,
         int PromptVersion, string? Model);
@@ -61,17 +61,20 @@ public static class AlbumQualityEndpoints
         await db.CanonicalAlbumQualityGrades.LatestPerAlbum()
             .Join(db.CanonicalAlbums, g => g.CanonicalAlbumId, a => a.Id,
                 (g, a) => new GradeRowDto(
-                    a.Id, a.DisplayArtist, a.DisplayTitle, a.Year,
+                    a.Id, a.ArtistKey, a.AlbumKey, a.DisplayArtist, a.DisplayTitle, a.Year,
                     g.Score, g.Verdict, g.Summary, g.IssuesJson,
                     g.OwnedTrackCount, g.CanonicalTrackCount, g.GradedAtUtc,
                     g.PromptVersion, g.Model))
             .ToListAsync(ct);
 
-    private static object ToAlbumRow(GradeRowDto r, string currentModel) => new
+    private static object ToAlbumRow(GradeRowDto r, string currentModel, (string? Artist, string? Album) owned) => new
     {
         canonicalAlbumId = r.CanonicalAlbumId,
         artist = r.Artist,
         album = r.Album,
+        // The names the caller's own files carry, which the library's album pages are keyed by.
+        ownedArtist = owned.Artist,
+        ownedAlbum = owned.Album,
         year = r.Year,
         score = r.Score,
         verdict = r.Verdict.ToString(),
@@ -88,7 +91,8 @@ public static class AlbumQualityEndpoints
     {
         var rows = await LoadGradeRowsAsync(db, ct);
         var currentModel = options.CurrentValue.Model;
-        var fetchedTotal = await CountGradeableAsync(db, ct);
+        var ownedNames = await LoadOwnedAlbumNamesAsync(db, ct);
+        var fetchedTotal = await CountGradeableAsync(db, ownedNames, ct);
         var agg = QualityRollup.Aggregate(rows.Select(r => new QualityRollup.GradeRow(r.Verdict, r.Score, r.IssuesJson)));
 
         // Worst first, Ungradeable last (see VerdictSeverity) — never by the verdict's enum number.
@@ -97,7 +101,7 @@ public static class AlbumQualityEndpoints
             .ThenBy(r => r.Score)
             .ThenByDescending(r => r.GradedAtUtc)
             .Take(100)
-            .Select(r => ToAlbumRow(r, currentModel))
+            .Select(r => ToAlbumRow(r, currentModel, ownedNames.GetValueOrDefault((r.ArtistKey, r.AlbumKey))))
             .ToList();
 
         var outdatedCount = rows.Count(r => GradeFreshness.IsAlbumGradeOutdated(r.PromptVersion, r.Model, currentModel));
@@ -125,7 +129,12 @@ public static class AlbumQualityEndpoints
     /// caller's library, and keeps the rest of the instance's catalog out of a non-admin's answer.
     /// </para>
     /// </summary>
-    internal static async Task<int> CountGradeableAsync(MusicHoarderDbContext db, CancellationToken ct)
+    internal static async Task<int> CountGradeableAsync(MusicHoarderDbContext db, CancellationToken ct) =>
+        await CountGradeableAsync(db, await LoadOwnedAlbumNamesAsync(db, ct), ct);
+
+    /// <summary>The caller's matched albums: the normalized key, and the names one of its songs carries.</summary>
+    private static async Task<Dictionary<(string ArtistKey, string AlbumKey), (string? Artist, string? Album)>> LoadOwnedAlbumNamesAsync(
+        MusicHoarderDbContext db, CancellationToken ct)
     {
         var owned = await db.Songs
             .AsNoTracking()
@@ -135,18 +144,23 @@ public static class AlbumQualityEndpoints
             .Select(s => new { Artist = s.AlbumArtist ?? s.Artist, s.Album })
             .Distinct()
             .ToListAsync(ct);
-        var keys = owned
-            .Select(s => (Artist: TitleNormalizer.NormalizeForSearch(s.Artist), Album: TitleNormalizer.NormalizeForSearch(s.Album)))
-            .ToHashSet();
+        return owned
+            .GroupBy(s => (TitleNormalizer.NormalizeForSearch(s.Artist), TitleNormalizer.NormalizeForSearch(s.Album)))
+            .ToDictionary(g => g.Key, g => g.OrderBy(s => s.Album, StringComparer.Ordinal).Select(s => (s.Artist, s.Album)).First());
+    }
+
+    private static async Task<int> CountGradeableAsync(
+        MusicHoarderDbContext db, Dictionary<(string ArtistKey, string AlbumKey), (string? Artist, string? Album)> keys, CancellationToken ct)
+    {
         if (keys.Count == 0) return 0;
 
-        var artistKeys = keys.Select(k => k.Artist).Distinct().ToList();
+        var artistKeys = keys.Keys.Select(k => k.ArtistKey).Distinct().ToList();
         var candidates = await db.CanonicalAlbums
             .AsNoTracking()
             .Where(a => a.Status == CanonicalAlbumStatus.Fetched && artistKeys.Contains(a.ArtistKey))
             .Select(a => new { a.ArtistKey, a.AlbumKey })
             .ToListAsync(ct);
-        return candidates.Count(a => keys.Contains((a.ArtistKey, a.AlbumKey)));
+        return candidates.Count(a => keys.ContainsKey((a.ArtistKey, a.AlbumKey)));
     }
 
     private static async Task<IResult> GradeAlbum(

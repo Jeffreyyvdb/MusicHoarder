@@ -199,7 +199,7 @@
   }
 
   function follow() {
-    if (stopRunPoll) return;
+    if (stopRunPoll || destroyed) return;
     stopRunPoll = poll(async () => {
       try {
         const latest = await fetchCleanEditProgress();
@@ -353,13 +353,14 @@
 
       {#if error}
         <LoadErrorState
-          variant="row"
+          variant={list ? 'banner' : 'row'}
           title="Couldn't load the clean edit check"
           detail={error}
           onRetry={retryLoad}
           retrying={loading}
         />
-      {:else if loading}
+      {/if}
+      {#if loading && !list && !error}
         <SkeletonRegion label="Loading clean edit check…" announceChannel="clean-edits-loading">
           <GroupedList.Section>
             {#each Array(5) as _, i (i)}

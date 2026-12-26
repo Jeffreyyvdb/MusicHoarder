@@ -13,6 +13,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -85,6 +86,8 @@ final class WidgetPublisher {
 
     /** The engine's report: a live player, with what a button may do. */
     void publish(String title, String artist, String album, @Nullable String artUrl, WidgetSnapshot.Transport transport) {
+        // Another cover is a new song: one that failed while the server was away gets another try.
+        if (pending == null || !Objects.equals(artUrl, pending.artUrl)) failed.clear();
         pending = new Pending(title, artist, album, artUrl, transport);
         String name = artUrl == null ? null : WidgetStore.artName(artUrl);
         boolean haveArt = name != null && store.hasArt(name);

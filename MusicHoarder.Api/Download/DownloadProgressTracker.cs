@@ -43,6 +43,9 @@ public class DownloadProgressTracker
 
     public void IncrementFailed() => _core.IncrementFailed();
 
+    /// <summary>A download counted as finished turned out not to be: its file could not be put in place.</summary>
+    public void DownloadedBecameFailed() => _core.TurnIntoFailed(ref _downloaded);
+
     public void IncrementNotFound() => _core.IncrementOutcome(ref _notFound);
 
     public void CompleteRun(Guid runId) => _core.Complete(runId);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { BellRing, Ellipsis, TriangleAlert, UserPlus } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -123,6 +123,11 @@
     else next.delete(id);
     pendingUnfollow = next;
   }
+
+  // Leaving the page is leaving the Undo behind: what it announced as done is done.
+  onDestroy(() => {
+    for (const handle of pendingUnfollow.values()) handle.commit();
+  });
 
   const visibleFollows = $derived((data?.follows ?? []).filter((f) => !pendingUnfollow.has(f.id)));
   const followedIds = $derived(new Set(visibleFollows.map((f) => f.deezerArtistId)));

@@ -43,6 +43,8 @@ public class JobManager
         public Guid JobId;
         public CancellationTokenSource? Cts;
         public bool IsPaused;
+        /// <summary>An automatic trigger came while the step ran, too late for that run to have seen its work.</summary>
+        public bool RunAgain;
     }
 
     private readonly Dictionary<JobType, StepState> _steps = new()
@@ -178,7 +180,8 @@ public class JobManager
     /// <summary>
     /// <see cref="TryStartJob"/> for a trigger that is not the user's own action: starts the step only
     /// when it is neither running nor paused, and leaves a pause in place. Decided under one lock, so a
-    /// pause made while it runs either stops it or comes after it, never is cleared by it.
+    /// pause made while it runs either stops it or comes after it, never is cleared by it. While the step
+    /// runs it returns false too, and the step runs once more when it is done.
     /// </summary>
     public bool TryStartJobUnlessPaused(JobType jobType, out Guid jobId)
     {
@@ -189,6 +192,8 @@ public class JobManager
                 jobId = Guid.Empty;
                 return false;
             }
+            if (_steps[jobType].Status == JobRunStatus.Running)
+                _steps[jobType].RunAgain = true;
             return TryStartJob(jobType, out jobId, out _);
         }
     }
@@ -236,6 +241,8 @@ public class JobManager
             var step = _steps[jobType];
             if (step.JobId != jobId) return;
             step.Status = cancelled ? JobRunStatus.Cancelled : JobRunStatus.Completed;
+            if (step.RunAgain && !cancelled)
+                TryStartJobUnlessPaused(jobType, out _);
         }
     }
 
@@ -310,6 +317,12 @@ public class JobManager
         }
     }
 
+    /// <summary>The step's own status, also while it is paused (<see cref="GetStepSnapshot"/> then says "Paused").</summary>
+    public JobRunStatus GetRunStatus(JobType jobType)
+    {
+        lock (_lock) return _steps[jobType].Status;
+    }
+
     public StepSnapshot GetStepSnapshot(JobType jobType)
     {
         lock (_lock)
@@ -333,6 +346,7 @@ public class JobManager
     {
         step.JobId = jobId;
         step.Status = JobRunStatus.Running;
+        step.RunAgain = false;
         step.Cts?.Dispose();
         step.Cts = new CancellationTokenSource();
     }

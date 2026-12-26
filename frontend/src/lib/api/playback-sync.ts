@@ -71,6 +71,8 @@ export interface PlaybackStreamHandlers {
   onDevices: (devices: PlaybackDevice[]) => void;
   /** Only ever this device's own commands. */
   onCommand: (command: PlaybackCommandEvent) => void;
+  /** The connection dropped (or ended, as it does every few minutes) and a new one is being made. */
+  onConnecting?: () => void;
   /** The browser gave up on the connection; it is opened again after `retryInMs`. */
   onDown?: (retryInMs: number) => void;
 }
@@ -111,6 +113,7 @@ export function openPlaybackStream(
   return openReconnectingEventSource(
     playbackStreamUrl(device),
     (es, resetBackoff) => {
+      es.addEventListener('error', () => handlers.onConnecting?.());
       es.addEventListener('snapshot', (event) => {
         const overview = parseOverview(data(event));
         if (!overview) return;

@@ -531,7 +531,7 @@ public static class AlbumsEndpoints
             {
                 var warnings = SongsEndpoints.DeserializeWarnings(s.MatchWarnings);
                 var classification = ReleaseClassifier
-                    .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, warnings, s.Isrc, s.SpotifyId);
+                    .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, warnings, s.Isrc, s.SpotifyId, s.EveryProviderFoundNothing);
                 isUnreleased = classification is ReleaseClassification.Unreleased
                     or ReleaseClassification.LikelyUnreleased;
             }
@@ -624,8 +624,12 @@ public static class AlbumsEndpoints
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
+        if (!options.Value.EnableWishlistDownloads)
+            return Results.Conflict(new { message = "Downloads are disabled on this server." });
+
         var track = await db.CanonicalAlbumTracks
             .Include(t => t.CanonicalAlbum)
             .FirstOrDefaultAsync(t => t.Id == canonicalTrackId, ct);

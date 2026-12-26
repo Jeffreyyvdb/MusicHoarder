@@ -70,8 +70,20 @@ export function onApiMutation(listener: (mutation: ApiMutation) => void): () => 
 }
 
 /** `fetch` for an API path. Every call to the API that changes something goes through here. */
+let keepalive = false;
+
+/** Requests `send` starts are finished by the browser even when the page is on its way out. */
+export function sendWithKeepalive(send: () => void): void {
+  keepalive = true;
+  try {
+    send();
+  } finally {
+    keepalive = false;
+  }
+}
+
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(`${API_PREFIX}${path}`, init);
+  const response = await fetch(`${API_PREFIX}${path}`, keepalive ? { ...init, keepalive } : init);
   const method = (init?.method ?? 'GET').toUpperCase();
   if (mutationListener && method !== 'GET' && method !== 'HEAD') {
     mutationListener({ method, path, ok: response.ok, status: response.status });

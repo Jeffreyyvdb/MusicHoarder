@@ -668,7 +668,7 @@ function osPlay() {
  * Media Session and the native shell's remote commands.
  */
 function remoteCommand(command: RemoteCommand, time?: number | null, origin?: 'widget') {
-  if (command === 'pause' || (command === 'toggle' && isPlaying)) localPause();
+  if (command === 'pause' || (command === 'toggle' && isPlaying)) pauseHere();
   else if (command === 'play' || command === 'toggle') mediaKey('none');
   else if (command === 'next' || command === 'previous') {
     if (remoteAvailable(command)) mediaKey(command, origin ?? 'system');
@@ -747,11 +747,10 @@ const LOOP_START_WINDOW_S = 0.5;
  * to the start, like Previous restarting the song, is never taken for the end.
  */
 function cameRoundToStart(el: PlayerAudio): boolean {
-  return (
-    sourceHasPlayed &&
-    el.currentTime < LOOP_START_WINDOW_S &&
-    lastPlayedPosition >= LOOP_START_WINDOW_S
-  );
+  // Half the song at most, or one shorter than the window could never have been further in.
+  const start =
+    el.duration > 0 ? Math.min(LOOP_START_WINDOW_S, el.duration / 2) : LOOP_START_WINDOW_S;
+  return sourceHasPlayed && el.currentTime < start && lastPlayedPosition >= start;
 }
 
 /** The song played to its end: what an `ended` event would have meant. */
@@ -764,6 +763,12 @@ function songFinished(el: PlayerAudio) {
     currentTime = 0;
     updatePositionState();
     sync?.changed();
+    return;
+  }
+  if (pendingPick()) {
+    // The pick is what plays next, once its pre-flight answers; moving on would skip it.
+    sourceFinished = true;
+    el.pause();
     return;
   }
   if (repeatMode === 'one' && currentSong) {
@@ -1102,7 +1107,9 @@ function fallBackToConverted(): boolean {
           )
         }
       : null;
-  const position = currentTime;
+  // On a hidden page `currentTime` stands still. A source that has not played yet has only that one,
+  // where a start time still waits.
+  const position = sourceHasPlayed ? lastPlayedPosition : currentTime;
   sourceIsConverted = fallback.converted;
   sourceHasPlayed = false;
   lastPlayedPosition = position;
@@ -1383,6 +1390,7 @@ function isStandbyMatchingTarget(
 
 function maybePreloadNextTrack(activeEl: PlayerAudio) {
   if (nativeEl || airPlayWireless || !wantsPlayback || !currentSong || activeCrossfade) return;
+  if (pendingPick()) return; // the pick follows this song, not the queue's next
   if (!transitionsAvailable()) return;
   if (!Number.isFinite(activeEl.duration) || activeEl.duration <= 0) return;
   const remaining = activeEl.duration - activeEl.currentTime;
@@ -1569,6 +1577,7 @@ function tryGaplessStandbyHandoff(outgoingEl: PlayerAudio): boolean {
 
 function maybeStartCrossfade(activeEl: PlayerAudio) {
   if (nativeEl || airPlayWireless || !wantsPlayback || activeCrossfade || !currentSong) return;
+  if (pendingPick()) return;
   if (sleepTimerMode === 'end_of_track') return; // the next song must not start
   if (!Number.isFinite(activeEl.duration) || activeEl.duration <= 0) return;
   const target = nextQueueTarget();
@@ -1712,6 +1721,8 @@ function attachDeckListeners(el: PlayerAudio) {
   });
   el.addEventListener('playing', () => {
     if (el !== audioEl) return;
+    // Where this source starts is no jump, wherever the one before it had got to.
+    if (!sourceHasPlayed) lastPlayedPosition = el.currentTime;
     sourceHasPlayed = true;
     if (isTranscodedStreamUrl(el.src)) {
       transcodeFallbackWarned = false;
@@ -2412,11 +2423,14 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
   const leftovers = remote !== null;
   // Carrying on with the loaded song keeps its queue: re-seeding would reshuffle a shuffled one
   // and drop what Previous goes back to.
-  const carriesOn = options.resumeIfLoaded && !leftovers && currentSong?.id === song.id;
+  // By its stream too: a share link's track is not the library song with the same id (as playSong).
+  const isLoaded =
+    !leftovers && currentSong?.id === song.id && currentSong?.streamUrl === song.streamUrl;
+  const carriesOn = options.resumeIfLoaded && isLoaded;
   if (!carriesOn) seedQueue(song, contextQueue, index, options);
   sync?.playIntent();
 
-  if (!leftovers && currentSong?.id === song.id) {
+  if (isLoaded) {
     // A play intent even when nothing needs to start: after "Hide player", pressing Play on a
     // list that begins with the playing song must bring the bar back. attemptPlay (the other
     // place that clears this) only runs when paused.
@@ -2559,7 +2573,9 @@ function toggleShuffle() {
       while (anchor > 0 && addedByHand.has(list[anchor]) && !saved.includes(list[anchor])) {
         anchor -= 1;
       }
-      const ordered = unshuffle(list, queueIndex, saved, anchor);
+      // A list song dragged among the ones added by hand plays there, not a second time after them.
+      const rest = saved.filter((s) => s === list[anchor] || !added.includes(s));
+      const ordered = unshuffle(list, queueIndex, rest, anchor);
       const edit = enqueue(ordered, queueIndex, NO_QUEUED, added, 'next');
       queue = edit.queue;
       queuedBlock = edit.block;
@@ -2895,6 +2911,12 @@ function pause() {
     remote.pause();
     return;
   }
+  pauseHere();
+}
+
+/** Someone pressed Pause: a pick still in its pre-flight must not start playing after it. */
+function pauseHere() {
+  dropPendingLoad();
   localPause();
 }
 
@@ -2921,7 +2943,7 @@ function pauseLocal() {
     bufferingVisible ||
     (audioEl !== null && !audioEl.paused)
   ) {
-    localPause();
+    pauseHere();
   }
 }
 
@@ -3005,7 +3027,7 @@ function togglePlay() {
     retry();
     return;
   }
-  if (isPlaying || wantsPlayback || reconnecting || bufferingVisible) localPause();
+  if (isPlaying || wantsPlayback || reconnecting || bufferingVisible) pauseHere();
   else localResume();
 }
 
@@ -3747,8 +3769,7 @@ export const localPlayback = {
    * it ended, the pick waits on the element, paused at 0:00: see `dropPendingLoad`.)
    */
   pause(): void {
-    dropPendingLoad();
-    localPause();
+    pauseHere();
   },
   /** Resolves with how `play()` went; an autoplay refusal is left to the caller to explain. */
   resume(): Promise<PlayOutcome> {

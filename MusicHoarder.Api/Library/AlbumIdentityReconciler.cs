@@ -123,8 +123,11 @@ public sealed class AlbumIdentityReconciler : IAlbumIdentityReconciler
             .OrderByDescending(g => g.Count())
             .ThenBy(g => g.Key, StringComparer.Ordinal)
             .First()
-            .OrderBy(v => v, StringComparer.Ordinal) // deterministic original-cased pick within the group
-            .First();
+            .GroupBy(v => v, StringComparer.Ordinal)
+            .OrderByDescending(g => g.Count()) // the spelling most songs use; ordinal-lowest breaks ties
+            .ThenBy(g => g.Key, StringComparer.Ordinal)
+            .First()
+            .Key;
     }
 
     private static int? MajorityYear(IEnumerable<SongMetadata> members)

@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import {
   albumKeyForSong,
   hasMusicVideo,
@@ -427,7 +428,10 @@ export function createTrackListView(opts: {
   const likedAtOf = opts.likedAtOf ?? ((song: ApiSong) => song.likedAtUtc);
   const playCountOf = opts.playCountOf ?? ((song) => song.playCount ?? 0);
 
-  let sortKey = $state<SortKey>(initialSortKey);
+  // Opened on Spotify Liked, it reads newest save first, as when the chip is pressed.
+  let sortKey = $state<SortKey>(
+    untrack(() => opts.chips?.() ?? []).includes('spotify-liked') ? 'spotify' : initialSortKey
+  );
   let sortDir = $state<'asc' | 'desc'>('desc');
 
   const songs = $derived(opts.songs());

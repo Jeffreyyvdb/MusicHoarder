@@ -36,8 +36,10 @@
         isAdmin(page.data.user) ? fetchSplitAlbums() : { groups: [] },
         fetchAlbumDuplicates()
       ]);
-      splits = splitRes.groups ?? [];
-      pairs = pairRes.pairs ?? [];
+      return () => {
+        splits = splitRes.groups ?? [];
+        pairs = pairRes.pairs ?? [];
+      };
     },
     total: () => total,
     oncount: (n) => oncount?.(n),
@@ -88,7 +90,7 @@
   }
 
   const meta = $derived(
-    controller.loading
+    controller.loading || controller.error
       ? null
       : `${splits.length} split album${splits.length === 1 ? '' : 's'} · ${pairs.length} near-duplicate pair${pairs.length === 1 ? '' : 's'}`
   );

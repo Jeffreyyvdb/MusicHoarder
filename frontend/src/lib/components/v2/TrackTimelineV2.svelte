@@ -58,6 +58,7 @@
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { isBuiltSong } from '#lib/album-sections.ts';
   import { cn } from '#lib/utils.ts';
+  import { poll } from '#lib/poll.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
   import { copyToClipboardWithToast } from '#lib/clipboard-toast.ts';
   import {
@@ -121,6 +122,19 @@
       }
     });
     void loadDetail(id);
+  });
+
+  // An upgrade in flight moves on by itself: re-read it until it has ended, without a loading state.
+  const upgradeActive = $derived(Boolean(detail?.upgrade?.active));
+  $effect(() => {
+    const id = songId;
+    if (!upgradeActive) return;
+    return poll(async () => {
+      if (!detailLoaded) return;
+      const seq = loadSeq;
+      const next = await fetchEnrichmentDetail(id).catch(() => null);
+      if (next && seq === loadSeq) detail = next;
+    }, 5000);
   });
 
   $effect(() => {

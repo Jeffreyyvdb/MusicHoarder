@@ -86,9 +86,13 @@ case "$verification_passed" in
     jq --arg note "$note" '
       .pr = {"create": false}
       | if (.issue | type == "object") then
-          .issue.body = (
-            (.issue.body | if (length + ($note | length)) > 32000 then .[0:(32000 - ($note | length))] else . end)
-            + $note
+          .issue.body |= (
+            # A later run finds the issue by the line that names the report, so a cut keeps it.
+            ([scan("[^\n]*Looping report[^\n]*")] | if length > 0 then "\n\n" + last else "" end) as $report
+            | if (length + ($note | length)) > 32000
+              then .[0:(32000 - ($note | length) - ($report | length))] + $report
+              else . end
+            | . + $note
           )
         else
           .

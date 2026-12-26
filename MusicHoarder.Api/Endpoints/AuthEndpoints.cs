@@ -112,32 +112,25 @@ public static class AuthEndpoints
                 if (string.IsNullOrEmpty(frontendBase))
                     return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
 
-                try
-                {
-                    var result = await authService.RequestLinkAsync(
-                        body.Email,
-                        frontendBase,
-                        body.Client,
-                        ctx.Connection.RemoteIpAddress?.ToString(),
-                        ctx.Request.Headers.UserAgent.ToString(),
-                        ct);
+                var result = await authService.RequestLinkAsync(
+                    body.Email,
+                    frontendBase,
+                    body.Client,
+                    ctx.Connection.RemoteIpAddress?.ToString(),
+                    ctx.Request.Headers.UserAgent.ToString(),
+                    ct);
 
-                    // 200 OK whether or not the email exists, to avoid user enumeration. In dev,
-                    // include the link directly for click-through. magicLinkInLogs is config-level
-                    // (identical for known and unknown emails), so returning it stays
-                    // enumeration-safe; the raw link itself remains Development-only — never ship
-                    // it in Production responses.
-                    return Results.Ok(new
-                    {
-                        ok = true,
-                        magicLinkUrl = result?.DevMagicLinkUrl,
-                        magicLinkInLogs = magicLinkSender.IsConsoleFallback,
-                    });
-                }
-                catch (Exception)
+                // 200 OK whether or not the email exists, and whether or not the mail could be sent
+                // (AuthService logs that), to avoid user enumeration. In dev, include the link
+                // directly for click-through. magicLinkInLogs is config-level (identical for known
+                // and unknown emails), so returning it stays enumeration-safe; the raw link itself
+                // remains Development-only — never ship it in Production responses.
+                return Results.Ok(new
                 {
-                    return Results.Json(new { error = "send_failed" }, statusCode: 503);
-                }
+                    ok = true,
+                    magicLinkUrl = result?.DevMagicLinkUrl,
+                    magicLinkInLogs = magicLinkSender.IsConsoleFallback,
+                });
             })
             .WithName("AuthRequestLink");
 
@@ -398,6 +391,7 @@ public static class AuthEndpoints
         ICurrentUserAccessor accessor,
         MusicHoarderDbContext db,
         IOptions<MusicEnricherOptions> options,
+        IAuthService authService,
         CancellationToken ct)
     {
         var current = accessor.User;
@@ -417,6 +411,7 @@ public static class AuthEndpoints
 
         user.DisplayName = displayName;
         await db.SaveChangesAsync(ct);
+        authService.InvalidateUser(user.Id);
 
         return Results.Ok(new
         {
@@ -610,7 +605,6 @@ public static class AuthEndpoints
             current.Id,
             body.Code,
             body.Approve,
-            ctx.Connection.RemoteIpAddress?.ToString(),
             ct);
 
         switch (result.Status)

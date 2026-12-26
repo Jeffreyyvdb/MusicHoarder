@@ -9,6 +9,13 @@ import {
   type AssertionMode
 } from '#lib/webauthn-client.ts';
 
+/** The proxy's answer when the server behind it is down: the same as never reaching it. */
+export function throwIfServerDown(response: Response): void {
+  if (response.status === 502 || response.status === 504) {
+    throw new Error(`The server did not answer (${response.status}).`);
+  }
+}
+
 export interface RequestLinkResult {
   ok: boolean;
   /** Present only in dev / Console-fallback mode so devs can click without email. */
@@ -29,7 +36,8 @@ export async function requestMagicLink(
     body: JSON.stringify(options.fromApp ? { email, client: 'app' } : { email }),
     cache: 'no-store'
   });
-  if (response.status === 503) return { ok: false };
+  throwIfServerDown(response);
+  if (!response.ok) return { ok: false };
   const body = (await response.json().catch(() => ({}))) as {
     magicLinkUrl?: string | null;
     magicLinkInLogs?: boolean;
@@ -83,6 +91,7 @@ export async function loginWithPassword(input: {
     cache: 'no-store'
   });
   if (response.ok) return { ok: true };
+  throwIfServerDown(response);
   const body = (await response.json().catch(() => ({}))) as { error?: string };
   return {
     ok: false,

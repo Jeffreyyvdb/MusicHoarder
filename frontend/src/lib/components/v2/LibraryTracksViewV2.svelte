@@ -120,6 +120,10 @@
     const value = serializeChips(next);
     if (value) url.searchParams.set('f', value);
     else url.searchParams.delete('f');
+    // "Offline Songs" is the Downloaded filter on its own.
+    if (value !== 'downloaded') url.searchParams.delete('offline');
+    // It only seeds the search field on arrival; kept, it would overwrite what was typed since.
+    url.searchParams.delete('q');
     // A replace, not a page: Back must leave Tracks, not step through chip states.
     void replaceUrl(url.pathname + url.search);
   }

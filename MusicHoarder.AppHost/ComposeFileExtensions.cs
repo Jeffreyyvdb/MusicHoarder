@@ -262,6 +262,8 @@ internal static class ComposeFileExtensions
         // stages (fingerprint/enrich/build) are driven manually from the UI; no background wishlist sync.
         api.Environment["MusicEnricher__AutoStartPipeline"] = "false";
         api.Environment["Spotify__WishlistSyncIntervalMinutes"] = "0";
+        // The one redirect URI registered with Spotify is the relay's; scripts/dokploy-preview.sh sets it.
+        api.Environment["Spotify__OAuthRelayUrl"] = "${SPOTIFY_OAUTH_RELAY_URL}";
 
         // No swarm depends_on conditions (the api retries Postgres via Npgsql; the frontend's health
         // probe is independent). No demo media on previews (MountDemoMedia is swarm-only).
@@ -452,6 +454,9 @@ internal static class ComposeFileExtensions
         api.Environment["LyricsTranscription__Model"] = "${LYRICS_TRANSCRIPTION_MODEL:-whisper-large-v3}";
         api.Environment["LyricsTranscription__LlmModel"] = "${LYRICS_TRANSCRIPTION_LLM_MODEL:-google/gemini-2.5-flash-lite}";
         api.Environment["LyricsTranslation__Model"] = "${LYRICS_TRANSLATION_MODEL:-google/gemini-3.8-flash}";
+        // Last.fm scrobbling. Blank → off until someone fills the keys in under Settings.
+        api.Environment["LastFm__ApiKey"] = "${LASTFM_API_KEY:-}";
+        api.Environment["LastFm__ApiSecret"] = "${LASTFM_API_SECRET:-}";
         // Notifications for the iPhone app (APNs). All blank → the app gets none, which is every
         // instance whose operator does not build the app themselves; the bundle id alone has a default.
         api.Environment["Apns__TeamId"] = "${APNS_TEAM_ID:-}";

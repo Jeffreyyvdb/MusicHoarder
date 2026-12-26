@@ -1,3 +1,4 @@
+import { sendWithKeepalive } from '#lib/api/core.ts';
 import { toast } from 'svelte-sonner';
 
 /** Ten seconds: long enough to notice a mistake, read the toast and reach Undo. */
@@ -32,6 +33,18 @@ export interface UndoableToastHandle {
   commit: () => void;
 }
 
+/** Commits not run yet, in the order they were announced. */
+const waiting = new Set<() => void>();
+
+// The toast says the removal is done. Leaving the page takes the Undo away, so it is done then.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    sendWithKeepalive(() => {
+      for (const commit of waiting) commit();
+    });
+  });
+}
+
 /**
  * Show a 10-second Undo toast with a single-settlement guard: whichever exit fires first
  * (Undo click, auto-close, manual dismiss, or programmatic settlement) runs once, and `onUndo`
@@ -52,12 +65,15 @@ export function scheduleUndoableToast(options: UndoableToastOptions): UndoableTo
   const settleCommit = () => {
     if (settled) return;
     settled = true;
+    waiting.delete(settleCommit);
     void onCommit?.();
   };
+  if (onCommit) waiting.add(settleCommit);
 
   const settleUndo = () => {
     if (settled) return;
     settled = true;
+    waiting.delete(settleCommit);
     void onUndo();
   };
 
@@ -79,15 +95,13 @@ export function scheduleUndoableToast(options: UndoableToastOptions): UndoableTo
     },
     undo() {
       if (settled) return;
-      settled = true;
+      settleUndo();
       toast.dismiss(id);
-      void onUndo();
     },
     commit() {
       if (settled) return;
-      settled = true;
+      settleCommit();
       toast.dismiss(id);
-      void onCommit?.();
     }
   };
 }

@@ -316,6 +316,9 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     /// </summary>
     private bool ApplyConsensus(SongMetadata song, ConsensusEvaluator.ConsensusResult consensus, MusicHoarderDbContext dbContext)
     {
+        song.EveryProviderFoundNothing = song.ProviderAttempts.Count > 0
+            && song.ProviderAttempts.All(a => a.Status == ProviderAttemptStatus.NoMatch && a.MatchedDataJson is null);
+
         switch (consensus.Status)
         {
             case EnrichmentStatus.Matched when consensus.Winner is not null:

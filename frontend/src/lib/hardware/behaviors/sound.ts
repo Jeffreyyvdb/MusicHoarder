@@ -301,7 +301,8 @@ function play(voice: Voice) {
 }
 
 // Popups that make a sound as they open: their content parts, marked open
-// by UI SDK with data-open. Hover cards and tooltips open on hover and stay
+// by UI SDK with data-open and by the app's own menus and dialogs with
+// data-state="open". Hover cards and tooltips open on hover and stay
 // silent.
 const sounding = /-(content|popup|positioner)$/;
 const silent = /^(hover-card|tooltip)-/;
@@ -310,10 +311,11 @@ function watchPopups() {
   // A popup can open two ways: added to the page already marked open, or
   // marked open in place. Each opening sounds once.
   const heard = new WeakSet<Element>();
+  const marked = (el: Element) =>
+    el.hasAttribute('data-open') || el.getAttribute('data-state') === 'open';
   const opened = (el: Element) => {
     const slot = el.getAttribute('data-slot') ?? '';
-    if (!el.hasAttribute('data-open') || !sounding.test(slot) || silent.test(slot) || heard.has(el))
-      return false;
+    if (!marked(el) || !sounding.test(slot) || silent.test(slot) || heard.has(el)) return false;
     heard.add(el);
     return true;
   };
@@ -325,13 +327,15 @@ function watchPopups() {
       if (record.type === 'attributes') {
         const el = record.target as Element;
         // Closing clears the mark, so the next opening sounds again.
-        if (!el.hasAttribute('data-open')) heard.delete(el);
+        if (!marked(el)) heard.delete(el);
         else if (opened(el)) open = true;
       } else {
         for (const node of record.addedNodes) {
           if (!(node instanceof Element)) continue;
           if (opened(node)) open = true;
-          for (const el of node.querySelectorAll('[data-open][data-slot]'))
+          for (const el of node.querySelectorAll(
+            '[data-open][data-slot], [data-state="open"][data-slot]'
+          ))
             if (opened(el)) open = true;
         }
       }
@@ -342,7 +346,7 @@ function watchPopups() {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ['data-open']
+    attributeFilter: ['data-open', 'data-state']
   });
 }
 

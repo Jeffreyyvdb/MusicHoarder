@@ -79,6 +79,7 @@
     pickerForSong = id;
     listRequest += 1;
     listFor = null;
+    confirmRemoveOpen = false; // it names no song, and would remove the new one's video
     pickerOpen = false;
     candidates = null;
     candidatesLoading = false;

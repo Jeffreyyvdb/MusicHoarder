@@ -1,3 +1,5 @@
+using MusicHoarder.Api.Metadata;
+using MusicHoarder.Api.Matching;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Persistence;
 
@@ -34,7 +36,7 @@ public interface IDedupActionHistory
         => ListAsync(take, fromUtc, toUtc, ct);
 
     /// <summary>Reverts every not-yet-reverted change of one action batch: fields restored to their
-    /// old values, built rows re-queued for re-tag, and (for artist merges) the alias rows removed
+    /// old values unless they were edited since, built rows re-queued for re-tag, and (for artist merges) the alias rows removed
     /// so heals/enrichment stop re-applying the merged spelling.</summary>
     Task<DedupActionRevertResult> RevertAsync(Guid ownerUserId, string source, long batchTicks, CancellationToken ct = default);
 }
@@ -161,17 +163,30 @@ public sealed class DedupActionHistoryService(
 
         var now = DateTime.UtcNow;
         var requeued = 0;
+        var changesReverted = 0;
+        var songsReverted = 0;
 
         foreach (var songChanges in changes.GroupBy(c => c.SongId))
         {
             var song = songChanges.First().Song;
 
-            // Restore in reverse application order so multi-change fields land on the oldest value.
-            foreach (var change in songChanges.OrderByDescending(c => c.Id))
+            // Restore in reverse application order so multi-change fields land on the oldest value. A field
+            // edited after the batch keeps that edit: there is nothing of the batch left in it to undo.
+            var restored = 0;
+            foreach (var field in songChanges.GroupBy(c => c.FieldName))
             {
-                SongFieldReverter.Apply(song, change.FieldName, change.OldValue);
-                change.RevertedAtUtc = now;
+                var newestFirst = field.OrderByDescending(c => c.Id).ToList();
+                var untouched = SongFieldReverter.Holds(song, field.Key, newestFirst[0].NewValue);
+                foreach (var change in newestFirst)
+                {
+                    if (untouched && SongFieldReverter.Apply(song, change.FieldName, change.OldValue))
+                        restored++;
+                    change.RevertedAtUtc = now;
+                }
             }
+            if (restored == 0) continue;
+            changesReverted += restored;
+            songsReverted++;
 
             // Re-tag the built file back to the restored values (see ArtistCreditHealer for the
             // RequeueForRetag semantics). Rows the original action already re-queued are mid-build
@@ -193,11 +208,19 @@ public sealed class DedupActionHistoryService(
                 .Where(v => !string.IsNullOrWhiteSpace(v))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
-            var aliases = await db.ArtistAliases
-                .IgnoreQueryFilters()
-                .Where(a => a.OwnerUserId == ownerUserId
-                    && (a.CreatedAtUtc == stamp || canonicals.Contains(a.CanonicalName)))
-                .ToListAsync(ct);
+            // Other merges may point at the same name; only the names this one replaced lose theirs.
+            var replacedKeys = changes
+                .SelectMany(c => MultiValue.Split(c.OldValue).Append(c.OldValue))
+                .Select(TitleNormalizer.NormalizeArtistKey)
+                .Where(k => k.Length > 0)
+                .ToHashSet(StringComparer.Ordinal);
+            var aliases = (await db.ArtistAliases
+                    .IgnoreQueryFilters()
+                    .Where(a => a.OwnerUserId == ownerUserId
+                        && (a.CreatedAtUtc == stamp || canonicals.Contains(a.CanonicalName)))
+                    .ToListAsync(ct))
+                .Where(a => a.CreatedAtUtc == stamp || replacedKeys.Contains(a.AliasKey))
+                .ToList();
             db.ArtistAliases.RemoveRange(aliases);
             aliasesRemoved = aliases.Count;
         }
@@ -206,10 +229,10 @@ public sealed class DedupActionHistoryService(
 
         logger.LogInformation(
             "Reverted dedup action {Source}@{Stamp:o}: {Changes} changes on {Songs} songs, {Requeued} re-queued, {Aliases} aliases removed",
-            source, stamp, changes.Count, changes.Select(c => c.SongId).Distinct().Count(), requeued, aliasesRemoved);
+            source, stamp, changesReverted, songsReverted, requeued, aliasesRemoved);
 
         return new DedupActionRevertResult(
-            changes.Select(c => c.SongId).Distinct().Count(), changes.Count, requeued, aliasesRemoved);
+            songsReverted, changesReverted, requeued, aliasesRemoved);
     }
 }
 
@@ -217,7 +240,8 @@ public sealed class DedupActionHistoryService(
 /// the fields the dedup actions write; shared with the per-change revert endpoint.</summary>
 public static class SongFieldReverter
 {
-    public static void Apply(SongMetadata song, string field, string? value)
+    /// <summary>Sets the field, or returns false without a change for one it does not know.</summary>
+    public static bool Apply(SongMetadata song, string field, string? value)
     {
         switch (field)
         {
@@ -231,6 +255,28 @@ public static class SongFieldReverter
             case nameof(SongMetadata.Year): song.Year = int.TryParse(value, out var y) ? y : null; break;
             case nameof(SongMetadata.TrackNumber): song.TrackNumber = int.TryParse(value, out var t) ? t : null; break;
             case nameof(SongMetadata.DiscNumber): song.DiscNumber = int.TryParse(value, out var d) ? d : null; break;
+            default: return false;
         }
+        return true;
+    }
+
+    /// <summary>Whether the field still holds what a change wrote to it.</summary>
+    public static bool Holds(SongMetadata song, string field, string? value)
+    {
+        var current = field switch
+        {
+            nameof(SongMetadata.Artist) => song.Artist,
+            nameof(SongMetadata.AlbumArtist) => song.AlbumArtist,
+            nameof(SongMetadata.Title) => song.Title,
+            nameof(SongMetadata.Album) => song.Album,
+            nameof(SongMetadata.Artists) => song.Artists,
+            nameof(SongMetadata.ArtistMusicBrainzIds) => song.ArtistMusicBrainzIds,
+            nameof(SongMetadata.AlbumArtistMusicBrainzId) => song.AlbumArtistMusicBrainzId,
+            nameof(SongMetadata.Year) => song.Year?.ToString(),
+            nameof(SongMetadata.TrackNumber) => song.TrackNumber?.ToString(),
+            nameof(SongMetadata.DiscNumber) => song.DiscNumber?.ToString(),
+            _ => null,
+        };
+        return string.Equals(current.TrimToNull(), value.TrimToNull(), StringComparison.Ordinal);
     }
 }

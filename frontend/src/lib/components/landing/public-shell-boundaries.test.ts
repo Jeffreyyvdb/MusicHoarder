@@ -67,6 +67,7 @@ function resolveInternalImport(fromFile: string, specifier: string): string | nu
 
   const attempts = [
     candidate,
+    candidate.replace(/\.js$/, '.ts'),
     `${candidate}.ts`,
     `${candidate}.js`,
     `${candidate}.svelte`,

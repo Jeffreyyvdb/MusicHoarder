@@ -20,6 +20,17 @@ public class FingerprintBackgroundService(
     IOptions<MusicEnricherOptions> options,
     ILogger<FingerprintBackgroundService> logger) : BackgroundService
 {
+    private static readonly TimeSpan MissingFileRetry = TimeSpan.FromHours(1);
+
+    // Songs whose file was gone when fpcalc got to them. They are left out for a while instead of being
+    // marked failed: a dropped share looks the same as a deleted file, and a stored failure is only
+    // retried when the file changes.
+    private readonly HashSet<int> _missing = [];
+    private DateTime _missingSinceUtc;
+
+    // "Stop all" ends the run but pauses nothing. The next one waits for a trigger: a person, a scan or a download.
+    private bool _stopped;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
@@ -42,6 +53,8 @@ public class FingerprintBackgroundService(
             {
                 jobId = manualJobId;
                 jobToken = jobManager.GetCancellationToken(JobType.Fingerprint);
+                _missing.Clear();
+                _stopped = false;
                 if (!sourceAvailable)
                 {
                     logger.LogWarning("Fingerprint {JobId} skipped — source directory is offline", jobId);
@@ -59,11 +72,10 @@ public class FingerprintBackgroundService(
                 }
 
                 // Manual mode: don't auto-discover pending work — wait for an explicit trigger.
-                if (!opts.AutoStartPipeline)
+                if (!opts.AutoStartPipeline || _stopped)
                 {
-                    var manualTrigger = jobManager.FingerprintTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var manualDelay = Task.Delay(TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
-                    await Task.WhenAny(manualTrigger, manualDelay);
+                    await BackgroundDelay.WaitForTriggerAsync(
+                        jobManager.FingerprintTriggers, TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
                     continue;
                 }
 
@@ -71,9 +83,8 @@ public class FingerprintBackgroundService(
 
                 if (pendingCount == 0)
                 {
-                    var triggerTask = jobManager.FingerprintTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var delayTask = Task.Delay(TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
-                    await Task.WhenAny(triggerTask, delayTask);
+                    await BackgroundDelay.WaitForTriggerAsync(
+                        jobManager.FingerprintTriggers, TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
                     continue;
                 }
 
@@ -120,6 +131,7 @@ public class FingerprintBackgroundService(
                     }
                 }
 
+                _stopped = wasCancelled && !jobManager.IsStepPaused(JobType.Fingerprint);
                 jobManager.SignalComplete(JobType.Fingerprint, jobId, wasCancelled);
 
                 if (wasCancelled)
@@ -132,6 +144,7 @@ public class FingerprintBackgroundService(
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
+                _stopped = !jobManager.IsStepPaused(JobType.Fingerprint);
                 jobManager.SignalComplete(JobType.Fingerprint, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
                     logger.LogInformation("Fingerprint run {RunId} stopped with application", jobId);
@@ -152,6 +165,12 @@ public class FingerprintBackgroundService(
     {
         var opts = options.Value;
 
+        if (!(await directoryAvailability.ProbeNowAsync(ct)).SourceAvailable)
+        {
+            logger.LogWarning("Fingerprint {RunId} stopped: the source directory went offline", runId);
+            return 0;
+        }
+
         // AudioPath is the file fpcalc reads: the source, or the destination copy once the staged
         // source was released. SourcePath stays alongside because the priority lanes key on it.
         List<(int Id, string SourcePath, string? AudioPath)> batch;
@@ -160,7 +179,7 @@ public class FingerprintBackgroundService(
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
             // Background service: bypass the per-user query filter. Skip synthetic (demo) rows
             // because they have no real file to fingerprint.
-            var query = WherePending(db.Songs.IgnoreQueryFilters().AsNoTracking());
+            var query = WithoutMissing(WherePending(db.Songs.IgnoreQueryFilters().AsNoTracking()));
 
             // Explicitly-acquired tracks (the download staging root) jump the queue: a fresh import
             // must not fingerprint behind a whole-library backlog. Ordering by Id alone put new
@@ -206,6 +225,20 @@ public class FingerprintBackgroundService(
                 }
             });
 
+        // Read after the whole batch, so a share that dropped during it is seen for every failure.
+        var audioPathById = batch.ToDictionary(b => b.Id, b => b.AudioPath);
+        var missingIds = results
+            .Where(r => r.Outcome.Result is null && audioPathById[r.Id] is { } path && !File.Exists(path))
+            .Select(r => r.Id)
+            .ToHashSet();
+        if (missingIds.Count > 0)
+        {
+            if (_missing.Count == 0) _missingSinceUtc = DateTime.UtcNow;
+            _missing.UnionWith(missingIds);
+            logger.LogWarning(
+                "Fingerprint {RunId}: {Count} file(s) could not be found; trying them again later", runId, missingIds.Count);
+        }
+
         using var scope2 = scopeFactory.CreateScope();
         var db2 = scope2.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
         var ids = results.Select(r => r.Id).ToList();
@@ -224,6 +257,10 @@ public class FingerprintBackgroundService(
                 song.DurationSeconds = result.DurationSeconds;
                 song.ClearFingerprintFailure();
                 progressTracker.IncrementFingerprinted();
+            }
+            else if (missingIds.Contains(id))
+            {
+                progressTracker.IncrementFailed();
             }
             else
             {
@@ -297,7 +334,17 @@ public class FingerprintBackgroundService(
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-        return await WherePending(db.Songs.IgnoreQueryFilters().AsNoTracking()).CountAsync(ct);
+        return await WithoutMissing(WherePending(db.Songs.IgnoreQueryFilters().AsNoTracking())).CountAsync(ct);
+    }
+
+    private IQueryable<SongMetadata> WithoutMissing(IQueryable<SongMetadata> songs)
+    {
+        if (_missing.Count > 0 && DateTime.UtcNow - _missingSinceUtc > MissingFileRetry)
+            _missing.Clear();
+        if (_missing.Count == 0)
+            return songs;
+        var missing = _missing.ToArray();
+        return songs.Where(s => !missing.Contains(s.Id));
     }
 
     /// <summary>

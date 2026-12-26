@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Enrichment;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Deezer;
@@ -144,6 +145,7 @@ public sealed class ArtistReleaseQueuer(
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         string TrackArtist(DeezerAlbumTrackItem? source) =>
             string.IsNullOrWhiteSpace(source?.Artist) ? albumArtist : source!.Artist!;
+        orderedTracks = OnThisRelease(orderedTracks, kind, trackArtists);
 
         // Every item ever created for this release, any status: the per-album tombstones. Without a
         // canonical row to hang them on, they are this account's artist items under the release's title
@@ -443,7 +445,7 @@ public sealed class ArtistReleaseQueuer(
                             editionSlots[work.WindowIndex]![work.EditionSlot] =
                                 await deezer.GetAlbumAsync(work.EditionId, itemCt);
                         }
-                        catch (HttpRequestException)
+                        catch (Exception ex) when (ex is HttpRequestException or ProviderRateLimitedException)
                         {
                             // An edition that cannot be read whole is passed over, never queued in part.
                         }
@@ -559,6 +561,7 @@ public sealed class ArtistReleaseQueuer(
                     .Where(t => !string.IsNullOrWhiteSpace(t.Title))
                     .GroupBy(t => TitleNormalizer.NormalizeForSearch(t.Title))
                     .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+                entry.OrderedTracks = OnThisRelease(entry.OrderedTracks, entry.Request.Kind, entry.TrackArtists);
                 entry.AlbumTitle = canonical.DisplayTitle is null ? null : Truncate(canonical.DisplayTitle, 512);
             }
 
@@ -952,7 +955,7 @@ public sealed class ArtistReleaseQueuer(
                 {
                     details[slot] = await deezer.GetAlbumAsync(ids[slot], itemCt);
                 }
-                catch (HttpRequestException)
+                catch (Exception ex) when (ex is HttpRequestException or ProviderRateLimitedException)
                 {
                     // An edition that cannot be read whole is passed over, never queued in part.
                 }
@@ -960,6 +963,16 @@ public sealed class ArtistReleaseQueuer(
 
         return SelectBiggestEdition(details);
     }
+
+    /// <summary>
+    /// A title-track single shares its canonical row with the album of that name, which holds every album
+    /// track. A single or an EP asks only for its own.
+    /// </summary>
+    private static List<CanonicalAlbumTrack> OnThisRelease(
+        List<CanonicalAlbumTrack> tracks, ArtistReleaseKinds kind, Dictionary<string, DeezerAlbumTrackItem> releaseTracks) =>
+        kind is ArtistReleaseKinds.Single or ArtistReleaseKinds.Ep
+            ? tracks.Where(t => releaseTracks.ContainsKey(TitleNormalizer.NormalizeForSearch(t.Title))).ToList()
+            : tracks;
 
     private static DeezerAlbumDetail? SelectBiggestEdition(DeezerAlbumDetail?[]? details)
     {

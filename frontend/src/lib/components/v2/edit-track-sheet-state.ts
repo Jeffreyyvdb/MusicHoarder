@@ -218,19 +218,18 @@ function parseNumericTag(values: TagValues, field: keyof NumericTagFlags): numbe
 
 export function buildUpdateMetadataPayload(
   values: TagValues,
-  hadNumericValue: NumericTagFlags
+  hadNumericValue: NumericTagFlags,
+  baseline: TagValues
 ): UpdateSongMetadataRequest {
   const parsedYear = parseNumericTag(values, 'year');
   const parsedTrackNumber = parseNumericTag(values, 'trackNumber');
   const parsedDiscNumber = parseNumericTag(values, 'discNumber');
 
-  const payload: UpdateSongMetadataRequest = {
-    title: values.title.trim(),
-    artist: values.artist.trim(),
-    albumArtist: values.albumArtist.trim(),
-    album: values.album.trim(),
-    genre: values.genre.trim()
-  };
+  // Only what was changed: a field the sheet has not loaded yet is blank here, not on the song.
+  const payload: UpdateSongMetadataRequest = {};
+  for (const field of ['title', 'artist', 'albumArtist', 'album', 'genre'] as const) {
+    if (values[field] !== baseline[field]) payload[field] = values[field].trim();
+  }
 
   if (parsedYear !== undefined) {
     payload.year = parsedYear;

@@ -97,18 +97,21 @@
             </DropdownMenu.Label>
             {#each ALL_KINDS as kind (kind)}
               <DropdownMenu.CheckboxItem
-                checked={follow.releaseKinds.includes(kind)}
+                bind:checked={() => follow.releaseKinds.includes(kind), (v) => toggleKind(kind, v)}
+                disabled={page.followSaving ||
+                  (follow.releaseKinds.length === 1 && follow.releaseKinds[0] === kind)}
                 closeOnSelect={false}
-                onCheckedChange={(v) => toggleKind(kind, v)}
               >
                 {KIND_PLURAL[kind]}
               </DropdownMenu.CheckboxItem>
             {/each}
             <DropdownMenu.Separator />
             <DropdownMenu.CheckboxItem
-              checked={follow.autoDownload}
+              bind:checked={
+                () => follow.autoDownload, (v) => void page.updateFollow({ autoDownload: v })
+              }
+              disabled={page.followSaving}
               closeOnSelect={false}
-              onCheckedChange={(v) => void page.updateFollow({ autoDownload: v })}
             >
               <span class="flex flex-col">
                 <span>Download automatically</span>

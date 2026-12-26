@@ -242,7 +242,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             if self.parent == nil {
                 self.parent = DownloadStore.parentForThisApp()
             }
+            var anotherStore = false
             if self.store?.owner != owner || self.store?.offlineAccessRevoked == true, let parent = self.parent {
+                anotherStore = true
                 self.flushManifestIfNeeded()
                 self.generation &+= 1
                 for task in self.active.values { task.cancel() }
@@ -255,7 +257,6 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.scheduleManifestFlushIfNeeded()
                 UserDefaults.standard.set(owner, forKey: Self.ownerKey)
                 self.deltaAccumulator.recordFullSync()
-                self.postFilesChanged(immediate: true)
             }
             // Signed in again: what stopped at the sign-in page can go on.
             let authFailedIds = self.store?.manifest.songs.values
@@ -267,6 +268,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
             self.retrySpaceFailuresIfThereIsRoom()
             self.syncLookupIndex()
+            // The player looks the files up in the index, so it hears of them after that.
+            if anotherStore { self.postFilesChanged(immediate: true) }
             let snap = self.makeSnapshot()
             self.deltaAccumulator.markSynced()
             self.resumeOnQueue()
@@ -380,6 +383,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             )
             self.scheduleManifestFlushIfNeeded()
             self.syncLookupIndex()
+            if !removed.isEmpty { self.postFilesChanged(immediate: true) } // one may be queued
             let snap = self.makeSnapshot()
             self.deltaAccumulator.markSynced()
             self.resumeOnQueue()

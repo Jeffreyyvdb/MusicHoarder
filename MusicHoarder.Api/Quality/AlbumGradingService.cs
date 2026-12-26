@@ -112,6 +112,8 @@ public sealed class AlbumGradingService(
                 && s.Album != null && s.Album != ""
                 && s.NormalizedArtistKey == album.ArtistKey
                 && s.NormalizedAlbumKey == album.AlbumKey)
+            // The grade's fingerprint covers this list in order.
+            .OrderBy(s => s.DiscNumber).ThenBy(s => s.TrackNumber).ThenBy(s => s.Id)
             .Select(s => new OwnedSongForGrading(
                 s.Id, s.Title, s.Artist, s.DiscNumber, s.TrackNumber, s.DurationSeconds, s.MusicBrainzId));
 

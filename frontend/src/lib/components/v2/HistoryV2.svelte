@@ -154,6 +154,7 @@
     },
     onEmptyWindow: () => {
       summaries = [];
+      error = null;
     },
     onForbidden: () => {
       forbidden = true;

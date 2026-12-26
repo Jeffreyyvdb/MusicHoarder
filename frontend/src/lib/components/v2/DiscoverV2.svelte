@@ -142,7 +142,8 @@
         playlistsError = err instanceof Error ? err.message : 'Failed to load playlists';
       }
     } finally {
-      if (token === playlistsReq && !quiet) loadingPlaylists = false;
+      // Also after a quiet load: it may have superseded the one that showed the skeleton.
+      if (token === playlistsReq) loadingPlaylists = false;
     }
   }
 
@@ -165,7 +166,8 @@
   $effect(() => {
     void (async () => {
       try {
-        downloadsEnabled = (await fetchSettings()).downloads.enabled;
+        const { downloads } = await fetchSettings();
+        downloadsEnabled = downloads.enabled && downloads.autoDownload;
       } catch {
         // Non-fatal — we just omit the auto-download note.
       }
@@ -212,7 +214,7 @@
         detailError = err instanceof Error ? err.message : 'Failed to load playlist';
       }
     } finally {
-      if (token === detailReq && !quiet) loadingDetail = false;
+      if (token === detailReq) loadingDetail = false;
     }
   }
 

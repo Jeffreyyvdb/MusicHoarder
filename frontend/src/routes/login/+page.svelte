@@ -363,7 +363,7 @@
         };
       }
     } catch {
-      // requestMagicLink only throws when the request never got an answer.
+      // requestMagicLink only throws when the server never answered.
       result = {
         ok: false,
         message: "Couldn't reach the server. Check your connection and try again."
@@ -837,13 +837,13 @@
               docker compose logs api | grep -i magic
             </code>
             <p class="text-subheadline text-muted-foreground mt-2 md:text-xs">
-              Open the printed URL in this browser. It expires in 15 minutes.
+              Open the printed URL in this browser soon: it expires.
             </p>
           {:else}
             <p class="text-headline md:text-sm md:font-semibold">Check your email.</p>
             <p class="text-subheadline text-muted-foreground mt-1 md:text-xs">
               If <span class="text-foreground break-words">{email}</span> matches a known account, a sign-in
-              link is on its way. It expires in 15 minutes.
+              link is on its way. Use it soon: it expires.
             </p>
             {#if result.magicLinkUrl}
               <div class="bg-muted mt-2.5 rounded-lg px-3 py-2.5">

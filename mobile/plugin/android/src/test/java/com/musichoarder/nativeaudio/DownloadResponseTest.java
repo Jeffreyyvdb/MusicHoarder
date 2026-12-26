@@ -25,10 +25,10 @@ public class DownloadResponseTest {
     }
 
     @Test
-    public void rejects_non_audio_200_responses_as_server_failure() {
+    public void fails_a_sign_in_page_as_auth_and_other_non_audio_200_responses_as_server() {
         DownloadResponse.SongDisposition html = DownloadResponse.classifySong(200, "text/html; charset=utf-8", 0, 2);
         assertEquals(DownloadResponse.Action.FAIL, html.action);
-        assertEquals(DownloadManifest.Failure.SERVER, html.failure);
+        assertEquals(DownloadManifest.Failure.AUTH, html.failure);
 
         DownloadResponse.SongDisposition missing = DownloadResponse.classifySong(200, null, 0, 2);
         assertEquals(DownloadResponse.Action.FAIL, missing.action);
@@ -42,9 +42,11 @@ public class DownloadResponseTest {
     }
 
     @Test
-    public void retries_5xx_and_429_until_max_attempts_then_fails_as_server() {
-        assertEquals(DownloadResponse.Action.RETRY, DownloadResponse.classifySong(503, "text/plain", 0, 2).action);
-        assertEquals(DownloadResponse.Action.RETRY, DownloadResponse.classifySong(429, "text/plain", 1, 2).action);
+    public void retries_a_busy_server_longer_than_a_broken_one() {
+        assertEquals(DownloadResponse.Action.RETRY, DownloadResponse.classifySong(500, "text/plain", 1, 2).action);
+        assertEquals(DownloadResponse.Action.RETRY, DownloadResponse.classifySong(503, "text/plain", 9, 2).action);
+        assertEquals(DownloadResponse.Action.RETRY, DownloadResponse.classifySong(429, "text/plain", 9, 2).action);
+        assertEquals(DownloadResponse.Action.FAIL, DownloadResponse.classifySong(503, "text/plain", 10, 2).action);
 
         DownloadResponse.SongDisposition exhausted = DownloadResponse.classifySong(500, "text/plain", 2, 2);
         assertEquals(DownloadResponse.Action.FAIL, exhausted.action);

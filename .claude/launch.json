@@ -5,7 +5,7 @@
       "name": "AppHost (Aspire full stack)",
       "runtimeExecutable": "dotnet",
       "runtimeArgs": ["run", "--project", "MusicHoarder.AppHost"],
-      "port": 58412
+      "port": 15032
     },
     {
       "name": "Frontend (Vite dev, standalone)",

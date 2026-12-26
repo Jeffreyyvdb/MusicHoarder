@@ -94,11 +94,16 @@ export function releaseStatusLabel(r: ArtistRelease): string | null {
 /** The chips over the discography: Spotify's three groups, plus everything. */
 export type DiscographyFilter = 'all' | 'albums' | 'singles' | 'compilations';
 
-export const DISCOGRAPHY_FILTERS: readonly { id: DiscographyFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'albums', label: 'Albums' },
-  { id: 'singles', label: 'Singles and EPs' },
-  { id: 'compilations', label: 'Compilations' }
+export const DISCOGRAPHY_FILTERS: readonly {
+  id: DiscographyFilter;
+  label: string;
+  /** What follows "every" in a sentence. */
+  each: string;
+}[] = [
+  { id: 'all', label: 'All', each: 'release' },
+  { id: 'albums', label: 'Albums', each: 'album' },
+  { id: 'singles', label: 'Singles and EPs', each: 'single and EP' },
+  { id: 'compilations', label: 'Compilations', each: 'compilation' }
 ];
 
 export function matchesFilter(r: Pick<ArtistRelease, 'kind'>, filter: DiscographyFilter): boolean {
@@ -183,7 +188,7 @@ export function toggleReleaseKind(
 export function catalogArtistCaption(artist: { fans: number; albumCount: number }): string {
   const n = artist.fans;
   const fans =
-    n >= 1_000_000
+    n >= 999_500 // rounds to a million
       ? `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M fans`
       : n >= 1_000
         ? `${Math.round(n / 1_000)}K fans`

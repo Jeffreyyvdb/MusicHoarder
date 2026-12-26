@@ -40,8 +40,9 @@ public enum ReleaseClassification
 /// </para>
 /// <para>
 /// The weaker inference is <see cref="ReleaseClassification.LikelyUnreleased"/>: nobody found
-/// anything at all. That is a narrower state than it sounds — see
-/// <see cref="LookedEverywhereAndFoundNothing"/> for why it excludes the noisy failure modes.
+/// anything at all. Songs whose lookups failed, were never possible or gave a weak candidate do not
+/// count. What still slips through is a file tagged so badly that a search by name finds nothing, and a
+/// released song that no catalog carries.
 /// </para>
 /// </summary>
 public static class ReleaseClassifier
@@ -61,7 +62,8 @@ public static class ReleaseClassifier
     /// Classifies a song. <paramref name="matchWarnings"/> is the deserialized
     /// <c>MatchWarnings</c> array; <paramref name="isUnreleasedFlag"/> is the stored
     /// <see cref="Persistence.SongMetadata.IsUnreleased"/> flag, which a sync peer may already have
-    /// decided for us.
+    /// decided for us. <paramref name="everyProviderFoundNothing"/>: at least one provider was asked, and
+    /// every stored attempt is a plain NoMatch without a candidate.
     /// </summary>
     public static ReleaseClassification Classify(
         bool isUnreleasedFlag,
@@ -69,7 +71,8 @@ public static class ReleaseClassifier
         string? matchedBy,
         IReadOnlyList<string>? matchWarnings,
         string? isrc,
-        string? spotifyId)
+        string? spotifyId,
+        bool everyProviderFoundNothing)
     {
         // A peer that already routed this to its "Unreleased" folder outranks our own inference.
         if (isUnreleasedFlag)
@@ -94,34 +97,11 @@ public static class ReleaseClassifier
             return ReleaseClassification.Released;
         }
 
-        if (LookedEverywhereAndFoundNothing(enrichmentStatus, matchedBy))
+        if (everyProviderFoundNothing && enrichmentStatus == EnrichmentStatus.NeedsReview && string.IsNullOrWhiteSpace(matchedBy))
             return ReleaseClassification.LikelyUnreleased;
 
         return ReleaseClassification.Unknown;
     }
-
-    /// <summary>
-    /// True for the one state that means "every enabled provider ran and none of them produced a
-    /// single candidate". <see cref="ConsensusEvaluator"/> reaches it only through a narrow path,
-    /// which is what makes the inference usable:
-    /// <list type="bullet">
-    /// <item>Every enabled provider must have written a <i>terminal</i> attempt, so a provider that
-    /// couldn't handle the song (no fingerprint → AcoustID skipped) leaves the row <c>Pending</c>
-    /// instead.</item>
-    /// <item>A provider that <i>errored</i> makes the row <c>Failed</c>, not <c>NeedsReview</c> —
-    /// so outages and misconfiguration don't land here.</item>
-    /// <item>A rate-limited provider defers the verdict while the limit is fresh.</item>
-    /// <item><c>MatchedBy</c> stays null only when the candidate list was empty. A song that got
-    /// candidates but couldn't clear the confidence bar — including the mis-tagged downloads whose
-    /// blocking artist/title mismatches fill review — records a best candidate and is excluded.</item>
-    /// </list>
-    /// What still slips through: a file tagged so badly that name-based lookup finds nothing at all,
-    /// and a genuinely obscure release that none of the four catalogs carry. Hence
-    /// <see cref="ReleaseClassification.LikelyUnreleased"/> rather than
-    /// <see cref="ReleaseClassification.Unreleased"/>.
-    /// </summary>
-    private static bool LookedEverywhereAndFoundNothing(EnrichmentStatus status, string? matchedBy)
-        => status == EnrichmentStatus.NeedsReview && string.IsNullOrWhiteSpace(matchedBy);
 
     /// <summary>
     /// True when the winning provider was a community tracker. Matched by substring because

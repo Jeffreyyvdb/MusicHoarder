@@ -257,7 +257,7 @@ async function main() {
       label,
       target: target.label,
       commit: git(['rev-parse', '--short', 'HEAD']),
-      dirty: git(['status', '--porcelain', '--', '..', ':!perf']) !== '',
+      dirty: git(['status', '--porcelain', '--', '..', ':(top,exclude)perf']) !== '',
       startedAt: new Date().toISOString(),
       api: null,
       web: null

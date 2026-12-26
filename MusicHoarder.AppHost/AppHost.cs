@@ -106,6 +106,12 @@ var qualityGradingModel = builder.AddParameter("quality-grading-model", builder.
 // Notifications for the iPhone app go through Apple's push service, signed with an APNs auth key of
 // the Apple developer team that built the app (mobile/README.md, "Notifications"). All blank: the
 // app gets none and browsers are unaffected. Team id, key id and key are all-or-nothing.
+var lastFmApiKey = builder.AddParameter("lastfm-api-key", builder.Configuration["Parameters:lastfm-api-key"] ?? "", secret: true)
+    .WithDescription("Last.fm API key (last.fm/api/account/create). Optional — Last.fm scrobbling is off when blank.")
+    .AsOptional();
+var lastFmApiSecret = builder.AddParameter("lastfm-api-secret", builder.Configuration["Parameters:lastfm-api-secret"] ?? "", secret: true)
+    .WithDescription("Last.fm shared secret that signs its API requests.")
+    .AsOptional();
 var apnsTeamId = builder.AddParameter("apns-team-id", builder.Configuration["Parameters:apns-team-id"] ?? "")
     .WithDescription("Apple developer team id that signs the iPhone app. Optional — the app gets no notifications when blank.")
     .AsOptional();
@@ -212,6 +218,8 @@ var api = builder.AddDotnetProject("api", "../MusicHoarder.Api/MusicHoarder.Api.
     .WithEnvironment("QualityGrading__ApiKey", qualityGradingApiKey)
     .WithEnvironment("QualityGrading__BaseUrl", qualityGradingBaseUrl)
     .WithEnvironment("QualityGrading__Model", qualityGradingModel)
+    .WithEnvironment("LastFm__ApiKey", lastFmApiKey)
+    .WithEnvironment("LastFm__ApiSecret", lastFmApiSecret)
     .WithEnvironment("Apns__TeamId", apnsTeamId)
     .WithEnvironment("Apns__KeyId", apnsKeyId)
     .WithEnvironment("Apns__BundleId", apnsBundleId)

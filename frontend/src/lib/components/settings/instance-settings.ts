@@ -45,7 +45,7 @@ export const GROUPS: readonly GroupInfo[] = [
     id: 'lastfm',
     title: 'Last.fm',
     about:
-      'Enables per-user Last.fm scrobbling in Account settings. Create an API account at last.fm/api/account/create.'
+      'Enables per-user Last.fm scrobbling in Preferences. Create an API account at last.fm/api/account/create.'
   }
 ];
 

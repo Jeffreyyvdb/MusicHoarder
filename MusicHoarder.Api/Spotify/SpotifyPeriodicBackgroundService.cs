@@ -53,7 +53,8 @@ public abstract class SpotifyPeriodicBackgroundService(
 
                 await ExecuteScopedAsync(scope.ServiceProvider, stoppingToken);
             }
-            catch (OperationCanceledException)
+            // An HTTP timeout is also an OperationCanceledException; only a shutdown ends the loop.
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }

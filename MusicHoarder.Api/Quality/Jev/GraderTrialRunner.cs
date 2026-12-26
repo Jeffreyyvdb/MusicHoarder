@@ -192,7 +192,9 @@ public sealed class GraderTrialRunner(
                     && r.Model == model && r.Version == JevQuestions.SongVersion && r.ErrorCode == null)
                 && runs.Count(r => r.SubjectKind == GraderSubjectKind.Song && r.SubjectId == g.SongId
                     && r.InputFingerprint == g.InputFingerprint && r.Arm == GraderArm.Decision
-                    && r.Model == model && r.Version == JevQuestions.SongVersion && r.ErrorCode != null) < MaxDecisionAttempts)
+                    && r.Model == model && r.Version == JevQuestions.SongVersion && r.ErrorCode != null
+                    // Says nothing about the subject, only about the account's balance.
+                    && r.ErrorCode != GradingErrorCode.OutOfCredits) < MaxDecisionAttempts)
             .OrderByDescending(g => g.GradedAtUtc)
             // Subjects in back-off are dropped below; take enough rows that they can never fill the page.
             .Take(limit + _backoff.Count)
@@ -228,7 +230,9 @@ public sealed class GraderTrialRunner(
                     && r.Model == model && r.Version == JevQuestions.AlbumVersion && r.ErrorCode == null)
                 && runs.Count(r => r.SubjectKind == GraderSubjectKind.Album && r.SubjectId == g.CanonicalAlbumId
                     && r.InputFingerprint == g.InputFingerprint && r.Arm == GraderArm.Decision
-                    && r.Model == model && r.Version == JevQuestions.AlbumVersion && r.ErrorCode != null) < MaxDecisionAttempts)
+                    && r.Model == model && r.Version == JevQuestions.AlbumVersion && r.ErrorCode != null
+                    // Says nothing about the subject, only about the account's balance.
+                    && r.ErrorCode != GradingErrorCode.OutOfCredits) < MaxDecisionAttempts)
             .OrderByDescending(g => g.GradedAtUtc)
             // Subjects in back-off are dropped below; take enough rows that they can never fill the page.
             .Take(limit + _backoff.Count)

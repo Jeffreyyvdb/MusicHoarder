@@ -138,6 +138,22 @@ public class QualityEndpointsTests
     }
 
     [Fact]
+    public async Task GetSongs_FiltersByIssueCode_BeforePaging()
+    {
+        using var db = NewContext();
+        // The match is the best graded song, so a page of the worst ones would never hold it.
+        var match = AddSong(db, 1, EnrichmentStatus.Matched);
+        AddGrade(db, match.Id, SongQualityVerdict.Good, 90, "Matched", issuesJson: """[{"code":"artist_changed","severity":"low"}]""");
+        var similar = AddSong(db, 2, EnrichmentStatus.Matched);
+        AddGrade(db, similar.Id, SongQualityVerdict.Wrong, 10, "Matched", issuesJson: """[{"code":"artist_changed_twice","severity":"low"}]""");
+
+        var result = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, take: 1, issue: "artist_changed");
+
+        Assert.Equal(1, Read<int>(result, "total"));
+        Assert.Equal(match.Id, Prop<int>(Read<List<object>>(result, "items").Single(), "songId"));
+    }
+
+    [Fact]
     public async Task GetSongs_ParsesStoredIssueJson_AndTreatsGarbageAsNoIssues()
     {
         using var db = NewContext();

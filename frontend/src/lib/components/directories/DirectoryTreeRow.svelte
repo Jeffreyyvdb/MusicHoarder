@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import {
     enrichFolder,
     fetchFolderFiles,
@@ -71,9 +72,11 @@
   // files so per-file state pills track the live progress (no loading-spinner flicker).
   $effect(() => {
     void refreshToken;
-    if (expanded && files !== null && filesState !== 'loading') {
-      void silentReloadFiles();
-    }
+    if (!expanded) return;
+    // Untracked: the reload writes `files`, and reading it here would run this again for ever.
+    untrack(() => {
+      if (files !== null && filesState !== 'loading') void silentReloadFiles();
+    });
   });
 
   // Segment widths for the stacked status bar, as a share of this folder's total.

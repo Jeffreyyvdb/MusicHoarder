@@ -44,9 +44,16 @@
     dirty?: boolean;
     /** Measured height (px) of the active sticky save bar so the scrollport can reserve bottom scroll-padding. */
     stickyBarHeight?: number;
+    /** A group was stored: what depends on it (a provider's missing key) can be asked again. */
+    onSaved?: () => void;
   };
 
-  let { active = true, dirty = $bindable(false), stickyBarHeight = $bindable(0) }: Props = $props();
+  let {
+    active = true,
+    dirty = $bindable(false),
+    stickyBarHeight = $bindable(0),
+    onSaved
+  }: Props = $props();
 
   /**
    * Keys and integrations an admin can set here instead of in the server's environment. The
@@ -216,6 +223,7 @@
       const result = await saveInstanceSettings(values);
       if (result.ok) {
         take(result.settings, group);
+        onSaved?.();
         outcomes[group.id] = { saved: true, general: [], byKey: {} };
         if (announce) {
           liveAnnouncer.announce(`Saved ${group.title}.`, {

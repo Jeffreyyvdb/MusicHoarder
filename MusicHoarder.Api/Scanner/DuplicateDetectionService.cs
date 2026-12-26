@@ -336,6 +336,16 @@ public class DuplicateDetectionService(
             cleared++;
         }
 
+        // A builder flag outlives the song it lost to; without a live winner this copy is the song. The next
+        // build flags it again if its place is still taken.
+        foreach (var song in ownerSongs.Where(s => s.IsDuplicate && s.DuplicateFlaggedBy == DuplicateFlagOwner.LibraryBuilder
+            && !plannedFlagChanges.ContainsKey(s.Id)
+            && (s.DuplicateOfId is not { } winnerId || !byId.ContainsKey(winnerId))))
+        {
+            plannedFlagChanges[song.Id] = new SongFlagChange(song.Id, false, null, DuplicateFlagOwner.LibraryBuilder);
+            cleared++;
+        }
+
         var suspected = verdicts.Count(v => v.Value.Confidence == DuplicateConfidence.Suspected);
         return new OwnerOutcome(clusters.Count, flagged, cleared, suspected, linksChanged);
     }

@@ -45,6 +45,8 @@ services:
       QualityGrading__ApiKey: "${QUALITY_GRADING_API_KEY}"
       QualityGrading__BaseUrl: "${QUALITY_GRADING_BASE_URL:-https://openrouter.ai/api/v1}"
       QualityGrading__Model: "${QUALITY_GRADING_MODEL:-qwen/qwen4-35b-a3b}"
+      LastFm__ApiKey: "${LASTFM_API_KEY:-}"
+      LastFm__ApiSecret: "${LASTFM_API_SECRET:-}"
       Apns__TeamId: "${APNS_TEAM_ID:-}"
       Apns__KeyId: "${APNS_KEY_ID:-}"
       Apns__BundleId: "${APNS_BUNDLE_ID:-com.musichoarder.app}"

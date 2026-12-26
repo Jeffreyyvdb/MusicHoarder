@@ -289,7 +289,8 @@ public sealed class PlaybackCoordinator
                 command.WireName(),
                 request.PositionMs is { } position ? PlaybackRules.Milliseconds(position) : null,
                 request.FromDeviceId!,
-                user.Devices.TryGetValue(request.FromDeviceId!, out var sender) ? sender.Name : null);
+                user.Devices.TryGetValue(request.FromDeviceId!, out var sender) ? sender.Name : null,
+                session.Version);
 
             // Only the target's own streams: a command is addressed, never broadcast. Between the
             // two streams of a routine reconnect it has none, so the command waits for the next.

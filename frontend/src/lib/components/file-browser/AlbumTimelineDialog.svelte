@@ -36,9 +36,9 @@
     const a = artist;
     const t = album;
     void retryCount;
+    if (!open || !a || !t) return; // closing: what it shows stays until it has slid out
     timeline = null;
     loadError = null;
-    if (!open || !a || !t) return;
     let cancelled = false;
     loading = true;
     void fetchAlbumTimeline(a, t)

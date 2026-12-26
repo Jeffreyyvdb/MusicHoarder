@@ -144,13 +144,14 @@ public static partial class SongSearchText
             return default;
 
         var stem = StripExtension(segments[^1]);
-        var (title, trackNumber) = ParseTrackName(stem);
+        var numberIsName = segments.Length == 2 && StartsWithNumberedArtist(stem);
+        var (title, trackNumber) = numberIsName ? (CleanName(stem), null) : ParseTrackName(stem);
 
         // Free-text query the providers fall back to when the identity is path-derived: the filename
         // is the most deliberately-encoded signal, so we clean it (track #, underscores, "(prod …)"
         // credits, dashes) and let the search engine parse it rather than committing to a positional
         // artist/title split that breaks on "20-luie_mannen-hef_(prod_by_dj_mp).mp3".
-        var rawSearchText = CleanFilenameForSearch(stem);
+        var rawSearchText = CleanFilenameForSearch(stem, keepNumber: numberIsName);
 
         // "Artist - Title" filename → the artist is in the filename, so the containing folder is a
         // download-tool/bucket name to keep out of the query. Detected on the track-stripped stem; the
@@ -200,13 +201,14 @@ public static partial class SongSearchText
     /// ("(prod by …)", "(produced by …)") dropped, and every dash folded to a space so multi-dash
     /// names ("luie_mannen-hef") tokenise cleanly. Returns null when nothing usable remains.
     /// </summary>
-    private static string? CleanFilenameForSearch(string? stem)
+    private static string? CleanFilenameForSearch(string? stem, bool keepNumber)
     {
         if (string.IsNullOrWhiteSpace(stem))
             return null;
 
         var text = stem.Replace('_', ' ');
-        text = LeadingTrackNumber().Replace(text, "");
+        if (!keepNumber)
+            text = LeadingTrackNumber().Replace(text, "");
         text = ProductionCredit().Replace(text, " ");
         text = AnyDash().Replace(text, " ");
         text = WhitespacePattern().Replace(text, " ").Trim();
@@ -259,10 +261,24 @@ public static partial class SongSearchText
             trackNumber = n;
         }
 
-        var cleaned = TrackNumberPrefix().Replace(name, "");
-        cleaned = cleaned.Replace('_', ' ');
-        cleaned = WhitespacePattern().Replace(cleaned, " ").Trim();
+        var cleaned = CleanName(TrackNumberPrefix().Replace(name, ""));
         return (cleaned.Length == 0 ? name.Trim() : cleaned, trackNumber);
+    }
+
+    private static string CleanName(string name) => WhitespacePattern().Replace(name.Replace('_', ' '), " ").Trim();
+
+    /// <summary>
+    /// Whether the number in front of a loose download belongs to its artist ("50 Cent - In Da Club") and is
+    /// not a track number: it is followed by a space alone and an "X - Y" name. "05 X - Y" is a track, and so
+    /// is "12 Title - Live".
+    /// </summary>
+    private static bool StartsWithNumberedArtist(string stem)
+    {
+        var name = CleanName(stem);
+        return NumberedArtist().IsMatch(name)
+            && SplitArtistTitle(name) is { } split
+            && split.Artist.Contains(' ')
+            && VersionQualifier.Detect(split.Title) == VersionQualifiers.None;
     }
 
     /// <summary>
@@ -322,6 +338,9 @@ public static partial class SongSearchText
 
     [GeneratedRegex(@"^\s*(\d{1,2}-)?(?<track>\d{1,3})\s*[.\-_]?\s+")]
     private static partial Regex TrackNumberPrefix();
+
+    [GeneratedRegex(@"^[1-9]\d{0,2} [^\s\-‐-―−.]")]
+    private static partial Regex NumberedArtist();
 
     // An "Artist - Title" separator: a single hyphen/dash (ASCII hyphen-minus, Unicode hyphen
     // through horizontal bar, or the minus sign) with whitespace on at least one side, so genuine

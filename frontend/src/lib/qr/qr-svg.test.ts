@@ -24,6 +24,41 @@ describe('qr-svg', () => {
     expect(matrix[0][7]).toBe(false);
   });
 
+  it.each([
+    [10, 1],
+    [60, 4],
+    [130, 8]
+  ])('stores the same format bits in both places (%i bytes, version %i)', (length, version) => {
+    const matrix = generateQrMatrix('a'.repeat(length));
+    const size = matrix.length;
+    expect(size).toBe(17 + 4 * version);
+
+    const first = [
+      ...[0, 1, 2, 3, 4, 5, 7, 8].map((column) => matrix[8][column]),
+      ...[7, 5, 4, 3, 2, 1, 0].map((row) => matrix[row][8])
+    ];
+    const second = [
+      ...Array.from({ length: 7 }, (_, i) => matrix[size - 1 - i][8]),
+      ...Array.from({ length: 8 }, (_, i) => matrix[8][size - 8 + i])
+    ];
+    expect(second).toEqual(first);
+  });
+
+  it('draws the alignment marks that sit on the timing lines from version 7 up', () => {
+    const matrix = generateQrMatrix('a'.repeat(130)); // version 8: marks at 6, 24 and 42
+    for (const [row, column] of [
+      [6, 24],
+      [24, 6],
+      [24, 24],
+      [42, 42]
+    ]) {
+      const ring = [-2, -1, 0, 1, 2].map((d) => matrix[row - 2][column + d]);
+      expect(ring).toEqual([true, true, true, true, true]);
+      expect(matrix[row - 1][column]).toBe(false);
+      expect(matrix[row][column]).toBe(true);
+    }
+  });
+
   it('produces deterministic SVG path data with quiet zone', () => {
     const payload = 'musichoarder://pair?url=http%3A%2F%2F192.168.1.50%3A3000&token=test-token-123';
     const first = buildQrSvgData(payload);

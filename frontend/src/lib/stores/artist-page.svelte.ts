@@ -28,6 +28,8 @@ export class ArtistPageState {
   /** Release keys with a "Get" in flight. Replaced, never mutated. */
   acquiring = $state.raw<ReadonlySet<string>>(new Set());
   followBusy = $state(false);
+  /** A change to the follow's settings is on its way; each one sends the whole set of kinds. */
+  followSaving = $state(false);
 
   #token = 0;
   #pendingUnfollow = $state.raw<ReadonlyMap<number, UndoableToastHandle>>(new Map());
@@ -113,6 +115,7 @@ export class ArtistPageState {
     if (!artist) return;
     try {
       await chooseArtistCatalog(artist, deezerArtistId);
+      if (this.artist !== artist) return;
       await this.load(artist);
     } catch (err) {
       toast.error(messageOf(err, 'Could not save that choice.'));
@@ -147,7 +150,7 @@ export class ArtistPageState {
       const id = this.catalogArtistId;
       if (!id) return;
       const follow = await followArtist({ deezerArtistId: id, artist });
-      this.data = { ...data, follow };
+      if (this.artist === artist && this.data) this.data = { ...this.data, follow };
       toast.success(`Following ${follow.name}`, {
         description: follow.autoDownload
           ? 'New albums and EPs will download when they come out.'
@@ -166,12 +169,15 @@ export class ArtistPageState {
   }): Promise<void> {
     const data = this.data;
     const current = this.follow;
-    if (!data || !current) return;
+    if (!data || !current || this.followSaving) return;
+    this.followSaving = true;
     try {
       const follow = await updateFollow(current.id, input);
-      if (this.data === data) this.data = { ...data, follow };
+      if (this.data?.follow?.id === current.id) this.data = { ...this.data, follow };
     } catch (err) {
       toast.error(messageOf(err, 'Could not save the follow settings.'));
+    } finally {
+      this.followSaving = false;
     }
   }
 }

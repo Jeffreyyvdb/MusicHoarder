@@ -307,7 +307,9 @@ public class SongChangesPostgresTests
             {
                 await db.Database.ExecuteSqlRawAsync(write);
             }
-            catch (PostgresException e) when (e.SqlState.StartsWith("23", StringComparison.Ordinal))
+            // A text that was made longer too often no longer fits its column.
+            catch (PostgresException e) when (e.SqlState.StartsWith("23", StringComparison.Ordinal)
+                || e.SqlState == PostgresErrorCodes.StringDataRightTruncation)
             {
                 write += " (refused by a constraint)";
             }

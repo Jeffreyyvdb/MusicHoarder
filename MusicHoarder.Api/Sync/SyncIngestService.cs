@@ -475,7 +475,7 @@ public sealed class SyncIngestService(
 
     private void TriggerBuild()
     {
-        if (jobManager.TryStartJob(JobType.Build, out var jobId, out _))
+        if (jobManager.TryStartJobUnlessPaused(JobType.Build, out var jobId))
             logger.LogInformation("Sync ingest triggered build job {JobId}", jobId);
     }
 

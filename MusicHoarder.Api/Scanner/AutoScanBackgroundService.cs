@@ -27,12 +27,7 @@ public sealed class AutoScanBackgroundService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (options.CurrentValue.AutoScanIntervalMinutes <= 0)
-        {
-            logger.LogInformation("Automatic source re-scan disabled (AutoScanIntervalMinutes=0)");
-            return;
-        }
-
+        // Also at 0, which means off: the loop then only waits for the setting to change.
         logger.LogInformation(
             "Automatic source re-scan started. Interval={IntervalMinutes}m",
             options.CurrentValue.AutoScanIntervalMinutes);

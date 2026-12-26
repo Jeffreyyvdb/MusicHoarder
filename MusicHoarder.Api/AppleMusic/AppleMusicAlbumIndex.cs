@@ -90,6 +90,12 @@ public sealed class AppleMusicAlbumIndex(
             });
             return tracks;
         }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // No answer is not "no such album": this track is searched by itself, and the next one asks again.
+            logger.LogWarning(ex, "Apple Music could not be asked for album '{Album}' by {Artist}", album, artist);
+            return [];
+        }
         finally
         {
             _inFlight.TryRemove(new KeyValuePair<string, Lazy<Task<IReadOnlyList<AppleMusicCatalogTrack>>>>(key, self));

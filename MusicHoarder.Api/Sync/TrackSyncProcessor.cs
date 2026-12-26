@@ -130,7 +130,7 @@ public class TrackSyncProcessor(
                 song.Id, LogSanitizer.ForLog(song.Artist), LogSanitizer.ForLog(song.Title),
                 upload.SongId, upload.Outcome);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }

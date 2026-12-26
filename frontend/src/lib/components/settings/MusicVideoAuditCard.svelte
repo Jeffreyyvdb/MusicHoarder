@@ -31,6 +31,8 @@
   let confirming = $state<StoredVideoAuditRow | null>(null);
 
   async function run() {
+    // A scan that left more behind goes on from where it stopped; otherwise it starts over.
+    const after = audit?.more ? (audit.lastSongId ?? null) : null;
     loading = true;
     error = null;
     liveAnnouncer.announce('Scanning stored music videos…', {
@@ -38,7 +40,7 @@
       channel: 'music-video-audit'
     });
     try {
-      audit = await auditStoredVideos(50);
+      audit = await auditStoredVideos(50, after);
       removed = new Set();
       liveAnnouncer.announce(musicVideoAuditAnnouncement(audit), {
         politeness: 'polite',
@@ -57,6 +59,7 @@
 
   async function remove(row: StoredVideoAuditRow) {
     removing = row.songId;
+    error = null;
     try {
       await deleteSongVideo(row.songId);
       // Mark rather than splice: the row stays visible as struck-through confirmation, and the
@@ -105,7 +108,7 @@
       </p>
     {/if}
     {#if audit?.more}
-      <p>Showing the first 50 videos — scan again after clearing these to check the rest.</p>
+      <p>There are more videos. Check the next 50 to go on.</p>
     {/if}
     <p>
       Finds clips that are really just an album cover held for the whole song, and shows the disk
@@ -118,7 +121,13 @@
 <GroupedList.Section headingLevel={2} header="Stored music videos" {footer}>
   <GroupedList.Row icon={Film} onclick={run} busy={loading}>
     <span class="text-body text-primary md:text-sm">
-      {loading ? 'Checking…' : audit ? 'Scan again' : 'Scan stored videos'}
+      {loading
+        ? 'Checking…'
+        : audit?.more
+          ? 'Check the next 50'
+          : audit
+            ? 'Scan again'
+            : 'Scan stored videos'}
     </span>
     {#snippet trailing()}
       {#if loading}

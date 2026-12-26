@@ -90,16 +90,11 @@ describe('a query typed from inside a field finds it', () => {
     expect(bad, 'substring(q, f) => matchesQuery(q, f)').toEqual([]);
   });
 
-  it.fails('holds with a capital sigma (counterexample: query "aΣ" misses field "aΣa")', () => {
-    expect(normalizeForSearch('aΣ')).toBe('aς');
-    expect(normalizeForSearch('aΣa')).toBe('aσa');
-    expect(matchesQuery('aΣ', 'aΣa'), 'substring(q, f) => matchesQuery(q, f)').toBe(true);
-  });
-
-  it('pins the observed Greek counterexamples', () => {
-    expect(matchesQuery('aΣ', 'aΣa')).toBe(false);
-    expect(matchesQuery('ΚΑΛΗΣ', 'ΚΑΛΗΣΠΕΡΑ')).toBe(false);
-    expect(matchesQuery('οδοσ', 'ΟΔΟΣ')).toBe(false);
+  it('holds with a sigma, whichever form each side has', () => {
+    expect(normalizeForSearch('aΣ')).toBe('aσ');
+    expect(matchesQuery('aΣ', 'aΣa')).toBe(true);
+    expect(matchesQuery('ΚΑΛΗΣ', 'ΚΑΛΗΣΠΕΡΑ')).toBe(true);
+    expect(matchesQuery('οδοσ', 'ΟΔΟΣ')).toBe(true);
   });
 });
 

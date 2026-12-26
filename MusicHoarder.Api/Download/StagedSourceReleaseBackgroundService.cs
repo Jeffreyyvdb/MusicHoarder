@@ -89,7 +89,8 @@ public class StagedSourceReleaseBackgroundService(
         catch (OperationCanceledException)
         {
             tracker.Cancelled();
-            throw;
+            // Without a shutdown it was a purge that stopped the sweep, as it should.
+            if (stoppingToken.IsCancellationRequested) throw;
         }
         catch (Exception ex)
         {

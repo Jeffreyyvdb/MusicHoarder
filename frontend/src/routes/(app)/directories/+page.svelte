@@ -154,6 +154,7 @@
     toast.success('Adding to library', {
       description: `${count.toLocaleString()} ${count === 1 ? 'track' : 'tracks'} under ${lastSegment(path)} queued`
     });
+    if (destroyed) return;
     startLive();
     scheduleRefresh();
   }

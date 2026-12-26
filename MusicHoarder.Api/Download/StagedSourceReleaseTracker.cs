@@ -119,18 +119,16 @@ public class StagedSourceReleaseTracker
 
     private void Finish(string status, string? error)
     {
-        CancellationTokenSource? cts;
         TaskCompletionSource? finished;
         lock (_lock)
         {
             _current = _current with { Status = status, CompletedAt = DateTime.UtcNow, Error = error };
-            cts = _cts;
             finished = _finished;
+            // Not disposed: CancelAndWaitAsync may be about to cancel it, and it holds no timer or registration.
             _cts = null;
             _finished = null;
         }
 
-        cts?.Dispose();
         finished?.TrySetResult();
     }
 }

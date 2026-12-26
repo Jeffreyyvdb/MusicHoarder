@@ -17,15 +17,58 @@ namespace MusicHoarder.Api.Tests.Scanner;
 /// A file fpcalc cannot read stays unreadable across API restarts, so its failure is kept on the row
 /// and a fresh service (a restart) must not fingerprint it again until the file changes.
 /// </summary>
-public class FingerprintBackgroundServiceTests
+public sealed class FingerprintBackgroundServiceTests : IDisposable
 {
-    private const string BrokenPath = "/source/broken.mp3";
+    private readonly string _source = Directory.CreateTempSubdirectory("mh-fingerprint").FullName;
+    private readonly StubAvailability _availability = new();
+    private readonly string _brokenPath;
+
+    public FingerprintBackgroundServiceTests()
+    {
+        _brokenPath = Path.Combine(_source, "broken.mp3");
+        File.WriteAllText(_brokenPath, "not audio");
+    }
+
+    public void Dispose() => Directory.Delete(_source, recursive: true);
+
+    [Fact]
+    public async Task A_missing_file_is_skipped_for_now_but_not_marked_failed()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, Path.Combine(_source, "gone.mp3"));
+        await db.SaveChangesAsync();
+
+        var fpcalc = new StubFpcalc();
+        var service = CreateService(db, fpcalc);
+        Assert.Equal(1, await service.ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Null(song.FingerprintError);
+        // The run has to end: the same service does not pick the song again right away.
+        Assert.Equal(0, await service.ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None));
+
+        fpcalc.Succeed = true;
+        await CreateService(db, fpcalc).ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None);
+        Assert.Equal("AQAA", song.Fingerprint);
+    }
+
+    [Fact]
+    public async Task A_run_stops_when_the_source_goes_offline()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, _brokenPath);
+        await db.SaveChangesAsync();
+        _availability.Online = false;
+
+        var fpcalc = new StubFpcalc();
+        Assert.Equal(0, await CreateService(db, fpcalc).ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Equal(0, fpcalc.Calls);
+        Assert.Null(song.FingerprintError);
+    }
 
     [Fact]
     public async Task Failed_song_is_not_requeued_after_a_restart()
     {
         await using var db = CreateDbContext();
-        var song = AddSong(db, BrokenPath);
+        var song = AddSong(db, _brokenPath);
         await db.SaveChangesAsync();
 
         var fpcalc = new StubFpcalc();
@@ -43,7 +86,7 @@ public class FingerprintBackgroundServiceTests
     public async Task Changed_file_is_retried_and_a_success_clears_the_failure()
     {
         await using var db = CreateDbContext();
-        var song = AddSong(db, BrokenPath);
+        var song = AddSong(db, _brokenPath);
         await db.SaveChangesAsync();
 
         var fpcalc = new StubFpcalc();
@@ -104,7 +147,7 @@ public class FingerprintBackgroundServiceTests
         return song;
     }
 
-    private static FingerprintBackgroundService CreateService(
+    private FingerprintBackgroundService CreateService(
         MusicHoarderDbContext db, IFpcalcService fpcalc, EnrichmentPipelineChannel? enrichment = null)
     {
         var jobManager = new JobManager();
@@ -115,7 +158,7 @@ public class FingerprintBackgroundServiceTests
             fpcalc,
             null!, // duplicate detection runs after a whole run, not per batch
             enrichment ?? new EnrichmentPipelineChannel(jobManager, new EnrichmentProgressTracker()),
-            null!, // availability is checked by the run loop, not per batch
+            _availability,
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
@@ -129,6 +172,14 @@ public class FingerprintBackgroundServiceTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .AddInterceptors(interceptors)
             .Options);
+
+    private sealed class StubAvailability : IDirectoryAvailability
+    {
+        public bool Online { get; set; } = true;
+        public DirectoryAvailabilitySnapshot Current => new(Online, true, "/source", "/dest", DateTime.UtcNow);
+        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(Current);
+    }
 
     /// <summary>Cancels <see cref="Run"/>, once it is set, right after a save commits.</summary>
     private sealed class CancelAfterSave : SaveChangesInterceptor

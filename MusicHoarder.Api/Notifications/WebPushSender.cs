@@ -70,6 +70,13 @@ public sealed class WebPushSender(
         try
         {
             var plaintext = JsonSerializer.SerializeToUtf8Bytes(message.Payload, message.Payload.GetType(), Json);
+            if (plaintext.Length > WebPushCrypto.MaxPlaintextBytes)
+            {
+                // The message is at fault here, not the subscription.
+                logger.LogError("A push notification of {Bytes} bytes is over the limit of {Limit} and was not sent",
+                    plaintext.Length, WebPushCrypto.MaxPlaintextBytes);
+                return PushOutcome.Failed;
+            }
             body = WebPushCrypto.Encrypt(plaintext, p256dh, auth);
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or System.Security.Cryptography.CryptographicException)

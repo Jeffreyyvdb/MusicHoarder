@@ -159,11 +159,11 @@ public class PairingAndQuickConnectTests
 
         // Approve using formatted code (with space/dash) from member account.
         var formattedCode = $"{init.Code![..3]}-{init.Code![3..]}";
-        var decision = await svc.RespondQuickConnectAsync(TestUsers.FriendId, formattedCode, approve: true, "192.168.1.10", default);
+        var decision = await svc.RespondQuickConnectAsync(TestUsers.FriendId, formattedCode, approve: true, default);
         Assert.Equal(QuickConnectDecisionStatus.Approved, decision.Status);
 
         // Re-approving an already approved code fails.
-        var duplicateDecision = await svc.RespondQuickConnectAsync(TestUsers.FriendId, init.Code!, approve: true, "192.168.1.10", default);
+        var duplicateDecision = await svc.RespondQuickConnectAsync(TestUsers.FriendId, init.Code!, approve: true, default);
         Assert.Equal(QuickConnectDecisionStatus.InvalidOrExpired, duplicateDecision.Status);
 
         // Poll after approval creates a session and marks the request consumed.
@@ -186,7 +186,7 @@ public class PairingAndQuickConnectTests
         var session = (await svc.ExchangePairingTokenAsync(first.RawToken!, null, "192.168.1.21", "Mobile", default)).Session!;
         var open = await svc.CreatePairingTokenAsync(WellKnownUsers.OwnerId, "https://music.example.com", "192.168.1.20", "Desktop", default);
         var code = await svc.InitiateQuickConnectAsync("192.168.1.22", "Mobile", default);
-        await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, code.Code!, approve: true, "192.168.1.20", default);
+        await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, code.Code!, approve: true, default);
 
         await svc.RevokeAsync(session.Id, allForUser: true, default);
 
@@ -204,7 +204,7 @@ public class PairingAndQuickConnectTests
         var (svc, ctx) = MakeService();
 
         var deniedInit = await svc.InitiateQuickConnectAsync("192.168.1.51", "Mobile", default);
-        var denyDecision = await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, deniedInit.Code!, approve: false, "192.168.1.11", default);
+        var denyDecision = await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, deniedInit.Code!, approve: false, default);
         Assert.Equal(QuickConnectDecisionStatus.Denied, denyDecision.Status);
 
         var deniedPoll = await svc.PollQuickConnectAsync(deniedInit.Secret!, "192.168.1.51", "Mobile", default);
@@ -219,7 +219,7 @@ public class PairingAndQuickConnectTests
             await db.SaveChangesAsync();
         }
 
-        var expiredApprove = await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, expiredInit.Code!, approve: true, "192.168.1.12", default);
+        var expiredApprove = await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, expiredInit.Code!, approve: true, default);
         Assert.Equal(QuickConnectDecisionStatus.InvalidOrExpired, expiredApprove.Status);
 
         var expiredPoll = await svc.PollQuickConnectAsync(expiredInit.Secret!, "192.168.1.52", "Mobile", default);
@@ -230,7 +230,7 @@ public class PairingAndQuickConnectTests
     }
 
     [Fact]
-    public async Task QuickConnect_enforces_per_ip_and_per_account_rate_limits()
+    public async Task QuickConnect_limits_initiates_per_ip_polls_per_code_and_approvals_per_account()
     {
         var (svc, _) = MakeService(options =>
         {
@@ -247,16 +247,18 @@ public class PairingAndQuickConnectTests
         Assert.Equal(QuickConnectInitiateStatus.RateLimited, third.Status);
         Assert.True(third.RetryAfterSeconds > 0);
 
-        // Per-IP poll limit
+        // Per-code poll limit: another phone behind the same address still gets its answer.
         Assert.Equal(QuickConnectPollStatus.Pending, (await svc.PollQuickConnectAsync(second.Secret!, "10.0.0.20", null, default)).Status);
         Assert.Equal(QuickConnectPollStatus.Pending, (await svc.PollQuickConnectAsync(second.Secret!, "10.0.0.20", null, default)).Status);
         var thirdPoll = await svc.PollQuickConnectAsync(second.Secret!, "10.0.0.20", null, default);
         Assert.Equal(QuickConnectPollStatus.RateLimited, thirdPoll.Status);
+        var otherPhone = await svc.InitiateQuickConnectAsync("10.0.0.11", null, default);
+        Assert.Equal(QuickConnectPollStatus.Pending, (await svc.PollQuickConnectAsync(otherPhone.Secret!, "10.0.0.20", null, default)).Status);
 
-        // Per-account approval limit (even across different IPs)
-        Assert.Equal(QuickConnectDecisionStatus.InvalidOrExpired, (await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, "000000", true, "10.0.0.30", default)).Status);
-        Assert.Equal(QuickConnectDecisionStatus.InvalidOrExpired, (await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, "000001", true, "10.0.0.31", default)).Status);
-        var rateLimitedApprove = await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, second.Code!, true, "10.0.0.32", default);
+        // Per-account approval limit
+        Assert.Equal(QuickConnectDecisionStatus.InvalidOrExpired, (await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, "000000", true, default)).Status);
+        Assert.Equal(QuickConnectDecisionStatus.InvalidOrExpired, (await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, "000001", true, default)).Status);
+        var rateLimitedApprove = await svc.RespondQuickConnectAsync(WellKnownUsers.OwnerId, second.Code!, true, default);
         Assert.Equal(QuickConnectDecisionStatus.RateLimited, rateLimitedApprove.Status);
     }
 

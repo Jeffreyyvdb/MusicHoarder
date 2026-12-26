@@ -80,7 +80,7 @@ public class ScannerBackgroundService(
                 var forceCascade = jobManager.ConsumeForcePipelineCascade(jobId);
                 if ((options.Value.AutoStartPipeline || forceCascade)
                     && newOrChanged > 0
-                    && jobManager.TryStartJob(JobType.Fingerprint, out var fpJobId, out _))
+                    && jobManager.TryStartJobUnlessPaused(JobType.Fingerprint, out var fpJobId))
                 {
                     logger.LogInformation(
                         "Auto-triggered fingerprint job {FpJobId} after scan {ScanJobId}{Forced}",

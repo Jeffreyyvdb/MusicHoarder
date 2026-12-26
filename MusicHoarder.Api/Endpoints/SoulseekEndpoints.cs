@@ -73,6 +73,8 @@ public static class SoulseekEndpoints
         List<int> songIds;
         if (body.SongId is { } songId)
         {
+            if (!await db.Songs.AnyAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct))
+                return Results.NotFound(new { error = "song_not_found" });
             songIds = [songId];
         }
         else if (!string.IsNullOrWhiteSpace(body.Artist) && !string.IsNullOrWhiteSpace(body.Album))

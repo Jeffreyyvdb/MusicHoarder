@@ -405,6 +405,7 @@
       await resetSongEnrichment(id);
       if (id !== song.id) return;
       resetState = 'success';
+      loadedSongId = null; // the attempts it held are gone
       liveAnnouncer.announce('Metadata reset.', {
         politeness: 'polite',
         channel: 'now-playing-reset'
@@ -451,6 +452,7 @@
       if (id !== song.id) return;
       enrichState = 'success';
       enrichOutcome = result.outcome;
+      loadedSongId = null; // the run replaced the attempts it held
       liveAnnouncer.announce(result.outcome || 'Done.', {
         politeness: 'polite',
         channel: 'now-playing-enrich'

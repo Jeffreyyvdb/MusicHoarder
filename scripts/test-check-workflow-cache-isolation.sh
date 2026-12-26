@@ -91,6 +91,38 @@ jobs:
         with:
           cache-to: \${{ github.event_name == 'pull_request' && 'type=gha' || 'type=gha,scope=fallback' }}"
 
+run_case "buildx-dispatch-passes-not-a-pull-request" 1 "sets 'cache-to' without gating" \
+  "name: Preview
+on:
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/1/head
+      - if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          cache-to: type=gha,mode=max"
+
+run_case "step-that-starts-with-with" 1 "without gating on" \
+  "name: Preview
+on:
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/1/head
+      - with:
+          path: ~/.cache/ms-playwright
+          key: playwright-linux
+        uses: actions/cache@v4"
+
 run_case "buildx-or-in-if" 1 "sets 'cache-to' without gating" \
   "name: Preview
 on:

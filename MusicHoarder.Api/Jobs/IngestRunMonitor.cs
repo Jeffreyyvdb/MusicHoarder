@@ -12,7 +12,7 @@ namespace MusicHoarder.Api.Jobs;
 /// <summary>
 /// Persists ingest sessions as <see cref="IngestRun"/> rows. The pipeline has no single "run"
 /// concept — scan, fingerprint, enrich and build are independent steps — so a run is defined as
-/// the window where <em>any</em> step is running. This service watches <see cref="JobManager"/>
+/// the window where <em>any</em> of those is running (a purge or download is not a run). This service watches <see cref="JobManager"/>
 /// for the idle→running edge (open a run), refreshes its counters while active, and finalizes it
 /// on the running→idle edge (status, duration, throughput). Rows are tagged with the owner's id
 /// from <see cref="IOwnerLookupService"/> because hosted-service DB scopes have no current user.
@@ -131,15 +131,14 @@ public class IngestRunMonitor(
     /// </summary>
     public async Task TickAsync(CancellationToken ct)
     {
-        var running = jobManager.IsAnyRunning();
-
         // Track which steps participated in the current run so finalization ignores stale
         // Completed/Cancelled/Failed statuses left over from a previous run.
-        if (running)
+        var running = false;
+        foreach (var step in PipelineSteps)
         {
-            foreach (var step in PipelineSteps)
-                if (jobManager.GetStepSnapshot(step).Status == "Running")
-                    _observedRunning.Add(step);
+            if (jobManager.GetRunStatus(step) != JobRunStatus.Running) continue;
+            running = true;
+            _observedRunning.Add(step);
         }
 
         if (running && _currentRunId is null)
@@ -175,13 +174,14 @@ public class IngestRunMonitor(
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        // Baseline for the did-anything-happen check at finalize. Same query the refresh tick already
+        // runs every few seconds while a run is open, so the extra cost is noise. Counted before the row is
+        // saved: a failure here must not leave a Running row nobody closes.
+        var counts = await PipelineSnapshot.ComputeCountsAsync(ActiveSongs(db, run.OwnerUserId), ct);
         db.IngestRuns.Add(run);
         await db.SaveChangesAsync(ct);
 
-        // Baseline for the did-anything-happen check at finalize. Same query the refresh tick already
-        // runs every few seconds while a run is open, so the extra cost is noise.
-        _openCounts = await PipelineSnapshot.ComputeCountsAsync(ActiveSongs(db, run.OwnerUserId), ct);
-
+        _openCounts = counts;
         _currentRunId = run.Id;
         logger.LogInformation("Opened ingest run {RunId}", run.Id);
     }
@@ -293,12 +293,12 @@ public class IngestRunMonitor(
         var anyCancelled = false;
         foreach (var step in _observedRunning)
         {
-            switch (jobManager.GetStepSnapshot(step).Status)
+            switch (jobManager.GetRunStatus(step))
             {
-                case "Failed":
+                case JobRunStatus.Failed:
                     anyFailed = true;
                     break;
-                case "Cancelled":
+                case JobRunStatus.Cancelled:
                     anyCancelled = true;
                     break;
             }

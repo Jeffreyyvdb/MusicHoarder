@@ -80,7 +80,7 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
             var (kind, verb, detail) = originGroup.Key;
             summaries.AddRange(ActivityText.GroupByAlbumDay(
                 ActivityCategory.Acquired, kind, ActivityTint.Ok,
-                originGroup.Select(a => new ActivityItem(a.Id, a.Title, a.Album, a.AlbumArtist ?? a.Artist, a.At, detail)),
+                originGroup.Select(a => new ActivityItem(a.Id, a.Title, a.Album, a.AlbumArtist, a.At, detail) { TrackArtist = a.Artist }),
                 rows => $"{verb} {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
                 _ => detail));
         }
@@ -235,7 +235,7 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
                 detail: string.IsNullOrWhiteSpace(quality)
                     ? (u.Trigger == UpgradeTrigger.Auto ? "Found automatically" : "You asked for this one")
                     : $"Now {quality}{(u.Trigger == UpgradeTrigger.Auto ? " — found automatically" : "")}",
-                items: [new ActivityItem(u.SongId, u.Title, u.Album, u.AlbumArtist ?? u.Artist, u.At)]));
+                items: [new ActivityItem(u.SongId, u.Title, u.Album, u.AlbumArtist, u.At) { TrackArtist = u.Artist }]));
         }
 
         foreach (var group in upgrades
@@ -260,7 +260,8 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
                 },
                 detail: ActivityText.Clip(rows[0].Error),
                 items: rows.Select(r => new ActivityItem(
-                    r.SongId, r.Title, r.Album, r.AlbumArtist ?? r.Artist, r.At, ActivityText.Clip(r.Error))).ToList()));
+                    r.SongId, r.Title, r.Album, r.AlbumArtist, r.At, ActivityText.Clip(r.Error))
+                { TrackArtist = r.Artist }).ToList()));
         }
 
         return summaries;

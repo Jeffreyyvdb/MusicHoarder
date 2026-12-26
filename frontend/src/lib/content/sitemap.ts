@@ -4,7 +4,7 @@ import { prosePages } from './prose-pages';
  * Last meaningful content change to the landing page and `/login`. Bump it when their copy changes;
  * a build timestamp would churn `lastmod` on every deploy and teach crawlers to ignore the field.
  */
-export const HOME_LASTMOD = '2026-08-21';
+export const HOME_LASTMOD = '2026-12-23';
 
 export interface SitemapEntry {
   path: string;

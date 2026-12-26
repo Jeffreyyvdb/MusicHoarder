@@ -287,6 +287,24 @@ describe('track hand-off', () => {
   });
 });
 
+describe('Pause while a pick is being checked', () => {
+  it('stops the pick from starting by itself', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2)]);
+    let answer!: (value: unknown) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const picked = playerStore.playSong(song(2), [song(1), song(2)]);
+
+    playerStore.pause();
+    answer({ ok: true });
+    await picked;
+    await settle();
+    expect(audio.paused).toBe(true);
+    expect(audio.src).toBe('/api/mh/songs/1/stream');
+    expect(playerStore.currentSong?.id).toBe(1);
+  });
+});
+
 describe('the end of a song', () => {
   it('holds the restarted song silent while a visible pick is checked with the server', async () => {
     const { playerStore, audio } = await loadPlayer();
@@ -299,6 +317,23 @@ describe('the end of a song', () => {
 
     await vi.waitFor(() => expect(audio.src).toBe('/api/mh/songs/2/stream'));
     expect(playerStore.currentSong?.id).toBe(2);
+  });
+
+  it('waits for a pick that is still being checked, instead of skipping it', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    const queue = [song(1), song(2), song(3)];
+    await playerStore.playSong(song(1), queue);
+    audio.playFrom(200);
+    let answer!: (value: unknown) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const picked = playerStore.playSong(song(2), queue);
+
+    audio.loopToStart();
+    answer({ ok: true });
+    await picked;
+    await settle();
+    expect(playerStore.currentSong?.id).toBe(2);
+    expect(audio.src).toBe('/api/mh/songs/2/stream');
   });
 
   it('is not a decoded stream taking over near the start', async () => {

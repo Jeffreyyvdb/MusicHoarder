@@ -844,8 +844,15 @@ def _classify_acquire_failure(spotify_url: str, outcome: _AcquireOutcome) -> dic
     return {"status": "error", "error": "acquisition failed"}
 
 
+def _is_wrong_track(cleaned: str) -> bool:
+    """The provider delivered another song. The rest is names, which can read like an outage (Turnstile)."""
+    return cleaned.lower().startswith("wrong track:")
+
+
 def _is_upstream_or_infra_error(message: str) -> bool:
     cleaned = _TRACK_NOT_AVAILABLE_PREFIX_RE.sub("", (message or "").strip())
+    if _is_wrong_track(cleaned):
+        return False
     return bool(_URL_404_RE.search(cleaned) or _UPSTREAM_OR_INFRA_RE.search(cleaned))
 
 
@@ -854,6 +861,8 @@ def _is_confirmed_not_found(message: str) -> bool:
     cleaned = _TRACK_NOT_AVAILABLE_PREFIX_RE.sub("", (message or "").strip())
     if not cleaned:
         return False
+    if _is_wrong_track(cleaned):
+        return True
     if _URL_404_RE.search(cleaned) or _UPSTREAM_OR_INFRA_RE.search(cleaned):
         return False
     return bool(_CONFIRMED_NOT_FOUND_RE.search(cleaned))

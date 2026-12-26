@@ -180,7 +180,7 @@ internal sealed class OwnSongListRow
             MatchConfidence = s.MatchConfidence,
             MatchWarnings = matchWarnings,
             ReleaseClassification = ReleaseClassifier
-                .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, matchWarnings, s.Isrc, s.SpotifyId)
+                .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, matchWarnings, s.Isrc, s.SpotifyId, s.EveryProviderFoundNothing)
                 .ToString(),
             OriginalMetadataCaptured = s.OriginalMetadataCaptured,
             IsDuplicate = s.IsDuplicate,

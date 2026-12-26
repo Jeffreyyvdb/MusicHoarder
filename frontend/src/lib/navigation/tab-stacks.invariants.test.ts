@@ -22,9 +22,9 @@ import {
 
 /**
  * Explicit-state BFS over the real tab-stack reducer. The store glue is transcribed:
- * - select (tab-memory.svelte.ts:339-368): re-tap inside the active tab resets it and goes to the
+ * - select: re-tap inside the active tab resets it and goes to the
  *   root; otherwise goes to hrefForTab; either way a 'link' navigation forced onto the tab;
- * - goBack (tab-memory.svelte.ts:310-331): 'history' lands as a popstate on the target, else as a
+ * - goBack: 'history' lands as a popstate on the target, else as a
  *   replacing goto to it.
  * Plus raw navigations of every type to every URL in a per-audience set that covers each tab root,
  * a drill-in per Listen list, an Inbox detail, a shared destination and an unowned page.
@@ -260,14 +260,7 @@ describe('the depth cap on a stack begun from a deep link', () => {
     return world;
   }
 
-  it.fails('counterexample: never puts one page twice in a row, so Back always moves', () => {
+  it('never puts one page twice in a row, so Back always moves', () => {
     expect(stateViolations(capped(), AUDIENCES[0])).toEqual([]);
-  });
-
-  it('pins the observed stack: Back from the album targets the album', () => {
-    const world = capped();
-    expect(world.memory.stacks.library.map((e) => e.url)).toEqual([album, album]);
-    expect(world.here).toBe(album);
-    expect(backTargetFor(world.memory, u(world.here), admin)?.href).toBe(album);
   });
 });

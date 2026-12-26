@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from './api-client';
-import { beforeAfterRows, buildTimeline, reasonFor } from './review-helpers';
+import { beforeAfterRows, buildDestinationPath, buildTimeline, reasonFor } from './review-helpers';
 
 describe('reasonFor', () => {
   it('returns low_confidence when confidence is below 0.7', () => {
@@ -178,5 +178,26 @@ describe('beforeAfterRows', () => {
       year: '1998',
       trackNumber: '9'
     });
+  });
+});
+
+describe('buildDestinationPath', () => {
+  it('follows the library builder: album artist, "year - album", numbered title', () => {
+    const fields = {
+      artist: 'A feat. B',
+      albumArtist: 'A',
+      album: 'Album',
+      year: '2020',
+      trackNumber: '5',
+      title: 'Title'
+    };
+    expect(buildDestinationPath(fields, '.FLAC')).toBe('A/2020 - Album/05 - Title.flac');
+    expect(buildDestinationPath(fields, 'song.mp3')).toBe('A/2020 - Album/05 - Title.mp3');
+  });
+
+  it('leaves out what is not known, as the builder does', () => {
+    expect(buildDestinationPath({ artist: 'A', album: 'Album', title: 'Title' }, '.mp3')).toBe(
+      'A/Album/Title.mp3'
+    );
   });
 });

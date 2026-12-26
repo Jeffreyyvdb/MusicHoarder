@@ -272,7 +272,7 @@
 
     let payload: UpdateSongMetadataRequest;
     try {
-      payload = buildUpdateMetadataPayload(values, hadNumericValue);
+      payload = buildUpdateMetadataPayload(values, hadNumericValue, baseline);
     } catch (err) {
       const field = err instanceof NumericTagError ? err.field : null;
       formError = {

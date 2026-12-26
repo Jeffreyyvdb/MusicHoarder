@@ -56,7 +56,8 @@ public static class SharedSongProjection
         // ambient-filtered read returns nothing for a grantee and every shared track would report
         // "no video". Safe here because songIds is already the authorized set.
         var videoSongIds = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .Where(v => songIds.Contains(v.SongId) && v.PurgedAtUtc == null)
+            .Where(v => songIds.Contains(v.SongId)
+                && v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.PurgedAtUtc == null)
             .Select(v => v.SongId)
             .ToHashSetAsync(ct);
 

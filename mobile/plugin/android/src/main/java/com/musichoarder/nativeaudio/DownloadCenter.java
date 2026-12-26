@@ -246,7 +246,8 @@ final class DownloadCenter {
 
     void open(String owner, SnapshotCallback callback) {
         io.execute(() -> {
-            if (store == null || !store.owner().equals(owner)) {
+            boolean anotherStore = store == null || !store.owner().equals(owner);
+            if (anotherStore) {
                 flushQuietly();
                 generation++;
                 cancelWork();
@@ -255,7 +256,6 @@ final class DownloadCenter {
                 flushQuietly();
                 preferences().edit().putString(KEY_OWNER, owner).apply();
                 deltaAccumulator.recordFullSync();
-                postFilesChanged(true);
             }
             List<Integer> authFailedIds = new ArrayList<>();
             for (DownloadManifest.Song song : store.manifest().songs().values()) {
@@ -271,6 +271,7 @@ final class DownloadCenter {
                 // Keep existing state if manifest write fails.
             }
             syncLookupIndex();
+            if (anotherStore) postFilesChanged(true); // the player looks the files up in the index
             lastReportedWaitsForWifi = computeWaitsForWifi();
             DownloadStore.Snapshot snap = makeSnapshot();
             deltaAccumulator.markSynced();
@@ -329,6 +330,7 @@ final class DownloadCenter {
             }
             deltaAccumulator.recordStructuralChange(changed, removed, true);
             syncLookupIndex();
+            if (!removed.isEmpty()) postFilesChanged(true); // the player may have one of them queued
             lastReportedWaitsForWifi = computeWaitsForWifi();
             DownloadStore.Snapshot snap = makeSnapshot();
             deltaAccumulator.markSynced();

@@ -105,10 +105,43 @@
     if (!presentLetters.has(l)) return;
     activeLetter = l;
     lastJump = l;
+    jumping = true;
     // The section (not its sticky header, whose box moves while it is stuck) carries a
     // scroll-margin of the nav bar's height, so the letter lands just under the bar.
     sectionEls[l]?.scrollIntoView({ block: 'start' });
+    // Its own scroll event comes with the next frame.
+    requestAnimationFrame(() => requestAnimationFrame(() => (jumping = false)));
   }
+
+  // Scrolled by hand, the index follows. Not after a jump: the last letters cannot reach the top, so
+  // the one jumped to would give way to the section that is there.
+  let jumping = false;
+  function followScroll() {
+    if (jumping) return;
+    let top: string | null = null;
+    for (const l of sectionLetters) {
+      const el = sectionEls[l];
+      if (!el) continue;
+      const line = Number.parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+      if (el.getBoundingClientRect().top > line + 1) break;
+      top = l;
+    }
+    activeLetter = top;
+  }
+  $effect(() => {
+    if (!showIndex) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(followScroll);
+    };
+    // Captured: the page scrolls inside a container, and a scroll event does not bubble.
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('scroll', onScroll, { capture: true });
+    };
+  });
 
   // Spatial slider scrubbing: tap or drag down the index and the list follows, the way the iOS
   // index does. The letter under the pointer is found from the markers' own boxes (the column is

@@ -389,6 +389,16 @@ public class WishlistSyncBackgroundServiceTests
     }
 
     [Fact]
+    public async Task SyncOnce_AnHttpTimeoutOfOneSource_DoesNotEndTheSweep()
+    {
+        var (svc, _) = BuildService(
+            new JobManager(), enableDownloads: true, autoDownload: true, liked: [], spotifyTimesOut: true);
+
+        // HttpClient reports its own timeout as a TaskCanceledException with nobody having cancelled.
+        Assert.Equal(0, await svc.SyncOnceAsync(full: true, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task SyncOnce_PropagatesSpotifyRateLimitException()
     {
         var jobManager = new JobManager();
@@ -418,7 +428,8 @@ public class WishlistSyncBackgroundServiceTests
         StorageMode storageMode = StorageMode.Folders,
         MusicEnricherOptions? enricherOptions = null,
         MusicHoarder.Api.Tests.Import.FakeYouTubeMetadataResolver? youTubeVideos = null,
-        bool spotifyRateLimited = false)
+        bool spotifyRateLimited = false,
+        bool spotifyTimesOut = false)
     {
         enricherOptions ??= new MusicEnricherOptions
         {
@@ -453,7 +464,7 @@ public class WishlistSyncBackgroundServiceTests
             seed.SaveChanges();
         }
 
-        var api = new FakeSpotifyApi { LikedSongs = liked, ThrowRateLimit = spotifyRateLimited };
+        var api = new FakeSpotifyApi { LikedSongs = liked, ThrowRateLimit = spotifyRateLimited, TimesOut = spotifyTimesOut };
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => scopeUser is null
@@ -514,11 +525,14 @@ public class WishlistSyncBackgroundServiceTests
 
         public List<SpotifyTrackItem> LikedSongs { get; set; } = [];
         public bool ThrowRateLimit { get; set; }
+        public bool TimesOut { get; set; }
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
             if (ThrowRateLimit)
                 throw new SpotifyRateLimitException("rate limited");
+            if (TimesOut)
+                throw new TaskCanceledException("timeout", new TimeoutException());
             var page = LikedSongs.Skip(offset).Take(limit).ToList();
             return Task.FromResult(new SpotifyLikedSongsResponse(LikedSongs.Count, offset, limit, page));
         }

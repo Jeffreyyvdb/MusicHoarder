@@ -3,6 +3,12 @@
   import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
 
   const songs = $derived(signOutPrompt.songs);
+  // The count stays while the dialog fades out.
+  let lastSongs = $state(0);
+  $effect.pre(() => {
+    if (songs !== null) lastSongs = songs;
+  });
+  const count = $derived(songs ?? lastSongs);
 </script>
 
 <AlertDialog.Root
@@ -15,8 +21,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Sign out and remove downloads?</AlertDialog.Title>
       <AlertDialog.Description>
-        {songs === 1 ? '1 song' : `${(songs ?? 0).toLocaleString()} songs`} downloaded to this phone will
-        be removed. Your library keeps them.
+        {count === 1 ? '1 song' : `${count.toLocaleString()} songs`} downloaded to this phone will be
+        removed. Your library keeps them.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

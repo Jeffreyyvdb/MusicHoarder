@@ -90,7 +90,12 @@ public static class EnrichmentEndpoints
                     : await LibraryBuildQuery.BuildCandidates(db.Songs, lyricsWaitCutoff: null, max, upgradeRequests: db.UpgradeRequests, hostedStorage: hosted).CountAsync(ct)
                       - await LibraryBuildQuery.BuildCandidates(db.Songs, cutoff, max, upgradeRequests: db.UpgradeRequests, hostedStorage: hosted).CountAsync(ct);
 
-                return Results.Ok(new { quarantined, lyricsHeld });
+                var failedEnrichment = await db.Songs
+                    .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
+                    .ExcludingDemoTenant()
+                    .CountAsync(s => s.EnrichmentStatus == EnrichmentStatus.Failed, ct);
+
+                return Results.Ok(new { quarantined, lyricsHeld, failedEnrichment });
             })
             .WithName("GetStuckCounts")
             .WithSummary("Counts of Matched tracks stuck before the destination library: build-quarantined and lyrics-held.")
@@ -121,6 +126,9 @@ public static class EnrichmentEndpoints
                     return Results.NotFound(new { message = $"Song with id {id} not found." });
 
                 var doReset = reset == true;
+                // The enrichment would skip an approved song, after its library build was already reset.
+                if (doReset && song.IsManuallyApproved)
+                    return Results.UnprocessableEntity(new { message = "This song was approved by hand. Reset its metadata first." });
                 if (doReset)
                 {
                     song.ResetEnrichment(restoreOriginal: true);

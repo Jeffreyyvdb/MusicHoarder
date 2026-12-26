@@ -18,8 +18,11 @@ export function readControl(target: Element, origin: string): ClickedControl | n
 
   const data: EventData = {};
   const state = control.getAttribute('aria-checked') ?? control.getAttribute('aria-pressed');
-  // Read before the click lands, so this is what it turns to.
-  if (state === 'true' || state === 'false') data.turned = state === 'true' ? 'off' : 'on';
+  // Read before the click lands, so this is what it turns to. One of a set is only ever picked, and
+  // a sort header (`data-picks`) stays pressed when it turns the order around.
+  const oneOfASet = control.matches('[role="radio"], [role="menuitemradio"], [data-picks]');
+  if (!oneOfASet && (state === 'true' || state === 'false'))
+    data.turned = state === 'true' ? 'off' : 'on';
 
   const href = control.closest('a')?.getAttribute('href');
   if (href) {

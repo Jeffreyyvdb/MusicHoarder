@@ -365,10 +365,19 @@
 
   function buildOverrides(id: number) {
     const edits = editedMetadata[id] ?? {};
-    const out: Record<string, string | number> = {};
+    const dirty = dirtyFields[id] ?? {};
+    const out: Record<string, string | number | boolean> = {};
     for (const f of EDITABLE_FIELDS) {
       const v = edits[f.key];
-      if (v == null || v === '') continue;
+      if (v == null) continue;
+      if (v.trim() === '') {
+        // Emptied by hand means "write nothing here"; one that was empty all along says nothing.
+        if (!dirty[f.key]) continue;
+        if (f.key === 'year') out.clearYear = true;
+        else if (f.key === 'trackNumber') out.clearTrackNumber = true;
+        else out[f.key] = '';
+        continue;
+      }
       if (f.key === 'year' || f.key === 'trackNumber') {
         const n = parseInt(v, 10);
         if (Number.isFinite(n)) out[f.key] = n;
@@ -398,7 +407,7 @@
       error = null;
       await submitManualReview(track.id, { decision: 'approve', ...buildOverrides(track.id) });
       decisions = { ...decisions, [track.id]: 'accept' };
-      advanceAfter(track.id, true);
+      if (selectedId === track.id) advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
       void songsStore.loadSongs({ silent: true });
       const title = editedMetadata[track.id]?.title || track.title || track.fileName;
@@ -441,7 +450,7 @@
       error = null;
       await submitManualReview(track.id, { decision: isMember ? 'approve' : 'reject' });
       decisions = { ...decisions, [track.id]: 'reject' };
-      advanceAfter(track.id, true);
+      if (selectedId === track.id) advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
       void songsStore.loadSongs({ silent: true });
       const title = track.title || track.fileName;

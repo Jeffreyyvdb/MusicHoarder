@@ -40,21 +40,9 @@ public class SpotifyApiEnrichmentProvider(
         }
 
         var resolved = SongSearchText.ResolveDetailed(song, options.Value.SourceDirectory);
-        var (effectiveArtist, effectiveAlbum, effectiveTitle) = (resolved.Artist, resolved.Album, resolved.Title);
-        if (string.IsNullOrWhiteSpace(effectiveArtist) || string.IsNullOrWhiteSpace(effectiveTitle))
+        if (string.IsNullOrWhiteSpace(resolved.Artist) || string.IsNullOrWhiteSpace(resolved.Title))
         {
             logger.LogDebug("Spotify API enrichment: no searchable artist/title (SongId={SongId})", song.Id);
-            return new ProviderNoMatch();
-        }
-
-        // Untagged files: let the search engine parse the cleaned filename free-text rather than a
-        // positional artist/title guess (which on loose downloads is the download-tool/bucket folder).
-        var query = resolved.IdentityFromPath && !string.IsNullOrWhiteSpace(resolved.PathQuery)
-            ? SpotifyTrackLibraryMatcher.Normalize(resolved.PathQuery!)
-            : BuildSearchQuery(effectiveArtist!, effectiveTitle!, effectiveAlbum);
-        if (string.IsNullOrWhiteSpace(query))
-        {
-            logger.LogDebug("Spotify API enrichment: empty query after normalize (SongId={SongId})", song.Id);
             return new ProviderNoMatch();
         }
 
@@ -73,7 +61,14 @@ public class SpotifyApiEnrichmentProvider(
             }
 
             if (tracks.Count == 0)
-                tracks = await catalogSearch.SearchTracksAsync(clientId, clientSecret, query, ct);
+            {
+                tracks = await CatalogSearchPlanner.SearchAsync<SpotifyCatalogTrack>(
+                    resolved,
+                    async (query, token) => SpotifyTrackLibraryMatcher.Normalize(query) is { Length: > 0 } normalized
+                        ? await catalogSearch.SearchTracksAsync(clientId, clientSecret, normalized, token)
+                        : [],
+                    ct);
+            }
         }
         catch (ProviderRateLimitedException ex)
         {
@@ -169,14 +164,6 @@ public class SpotifyApiEnrichmentProvider(
             Label: album?.Label,
             Upc: album?.Upc,
             Copyright: album?.Copyright);
-    }
-
-    private static string BuildSearchQuery(string artist, string title, string? album)
-    {
-        // Album, when known (from tags or the file path), sharpens the free-text search so common
-        // titles resolve to the right release; it stays plain text the normalizer can fold.
-        var combined = string.IsNullOrWhiteSpace(album) ? $"{artist} {title}" : $"{artist} {title} {album}";
-        return SpotifyTrackLibraryMatcher.Normalize(combined);
     }
 
     // Spotify is the reference tuning the other catalog providers mirror; the shared scorer applies

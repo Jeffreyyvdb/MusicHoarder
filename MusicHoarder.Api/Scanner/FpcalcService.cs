@@ -61,7 +61,7 @@ public class FpcalcService(
             // Read both streams concurrently to avoid buffer-full deadlock.
             var outputTask = process.StandardOutput.ReadToEndAsync(ct);
             var errorTask = process.StandardError.ReadToEndAsync(ct);
-            await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(ct));
+            await process.WaitOrKillAsync(Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(ct)));
 
             if (process.ExitCode != 0)
             {

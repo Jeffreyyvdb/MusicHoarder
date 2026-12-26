@@ -24,6 +24,10 @@ public record LyricsResult(
 
 public interface ILrcLibService
 {
+    /// <summary>
+    /// The song's lyrics, or null when LRCLIB has none. Throws an <see cref="HttpRequestException"/> when it
+    /// answered none of the lookups, which says nothing about whether it has them.
+    /// </summary>
     Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default);
 }
 
@@ -97,24 +101,33 @@ public sealed class LrcLibService(
             artistCandidates.Add(primary);
         }
 
-        foreach (var artist in artistCandidates)
+        var answered = false;
+        Exception? failure = null;
+        foreach (var lookup in new Func<SongMetadata, string, CancellationToken, Task<LyricsResult?>>[] { TryExactMatchAsync, TrySearchFallbackAsync })
         {
-            var result = await TryExactMatchAsync(song, artist, ct);
-            if (result is not null)
+            foreach (var artist in artistCandidates)
             {
-                return result;
+                try
+                {
+                    var result = await lookup(song, artist, ct);
+                    if (result is not null)
+                        return result;
+                    answered = true;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "LRCLIB lookup failed for SongId={SongId}", song.Id);
+                    failure = ex;
+                }
             }
         }
 
-        foreach (var artist in artistCandidates)
-        {
-            var result = await TrySearchFallbackAsync(song, artist, ct);
-            if (result is not null)
-            {
-                return result;
-            }
-        }
-
+        if (!answered)
+            throw new HttpRequestException("LRCLIB answered none of the lookups", failure);
         return null;
     }
 
@@ -125,39 +138,23 @@ public sealed class LrcLibService(
                   (string.IsNullOrWhiteSpace(song.Album) ? string.Empty : $"&album_name={Uri.EscapeDataString(song.Album)}") +
                   (song.DurationSeconds is > 0 ? $"&duration={song.DurationSeconds}" : string.Empty);
 
-        try
+        using var response = await httpClient.GetAsync(url, ct);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            using var response = await httpClient.GetAsync(url, ct);
-
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                logger.LogDebug("LRCLIB /api/get returned 404 for SongId={SongId}, will try search", song.Id);
-                return null;
-            }
-
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogWarning("LRCLIB /api/get returned {Status} for SongId={SongId}", (int)response.StatusCode, song.Id);
-                return null;
-            }
-
-            var dto = await response.Content.ReadFromJsonAsync<LrcLibGetResponse>(cancellationToken: ct);
-            if (dto is null)
-            {
-                return null;
-            }
-
-            return BuildResult(dto.SyncedLyrics, dto.PlainLyrics, dto.Instrumental, dto.Id, dto.Duration);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "LRCLIB /api/get request failed for SongId={SongId}", song.Id);
+            logger.LogDebug("LRCLIB /api/get returned 404 for SongId={SongId}, will try search", song.Id);
             return null;
         }
+
+        response.EnsureSuccessStatusCode();
+
+        var dto = await response.Content.ReadFromJsonAsync<LrcLibGetResponse>(cancellationToken: ct);
+        if (dto is null)
+        {
+            return null;
+        }
+
+        return BuildResult(dto.SyncedLyrics, dto.PlainLyrics, dto.Instrumental, dto.Id, dto.Duration);
     }
 
     private async Task<LyricsResult?> TrySearchFallbackAsync(SongMetadata song, string artistName, CancellationToken ct)
@@ -165,76 +162,60 @@ public sealed class LrcLibService(
         var url = $"api/search?track_name={Uri.EscapeDataString(song.Title!)}" +
                   $"&artist_name={Uri.EscapeDataString(artistName)}";
 
-        try
+        using var response = await httpClient.GetAsync(url, ct);
+
+        response.EnsureSuccessStatusCode();
+
+        var results = await response.Content.ReadFromJsonAsync<List<LrcLibGetResponse>>(cancellationToken: ct);
+        if (results is null or { Count: 0 })
         {
-            using var response = await httpClient.GetAsync(url, ct);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogDebug("LRCLIB /api/search returned {Status} for SongId={SongId}", (int)response.StatusCode, song.Id);
-                return null;
-            }
-
-            var results = await response.Content.ReadFromJsonAsync<List<LrcLibGetResponse>>(cancellationToken: ct);
-            if (results is null or { Count: 0 })
-            {
-                logger.LogDebug("LRCLIB /api/search returned no results for SongId={SongId}", song.Id);
-                return null;
-            }
-
-            // Unlike /api/get — which we hand a &duration= and which enforces a match — /api/search is keyed
-            // on track name alone, so it happily returns a LIVE cut, a sped-up edit or an extended mix of the
-            // same song. Those carry the right words on a clock that has nothing to do with our audio, which
-            // is the single biggest source of "the timestamps are very off". Drop entries whose length
-            // disagrees with ours before picking, and only fall back to the unfiltered list when we have no
-            // duration of our own to compare against.
-            var candidates = results;
-            if (song.DurationSeconds is > 0)
-            {
-                var ours = (double)song.DurationSeconds.Value;
-                var timed = results.Where(r => r.Duration > 0).ToList();
-                var sameLength = timed
-                    .Where(r => Math.Abs(r.Duration!.Value - ours) <= LyricsTimingValidator.DurationToleranceSeconds)
-                    .ToList();
-
-                if (sameLength.Count > 0)
-                {
-                    // Closest length first, so a re-recording that squeaks inside the tolerance still loses
-                    // to an exact match.
-                    candidates = sameLength.OrderBy(r => Math.Abs(r.Duration!.Value - ours)).ToList();
-                }
-                else if (timed.Count > 0)
-                {
-                    // Every entry declared a length and every one of them disagrees with ours. That is
-                    // evidence, not absence of it: these lyrics were timed against a recording we do not
-                    // hold, so taking them would mean shipping timestamps we already know are wrong.
-                    logger.LogDebug(
-                        "LRCLIB /api/search returned {Count} result(s) for SongId={SongId}, none within {Tolerance}s of our {Duration}s track; skipping.",
-                        results.Count, song.Id, LyricsTimingValidator.DurationToleranceSeconds, ours);
-                    return null;
-                }
-
-                // Otherwise no entry declared a length at all — we have nothing to judge on, so fall through
-                // unfiltered rather than discarding a hit over a field the response happened to omit. The
-                // timing check downstream still gets its say once the lyrics are stored.
-            }
-
-            // Pick the first result that has some lyrics content, preferring synced
-            var best = candidates.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.SyncedLyrics))
-                ?? candidates.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.PlainLyrics))
-                ?? candidates[0];
-
-            return BuildResult(best.SyncedLyrics, best.PlainLyrics, best.Instrumental, best.Id, best.Duration);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "LRCLIB /api/search request failed for SongId={SongId}", song.Id);
+            logger.LogDebug("LRCLIB /api/search returned no results for SongId={SongId}", song.Id);
             return null;
         }
+
+        // Unlike /api/get — which we hand a &duration= and which enforces a match — /api/search is keyed
+        // on track name alone, so it happily returns a LIVE cut, a sped-up edit or an extended mix of the
+        // same song. Those carry the right words on a clock that has nothing to do with our audio, which
+        // is the single biggest source of "the timestamps are very off". Drop entries whose length
+        // disagrees with ours before picking, and only fall back to the unfiltered list when we have no
+        // duration of our own to compare against.
+        var candidates = results;
+        if (song.DurationSeconds is > 0)
+        {
+            var ours = (double)song.DurationSeconds.Value;
+            var timed = results.Where(r => r.Duration > 0).ToList();
+            var sameLength = timed
+                .Where(r => Math.Abs(r.Duration!.Value - ours) <= LyricsTimingValidator.DurationToleranceSeconds)
+                .ToList();
+
+            if (sameLength.Count > 0)
+            {
+                // Closest length first, so a re-recording that squeaks inside the tolerance still loses
+                // to an exact match.
+                candidates = sameLength.OrderBy(r => Math.Abs(r.Duration!.Value - ours)).ToList();
+            }
+            else if (timed.Count > 0)
+            {
+                // Every entry declared a length and every one of them disagrees with ours. That is
+                // evidence, not absence of it: these lyrics were timed against a recording we do not
+                // hold, so taking them would mean shipping timestamps we already know are wrong.
+                logger.LogDebug(
+                    "LRCLIB /api/search returned {Count} result(s) for SongId={SongId}, none within {Tolerance}s of our {Duration}s track; skipping.",
+                    results.Count, song.Id, LyricsTimingValidator.DurationToleranceSeconds, ours);
+                return null;
+            }
+
+            // Otherwise no entry declared a length at all — we have nothing to judge on, so fall through
+            // unfiltered rather than discarding a hit over a field the response happened to omit. The
+            // timing check downstream still gets its say once the lyrics are stored.
+        }
+
+        // Pick the first result that has some lyrics content, preferring synced
+        var best = candidates.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.SyncedLyrics))
+            ?? candidates.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.PlainLyrics))
+            ?? candidates[0];
+
+        return BuildResult(best.SyncedLyrics, best.PlainLyrics, best.Instrumental, best.Id, best.Duration);
     }
 
     private static LyricsResult BuildResult(

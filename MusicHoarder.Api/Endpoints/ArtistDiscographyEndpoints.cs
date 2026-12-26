@@ -170,7 +170,15 @@ public static class ArtistDiscographyEndpoints
 
         if (string.IsNullOrWhiteSpace(q))
             return Results.Ok(new { artists = Array.Empty<ArtistCandidateDto>() });
-        var found = await deezer.SearchArtistCandidatesAsync(q.Trim(), ct);
+        IReadOnlyList<DeezerArtistCandidate> found;
+        try
+        {
+            found = await deezer.SearchArtistCandidatesAsync(q.Trim(), ct);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Json(new { message = "Deezer could not be reached. Try again." }, statusCode: StatusCodes.Status502BadGateway);
+        }
         return Results.Ok(new
         {
             artists = found
@@ -214,9 +222,8 @@ public static class ArtistDiscographyEndpoints
             })
             .ToListAsync(ct);
 
-        var monitorEnabled = providerRegistry is not null
-            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct)
-            : options.Value.EnableArtistMonitor;
+        var monitorEnabled = options.Value.EnableArtistMonitor && (providerRegistry is null
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct));
 
         return Results.Ok(new
         {
@@ -415,9 +422,8 @@ public static class ArtistDiscographyEndpoints
         int id, MusicHoarderDbContext db, ArtistMonitorSweep monitor, IOptions<MusicEnricherOptions> options, CancellationToken ct,
         IProviderRegistry? providerRegistry = null)
     {
-        var enabled = providerRegistry is not null
-            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct)
-            : options.Value.EnableArtistMonitor;
+        var enabled = options.Value.EnableArtistMonitor && (providerRegistry is null
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct));
         if (!enabled)
             return Results.Ok(ArtistMonitorResult.Idle(ArtistMonitorResult.IdleDisabled));
         // The ambient filter makes this the caller's own follow, or nothing.

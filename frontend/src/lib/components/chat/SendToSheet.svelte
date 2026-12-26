@@ -51,6 +51,7 @@
     const current = item;
     if (!current || selected.length === 0 || sending) return;
     sending = true;
+    const names = people.filter((p) => selected.includes(p.id)).map((p) => p.name);
     try {
       const { messages } = await sendChatToPeople(selected, {
         songId: current.songId,
@@ -58,9 +59,9 @@
         text: note.trim() || null,
         skin: shareSkin()
       });
-      sendTo.open = false;
+      // The sheet may have been closed and opened for another song since.
+      if (sendTo.item === current) sendTo.open = false;
       void chatStore.refresh();
-      const names = people.filter((p) => selected.includes(p.id)).map((p) => p.name);
       const only = messages.length === 1 ? messages[0] : null;
       toast.success(`Sent to ${names.length === 1 ? names[0] : `${names.length} people`}`, {
         action: only

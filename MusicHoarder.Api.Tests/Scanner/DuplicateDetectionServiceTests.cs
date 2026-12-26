@@ -118,7 +118,9 @@ public class DuplicateDetectionServiceTests
         var builderLoser = CreateSong(2, "/b/track.mp3", ".mp3", "FP_X", bitrate: 320, size: 10_000_000);
         builderLoser.MarkAsDuplicate(9, DuplicateFlagOwner.LibraryBuilder);
         var plainLoser = CreateSong(3, "/c/track.mp3", ".mp3", "FP_X", bitrate: 128, size: 4_000_000);
-        db.Songs.AddRange(best, builderLoser, plainLoser);
+        var pathWinner = CreateSong(9, "/d/other.flac", ".flac", "FP_OTHER", bitrate: null, size: 30_000_000, title: "Other");
+        pathWinner.Id = 9;
+        db.Songs.AddRange(best, builderLoser, plainLoser, pathWinner);
         await db.SaveChangesAsync();
 
         var result = await CreateService(db).DetectDuplicatesAsync();
@@ -135,6 +137,21 @@ public class DuplicateDetectionServiceTests
         Assert.True(songs[2].IsDuplicate);
         Assert.Equal(1, songs[2].DuplicateOfId);
         Assert.Equal(DuplicateFlagOwner.Detection, songs[2].DuplicateFlaggedBy);
+    }
+
+    [Fact]
+    public async Task DetectDuplicates_ClearsALibraryBuilderFlag_WhenTheSongItLostToIsGone()
+    {
+        await using var db = CreateDbContext();
+        var survivor = CreateSong(1, "/a/track.flac", ".flac", "FP_X", bitrate: null, size: 50_000_000);
+        survivor.MarkAsDuplicate(9, DuplicateFlagOwner.LibraryBuilder);
+        db.Songs.Add(survivor);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).DetectDuplicatesAsync();
+
+        Assert.Equal((0, 1), (result.DuplicatesFlagged, result.DuplicatesCleared));
+        Assert.False((await db.Songs.SingleAsync()).IsDuplicate);
     }
 
     [Fact]

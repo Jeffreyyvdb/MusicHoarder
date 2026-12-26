@@ -55,14 +55,17 @@ public sealed class M3uPlaylistWriter : IM3uPlaylistWriter
         foreach (var entry in entries)
         {
             var seconds = entry.DurationSeconds is > 0 ? entry.DurationSeconds.Value : -1;
-            var artist = (entry.Artist ?? string.Empty).Trim();
-            var title = (entry.Title ?? string.Empty).Trim();
+            var artist = OneLine(entry.Artist);
+            var title = OneLine(entry.Title);
             sb.Append($"#EXTINF:{seconds},{artist} - {title}\n");
             sb.Append(entry.DestinationPath);
             sb.Append('\n');
         }
         return sb.ToString();
     }
+
+    // The entry ends with its line, and the rest of a longer one would be read as a file path.
+    private static string OneLine(string? value) => (value ?? string.Empty).ReplaceLineEndings(" ").Trim();
 
     /// <summary>Path of <paramref name="destinationPath"/> relative to the playlist folder, forward-slashed.</summary>
     public static string BuildRelativePath(string playlistsDir, string destinationPath)

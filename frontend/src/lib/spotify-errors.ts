@@ -27,7 +27,9 @@ export const SPOTIFY_CALLBACK_ERRORS: Record<string, string> = {
 
 export function mapSpotifyCallbackError(code: string | null | undefined): string {
   if (!code) return SPOTIFY_CALLBACK_ERROR_FALLBACK;
-  return Object.hasOwn(SPOTIFY_CALLBACK_ERRORS, code)
-    ? SPOTIFY_CALLBACK_ERRORS[code]
-    : SPOTIFY_CALLBACK_ERROR_FALLBACK;
+  // Spotify's own answer comes with its description: "invalid_client: Invalid client secret".
+  const known = [code, code.split(': ', 1)[0]].find((c) =>
+    Object.hasOwn(SPOTIFY_CALLBACK_ERRORS, c)
+  );
+  return known ? SPOTIFY_CALLBACK_ERRORS[known] : SPOTIFY_CALLBACK_ERROR_FALLBACK;
 }

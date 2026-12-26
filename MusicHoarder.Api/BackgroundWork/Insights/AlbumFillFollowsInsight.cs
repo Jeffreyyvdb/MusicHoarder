@@ -67,9 +67,8 @@ public sealed class AlbumFillFollowsInsight(
 
         var opts = options.CurrentValue;
         var fillOn = opts.EnableWishlistDownloads && (await runtimeSettings.GetAsync(ct)).AlbumCompletionEnabled;
-        var monitorOn = providerRegistry is not null
-            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct)
-            : opts.EnableArtistMonitor;
+        var monitorOn = opts.EnableArtistMonitor && (providerRegistry is null
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct));
         var off = !fillOn && !monitorOn
             ? "Off: album completion and the artist monitor are both switched off."
             : null;
@@ -102,8 +101,8 @@ public sealed class AlbumFillFollowsInsight(
             new BackgroundHeadlineDto(
                 waiting, d.Total, BackgroundFormat.Count,
                 $"of {BackgroundText.Count(d.Total)} queued tracks are still waiting",
-                EtaEstimator.Eta(waiting, rate, d.Now),
-                rate > 0 ? $"at the last {RateWindowDays} days' rate of {BackgroundText.Count(rate)} downloads a day" : null),
+                d.OffReason is null ? EtaEstimator.Eta(waiting, rate, d.Now) : null,
+                d.OffReason is null && rate > 0 ? $"at the last {RateWindowDays} days' rate of {BackgroundText.Rate(rate)} downloads a day" : null),
             TimeBuckets.DailyCounts(d.Now, TimeBuckets.TrendDays, d.DownloadedRecently),
             "queued tracks downloaded per day");
     }

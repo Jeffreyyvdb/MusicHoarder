@@ -144,6 +144,12 @@ final class DownloadStore {
         this.artDir = new File(root, "art");
         this.tmpDir = new File(root, "tmp");
 
+        // Downloads a killed app left half done. Each one is fetched again into a new file.
+        File[] leftovers = tmpDir.listFiles();
+        if (leftovers != null) {
+            for (File file : leftovers) file.delete();
+        }
+
         this.manifest = DownloadManifest.fromJson(readText(new File(root, "manifest.json")));
 
         String[] artNames = artDir.list();

@@ -124,7 +124,7 @@ public class SlskdDownloadProvider(
             // not a slskd fault — so the chain may fall through and the sweep can retry later.
             return DownloadResult.Missing(lastError ?? "all Soulseek candidates failed");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
@@ -140,7 +140,9 @@ public class SlskdDownloadProvider(
                 logger.LogWarning(ex, "slskd download failed for '{Artist} - {Title}'",
                     LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
             }
-            return DownloadResult.Failed(ex.Message);
+            return ex is HttpRequestException
+                ? DownloadResult.ProviderUnavailable(ex.Message)
+                : DownloadResult.Failed(ex.Message);
         }
     }
 

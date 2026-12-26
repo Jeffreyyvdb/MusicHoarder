@@ -138,7 +138,7 @@ public sealed class SpotifyPlaylistArchiveClient(
                     ? uri.ToString()
                     : null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !caller.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException && !caller.IsCancellationRequested)
         {
             logger.LogDebug(ex, "No Spotify oEmbed cover for playlist {PlaylistId}", playlistId);
             return null;
@@ -147,23 +147,27 @@ public sealed class SpotifyPlaylistArchiveClient(
 
     private async Task<IReadOnlyList<ArchivedTrack>?> TryFetchTracksAsync(string baseUrl, string playlistId, CancellationToken ct)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(DownloadDeadline);
         try
         {
             using var response = await http.GetAsync(
                 $"{baseUrl}/playlists/pretty/{playlistId}.json",
                 HttpCompletionOption.ResponseHeadersRead,
-                ct);
+                deadline.Token);
             if (!response.IsSuccessStatusCode)
                 return null;
-            await using var body = await response.Content.ReadAsStreamAsync(ct);
-            return await ArchiveFormat.ParseTracksAsync(new BoundedReadStream(body, MaxArchiveJsonBytes), ct);
+            await using var body = await response.Content.ReadAsStreamAsync(deadline.Token);
+            return await ArchiveFormat.ParseTracksAsync(new BoundedReadStream(body, MaxArchiveJsonBytes), deadline.Token);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not read playlist {PlaylistId} from archive source {Source}", playlistId, baseUrl);
             return null;
         }
     }
+
+    private static readonly TimeSpan DownloadDeadline = TimeSpan.FromMinutes(2);
 
     private Task<CatalogEntry> LoadCatalogAsync(CancellationToken ct)
     {
@@ -229,7 +233,10 @@ public sealed class SpotifyPlaylistArchiveClient(
     private async Task<CatalogEntry> FetchCatalogAsync()
     {
         var sources = Sources();
-        var reads = await Task.WhenAll(sources.Select(source => TryFetchMetadataAsync(source, CancellationToken.None)));
+        // The client's own timeout ends at the headers, so a body that stalls needs this one: every caller
+        // waits for this one load.
+        using var deadline = new CancellationTokenSource(DownloadDeadline);
+        var reads = await Task.WhenAll(sources.Select(source => TryFetchMetadataAsync(source, deadline.Token)));
         var parsed = new List<IReadOnlyList<ArchivedPlaylist>>(sources.Length);
         var newestFailed = -1;
         for (var i = 0; i < reads.Length; i++)
@@ -269,7 +276,7 @@ public sealed class SpotifyPlaylistArchiveClient(
             return new SourceRead.Read(await ArchiveFormat.ParseMetadataAsync(
                 new BoundedReadStream(json, MaxArchiveJsonBytes), baseUrl, ct));
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or InvalidDataException or OperationCanceledException)
         {
             logger.LogWarning(ex, "Could not read the Spotify playlist archive source {Source}", baseUrl);
             return new SourceRead.Failed();

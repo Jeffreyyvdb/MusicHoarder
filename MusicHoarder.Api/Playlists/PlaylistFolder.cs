@@ -27,8 +27,7 @@ public static class PlaylistFolder
     public static string FileStem(string? name, string fallback)
     {
         var stem = DestinationPathResolver.Sanitize(name ?? string.Empty).Trim();
-        if (stem.Length > 100)
-            stem = stem[..100].Trim();
+        stem = stem.Truncate(100)!.Trim();
         return stem.Length == 0 ? fallback : stem;
     }
 
@@ -43,7 +42,7 @@ public static class PlaylistFolder
         try
         {
             var full = Path.GetFullPath(filePath);
-            var dir = Path.GetFullPath(playlistsDir);
+            var dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(playlistsDir));
             if (!full.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                 return false;
             if (!File.Exists(full))

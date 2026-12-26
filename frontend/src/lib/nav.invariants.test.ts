@@ -327,24 +327,13 @@ function surfaceDisagreements(routes: string[]): string[] {
 }
 
 /** The Send-to page, which paints `bg-background-grouped` (ChatShareTargetV2.svelte:93). */
-const SHARE_TARGET = '/chats/share';
 const STATIC_ROUTES = ROUTES.filter((r) => r !== '/liked' && !r.startsWith('/inbox'));
 
 describe('surfaceFor agrees with what each page paints (static, outside the Inbox)', () => {
   it('reads the same surface the page paints, at both widths, on every other route', () => {
     expect(
-      surfaceDisagreements(STATIC_ROUTES.filter((r) => r !== SHARE_TARGET)),
+      surfaceDisagreements(STATIC_ROUTES),
       'routes whose status-bar surface disagrees with their page'
     ).toEqual([]);
-  });
-
-  it.fails('counterexample: reads the Send-to page as grouped, as it paints', () => {
-    expect(surfaceDisagreements([SHARE_TARGET])).toEqual([]);
-  });
-
-  it('pins the observed disagreement on the Send-to page', () => {
-    expect(paintsGrouped(SHARE_TARGET)).toBe(true);
-    expect(surfaceFor(u(SHARE_TARGET), true)).toBe('plain');
-    expect(surfaceFor(u(SHARE_TARGET), false)).toBe('plain');
   });
 });

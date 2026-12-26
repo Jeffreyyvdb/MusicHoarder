@@ -108,8 +108,8 @@ check's message says what the rule is and why.
 
 Deploying and releasing are separate:
 
-- **Every push to `main`** that passes CI builds the `:edge` images and redeploys the maintainer's
-  instance (`aspire-deploy.yml`).
+- **Every push to `main`** that passes CI and changes something that ships in the images builds the
+  `:edge` images and redeploys the maintainer's instance (`aspire-deploy.yml`).
 - **Every Monday at 07:00 UTC**, or by hand, `release.yml` cuts one version for the whole repo from
   the week's commits. It publishes the GitHub Release, the `:latest` and semver image tags, and the
   Android and iOS builds.

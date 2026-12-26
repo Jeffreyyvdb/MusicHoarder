@@ -79,6 +79,20 @@ describe('requestMagicLink', () => {
     expect(result).toEqual({ ok: false });
   });
 
+  it('returns { ok: false } for any other refusal', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(500, { error: 'frontend_base_url_not_configured' })
+    );
+
+    expect(await requestMagicLink('user@example.test')).toEqual({ ok: false });
+  });
+
+  it('throws when only the proxy answered', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 504 }));
+
+    await expect(requestMagicLink('user@example.test')).rejects.toThrow('504');
+  });
+
   it('sends client: "app" when fromApp is true', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, {}));
 

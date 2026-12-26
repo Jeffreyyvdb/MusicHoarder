@@ -62,7 +62,9 @@
   );
 
   let confirmAll = $state(false);
-  const filterLabel = $derived(DISCOGRAPHY_FILTERS.find((f) => f.id === filter)?.label ?? 'All');
+  const activeFilter = $derived(
+    DISCOGRAPHY_FILTERS.find((f) => f.id === filter) ?? DISCOGRAPHY_FILTERS[0]
+  );
 </script>
 
 <section aria-labelledby="artist-discography-heading" class="flex flex-col gap-2">
@@ -173,7 +175,7 @@
 
     {#if shown.length === 0}
       <p class="text-muted-foreground text-subheadline px-4 py-6 md:px-0 md:text-sm">
-        You have every {filterLabel === 'All' ? 'release' : filterLabel.toLowerCase()} here.
+        You have every {activeFilter.each} here.
       </p>
     {:else if compact}
       <ScrollArea
@@ -337,13 +339,11 @@
     <AlertDialog.Header>
       <AlertDialog.Title>
         Get {toGet.length}
-        {filter === 'all' ? 'releases' : filterLabel.toLowerCase()} by {data?.catalog.name ??
+        {filter === 'all' ? 'releases' : activeFilter.label.toLowerCase()} by {data?.catalog.name ??
           page.artist}?
       </AlertDialog.Title>
       <AlertDialog.Description>
-        The missing tracks of every {filter === 'all'
-          ? 'release'
-          : filterLabel.toLowerCase().replace(/s$/, '')}
+        The missing tracks of every {activeFilter.each}
         shown are added to the wishlist and downloaded{missingTracksHint > 0
           ? ` — at least ${missingTracksHint} tracks`
           : ''}. Tracks you already have, or that are already on their way, are skipped. One request

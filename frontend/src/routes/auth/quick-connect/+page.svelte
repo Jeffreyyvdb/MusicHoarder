@@ -95,10 +95,8 @@
       }
       code = result.code;
       secret = result.secret;
-      const parsedExpiry = Date.parse(result.expiresAtUtc);
-      expiresAtMs = Number.isFinite(parsedExpiry)
-        ? parsedExpiry
-        : Date.now() + result.ttlSeconds * 1000;
+      // By this device's own clock, which need not agree with the server's.
+      expiresAtMs = Date.now() + result.ttlSeconds * 1000;
       remainingSeconds = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
       phase = 'pending';
 
@@ -163,7 +161,7 @@
 
       <div class="bg-muted border-border rounded-2xl border px-6 py-5">
         <p class="font-mono text-4xl font-bold tracking-widest tabular-nums">{formattedCode}</p>
-        <p class="text-muted-foreground mt-2 text-xs tabular-nums" role="status" aria-live="polite">
+        <p class="text-muted-foreground mt-2 text-xs tabular-nums">
           Expires in {formatCountdown(remainingSeconds)} · Waiting for approval…
         </p>
       </div>

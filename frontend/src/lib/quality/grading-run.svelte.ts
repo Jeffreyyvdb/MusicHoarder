@@ -132,11 +132,9 @@ export function createGradingRunController(options: GradingRunOptions): GradingR
   async function pollTick() {
     if (destroyed || !options.fetchProgress) return;
     try {
-      const p = await options.fetchProgress();
-      handlePolledProgress(p);
+      handlePolledProgress(await options.fetchProgress());
     } catch {
-      if (destroyed) return;
-      clearActiveRun();
+      // One failed request does not end the run: the next tick asks again.
     }
   }
 
@@ -146,11 +144,7 @@ export function createGradingRunController(options: GradingRunOptions): GradingR
       stopPoll = options.progressStore.subscribe({
         intervalMs: pollIntervalMs,
         immediate: false,
-        onUpdate: handlePolledProgress,
-        onError: () => {
-          if (destroyed) return;
-          clearActiveRun();
-        }
+        onUpdate: handlePolledProgress
       });
       return;
     }

@@ -176,3 +176,40 @@ describe('ArtistPageState deferred unfollow', () => {
     expect(state.follow).toEqual(radioheadFollow);
   });
 });
+
+describe('ArtistPageState answers that arrive late', () => {
+  it('does not put a follow on the artist opened since', async () => {
+    const page = new ArtistPageState();
+    fetchArtistDiscographyMock.mockResolvedValueOnce({ ...discography, follow: null });
+    await page.load('Radiohead');
+    let answer!: (follow: FollowedArtist) => void;
+    followArtistMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const following = page.toggleFollow();
+
+    const other = { ...discography, artist: 'Air', follow: null };
+    fetchArtistDiscographyMock.mockResolvedValueOnce(other);
+    await page.load('Air');
+    answer(radioheadFollow);
+    await following;
+
+    expect(page.data).toEqual(other);
+  });
+
+  it('sends one change of the follow settings at a time', async () => {
+    const page = new ArtistPageState();
+    fetchArtistDiscographyMock.mockResolvedValueOnce(discography);
+    await page.load('Radiohead');
+    updateFollowMock.mockReset();
+    let answer!: (follow: FollowedArtist) => void;
+    updateFollowMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+
+    const first = page.updateFollow({ releaseKinds: ['album', 'ep', 'single'] });
+    expect(page.followSaving).toBe(true);
+    await page.updateFollow({ releaseKinds: ['album', 'ep', 'compilation'] });
+    expect(updateFollowMock).toHaveBeenCalledOnce();
+    answer({ ...radioheadFollow, releaseKinds: ['album', 'ep', 'single'] });
+    await first;
+    expect(page.follow?.releaseKinds).toEqual(['album', 'ep', 'single']);
+    expect(page.followSaving).toBe(false);
+  });
+});

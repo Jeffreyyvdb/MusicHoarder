@@ -144,10 +144,11 @@ public sealed class AuthService : IAuthService
         {
             delivery = await _sender.SendAsync(user, callbackUrl, ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            // Not rethrown: only a known address gets this far, so an error would tell which ones have an account.
             _logger.LogError(ex, "Failed to send magic link for {Email}", user.Email);
-            throw;
+            return null;
         }
 
         // In Development, return the dev URL so devs can click without checking email.
@@ -1079,14 +1080,8 @@ public sealed class AuthService : IAuthService
         public List<DateTime> FailedAtUtc { get; } = new();
     }
 
-    // The column holds 512 characters. A surrogate pair at the boundary is dropped whole: Postgres
-    // cannot store half of one.
-    private static string? ClampUserAgent(string? userAgent)
-    {
-        const int max = 512;
-        if (userAgent is null || userAgent.Length <= max) return userAgent;
-        return userAgent[..(char.IsHighSurrogate(userAgent[max - 1]) ? max - 1 : max)];
-    }
+    /// <summary>The user agent, cut to what the column holds.</summary>
+    internal static string? ClampUserAgent(string? userAgent) => userAgent.Truncate(512);
 
     private Session CreateSession(Guid userId, string? ip, string? userAgent, DateTime nowUtc) =>
         new()
@@ -1096,7 +1091,7 @@ public sealed class AuthService : IAuthService
             IssuedAtUtc = nowUtc,
             ExpiresAtUtc = nowUtc.AddDays(_options.CurrentValue.SessionLifetimeDays),
             IpAddress = ip,
-            UserAgent = userAgent,
+            UserAgent = ClampUserAgent(userAgent),
         };
 
     private static string BuildCallbackUrl(string frontendBaseUrl, string rawToken, bool forApp)
@@ -1310,7 +1305,6 @@ public sealed class AuthService : IAuthService
         Guid userId,
         string code,
         bool approve,
-        string? ip,
         CancellationToken ct)
     {
         var nowUtc = DateTime.UtcNow;
@@ -1320,10 +1314,6 @@ public sealed class AuthService : IAuthService
         var userRetry = CheckAndRecordRateLimit($"qc-approve-user:{userId:N}", opts.QuickConnectApproveLimitPerWindow, window, nowUtc);
         if (userRetry is > 0)
             return new QuickConnectDecisionResult(QuickConnectDecisionStatus.RateLimited, RetryAfterSeconds: userRetry);
-
-        var ipRetry = CheckAndRecordRateLimit($"qc-approve-ip:{NormalizeIpKey(ip)}", opts.QuickConnectApproveLimitPerWindow, window, nowUtc);
-        if (ipRetry is > 0)
-            return new QuickConnectDecisionResult(QuickConnectDecisionStatus.RateLimited, RetryAfterSeconds: ipRetry);
 
         var normalizedCode = NormalizeQuickConnectCode(code);
         if (normalizedCode is null)
@@ -1371,14 +1361,17 @@ public sealed class AuthService : IAuthService
         var nowUtc = DateTime.UtcNow;
         var opts = _options.CurrentValue;
         var window = TimeSpan.FromMinutes(Math.Clamp(opts.PairingRateLimitWindowMinutes, 1, 60));
-        var retryAfter = CheckAndRecordRateLimit($"qc-poll:{NormalizeIpKey(ip)}", opts.QuickConnectPollLimitPerIpPerWindow, window, nowUtc);
-        if (retryAfter is > 0)
-            return new QuickConnectPollResult(QuickConnectPollStatus.RateLimited, RetryAfterSeconds: retryAfter);
-
         if (string.IsNullOrWhiteSpace(secret))
             return new QuickConnectPollResult(QuickConnectPollStatus.InvalidOrExpired);
 
+        // Counted per request, not per address: on a server without a reverse proxy every phone in the
+        // house shares one address, and two of them waiting at once would use the limit up.
         var secretHash = Sha256(secret.Trim());
+        var retryAfter = CheckAndRecordRateLimit(
+            $"qc-poll:{Convert.ToHexString(secretHash)}", opts.QuickConnectPollLimitPerIpPerWindow, window, nowUtc);
+        if (retryAfter is > 0)
+            return new QuickConnectPollResult(QuickConnectPollStatus.RateLimited, RetryAfterSeconds: retryAfter);
+
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 

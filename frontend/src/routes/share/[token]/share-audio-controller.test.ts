@@ -203,6 +203,44 @@ describe('createShareAudioController', () => {
     controller.destroy();
   });
 
+  it('pauses from the play button while the track is still buffering', async () => {
+    const audio = new FakeAudioElement();
+    audio.play = () => new Promise<void>(() => {}); // the browser is still waiting for data
+    const controller = createShareAudioController({
+      createAudio: () => audio as unknown as HTMLAudioElement,
+      storage: null,
+      userAgent: 'test-ua'
+    });
+    void controller.playTrack(makeTrack(1), [makeTrack(1)]);
+    expect(controller.isPlaying).toBe(false);
+
+    controller.togglePlay();
+    expect(audio.pauseCount).toBeGreaterThan(0);
+    expect(controller.playbackStatus).toBe('paused');
+    controller.destroy();
+  });
+
+  it('keeps the failed state when the pending play() rejects after the error', async () => {
+    const audio = new FakeAudioElement();
+    const rejects: ((reason: unknown) => void)[] = [];
+    audio.play = () => new Promise<void>((_, reject) => rejects.push(reject));
+    const controller = createShareAudioController({
+      createAudio: () => audio as unknown as HTMLAudioElement,
+      storage: null,
+      userAgent: 'test-ua'
+    });
+    const playing = controller.playTrack(makeTrack(1, { format: 'wav' }), [
+      makeTrack(1, { format: 'wav' })
+    ]);
+    audio.emitError(4);
+    if (controller.playbackStatus !== 'failed') audio.emitError(4);
+    expect(controller.playbackStatus).toBe('failed');
+    for (const reject of rejects) reject(new DOMException('no source', 'NotSupportedError'));
+    await playing;
+    expect(controller.playbackStatus).toBe('failed');
+    controller.destroy();
+  });
+
   it('falls back to converted WAV stream when format is unsupported or decode fails', async () => {
     const audio = new FakeAudioElement();
     audio.canPlayTypeImpl = (type) => (type.includes('wma') ? '' : 'probably');

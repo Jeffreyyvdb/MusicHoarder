@@ -132,8 +132,7 @@ public sealed class AppleMusicCatalogService(
         var country = string.IsNullOrWhiteSpace(opts.AppleMusicCountry) ? "US" : opts.AppleMusicCountry.Trim();
         var term = Uri.EscapeDataString($"{artist} {album}".Trim());
         var url = $"{SearchUrl}?term={term}&entity=album&limit=5&country={Uri.EscapeDataString(country)}";
-        var json = await FetchJsonAsync(url, ct);
-        if (json is null) return [];
+        var json = await FetchJsonAsync(url, ct) ?? throw NoAnswer("album search");
         try
         {
             using var doc = JsonDocument.Parse(json);
@@ -164,10 +163,11 @@ public sealed class AppleMusicCatalogService(
         if (string.IsNullOrWhiteSpace(collectionId)) return null;
         var opts = options.Value;
         var country = string.IsNullOrWhiteSpace(opts.AppleMusicCountry) ? "US" : opts.AppleMusicCountry.Trim();
-        var url = $"{LookupUrl}?id={Uri.EscapeDataString(collectionId)}&entity=song&country={Uri.EscapeDataString(country)}";
-        var json = await FetchJsonAsync(url, ct);
-        return json is null ? null : ParseAlbum(json);
+        var url = $"{LookupUrl}?id={Uri.EscapeDataString(collectionId)}&entity=song&limit=200&country={Uri.EscapeDataString(country)}";
+        return ParseAlbum(await FetchJsonAsync(url, ct) ?? throw NoAnswer("album lookup"));
     }
+
+    private static HttpRequestException NoAnswer(string request) => new($"iTunes did not answer the {request}.");
 
     private static AppleAlbumDetail? ParseAlbum(string json)
     {

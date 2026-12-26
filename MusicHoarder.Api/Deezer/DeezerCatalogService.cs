@@ -39,7 +39,9 @@ public sealed class DeezerCatalogService(
             return cached;
 
         var json = await GetAsync($"{BaseUrl}/track/isrc:{Uri.EscapeDataString(isrc)}", ct);
-        var track = json is null ? null : DeezerCatalogJson.ParseTrackDetail(json);
+        if (json is null)
+            return null; // a failed request is not remembered as "not found"
+        var track = DeezerCatalogJson.ParseTrackDetail(json);
         CacheTrack(cacheKey, track);
         return track;
     }
@@ -91,7 +93,9 @@ public sealed class DeezerCatalogService(
             return cached;
 
         var json = await GetAsync($"{BaseUrl}/track/{Uri.EscapeDataString(id)}", ct);
-        var track = json is null ? null : DeezerCatalogJson.ParseTrackDetail(json);
+        if (json is null)
+            return null; // a failed request is not remembered as "not found"
+        var track = DeezerCatalogJson.ParseTrackDetail(json);
         CacheTrack(cacheKey, track);
         return track;
     }
@@ -124,9 +128,12 @@ public sealed class DeezerCatalogService(
     }
 
     public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default) =>
-        SearchArtistsAsync(name, 5, ct);
+        SearchArtistsAsync(name, 5, throwOnFailure: true, ct);
 
-    public async Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, CancellationToken ct = default)
+    public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, CancellationToken ct = default) =>
+        SearchArtistsAsync(query, limit, throwOnFailure: false, ct);
+
+    private async Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, bool throwOnFailure, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(query)) return [];
 
@@ -135,7 +142,7 @@ public sealed class DeezerCatalogService(
         if (cache.TryGetValue(cacheKey, out IReadOnlyList<DeezerArtistCandidate>? cached) && cached is not null)
             return cached;
 
-        var json = await GetAsync($"{BaseUrl}/search/artist?q={Uri.EscapeDataString(query)}&limit={limit}", ct);
+        var json = await GetAsync($"{BaseUrl}/search/artist?q={Uri.EscapeDataString(query)}&limit={limit}", ct, throwOnFailure);
         if (json is null) return [];
         var candidates = DeezerCatalogJson.ParseArtistCandidates(json);
         CacheFor(cacheKey, candidates, options.Value.DeezerApiSearchCacheMinutes);
@@ -257,7 +264,8 @@ public sealed class DeezerCatalogService(
             return cached;
 
         var json = await GetAsync($"{BaseUrl}/playlist/{Uri.EscapeDataString(id)}", ct);
-        var playlist = json is null ? null : ParsePlaylistSummary(json);
+        if (json is null) return null;
+        var playlist = ParsePlaylistSummary(json);
         cache.Set(cacheKey, playlist, new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, options.Value.DeezerBrowseCacheMinutes)),
@@ -280,7 +288,8 @@ public sealed class DeezerCatalogService(
                 // callers don't persist a checksum that would permanently hide the never-fetched tail.
                 return new DeezerPlaylistTracksResult(all, IsComplete: false);
 
-            var (page, hasNext) = ParsePlaylistTracksPage(json);
+            if (ParsePlaylistTracksPage(json) is not var (page, hasNext))
+                return new DeezerPlaylistTracksResult(all, IsComplete: false);
             all.AddRange(page);
 
             // Honor a caller-supplied cap (the detail browse view only previews a bounded slice) so a
@@ -348,14 +357,15 @@ public sealed class DeezerCatalogService(
         return new DeezerPlaylistSummary(id, title, description, cover, trackCount, creator, checksum);
     }
 
-    private static (IReadOnlyList<DeezerPlaylistTrack> Tracks, bool HasNext) ParsePlaylistTracksPage(string json)
+    /// <summary>Null when the body is an error or unreadable, which is not an empty page.</summary>
+    private static (IReadOnlyList<DeezerPlaylistTrack> Tracks, bool HasNext)? ParsePlaylistTracksPage(string json)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
-                return ([], false);
+                return null;
 
             var list = new List<DeezerPlaylistTrack>();
             foreach (var t in data.EnumerateArray())
@@ -397,7 +407,7 @@ public sealed class DeezerCatalogService(
         }
         catch (JsonException)
         {
-            return ([], false);
+            return null;
         }
     }
 

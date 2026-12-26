@@ -70,7 +70,8 @@ public class WishlistSyncBackgroundService(
                 await SyncOnceAsync(full: doFull, stoppingToken);
                 if (doFull) lastFullSweepUtc = now;
             }
-            catch (OperationCanceledException)
+            // An HTTP timeout is also an OperationCanceledException; only a shutdown ends the loop.
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
@@ -174,7 +175,17 @@ public class WishlistSyncBackgroundService(
                             ? (batchAdded, batchCt) => MaybeKickDownloadOnceAsync(batchAdded, batchCt)
                             : null;
 
-                        var result = await wishlist.SyncSourceAsync(item.OwnerId, source, itemCt, maxPages, onBatchPersisted);
+                        WishlistSyncResult result;
+                        try
+                        {
+                            result = await wishlist.SyncSourceAsync(item.OwnerId, source, itemCt, maxPages, onBatchPersisted);
+                        }
+                        // How a wait too long to sit out surfaces for the owner's own login.
+                        catch (HttpRequestException ex)
+                            when (source.NeedsSpotify && ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+                        {
+                            throw new SpotifyRateLimitException(ex.Message);
+                        }
                         Interlocked.Add(ref added, result.Added);
                         if (isLibraryOwner && result.Added > 0)
                             await MaybeKickDownloadOnceAsync(result.Added, itemCt);
@@ -188,7 +199,7 @@ public class WishlistSyncBackgroundService(
                     {
                         // Sibling source hit SpotifyRateLimitException; stop the sweep and retry next tick.
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException || !itemCt.IsCancellationRequested)
                     {
                         logger.LogWarning(ex, "Wishlist sync failed for source {SourceId} ({Name})", item.SourceId, LogSanitizer.ForLog(item.Name));
                     }
@@ -253,7 +264,7 @@ public class WishlistSyncBackgroundService(
         if (!enricherOptions.Value.EnableWishlistDownloads) return;
         if (!(await runtimeSettings.GetAsync(ct)).AutoDownloadWishlist) return;
 
-        if (jobManager.TryStartJob(JobType.Download, out var jobId, out _))
+        if (jobManager.TryStartJobUnlessPaused(JobType.Download, out var jobId))
             logger.LogInformation("Wishlist sync added {Added} item(s); kicked download {JobId}", added, jobId);
     }
 }

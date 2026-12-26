@@ -46,6 +46,7 @@ export function isInboxHub(url: ReadonlyURL): boolean {
  * timeline (an info page: Match, File, Identifiers sections, like Now Playing's Info).
  */
 export const GROUPED_PAGES: readonly string[] = [
+  '/chats/share',
   '/add',
   '/manage',
   '/settings',

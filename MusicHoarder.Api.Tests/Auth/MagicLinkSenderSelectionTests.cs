@@ -85,6 +85,17 @@ public class MagicLinkSenderSelectionTests
     }
 
     [Fact]
+    public async Task The_email_names_the_configured_lifetime()
+    {
+        var resend = new AnsweringHandler(HttpStatusCode.OK);
+        var (sender, _, _) = Create("re_test_key", "MusicHoarder <auth@example.com>", resend);
+
+        await sender.SendAsync(Member, "https://example.test/auth?t=member");
+
+        Assert.Contains("expires in 5 minutes", resend.Sent);
+    }
+
+    [Fact]
     public async Task A_deleted_account_is_told_at_its_old_address()
     {
         var resend = new AnsweringHandler(HttpStatusCode.OK);
@@ -123,6 +134,7 @@ public class MagicLinkSenderSelectionTests
         var sender = new ResendMagicLinkSender(
             new HttpClient(handler ?? new FailingHandler()),
             options,
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions { MagicLinkTtlMinutes = 5 }),
             new ConsoleMagicLinkSender(factory.CreateLogger<ConsoleMagicLinkSender>()),
             factory.CreateLogger<ResendMagicLinkSender>());
         return (sender, options, logs);

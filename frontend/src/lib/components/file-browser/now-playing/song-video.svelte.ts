@@ -43,6 +43,8 @@ export class SongVideo {
   busy = $state(false);
   /** Monotonic sequence counter for offset writes so stale responses never overwrite newer taps. */
   private offsetSeq = 0;
+  /** The newest offset write the server has answered. */
+  private confirmedSeq = 0;
 
   /** Ready and its file is actually on disk — fileMissing means the stream endpoint would 404. */
   get playable(): boolean {
@@ -146,8 +148,13 @@ export class SongVideo {
     this.offsetMs = next; // optimistic — nudging should feel live
     try {
       const info = await setSongVideoOffset(id, next);
-      if (this.songId !== id || this.offsetSeq !== seq) return true;
-      this.info = info;
+      if (this.songId !== id) return true;
+      // Also when a later nudge is on its way: should that one fail, this is what the server holds.
+      if (seq > this.confirmedSeq) {
+        this.confirmedSeq = seq;
+        this.info = info;
+      }
+      if (this.offsetSeq !== seq) return true;
       this.offsetMs = info.syncOffsetMs;
       return true;
     } catch {
@@ -164,6 +171,7 @@ export class SongVideo {
     try {
       const info = await resetSongVideoOffset(id);
       if (this.songId !== id || this.offsetSeq !== seq) return true;
+      this.confirmedSeq = seq;
       this.info = info;
       this.offsetMs = info.syncOffsetMs;
       return true;
@@ -182,6 +190,7 @@ export class SongVideo {
       await deleteSongVideo(id);
       if (this.songId !== id) return;
       this.offsetSeq += 1;
+      this.confirmedSeq = this.offsetSeq;
       this.info = null;
       this.offsetMs = 0;
     } finally {

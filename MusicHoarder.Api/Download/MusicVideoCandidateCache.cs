@@ -149,14 +149,7 @@ public class MusicVideoCandidateCache(
         // hide a good list remembered earlier.
         if (found.All(c => c.VideoId == currentVideoId))
         {
-            if (row is null || !IsServable(row, QueryKeyFor(song)))
-                await RecordFailureAsync(db, song, refusal ?? NoCandidatesError, ct);
-            else
-            {
-                // The good list stays; the schedule still learns that the search came back empty.
-                Schedule(row, song, MusicVideoSearchOutcome.Empty, time.GetUtcNow().UtcDateTime);
-                await TrySaveAsync(db, song.Id, ct);
-            }
+            await RecordFailureAsync(db, song, refusal ?? NoCandidatesError, ct);
             return new VideoCandidateList([], time.GetUtcNow().UtcDateTime, refusal);
         }
 
@@ -206,6 +199,14 @@ public class MusicVideoCandidateCache(
     public async Task RecordFailureAsync(MusicHoarderDbContext db, SongMetadata song, string error, CancellationToken ct)
     {
         var row = await SetOf(db, song.Id).FirstOrDefaultAsync(ct);
+        if (row is not null && IsServable(row, QueryKeyFor(song)))
+        {
+            // The good list stays; the schedule still learns that the search gave nothing.
+            Schedule(row, song, MusicVideoSearchOutcome.Empty, time.GetUtcNow().UtcDateTime);
+            await TrySaveAsync(db, song.Id, ct);
+            return;
+        }
+
         var stored = row ?? new SongVideoCandidateSet { SongId = song.Id, CandidatesJson = "[]" };
         stored.QueryKey = QueryKeyFor(song);
         stored.SearchedAtUtc = time.GetUtcNow().UtcDateTime;

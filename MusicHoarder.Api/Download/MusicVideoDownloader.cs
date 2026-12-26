@@ -124,9 +124,11 @@ public class MusicVideoDownloader(
         {
             Directory.CreateDirectory(directory);
 
-            var target = await ResolveTargetAsync(request, cookiesPath, ct);
+            var (target, refusal) = await ResolveTargetAsync(request, cookiesPath, ct);
             if (target is null)
-                return MusicVideoDownloadResult.Missing("no music video found");
+                return refusal is null
+                    ? MusicVideoDownloadResult.Missing("no music video found")
+                    : MusicVideoDownloadResult.Failed(refusal);
 
             return await DownloadTargetAsync(target, directory, cookiesPath, ct);
         }
@@ -146,9 +148,10 @@ public class MusicVideoDownloader(
     /// <summary>
     /// Resolves what to download: an explicit pin verbatim; a provenance pin unless the upload is a
     /// static cover or looks audio-only (then a search); else the best search candidate that is
-    /// actually worth watching.
+    /// actually worth watching. A search YouTube refused gives no target and the reason, which is not
+    /// the same as a song without a video.
     /// </summary>
-    private async Task<string?> ResolveTargetAsync(
+    private async Task<(string? Target, string? Refusal)> ResolveTargetAsync(
         MusicVideoFetchRequest request, string? cookiesPath, CancellationToken ct)
     {
         var rejectStatic = options.Value.MusicVideoRejectStaticUploads;
@@ -157,7 +160,7 @@ public class MusicVideoDownloader(
         if (pinned is not null)
         {
             if (request.PinIsExplicit)
-                return pinned;
+                return (pinned, null);
 
             // Provenance pin: the audio's own source video guarantees offset-0 sync, but a wishlist
             // download's source is very often an "Official Audio"/topic upload — a static cover
@@ -170,7 +173,7 @@ public class MusicVideoDownloader(
                 || (pinProbe.Motion == MusicVideoMotion.Unknown
                     && MusicVideoCandidateRanker.LooksLikeAudioOnlyUpload(pinProbe.Title, pinProbe.Channel));
             if (!rejected)
-                return pinned;
+                return (pinned, null);
 
             logger.LogInformation(
                 "Music video pin for '{Artist} - {Title}' is not watchable ('{VideoTitle}', motion {Motion}) — searching for a real video instead",
@@ -178,7 +181,7 @@ public class MusicVideoDownloader(
                 LogSanitizer.ForLog(pinProbe.Title), pinProbe.Motion);
         }
 
-        var (candidates, _) = await SearchCandidatesAsync(request.Artist, request.Title, cookiesPath, ct);
+        var (candidates, refusal) = await SearchCandidatesAsync(request.Artist, request.Title, cookiesPath, ct);
         var ranked = MusicVideoCandidateRanker.RankCandidates(
             candidates, request.DurationMs, MusicVideoCandidateRanker.SongTarget.For(request.Artist, request.Title));
 
@@ -197,16 +200,16 @@ public class MusicVideoDownloader(
                 logger.LogInformation(
                     "Music video search found nothing better for '{Artist} - {Title}' — keeping the source video",
                     LogSanitizer.ForLog(request.Artist), LogSanitizer.ForLog(request.Title));
-                return pinned;
+                return (pinned, null);
             }
-            return null;
+            return (null, refusal);
         }
 
         logger.LogInformation(
             "Music video search for '{Artist} - {Title}' picked '{VideoTitle}' ({VideoId})",
             LogSanitizer.ForLog(request.Artist), LogSanitizer.ForLog(request.Title),
             LogSanitizer.ForLog(best.Title), best.Id);
-        return ImportUrlParser.YouTubeWatchUrl(best.Id);
+        return (ImportUrlParser.YouTubeWatchUrl(best.Id), null);
     }
 
     /// <summary>

@@ -577,13 +577,7 @@ async function runQueue(
     const twice = after.upNext.filter((id, k) => after.upNext.indexOf(id) !== k);
     const twiceBefore = before.upNext.filter((id, k) => before.upNext.indexOf(id) !== k);
     if (twice.length > twiceBefore.length) {
-      const cause =
-        e === 'toggle' &&
-        wasShuffled &&
-        twice.filter((id) => !twiceBefore.includes(id)).every((id) => before.added.includes(id))
-          ? 'shuffle-off-readds-run'
-          : 'other';
-      duplicates.push(`${cause} ${where} -> upNext ${after.upNext.join(',')}`);
+      duplicates.push(`${where} -> upNext ${after.upNext.join(',')}`);
     }
     expect(
       after.from >= 0 && after.from + after.count <= after.upNext.length,
@@ -623,15 +617,12 @@ describe('the queue and Shuffle', () => {
         roundTrips.filter((r) => !/ gap=[1-9]/.test(r)),
         'Shuffle on then off gives the queue back whenever the added run follows the playing song'
       ).toEqual([]);
-      expect(
-        duplicates.filter((d) => !d.startsWith('shuffle-off-readds-run')),
-        'a duplicate only ever appears at Shuffle off, of a song that was in the added run'
-      ).toEqual([]);
+      expect(duplicates, 'no song is queued twice').toEqual([]);
     },
     TIMEOUT
   );
 
-  it.fails('counterexample: a song dragged into Next in queue under Shuffle plays twice after Shuffle off', async () => {
+  it('plays a song dragged into Next in queue under Shuffle once after Shuffle off', async () => {
     const b = await boot();
     const duplicates: string[] = [];
     await runQueue(b, ['addLast', 'toggle', 'moveIn', 'toggle'], 0, duplicates);
@@ -656,33 +647,10 @@ describe('the queue and Shuffle', () => {
     ]);
   });
 
-  it.fails('counterexample: a song added by hand plays twice after Shuffle on, Previous, Shuffle off', async () => {
+  it('plays a song added by hand once after Shuffle on, Previous, Shuffle off', async () => {
     const b = await boot();
     const duplicates: string[] = [];
     await runQueue(b, ['addLast', 'next', 'toggle', 'prev', 'toggle'], 0, duplicates);
     expect(duplicates, 'nothing to come is there twice').toEqual([]);
-  });
-
-  it('pins the observed output of the Previous counterexample', async () => {
-    const b = await boot();
-    const trace = await runQueue(b, ['addLast', 'next', 'toggle', 'prev', 'toggle'], 0);
-    expect(trace).toEqual([
-      '1|1,2,100,3,4|0+1',
-      '2|1,2,100,3,4|0+0',
-      '2|1,2,100,4,3|0+0',
-      '1|1,2,100,4,3|0+1',
-      '1|1,2,100,100,3,4|0+1'
-    ]);
-  });
-
-  it('pins the observed output of the drag counterexample', async () => {
-    const b = await boot();
-    const trace = await runQueue(b, ['addLast', 'toggle', 'moveIn', 'toggle'], 0);
-    expect(trace).toEqual([
-      '1|1,2,100,3,4|0+1',
-      '1|1,2,100,4,3|0+1',
-      '1|1,2,3,100,4|0+2',
-      '1|1,2,3,100,3,4|0+2'
-    ]);
   });
 });

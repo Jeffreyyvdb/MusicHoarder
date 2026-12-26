@@ -494,7 +494,7 @@
                 <rect x="3" y="14" width="7" height="7" rx="1"></rect>
                 <path d="M14 14h3v3h-3zM20 14v3M14 20h6"></path>
               </svg>
-              Scan QR Code
+              <span id="scan-qr-label">Scan QR Code</span>
             </button>
             <button id="quick-connect" class="secondary" type="button">
               <svg
@@ -638,8 +638,9 @@
         var pendingStartPath = null;
         var qrStream = null;
         var qrScanTimer = null;
-        // Loaded only where there can be downloads. The rest of this page has to work without it:
-        // Android serves this one file when a server cannot be reached, and no script beside it.
+        // Loaded only where there can be downloads. Android serves this one file when a server cannot
+        // be reached, and no script beside it, so the build puts the script inside this page
+        // (scripts/inline-offline.mjs).
         var music = null;
         function loadMusic() {
           var headers = (cap && cap.PluginHeaders) || [];
@@ -875,7 +876,7 @@
             error.textContent = MESSAGES.pair_link;
             return;
           }
-          pendingStartPath = null;
+          pendingStartPath = startPath; // for Continue, when this attempt fails
           connectServer(origin, startPath);
         }
 
@@ -1137,6 +1138,11 @@
           });
         }
 
+        // iOS and some Android phones cannot read a code here; the panel still takes a pasted link.
+        var scanQrLabel = document.getElementById('scan-qr-label');
+        if (scanQrLabel && typeof window.BarcodeDetector !== 'function') {
+          scanQrLabel.textContent = 'Paste Pairing Link';
+        }
         if (scanQrBtn) {
           scanQrBtn.addEventListener('click', function () {
             showQrScanner();

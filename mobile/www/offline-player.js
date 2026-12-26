@@ -16,7 +16,7 @@ const RESTART_AFTER_S = 3;
  * @typedef {{ call(method: string, options?: object): Promise<any>,
  *   listen(event: string, handler: (data: any) => void): void }} Plugin
  * @typedef {{ loadId: number, seq: number, index: number, status: string, position: number,
- *   duration?: number, ended?: boolean, trail?: string[], upcoming?: string[] }} PlayerState
+ *   duration?: number, ended?: boolean, held?: boolean, trail?: string[], upcoming?: string[] }} PlayerState
  * @typedef {{ loadId: number, index: number }} PlaybackError
  * @typedef {{ kind: 'skipped' | 'stopped', song: Song, message: string }} PlaybackNotice
  * @typedef {{ id: number, command: string, time?: number }} RemotePress
@@ -76,6 +76,7 @@ export class OfflinePlayer {
     this.#base = -state.index;
     this.#loadId = state.loadId;
     this.#seq = state.seq;
+    this.#playThrough();
     this.#sendUpcoming(state.index);
     this.#follow(state);
   }
@@ -85,7 +86,13 @@ export class OfflinePlayer {
     this.queue = [...songs];
     this.#failures = 0;
     this.error = null;
+    this.#playThrough();
     this.#load(index);
+  }
+
+  /** Repeat may still be on from the web app, and this page has no button to turn it off. */
+  #playThrough() {
+    this.#send('setRepeatMode', { mode: 'off' });
   }
 
   clearError() {
@@ -177,8 +184,8 @@ export class OfflinePlayer {
       if (this.error?.kind === 'stopped') this.error = null;
     }
     // The device ran out with songs still to come: one of them failed while it waited, which makes
-    // the device drop it and everything behind it.
-    if (state.ended && this.hasNext) {
+    // the device drop it and everything behind it. A sleep timer ends a song too, but holds the rest.
+    if (state.ended && !state.held && this.hasNext) {
       this.#load(this.index + 1);
       return;
     }

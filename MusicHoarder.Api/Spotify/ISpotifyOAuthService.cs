@@ -9,7 +9,8 @@ public interface ISpotifyOAuthService
     Task DisconnectAsync(CancellationToken ct = default);
     Task SaveCredentialsAsync(string clientId, string clientSecret, CancellationToken ct = default);
     Task<SpotifyCredentialsResult> GetCredentialsAsync(CancellationToken ct = default);
-    Task EnsureValidTokenAsync(CancellationToken ct = default);
+    /// <summary>Refreshes the token when it is about to expire. Fails only when a needed refresh did.</summary>
+    Task<SpotifyTokenResult> EnsureValidTokenAsync(CancellationToken ct = default);
 }
 
 public record SpotifyConnectResult(string AuthorizationUrl, string State);

@@ -30,13 +30,17 @@
  * digits are matched by Unicode class, so non-Latin scripts survive the fold.
  */
 export function normalizeForSearch(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/['‘’ʼ`´]/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+  return (
+    value
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      // A capital sigma's lowercase depends on whether it ends the word, which a query cannot know.
+      .replace(/ς/g, 'σ')
+      .replace(/['‘’ʼ`´]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+  );
 }
 
 /** The terms a candidate has to carry, in any field and any order. `[]` means "no query". */

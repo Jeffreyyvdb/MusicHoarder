@@ -19,7 +19,7 @@ const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/MiniPlayer.svelte',
   'src/lib/components/playback-sync/DevicePicker.svelte',
   'src/lib/components/file-browser/TrackPanel.svelte',
-  'src/lib/components/file-browser/now-playing/VideoWatchTab.svelte',
+  'src/lib/components/file-browser/VideoWatchTab.svelte',
   'src/lib/components/CommandPalette.svelte',
   'src/lib/components/chat/SendToSheet.svelte',
   'src/lib/components/shares/ShareSheet.svelte',
@@ -35,7 +35,6 @@ const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/ui/dropdown-menu/index.ts',
   'src/lib/components/ui/sonner/sonner.svelte',
   'src/lib/components/ui/tooltip/index.ts',
-  'src/lib/components/ui/tooltip/index.js',
   'src/lib/components/ui/input/index.ts',
   'src/lib/components/ui/label/index.ts',
   'src/lib/library-feed.ts',
@@ -129,6 +128,9 @@ describe('(app) layout lazy boundaries', () => {
     const graph = collectStaticGraph(LAYOUT_ENTRY);
     // Sanity check: the traversal should at least reach AppShellV2.
     expect(graph.has('src/lib/components/v2/AppShellV2.svelte')).toBe(true);
+
+    const missing = FORBIDDEN_STATIC_MODULES.filter((m) => !existsSync(resolve(FRONTEND_ROOT, m)));
+    expect(missing, 'listed modules that do not exist').toEqual([]);
 
     const violations = FORBIDDEN_STATIC_MODULES.flatMap((mod) => {
       const chain = graph.get(mod);

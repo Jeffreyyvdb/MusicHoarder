@@ -20,6 +20,10 @@ is_deployable_path() {
     frontend/scripts/offline-build.ts|frontend/scripts/usage/control-names.ts)
       return 0
       ;;
+    # Served as they are, also the ones named *.md.
+    frontend/static/*)
+      return 0
+      ;;
   esac
 
   # Explicit exclusions inside otherwise-deployable directories.

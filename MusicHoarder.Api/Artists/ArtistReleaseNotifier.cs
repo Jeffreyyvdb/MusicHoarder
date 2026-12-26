@@ -16,10 +16,17 @@ public interface IArtistReleaseNotifier
 /// </summary>
 public sealed class ArtistReleaseNotifier(IPushDispatcher dispatcher) : IArtistReleaseNotifier
 {
+    private const int MaxArtistLength = 60;
+    private const int MaxTitleLength = 120;
+    private const int MaxEscapedArtistLength = 600;
+
     public async Task NotifyAsync(NewReleaseNotice notice, CancellationToken ct)
     {
         var kind = notice.Kind == ArtistReleaseKinds.Ep ? "EP" : ArtistDiscography.WireKind(notice.Kind);
-        var release = $"{notice.Title} ({kind})";
+        // JSON writes a letter outside ASCII as six bytes, and a push holds about 4,000.
+        var artist = notice.ArtistName.Truncate(MaxArtistLength);
+        var title = notice.Title.Truncate(MaxTitleLength);
+        var release = $"{title} ({kind})";
         var body = notice.Queued
             ? $"{release} — downloading {ActivityText.Plural(notice.TracksQueued, "track")}"
             : release;
@@ -27,10 +34,12 @@ public sealed class ArtistReleaseNotifier(IPushDispatcher dispatcher) : IArtistR
             new PushNotification(
                 "release",
                 notice.OwnerUserId,
-                $"New from {notice.ArtistName}",
+                $"New from {artist}",
                 body,
-                $"/library?artist={Uri.EscapeDataString(notice.ArtistName)}",
-                $"release-{TitleNormalizer.NormalizeForSearch(notice.ArtistName)}-{TitleNormalizer.NormalizeForSearch(notice.Title)}",
+                Uri.EscapeDataString(notice.ArtistName) is { Length: <= MaxEscapedArtistLength } escaped
+                    ? $"/library?artist={escaped}"
+                    : "/library",
+                $"release-{TitleNormalizer.NormalizeForSearch(artist)}-{TitleNormalizer.NormalizeForSearch(title)}",
                 TimeSpan.FromDays(3),
                 Urgent: false)
             {

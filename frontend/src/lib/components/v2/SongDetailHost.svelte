@@ -476,8 +476,8 @@
         <div
           aria-hidden="true"
           data-mh-decor="backdrop"
-          class="pointer-events-none absolute inset-0"
-          style="background: rgb(0 0 0 / {dimAlpha})"
+          class="np-dim pointer-events-none absolute inset-0"
+          style="--np-dim: {dimAlpha}"
         ></div>
       {/if}
 

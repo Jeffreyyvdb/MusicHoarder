@@ -157,6 +157,13 @@ public static class DebugEndpoints
         public int Count { get; private set; }
         public bool Truncated { get; private set; }
 
+        /// <summary>What a folder holds; nothing for one this process may not read.</summary>
+        private static List<string> Entries(Func<IEnumerable<string>> list)
+        {
+            try { return [.. list()]; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return []; }
+        }
+
         public TreeNode BuildNode(string dirPath, int depth)
         {
             var name = fs.Path.GetFileName(dirPath.TrimEnd('/', '\\'));
@@ -167,21 +174,21 @@ public static class DebugEndpoints
             if (depth >= maxDepth)
             {
                 // Don't descend further; flag truncation if this directory actually has content.
-                if (fs.Directory.EnumerateFileSystemEntries(dirPath).Any())
+                if (Entries(() => fs.Directory.EnumerateFileSystemEntries(dirPath).Take(1)).Count > 0)
                     Truncated = true;
                 return new TreeNode(name, relativePath, IsDirectory: true, SizeBytes: null, IsAudio: null, Children: null);
             }
 
             var children = new List<TreeNode>();
 
-            foreach (var sub in fs.Directory.EnumerateDirectories(dirPath).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            foreach (var sub in Entries(() => fs.Directory.EnumerateDirectories(dirPath)).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
                 if (Count >= maxEntries) { Truncated = true; break; }
                 Count++;
                 children.Add(BuildNode(sub, depth + 1));
             }
 
-            foreach (var file in fs.Directory.EnumerateFiles(dirPath).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            foreach (var file in Entries(() => fs.Directory.EnumerateFiles(dirPath)).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
                 if (Count >= maxEntries) { Truncated = true; break; }
                 Count++;

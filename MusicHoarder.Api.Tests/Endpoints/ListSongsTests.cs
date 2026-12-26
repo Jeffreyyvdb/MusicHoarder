@@ -51,6 +51,7 @@ public class ListSongsTests
         var song = NewSong("/nowhere.mp3", "nowhere.mp3");
         song.EnrichmentStatus = EnrichmentStatus.NeedsReview;
         song.EnrichedAtUtc = DateTime.UtcNow;
+        song.EveryProviderFoundNothing = true;
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 

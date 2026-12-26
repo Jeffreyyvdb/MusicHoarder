@@ -172,7 +172,7 @@ public class QualityUpgradeService(
                     request.MarkAwaitingIngest(result.FilePath.Replace('\\', '/'));
                     await db.SaveChangesAsync(ct);
 
-                    if (jobManager.TryStartJob(JobType.Scan, out var scanJobId, out _))
+                    if (jobManager.TryStartJobUnlessPaused(JobType.Scan, out var scanJobId))
                         logger.LogInformation("Upgrade {RequestId} triggered scan {JobId}", requestId, scanJobId);
                     logger.LogInformation(
                         "Upgrade {RequestId} downloaded a better copy of song {SongId} '{Artist} - {Title}' via {Provider}",

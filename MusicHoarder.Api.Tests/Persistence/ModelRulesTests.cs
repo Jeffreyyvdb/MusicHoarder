@@ -31,7 +31,7 @@ public class ModelRulesTests
     }
 
     private static readonly Regex CredentialName = new(
-        "(Secret|Token|Password|ApiKey)$|^(SecretValue|Content|Cookies?)$", RegexOptions.IgnoreCase);
+        "(Secret|Token|Password|ApiKey|SessionKey)$|^(SecretValue|Content|Cookies?)$", RegexOptions.IgnoreCase);
 
     // Hashes and capability tokens that are not credentials to anything else.
     private static readonly Dictionary<string, string> NotACredential = new()

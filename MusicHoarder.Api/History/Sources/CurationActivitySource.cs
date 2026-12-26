@@ -149,7 +149,7 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
 
         return ActivityText.GroupByAlbumDay(
             ActivityCategory.Curation, "track-removed", ActivityTint.Warn,
-            removed.Select(r => new ActivityItem(r.Id, r.Title, r.Album, r.AlbumArtist ?? r.Artist, r.At)),
+            removed.Select(r => new ActivityItem(r.Id, r.Title, r.Album, r.AlbumArtist, r.At) { TrackArtist = r.Artist }),
             g => $"{ActivityText.Plural(g.Count, "track")} of {ActivityText.Quote(g[0].Album)} left the source library",
             _ => "The rows are kept — nothing is ever deleted outright").ToList();
     }
@@ -181,7 +181,8 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
             grades
                 .Where(g => g.Verdict is not (SongQualityVerdict.Wrong or SongQualityVerdict.Questionable))
                 .Select(g => new ActivityItem(
-                    g.SongId, g.Title, g.Album, g.AlbumArtist ?? g.Artist, g.GradedAtUtc, $"{g.Score}/100")),
+                    g.SongId, g.Title, g.Album, g.AlbumArtist, g.GradedAtUtc, $"{g.Score}/100")
+                { TrackArtist = g.Artist }),
             rows => $"Graded {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
             rows => $"Average {ActivityText.Round(rows.Average(r => ParseScore(r.Detail)))}/100"));
 
@@ -190,8 +191,9 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
             grades
                 .Where(g => g.Verdict is SongQualityVerdict.Wrong or SongQualityVerdict.Questionable)
                 .Select(g => new ActivityItem(
-                    g.SongId, g.Title, g.Album, g.AlbumArtist ?? g.Artist, g.GradedAtUtc,
-                    $"{g.Verdict} · {g.Score}/100")),
+                    g.SongId, g.Title, g.Album, g.AlbumArtist, g.GradedAtUtc,
+                    $"{g.Verdict} · {g.Score}/100")
+                { TrackArtist = g.Artist }),
             rows => $"The grader flagged {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}",
             _ => "Metadata looks wrong or unverified"));
 

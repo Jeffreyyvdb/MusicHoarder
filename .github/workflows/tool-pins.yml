@@ -128,7 +128,7 @@ jobs:
                 sha=$(curl -fsSL "https://github.com/denoland/deno/releases/download/${version}/deno-x86_64-unknown-linux-gnu.zip.sha256sum" | awk '{ print $1 }')
                 ;;
             esac
-            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::No checksum for ${tool} ${version}"; exit 1; }
+            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::No checksum for ${tool} ${version}" >&2; exit 1; }
             printf '%s\n' "$sha"
           }
 

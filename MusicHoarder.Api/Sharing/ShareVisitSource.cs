@@ -86,6 +86,8 @@ public static class ShareVisitSource
     {
         if (string.IsNullOrWhiteSpace(userAgent))
             return true;
+        // CUBOT is a phone brand.
+        userAgent = userAgent.Replace("cubot", "", StringComparison.OrdinalIgnoreCase);
         foreach (var marker in BotMarkers)
         {
             if (userAgent.Contains(marker, StringComparison.OrdinalIgnoreCase))

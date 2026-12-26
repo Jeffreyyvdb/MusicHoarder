@@ -539,6 +539,7 @@
                 active={section === 'instance'}
                 bind:dirty={instanceDirty}
                 bind:stickyBarHeight={instanceStickyBarHeight}
+                onSaved={() => void settingsState.refreshProviderModules()}
               />
             {/snippet}
           </LazyOverlay>

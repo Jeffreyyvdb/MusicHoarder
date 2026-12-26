@@ -18,6 +18,28 @@ namespace MusicHoarder.Api.Tests.Composition;
 public sealed class ServiceRegistrationTests
 {
     [Fact]
+    public void A_disposable_cache_falls_back_to_the_temp_directory()
+    {
+        // A file where a directory is wanted fails for root too, unlike a read-only folder.
+        var blocked = Path.GetTempFileName();
+        try
+        {
+            var name = $"cache-{Guid.NewGuid():N}";
+            var dir = MusicHoarder.Api.Composition.ServiceCollectionExtensions.ResolveWritableDirectory(
+                Path.Combine(blocked, "a"), name, disposable: true, baseDirectory: blocked);
+
+            Assert.Equal(Path.Combine(Path.GetTempPath(), $"musichoarder-{name}"), dir.FullName);
+            dir.Delete();
+            Assert.ThrowsAny<IOException>(() => MusicHoarder.Api.Composition.ServiceCollectionExtensions.ResolveWritableDirectory(
+                Path.Combine(blocked, "a"), name, baseDirectory: blocked));
+        }
+        finally
+        {
+            File.Delete(blocked);
+        }
+    }
+
+    [Fact]
     public async Task Every_registered_service_can_be_constructed_by_the_container()
     {
         var builder = WebApplication.CreateBuilder();

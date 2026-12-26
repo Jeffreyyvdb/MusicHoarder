@@ -175,6 +175,9 @@ public enum ArtistCatalogLinkStatus
 /// </summary>
 public class ArtistCatalogLink
 {
+    /// <summary>What the key column holds.</summary>
+    public const int MaxKeyLength = 512;
+
     public int Id { get; set; }
 
     [MaxLength(512)]

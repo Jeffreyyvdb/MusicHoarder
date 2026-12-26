@@ -266,7 +266,8 @@ internal sealed class SpotifyExceptionFilter : IEndpointFilter
         {
             return NotConnectedResult();
         }
-        catch (SpotifyRateLimitException)
+        catch (Exception ex) when (ex is SpotifyRateLimitException
+            or HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests })
         {
             return RateLimitResult();
         }

@@ -24,7 +24,7 @@ public static class SlskdCandidateSelector
         SlskdOptions options)
     {
         var allowed = new HashSet<string>(
-            options.AllowedExtensions.Select(e => e.ToLowerInvariant()), StringComparer.Ordinal);
+            (options.AllowedExtensions.Length > 0 ? options.AllowedExtensions : SlskdOptions.DefaultExtensions).Select(e => e.ToLowerInvariant()), StringComparer.Ordinal);
         var titleTokens = TitleNormalizer.NormalizeForSearch(title)
             .Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var wantedSeconds = durationMs > 0 ? durationMs / 1000 : (int?)null;
@@ -53,6 +53,9 @@ public static class SlskdCandidateSelector
                     && Math.Abs(length - wanted) > options.DurationToleranceSeconds)
                     continue;
 
+                // A title of only symbols ("???") leaves no tokens, and no tokens would match any file.
+                if (titleTokens.Length == 0 && !file.Filename.Contains(title.Trim(), StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (!ContainsAllTokens(file.Filename, titleTokens))
                     continue;
 

@@ -197,7 +197,7 @@ public sealed class WebAuthnService : IWebAuthnService
             Transports = result.Transports is { Length: > 0 }
                 ? string.Join(',', result.Transports)
                 : null,
-            DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Passkey" : displayName.Trim(),
+            DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Passkey" : displayName.Trim().Truncate(100)!,
             CreatedAtUtc = nowUtc,
         };
         db.WebAuthnCredentials.Add(credential);
@@ -282,7 +282,7 @@ public sealed class WebAuthnService : IWebAuthnService
             IssuedAtUtc = nowUtc,
             ExpiresAtUtc = nowUtc.AddDays(_authOptions.CurrentValue.SessionLifetimeDays),
             IpAddress = ip,
-            UserAgent = userAgent,
+            UserAgent = AuthService.ClampUserAgent(userAgent),
         };
         db.Sessions.Add(session);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

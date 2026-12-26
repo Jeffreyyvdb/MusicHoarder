@@ -204,7 +204,7 @@ describe('createWishlistItemsLoader', () => {
     expect(error).toBeNull();
   });
 
-  it('ignores stale errors and quiet poll failures while still clearing loading', async () => {
+  it('ignores a stale error, but reports a poll failure that took over a load the person asked for', async () => {
     let loading = false;
     let error: string | null = null;
     const onErrorAnnounce = vi.fn();
@@ -249,9 +249,13 @@ describe('createWishlistItemsLoader', () => {
     quietReq.reject(new Error('Transient poll failure'));
     await quietLoad;
 
-    expect(error).toBeNull();
-    expect(onErrorAnnounce).not.toHaveBeenCalled();
+    expect(error).toBe('Transient poll failure');
+    expect(onErrorAnnounce).toHaveBeenCalledTimes(1);
     expect(loading).toBe(false);
+
+    // Nobody waits for the next poll, so its failure stays quiet.
+    await loader.loadItems(true);
+    expect(onErrorAnnounce).toHaveBeenCalledTimes(1);
   });
 
   it('advances offset on loadMore for user and albumfill and deduplicates by item id', async () => {
@@ -339,6 +343,67 @@ describe('createWishlistItemsLoader', () => {
     expect(albumFillItems.map((i) => i.id)).toEqual([101, 102, 103, 104]);
     expect(albumFillTotal).toBe(4);
     expect(loadingMoreState.albumfill).toBe(false);
+  });
+
+  describe('a quiet poll and "load more" at the same time', () => {
+    function setup() {
+      const items = Array.from({ length: WISHLIST_PAGE_SIZE }, (_, i) => makeItem(i + 1));
+      const state = { items, total: 300 };
+      const answers: { offset: number; signal: AbortSignal; answer: () => void }[] = [];
+      const loader = createWishlistItemsLoader<'All'>({
+        getFilter: () => 'All',
+        isAdmin: () => false,
+        getItems: () => state.items,
+        getTotal: () => state.total,
+        getAlbumFillItems: () => [],
+        getAlbumFillTotal: () => 0,
+        fetchPage: (_status, offset, _limit, _source, signal) => {
+          const req = deferred<WishlistItemsResponse>();
+          const page = offset === 0 ? items : [makeItem(offset + 1)];
+          answers.push({ offset, signal, answer: () => req.resolve(makePage(page, 300)) });
+          return req.promise;
+        },
+        hasRequestsInFlight: () => false,
+        isPermissionError: () => false,
+        onLoadingChange: vi.fn(),
+        onErrorChange: vi.fn(),
+        onLoadingMoreChange: vi.fn(),
+        onLoadMoreErrorChange: vi.fn(),
+        onSuccess: (res) => {
+          state.items = res.items;
+        },
+        onAppendPage: (_source, next) => {
+          state.items = next;
+        },
+        onErrorAnnounce: vi.fn()
+      });
+      return { loader, state, answers };
+    }
+
+    it('holds the poll back until the page is in', async () => {
+      const { loader, state, answers } = setup();
+      const more = loader.loadMore('user');
+      await loader.loadItems(true);
+      expect(answers.map((a) => a.offset)).toEqual([WISHLIST_PAGE_SIZE]);
+
+      answers[0].answer();
+      await more;
+      expect(state.items).toHaveLength(WISHLIST_PAGE_SIZE + 1);
+      expect(answers.map((a) => a.offset)).toEqual([WISHLIST_PAGE_SIZE, 0]);
+    });
+
+    it('drops a poll that was asked for before the page', async () => {
+      const { loader, state, answers } = setup();
+      const poll = loader.loadItems(true);
+      const more = loader.loadMore('user');
+      expect(answers[0].signal.aborted).toBe(true);
+
+      answers[1].answer();
+      await more;
+      answers[0].answer();
+      await poll;
+      expect(state.items).toHaveLength(WISHLIST_PAGE_SIZE + 1);
+    });
   });
 
   it('aborts in-flight loadMore when switching filters via loadItems', async () => {

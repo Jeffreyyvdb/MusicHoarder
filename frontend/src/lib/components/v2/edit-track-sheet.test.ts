@@ -96,6 +96,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const EMPTY_TAGS = {
+  title: '',
+  artist: '',
+  albumArtist: '',
+  album: '',
+  year: '',
+  trackNumber: '',
+  discNumber: '',
+  genre: ''
+};
+
 describe('track edit API helpers', () => {
   it('updateSongMetadata sends PATCH /songs/{id}/metadata with JSON body', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
@@ -332,6 +343,16 @@ describe('edit-track-sheet state & snapshot logic', () => {
     expect(hasUnsavedTagChanges(reverted, snapshot.baseline)).toBe(false);
   });
 
+  it('leaves out text fields nobody changed, so ones not loaded yet are not cleared', () => {
+    const base = { ...EMPTY_TAGS, title: 'Midnight City' };
+    const payload = buildUpdateMetadataPayload(
+      { ...base, title: 'Midnight City (Live)' },
+      { year: false, trackNumber: false, discNumber: false },
+      base
+    );
+    expect(payload).toEqual({ title: 'Midnight City (Live)' });
+  });
+
   it('sends explicit clear flags only when previously populated numeric fields are cleared', () => {
     const payload = buildUpdateMetadataPayload(
       {
@@ -344,7 +365,8 @@ describe('edit-track-sheet state & snapshot logic', () => {
         discNumber: '   ',
         genre: 'Synthpop'
       },
-      { year: true, trackNumber: true, discNumber: true }
+      { year: true, trackNumber: true, discNumber: true },
+      EMPTY_TAGS
     );
 
     expect(payload).toEqual({
@@ -374,7 +396,8 @@ describe('edit-track-sheet state & snapshot logic', () => {
         discNumber: '',
         genre: ''
       },
-      { year: false, trackNumber: false, discNumber: false }
+      { year: false, trackNumber: false, discNumber: false },
+      EMPTY_TAGS
     );
 
     expect(payload.year).toBeUndefined();
@@ -388,13 +411,21 @@ describe('edit-track-sheet state & snapshot logic', () => {
   it('rejects non-positive or non-numeric values for Year, Track #, and Disc #', () => {
     const base = seedTrackSnapshot(42, makeSong(), { discNumber: 1 });
     expect(() =>
-      buildUpdateMetadataPayload({ ...base.values, year: '0' }, base.hadNumericValue)
+      buildUpdateMetadataPayload({ ...base.values, year: '0' }, base.hadNumericValue, base.baseline)
     ).toThrow('Year must be a positive whole number.');
     expect(() =>
-      buildUpdateMetadataPayload({ ...base.values, discNumber: 'abc' }, base.hadNumericValue)
+      buildUpdateMetadataPayload(
+        { ...base.values, discNumber: 'abc' },
+        base.hadNumericValue,
+        base.baseline
+      )
     ).toThrow('Disc # must be a positive whole number.');
     expect(() =>
-      buildUpdateMetadataPayload({ ...base.values, trackNumber: '-2' }, base.hadNumericValue)
+      buildUpdateMetadataPayload(
+        { ...base.values, trackNumber: '-2' },
+        base.hadNumericValue,
+        base.baseline
+      )
     ).toThrow(
       expect.objectContaining({
         field: 'trackNumber',

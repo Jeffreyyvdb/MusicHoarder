@@ -830,6 +830,9 @@ export interface AlbumQualityRow {
   canonicalAlbumId: number;
   artist?: string | null;
   album?: string | null;
+  /** The names on the caller's own songs of it, which its library page is keyed by. */
+  ownedArtist?: string | null;
+  ownedAlbum?: string | null;
   year?: number | null;
   score: number;
   verdict: QualityVerdict;
@@ -1949,6 +1952,8 @@ export interface StoredVideoAudit {
   totalBytes: number;
   /** More videos exist beyond the requested limit. */
   more: boolean;
+  /** Where the next page starts: pass it as `afterSongId`. */
+  lastSongId?: number | null;
   rows: StoredVideoAuditRow[];
 }
 
@@ -1956,8 +1961,12 @@ export interface StoredVideoAudit {
  * Measure the music videos already on disk and report which are static album covers, with the disk
  * they occupy. Read-only — removing one still goes through {@link deleteSongVideo}.
  */
-export async function auditStoredVideos(limit = 50): Promise<StoredVideoAudit> {
-  return requestJson<StoredVideoAudit>(`/musicvideos/audit?limit=${Math.round(limit)}`);
+export async function auditStoredVideos(
+  limit = 50,
+  afterSongId: number | null = null
+): Promise<StoredVideoAudit> {
+  const after = afterSongId === null ? '' : `&afterSongId=${afterSongId}`;
+  return requestJson<StoredVideoAudit>(`/musicvideos/audit?limit=${Math.round(limit)}${after}`);
 }
 
 /**
@@ -1996,7 +2005,7 @@ export async function resetSongVideoOffset(songId: number): Promise<SongVideoInf
 
 /** Remove the song's music video (deletes the downloaded file). */
 export async function deleteSongVideo(songId: number): Promise<void> {
-  await apiFetch(`/songs/${songId}/video`, { method: 'DELETE', cache: 'no-store' });
+  await requestVoid(`/songs/${songId}/video`, { method: 'DELETE' });
 }
 
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────
@@ -2353,6 +2362,8 @@ export interface ManualReviewRequest {
   title?: string;
   year?: number;
   trackNumber?: number;
+  clearYear?: boolean;
+  clearTrackNumber?: boolean;
 }
 
 export interface ManualReviewResponse {
@@ -4385,6 +4396,8 @@ export interface QualityDirectoryRollup {
 
 export interface QualityOverview {
   gradeableTotal: number;
+  /** Of those, how many have a grade. */
+  gradeableGradedCount: number;
   coverage: number;
   library: QualityRollupView;
   /** Auto-asked-for-review (NeedsReview at grade time). */
@@ -4458,10 +4471,13 @@ export interface QualitySongsPage {
 export async function fetchQualitySongs(
   category: QualityCategory = 'all',
   skip = 0,
-  take = 200
+  take = 200,
+  issue: string | null = null
 ): Promise<QualitySongsPage> {
   return requestJson<QualitySongsPage>(
-    `/api/quality/songs?category=${encodeURIComponent(category)}&skip=${skip}&take=${take}`
+    `/api/quality/songs?category=${encodeURIComponent(category)}&skip=${skip}&take=${take}${
+      issue ? `&issue=${encodeURIComponent(issue)}` : ''
+    }`
   );
 }
 

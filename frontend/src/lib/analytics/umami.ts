@@ -55,12 +55,14 @@ const MAX_WAITING = 100;
 
 let phase: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
 let waiting: ((tracker: Tracker) => void)[] = [];
-/** In-memory choice used only if `localStorage` is unavailable; null fails closed. */
+/** This page's own choice, for when `localStorage` did not keep it; null fails closed. */
 let explicitChoice: boolean | null = null;
 let started = false;
 let recorderWanted = false;
 let recorderLoaded = false;
-/** Once suspended on a secret route, stays parked for the rest of the tab session. */
+/** Set on a secret route: from there on no recorder is loaded in this tab. */
+let recorderBarred = false;
+/** A recorder that was running there stays parked for the rest of the tab session. */
 let recorderSuspended = false;
 let surface = 'browser';
 let lastPage: string | null = null;
@@ -91,6 +93,8 @@ export function analyticsAvailable(): boolean {
 /** Whether this browser lets itself be counted. */
 export function trackingAllowed(): boolean {
   if (typeof window === 'undefined') return true;
+  // Also when storage is full and could not keep it.
+  if (explicitChoice === false) return false;
   try {
     if (window.localStorage.getItem(OPT_OUT_KEY)) return false;
     if (browserPrivacySignal()) return window.localStorage.getItem(OPT_IN_KEY) === '1';
@@ -154,7 +158,7 @@ function load(): void {
       }
     );
   }
-  if (recorderWanted && !recorderLoaded && !recorderSuspended && PUBLIC_UMAMI_RECORDER_SRC) {
+  if (recorderWanted && !recorderLoaded && !recorderBarred && PUBLIC_UMAMI_RECORDER_SRC) {
     recorderLoaded = true;
     // Umami 3.2 and later take these from the website's settings instead of the tag.
     addScript(PUBLIC_UMAMI_RECORDER_SRC, {
@@ -182,18 +186,21 @@ export function startAnalytics(where: string): void {
 
 /** Adds the session recorder; the caller decides on which pages. */
 export function startRecorder(): void {
-  if (recorderSuspended) return;
+  if (recorderBarred) return;
   recorderWanted = true;
   load();
 }
 
 /**
  * Suspends the session recorder when entering a non-recordable route. Keeps `window.umami` parked
- * for the rest of the tab session so buffered secret-route DOM mutations cannot flush later.
+ * for the rest of the tab session so buffered secret-route DOM mutations cannot flush later. With no
+ * recorder loaded nothing is buffered, so events and page views, whose URLs are cleaned, go on.
  */
 export function suspendRecorder(): void {
-  recorderSuspended = true;
+  recorderBarred = true;
   recorderWanted = false;
+  if (!recorderLoaded) return;
+  recorderSuspended = true;
   park();
 }
 
@@ -214,8 +221,13 @@ export function setTrackingAllowed(allowed: boolean): void {
   applyChoice();
 }
 
-/** Follows the stored choice, also when another tab changed it. */
-export function applyChoice(): void {
+/** Follows a choice another tab stored. */
+export function followStoredChoice(): void {
+  explicitChoice = null;
+  applyChoice();
+}
+
+function applyChoice(): void {
   if (!trackingAllowed() || recorderSuspended) return park();
   if (parked) {
     win().umami = parked;

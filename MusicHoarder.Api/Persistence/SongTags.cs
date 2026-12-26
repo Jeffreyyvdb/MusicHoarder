@@ -19,5 +19,5 @@ public sealed record SongTags(
         durationSeconds);
 
     private static string? Clip(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Length <= MaxTextLength ? value : value[..MaxTextLength];
+        string.IsNullOrWhiteSpace(value) ? null : value.Truncate(MaxTextLength);
 }

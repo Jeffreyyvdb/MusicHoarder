@@ -8,17 +8,21 @@ type ToastOptionsArg = {
   onDismiss?: () => void;
 };
 
-const { toastMock, dismissMock } = vi.hoisted(() => {
+const { page, toastMock, dismissMock } = vi.hoisted(() => {
+  // The module listens for the page going away as it loads.
+  const page = new EventTarget();
+  vi.stubGlobal('window', page);
   const dismiss = vi.fn();
   const fn = Object.assign(
     vi.fn((_message: string, _options?: ToastOptionsArg) => 'toast-1'),
     { dismiss }
   );
-  return { toastMock: fn, dismissMock: dismiss };
+  return { page, toastMock: fn, dismissMock: dismiss };
 });
 
 vi.mock('svelte-sonner', () => ({ toast: toastMock }));
 
+import { apiFetch } from '#lib/api/core.ts';
 import { scheduleUndoableToast } from './undo-toast.ts';
 
 function lastToastOptions(): ToastOptionsArg {
@@ -112,5 +116,29 @@ describe('scheduleUndoableToast', () => {
     expect(dismissMock).toHaveBeenCalledWith('toast-1');
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('commits what still waits when the page goes away, with requests that outlive it', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const onUndo = vi.fn();
+    const undone = vi.fn();
+    const waiting = scheduleUndoableToast({
+      message: 'Removed from wishlist',
+      onUndo,
+      onCommit: async () => {
+        await apiFetch('/wishlist/1', { method: 'DELETE' });
+      }
+    });
+    scheduleUndoableToast({ message: 'Unfollowed', onUndo, onCommit: undone }).undo();
+
+    page.dispatchEvent(new Event('pagehide'));
+    page.dispatchEvent(new Event('pagehide'));
+
+    expect(waiting.settled).toBe(true);
+    expect(undone).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'DELETE', keepalive: true });
+    vi.unstubAllGlobals();
   });
 });

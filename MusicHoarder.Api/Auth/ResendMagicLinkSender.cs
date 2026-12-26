@@ -13,17 +13,20 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
 {
     private readonly HttpClient _http;
     private readonly IOptionsMonitor<ResendOptions> _options;
+    private readonly IOptionsMonitor<AuthOptions> _authOptions;
     private readonly IMagicLinkSender _fallback;
     private readonly ILogger<ResendMagicLinkSender> _logger;
 
     public ResendMagicLinkSender(
         HttpClient http,
         IOptionsMonitor<ResendOptions> options,
+        IOptionsMonitor<AuthOptions> authOptions,
         ConsoleMagicLinkSender fallback,
         ILogger<ResendMagicLinkSender> logger)
     {
         _http = http;
         _options = options;
+        _authOptions = authOptions;
         _fallback = fallback;
         _logger = logger;
     }
@@ -39,12 +42,13 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
             return await _fallback.SendAsync(user, magicLinkUrl, ct);
         }
 
+        var minutes = _authOptions.CurrentValue.MagicLinkTtlMinutes;
         var payload = new
         {
             from = opts.FromAddress,
             to = new[] { user.Email },
             subject = "Your MusicHoarder sign-in link",
-            text = $"Click to sign in:\n\n{magicLinkUrl}\n\nThis link expires in 15 minutes and can only be used once.",
+            text = $"Click to sign in:\n\n{magicLinkUrl}\n\nThis link expires in {minutes} {(minutes == 1 ? "minute" : "minutes")} and can only be used once.",
         };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails")

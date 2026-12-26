@@ -36,7 +36,7 @@ public interface ILibraryTagWriter
 public class TagLibLibraryTagWriter : ILibraryTagWriter
 {
     private const string VariousArtists = "Various Artists";
-    private const string VariousArtistsMbid = "89ad4ac3-39f7-470e-963a-56509c546377";
+    internal const string VariousArtistsMbid = "89ad4ac3-39f7-470e-963a-56509c546377";
 
     // Flags written onto a provisional (NeedsReview) track built via EnableBuildNeedsReview. GROUPING is
     // indexed/filterable by Navidrome, so a smart playlist on it collects everything still pending review
@@ -270,6 +270,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
             SetDash(apple, "LABEL", label);
             SetDash(apple, "CATALOGNUMBER", catalogNumber);
             SetDash(apple, "BARCODE", barcode);
+            if (releaseDate is not null) apple.SetText(DayBox, releaseDate);
             if (originalDate is not null) SetDash(apple, "ORIGINALDATE", [originalDate]);
         }
     }
@@ -281,6 +282,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
     private const string DashMean = "com.apple.iTunes";
 
     // TagLibSharp's own box ids (TagLib.Mpeg4.BoxType) are internal.
+    private static readonly TagLib.ByteVector DayBox = TagLib.ByteVector.FromString("\u00a9day", TagLib.StringType.Latin1);
     private static readonly TagLib.ByteVector DashBox = TagLib.ByteVector.FromString("----", TagLib.StringType.Latin1);
     private static readonly TagLib.ByteVector MeanBox = TagLib.ByteVector.FromString("mean", TagLib.StringType.Latin1);
     private static readonly TagLib.ByteVector NameBox = TagLib.ByteVector.FromString("name", TagLib.StringType.Latin1);
@@ -871,7 +873,7 @@ public class LibraryBuilderService(
             var occupants = await db.Songs
                 .IgnoreQueryFilters()
                 .AsNoTracking()
-                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic
+                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate
                     && s.LibraryBuildStatus == LibraryBuildStatus.Done
                     && s.DestinationPath != null
                     && s.TrackNumber != null)

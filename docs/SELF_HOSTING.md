@@ -72,7 +72,8 @@ gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/spotiflac:latest --
 ```
 
 Replace `:latest` with any pinned version tag (e.g. `:2.5.1` or `:edge`) or immutable `@sha256:...`
-digest. The command confirms the image digest, source repository, and workflow that built it.
+digest. The spotiflac image has no `:edge` tag; its
+`:latest` follows `main`. The command confirms the image digest, source repository, and workflow that built it.
 
 ## Configuration
 
@@ -109,7 +110,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 |----------|:-------:|---------|
 | `MUSICHOARDER_VERSION` | `latest` | Pin a release (`2`, `2.5`, `2.5.1`) instead of `latest`. See [Updating](#updating). |
 | `DEMO_USER_EMAIL` | `demo@musichoarder.local` | Read-only demo account address. |
-| `PUID` / `PGID` | — (root) | Run the API as this user and group instead of root. Every writable mount (the destination library, `musichoarder-dpkeys`, `musichoarder-playlist-covers`, downloads and `musichoarder-content` volumes, a Soulseek downloads dir) must already belong to that user: nothing changes owners for you. Leave empty on an existing install unless you `chown` those first. |
+| `PUID` / `PGID` | — (root) | Run the API as this user and group instead of root. Every writable mount (the destination library, `musichoarder-dpkeys`, `musichoarder-playlist-covers`, downloads, `musichoarder-content` and `musichoarder-synced-source` volumes, a Soulseek downloads dir) must already belong to that user: nothing changes owners for you. Leave empty on an existing install unless you `chown` those first. |
 | `AUTO_SCAN_INTERVAL_MINUTES` | `15` | How often the source library is re-scanned so newly copied files are picked up without clicking Scan. `0` disables it. |
 | `SCAN_SETTLE_SECONDS` | `60` | How long a file must sit untouched before a scan will index it, so a scan landing mid-copy doesn't index a half-written file. `0` disables the guard. |
 | `STREAM_CACHE_MAX_MB` | `8192` | Most disk space, in MB, for songs decoded for players that cannot play the original file (Opus on an iPhone). A four-minute song takes 46 MB until it is evicted, least recently played first. It lives inside the API container, always leaves 5 GB of the disk free, and is emptied on restart. `0` turns it off, which limits how many people can listen that way at once. |
@@ -133,6 +134,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `SYNC_MODE` | `Off` | Instance-to-instance sync mode: `Off`, `Push`, or `Receive`. |
 | `SYNC_API_KEY` / `SYNC_REMOTE_URL` | — | Shared secret and receiver API origin (`https://…`) for instance sync. |
 | `SYNC_SOURCE_DIR` | `/data/synced-source` | Container path where a `Receive` instance stores synced source files. |
+| `LASTFM_API_KEY` / `LASTFM_API_SECRET` | — | Last.fm scrobbling. Can also be filled in under **Settings**; a value here wins and locks the field. |
 | `APNS_TEAM_ID` / `APNS_KEY_ID` / `APNS_PRIVATE_KEY` / `APNS_BUNDLE_ID` | — / `com.musichoarder.app` | Notifications for the iPhone app, for an operator who builds the app under their own Apple developer team. See [`mobile/README.md`](../mobile/README.md#notifications). Blank → the app gets none; browsers are unaffected. |
 | `PUBLIC_ANALYTICS_ENABLED` | — | `false` turns all usage analytics off, whatever the Umami variables say. Blank leaves it on where they are set. |
 | `PUBLIC_UMAMI_SRC` / `PUBLIC_UMAMI_WEBSITE_ID` / `PUBLIC_UMAMI_RECORDER_SRC` | — | Optional self-hosted Umami analytics script URL, website ID, and session recorder URL. |
@@ -337,8 +339,8 @@ prefer declarative management.
   `DOWNLOAD_PROVIDER_*` change is needed. Leave `COMPOSE_PROFILES` unset and the sidecar never starts and the provider
   reports "not found", so it's inert for everyone who doesn't opt in. The sidecar shares the API's
   download staging volume at the same path, so the FLAC it writes is visible to the API. A track with
-  no lossless source upstream falls through to slskd/yt-dlp; a downed sidecar fails the item and
-  retries next sweep. You can point it at self-hosted Tidal/Qobuz backends
+  no lossless source upstream falls through to slskd/yt-dlp. So does every track while the sidecar is
+  unreachable or has no session with its gateway; it is offered those again later. You can point it at self-hosted Tidal/Qobuz backends
   (`SPOTIFLAC_TIDAL_CUSTOM_API` / `SPOTIFLAC_QOBUZ_LOCAL_API_URL`) instead of its built-in community
   relay — see [`sidecars/spotiflac/README.md`](../sidecars/spotiflac/README.md). The sidecar fetches
   exactly the Spotify edition it's given, so when a track is a clean edit (words muted) and Spotify
@@ -381,10 +383,15 @@ set `MUSICHOARDER_VERSION` in `.env` (no leading `v`):
 
 ## Backups
 
-Three named volumes hold state worth backing up:
+These named volumes hold state worth backing up:
 
 - **`postgres-data`** — your catalog: scan results, matches, review decisions, lyrics. Back this
-  up (e.g. `docker compose exec postgres pg_dump -U musichoarder musichoarderdb > backup.sql`).
+  up with a dump:
+
+  ```bash
+  docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U postgres musichoarderdb' > backup.sql
+  ```
+
 - **`musichoarder-dpkeys`** — the DataProtection keys that sign session cookies and encrypt the
   Spotify credentials stored in the database. Losing it logs everyone out and disconnects Spotify
   (sign in and connect again); it's not catastrophic, but persisting it keeps both across restarts.
@@ -392,9 +399,13 @@ Three named volumes hold state worth backing up:
   Spotify token.
 - **`musichoarder-playlist-covers`** — the covers people uploaded for their playlists. The database
   only holds their paths.
+- **`musichoarder-downloads`** — songs downloaded for you. They were never in your source folder.
+- **`musichoarder-content`** — every song, when `STORAGE_MODE=Hosted`.
+- **`musichoarder-synced-source`** — songs received from another server, when `SYNC_MODE=Receive`.
 
-Your **source** library is read-only and never touched. The **destination** library is fully
-regenerable from the source + catalog, so it doesn't strictly need backing up.
+Your **source** library is read-only and never touched. The **destination** library can
+be rebuilt for the songs that came from it. A downloaded or received song can only be rebuilt from
+the volumes above, so back up the destination too if you don't back those up.
 
 ## Build from source
 

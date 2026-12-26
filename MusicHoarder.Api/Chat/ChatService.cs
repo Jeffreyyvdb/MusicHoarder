@@ -197,8 +197,9 @@ public sealed class ChatService(
         bool hasMore;
         if (after is { } afterId)
         {
-            page = await visible.Where(m => m.Id > afterId).OrderBy(m => m.Id).Take(take).ToListAsync(ct);
-            hasMore = false;
+            var oldestFirst = await visible.Where(m => m.Id > afterId).OrderBy(m => m.Id).Take(take + 1).ToListAsync(ct);
+            hasMore = oldestFirst.Count > take;
+            page = oldestFirst.Take(take).ToList();
         }
         else
         {

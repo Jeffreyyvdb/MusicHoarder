@@ -192,7 +192,8 @@ public final class DownloadStore {
               let host = url.host?.lowercased(), !host.isEmpty else { return nil }
         var parts = URLComponents()
         parts.scheme = scheme
-        parts.host = host
+        // `URL.host` gives an IPv6 address without the brackets that `URLComponents` needs.
+        parts.host = host.contains(":") ? "[\(host)]" : host
         let defaultPort = scheme == "https" ? 443 : 80
         if let port = url.port, port != defaultPort {
             parts.port = port

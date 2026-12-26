@@ -395,6 +395,7 @@ public class EnrichmentOrchestratorTests
         Assert.Equal(ProviderAttemptStatus.NoMatch, attempt.Status);
         Assert.NotNull(attempt.NextRetryAfterUtc);
         Assert.True(attempt.NextRetryAfterUtc > DateTime.UtcNow.AddDays(29));
+        Assert.True((await db.Songs.SingleAsync()).EveryProviderFoundNothing);
     }
 
     [Fact]

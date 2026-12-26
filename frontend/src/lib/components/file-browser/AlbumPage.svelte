@@ -406,6 +406,7 @@
 
   async function gradeNow() {
     if (!album || grading) return;
+    const graded = detailKey;
     grading = true;
     liveAnnouncer.announce(
       albumGrade?.graded ? 'Re-grading album match…' : 'Grading album match…',
@@ -416,6 +417,7 @@
     );
     try {
       const r = await gradeAlbum(album.artist, album.title);
+      if (graded !== detailKey) return; // another album is open by now
       albumGrade = {
         graded: true,
         verdict: r.verdict ?? undefined,
@@ -1492,7 +1494,7 @@
                       </Badge>
                     {/if}
                     <!-- On hover or selection only, as in Tracks: at rest it was on nearly every row. -->
-                    {#if song.hasSyncedLyrics || song.lrclibId}
+                    {#if song.hasSyncedLyrics}
                       <span
                         class={cn(
                           'bg-muted text-foreground text-nav-xs rounded px-1 py-px font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',

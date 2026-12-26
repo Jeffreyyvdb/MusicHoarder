@@ -22,9 +22,14 @@ public static partial class TranslatedLyricsAssembler
     [GeneratedRegex(@"^(?:\[\d{1,3}:[0-5]?\d(?:[.:]\d{1,3})?\]\s*)+")]
     private static partial Regex LeadingTimestampTags();
 
+    // "[ar:Artist]", "[ti:Title]", "[offset:+120]": notes about the file, not sung.
+    [GeneratedRegex(@"^\[[A-Za-z#]+:[^\]]*\]$")]
+    private static partial Regex MetadataTag();
+
     /// <summary>
     /// Splits lyrics (LRC or plain) into lines, capturing each line's verbatim leading timestamp tags.
     /// Lines with no sung text (blank, or timestamp-only) are dropped — they carry nothing to translate.
+    /// So are the metadata tags in front of timed lyrics.
     /// </summary>
     public static List<LyricSourceLine> Parse(string lyrics)
     {
@@ -43,6 +48,10 @@ public static partial class TranslatedLyricsAssembler
 
             result.Add(new LyricSourceLine(prefix, text));
         }
+
+        var firstTimed = result.FindIndex(l => l.TagPrefix.Length > 0);
+        if (firstTimed > 0)
+            result.RemoveRange(0, result.TakeWhile(l => l.TagPrefix.Length == 0 && MetadataTag().IsMatch(l.Text)).Count());
 
         return result;
     }

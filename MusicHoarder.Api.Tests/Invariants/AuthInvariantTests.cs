@@ -262,8 +262,6 @@ public class AuthInvariantTests
         ["MusicHoarder.Api.Auth.AccountEraser.EraseLockedAsync"] = ["User.ExecuteUpdateAsync"],
         // Writes each role back as it was, to conflict with a demotion running beside it.
         ["MusicHoarder.Api.Auth.AccountEraser.CallerIsStillAdminAsync"] = ["User.ExecuteUpdateAsync"],
-        // The counterexample: renaming yourself leaves GET /api/auth/me on the old name for the TTL.
-        ["MusicHoarder.Api.Endpoints.AuthEndpoints.UpdateMe"] = ["User.DisplayName"],
     };
 
     [Fact]
@@ -280,18 +278,11 @@ public class AuthInvariantTests
         Assert.True(CacheRelevantWrites().Count >= 10, "the scan found almost no writes; it is not looking at the right code");
     }
 
-    [Fact(Skip = "counterexample: PATCH /api/auth/me saves User.DisplayName without IAuthService.InvalidateUser, so the cached session serves the old name for up to 30 s")]
+    [Fact]
     public async Task Renaming_yourself_is_visible_on_the_next_request()
     {
-        var (displayName, _) = await RenameAndResolve();
-        Assert.Equal("Renamed", displayName);
-    }
-
-    [Fact]
-    public async Task Counterexample_renaming_yourself_keeps_the_old_name_in_the_session_cache()
-    {
         var (cachedName, storedName) = await RenameAndResolve();
-        Assert.Equal("Owner", cachedName);
+        Assert.Equal("Renamed", cachedName);
         Assert.Equal("Renamed", storedName);
     }
 
@@ -318,7 +309,7 @@ public class AuthInvariantTests
         {
             var me = before.Value.User;
             var accessor = new TestCurrentUserAccessor(new CurrentUser(me.Id, me.Email, me.Role, me.DisplayName, me.Capabilities));
-            var result = await AuthEndpoints.UpdateMe(new UpdateMeBody("Renamed"), accessor, db, Microsoft.Extensions.Options.Options.Create(new Api.Options.MusicEnricherOptions()), default);
+            var result = await AuthEndpoints.UpdateMe(new UpdateMeBody("Renamed"), accessor, db, Microsoft.Extensions.Options.Options.Create(new Api.Options.MusicEnricherOptions()), auth, default);
             Assert.Equal(StatusCodes.Status200OK, (result as IStatusCodeHttpResult)?.StatusCode);
         }
 

@@ -215,7 +215,7 @@ export const composeSnippet = `services:
   postgres:                       # metadata + cache
     image: postgres:17
 
-  musichoarder:                   # API + the whole pipeline
+  api:                            # API + the whole pipeline
     image: ghcr.io/jeffreyyvdb/musichoarder/api:latest
     ports: ["5050:8080"]
     volumes:
@@ -229,8 +229,8 @@ export const composeSnippet = `services:
 
   frontend:                       # the web UI you're looking at
     image: ghcr.io/jeffreyyvdb/musichoarder/frontend:latest
-    ports: ["3000:3000"]
-    depends_on: [musichoarder]`;
+    ports: ["3000:8001"]
+    depends_on: [api]`;
 
 /** Three-step quickstart, derived from the README self-hosting section. */
 export const quickstartSteps: ReadonlyArray<{ title: string; body: string }> = [

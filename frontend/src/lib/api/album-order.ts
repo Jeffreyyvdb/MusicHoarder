@@ -1,4 +1,4 @@
-import type { AlbumSummary, ApiSong } from '#lib/api/songs.ts';
+import { songLikedTime, type AlbumSummary, type ApiSong } from '#lib/api/songs.ts';
 
 /** Sort albums newest-first by their `addedAtUtc`. Returns a new array. */
 export function sortAlbumsByRecency(albums: AlbumSummary[]): AlbumSummary[] {
@@ -178,9 +178,8 @@ export function topSongsByRecentlyLiked(
   const top: { song: ApiSong; at: number }[] = [];
   for (let i = 0; i < songs.length; i++) {
     const song = songs[i];
-    const likedAt = likedAtOf(song);
-    if (!likedAt) continue;
-    const at = Date.parse(likedAt);
+    if (!likedAtOf(song)) continue;
+    const at = songLikedTime(song, likedAtOf);
     if (top.length === limit && !(at > top[limit - 1].at)) continue;
     let pos = top.length;
     while (pos > 0 && at > top[pos - 1].at) pos--;

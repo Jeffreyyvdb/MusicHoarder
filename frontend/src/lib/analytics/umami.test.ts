@@ -214,11 +214,20 @@ describe('usage analytics', () => {
 
   it('keeps window.umami parked if suspended while the tracker script is still loading', () => {
     umami.startAnalytics('browser');
+    umami.startRecorder();
     umami.trackEvent('share-open');
     umami.suspendRecorder();
     page.loadTracker();
     expect(page.win.umami).toBeUndefined();
     expect(page.tracker.track).not.toHaveBeenCalled();
+  });
+
+  it('goes on counting after a secret route when no recorder was loaded', () => {
+    umami.startAnalytics('browser');
+    page.loadTracker();
+    umami.suspendRecorder();
+    umami.trackEvent('share-open');
+    expect(page.tracker.track).toHaveBeenCalledTimes(1);
   });
 
   it('honors Global Privacy Control by default and loads nothing until explicit opt-in', () => {

@@ -988,7 +988,10 @@ export async function runWebBench(target: Target, options: WebBenchOptions): Pro
             repeats: [],
             budgetMs: INTERACTION_BUDGETS[name]![budgetKey],
             overBudget: [],
-            error: samples.length === 0 ? (failure ?? 'not reached') : undefined
+            error:
+              samples.length < runs.length
+                ? `${failure ?? 'not reached'} (${runs.length - samples.length} of ${runs.length} runs)`
+                : undefined
           });
         }
       }

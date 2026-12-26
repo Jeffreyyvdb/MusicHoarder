@@ -41,6 +41,9 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
     // Songs a worker holds (read, not yet reported processed), and those queued again meanwhile →
     // true when the repeat asked for the priority lane. A parked song joins its lane on release.
     private readonly HashSet<int> _held = [];
+
+    /// <summary>Held songs whose cycle was cancelled.</summary>
+    private readonly HashSet<int> _abandoned = [];
     private readonly Dictionary<int, bool> _parked = [];
     private int _inFlight;
     private Guid _runId;
@@ -220,6 +223,10 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
                 BeginItemsLocked(1, label: null);
             }
 
+            // Its cycle was cancelled while the worker held it: it is not part of the count of this one.
+            if (songId is { } released && _abandoned.Remove(released))
+                return;
+
             if (_inFlight == 0)
                 return;
 
@@ -243,6 +250,7 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
             while (_channel.Reader.TryRead(out _)) { }
             while (_priorityChannel.Reader.TryRead(out _)) { }
             _waiting.Clear();
+            _abandoned.UnionWith(_held);
             _parked.Clear(); // held songs stay held: their workers still report them processed
             _inFlight = 0;
             completed = CompleteLocked(cancelled);

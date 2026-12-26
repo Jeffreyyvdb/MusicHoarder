@@ -47,7 +47,7 @@ public sealed class YeTrackerCatalogService : ITrackerCatalogService
 
         var results = _entries
             .Where(e => e.Matches(query))
-            .OrderBy(e => Math.Abs(e.PrimaryKey.Length - query.Length))
+            .OrderBy(e => e.Distance(query))
             .Take(limit)
             .Select(e => e.Song)
             .ToList();
@@ -136,17 +136,15 @@ public sealed class YeTrackerCatalogService : ITrackerCatalogService
             return new Entry(song, keys[0], [.. keys]);
         }
 
-        public bool Matches(string query)
-        {
-            foreach (var key in Keys)
-            {
-                if (key.Length == 0)
-                    continue;
-                if (key.Contains(query, StringComparison.Ordinal) || query.Contains(key, StringComparison.Ordinal))
-                    return true;
-            }
-            return false;
-        }
+        public bool Matches(string query) => Keys.Any(key => KeyMatches(key, query));
+
+        /// <summary>How far the closest matching key is from the query, so an exact alias sorts first.</summary>
+        public int Distance(string query) =>
+            Keys.Where(key => KeyMatches(key, query)).Min(key => Math.Abs(key.Length - query.Length));
+
+        private static bool KeyMatches(string key, string query) =>
+            key.Length > 0
+            && (key.Contains(query, StringComparison.Ordinal) || query.Contains(key, StringComparison.Ordinal));
     }
 
     private sealed class CatalogRow

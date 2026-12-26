@@ -49,7 +49,7 @@ public class MusicBrainzWebServiceMappingTests
         Assert.Equal("album; compilation; live", rec.ReleaseTypes);
         Assert.True(rec.IsCompilation);
         Assert.Equal("rg-1", rec.ReleaseGroupId);
-        Assert.Equal(1, rec.TotalDiscs);
+        Assert.Null(rec.TotalDiscs); // a recording's release lists only its own disc
         Assert.Equal(12, rec.TotalTracks);
     }
 
@@ -83,7 +83,7 @@ public class MusicBrainzWebServiceMappingTests
         Assert.Equal("live", rec.ReleaseTypes);
         Assert.False(rec.IsCompilation);
         // A media list whose track counts sum to zero must not claim a total of 0 tracks.
-        Assert.Equal(1, rec.TotalDiscs);
+        Assert.Null(rec.TotalDiscs); // a recording's release lists only its own disc
         Assert.Null(rec.TotalTracks);
     }
 

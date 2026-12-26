@@ -72,10 +72,8 @@
       }
       pairUrl = result.pairUrl;
       pairOrigin = result.origin;
-      const parsedExpiry = Date.parse(result.expiresAtUtc);
-      expiresAtMs = Number.isFinite(parsedExpiry)
-        ? parsedExpiry
-        : Date.now() + result.ttlSeconds * 1000;
+      // By this device's own clock, which need not agree with the server's.
+      expiresAtMs = Date.now() + result.ttlSeconds * 1000;
     } catch {
       qrError = 'Could not reach the server to generate a pairing code.';
     } finally {
@@ -91,6 +89,8 @@
       setTimeout(() => {
         copiedLink = false;
       }, 2000);
+    } else {
+      qrError = `Couldn't copy the link. Copy it by hand: ${pairUrl}`;
     }
   }
 
@@ -167,11 +167,7 @@
             This pairing QR code has expired. Generate a new one.
           </StatusLine>
         {:else}
-          <p
-            class="text-footnote text-muted-foreground tabular-nums md:text-xs"
-            role="status"
-            aria-live="polite"
-          >
+          <p class="text-footnote text-muted-foreground tabular-nums md:text-xs">
             Expires in <span class="text-foreground font-semibold">
               {formatCountdown(remainingSeconds)}
             </span>

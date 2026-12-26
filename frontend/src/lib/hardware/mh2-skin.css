@@ -104,12 +104,6 @@
   text-shadow: var(--engraved);
 }
 
-@supports (corner-shape: squircle) {
-  [data-skin='hardware'] {
-    --corner-scale: 2;
-  }
-}
-
 [data-skin='hardware'] [data-icon] {
   text-transform: none;
 }

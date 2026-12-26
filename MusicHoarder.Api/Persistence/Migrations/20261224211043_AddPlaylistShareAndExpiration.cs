@@ -74,6 +74,9 @@ public partial class _20261224211043_AddPlaylistShareAndExpiration : Migration
             name: "CK_SongShares_Target",
             table: "SongShares");
 
+        // Playlist shares have no song, and the older schema has no place for them.
+        migrationBuilder.Sql("DELETE FROM \"SongShares\" WHERE \"Scope\" = 2;");
+
         migrationBuilder.DropColumn(
             name: "ExpiresAtUtc",
             table: "SongShares");

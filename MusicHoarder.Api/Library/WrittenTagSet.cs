@@ -108,7 +108,9 @@ public sealed record WrittenTagSet(
             MusicBrainzRecordingId: song.MusicBrainzId.TrimToNull(),
             MusicBrainzReleaseId: identity.MusicBrainzReleaseId.TrimToNull(),
             MusicBrainzReleaseGroupId: identity.MusicBrainzReleaseGroupId.TrimToNull(),
-            AlbumArtistMusicBrainzId: identity.AlbumArtistMusicBrainzId.TrimToNull(),
+            AlbumArtistMusicBrainzId: compilation
+                ? TagLibLibraryTagWriter.VariousArtistsMbid
+                : identity.AlbumArtistMusicBrainzId.TrimToNull(),
             ReleaseTypes: identity.ReleaseTypes.TrimToNull(),
             IsCompilation: compilation ? "true" : "false",
             Genre: song.Genre.TrimToNull(),

@@ -53,6 +53,25 @@ public class AlbumQualityEndpointsTests
     }
 
     [Fact]
+    public async Task GetOverview_NamesTheAlbumAsTheOwnedSongsDo()
+    {
+        await using var db = NewContext();
+        var album = Album(1, "discovery", CanonicalAlbumStatus.Fetched);
+        album.DisplayTitle = "Discovery (Deluxe Edition)";
+        db.CanonicalAlbums.Add(album);
+        db.CanonicalAlbumQualityGrades.Add(Grade(1, SongQualityVerdict.Wrong, 20));
+        db.Songs.Add(OwnedSong(1, "Discovery"));
+        await db.SaveChangesAsync();
+
+        var value = Value(await AlbumQualityEndpoints.GetOverview(db, Opts(), CancellationToken.None));
+
+        var row = Assert.Single(((IEnumerable)GetProperty<object>(value, "worstOffenders")!).Cast<object>());
+        Assert.Equal("Discovery (Deluxe Edition)", GetProperty<string>(row, "album"));
+        Assert.Equal("artist1", GetProperty<string>(row, "ownedArtist"));
+        Assert.Equal("Discovery", GetProperty<string>(row, "ownedAlbum"));
+    }
+
+    [Fact]
     public async Task GetOverview_PutsUngradeableAlbumsLast()
     {
         // Ungradeable is 0 in the enum; ordering by the number used to rank it above Wrong.

@@ -52,8 +52,14 @@ public class SlskdOptions
     [Range(1, 30)]
     public int TransferPollIntervalSeconds { get; set; } = 2;
 
-    /// <summary>File extensions considered acceptable in search results (leading dot, lowercase).</summary>
-    public string[] AllowedExtensions { get; set; } = [".flac", ".mp3", ".m4a", ".ogg", ".opus"];
+    /// <summary>
+    /// File extensions considered acceptable in search results (leading dot, lowercase). Empty means
+    /// <see cref="DefaultExtensions"/>: configuration adds to a list that is not empty, so listing them here
+    /// would leave no way to accept fewer.
+    /// </summary>
+    public string[] AllowedExtensions { get; set; } = [];
+
+    public static readonly string[] DefaultExtensions = [".flac", ".mp3", ".m4a", ".ogg", ".opus"];
 
     /// <summary>Minimum advertised bitrate (kbps) for lossy candidates. Lossless candidates are exempt.</summary>
     [Range(0, 2000)]

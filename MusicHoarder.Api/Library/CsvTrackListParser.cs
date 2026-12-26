@@ -161,9 +161,14 @@ public static class CsvTrackListParser
         using var text = open();
         int commas = 0, semicolons = 0, tabs = 0;
         var quoted = false;
+        var blank = true;
         for (var next = text.Read(); next >= 0; next = text.Read())
         {
             var c = (char)next;
+            // A blank line in front of the header has no delimiter to count.
+            if (blank && c is '\r' or '\n')
+                continue;
+            blank &= char.IsWhiteSpace(c) && c != '\t';
             if (c == '"')
                 quoted = !quoted;
             else if (quoted)

@@ -85,6 +85,16 @@ public class DestinationPathResolverTests
     }
 
     [Fact]
+    public void ResolvePath_NeverCutsAnEmojiInHalf()
+    {
+        var path = CreateResolver().ResolvePath(CreateSong(
+            artist: new string('A', 59) + "🎵 tail", albumArtist: null, album: "B", title: "C", year: null, trackNumber: null));
+
+        var artist = Path.GetRelativePath(DestinationRoot, path).Split(Path.DirectorySeparatorChar)[0];
+        Assert.Equal(new string('A', 59), artist);
+    }
+
+    [Fact]
     public void ResolvePath_WithMissingArtistAndTitle_UsesFallbacks()
     {
         // A missing title falls back to the source file name's stem — NOT a shared "Unknown Title"

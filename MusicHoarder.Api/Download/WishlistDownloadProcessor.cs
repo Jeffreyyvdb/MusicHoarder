@@ -464,7 +464,6 @@ public class WishlistDownloadProcessor(
                 {
                     TryDelete(staged.Path);
                     item.SetProviderAttempts(attempts);
-                    item.PreferredDownloadProvider = null;
                     item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                     progressTracker.IncrementFailed();
                     continue;
@@ -474,7 +473,6 @@ public class WishlistDownloadProcessor(
                 if (placed is not { } place)
                 {
                     item.SetProviderAttempts(attempts);
-                    item.PreferredDownloadProvider = null;
                     item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                     progressTracker.IncrementFailed();
                     continue;
@@ -670,7 +668,6 @@ public class WishlistDownloadProcessor(
                     if (staged is not null && !forLibraryOwner && read is null)
                     {
                         item.SetProviderAttempts(attempts);
-                        item.PreferredDownloadProvider = null;
                         item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                         progressTracker.IncrementFailed();
                         continue;
@@ -679,7 +676,6 @@ public class WishlistDownloadProcessor(
                     if (staged is null || !prepared.TryGetValue(item.Id, out var prep) || prep.ParkFailed)
                     {
                         item.SetProviderAttempts(attempts);
-                        item.PreferredDownloadProvider = null;
                         item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                         progressTracker.IncrementFailed();
                         continue;
@@ -1135,11 +1131,22 @@ public class WishlistDownloadProcessor(
                 {
                     item.DownloadedFilePath = null;
                     item.DownloadedSourceId = null;
-                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
+                    // The retry must fetch the source that was picked.
+                    if (item.DownloadedFromPickedProvider)
+                        item.PreferredDownloadProvider = item.DownloadProvider;
+                    item.DownloadedFromPickedProvider = false;
                     if (LibraryOwner.Owns(item.OwnerUserId))
+                    {
+                        // Already counted as a download, and as an attempt.
+                        item.AttemptCount -= 1;
+                        progressTracker.DownloadedBecameFailed();
                         unpublishedOwner++;
+                    }
                     else
+                    {
                         progressTracker.IncrementFailed();
+                    }
+                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
                 }
             }
         }

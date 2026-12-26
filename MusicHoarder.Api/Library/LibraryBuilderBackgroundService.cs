@@ -1,3 +1,4 @@
+using MusicHoarder.Api.BackgroundWork;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
@@ -30,6 +31,9 @@ public class LibraryBuilderBackgroundService(
 
         await ReportSharedDestinationPathsAsync(stoppingToken);
 
+        // "Stop all" ends the run but pauses nothing. The next one waits for a trigger.
+        var stopped = false;
+
         while (!stoppingToken.IsCancellationRequested)
         {
             Guid jobId;
@@ -45,6 +49,7 @@ public class LibraryBuilderBackgroundService(
             {
                 jobId = manualJobId;
                 jobToken = jobManager.GetCancellationToken(JobType.Build);
+                stopped = false;
                 if (!directoriesAvailable)
                 {
                     logger.LogWarning("Library build {JobId} skipped — source/destination directory is offline", jobId);
@@ -62,12 +67,10 @@ public class LibraryBuilderBackgroundService(
                 }
 
                 // Manual mode: don't auto-discover pending work — wait for an explicit trigger.
-                if (!opts.AutoStartPipeline)
+                if (!opts.AutoStartPipeline || stopped)
                 {
-                    var manualTrigger = jobManager.BuildTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var manualDelay = Task.Delay(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
-                    try { await Task.WhenAny(manualTrigger, manualDelay); }
-                    catch (OperationCanceledException) { break; }
+                    await BackgroundDelay.WaitForTriggerAsync(
+                        jobManager.BuildTriggers, TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
                     continue;
                 }
 
@@ -84,9 +87,8 @@ public class LibraryBuilderBackgroundService(
                         continue;
 
                     // Idle: wait for a manual trigger or the idle delay, whichever comes first.
-                    var triggerTask = jobManager.BuildTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var delayTask = Task.Delay(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
-                    await Task.WhenAny(triggerTask, delayTask);
+                    await BackgroundDelay.WaitForTriggerAsync(
+                        jobManager.BuildTriggers, TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
                     continue;
                 }
 
@@ -139,6 +141,7 @@ public class LibraryBuilderBackgroundService(
 
                 progressTracker.CompleteRun(jobId);
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
+                stopped = wasCancelled && !jobManager.IsStepPaused(JobType.Build);
                 jobManager.SignalComplete(JobType.Build, jobId, wasCancelled);
 
                 if (wasCancelled)
@@ -151,6 +154,7 @@ public class LibraryBuilderBackgroundService(
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
+                stopped = !jobManager.IsStepPaused(JobType.Build);
                 jobManager.SignalComplete(JobType.Build, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
                     logger.LogInformation("Library build run {RunId} stopped with application", jobId);

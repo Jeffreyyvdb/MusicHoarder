@@ -374,7 +374,7 @@ public sealed class LyricsTranscriptionService(
 
             var outputTask = process.StandardOutput.ReadToEndAsync(ct);
             var errorTask = process.StandardError.ReadToEndAsync(ct);
-            await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(ct));
+            await process.WaitOrKillAsync(Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(ct)));
 
             if (process.ExitCode != 0)
             {
@@ -441,10 +441,6 @@ public sealed class LyricsTranscriptionService(
         for (var attempt = 0; ; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            if (lastAttemptCounted && beforeRetry is not null)
-                await beforeRetry(ct);
-            lastAttemptCounted = true;
-
             // Per ATTEMPT, not per call: the provider counts a retry as another request, so metering the
             // call would let one reservation fire three times and trip the very limit we are avoiding.
             if (!await rateLimiter.TryAcquireAsync(TimeSpan.FromSeconds(opts.RateLimitMaxWaitSeconds), ct))
@@ -454,6 +450,10 @@ public sealed class LyricsTranscriptionService(
                     $"No transcription rate-limit slot came free within {opts.RateLimitMaxWaitSeconds}s.",
                     wait > TimeSpan.Zero ? wait : null);
             }
+            // After the limiter, so a retry it never let through is not charged.
+            if (lastAttemptCounted && beforeRetry is not null)
+                await beforeRetry(ct);
+            lastAttemptCounted = true;
 
             // A fresh stream + form per attempt — request content can't be replayed once consumed.
             using var form = new MultipartFormDataContent();
@@ -518,6 +518,13 @@ public sealed class LyricsTranscriptionService(
                         $"Transcription API is rate-limiting us: {Truncate(body, 300)}", retryAfter);
                 }
 
+                // Not about this song: a wrong key or a provider that is down fails every song alike.
+                if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.PaymentRequired or HttpStatusCode.Forbidden
+                    || (int)resp.StatusCode >= 500)
+                {
+                    throw new TranscriptionRateLimitedException(
+                        $"Transcription API returned {(int)resp.StatusCode}: {Truncate(body, 300)}", TimeSpan.FromHours(1));
+                }
                 throw new HttpRequestException(
                     $"Transcription API returned {(int)resp.StatusCode}: {Truncate(body, 300)}", null, resp.StatusCode);
             }

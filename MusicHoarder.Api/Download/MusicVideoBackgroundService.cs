@@ -307,13 +307,6 @@ public class MusicVideoBackgroundService(
 
         if (result is { Success: true, FilePath: not null })
         {
-            // Refetch replaces the file — drop the old one and its thumbnail (managed artifacts).
-            if (previousPath is not null && previousPath != result.FilePath)
-            {
-                TryDeleteFile(previousPath);
-                TryDeleteFile(Path.ChangeExtension(previousPath, ".jpg"));
-            }
-
             video.FilePath = result.FilePath.Replace('\\', '/');
             video.FileSizeBytes = null;
             video.PurgedAtUtc = null;
@@ -333,6 +326,15 @@ public class MusicVideoBackgroundService(
             await MeasureMatteAsync(video, ct);
             // Every column, also what reads unchanged here: the row may have been purged while this downloaded.
             db.Entry(video).State = EntityState.Modified;
+            await db.SaveChangesAsync(ct);
+
+            // The old file and its thumbnail go last: until the save, the row still names them.
+            if (previousPath is not null && previousPath != video.FilePath)
+            {
+                TryDeleteFile(previousPath);
+                TryDeleteFile(Path.ChangeExtension(previousPath, ".jpg"));
+            }
+            return;
         }
         else if (previousPath is not null && File.Exists(previousPath))
         {

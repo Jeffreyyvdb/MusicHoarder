@@ -121,7 +121,11 @@
       } else {
         await createFriendGrant(friend.id, { scope: 'album', artist, album });
       }
-      friendsResource.setData((await listFriends()).filter((f) => !f.isDisabled));
+      try {
+        friendsResource.setData((await listFriends()).filter((f) => !f.isDisabled));
+      } catch {
+        void friendsResource.retry(); // the share itself is saved; only the list is behind
+      }
       liveAnnouncer.announce(
         existing
           ? `Stopped sharing ${album} with ${friendLabel}.`

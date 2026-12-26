@@ -123,6 +123,7 @@
       sheetOpen = false;
       draft = '';
       actionError = null;
+      loadError = null;
       notice = 'Cookies saved. Downloads use them from now on.';
       liveAnnouncer.announce(notice, {
         politeness: 'polite',

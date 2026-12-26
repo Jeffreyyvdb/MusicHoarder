@@ -184,6 +184,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMagicLinkSender>(sp => new ResendMagicLinkSender(
             SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(10)),
             sp.GetRequiredService<IOptionsMonitor<ResendOptions>>(),
+            sp.GetRequiredService<IOptionsMonitor<AuthOptions>>(),
             sp.GetRequiredService<ConsoleMagicLinkSender>(),
             sp.GetRequiredService<ILogger<ResendMagicLinkSender>>()));
 
@@ -311,7 +312,8 @@ public static class ServiceCollectionExtensions
         {
             var dir = ResolveWritableDirectory(
                 Environment.GetEnvironmentVariable("Artwork__CoverCacheDir") ?? "/data/cover-thumbs",
-                "cover-thumbs");
+                "cover-thumbs",
+                disposable: true);
             return new CoverThumbnailService(dir.FullName, sp.GetRequiredService<ILogger<CoverThumbnailService>>());
         });
         // Persistent on-disk storage for user-uploaded custom playlist covers.
@@ -333,12 +335,10 @@ public static class ServiceCollectionExtensions
         {
             var opts = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
             var configured = Environment.GetEnvironmentVariable("Audio__TranscodeCacheDir");
-            var preferred = !string.IsNullOrWhiteSpace(configured)
-                ? configured
-                : !string.IsNullOrWhiteSpace(opts.Value.TranscodeCacheDir)
-                    ? opts.Value.TranscodeCacheDir
-                    : "/data/transcode-cache";
-            var dir = ResolveWritableDirectory(preferred, "transcode-cache");
+            var preferred = opts.Value.TranscodeCacheDir.TrimToNull()
+                ?? configured.TrimToNull()
+                ?? "/data/transcode-cache";
+            var dir = ResolveWritableDirectory(preferred, "transcode-cache", disposable: true);
             return new TranscodeCacheService(
                 dir.FullName,
                 opts,
@@ -922,9 +922,11 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Returns <paramref name="configuredPath"/> as a created directory, falling back to a local
     /// <c>&lt;BaseDirectory&gt;/&lt;fallbackName&gt;</c> when the configured path isn't writable (typical on
-    /// first dev boot when the mount target doesn't exist yet).
+    /// first dev boot when the mount target doesn't exist yet). A <paramref name="disposable"/> cache
+    /// may also land in the temp directory: a container running as <c>PUID</c> can write neither.
     /// </summary>
-    private static DirectoryInfo ResolveWritableDirectory(string configuredPath, string fallbackName)
+    internal static DirectoryInfo ResolveWritableDirectory(
+        string configuredPath, string fallbackName, bool disposable = false, string? baseDirectory = null)
     {
         try
         {
@@ -935,9 +937,14 @@ public static class ServiceCollectionExtensions
         }
         catch
         {
-            var fallback = new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, fallbackName));
-            if (!fallback.Exists) fallback.Create();
-            return fallback;
+            try
+            {
+                return Directory.CreateDirectory(Path.Combine(baseDirectory ?? AppContext.BaseDirectory, fallbackName));
+            }
+            catch (Exception ex) when (disposable && (ex is IOException or UnauthorizedAccessException))
+            {
+                return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"musichoarder-{fallbackName}"));
+            }
         }
     }
 

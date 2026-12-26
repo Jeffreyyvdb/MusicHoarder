@@ -93,13 +93,14 @@ public class WishlistService(
 
         var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
         using var admission = await MemberQuotas.AdmitSourcesAsync(db, options.Value, holder, ct);
-        var source = await db.WishlistSources
+        var existing = db.WishlistSources
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(s => s.OwnerUserId == ownerId
+            .Where(s => s.OwnerUserId == ownerId
                 && s.SourceType == type
                 && s.SpotifyPlaylistId == spotifyPlaylistId
                 && s.DeezerPlaylistId == deezerPlaylistId
-                && s.YouTubePlaylistId == youTubePlaylistId, ct);
+                && s.YouTubePlaylistId == youTubePlaylistId);
+        var source = await existing.FirstOrDefaultAsync(ct);
 
         if (source is null)
         {
@@ -126,7 +127,16 @@ public class WishlistService(
             source.ImageUrl = imageUrl;
         }
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // Another request added the same source first.
+            db.Entry(source).State = EntityState.Detached;
+            source = await existing.FirstAsync(ct);
+        }
         return source;
     }
 
@@ -277,6 +287,7 @@ public class WishlistService(
             var pageAdded = 0;
             using (await budget.AdmitAsync(ct))
             {
+                var batch = new List<WishlistItem>();
                 foreach (var track in items)
                 {
                     if (string.IsNullOrEmpty(track.SpotifyId)) continue;
@@ -288,7 +299,7 @@ public class WishlistService(
                     }
                     if (!budget.TryTake()) continue;
 
-                    db.WishlistItems.Add(new WishlistItem
+                    var item = new WishlistItem
                     {
                         OwnerUserId = ownerId,
                         WishlistSourceId = source.Id,
@@ -303,12 +314,17 @@ public class WishlistService(
                         Status = WishlistItemStatus.Pending,
                         CreatedAtUtc = now,
                         UpdatedAtUtc = now,
-                    });
-                    added++;
-                    pageAdded++;
+                    };
+                    batch.Add(item);
+                    db.WishlistItems.Add(item);
                 }
 
-                await db.SaveChangesAsync(ct);
+                // Another sync can save the same track first; only that one is skipped then.
+                var (saved, collided) = await SaveChunkWithUniqueFallbackAsync(
+                    source, batch, budget, item => $"Spotify track {item.SpotifyTrackId}", ct);
+                pageAdded = saved;
+                added += saved;
+                alreadyPresent += collided;
             }
 
             if (pageAdded > 0 && onBatchPersisted is not null)
@@ -413,6 +429,7 @@ public class WishlistService(
                 .Select(w => w.SpotifyTrackId!)
                 .ToListAsync(ct);
             var seen = new HashSet<string>(existingIds, StringComparer.Ordinal);
+            var batch = new List<WishlistItem>();
             foreach (var track in archived.Tracks)
             {
                 remoteOrder.Add(track.SpotifyTrackId);
@@ -423,7 +440,7 @@ public class WishlistService(
                 }
                 if (!budget.TryTake()) continue;
 
-                db.WishlistItems.Add(new WishlistItem
+                var item = new WishlistItem
                 {
                     OwnerUserId = ownerId,
                     WishlistSourceId = source.Id,
@@ -436,9 +453,14 @@ public class WishlistService(
                     Status = WishlistItemStatus.Pending,
                     CreatedAtUtc = now,
                     UpdatedAtUtc = now,
-                });
-                added++;
+                };
+                batch.Add(item);
+                db.WishlistItems.Add(item);
             }
+            var (saved, collided) = await SaveChunkWithUniqueFallbackAsync(
+                source, batch, budget, item => $"Spotify track {item.SpotifyTrackId}", ct);
+            added += saved;
+            alreadyPresent += collided;
             budget.Record(source, readWholeList: false);
             await db.SaveChangesAsync(ct);
         }

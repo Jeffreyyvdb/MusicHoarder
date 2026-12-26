@@ -340,7 +340,7 @@ final class AudioEngine: NSObject {
         guard !loadPending, let current else { return }
         if player.currentItem == nil {
             // Played out, or failed: the queue player dropped it, so it is loaded again.
-            reloadCurrent(current.track, position: 0, autoplay: true)
+            reloadCurrent(current.track, position: 0)
             return
         }
         if endedAtTail {
@@ -371,7 +371,7 @@ final class AudioEngine: NSObject {
         }
         guard let current else { return }
         if player.currentItem == nil {
-            reloadCurrent(current.track, position: time, autoplay: wantsPlay)
+            reloadCurrent(current.track, position: time)
             return
         }
         endedAtTail = false
@@ -610,7 +610,9 @@ final class AudioEngine: NSObject {
             "status": status,
             "position": position.isFinite ? max(0, position) : 0,
             "duration": duration.isFinite && duration > 0 ? duration : 0,
-            "ended": endedAtTail
+            "ended": endedAtTail,
+            // The sleep timer stopped here with songs still to come, so nothing may start them.
+            "held": endedAtTail && !upcoming.isEmpty
         ]
         if includeTrail {
             payload["trail"] = trail
@@ -850,13 +852,13 @@ final class AudioEngine: NSObject {
     }
 
     /// Put the current track back on the queue player without it counting as a new load.
-    private func reloadCurrent(_ track: Track, position: Double, autoplay: Bool) {
+    private func reloadCurrent(_ track: Track, position: Double) {
         let loadId = self.loadId
         endedAtTail = false
         withCookies { [weak self] cookies in
             guard let self, self.loadId == loadId else { return }
             self.replaceQueue(with: track, position: position, cookies: cookies)
-            if autoplay { self.startPlayback() } else { self.player.pause() }
+            if self.wantsPlay { self.startPlayback() } else { self.player.pause() }
             self.trackChanged()
         }
     }
