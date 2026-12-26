@@ -8,22 +8,26 @@ import androidx.annotation.OptIn;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSourceBitmapLoader;
 import androidx.media3.session.CacheBitmapLoader;
+import androidx.media3.session.MediaLibraryService;
 import androidx.media3.session.MediaSession;
-import androidx.media3.session.MediaSessionService;
 
 /**
- * Keeps playback alive outside the app: a foreground service with the system media notification,
- * lock-screen controls and Bluetooth/headset keys. It owns the engine; the plugin reaches it
- * through {@link #engine()} once a controller has brought the service up.
+ * Keeps playback alive outside the app: a foreground {@link MediaLibraryService} with the system
+ * media notification, lock-screen controls, Bluetooth/headset keys, and the Android Auto browse
+ * tree. It owns the engine; the plugin reaches it through {@link #engine()} once a controller has
+ * brought the service up.
  */
 @OptIn(markerClass = UnstableApi.class)
-public class PlaybackService extends MediaSessionService {
+public class PlaybackService extends MediaLibraryService {
 
     @Nullable
     private static AudioEngine engine;
 
     @Nullable
-    private MediaSession session;
+    private MediaLibrarySession session;
+
+    @Nullable
+    private MediaLibraryBrowseCallback browseCallback;
 
     /** The running service's engine, or null while the service is down. Main thread only. */
     @Nullable
@@ -37,7 +41,15 @@ public class PlaybackService extends MediaSessionService {
         AudioEngine created = new AudioEngine(this);
         engine = created;
 
-        MediaSession.Builder builder = new MediaSession.Builder(this, created.sessionPlayer())
+        CarLibraryRepository repository = new CarLibraryRepository(this);
+        browseCallback = new MediaLibraryBrowseCallback(repository, () -> {
+            AudioEngine active = engine;
+            if (active != null) {
+                active.markNativeQueueOwned();
+            }
+        });
+
+        MediaLibrarySession.Builder builder = new MediaLibrarySession.Builder(this, created.sessionPlayer(), browseCallback)
             // Covers come from the same server as the streams, behind the same cookie.
             .setBitmapLoader(
                 new CacheBitmapLoader(
@@ -55,23 +67,31 @@ public class PlaybackService extends MediaSessionService {
 
     @Nullable
     @Override
-    public MediaSession onGetSession(@NonNull MediaSession.ControllerInfo controllerInfo) {
+    public MediaLibrarySession onGetSession(@NonNull MediaSession.ControllerInfo controllerInfo) {
         return session;
     }
 
     /**
-     * Swiping the app away takes the page with it, and the page is what knows the queue. Playing
-     * on without it would leave music nobody can steer, so the player stops with the app.
+     * Web-driven playback depends on the page to manage the queue, so swiping the phone app away
+     * stops it. Car-initiated playback (Android Auto) owns its queue natively in
+     * {@link AudioEngine} and must keep playing even if the phone app is swiped away.
      */
     @Override
     public void onTaskRemoved(@Nullable Intent rootIntent) {
         AudioEngine current = engine;
+        if (current != null && current.shouldSurviveTaskRemoval()) {
+            return;
+        }
         if (current != null) current.stop();
         stopSelf();
     }
 
     @Override
     public void onDestroy() {
+        if (browseCallback != null) {
+            browseCallback.shutdown();
+            browseCallback = null;
+        }
         if (session != null) {
             session.release();
             session = null;

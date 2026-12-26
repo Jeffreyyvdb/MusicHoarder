@@ -149,6 +149,8 @@ final class AudioEngine implements Player.Listener {
 
     /** A track has been loaded and not stopped: there is something to report on. */
     private boolean loaded = false;
+    /** Playback was started natively (e.g. Android Auto) and owns its own queue without the WebView. */
+    private volatile boolean nativeQueueOwned = false;
     private int loadId = 0;
     private int seq = 0;
     /** The URLs that started playing since the last load, in order; the last one is current. */
@@ -343,9 +345,47 @@ final class AudioEngine implements Player.Listener {
 
     // What the page asks for
 
+    /** Whether playback was initiated natively (e.g. Android Auto) rather than by the WebView. */
+    boolean isNativeQueueOwned() {
+        return nativeQueueOwned;
+    }
+
+    /**
+     * Native car-initiated playback owns its queue inside ExoPlayer and must survive phone app
+     * dismissal (`onTaskRemoved`).
+     */
+    boolean shouldSurviveTaskRemoval() {
+        return loaded && nativeQueueOwned;
+    }
+
+    void markNativeQueueOwned() {
+        nativeQueueOwned = true;
+    }
+
+    /**
+     * Loads a natively resolved queue (e.g. from Android Auto) directly into ExoPlayer so playback
+     * starts reliably even on a cold start without the Capacitor WebView.
+     */
+    void loadNativeMediaItems(List<MediaItem> mediaItems, int startIndex, long startPositionMs) {
+        if (mediaItems == null || mediaItems.isEmpty()) return;
+        cancelCrossfade();
+        loadId += 1;
+        nativeQueueOwned = true;
+        loaded = true;
+        endedAtTail = false;
+        advanceRequested = false;
+        int safeIndex = Math.max(0, Math.min(startIndex, mediaItems.size() - 1));
+        trail.clear();
+        trail.add(mediaItems.get(safeIndex).mediaId);
+        player.setMediaItems(mediaItems, safeIndex, Math.max(0L, startPositionMs));
+        player.prepare();
+        emitState(true);
+    }
+
     /** Replace whatever is loaded with `track`, at `position`, playing or not. */
     void load(Track track, double position, boolean autoplay, int loadId, int seq) {
         cancelCrossfade();
+        this.nativeQueueOwned = false;
         this.loadId = loadId;
         this.seq = seq;
         trail.clear();
@@ -692,6 +732,7 @@ final class AudioEngine implements Player.Listener {
         cancelCrossfade();
         loadId += 1;
         loaded = false;
+        nativeQueueOwned = false;
         endedAtTail = false;
         advanceRequested = false;
         sleepTimer.clear();
@@ -804,13 +845,15 @@ final class AudioEngine implements Player.Listener {
         boolean byItself = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO;
         boolean asked = advanceRequested && reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK;
         if (asked) advanceRequested = false;
-        if (!byItself && !asked) return;
+        if (!byItself && !asked && !(nativeQueueOwned && reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)) return;
 
         endedAtTail = false;
         trail.add(item.mediaId);
-        // The current item stays first, so "what follows" is simply the rest of the list.
-        int index = player.getCurrentMediaItemIndex();
-        if (index > 0) player.removeMediaItems(0, index);
+        if (!nativeQueueOwned) {
+            // The current item stays first, so "what follows" is simply the rest of the list.
+            int index = player.getCurrentMediaItemIndex();
+            if (index > 0) player.removeMediaItems(0, index);
+        }
         emitState(true);
     }
 
@@ -952,6 +995,12 @@ final class AudioEngine implements Player.Listener {
 
     private void remote(String command, double time, boolean fromWidget) {
         if (!loaded) return;
+        // When playback is natively owned (e.g. Android Auto) or no WebView listener is attached,
+        // execute transport controls immediately instead of waiting for a WebView ack.
+        if (nativeQueueOwned || listener == null) {
+            carryOut(command, time, fromWidget);
+            return;
+        }
         final int id = ++remoteId;
         pendingRemotes.add(id);
         JSObject data = new JSObject();
@@ -989,7 +1038,13 @@ final class AudioEngine implements Player.Listener {
                 }
                 break;
             case "previous":
-                seek(0, seq);
+                if (nativeQueueOwned && player.getCurrentPosition() <= 3000 && player.hasPreviousMediaItem()) {
+                    cancelCrossfade();
+                    advanceRequested = true;
+                    player.seekToPreviousMediaItem();
+                } else {
+                    seek(0, seq);
+                }
                 break;
             case "seek":
                 if (!Double.isNaN(time)) seek(time, seq);
@@ -1008,6 +1063,36 @@ final class AudioEngine implements Player.Listener {
 
         SessionPlayer(Player player) {
             super(player);
+        }
+
+        @Override
+        public void setMediaItem(@NonNull MediaItem mediaItem) {
+            loadNativeMediaItems(java.util.Collections.singletonList(mediaItem), 0, 0L);
+        }
+
+        @Override
+        public void setMediaItem(@NonNull MediaItem mediaItem, long startPositionMs) {
+            loadNativeMediaItems(java.util.Collections.singletonList(mediaItem), 0, startPositionMs);
+        }
+
+        @Override
+        public void setMediaItem(@NonNull MediaItem mediaItem, boolean resetPosition) {
+            loadNativeMediaItems(java.util.Collections.singletonList(mediaItem), 0, 0L);
+        }
+
+        @Override
+        public void setMediaItems(@NonNull List<MediaItem> mediaItems) {
+            loadNativeMediaItems(mediaItems, 0, 0L);
+        }
+
+        @Override
+        public void setMediaItems(@NonNull List<MediaItem> mediaItems, boolean resetPosition) {
+            loadNativeMediaItems(mediaItems, 0, 0L);
+        }
+
+        @Override
+        public void setMediaItems(@NonNull List<MediaItem> mediaItems, int startIndex, long startPositionMs) {
+            loadNativeMediaItems(mediaItems, startIndex, startPositionMs);
         }
 
         @Override
