@@ -4,6 +4,7 @@ import { toast } from 'svelte-sonner';
 import { triggerEnrichmentScan } from '#lib/api/enrichment.ts';
 import type { AlbumSummary, ApiSong, GroupSummary } from '#lib/api/songs.ts';
 import { toPlayerSong } from '#lib/media-urls.ts';
+import { artistOf } from '#lib/track-list-view.svelte.ts';
 import { canRequestMusic } from '#lib/auth/capabilities.ts';
 import { formatCount } from '#lib/formatters.ts';
 import {
@@ -284,17 +285,13 @@ export function createUnreleasedFilter() {
   };
 }
 
-export function fallbackArtist(s: ApiSong): string {
-  return (s.albumArtist ?? s.artist ?? '').trim() || 'Unknown Artist';
-}
-
 /**
  * Plays `list` from `from`, in the remembered shuffle state Tracks and every artist share. Never
  * pauses: every caller is labelled Play, or is a tap.
  */
 export function playQueue(list: ApiSong[], from = 0, source?: StartQueueOptions['source']): void {
   void playerStore.startQueue(
-    list.map((s) => toPlayerSong(s, fallbackArtist(s))),
+    list.map((s) => toPlayerSong(s, artistOf(s))),
     from,
     { source }
   );
@@ -306,7 +303,7 @@ export function playQueue(list: ApiSong[], from = 0, source?: StartQueueOptions[
  */
 export function playAll(list: ApiSong[], source?: StartQueueOptions['source']): void {
   void playerStore.startQueue(
-    list.map((s) => toPlayerSong(s, fallbackArtist(s))),
+    list.map((s) => toPlayerSong(s, artistOf(s))),
     0,
     { shuffle: playerStore.shuffleFor(shuffleScopes.library), source }
   );

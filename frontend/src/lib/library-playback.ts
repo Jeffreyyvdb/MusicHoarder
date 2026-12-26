@@ -6,7 +6,7 @@ import {
   isSpotifyLiked,
   type ApiSong
 } from '#lib/api/songs.ts';
-import { toPlayerSong } from '#lib/media-urls.ts';
+import { artistOfSong, toPlayerSong } from '#lib/media-urls.ts';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
 import type { PlaybackSource } from '#lib/player-snapshot.ts';
 import { shuffleScopes, type ShuffleScope } from '#lib/shuffle-prefs.ts';
@@ -38,14 +38,8 @@ export type ResolvedLibraryPlayback = {
   shuffleScope: ShuffleScope;
 };
 
-const UNKNOWN_ARTIST = 'Unknown Artist';
-
-function fallbackArtist(song: ApiSong): string {
-  return (song.albumArtist ?? song.artist ?? '').trim() || UNKNOWN_ARTIST;
-}
-
 function songMatchesArtist(song: ApiSong, keyLower: string, labelLower: string): boolean {
-  const lead = fallbackArtist(song).toLowerCase();
+  const lead = artistOfSong(song).toLowerCase();
   if (lead === keyLower || lead === labelLower) return true;
   return discreteArtistsForSong(song).some((name) => {
     const lower = name.trim().toLowerCase();
@@ -124,25 +118,25 @@ export function resolveLibraryPlayback(
     case 'pinned-liked': {
       const songs = ctx.trackListSongs
         .filter((song) => Boolean(likedAtOf(song)))
-        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+        .map((song) => toPlayerSong(song, artistOfSong(song)));
       return { songs, source, shuffleScope };
     }
     case 'pinned-local': {
       const songs = ctx.trackListSongs
         .filter((song) => isLocalFile(song))
-        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+        .map((song) => toPlayerSong(song, artistOfSong(song)));
       return { songs, source, shuffleScope };
     }
     case 'playlist': {
       const songs = playlistSongs(item.playlist, ctx.songsById).map((song) =>
-        toPlayerSong(song, fallbackArtist(song))
+        toPlayerSong(song, artistOfSong(song))
       );
       return { songs, source, shuffleScope };
     }
     case 'spotify-liked': {
       const songs = ctx.trackListSongs
         .filter((song) => isSpotifyLiked(song))
-        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+        .map((song) => toPlayerSong(song, artistOfSong(song)));
       return { songs, source, shuffleScope };
     }
     case 'album': {
@@ -153,7 +147,7 @@ export function resolveLibraryPlayback(
       const songs: PlayerSong[] = [];
       for (const id of item.songIds) {
         const song = ctx.songsById.get(id);
-        if (song) songs.push(toPlayerSong(song, fallbackArtist(song)));
+        if (song) songs.push(toPlayerSong(song, artistOfSong(song)));
       }
       return { songs, source, shuffleScope };
     }
@@ -162,21 +156,21 @@ export function resolveLibraryPlayback(
       const labelLower = item.artist.label.trim().toLowerCase();
       const songs = ctx.builtSongs
         .filter((song) => songMatchesArtist(song, keyLower, labelLower))
-        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+        .map((song) => toPlayerSong(song, artistOfSong(song)));
       return { songs, source, shuffleScope };
     }
     case 'genre': {
       const target = item.genre.key.trim().toLowerCase();
       const songs = ctx.builtSongs
         .filter((song) => genresForSong(song).some((g) => g.toLowerCase() === target))
-        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+        .map((song) => toPlayerSong(song, artistOfSong(song)));
       return { songs, source, shuffleScope };
     }
     case 'decade': {
       const target = item.decade.key.trim().toLowerCase();
       const songs = ctx.builtSongs
         .filter((song) => decadeKeyForYear(song.year) === target)
-        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+        .map((song) => toPlayerSong(song, artistOfSong(song)));
       return { songs, source, shuffleScope };
     }
   }

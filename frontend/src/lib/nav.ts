@@ -599,26 +599,14 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
  * Paths the route guard refuses on top of {@link allowedPathPrefixesFor}: the paths of nav items
  * this account's nav leaves out. A path stays open when a visible item lives there too (the
  * Inbox's queues share `/inbox` and are told apart by `?tab=`, so a hidden queue is handled by
- * the Inbox itself) or when the allowlist names it outright (a member's own `/settings`). The
- * admin-only pages no nav item names are refused the same way, and so is everything the iOS app
- * leaves out.
+ * the Inbox itself) or when the allowlist names it outright (a member's own `/settings`).
+ * Everything the iOS app leaves out is refused the same way.
  */
 export function hiddenPathPrefixesFor(user: NavAudience): string[] {
   return [
-    ...new Set([
-      ...hiddenNavPathsFor(user),
-      ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS),
-      ...(offersMusicSources() ? [] : MUSIC_SOURCE_PATHS)
-    ])
+    ...new Set([...hiddenNavPathsFor(user), ...(offersMusicSources() ? [] : MUSIC_SOURCE_PATHS)])
   ];
 }
-
-const ADMIN_ONLY_PATHS: readonly string[] = [
-  CATALOG_PATH,
-  '/grader-trial',
-  '/performance',
-  '/pipeline/errors'
-];
 
 function hiddenNavPathsFor(user: NavAudience): string[] {
   const visible = new Set(navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id)));

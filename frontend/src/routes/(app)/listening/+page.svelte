@@ -16,13 +16,13 @@
     fetchListeningStats,
     rowCoverUrlForSong,
     toPlayerSong,
-    type ApiSong,
     type ListeningRange,
     type ListeningStats
   } from '#lib/api-client.ts';
   import { formatCount, formatRelativeTime } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { emptyListeningState } from '#lib/library/empty-library-actions.ts';
+  import { artistOf } from '#lib/track-list-view.svelte.ts';
   import { createLibraryScanController } from '#lib/library/library-route.svelte.ts';
   import {
     activityBuckets,
@@ -137,10 +137,6 @@
     return song ? rowCoverUrlForSong(song) : null;
   }
 
-  function fallbackArtist(s: ApiSong): string {
-    return (s.albumArtist ?? s.artist ?? '').trim() || 'Unknown Artist';
-  }
-
   /** Plays the library's copies of `ids` from `from`, the tap rule on a phone and a plain play at md+. */
   function playFrom(ids: number[], from: number) {
     const queue = buildPlayableQueue(ids, from, songs);
@@ -148,7 +144,7 @@
     const target = queue.items[queue.startIndex];
     const start = () =>
       void playerStore.startQueue(
-        queue.items.map((s) => toPlayerSong(s, fallbackArtist(s))),
+        queue.items.map((s) => toPlayerSong(s, artistOf(s))),
         queue.startIndex,
         {
           source: { label: 'Listening', href: '/listening', shuffleScope: shuffleScopes.library }
