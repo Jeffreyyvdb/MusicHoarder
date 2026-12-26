@@ -26,7 +26,7 @@ public class SharedProjectionSurfaceTests
         "HasCoverArt", "HasSyncedLyrics", "HasPlainLyrics", "IsInstrumental", "HasMusicVideo",
         "AcquiredAtUtc",
         "IsBuilt", "SharedByUserId",
-        "LikedAtUtc", "PlayCount", "LastPlayedAtUtc",
+        "LikedAtUtc", "Rating", "PlayCount", "LastPlayedAtUtc",
     ];
 
     [Fact]

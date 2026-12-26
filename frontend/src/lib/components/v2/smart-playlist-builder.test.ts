@@ -108,6 +108,36 @@ describe('smart-playlist-builder', () => {
     expect(validateDraftRules(withBadLimit)).toContain('1000');
   });
 
+  it('supports rating rules with 1–5 integer validation and nullable operators', () => {
+    const base = createDefaultSmartRules();
+    const ratingRule = changeConditionField(base.root.rules[0], 'rating');
+    expect(ratingRule.field).toBe('rating');
+    expect(ratingRule.operator).toBe('gte');
+    expect(ratingRule.value).toBe(4);
+    expect(validateDraftRules({ ...base, root: { match: 'all', rules: [ratingRule] } })).toBeNull();
+
+    // Out-of-range values are rejected
+    expect(
+      validateDraftRules({
+        ...base,
+        root: { match: 'all', rules: [{ ...ratingRule, value: 0 }] }
+      })
+    ).toContain('1 to 5');
+    expect(
+      validateDraftRules({
+        ...base,
+        root: { match: 'all', rules: [{ ...ratingRule, value: 6 }] }
+      })
+    ).toContain('1 to 5');
+
+    // Switching to isEmpty clears the value and validates cleanly
+    const unratedRule = changeConditionOperator(ratingRule, 'isEmpty');
+    expect(unratedRule.value).toBeNull();
+    expect(
+      validateDraftRules({ ...base, root: { match: 'all', rules: [unratedRule] } })
+    ).toBeNull();
+  });
+
   it('enforces maximum string length and relative days bounds with plain-language errors', () => {
     const base = createDefaultSmartRules();
 

@@ -167,6 +167,107 @@ public class UnifiedLikeAndPlayTests
         Assert.Empty(await verify.UserSongStates.ToListAsync());
     }
 
+    [Fact]
+    public async Task Owner_rating_persists_on_song_and_can_be_cleared()
+    {
+        var options = NewOptions();
+        await Seed(options);
+
+        await using (var db = Context(options, Admin))
+        {
+            var setResult = await SongsEndpoints.RateSong(
+                1, new SongsEndpoints.RateSongRequest(5), db, TestLibraryScope.For(Admin),
+                new TestCurrentUserAccessor(Admin), CancellationToken.None);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(setResult));
+        }
+
+        await using (var verify = new MusicHoarderDbContext(options))
+        {
+            var song = await verify.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1);
+            Assert.Equal(5, song.Rating);
+            Assert.Empty(await verify.UserSongStates.ToListAsync());
+        }
+
+        await using (var db = Context(options, Admin))
+        {
+            var clearResult = await SongsEndpoints.RateSong(
+                1, new SongsEndpoints.RateSongRequest(null), db, TestLibraryScope.For(Admin),
+                new TestCurrentUserAccessor(Admin), CancellationToken.None);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(clearResult));
+        }
+
+        await using (var verify = new MusicHoarderDbContext(options))
+        {
+            var song = await verify.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1);
+            Assert.Null(song.Rating);
+        }
+    }
+
+    [Fact]
+    public async Task Member_rating_writes_user_song_state_and_isolates_owner_rating()
+    {
+        var options = NewOptions();
+        await Seed(options);
+
+        await using (var db = Context(options, Admin))
+        {
+            await SongsEndpoints.RateSong(
+                1, new SongsEndpoints.RateSongRequest(5), db, TestLibraryScope.For(Admin),
+                new TestCurrentUserAccessor(Admin), CancellationToken.None);
+        }
+
+        await using (var db = Context(options, Member))
+        {
+            var result = await SongsEndpoints.RateSong(
+                1, new SongsEndpoints.RateSongRequest(3), db, TestLibraryScope.For(Member),
+                new TestCurrentUserAccessor(Member), CancellationToken.None);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(result));
+        }
+
+        await using var verify = new MusicHoarderDbContext(options);
+        var state = Assert.Single(await verify.UserSongStates.ToListAsync());
+        Assert.Equal(TestUsers.FriendId, state.UserId);
+        Assert.Equal(1, state.SongId);
+        Assert.Equal(3, state.Rating);
+
+        var song = await verify.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1);
+        Assert.Equal(5, song.Rating);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(6)]
+    public async Task Rating_out_of_range_returns_bad_request(int invalidRating)
+    {
+        var options = NewOptions();
+        await Seed(options);
+
+        await using var db = Context(options, Admin);
+        var result = await SongsEndpoints.RateSong(
+            1, new SongsEndpoints.RateSongRequest(invalidRating), db, TestLibraryScope.For(Admin),
+            new TestCurrentUserAccessor(Admin), CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(result));
+    }
+
+    [Fact]
+    public async Task Rating_an_ungranted_song_404s_and_writes_nothing()
+    {
+        var options = NewOptions();
+        await Seed(options, alsoSeedUngranted: true);
+
+        await using (var db = Context(options, Member))
+        {
+            var result = await SongsEndpoints.RateSong(
+                2, new SongsEndpoints.RateSongRequest(4), db, TestLibraryScope.For(Member),
+                new TestCurrentUserAccessor(Member), CancellationToken.None);
+            Assert.Equal(StatusCodes.Status404NotFound, StatusOf(result));
+        }
+
+        await using var verify = new MusicHoarderDbContext(options);
+        Assert.Empty(await verify.UserSongStates.ToListAsync());
+    }
+
     // --- helpers -----------------------------------------------------------------------------
 
     private static CurrentUser Admin =>
