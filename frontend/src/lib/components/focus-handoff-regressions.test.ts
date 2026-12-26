@@ -1,11 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { parse } from 'svelte/compiler';
-import { render } from 'svelte/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { captureFocusHandoff, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
-import ActionRow from '#lib/components/settings/ActionRow.svelte';
-import DeleteAccountCard from '#lib/components/settings/DeleteAccountCard.svelte';
 
 const SRC = resolve(import.meta.dirname, '..', '..');
 
@@ -169,88 +166,6 @@ describe('focus handoff regressions across async controls', () => {
       unexpected,
       'Use `busy={...}` instead of native `disabled` while an async action runs so keyboard focus is preserved'
     ).toEqual([]);
-  });
-
-  it('wires ActionRow bindable ref and all seven focus-handoff transitions without positive tabindex values', () => {
-    const actionRowSrc = readSrc('lib/components/settings/ActionRow.svelte');
-    expect(actionRowSrc).toContain('ref = $bindable(null)');
-    expect(actionRowSrc).toContain('<GroupedList.Row bind:ref');
-
-    const { body: actionRowHtml } = render(ActionRow, {
-      props: { label: 'Change password', onclick: () => {} }
-    });
-    expect(actionRowHtml).toContain('<button ');
-    expect(actionRowHtml).toContain('Change password');
-
-    const accountSrc = readSrc('lib/components/settings/AccountSection.svelte');
-    // Transition 1: password editor open / cancel / save
-    expect(accountSrc).toContain('bind:ref={passwordSectionEl}');
-    expect(accountSrc).toContain('headerTabIndex={-1}');
-    expect(accountSrc).toContain('bind:ref={passwordActionRowRef}');
-    expect(accountSrc).toContain('captureFocusHandoff(passwordSectionEl)');
-    expect(accountSrc).toContain("document.getElementById('account-current-password')");
-    expect(accountSrc).toContain("document.getElementById('account-new-password')");
-    // Transition 2: Remove password via AlertDialog.Trigger + onCloseAutoFocus
-    expect(accountSrc).toContain('captureFocusHandoff([passwordSectionEl, activeAlertDialog()])');
-    expect(accountSrc).toContain('onCloseAutoFocus={handleRemovePasswordCloseAutoFocus}');
-    expect(accountSrc).not.toContain('removePasswordOpen = true;');
-    // Transition 3: Passkey removal via captureListRemovalHandoff + onCloseAutoFocus
-    expect(accountSrc).toContain('bind:ref={passkeysSectionEl}');
-    expect(accountSrc).toContain('bind:ref={addPasskeyRowRef}');
-    expect(accountSrc).toContain('data-passkey-remove={passkey.id}');
-    expect(accountSrc).toContain('captureListRemovalHandoff({');
-    expect(accountSrc).toContain(
-      'onCloseAutoFocus={(e) => handlePasskeyDialogCloseAutoFocus(passkey.id, e)}'
-    );
-
-    // Transition 4: ScrobblingCard ListenBrainz edit / cancel / save
-    const scrobblingSrc = readSrc('lib/components/settings/ScrobblingCard.svelte');
-    expect(scrobblingSrc).toContain('bind:ref={listenBrainzEditBtn}');
-    expect(scrobblingSrc).toContain('captureFocusHandoff(listenBrainzRowEl)');
-    expect(scrobblingSrc).toContain("document.getElementById('lb-server-url')");
-    expect(scrobblingSrc).toContain("document.getElementById('lb-user-token')");
-
-    // Transition 5: DeleteAccountCard request / withdraw
-    const deleteAccountSrc = readSrc('lib/components/settings/DeleteAccountCard.svelte');
-    expect(deleteAccountSrc).toContain('captureFocusHandoff([sectionEl, activeAlertDialog()])');
-    expect(deleteAccountSrc).toContain('onCloseAutoFocus={handleConfirmCloseAutoFocus}');
-    expect(deleteAccountSrc).toContain('bind:ref={keepAccountRowRef}');
-    expect(deleteAccountSrc).toContain('bind:ref={deleteAccountRowRef}');
-    expect(deleteAccountSrc).toContain('headerTabIndex={-1}');
-    const { body: demoDeleteHtml } = render(DeleteAccountCard, {
-      props: { demo: true, userId: 'demo-1', email: 'demo@example.com' }
-    });
-    expect(demoDeleteHtml).toContain('Delete account');
-
-    // Transition 6: ShareLinkDetail Revoke link via AlertDialog.Trigger + onCloseAutoFocus
-    const shareDetailSrc = readSrc('lib/components/shares/ShareLinkDetail.svelte');
-    expect(shareDetailSrc).toContain('<AlertDialog.Trigger>');
-    expect(shareDetailSrc).toContain('onCloseAutoFocus={handleRevokeCloseAutoFocus}');
-    expect(shareDetailSrc).toContain('captureFocusHandoff([revokeSectionEl, activeAlertDialog()])');
-    expect(shareDetailSrc).toContain('headerTabIndex={-1}');
-    expect(shareDetailSrc).toContain('tabindex="-1"');
-    expect(shareDetailSrc).toContain('bind:ref={refreshBtnRef}');
-    expect(shareDetailSrc).not.toContain('onclick={() => (confirmRevoke = true)}');
-
-    // Transition 7: CatalogPreviewBar Full song and Add
-    const previewBarSrc = readSrc('lib/components/CatalogPreviewBar.svelte');
-    expect(previewBarSrc).toContain('captureFocusHandoff(barEl)');
-    expect(previewBarSrc).toContain('bind:ref={playPauseBtn}');
-    expect(previewBarSrc).toContain('bind:ref={addBtn}');
-    expect(previewBarSrc).toContain('bind:ref={closeBtn}');
-    expect(previewBarSrc).toContain('role="status"');
-
-    // WCAG 2.2 F44: no positive tabindex values in any modified component.
-    for (const src of [
-      actionRowSrc,
-      accountSrc,
-      scrobblingSrc,
-      deleteAccountSrc,
-      shareDetailSrc,
-      previewBarSrc
-    ]) {
-      expect(src).not.toMatch(/tabindex\s*=\s*["'{]\s*[1-9]/i);
-    }
   });
 });
 

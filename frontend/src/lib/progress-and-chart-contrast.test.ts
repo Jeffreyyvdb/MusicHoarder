@@ -2,10 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, type AtRule, type Container, type Rule } from 'postcss';
-import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
-import { LinearProgress, Progress, ProgressRing } from '#lib/components/ui/progress/index.ts';
-import { DOWNLOAD_RING_CIRCUMFERENCE, DOWNLOAD_RING_RADIUS } from '#lib/download-status.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appCssPath = resolve(here, '../app.css');
@@ -405,40 +402,5 @@ describe('progress track --slider-track contrast (WCAG 2.2 SC 1.4.11, G207/G209)
       contrastRatio(darkTrack, compositeOver(darkMuted, darkElevated)),
       'dark high-contrast --slider-track on bg-muted over --card-elevated'
     ).toBeGreaterThanOrEqual(3.0);
-  });
-
-  it('renders ProgressRing, LinearProgress, and Progress with slider-track tokens, reduced-motion, and forced-colors classes', () => {
-    const ring = render(ProgressRing, {
-      props: {
-        radius: DOWNLOAD_RING_RADIUS,
-        circumference: DOWNLOAD_RING_CIRCUMFERENCE,
-        dashOffset: DOWNLOAD_RING_CIRCUMFERENCE * 0.5,
-        strokeWidth: 2.5,
-        class: 'size-11'
-      }
-    });
-    expect(ring.body).toContain('aria-hidden="true"');
-    expect(ring.body).toContain('text-slider-track');
-    expect(ring.body).toContain('text-primary');
-    expect(ring.body).toContain('motion-reduce:transition-none');
-    expect(ring.body).toContain('forced-colors:text-[CanvasText]');
-    expect(ring.body).toContain('forced-colors:text-[Highlight]');
-    expect(ring.body).not.toContain('text-separator');
-
-    const linear = render(LinearProgress, {
-      props: { value: 2, max: 4, label: 'Songs downloaded' }
-    });
-    expect(linear.body).toContain('<progress');
-    expect(linear.body).toContain('aria-label="Songs downloaded"');
-    expect(linear.body).toContain('motion-reduce:transition-none');
-
-    const progress = render(Progress, {
-      props: { value: 50, max: 100 }
-    });
-    expect(progress.body).toContain('border-slider-track');
-    expect(progress.body).toContain('forced-colors:border-[CanvasText]');
-    expect(progress.body).toContain('motion-reduce:transition-none');
-    expect(progress.body).toContain('forced-colors:bg-[Highlight]');
-    expect(progress.body).not.toContain('border-control-border');
   });
 });

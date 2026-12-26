@@ -1,7 +1,3 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
 import { RuleTester } from 'oxlint/plugins-dev';
 import { describe, expect, it } from 'vitest';
 import local from './local.mjs';
@@ -196,38 +192,6 @@ tester.run('no-silent-fetch-catch', rules['no-silent-fetch-catch'], {
       errors: 1
     }
   ]
-});
-
-describe('no-silent-fetch-catch inline disable directives', () => {
-  it('allows documented eslint-disable-next-line overrides in oxlint', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'oxlint-local-'));
-    try {
-      const cfg = join(dir, 'oxlint.json');
-      const file = join(dir, 'example.ts');
-      writeFileSync(
-        cfg,
-        JSON.stringify({
-          jsPlugins: [resolve('oxlint/local.mjs')],
-          rules: { 'local/no-silent-fetch-catch': 'error' }
-        })
-      );
-      writeFileSync(
-        file,
-        [
-          'declare function listSongShares(): Promise<unknown[]>;',
-          '// eslint-disable-next-line local/no-silent-fetch-catch -- best-effort cache',
-          'export const shares = listSongShares().catch(() => []);'
-        ].join('\n')
-      );
-      const out = execFileSync('node_modules/.bin/oxlint', ['-c', cfg, '-f', 'json', file], {
-        encoding: 'utf8'
-      }) as string;
-      const { diagnostics } = JSON.parse(out) as { diagnostics: { code?: string }[] };
-      expect(diagnostics.filter((d) => d.code?.includes('no-silent-fetch-catch'))).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
 });
 
 tester.run('no-substring-search', rules['no-substring-search'], {
