@@ -8,11 +8,8 @@ namespace MusicHoarder.Api.Tests.Scanner;
 /// Covers the scanner's embedded-artwork detection. TagLib reads the real disk, so these use temp
 /// copies of the committed silent fixtures with pictures seeded in-test.
 /// </summary>
-public class FileScannerTests : IDisposable
+public class FileScannerTests : TempFixtureTests
 {
-    private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
-    private readonly List<string> tempFiles = [];
-
     [Fact]
     public async Task ScanFile_SetsHasCoverArt_WhenEmbeddedPicturePresent()
     {
@@ -161,25 +158,6 @@ public class FileScannerTests : IDisposable
 
     private static FileScanner CreateScanner() =>
         new(new FileSystem(), new NullFpcalcService(), NullLogger<FileScanner>.Instance);
-
-    private string CopyFixture(string fixtureName)
-    {
-        var source = Path.Combine(FixtureDir, fixtureName);
-        var dest = Path.Combine(
-            Path.GetTempPath(),
-            $"mh-scantest-{Guid.NewGuid():N}{Path.GetExtension(fixtureName)}");
-        File.Copy(source, dest, overwrite: true);
-        tempFiles.Add(dest);
-        return dest;
-    }
-
-    public void Dispose()
-    {
-        foreach (var f in tempFiles)
-        {
-            try { File.Delete(f); } catch { /* best effort */ }
-        }
-    }
 
     // tagsOnly scans never call fpcalc; this just satisfies the dependency.
     private sealed class NullFpcalcService : IFpcalcService

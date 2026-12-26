@@ -14,14 +14,12 @@ namespace MusicHoarder.Api.Tests.Download;
 /// yt-dlp download — which embeds no artwork of its own — a cover the scanner and the destination
 /// cover writer can carry forward.
 /// </summary>
-public class DownloadArtworkEmbedderTests : IDisposable
+public class DownloadArtworkEmbedderTests : TempFixtureTests
 {
-    private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
     private const string ImageUrl = "https://i.ytimg.com/vi/abc/maxresdefault.jpg";
     private const string CdnImageUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
     private static readonly Guid LibraryOwnerId = WellKnownUsers.OwnerId;
     private static readonly Guid Member = TestUsers.FriendId;
-    private readonly List<string> tempFiles = [];
 
     // opus is what yt-dlp produces by default, so its Xiph picture block is the case that matters
     // most here; mp3/flac cover the providers that hand back other containers.
@@ -168,25 +166,6 @@ public class DownloadArtworkEmbedderTests : IDisposable
         bytes[1] = 0xD8;
         bytes[2] = 0xFF;
         return bytes;
-    }
-
-    private string CopyFixture(string fixtureName)
-    {
-        var source = Path.Combine(FixtureDir, fixtureName);
-        var dest = Path.Combine(
-            Path.GetTempPath(),
-            $"mh-downloadart-{Guid.NewGuid():N}{Path.GetExtension(fixtureName)}");
-        File.Copy(source, dest, overwrite: true);
-        tempFiles.Add(dest);
-        return dest;
-    }
-
-    public void Dispose()
-    {
-        foreach (var f in tempFiles)
-        {
-            try { File.Delete(f); } catch { /* best effort */ }
-        }
     }
 
     private sealed class StubHandler : HttpMessageHandler

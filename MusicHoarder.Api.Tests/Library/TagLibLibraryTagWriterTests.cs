@@ -7,13 +7,8 @@ namespace MusicHoarder.Api.Tests.Library;
 /// Round-trips real audio files through <see cref="TagLibLibraryTagWriter"/> (TagLib hits the real
 /// filesystem, so these use temp copies of the committed silent fixtures rather than MockFileSystem).
 /// </summary>
-public class TagLibLibraryTagWriterTests : IDisposable
+public class TagLibLibraryTagWriterTests : TempFixtureTests
 {
-    private static readonly string FixtureDir =
-        Path.Combine(AppContext.BaseDirectory, "Fixtures");
-
-    private readonly List<string> tempFiles = [];
-
     [Fact]
     public async Task WriteTags_Mp3_ForcesId3v24()
     {
@@ -474,23 +469,4 @@ public class TagLibLibraryTagWriterTests : IDisposable
         Year = 2020,
         TrackNumber = 1,
     };
-
-    private string CopyFixture(string fixtureName)
-    {
-        var source = Path.Combine(FixtureDir, fixtureName);
-        var dest = Path.Combine(
-            Path.GetTempPath(),
-            $"mh-tagtest-{Guid.NewGuid():N}{Path.GetExtension(fixtureName)}");
-        File.Copy(source, dest, overwrite: true);
-        tempFiles.Add(dest);
-        return dest;
-    }
-
-    public void Dispose()
-    {
-        foreach (var f in tempFiles)
-        {
-            try { File.Delete(f); } catch { /* best effort */ }
-        }
-    }
 }

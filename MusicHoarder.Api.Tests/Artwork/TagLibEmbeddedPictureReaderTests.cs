@@ -7,10 +7,8 @@ namespace MusicHoarder.Api.Tests.Artwork;
 /// Exercises the real TagLib-backed reader against temp copies of the committed silent fixtures
 /// (TagLib hits the real filesystem). Pictures are seeded in-test so no new binary fixture is needed.
 /// </summary>
-public class TagLibEmbeddedPictureReaderTests : IDisposable
+public class TagLibEmbeddedPictureReaderTests : TempFixtureTests
 {
-    private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
-    private readonly List<string> tempFiles = [];
     private readonly TagLibEmbeddedPictureReader reader = new(NullLogger<TagLibEmbeddedPictureReader>.Instance);
 
     [Fact]
@@ -48,24 +46,5 @@ public class TagLibEmbeddedPictureReaderTests : IDisposable
             })
             .ToArray();
         file.Save();
-    }
-
-    private string CopyFixture(string fixtureName)
-    {
-        var source = Path.Combine(FixtureDir, fixtureName);
-        var dest = Path.Combine(
-            Path.GetTempPath(),
-            $"mh-pictest-{Guid.NewGuid():N}{Path.GetExtension(fixtureName)}");
-        File.Copy(source, dest, overwrite: true);
-        tempFiles.Add(dest);
-        return dest;
-    }
-
-    public void Dispose()
-    {
-        foreach (var f in tempFiles)
-        {
-            try { File.Delete(f); } catch { /* best effort */ }
-        }
     }
 }
