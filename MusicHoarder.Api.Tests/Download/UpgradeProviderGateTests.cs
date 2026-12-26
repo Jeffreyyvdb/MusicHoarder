@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Tests.Download;
 
 public class UpgradeProviderGateTests
 {
-    private static UpgradeFloor Floor(AudioCodecTier tier) => new(tier, (int)tier * 100_000, 200_000);
+    private static UpgradeFloor Floor(AudioCodecTier tier) => new(tier, (int)tier * 100_000);
 
     [Fact]
     public void Spotiflac_CanUpgradeLossyButNotLossless_WhenConfigured()

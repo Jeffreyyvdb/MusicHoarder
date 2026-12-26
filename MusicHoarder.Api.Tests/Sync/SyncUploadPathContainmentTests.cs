@@ -56,8 +56,7 @@ public class SyncUploadPathContainmentTests : IDisposable
     private List<string> OutsideManaged() =>
         Directory.EnumerateFileSystemEntries(baseDir, "*", SearchOption.AllDirectories)
             .Where(p => !p.StartsWith(Path.GetFullPath(SyncedDir), StringComparison.Ordinal)
-                && !p.Equals(Path.Combine(baseDir, "lib"), StringComparison.Ordinal)
-                && !p.EndsWith("victim.cfg", StringComparison.Ordinal))
+                && !p.Equals(Path.Combine(baseDir, "lib"), StringComparison.Ordinal))
             .ToList();
 
     private static MemoryStream Bytes() => new(Enumerable.Repeat((byte)7, 32).ToArray());

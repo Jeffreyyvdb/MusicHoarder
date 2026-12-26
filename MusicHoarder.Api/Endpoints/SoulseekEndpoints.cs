@@ -63,7 +63,7 @@ public static class SoulseekEndpoints
     {
         // Need at least one enabled, configured provider that can upgrade a lossy file (slskd or spotiflac);
         // otherwise the request would just sit and fail.
-        var lossyProbe = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 0), null);
+        var lossyProbe = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 0));
         var enabledUpgraders = await providerRegistry.GetEnabledAsync(
             ProviderCategory.QualityUpgrade, upgradeProviders, p => ProviderModuleIds.ForUpgradeProvider(p.Name), ct);
         if (!enabledUpgraders.Any(p => p.CanUpgrade(lossyProbe)))

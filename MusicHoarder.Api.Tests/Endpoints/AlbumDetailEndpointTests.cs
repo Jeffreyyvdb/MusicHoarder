@@ -309,20 +309,19 @@ public class AlbumDetailEndpointTests
         DestinationDirectory = "/dest",
     });
 
-    private static IOptionsMonitor<QualityGradingOptions> GradeOpts(string model = CurrentModel) =>
-        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = model });
+    private static IOptionsMonitor<QualityGradingOptions> GradeOpts() =>
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel });
 
     private static CanonicalAlbumQualityGrade Grade(
-        int albumId, SongQualityVerdict verdict, int score, DateTime? at = null,
-        int? promptVersion = null, string? model = CurrentModel) => new()
+        int albumId, SongQualityVerdict verdict, int score, string? model = CurrentModel) => new()
         {
             CanonicalAlbumId = albumId,
             OwnerUserId = WellKnownUsers.OwnerId,
             Verdict = verdict,
             Score = score,
-            PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
+            PromptVersion = AlbumGradingPrompt.Version,
             Model = model,
-            GradedAtUtc = at ?? DateTime.UtcNow,
+            GradedAtUtc = DateTime.UtcNow,
         };
 
     private static SongMetadata OwnedSong(

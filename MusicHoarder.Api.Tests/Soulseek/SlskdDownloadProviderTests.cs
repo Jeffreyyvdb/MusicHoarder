@@ -48,7 +48,7 @@ public class SlskdDownloadProviderTests : IDisposable
     {
         var client = new FakeSlskdClient();
         var provider = CreateProvider(client, new SlskdOptions());
-        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192), 200_000);
+        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192));
 
         var result = await provider.DownloadBetterAsync(Request(), floor, CancellationToken.None);
 
@@ -111,7 +111,7 @@ public class SlskdDownloadProviderTests : IDisposable
 
         var logger = new RecordingLogger<SlskdDownloadProvider>();
         var provider = CreateProvider(client, ConfiguredOptions(), logger);
-        var flacFloor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 900), 200_000);
+        var flacFloor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 900));
 
         var result = await provider.DownloadBetterAsync(Request(), flacFloor, CancellationToken.None);
 
@@ -142,7 +142,7 @@ public class SlskdDownloadProviderTests : IDisposable
 
         var logger = new RecordingLogger<SlskdDownloadProvider>();
         var provider = CreateProvider(client, ConfiguredOptions(), logger);
-        var lossyFloor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 320), 200_000);
+        var lossyFloor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 320));
 
         var result = await provider.DownloadBetterAsync(Request(), lossyFloor, CancellationToken.None);
 
@@ -209,7 +209,7 @@ public class SlskdDownloadProviderTests : IDisposable
             SearchException = new OperationCanceledException("canceled"),
         };
         var provider = CreateProvider(client, ConfiguredOptions());
-        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192), 200_000);
+        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192));
 
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => provider.DownloadAsync(Request(), new CancellationToken(canceled: true)));
@@ -226,7 +226,7 @@ public class SlskdDownloadProviderTests : IDisposable
         };
         var logger = new RecordingLogger<SlskdDownloadProvider>();
         var provider = CreateProvider(client, ConfiguredOptions(), logger);
-        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192), 200_000);
+        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192));
 
         var downloadResult = await provider.DownloadAsync(Request(), CancellationToken.None);
         var upgradeResult = await provider.DownloadBetterAsync(Request(), floor, CancellationToken.None);
@@ -267,7 +267,7 @@ public class SlskdDownloadProviderTests : IDisposable
         };
         var provider = CreateProvider(client, ConfiguredOptions());
         var checkedFiles = new List<string>();
-        var floor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 1_200), 200_000,
+        var floor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 1_200),
             (path, _) =>
             {
                 checkedFiles.Add(path);

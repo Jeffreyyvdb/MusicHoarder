@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.AppleMusic;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
@@ -286,10 +285,9 @@ public class AppleMusicEnrichmentProviderTests
         Assert.Equal(0, catalog.SearchCalls);
     }
 
-    private static AppleMusicEnrichmentProvider CreateProvider(
-        IAppleMusicCatalogService catalog, IOptions<MusicEnricherOptions>? opts = null)
+    private static AppleMusicEnrichmentProvider CreateProvider(IAppleMusicCatalogService catalog)
     {
-        opts ??= Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
+        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
         var albumIndex = new AppleMusicAlbumIndex(
             catalog, new MemoryCache(new MemoryCacheOptions()), opts, NullLogger<AppleMusicAlbumIndex>.Instance);
         return new AppleMusicEnrichmentProvider(catalog, albumIndex, opts, NullLogger<AppleMusicEnrichmentProvider>.Instance);

@@ -36,7 +36,7 @@ public class AutomaticUpgradeSweep(
 
         // Is any configured provider able to upgrade a lossy file? Probe with a lossy floor — the only
         // scope we target — so an all-lossy library on an instance with no slskd/spotiflac is a no-op.
-        var lossyProbe = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 0), null);
+        var lossyProbe = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 0));
         var orderedUpgraders = await UpgradeProviders.InOrderAsync(
             upgradeProviders, downloadProviders, opts, providerRegistry, logger, ct);
         var activeProviders = orderedUpgraders

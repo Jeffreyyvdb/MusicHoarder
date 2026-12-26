@@ -152,7 +152,6 @@ public class LibraryBuildQueryTests
         bool isDuplicate = false,
         bool isSynthetic = false,
         bool deleted = false,
-        int failedAttempts = 0,
         Guid? owner = null,
         DateTime? indexedAtUtc = null) => new()
         {
@@ -171,7 +170,6 @@ public class LibraryBuildQueryTests
             EnrichedAtUtc = enrichedAtUtc,
             LyricsStatus = lyricsStatus,
             LibraryBuildStatus = status,
-            LibraryBuildAttempts = failedAttempts,
             DestinationPath = dest,
             PreviousDestinationPath = previousDest,
             IsDuplicate = isDuplicate,

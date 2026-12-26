@@ -209,11 +209,10 @@ public class LyricsTranslationServiceTests
     private static string Reply(string language, IEnumerable<object> lines) =>
         JsonSerializer.Serialize(new { language, lines });
 
-    private static LyricsTranslationService CreateService(
-        ScriptedChatHandler handler, string apiKey = "test-key", bool enabled = true, string model = "test/model")
+    private static LyricsTranslationService CreateService(ScriptedChatHandler handler)
     {
-        var grading = new QualityGradingOptions { ApiKey = apiKey, BaseUrl = "https://openrouter.test/api/v1" };
-        var translation = new LyricsTranslationOptions { Enabled = enabled, Model = model, ChunkSize = 60 };
+        var grading = new QualityGradingOptions { ApiKey = "test-key", BaseUrl = "https://openrouter.test/api/v1" };
+        var translation = new LyricsTranslationOptions { Enabled = true, Model = "test/model", ChunkSize = 60 };
         return new LyricsTranslationService(
             new HttpClient(handler),
             new MutableOptionsMonitor<QualityGradingOptions>(grading),

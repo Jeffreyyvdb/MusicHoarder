@@ -106,11 +106,9 @@ public class TrackerEnrichmentProviderTests
     {
         public Func<string, IReadOnlyList<TrackerSong>>? Search { get; set; }
         public Func<Exception>? Throw { get; set; }
-        public int SearchCalls { get; private set; }
 
         public Task<IReadOnlyList<TrackerSong>> SearchAsync(string title, CancellationToken ct = default)
         {
-            SearchCalls++;
             if (Throw is not null)
                 throw Throw();
             return Task.FromResult(Search?.Invoke(title) ?? []);

@@ -251,7 +251,7 @@ public class ProviderApplicabilityTests
 
     /// <summary>
     /// The real orchestrator and background service over SpotifyAPI (handles every song, finds
-    /// nothing), YeTracker (handles none of these songs) and optionally Deezer (handles every song).
+    /// nothing), YeTracker (handles none of these songs) and Deezer (registered but disabled).
     /// </summary>
     private sealed class Pipeline
     {
@@ -259,7 +259,7 @@ public class ProviderApplicabilityTests
             new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
         private readonly JobManager _jobs = new();
 
-        public Pipeline(MusicHoarderDbContext db, bool withDeezer = false)
+        public Pipeline(MusicHoarderDbContext db)
         {
             var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
@@ -272,7 +272,7 @@ public class ProviderApplicabilityTests
                 EnableSpotifyApiProvider = true,
                 EnableTrackerProvider = false,
                 EnableYeTrackerProvider = true,
-                EnableDeezerProvider = withDeezer,
+                EnableDeezerProvider = false,
                 EnableAppleMusicProvider = false,
             });
             IEnrichmentProvider[] providers =
@@ -282,7 +282,6 @@ public class ProviderApplicabilityTests
                 Provider("Deezer", canHandle: true),
             ];
             var scopes = new FixedScopeFactory(db);
-            Metrics = new PipelineMetrics(_meterFactory);
             Channel = new EnrichmentPipelineChannel(_jobs, new EnrichmentProgressTracker());
             var registry = new StaticProviderRegistry()
                 .Register(ProviderModuleIds.EnrichmentSpotify, ProviderCategory.Enrichment, 100, options.Value.EnableSpotifyApiProvider)
@@ -292,7 +291,7 @@ public class ProviderApplicabilityTests
                 scopes,
                 providers,
                 options,
-                Metrics,
+                new PipelineMetrics(_meterFactory),
                 NullLogger<EnrichmentOrchestrator>.Instance,
                 registry,
                 new LyricsFetcher([], registry));
@@ -301,7 +300,6 @@ public class ProviderApplicabilityTests
                 NullLogger<EnrichmentBackgroundService>.Instance);
         }
 
-        public PipelineMetrics Metrics { get; }
         public EnrichmentPipelineChannel Channel { get; }
         public EnrichmentOrchestrator Orchestrator { get; }
         public EnrichmentBackgroundService Service { get; }

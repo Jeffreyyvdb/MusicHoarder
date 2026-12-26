@@ -491,10 +491,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<SharedUpgradeSweep>();
         services.AddHostedService<QualityUpgradeBackgroundService>();
 
-        // Instance sync (receive side): ingest applies pushed tracks; the endpoint filter is the
-        // machine-to-machine auth gate. Both are inert unless Sync:Mode=Receive.
+        // Instance sync (receive side): ingest applies pushed tracks. Inert unless Sync:Mode=Receive.
         services.AddScoped<ISyncIngestService, SyncIngestService>();
-        services.AddSingleton<SyncApiKeyFilter>();
 
         // Instance sync (push side): the builder's post-build hook feeds the channel; the worker
         // checks-then-uploads with a persistent outbox (TrackSyncState). Inert unless Sync:Mode=Push.

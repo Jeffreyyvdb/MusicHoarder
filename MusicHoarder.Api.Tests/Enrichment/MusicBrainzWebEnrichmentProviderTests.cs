@@ -198,12 +198,9 @@ public class MusicBrainzWebEnrichmentProviderTests
             return Task.FromResult(ByIsrc?.Invoke(isrc));
         }
 
-        public string? LastSearchAlbum { get; private set; }
-
         public Task<IReadOnlyList<MusicBrainzRecording>> SearchAsync(string artist, string title, int limit, string? album = null, CancellationToken ct = default)
         {
             SearchCalls++;
-            LastSearchAlbum = album;
             return Task.FromResult(Search?.Invoke(artist, title) ?? []);
         }
 

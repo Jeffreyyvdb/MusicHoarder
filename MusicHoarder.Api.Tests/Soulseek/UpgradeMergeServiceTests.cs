@@ -523,7 +523,7 @@ public class UpgradeMergeServiceTests : IDisposable
     public void FilterStrictlyBetter_EnforcesTierFloorAndScoreImprovement()
     {
         static UpgradeFloor Floor(SongMetadata s) =>
-            new(AudioQuality.TierFor(s.Extension), AudioQuality.Score(s), s.DurationMs);
+            new(AudioQuality.TierFor(s.Extension), AudioQuality.Score(s));
         var opusFloor = Floor(TargetSong(1, "/x/a.opus", extension: ".opus", bitrate: 128));
         var flacFloor = Floor(TargetSong(2, "/x/b.flac", extension: ".flac", bitrate: 900));
 

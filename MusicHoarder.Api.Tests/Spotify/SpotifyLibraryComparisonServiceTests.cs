@@ -192,9 +192,6 @@ public class SpotifyLibraryComparisonServiceTests
     }
 
     #endregion
-    #region GetSummaryAsync integration tests
-
-    #endregion
 
     #region Edge cases
 

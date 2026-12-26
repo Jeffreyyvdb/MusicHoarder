@@ -213,7 +213,7 @@ public sealed class YtDlpDownloadRunTests : IDisposable
         ]}
         """;
 
-    private static UpgradeFloor CleanEdit(AudioCodecTier tier, RejectCleanDownload check) => new(tier, 0, 216_000, check);
+    private static UpgradeFloor CleanEdit(AudioCodecTier tier, RejectCleanDownload check) => new(tier, 0, check);
 
     [Fact]
     public async Task Clean_edit_is_replaced_by_the_first_upload_that_passes_the_check()
@@ -278,7 +278,7 @@ public sealed class YtDlpDownloadRunTests : IDisposable
 
         Assert.True(provider.CanUpgrade(UpgradeFloor.ForCleanEdit(".mp3")));
         Assert.False(provider.CanUpgrade(UpgradeFloor.ForCleanEdit(".flac")));
-        Assert.False(provider.CanUpgrade(new UpgradeFloor(AudioCodecTier.Lossy, 0, null)));
+        Assert.False(provider.CanUpgrade(new UpgradeFloor(AudioCodecTier.Lossy, 0)));
     }
 
     private static bool TryReadPid(string path, out int pid)

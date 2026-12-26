@@ -268,21 +268,19 @@ public class YeTrackerEnrichmentProviderTests
 
     // --- helpers ---
 
-    /// <summary>A yetracker-shaped candidate: no length (most leaks have none) unless given one.</summary>
+    /// <summary>A yetracker-shaped candidate: no length (most leaks have none).</summary>
     private static TrackerSong Track(
         string name,
         string[]? aliases = null,
         string? availability = null,
-        double? durationSeconds = null,
         string[]? ogFilenames = null,
         bool aiGenerated = false,
         string? trackType = null,
-        string? spotifyId = null,
         string? featured = null) =>
-        new(0, name, aliases ?? [], "unreleased", "Donda", "Kanye West", durationSeconds, null,
+        new(0, name, aliases ?? [], "unreleased", "Donda", "Kanye West", null, null,
             Availability: availability, OgFilenames: ogFilenames ?? [],
             Version: ParseVersion(name),
-            Featured: featured, SpotifyId: spotifyId, TrackType: trackType, IsAiGenerated: aiGenerated);
+            Featured: featured, TrackType: trackType, IsAiGenerated: aiGenerated);
 
     private static int? ParseVersion(string name)
     {

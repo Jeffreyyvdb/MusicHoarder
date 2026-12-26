@@ -74,8 +74,6 @@ public class StagedSourceEndpointsTests
 
         var tracker = new StagedSourceReleaseTracker();
         var services = new ServiceCollection();
-        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")));
-        services.AddScoped(_ => new MusicHoarderDbContext(dbOptions));
         services.AddScoped(_ => new StagedSourceReleaseService(
             new MusicHoarderDbContext(dbOptions),
             fs,

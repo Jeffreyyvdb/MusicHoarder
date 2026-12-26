@@ -17,8 +17,8 @@ public class AlbumQualityEndpointsTests
 {
     private const string CurrentModel = "openai/gpt-4o-mini";
 
-    private static IOptionsMonitor<QualityGradingOptions> Opts(string model = CurrentModel) =>
-        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = model });
+    private static IOptionsMonitor<QualityGradingOptions> Opts() =>
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel });
 
     [Fact]
     public async Task GetOverview_RollsUpVerdicts_AndOrdersWorstFirst()
@@ -195,13 +195,13 @@ public class AlbumQualityEndpointsTests
 
     private static CanonicalAlbumQualityGrade Grade(
         int albumId, SongQualityVerdict verdict, int score, DateTime? at = null,
-        int? promptVersion = null, string? model = CurrentModel) => new()
+        string? model = CurrentModel) => new()
         {
             CanonicalAlbumId = albumId,
             OwnerUserId = WellKnownUsers.OwnerId,
             Verdict = verdict,
             Score = score,
-            PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
+            PromptVersion = AlbumGradingPrompt.Version,
             Model = model,
             GradedAtUtc = at ?? DateTime.UtcNow,
         };
