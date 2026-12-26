@@ -301,10 +301,10 @@
       ...editedMetadata,
       [id]: {
         ...editedMetadata[id],
-        title: c.fields.title,
-        artist: c.fields.artist,
-        album: c.fields.album,
-        year: c.fields.year
+        title: c.title,
+        artist: c.artist,
+        album: c.album,
+        year: c.year
       }
     };
   }

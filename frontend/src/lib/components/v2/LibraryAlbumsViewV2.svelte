@@ -103,14 +103,7 @@
     format: browse?.format ?? null,
     unreleased: unreleased.active
   });
-  const isAlbumFilterActive = $derived(
-    albumFilter.artist !== null ||
-      albumFilter.year !== null ||
-      albumFilter.genre !== null ||
-      albumFilter.decade !== null ||
-      albumFilter.format !== null ||
-      albumFilter.unreleased
-  );
+  const isAlbumFilterActive = $derived(browse !== null || unreleased.active);
   const albumFilterResource = createAsyncResource(
     async (key: string, requested: AlbumQuery) => ({
       key,

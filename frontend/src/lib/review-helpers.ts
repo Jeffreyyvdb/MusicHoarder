@@ -62,8 +62,6 @@ export interface ReviewCandidate {
   artist: string;
   album: string;
   year: string;
-  /** Fields applied to the metadata form when this candidate is picked. */
-  fields: { title: string; artist: string; album: string; year: string };
 }
 
 /**
@@ -93,8 +91,7 @@ export function candidatesFromDetail(
         title,
         artist,
         album,
-        year,
-        fields: { title, artist, album, year }
+        year
       } satisfies ReviewCandidate;
     })
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
