@@ -130,19 +130,13 @@ public sealed class ArtistReleaseQueuer(
         // anything of the artist's by that title — a single is usually a cut of an album already owned.
         var artistSongs = await ArtistSongsAsync(ownerId, artistName, ct);
         var albumKey = canonical.AlbumKey;
-        var albumSongs = artistSongs
-            .Where(s => TitleNormalizer.NormalizeForSearch(s.Album) == albumKey)
-            .Select(s => new OwnedTrackInfo(s.Id, s.MusicBrainzId, s.DiscNumber, s.TrackNumber, s.Title))
-            .ToList();
+        var albumSongs = OwnedOn(artistSongs, albumKey);
         var matched = AlbumOwnedTrackMatcher.Match(orderedTracks, albumSongs, opts.IdentityTitleThreshold);
         var ownedTitles = kind is ArtistReleaseKinds.Single or ArtistReleaseKinds.Ep
-            ? artistSongs.Select(s => TitleNormalizer.NormalizeForSearch(s.Title)).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal)
+            ? TitleKeys(artistSongs.Select(s => s.Title))
             : [];
 
-        var trackArtists = detail.Tracks
-            .Where(t => !string.IsNullOrWhiteSpace(t.Title))
-            .GroupBy(t => TitleNormalizer.NormalizeForSearch(t.Title))
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var trackArtists = ByTitle(detail.Tracks);
         string TrackArtist(DeezerAlbumTrackItem? source) =>
             string.IsNullOrWhiteSpace(source?.Artist) ? albumArtist : source!.Artist!;
         orderedTracks = OnThisRelease(orderedTracks, kind, trackArtists);
@@ -171,10 +165,7 @@ public sealed class ArtistReleaseQueuer(
                 .Where(w => ClaimKey(w.Artist, w.Title) is { } key && releaseTracks.Contains(key))
                 .ToList();
         }
-        var existingKeys = existing
-            .Select(w => TitleNormalizer.NormalizeForSearch(w.Title))
-            .Where(k => k.Length > 0)
-            .ToHashSet(StringComparer.Ordinal);
+        var existingKeys = TitleKeys(existing.Select(w => w.Title));
 
         var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
         var trackRoom = Math.Max(0, trackBudget - (followedRelease?.TracksQueued ?? 0));
@@ -258,13 +249,7 @@ public sealed class ArtistReleaseQueuer(
                         continue;
                     }
 
-                    var entry = db.Entry(item);
-                    entry.Property(w => w.Status).OriginalValue = current.Status;
-                    entry.Property(w => w.Status).CurrentValue = current.Status;
-                    entry.Property(w => w.Status).IsModified = false;
-                    entry.Property(w => w.NextAttemptAtUtc).OriginalValue = current.NextAttemptAtUtc;
-                    entry.Property(w => w.NextAttemptAtUtc).CurrentValue = current.NextAttemptAtUtc;
-                    entry.Property(w => w.NextAttemptAtUtc).IsModified = false;
+                    RefreshStatus(item, current.Status, current.NextAttemptAtUtc);
                 }
                 if (item.Status != WishlistItemStatus.NotFound
                     && !(item.Status == WishlistItemStatus.Failed && item.NextAttemptAtUtc is null))
@@ -341,24 +326,9 @@ public sealed class ArtistReleaseQueuer(
                 if (ClaimKey(trackArtist, track.Title) is { } claim) claims.Tracks.Add(claim);
                 var usableDeezerId = deezerId is not null && claims.DeezerIds.Add(deezerId) ? deezerId : null;
                 var usableSpotifyId = spotifyIds.TryGetValue(track.Id, out var sid) && claims.SpotifyIds.Add(sid) ? sid : null;
-                db.WishlistItems.Add(new WishlistItem
-                {
-                    OwnerUserId = ownerId,
-                    WishlistSourceId = null,
-                    Origin = origin,
-                    CanonicalAlbumId = canonicalId,
-                    Title = track.Title!.Truncate(512),
-                    Artist = trackArtist.Truncate(512),
-                    Album = albumTitle,
-                    DurationMs = track.DurationMs ?? 0,
-                    AlbumArt = canonical.CoverArtUrl.Truncate(1024),
-                    SpotifyTrackId = usableSpotifyId,
-                    DeezerTrackId = usableDeezerId,
-                    Isrc = usableDeezerId is not null ? isrcs.GetValueOrDefault(usableDeezerId) : null,
-                    Status = WishlistItemStatus.Pending,
-                    CreatedAtUtc = now,
-                    UpdatedAtUtc = now,
-                });
+                db.WishlistItems.Add(NewItem(
+                    ownerId, origin, canonicalId, albumTitle, canonical.CoverArtUrl, track, trackArtist,
+                    usableSpotifyId, usableDeezerId, usableDeezerId is not null ? isrcs.GetValueOrDefault(usableDeezerId) : null, now));
             }
         }
 
@@ -549,18 +519,12 @@ public sealed class ArtistReleaseQueuer(
                 var canonical = entry.Canonical!;
                 entry.OrderedTracks = canonical.Tracks.OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ToList();
                 var albumKey = canonical.AlbumKey;
-                var albumSongs = artistSongs
-                    .Where(s => TitleNormalizer.NormalizeForSearch(s.Album) == albumKey)
-                    .Select(s => new OwnedTrackInfo(s.Id, s.MusicBrainzId, s.DiscNumber, s.TrackNumber, s.Title))
-                    .ToList();
+                var albumSongs = OwnedOn(artistSongs, albumKey);
                 entry.Matched = AlbumOwnedTrackMatcher.Match(entry.OrderedTracks, albumSongs, opts.IdentityTitleThreshold);
                 entry.OwnedTitles = entry.Request.Kind is ArtistReleaseKinds.Single or ArtistReleaseKinds.Ep
-                    ? artistSongs.Select(s => TitleNormalizer.NormalizeForSearch(s.Title)).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal)
+                    ? TitleKeys(artistSongs.Select(s => s.Title))
                     : [];
-                entry.TrackArtists = entry.Detail!.Tracks
-                    .Where(t => !string.IsNullOrWhiteSpace(t.Title))
-                    .GroupBy(t => TitleNormalizer.NormalizeForSearch(t.Title))
-                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+                entry.TrackArtists = ByTitle(entry.Detail!.Tracks);
                 entry.OrderedTracks = OnThisRelease(entry.OrderedTracks, entry.Request.Kind, entry.TrackArtists);
                 entry.AlbumTitle = canonical.DisplayTitle.Truncate(512);
             }
@@ -607,10 +571,7 @@ public sealed class ArtistReleaseQueuer(
 
             foreach (var entry in validEntries)
             {
-                entry.ExistingKeys = entry.Existing
-                    .Select(w => TitleNormalizer.NormalizeForSearch(w.Title))
-                    .Where(k => k.Length > 0)
-                    .ToHashSet(StringComparer.Ordinal);
+                entry.ExistingKeys = TitleKeys(entry.Existing.Select(w => w.Title));
             }
 
             // Phase D: Unlocked metadata preview + Spotify ID resolution + concurrent Deezer ISRC lookups.
@@ -718,13 +679,7 @@ public sealed class ArtistReleaseQueuer(
                             continue;
                         }
 
-                        var tracked = db.Entry(item);
-                        tracked.Property(w => w.Status).OriginalValue = current.Status;
-                        tracked.Property(w => w.Status).CurrentValue = current.Status;
-                        tracked.Property(w => w.Status).IsModified = false;
-                        tracked.Property(w => w.NextAttemptAtUtc).OriginalValue = current.NextAttemptAtUtc;
-                        tracked.Property(w => w.NextAttemptAtUtc).CurrentValue = current.NextAttemptAtUtc;
-                        tracked.Property(w => w.NextAttemptAtUtc).IsModified = false;
+                        RefreshStatus(item, current.Status, current.NextAttemptAtUtc);
                     }
                 }
             }
@@ -820,24 +775,9 @@ public sealed class ArtistReleaseQueuer(
                         if (ClaimKey(trackArtist, track.Title) is { } claim) claims.Tracks.Add(claim);
                         var usableDeezerId = deezerId is not null && claims.DeezerIds.Add(deezerId) ? deezerId : null;
                         var usableSpotifyId = entry.SpotifyIds.TryGetValue(track.Id, out var sid) && claims.SpotifyIds.Add(sid) ? sid : null;
-                        db.WishlistItems.Add(new WishlistItem
-                        {
-                            OwnerUserId = ownerId,
-                            WishlistSourceId = null,
-                            Origin = origin,
-                            CanonicalAlbumId = entry.CanonicalId,
-                            Title = track.Title!.Truncate(512),
-                            Artist = trackArtist.Truncate(512),
-                            Album = entry.AlbumTitle,
-                            DurationMs = track.DurationMs ?? 0,
-                            AlbumArt = entry.Canonical!.CoverArtUrl.Truncate(1024),
-                            SpotifyTrackId = usableSpotifyId,
-                            DeezerTrackId = usableDeezerId,
-                            Isrc = usableDeezerId is not null ? windowIsrcs.GetValueOrDefault(usableDeezerId) : null,
-                            Status = WishlistItemStatus.Pending,
-                            CreatedAtUtc = now,
-                            UpdatedAtUtc = now,
-                        });
+                        db.WishlistItems.Add(NewItem(
+                            ownerId, origin, entry.CanonicalId, entry.AlbumTitle, entry.Canonical!.CoverArtUrl, track, trackArtist,
+                            usableSpotifyId, usableDeezerId, usableDeezerId is not null ? windowIsrcs.GetValueOrDefault(usableDeezerId) : null, now));
                     }
                 }
 
@@ -1223,6 +1163,55 @@ public sealed class ArtistReleaseQueuer(
 
         return found;
     }
+
+    private static HashSet<string> TitleKeys(IEnumerable<string?> titles) =>
+        titles.Select(TitleNormalizer.NormalizeForSearch).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
+
+    private static List<OwnedTrackInfo> OwnedOn(IEnumerable<ArtistSongFacts> artistSongs, string albumKey) =>
+        artistSongs
+            .Where(s => TitleNormalizer.NormalizeForSearch(s.Album) == albumKey)
+            .Select(s => new OwnedTrackInfo(s.Id, s.MusicBrainzId, s.DiscNumber, s.TrackNumber, s.Title))
+            .ToList();
+
+    private static Dictionary<string, DeezerAlbumTrackItem> ByTitle(IEnumerable<DeezerAlbumTrackItem> tracks) =>
+        tracks
+            .Where(t => !string.IsNullOrWhiteSpace(t.Title))
+            .GroupBy(t => TitleNormalizer.NormalizeForSearch(t.Title))
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+    /// <summary>Gives a tracked item the status the database holds now, without marking it changed.</summary>
+    private void RefreshStatus(WishlistItem item, WishlistItemStatus status, DateTime? nextAttemptAtUtc)
+    {
+        var tracked = db.Entry(item);
+        tracked.Property(w => w.Status).OriginalValue = status;
+        tracked.Property(w => w.Status).CurrentValue = status;
+        tracked.Property(w => w.Status).IsModified = false;
+        tracked.Property(w => w.NextAttemptAtUtc).OriginalValue = nextAttemptAtUtc;
+        tracked.Property(w => w.NextAttemptAtUtc).CurrentValue = nextAttemptAtUtc;
+        tracked.Property(w => w.NextAttemptAtUtc).IsModified = false;
+    }
+
+    private static WishlistItem NewItem(
+        Guid ownerId, WishlistItemOrigin origin, int? canonicalAlbumId, string? albumTitle, string? coverArtUrl,
+        CanonicalAlbumTrack track, string trackArtist, string? spotifyTrackId, string? deezerTrackId, string? isrc,
+        DateTime now) => new()
+        {
+            OwnerUserId = ownerId,
+            WishlistSourceId = null,
+            Origin = origin,
+            CanonicalAlbumId = canonicalAlbumId,
+            Title = track.Title!.Truncate(512),
+            Artist = trackArtist.Truncate(512),
+            Album = albumTitle,
+            DurationMs = track.DurationMs ?? 0,
+            AlbumArt = coverArtUrl.Truncate(1024),
+            SpotifyTrackId = spotifyTrackId,
+            DeezerTrackId = deezerTrackId,
+            Isrc = isrc,
+            Status = WishlistItemStatus.Pending,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        };
 
     private static (string, string)? ClaimKey(string? artist, string? title)
     {

@@ -58,6 +58,20 @@ public static class PlaylistTracks
         return result;
     }
 
+    /// <summary>Each smart playlist's song ids in evaluated order; none when its rules cannot be read.</summary>
+    private static Dictionary<int, T> EvaluateSmart<T>(
+        IReadOnlyList<SmartTrackRow> candidates,
+        IReadOnlyCollection<Playlist> smartPlaylists,
+        Func<IReadOnlyList<int>, T> project)
+    {
+        var utcNow = DateTime.UtcNow;
+        return smartPlaylists.ToDictionary(
+            p => p.Id,
+            p => project(SmartPlaylistSerializer.TryDeserialize(p.SmartRulesJson) is { } rules
+                ? SmartPlaylistEvaluator.Evaluate(candidates, rules, utcNow, sampleLimit: 0).SongIds
+                : []));
+    }
+
     /// <summary>
     /// Evaluates smart playlists against the caller's <see cref="ILibraryScope"/> in one shared
     /// library read, merging <see cref="SongMetadata"/> listening columns for owned songs with
@@ -70,23 +84,10 @@ public static class PlaylistTracks
         IReadOnlyCollection<Playlist> smartPlaylists,
         CancellationToken ct)
     {
-        var result = new Dictionary<int, ResolvedPlaylistTracks>(smartPlaylists.Count);
-        if (smartPlaylists.Count == 0) return result;
+        if (smartPlaylists.Count == 0) return [];
 
         var candidates = await SmartPlaylistEvaluator.LoadCandidatesForScopeAsync(db, scope, callerId, ct);
-        var utcNow = DateTime.UtcNow;
-        foreach (var playlist in smartPlaylists)
-        {
-            var rules = SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson);
-            if (rules is null)
-            {
-                result[playlist.Id] = new ResolvedPlaylistTracks([], [], 0);
-                continue;
-            }
-            var evaluated = SmartPlaylistEvaluator.Evaluate(candidates, rules, utcNow, sampleLimit: 0);
-            result[playlist.Id] = new ResolvedPlaylistTracks(evaluated.SongIds, [], 0);
-        }
-        return result;
+        return EvaluateSmart(candidates, smartPlaylists, ids => new ResolvedPlaylistTracks(ids, [], 0));
     }
 
     /// <summary>
@@ -99,25 +100,10 @@ public static class PlaylistTracks
         IReadOnlyCollection<Playlist> smartPlaylists,
         CancellationToken ct)
     {
-        var result = new Dictionary<int, List<PlaylistTrackRef>>(smartPlaylists.Count);
-        if (smartPlaylists.Count == 0) return result;
+        if (smartPlaylists.Count == 0) return [];
 
         var candidates = await SmartPlaylistEvaluator.LoadCandidatesForOwnerAsync(db, ownerId, ct);
-        var utcNow = DateTime.UtcNow;
-        foreach (var playlist in smartPlaylists)
-        {
-            var rules = SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson);
-            if (rules is null)
-            {
-                result[playlist.Id] = [];
-                continue;
-            }
-            var evaluated = SmartPlaylistEvaluator.Evaluate(candidates, rules, utcNow, sampleLimit: 0);
-            result[playlist.Id] = evaluated.SongIds
-                .Select(id => new PlaylistTrackRef(id, FromSource: false))
-                .ToList();
-        }
-        return result;
+        return EvaluateSmart(candidates, smartPlaylists, ids => ids.Select(id => new PlaylistTrackRef(id, FromSource: false)).ToList());
     }
 
     /// <summary>

@@ -112,20 +112,8 @@ public class QualityUpgradeBackgroundService(
     {
         while (!ct.IsCancellationRequested)
         {
-            try
-            {
-                using var scope = scopeFactory.CreateScope();
-                var merge = scope.ServiceProvider.GetRequiredService<UpgradeMergeService>();
-                await merge.SweepAsync(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
+            if (!await RunSweepAsync<UpgradeMergeService>("Upgrade merge", (sweep, token) => sweep.SweepAsync(token), ct))
                 return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Upgrade merge sweep failed");
-            }
 
             if (!await BackgroundDelay.DelayAsync(MergeSweepInterval, ct))
                 return;
@@ -144,55 +132,41 @@ public class QualityUpgradeBackgroundService(
     {
         while (!ct.IsCancellationRequested)
         {
-            try
-            {
-                // Before the quality sweep: a song with a request is left alone, and a better copy of the
-                // clean edit is not worth fetching while the original is being looked for.
-                using var scope = scopeFactory.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<ExplicitUpgradeSweep>().SweepAsync(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
+            // Before the quality sweep: a song with a request is left alone, and a better copy of the
+            // clean edit is not worth fetching while the original is being looked for.
+            if (!await RunSweepAsync<ExplicitUpgradeSweep>("Explicit upgrade", (sweep, token) => sweep.SweepAsync(token), ct))
                 return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Explicit upgrade sweep failed");
-            }
 
-            try
-            {
-                using var scope = scopeFactory.CreateScope();
-                var sweep = scope.ServiceProvider.GetRequiredService<AutomaticUpgradeSweep>();
-                await sweep.SweepAsync(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
+            if (!await RunSweepAsync<AutomaticUpgradeSweep>("Automatic upgrade", (sweep, token) => sweep.SweepAsync(token), ct))
                 return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Automatic upgrade sweep failed");
-            }
 
-            try
-            {
-                // After the queueing sweep, so a song it just queued is left to its request.
-                using var scope = scopeFactory.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<SharedUpgradeSweep>().SweepAsync(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
+            // After the queueing sweep, so a song it just queued is left to its request.
+            if (!await RunSweepAsync<SharedUpgradeSweep>("Shared upgrade", (sweep, token) => sweep.SweepAsync(token), ct))
                 return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Shared upgrade sweep failed");
-            }
 
             var minutes = Math.Clamp(options.CurrentValue.QualityUpgradeSweepIntervalMinutes, 1, 1440);
             if (!await BackgroundDelay.DelayAsync(TimeSpan.FromMinutes(minutes), ct))
                 return;
         }
+    }
+
+    /// <summary>Runs one sweep in its own scope, logging a failure. False when the app is stopping.</summary>
+    private async Task<bool> RunSweepAsync<T>(string name, Func<T, CancellationToken, Task> sweep, CancellationToken ct)
+        where T : notnull
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            await sweep(scope.ServiceProvider.GetRequiredService<T>(), ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "{Sweep} sweep failed", name);
+        }
+        return true;
     }
 }

@@ -371,19 +371,7 @@ public class MusicVideoProbe(
     {
         if (root.TryGetProperty("thumbnail", out var single) && single.ValueKind == JsonValueKind.String)
             return single.GetString();
-        if (!root.TryGetProperty("thumbnails", out var list) || list.ValueKind != JsonValueKind.Array)
-            return null;
-        string? best = null;
-        var bestWidth = -1;
-        foreach (var thumb in list.EnumerateArray())
-        {
-            if (thumb.ValueKind != JsonValueKind.Object) continue;
-            var url = thumb.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
-            if (url is null) continue;
-            var width = thumb.TryGetProperty("width", out var w) && w.ValueKind == JsonValueKind.Number ? w.GetInt32() : 0;
-            if (width > bestWidth) { best = url; bestWidth = width; }
-        }
-        return best;
+        return MusicVideoDownloader.WidestThumbnail(root);
     }
 
     internal static List<Storyboard> ParseStoryboards(JsonElement formats)

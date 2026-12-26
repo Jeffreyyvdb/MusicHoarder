@@ -119,30 +119,21 @@ public sealed class TranscriptionAudioBudget(
     }
 
     /// <summary>How many requests for <paramref name="purpose"/> were made in the last day.</summary>
-    public async Task<int> CountLastDayAsync(TranscriptionPurpose purpose, CancellationToken ct)
-    {
-        await _gate.WaitAsync(ct);
-        try
-        {
-            var spend = await LoadAsync(ct);
-            Prune(spend, DateTime.UtcNow);
-            return spend.Count(e => e.Purpose == purpose);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+    public async Task<int> CountLastDayAsync(TranscriptionPurpose purpose, CancellationToken ct) =>
+        (await LastDayAsync(purpose, ct)).Count;
 
     /// <summary>How many audio-seconds requests for <paramref name="purpose"/> sent in the last day.</summary>
-    public async Task<double> SecondsLastDayAsync(TranscriptionPurpose purpose, CancellationToken ct)
+    public async Task<double> SecondsLastDayAsync(TranscriptionPurpose purpose, CancellationToken ct) =>
+        (await LastDayAsync(purpose, ct)).Sum(e => e.AudioSeconds);
+
+    private async Task<List<TranscriptionAudioSpend>> LastDayAsync(TranscriptionPurpose purpose, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
             var spend = await LoadAsync(ct);
             Prune(spend, DateTime.UtcNow);
-            return spend.Where(e => e.Purpose == purpose).Sum(e => e.AudioSeconds);
+            return spend.Where(e => e.Purpose == purpose).ToList();
         }
         finally
         {

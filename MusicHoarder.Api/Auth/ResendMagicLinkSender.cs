@@ -43,27 +43,14 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
         }
 
         var minutes = _authOptions.CurrentValue.MagicLinkTtlMinutes;
-        var payload = new
-        {
-            from = opts.FromAddress,
-            to = new[] { user.Email },
-            subject = "Your MusicHoarder sign-in link",
-            text = $"Click to sign in:\n\n{magicLinkUrl}\n\nThis link expires in {minutes} {(minutes == 1 ? "minute" : "minutes")} and can only be used once.",
-        };
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails")
-        {
-            Content = JsonContent.Create(payload),
-        };
-        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", opts.ApiKey);
-
-        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogError("Resend send failed {Status}: {Body}", (int)response.StatusCode, body);
-            throw new InvalidOperationException($"Resend send failed: {(int)response.StatusCode}");
-        }
+        await PostAsync(
+            opts,
+            to: user.Email,
+            subject: "Your MusicHoarder sign-in link",
+            text: $"Click to sign in:\n\n{magicLinkUrl}\n\nThis link expires in {minutes} {(minutes == 1 ? "minute" : "minutes")} and can only be used once.",
+            failure: "Resend send failed",
+            logBody: true,
+            ct).ConfigureAwait(false);
         return LinkDelivery.Email;
     }
 
@@ -78,29 +65,16 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
         }
 
         var inviterName = string.IsNullOrWhiteSpace(inviter.DisplayName) ? "A MusicHoarder user" : inviter.DisplayName;
-        var payload = new
-        {
-            from = opts.FromAddress,
-            to = new[] { inviteeEmail },
-            subject = $"{inviterName} invited you to their MusicHoarder library",
-            text = $"{inviterName} wants to share music with you on MusicHoarder.\n\n" +
+        await PostAsync(
+            opts,
+            to: inviteeEmail,
+            subject: $"{inviterName} invited you to their MusicHoarder library",
+            text: $"{inviterName} wants to share music with you on MusicHoarder.\n\n" +
                    $"Open this link to create your account:\n\n{inviteUrl}\n\n" +
                    "The link can only be used once and expires — if it has, ask for a new one.",
-        };
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails")
-        {
-            Content = JsonContent.Create(payload),
-        };
-        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", opts.ApiKey);
-
-        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogError("Resend invite send failed {Status}: {Body}", (int)response.StatusCode, body);
-            throw new InvalidOperationException($"Resend invite send failed: {(int)response.StatusCode}");
-        }
+            failure: "Resend invite send failed",
+            logBody: true,
+            ct).ConfigureAwait(false);
         return LinkDelivery.Email;
     }
 
@@ -112,31 +86,41 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
             return await _fallback.SendAccountDeletedAsync(userId, email, ct);
         }
 
-        var payload = new
-        {
-            from = opts.FromAddress,
-            to = new[] { email },
-            subject = "Your MusicHoarder account has been deleted",
-            text = "Your MusicHoarder account and its data have been deleted: your email address and name, " +
+        await PostAsync(
+            opts,
+            to: email,
+            subject: "Your MusicHoarder account has been deleted",
+            text: "Your MusicHoarder account and its data have been deleted: your email address and name, " +
                    "ways to sign in, likes, play history, playlists, requests, share links, messages and " +
                    "connected services.\n\n" +
                    "The music files stay on the server, because other people's libraries can use the same files. " +
                    "So does a list of the songs that were in your library, without your name or email address.\n\n" +
                    "This cannot be undone. If you are invited again, you start with a new, empty account.",
-        };
+            failure: "Resend account-deleted send failed",
+            // Not the body: Resend can repeat the address in it, and nothing here may keep that.
+            logBody: false,
+            ct).ConfigureAwait(false);
+        return LinkDelivery.Email;
+    }
 
+    private async Task PostAsync(
+        ResendOptions opts, string to, string subject, string text, string failure, bool logBody, CancellationToken ct)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails")
         {
-            Content = JsonContent.Create(payload),
+            Content = JsonContent.Create(new { from = opts.FromAddress, to = new[] { to }, subject, text }),
         };
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", opts.ApiKey);
 
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
+        if (response.IsSuccessStatusCode)
+            return;
+
+        if (logBody)
         {
-            // Not the body: Resend can repeat the address in it, and nothing here may keep that.
-            throw new InvalidOperationException($"Resend account-deleted send failed: {(int)response.StatusCode}");
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            _logger.LogError("{Failure} {Status}: {Body}", failure, (int)response.StatusCode, body);
         }
-        return LinkDelivery.Email;
+        throw new InvalidOperationException($"{failure}: {(int)response.StatusCode}");
     }
 }
