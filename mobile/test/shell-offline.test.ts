@@ -606,7 +606,7 @@ describe('mobile/www/index.html server verification', () => {
     for (const [value, expectedError] of [
       ['https://example.com/not-a-pairing-link', 'not a valid MusicHoarder pairing link'],
       ['musichoarder://pair?url=http%3A%2F%2Fmusic.example.com&token=bad', 'must use https']
-    ]) {
+    ] as const) {
       const { elements, calls } = await mountShell({
         server: null,
         hasDownloads: false,
