@@ -31,6 +31,14 @@
 #      - `docker/build-push-action` `cache-to` must be omitted/empty or gated on `push` to
 #        `refs/heads/main` (or a non-`pull_request` `if:`) so `pull_request` workflows never
 #        write Buildx caches.
+#   3. Multiple `main` cache writers in `push`-triggered workflows for local cached setup actions
+#      (`./.github/actions/setup-dotnet-cached` and `./.github/actions/setup-bun-cached`):
+#      - Writers are grouped by `(action, runs-on, working-directory)` (defaulting
+#        `working-directory` to `frontend` for `setup-bun-cached`).
+#      - At most one job per group may run in write mode; secondary jobs must set
+#        `read-only-cache: 'true'` so parallel jobs never race to upload partial or duplicate
+#        `main` caches.
+#      - Matrix jobs must set `read-only-cache: 'true'` because parallel shards share one cache key.
 #
 # Usage:
 #   bash scripts/check-workflow-cache-isolation.sh [workflows-dir]
@@ -57,6 +65,7 @@ fail=0
 checked_files=0
 checked_pr_jobs=0
 checked_pr_workflows=0
+checked_push_workflows=0
 
 # shellcheck source=scripts/lib/yaml-text.sh
 # shellcheck disable=SC1091
@@ -262,10 +271,16 @@ check_file() {
   local triggers_workflow_dispatch=0
   local triggers_pull_request_target=0
   local triggers_pull_request=0
+  local triggers_push=0
   local in_jobs=0
   local job_indent=-1
   local job_prop_indent=-1
   local current_job=""
+  local job_runs_on=""
+  local in_runs_on=0
+  local in_strategy=0
+  local strategy_prop_indent=-1
+  local job_has_matrix=0
   local job_checks_out_pr_ref=0
   local in_steps=0
   local step_indent=-1
@@ -285,6 +300,10 @@ check_file() {
   local step_cache_disabled=""
   local step_has_cache_read_only=0
   local step_cache_read_only=""
+  local step_has_read_only_cache=0
+  local step_read_only_cache=""
+  local step_has_working_directory=0
+  local step_working_directory=""
   local in_block_scalar=0
   local block_scalar_indent=-1
   local file_fail=0
@@ -292,6 +311,8 @@ check_file() {
   local job_findings=()
   local file_findings=()
   local pr_workflow_findings=()
+  local push_workflow_findings=()
+  local -A main_cache_writers=()
   local line stripped indent no_comment rhs inner item key val after_dash step_label msg reasons
 
   record_trigger() {
@@ -304,6 +325,9 @@ check_file() {
         ;;
       pull_request)
         triggers_pull_request=1
+        ;;
+      push)
+        triggers_push=1
         ;;
     esac
   }
@@ -330,6 +354,14 @@ check_file() {
       cache-read-only)
         step_has_cache_read_only=1
         step_cache_read_only="$wval"
+        ;;
+      read-only-cache)
+        step_has_read_only_cache=1
+        step_read_only_cache="$wval"
+        ;;
+      working-directory)
+        step_has_working_directory=1
+        step_working_directory="$wval"
         ;;
     esac
   }
@@ -459,6 +491,36 @@ check_file() {
           pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without 'cache-read-only' or 'cache-disabled: true'. Set \"cache-disabled: true\" or \"cache-read-only: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}\" (or 'true') so pull requests do not write Gradle caches.")
         fi
       fi
+    elif [[ "$step_uses" == "./.github/actions/setup-dotnet-cached" || "$step_uses" == "./.github/actions/setup-bun-cached" ]]; then
+      if ! { [ "$step_has_read_only_cache" -eq 1 ] && is_yaml_true "$step_read_only_cache"; } && ! is_pr_only_if "$step_if"; then
+        local runs_on_key="${job_runs_on:-<unspecified>}"
+        local wdir_key=""
+        local group_desc=""
+        if [ "$step_uses" = "./.github/actions/setup-bun-cached" ]; then
+          if [ "$step_has_working_directory" -eq 1 ]; then
+            trim "$step_working_directory"
+            strip_quotes "$REPLY"
+            trim "$REPLY"
+            wdir_key="$REPLY"
+          fi
+          wdir_key="${wdir_key#./}"
+          wdir_key="${wdir_key%/}"
+          if [ -z "$wdir_key" ]; then
+            wdir_key="frontend"
+          fi
+          group_desc="${step_uses} (runs-on: ${runs_on_key}, working-directory: ${wdir_key})"
+        else
+          group_desc="${step_uses} (runs-on: ${runs_on_key})"
+        fi
+        local group_key="${step_uses}|${runs_on_key}|${wdir_key}"
+        if [ "$job_has_matrix" -eq 1 ]; then
+          push_workflow_findings+=("Matrix job '${current_job}' (${step_label}) invokes ${group_desc} in write mode on push to main; parallel matrix shards share one cache key. Set \"read-only-cache: 'true'\" on matrix jobs so only one non-matrix job writes the main cache.")
+        elif [ -n "${main_cache_writers[$group_key]+x}" ]; then
+          push_workflow_findings+=("Job '${current_job}' (${step_label}) duplicates main cache writer '${main_cache_writers[$group_key]}' for ${group_desc}. Set \"read-only-cache: 'true'\" on secondary jobs so only one canonical job writes each main cache key.")
+        else
+          main_cache_writers["$group_key"]="${current_job}"
+        fi
+      fi
     fi
 
     in_step=0
@@ -477,6 +539,10 @@ check_file() {
     step_cache_disabled=""
     step_has_cache_read_only=0
     step_cache_read_only=""
+    step_has_read_only_cache=0
+    step_read_only_cache=""
+    step_has_working_directory=0
+    step_working_directory=""
   }
 
   finalize_job() {
@@ -489,6 +555,11 @@ check_file() {
     fi
     current_job=""
     job_prop_indent=-1
+    job_runs_on=""
+    in_runs_on=0
+    in_strategy=0
+    strategy_prop_indent=-1
+    job_has_matrix=0
     job_checks_out_pr_ref=0
     job_findings=()
     in_steps=0
@@ -580,12 +651,58 @@ check_file() {
               in_steps=0
               step_indent=-1
             fi
+            in_runs_on=0
+            in_strategy=0
+            strategy_prop_indent=-1
             if [[ "$no_comment" =~ ^steps:[[:space:]]*$ ]]; then
               in_steps=1
               step_indent=-1
+            elif [[ "$no_comment" =~ ^runs-on:[[:space:]]*(.*)$ ]]; then
+              trim "${BASH_REMATCH[1]}"
+              strip_quotes "$REPLY"
+              trim "$REPLY"
+              if [ -n "$REPLY" ]; then
+                job_runs_on="$REPLY"
+              else
+                in_runs_on=1
+              fi
+            elif [[ "$no_comment" =~ ^strategy:[[:space:]]*(.*)$ ]]; then
+              trim "${BASH_REMATCH[1]}"
+              if [ -z "$REPLY" ]; then
+                in_strategy=1
+                strategy_prop_indent=-1
+              elif [[ "$REPLY" == *matrix* ]]; then
+                job_has_matrix=1
+              fi
             elif [[ "$no_comment" =~ :[[:space:]]*[\|\>][+-]?[0-9]*$ ]]; then
               in_block_scalar=1
               block_scalar_indent="$indent"
+            fi
+            continue
+          fi
+
+          if [ "$in_runs_on" -eq 1 ]; then
+            if [[ "$no_comment" =~ ^-[[:space:]]*(.+)$ ]]; then
+              trim "${BASH_REMATCH[1]}"
+              strip_quotes "$REPLY"
+              trim "$REPLY"
+              if [ -n "$REPLY" ]; then
+                if [ -n "$job_runs_on" ]; then
+                  job_runs_on="${job_runs_on},${REPLY}"
+                else
+                  job_runs_on="$REPLY"
+                fi
+              fi
+            fi
+            continue
+          fi
+
+          if [ "$in_strategy" -eq 1 ]; then
+            if [ "$strategy_prop_indent" -eq -1 ]; then
+              strategy_prop_indent="$indent"
+            fi
+            if [ "$indent" -eq "$strategy_prop_indent" ] && [[ "$no_comment" =~ ^matrix: ]]; then
+              job_has_matrix=1
             fi
             continue
           fi
@@ -629,7 +746,7 @@ check_file() {
                     trim "${no_comment#*:}"
                     val="$REPLY"
                     if [[ "$val" =~ ^[\|\>][+-]?[0-9]*$ ]]; then
-                      if [ "$key" = "cache-to" ] || [ "$key" = "cache" ] || [ "$key" = "cache-disabled" ] || [ "$key" = "cache-read-only" ]; then
+                      if [ "$key" = "cache-to" ] || [ "$key" = "cache" ] || [ "$key" = "cache-disabled" ] || [ "$key" = "cache-read-only" ] || [ "$key" = "read-only-cache" ] || [ "$key" = "working-directory" ]; then
                         record_with_entry "$key" "<block-scalar>"
                       fi
                       in_block_scalar=1
@@ -737,6 +854,16 @@ check_file() {
     fi
   fi
 
+  if [ "$triggers_push" -eq 1 ]; then
+    checked_push_workflows=$((checked_push_workflows + 1))
+    if [ "${#push_workflow_findings[@]}" -gt 0 ]; then
+      for msg in "${push_workflow_findings[@]}"; do
+        echo "::error file=${rel}::Workflow triggers on push: ${msg}"
+      done
+      file_fail=1
+    fi
+  fi
+
   if [ "$file_fail" -ne 0 ]; then
     fail=1
   fi
@@ -752,4 +879,4 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 echo "workflow cache isolation check passed ✓"
-echo "  - checked ${checked_files} workflows (${checked_pr_jobs} PR-checkout jobs under workflow_dispatch/pull_request_target, ${checked_pr_workflows} pull_request workflows): all Buildx, Bun, .NET, pip, actions/cache, setup-action, and Gradle caches are isolated and gated"
+echo "  - checked ${checked_files} workflows (${checked_pr_jobs} PR-checkout jobs under workflow_dispatch/pull_request_target, ${checked_pr_workflows} pull_request workflows, ${checked_push_workflows} push workflows): all Buildx, Bun, .NET, pip, actions/cache, setup-action, and Gradle caches are isolated and gated"

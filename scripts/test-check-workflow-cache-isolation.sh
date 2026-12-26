@@ -10,6 +10,11 @@
 #   - Properly gated steps, read-only `actions/cache/restore`, setup actions omitting `cache` or
 #     setting `cache: false`, and workflows without `workflow_dispatch`/`pull_request_target`
 #     PR-checkout jobs continue to pass.
+#   - `push`-triggered workflows fail when multiple jobs (or any matrix job) invoke
+#     `./.github/actions/setup-dotnet-cached` or `./.github/actions/setup-bun-cached` in write mode
+#     for the same `(action, runs-on, working-directory)` key, while single writers, `read-only-cache:
+#     'true'` secondary/matrix jobs, distinct `working-directory` values, and distinct `runs-on` OS
+#     targets pass.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -775,6 +780,193 @@ jobs:
         with:
           path: ~/.cache/tool
           key: tool-linux"
+
+# --- Single main cache writer cases (push workflows) ---
+
+# --- Cases that MUST fail ---
+
+run_case "push-duplicate-dotnet-writers" 1 "duplicates main cache writer 'dotnet-checks' for ./.github/actions/setup-dotnet-cached" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  dotnet-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-dotnet-cached
+  invariants:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-dotnet-cached"
+
+run_case "push-duplicate-bun-writers-same-dir" 1 "duplicates main cache writer 'frontend' for ./.github/actions/setup-bun-cached (runs-on: ubuntu-latest, working-directory: frontend)" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+  invariants:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached"
+
+run_case "push-duplicate-bun-writer-read-only-false" 1 "duplicates main cache writer 'frontend' for ./.github/actions/setup-bun-cached" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+  release-dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+          read-only-cache: 'false'"
+
+run_case "push-matrix-dotnet-writer" 1 "Matrix job 'dotnet-tests' (step 'Setup .NET') invokes ./.github/actions/setup-dotnet-cached (runs-on: ubuntu-latest) in write mode" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  dotnet-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet-cached"
+
+run_case "push-matrix-bun-writer" 1 "Matrix job 'web-shards' (step './.github/actions/setup-bun-cached') invokes ./.github/actions/setup-bun-cached (runs-on: ubuntu-latest, working-directory: frontend) in write mode" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  web-shards:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend"
+
+# --- Cases that MUST pass ---
+
+run_case "push-single-main-writer-with-read-only-secondary-and-matrix" 0 "workflow cache isolation check passed" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  dotnet-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-dotnet-cached
+  dotnet-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: 'true'
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+  invariants:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: 'true'
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+          read-only-cache: 'true'"
+
+run_case "push-distinct-bun-working-directories" 0 "workflow cache isolation check passed" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+  perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: perf"
+
+run_case "push-distinct-runs-on-os-targets" 0 "workflow cache isolation check passed" \
+  "name: Mobile
+on:
+  push:
+    branches: [main]
+jobs:
+  ios:
+    runs-on: xcode-27
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: mobile
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: mobile"
+
+run_case "non-push-multiple-setup-writers-allowed" 0 "workflow cache isolation check passed" \
+  "name: Release
+on:
+  workflow_dispatch:
+jobs:
+  build-a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+  build-b:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend"
 
 if [[ "$failed" -ne 0 ]]; then
   echo "Workflow cache isolation regression tests failed: ${failed} failed, ${passed} passed" >&2
