@@ -279,11 +279,20 @@ public static class PlaylistsEndpoints
     {
         var playlist = await db.Playlists
             .AsNoTracking()
-            .Include(p => p.Entries)
             .Include(p => p.Collaborators)
             .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
+        if (!playlist.IsSmart)
+        {
+            playlist.Entries = await db.PlaylistEntries
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(e => e.PlaylistId == playlist.Id)
+                .OrderBy(e => e.Position)
+                .ThenBy(e => e.Id)
+                .ToListAsync(ct);
+        }
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
     }
 

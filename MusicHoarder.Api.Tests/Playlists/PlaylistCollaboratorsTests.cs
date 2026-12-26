@@ -38,8 +38,8 @@ public class PlaylistCollaboratorsTests
                 new CreatePlaylistRequest("Friday Road Trip", []),
                 db, Accessor(Alex), Scope(Alex), OwnerLookup, new LibraryPlaylistExportQueue(), default));
             playlistId = created.Id;
-            Assert.Equal("owner", created.Role);
-            Assert.Equal("Alex", created.OwnerDisplayName);
+            Assert.Null(created.Role);
+            Assert.Null(created.OwnerDisplayName);
             Assert.Null(created.Collaborators);
         }
 
@@ -58,6 +58,8 @@ public class PlaylistCollaboratorsTests
             var afterMaya = Value<PlaylistDto>(await AddCollaborator(
                 playlistId, new AddPlaylistCollaboratorRequest(Maya.Id, "editor"),
                 db, Accessor(Alex), Scope(Alex), default));
+            Assert.Equal("owner", afterMaya.Role);
+            Assert.Equal("Alex", afterMaya.OwnerDisplayName);
             Assert.Single(afterMaya.Collaborators!);
             Assert.Equal("Maya", afterMaya.Collaborators![0].DisplayName);
             Assert.Equal("editor", afterMaya.Collaborators![0].Role);

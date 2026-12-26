@@ -26,7 +26,6 @@ internal static class PlaylistProjection
         var sources = await db.WishlistSources.AsNoTracking().ToDictionaryAsync(s => s.Id, ct);
         var playlists = await db.Playlists
             .AsNoTracking()
-            .Include(p => p.Entries)
             .Include(p => p.Collaborators)
             .ToListAsync(ct);
 
@@ -42,9 +41,25 @@ internal static class PlaylistProjection
                 await InsertMissingSourcePlaylistsAsync(db, userId, missing, ct);
                 playlists = await db.Playlists
                     .AsNoTracking()
-                    .Include(p => p.Entries)
                     .Include(p => p.Collaborators)
                     .ToListAsync(ct);
+            }
+        }
+
+        var regularIds = playlists.Where(p => !p.IsSmart).Select(p => p.Id).ToList();
+        if (regularIds.Count > 0)
+        {
+            var entriesByPlaylist = (await db.PlaylistEntries
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(e => regularIds.Contains(e.PlaylistId))
+                .ToListAsync(ct))
+                .GroupBy(e => e.PlaylistId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var p in playlists)
+            {
+                if (entriesByPlaylist.TryGetValue(p.Id, out var entries))
+                    p.Entries = entries;
             }
         }
 
@@ -120,7 +135,7 @@ internal static class PlaylistProjection
             sources = await LoadSourcesAsync(db, playlists, ct);
         }
         var resolved = await ResolveAsync(db, scope, playlists, ct, sources);
-        var userNames = await LoadUserDisplayNamesAsync(db, playlists, resolved, ct);
+        var userNames = await LoadUserDisplayNamesAsync(db, playlists, resolved, callerId, ct);
         return playlists
             .Select(p => ToDto(
                 p,
@@ -181,12 +196,14 @@ internal static class PlaylistProjection
         MusicHoarderDbContext db,
         IReadOnlyList<Playlist> playlists,
         Dictionary<int, ResolvedPlaylistTracks> resolved,
+        Guid callerId,
         CancellationToken ct)
     {
         var userIds = new HashSet<Guid>();
         foreach (var p in playlists)
         {
-            if (p.OwnerUserId != Guid.Empty)
+            var isCollaborative = IsCollaborativeForCaller(p, callerId);
+            if (isCollaborative && p.OwnerUserId != Guid.Empty)
                 userIds.Add(p.OwnerUserId);
             foreach (var c in p.Collaborators)
             {
@@ -213,6 +230,9 @@ internal static class PlaylistProjection
 
         return users.ToDictionary(u => u.Id, u => FormatDisplayName(u.DisplayName, u.Email));
     }
+
+    private static bool IsCollaborativeForCaller(Playlist playlist, Guid callerId) =>
+        playlist.Collaborators.Count > 0 || (callerId != Guid.Empty && playlist.OwnerUserId != callerId);
 
     internal static string FormatDisplayName(string? displayName, string? email)
     {
@@ -244,8 +264,9 @@ internal static class PlaylistProjection
         Guid callerId,
         Dictionary<Guid, string> userNames)
     {
-        var role = EffectiveRole(playlist, callerId);
-        var ownerDisplayName = userNames.GetValueOrDefault(playlist.OwnerUserId);
+        var isCollaborative = IsCollaborativeForCaller(playlist, callerId);
+        string? role = isCollaborative ? EffectiveRole(playlist, callerId) : null;
+        string? ownerDisplayName = isCollaborative ? userNames.GetValueOrDefault(playlist.OwnerUserId) : null;
         IReadOnlyList<PlaylistCollaboratorDto>? collaborators = playlist.Collaborators.Count == 0
             ? null
             : playlist.Collaborators
