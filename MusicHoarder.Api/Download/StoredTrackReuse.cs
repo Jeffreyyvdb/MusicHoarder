@@ -107,7 +107,8 @@ public sealed class StoredTrackReuse(
                     continue;
                 }
                 var file = new FileInfo(File.Exists(path) ? path : DownloadPublication.HiddenPathFor(path));
-                if (held.Contains(path) || !file.Exists || !assets.TryGetValue(track.AssetId, out var asset))
+                if (held.Contains(path) || !file.Exists || !assets.TryGetValue(track.AssetId, out var asset)
+                    || AudioAssetRegistry.IsDeleteReserved(path))
                     continue;
 
                 var song = await songRows.EnsureAsync(
