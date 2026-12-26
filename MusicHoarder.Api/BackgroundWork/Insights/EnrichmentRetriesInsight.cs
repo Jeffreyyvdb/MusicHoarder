@@ -51,9 +51,6 @@ public sealed class EnrichmentRetriesInsight(
         return new Data(now, enabled, dueSongs, dueAttempts, perDay);
     }
 
-    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => SummarizeAsync(db, ct);
-
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
         => Summarize(await LoadAsync(context, ct));
 

@@ -42,62 +42,17 @@ public sealed class AppleMusicCatalogService(
         if (cache.TryGetValue(cacheKey, out IReadOnlyList<AppleMusicCatalogTrack>? cached) && cached is not null)
             return cached;
 
-        // Inside an active throttle window: bail out without an HTTP call or any delay.
-        var backoffUntil = ITunesThrottle.BackoffUntil;
-        var now = DateTime.UtcNow;
-        if (backoffUntil > now)
-            throw new ProviderRateLimitedException(backoffUntil - now);
-
-        using var lease = await ITunesThrottle.AcquireAsync(opts, ct);
-        if (!lease.IsAcquired)
-        {
-            logger.LogWarning("Apple Music rate limiter could not grant a permit (disposed or canceled)");
-            return [];
-        }
-
         var url = $"{SearchUrl}?term={Uri.EscapeDataString(query)}&entity=song&limit={limit}&country={Uri.EscapeDataString(country)}";
 
-        for (var attempt = 1; attempt <= MaxRetries; attempt++)
+        if (await FetchJsonAsync(url, ct) is not { } json)
+            return [];
+
+        var tracks = ParseSearchResponse(json);
+        cache.Set(cacheKey, tracks, new MemoryCacheEntryOptions
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.TryAddWithoutValidation("User-Agent", "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
-
-            var response = await httpClient.SendAsync(request, ct);
-
-            // iTunes throttles with 403 as well as the standard 429; treat both as rate-limited.
-            if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden)
-            {
-                var retryAfter = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? ITunesThrottle.DefaultBackoff;
-                // Open the shared backoff window so concurrent/subsequent callers short-circuit.
-                ITunesThrottle.ExtendBackoff(retryAfter);
-                logger.LogWarning("Apple Music rate limited ({Status}). Retry after {Delay}s (attempt {Attempt}/{Max})",
-                    (int)response.StatusCode, retryAfter.TotalSeconds, attempt, MaxRetries);
-                if (attempt < MaxRetries && retryAfter <= RetryAfterHeader.MaxInlineWait)
-                {
-                    await Task.Delay(retryAfter, ct);
-                    continue;
-                }
-
-                throw new ProviderRateLimitedException(retryAfter);
-            }
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var body = await response.Content.ReadAsStringAsync(ct);
-                logger.LogWarning("Apple Music search failed: {Status} {Body}", (int)response.StatusCode, body);
-                return [];
-            }
-
-            var json = await response.Content.ReadAsStringAsync(ct);
-            var tracks = ParseSearchResponse(json);
-            cache.Set(cacheKey, tracks, new MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, opts.AppleMusicApiSearchCacheMinutes)),
-            });
-            return tracks;
-        }
-
-        return [];
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, opts.AppleMusicApiSearchCacheMinutes)),
+        });
+        return tracks;
     }
 
     public async Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default)
@@ -217,6 +172,7 @@ public sealed class AppleMusicCatalogService(
     /// <summary>Rate-limited iTunes GET sharing the backoff window; returns the JSON body or null.</summary>
     private async Task<string?> FetchJsonAsync(string url, CancellationToken ct)
     {
+        // Inside an active throttle window: bail out without an HTTP call or any delay.
         var backoffUntil = ITunesThrottle.BackoffUntil;
         var now = DateTime.UtcNow;
         if (backoffUntil > now)
@@ -224,7 +180,10 @@ public sealed class AppleMusicCatalogService(
 
         using var lease = await ITunesThrottle.AcquireAsync(options.Value, ct);
         if (!lease.IsAcquired)
+        {
+            logger.LogWarning("Apple Music rate limiter could not grant a permit (disposed or canceled)");
             return null;
+        }
 
         for (var attempt = 1; attempt <= MaxRetries; attempt++)
         {
@@ -233,10 +192,14 @@ public sealed class AppleMusicCatalogService(
 
             var response = await httpClient.SendAsync(request, ct);
 
+            // iTunes throttles with 403 as well as the standard 429; treat both as rate-limited.
             if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden)
             {
                 var retryAfter = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? ITunesThrottle.DefaultBackoff;
+                // Open the shared backoff window so concurrent/subsequent callers short-circuit.
                 ITunesThrottle.ExtendBackoff(retryAfter);
+                logger.LogWarning("Apple Music rate limited ({Status}). Retry after {Delay}s (attempt {Attempt}/{Max})",
+                    (int)response.StatusCode, retryAfter.TotalSeconds, attempt, MaxRetries);
                 if (attempt < MaxRetries && retryAfter <= RetryAfterHeader.MaxInlineWait)
                 {
                     await Task.Delay(retryAfter, ct);

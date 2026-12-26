@@ -16,16 +16,12 @@ public class HistoryEndpointsTests
     private static HistoryFeedResponse Value(IResult result)
         => (HistoryFeedResponse)((IValueHttpResult)result).Value!;
 
-    /// <summary>The destination-write source alone — what these tests are about.</summary>
-    private static IEnumerable<IActivitySource> WriteSource(MusicHoarderDbContext db)
-        => [new LibraryWriteActivitySource(db)];
-
     private static Task<IResult> Run(
         MusicHoarderDbContext db, DateTime from, DateTime to, string? category = null,
         string? cursor = null, int? take = null, bool? problems = null,
         IEnumerable<IActivitySource>? sources = null)
         => HistoryEndpoints.GetHistory(
-            db, sources ?? WriteSource(db), from, to, artist: null, album: null,
+            db.SameStoreFactory(), sources ?? [new LibraryWriteActivitySource()], from, to, artist: null, album: null,
             category: category, problems: problems, cursor: cursor, take: take, ct: default);
 
     private static SongMetadata AddSong(MusicHoarderDbContext db, int n, string title)
@@ -173,14 +169,13 @@ public class HistoryEndpointsTests
             seed.SaveChanges();
         }
 
-        using var dummy = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = OwnerB }));
         var factoryB = new ScopedMusicHoarderDbContextFactory(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = OwnerB }));
         IActivitySource[] sources =
         [
-            new EnrichmentActivitySource(dummy),
-            new LyricsActivitySource(dummy),
-            new LibraryWriteActivitySource(dummy),
-            new ListeningActivitySource(dummy),
+            new EnrichmentActivitySource(),
+            new LyricsActivitySource(),
+            new LibraryWriteActivitySource(),
+            new ListeningActivitySource(),
         ];
 
         var feed = Value(await HistoryEndpoints.GetHistory(
@@ -276,7 +271,7 @@ public class HistoryEndpointsTests
     public void LibraryWriteActivitySource_declares_written_and_artwork()
     {
         using var db = NewContext();
-        var source = new LibraryWriteActivitySource(db);
+        var source = new LibraryWriteActivitySource();
 
         // It emits cover writes under Artwork as well as Written.
         Assert.Contains(ActivityCategory.Written, source.Categories);
@@ -301,9 +296,6 @@ public class HistoryEndpointsTests
         }
 
         public IReadOnlySet<string> Categories { get; }
-
-        public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-            => throw new NotSupportedException("Expected isolated DbContext overload");
 
         public Task<IReadOnlyList<HistorySummary>> CollectAsync(
             MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)

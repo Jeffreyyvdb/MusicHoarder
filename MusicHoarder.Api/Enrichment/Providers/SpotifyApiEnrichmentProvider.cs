@@ -9,11 +9,9 @@ using MusicHoarder.Api.Spotify;
 namespace MusicHoarder.Api.Enrichment.Providers;
 
 public class SpotifyApiEnrichmentProvider(
-    IServiceScopeFactory scopeFactory,
+    ISpotifyAppCredentialsProvider credentials,
     ISpotifyCatalogSearchService catalogSearch,
-    IOwnerLookupService ownerLookup,
     IOptions<MusicEnricherOptions> options,
-    IOptions<SpotifyOptions> spotifyOptions,
     ILogger<SpotifyApiEnrichmentProvider> logger) : IEnrichmentProvider
 {
     public string Name => "SpotifyAPI";
@@ -24,14 +22,7 @@ public class SpotifyApiEnrichmentProvider(
 
     public async Task<ProviderOutcome> TryEnrichAsync(SongMetadata song, CancellationToken ct = default)
     {
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-        var ownerId = ownerLookup.OwnerUserId;
-        var settings = await db.SpotifySettings
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.OwnerUserId == ownerId, ct);
-        var (clientId, clientSecret) = SpotifyAppCredentialsResolver.Resolve(settings, spotifyOptions.Value);
+        var (clientId, clientSecret) = await credentials.ResolveAsync(ct);
 
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
         {

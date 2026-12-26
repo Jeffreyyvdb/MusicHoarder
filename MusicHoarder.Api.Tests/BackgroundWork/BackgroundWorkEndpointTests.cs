@@ -31,16 +31,15 @@ public class BackgroundWorkEndpointTests
         using var harness = new BackgroundWorkHarness();
         using var scope = harness.Scope();
 
-        var result = await BackgroundWorkEndpoints.GetSummaries(
+        var jobs = (await BackgroundWorkEndpoints.ReadSummariesAsync(
+            scope.ServiceProvider.GetRequiredService<IDbContextFactory<MusicHoarderDbContext>>(),
             scope.ServiceProvider.GetServices<IBackgroundJobInsight>(),
-            NullLogger<IBackgroundJobInsight>.Instance,
-            CancellationToken.None);
+            NullLogger.Instance,
+            CancellationToken.None)).Select(r => r.Summary).ToList();
 
-        using var doc = await Read(result);
-        var jobs = doc.RootElement.GetProperty("jobs").EnumerateArray().ToList();
-        Assert.Equal(BackgroundJobIds.All, jobs.Select(j => j.GetProperty("id").GetString()));
-        Assert.All(jobs, j => Assert.Equal(14, j.GetProperty("trend").GetArrayLength()));
-        Assert.All(jobs, j => Assert.False(string.IsNullOrWhiteSpace(j.GetProperty("stateLabel").GetString())));
+        Assert.Equal(BackgroundJobIds.All, jobs.Select(j => j.Id));
+        Assert.All(jobs, j => Assert.Equal(14, j.Trend.Count));
+        Assert.All(jobs, j => Assert.False(string.IsNullOrWhiteSpace(j.StateLabel)));
     }
 
     [Theory]
@@ -71,7 +70,7 @@ public class BackgroundWorkEndpointTests
     private sealed class Broken(string id) : IBackgroundJobInsight
     {
         public string Id => id;
-        public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct) => throw new InvalidOperationException("boom");
+        public Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct) => throw new InvalidOperationException("boom");
         public Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct) => throw new InvalidOperationException("boom");
     }
 
@@ -80,9 +79,6 @@ public class BackgroundWorkEndpointTests
         Func<MusicHoarderDbContext, CancellationToken, Task<BackgroundJobSummaryDto>> run) : IBackgroundJobInsight
     {
         public string Id => id;
-
-        public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-            => throw new NotSupportedException("Expected isolated DbContext overload");
 
         public Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct)
             => run(db, ct);

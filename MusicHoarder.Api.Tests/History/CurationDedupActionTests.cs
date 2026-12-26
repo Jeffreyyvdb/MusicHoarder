@@ -29,7 +29,7 @@ public class CurationDedupActionTests
         var history = new StubDedupHistory(new DedupActionSummary(
             source, Now.AddHours(-1), Now.AddHours(-1).Ticks, 2, 2, [], Reverted: false, Revertible: true));
 
-        var entry = Assert.Single(await new CurationActivitySource(db, history).CollectAsync(Window, default));
+        var entry = Assert.Single(await new CurationActivitySource(history).CollectAsync(db, Window, default));
         Assert.Equal(kind, entry.Kind);
         Assert.StartsWith(label + " — ", entry.Headline);
     }
@@ -68,7 +68,7 @@ public class CurationDedupActionTests
         await db.SaveChangesAsync();
 
         var history = new DedupActionHistoryService(db, NullLogger<DedupActionHistoryService>.Instance);
-        var entries = await new CurationActivitySource(db, history).CollectAsync(window, default);
+        var entries = await new CurationActivitySource(history).CollectAsync(db, window, default);
 
         Assert.All(entries, e => Assert.Equal("album-healed", e.Kind));
         Assert.Equal([Now.AddDays(-6), Now.AddDays(-7), Now.AddDays(-8)], entries.Select(e => e.LatestWrittenAtUtc));

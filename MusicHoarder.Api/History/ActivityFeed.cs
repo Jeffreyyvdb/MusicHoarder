@@ -86,17 +86,13 @@ public interface IActivitySource
     /// </summary>
     IReadOnlySet<string> Categories { get; }
 
-    /// <summary>Every entry this source can find in the window, using its constructor-injected context.</summary>
-    Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct);
-
     /// <summary>
     /// Every entry this source can find in the window using a caller-supplied isolated
     /// <see cref="MusicHoarderDbContext"/> so multiple sources can execute concurrently without
     /// sharing a single context instance.
     /// </summary>
     Task<IReadOnlyList<HistorySummary>> CollectAsync(
-        MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
-        => CollectAsync(window, ct);
+        MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct);
 }
 
 /// <summary>One track-level occurrence, before it is grouped into a feed entry.</summary>

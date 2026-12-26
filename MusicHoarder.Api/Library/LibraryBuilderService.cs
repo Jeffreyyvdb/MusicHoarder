@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Common;
 using System.IO.Abstractions;
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
@@ -204,7 +206,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         var artists = MusicHoarder.Api.Metadata.MultiValue.Split(song.Artists);
         if (artists.Length == 0 && song.Artist?.Contains(';') == true)
         {
-            artists = SplitOnSemicolon(song.Artist);
+            artists = MultiValue.Split(song.Artist);
         }
 
         var releaseTypes = MusicHoarder.Api.Metadata.MultiValue.Split(albumIdentity.ReleaseTypes);
@@ -397,32 +399,13 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
     /// </summary>
     internal static string? BuildDisplayArtist(string? artist)
     {
-        var parts = SplitOnSemicolon(artist);
+        var parts = MultiValue.Split(artist);
         return parts.Length switch
         {
             0 => null,
             1 => parts[0],
             _ => string.Join(", ", parts[..^1]) + " & " + parts[^1],
         };
-    }
-
-    private static string[] SplitOnSemicolon(string? artist)
-    {
-        var normalized = artist.TrimToNull();
-        if (normalized is null)
-        {
-            return [];
-        }
-
-        if (normalized.Contains(';'))
-        {
-            return normalized
-                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(v => !string.IsNullOrWhiteSpace(v))
-                .ToArray();
-        }
-
-        return [normalized];
     }
 
     private static string[] BuildAlbumArtistArray(string? albumArtist, string? artist)
@@ -537,7 +520,7 @@ public class LibraryBuilderService(
             {
                 // Best copy for this exact destination path wins the file; rank as the position guard does.
                 var ranked = byPath
-                    .OrderByDescending(x => IDuplicateDetectionService.QualityScore(x.Song))
+                    .OrderByDescending(x => AudioQuality.Score(x.Song))
                     .ThenByDescending(x => x.Song.FileSizeBytes)
                     .ThenBy(x => x.Song.Id)
                     .ToList();
@@ -835,7 +818,7 @@ public class LibraryBuilderService(
         foreach (var group in guarded.GroupBy(c => PositionKey(c.Song.OwnerUserId, c.FolderKey, c.Song.DiscNumber, c.Song.TrackNumber!.Value)))
         {
             var ranked = group
-                .OrderByDescending(c => IDuplicateDetectionService.QualityScore(c.Song))
+                .OrderByDescending(c => AudioQuality.Score(c.Song))
                 .ThenByDescending(c => c.Song.FileSizeBytes)
                 .ThenBy(c => c.Song.Id)
                 .ToList();
@@ -1495,7 +1478,7 @@ public class LibraryBuilderService(
                     payload.MusicBrainzReleaseId, payload.MusicBrainzReleaseGroupId,
                     payload.AlbumArtist, payload.Album, payload.SpotifyId);
                 var result = await albumCoverWriter.WriteIfMissingAsync(
-                    entry.Key, payload.SourcePath, externalQuery, token);
+                    entry.Key, payload.SourcePath, externalQuery, ct: token);
                 if (!result.Written)
                 {
                     return;
@@ -1711,31 +1694,14 @@ public class LibraryBuilderService(
         var canonicalPath = fileSystem.Path.GetFullPath(destinationPath);
         var semaphore = destinationLocks.GetOrAdd(canonicalPath, static _ => new SemaphoreSlim(1, 1));
         await semaphore.WaitAsync(ct);
-        return new DestinationLockReleaser(semaphore);
+        return new SemaphoreRelease(semaphore);
     }
 
     private IDisposable? TryAcquireDestinationLock(string destinationPath)
     {
         var canonicalPath = fileSystem.Path.GetFullPath(destinationPath);
         var semaphore = destinationLocks.GetOrAdd(canonicalPath, static _ => new SemaphoreSlim(1, 1));
-        return semaphore.Wait(0) ? new DestinationLockReleaser(semaphore) : null;
-    }
-
-    private sealed class DestinationLockReleaser(SemaphoreSlim semaphore) : IDisposable
-    {
-        private readonly SemaphoreSlim semaphore = semaphore;
-        private bool disposed;
-
-        public void Dispose()
-        {
-            if (disposed)
-            {
-                return;
-            }
-
-            disposed = true;
-            semaphore.Release();
-        }
+        return semaphore.Wait(0) ? new SemaphoreRelease(semaphore) : null;
     }
 
     private string? ResolveCurrentManagedPath(SongMetadata song, string desiredPath, string legacyPath)

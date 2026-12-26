@@ -32,46 +32,28 @@ public interface IAlbumCoverWriter
     /// already has a <c>cover/folder/front.*</c> image. When the source files carry no art it falls back
     /// to fetching a cover from external providers using <paramref name="externalQuery"/> (skipped when
     /// null or when external fetching is disabled). Best-effort: failures are logged, not thrown.
+    /// <paramref name="destinationVerified"/> skips re-checking the folder when the caller already found
+    /// that it exists and has no cover on disk.
     /// </summary>
     Task<AlbumCoverWriteResult> WriteIfMissingAsync(
         string destinationDirectory,
         string sourceAudioPath,
         ExternalCoverArtQuery? externalQuery,
+        bool destinationVerified = false,
         CancellationToken ct = default);
-
-    /// <summary>
-    /// Overload that lets callers (such as the cover sweep) skip re-checking the destination folder
-    /// when they already verified it exists and has no cover on disk.
-    /// </summary>
-    Task<AlbumCoverWriteResult> WriteIfMissingAsync(
-        string destinationDirectory,
-        string sourceAudioPath,
-        ExternalCoverArtQuery? externalQuery,
-        bool destinationVerified,
-        CancellationToken ct = default)
-        => WriteIfMissingAsync(destinationDirectory, sourceAudioPath, externalQuery, ct);
 
     /// <summary>
     /// Replaces an existing destination folder cover with Spotify's official album cover when Spotify
     /// has a verified match. Leaves existing cover files untouched when Spotify is disabled,
     /// unconfigured, errors, or has no match; removes stale <c>cover.&lt;ext&gt;</c> siblings when the
-    /// format changes so an old file cannot shadow the new cover.
+    /// format changes so an old file cannot shadow the new cover. <paramref name="destinationVerified"/>
+    /// skips re-checking that the folder exists.
     /// </summary>
     Task<AlbumCoverWriteResult> ReplaceWithSpotifyAsync(
         string destinationDirectory,
         ExternalCoverArtQuery externalQuery,
+        bool destinationVerified = false,
         CancellationToken ct = default);
-
-    /// <summary>
-    /// Overload that lets callers skip re-checking <paramref name="destinationDirectory"/> existence
-    /// when they already verified the folder on disk.
-    /// </summary>
-    Task<AlbumCoverWriteResult> ReplaceWithSpotifyAsync(
-        string destinationDirectory,
-        ExternalCoverArtQuery externalQuery,
-        bool destinationVerified,
-        CancellationToken ct = default)
-        => ReplaceWithSpotifyAsync(destinationDirectory, externalQuery, ct);
 
     /// <summary>
     /// Writes a user-uploaded custom cover image as <c>cover.&lt;ext&gt;</c> into
@@ -96,18 +78,11 @@ public class AlbumCoverWriter(
     ILogger<AlbumCoverWriter> logger,
     IProviderRegistry? providerRegistry = null) : IAlbumCoverWriter
 {
-    public Task<AlbumCoverWriteResult> WriteIfMissingAsync(
-        string destinationDirectory,
-        string sourceAudioPath,
-        ExternalCoverArtQuery? externalQuery,
-        CancellationToken ct = default)
-        => WriteIfMissingAsync(destinationDirectory, sourceAudioPath, externalQuery, destinationVerified: false, ct);
-
     public async Task<AlbumCoverWriteResult> WriteIfMissingAsync(
         string destinationDirectory,
         string sourceAudioPath,
         ExternalCoverArtQuery? externalQuery,
-        bool destinationVerified,
+        bool destinationVerified = false,
         CancellationToken ct = default)
     {
         try
@@ -162,16 +137,10 @@ public class AlbumCoverWriter(
         }
     }
 
-    public Task<AlbumCoverWriteResult> ReplaceWithSpotifyAsync(
-        string destinationDirectory,
-        ExternalCoverArtQuery externalQuery,
-        CancellationToken ct = default)
-        => ReplaceWithSpotifyAsync(destinationDirectory, externalQuery, destinationVerified: false, ct);
-
     public async Task<AlbumCoverWriteResult> ReplaceWithSpotifyAsync(
         string destinationDirectory,
         ExternalCoverArtQuery externalQuery,
-        bool destinationVerified,
+        bool destinationVerified = false,
         CancellationToken ct = default)
     {
         try

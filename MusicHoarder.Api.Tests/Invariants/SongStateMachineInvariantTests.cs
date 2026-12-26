@@ -1,4 +1,5 @@
 using System.Reflection;
+using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using Xunit.Abstractions;
@@ -42,11 +43,11 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
         Isrc = "TAGISRC", Fingerprint = "fp", DurationSeconds = 200,
     };
 
-    private static readonly EnrichmentMatchData MatchA = new(
+    private static readonly EnrichmentProviderResult MatchA = new(
         "Match Artist", "Match Artist", "Match Title", 2010, 3, "mbid-a", "rel-a", "sp-a", "ac-a", "ISRCA",
-        "SpotifyAPI", 0.95, null, EnrichmentStatus.Matched, Album: "Match Album", Genre: "Pop");
+        "SpotifyAPI", 0.95, [], EnrichmentStatus.Matched, Album: "Match Album", Genre: "Pop");
 
-    private static readonly EnrichmentMatchData MatchB = MatchA with
+    private static readonly EnrichmentProviderResult MatchB = MatchA with
     {
         Album = "Other Album",
         MusicBrainzReleaseId = "rel-b",

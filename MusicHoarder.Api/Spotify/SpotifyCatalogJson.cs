@@ -72,24 +72,7 @@ internal static class SpotifyCatalogJson
     }
 
     /// <summary>The first string id among a <c>type=album</c> search body's hits.</summary>
-    internal static string? ParseFirstAlbumId(string json)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("albums", out var albums) &&
-                albums.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in items.EnumerateArray())
-                {
-                    if (item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
-                        return id.GetString();
-                }
-            }
-        }
-        catch (JsonException) { /* fall through */ }
-        return null;
-    }
+    internal static string? ParseFirstAlbumId(string json) => ParseFirstId(json, "albums");
 
     /// <summary>A <c>type=album</c> search body's hits, each with its first named artist.</summary>
     internal static IReadOnlyList<SpotifyAlbumCandidate> ParseAlbumCandidates(string json)
@@ -190,13 +173,15 @@ internal static class SpotifyCatalogJson
     }
 
     /// <summary>The first string id among a <c>type=track</c> search body's hits (the ISRC lookup).</summary>
-    internal static string? ParseFirstTrackId(string json)
+    internal static string? ParseFirstTrackId(string json) => ParseFirstId(json, "tracks");
+
+    private static string? ParseFirstId(string json, string section)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("tracks", out var tracks) &&
-                tracks.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            if (doc.RootElement.TryGetProperty(section, out var hits) &&
+                hits.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in items.EnumerateArray())
                 {

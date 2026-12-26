@@ -63,7 +63,7 @@ public class ActivitySourceTests
             NewWishlistItem(filled.Id, WishlistItemOrigin.AlbumCompletion, null));
         db.SaveChanges();
 
-        var entries = await new AcquisitionActivitySource(db).CollectAsync(Window, default);
+        var entries = await new AcquisitionActivitySource().CollectAsync(db, Window, default);
 
         var kinds = entries.Select(e => e.Kind).ToList();
         Assert.Contains("scanned-in", kinds);
@@ -89,7 +89,7 @@ public class ActivitySourceTests
         db.SaveChanges();
 
         var entry = Assert.Single(
-            await new AcquisitionActivitySource(db).CollectAsync(Window, default),
+            await new AcquisitionActivitySource().CollectAsync(db, Window, default),
             e => e.Kind == "upgrade-applied");
         Assert.Contains("Runaway", entry.Headline);
         Assert.Contains("FLAC", entry.Detail);
@@ -116,7 +116,7 @@ public class ActivitySourceTests
         db.SaveChanges();
 
         var entry = Assert.Single(
-            await new AcquisitionActivitySource(db).CollectAsync(Window, default),
+            await new AcquisitionActivitySource().CollectAsync(db, Window, default),
             e => e.Kind == "album-completion");
         Assert.Contains("4 missing tracks", entry.Headline);
         Assert.Contains("10 of 14", entry.Detail);
@@ -145,7 +145,7 @@ public class ActivitySourceTests
         byHand.ManuallyApprovedAtUtc = Now.AddHours(-1);
         db.SaveChanges();
 
-        var entries = await new EnrichmentActivitySource(db).CollectAsync(Window, default);
+        var entries = await new EnrichmentActivitySource().CollectAsync(db, Window, default);
 
         var matched = Assert.Single(entries, e => e.Kind == "matched");
         Assert.Equal(1, matched.TrackCount);
@@ -164,7 +164,7 @@ public class ActivitySourceTests
         db.SaveChanges();
 
         var entry = Assert.Single(
-            await new EnrichmentActivitySource(db).CollectAsync(Window, default),
+            await new EnrichmentActivitySource().CollectAsync(db, Window, default),
             e => e.Kind == "needs-review");
         Assert.Equal(ActivityTint.Warn, entry.Tint);
     }
@@ -182,7 +182,7 @@ public class ActivitySourceTests
         db.SaveChanges();
 
         var entry = Assert.Single(
-            await new LyricsActivitySource(db).CollectAsync(Window, default),
+            await new LyricsActivitySource().CollectAsync(db, Window, default),
             e => e.Kind == "lyrics-added");
         Assert.Contains("synced lyrics", entry.Headline);
         Assert.Contains("LRCLIB", entry.Detail);
@@ -211,7 +211,7 @@ public class ActivitySourceTests
         missing.LyricsLastAttemptedAtUtc = Now.AddHours(-1);
         db.SaveChanges();
 
-        var entries = await new LyricsActivitySource(db).CollectAsync(Window, default);
+        var entries = await new LyricsActivitySource().CollectAsync(db, Window, default);
 
         string DetailFor(string album) =>
             Assert.Single(entries, e => e.Kind == "lyrics-added" && e.Headline.Contains(album)).Detail!;
@@ -236,7 +236,7 @@ public class ActivitySourceTests
         db.SaveChanges();
 
         var entry = Assert.Single(
-            await new LyricsActivitySource(db).CollectAsync(Window, default),
+            await new LyricsActivitySource().CollectAsync(db, Window, default),
             e => e.Kind == "lyrics-timing-fixed");
         Assert.Contains("2.4s", entry.Detail);
         Assert.Contains("AI Enhanced", entry.Detail);
@@ -258,7 +258,7 @@ public class ActivitySourceTests
         enhanced.TranscribedSyncedLyrics = "[00:01.00]official words";
         db.SaveChanges();
 
-        var entries = await new LyricsActivitySource(db).CollectAsync(Window, default);
+        var entries = await new LyricsActivitySource().CollectAsync(db, Window, default);
 
         Assert.Contains("AI Generated", Assert.Single(entries, e => e.Kind == "lyrics-transcribed").Detail);
         Assert.Contains("AI Enhanced", Assert.Single(entries, e => e.Kind == "lyrics-realigned").Detail);
@@ -274,7 +274,7 @@ public class ActivitySourceTests
         song.TranscribedAtUtc = Now.AddHours(-1);
         db.SaveChanges();
 
-        var entries = await new LyricsActivitySource(db).CollectAsync(Window, default);
+        var entries = await new LyricsActivitySource().CollectAsync(db, Window, default);
 
         var entry = Assert.Single(entries, e => e.Kind == "lyrics-instrumental");
         Assert.Contains("no singing", entry.Headline);
@@ -298,7 +298,7 @@ public class ActivitySourceTests
             song.ApplyLyricsResult(null, "official words", instrumental: false);
         db.SaveChanges();
 
-        var entries = await new LyricsActivitySource(db).CollectAsync(Window, default);
+        var entries = await new LyricsActivitySource().CollectAsync(db, Window, default);
 
         Assert.DoesNotContain(entries, e => e.Kind is "lyrics-transcribed" or "lyrics-realigned"
             || (e.Kind == "lyrics-instrumental" && e.Headline.Contains("no singing")));
@@ -324,7 +324,7 @@ public class ActivitySourceTests
             });
         db.SaveChanges();
 
-        var entries = await new MusicVideoActivitySource(db).CollectAsync(Window, default);
+        var entries = await new MusicVideoActivitySource().CollectAsync(db, Window, default);
 
         Assert.StartsWith(MusicVideoActivitySource.PickedAutomatically, entries.Single(e => e.SongId == picked.Id).Detail);
         Assert.DoesNotContain(MusicVideoActivitySource.PickedAutomatically, entries.Single(e => e.SongId == chosen.Id).Detail);
@@ -341,7 +341,7 @@ public class ActivitySourceTests
         });
         db.SaveChanges();
 
-        Assert.Empty(await new MusicVideoActivitySource(db).CollectAsync(Window, default));
+        Assert.Empty(await new MusicVideoActivitySource().CollectAsync(db, Window, default));
     }
 
     // --- Listening ---------------------------------------------------------------------------
@@ -358,7 +358,7 @@ public class ActivitySourceTests
         db.SaveChanges();
 
         var entry = Assert.Single(
-            await new ListeningActivitySource(db).CollectAsync(Window, default),
+            await new ListeningActivitySource().CollectAsync(db, Window, default),
             e => e.Kind == "liked");
         Assert.Equal(3, entry.TrackCount);
         Assert.Contains("3 tracks", entry.Headline);
@@ -385,7 +385,7 @@ public class ActivitySourceTests
             });
         db.SaveChanges();
 
-        var entries = await new SyncActivitySource(db).CollectAsync(Window, default);
+        var entries = await new SyncActivitySource().CollectAsync(db, Window, default);
 
         Assert.Contains(entries, e => e.Kind == "synced");
         var failed = Assert.Single(entries, e => e.Kind == "sync-failed");
@@ -413,7 +413,7 @@ public class ActivitySourceTests
         });
         db.SaveChanges();
 
-        var entries = await new CurationActivitySource(db, new CurationDedupActionTests.StubDedupHistory()).CollectAsync(Window, default);
+        var entries = await new CurationActivitySource(new CurationDedupActionTests.StubDedupHistory()).CollectAsync(db, Window, default);
 
         Assert.Contains(entries, e => e.Kind == "track-removed");
         Assert.Contains(entries, e => e.Kind == "graded");
@@ -431,7 +431,7 @@ public class ActivitySourceTests
             totalDiscovered: 9000));
         db.SaveChanges();
 
-        var entry = Assert.Single(await new PipelineActivitySource(db).CollectAsync(Window, default));
+        var entry = Assert.Single(await new PipelineActivitySource().CollectAsync(db, Window, default));
         Assert.Equal("scan-completed", entry.Kind);
         Assert.Contains("24 new tracks", entry.Headline);
         Assert.DoesNotContain("9000", entry.Headline);
@@ -447,7 +447,7 @@ public class ActivitySourceTests
         db.IngestRuns.Add(NewRun(IngestRunStatus.Completed, newTracks: 0, newlyBuilt: 40, newReview: 0, totalDiscovered: 9000));
         db.SaveChanges();
 
-        Assert.Empty(await new PipelineActivitySource(db).CollectAsync(Window, default));
+        Assert.Empty(await new PipelineActivitySource().CollectAsync(db, Window, default));
     }
 
     [Fact]
@@ -457,7 +457,7 @@ public class ActivitySourceTests
         db.IngestRuns.Add(NewRun(IngestRunStatus.Completed, newTracks: null, newlyBuilt: null, newReview: null, totalDiscovered: 9000));
         db.SaveChanges();
 
-        Assert.Empty(await new PipelineActivitySource(db).CollectAsync(Window, default));
+        Assert.Empty(await new PipelineActivitySource().CollectAsync(db, Window, default));
     }
 
     [Fact]
@@ -467,7 +467,7 @@ public class ActivitySourceTests
         db.IngestRuns.Add(NewRun(IngestRunStatus.Completed, newTracks: 0, newlyBuilt: 0, newReview: 3));
         db.SaveChanges();
 
-        var entry = Assert.Single(await new PipelineActivitySource(db).CollectAsync(Window, default));
+        var entry = Assert.Single(await new PipelineActivitySource().CollectAsync(db, Window, default));
         Assert.Equal("Pipeline run finished", entry.Headline);
         Assert.Contains("3 to review", entry.Detail);
     }
@@ -479,7 +479,7 @@ public class ActivitySourceTests
         db.IngestRuns.Add(NewRun(IngestRunStatus.Failed, newTracks: 0, newlyBuilt: 0, newReview: 0));
         db.SaveChanges();
 
-        var entry = Assert.Single(await new PipelineActivitySource(db).CollectAsync(Window, default));
+        var entry = Assert.Single(await new PipelineActivitySource().CollectAsync(db, Window, default));
         Assert.Equal("scan-failed", entry.Kind);
     }
 
@@ -502,7 +502,7 @@ public class ActivitySourceTests
             NewSnapshot(Now.AddHours(-2), "2.4.0", "hash-b", """{"providers":{"appleMusic":true}}"""));
         db.SaveChanges();
 
-        var entries = await new PipelineActivitySource(db).CollectAsync(Window, default);
+        var entries = await new PipelineActivitySource().CollectAsync(db, Window, default);
 
         var version = Assert.Single(entries, e => e.Kind == "version-changed");
         Assert.Contains("2.4.0", version.Headline);
@@ -521,7 +521,7 @@ public class ActivitySourceTests
             NewSnapshot(Now.AddHours(-2), "2.4.0", "hash-a", """{"providers":{"appleMusic":true}}"""));
         db.SaveChanges();
 
-        Assert.Empty(await new PipelineActivitySource(db).CollectAsync(Window, default));
+        Assert.Empty(await new PipelineActivitySource().CollectAsync(db, Window, default));
     }
 
     private static EnrichmentSnapshot NewSnapshot(DateTime at, string version, string hash, string configJson) => new()
@@ -555,7 +555,7 @@ public class ActivitySourceTests
         });
         db.SaveChanges();
 
-        var entry = Assert.Single(await new ArtworkActivitySource(db).CollectAsync(Window, default));
+        var entry = Assert.Single(await new ArtworkActivitySource().CollectAsync(db, Window, default));
         Assert.Equal(1, entry.TrackCount);
         Assert.Contains("Mine", entry.Headline);
     }
@@ -590,7 +590,7 @@ public class ActivitySourceTests
             });
         db.SaveChanges();
 
-        Assert.Empty(await new ArtworkActivitySource(db).CollectAsync(Window, default));
+        Assert.Empty(await new ArtworkActivitySource().CollectAsync(db, Window, default));
     }
 
     // --- Library writes ----------------------------------------------------------------------
@@ -604,7 +604,7 @@ public class ActivitySourceTests
         db.SaveChanges();
 
         var entry = Assert.Single(
-            await new LibraryWriteActivitySource(db).CollectAsync(Window, default),
+            await new LibraryWriteActivitySource().CollectAsync(db, Window, default),
             e => e.Kind == "built");
         Assert.Contains("Built 1 track", entry.Headline);
         Assert.Equal(ActivityCategory.Written, entry.Category);

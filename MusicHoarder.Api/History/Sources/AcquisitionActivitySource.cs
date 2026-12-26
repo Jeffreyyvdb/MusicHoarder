@@ -10,15 +10,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// asked for, and a quality upgrade replacing a copy with a better one — plus the wishlist churn and
 /// download failures behind them.
 /// </summary>
-public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class AcquisitionActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Acquired };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

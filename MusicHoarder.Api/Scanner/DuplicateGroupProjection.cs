@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Scanner;
@@ -172,7 +173,7 @@ public static class DuplicateGroupProjection
             Confidence: confirmedIds.Contains(m.Id) ? "confirmed" : "suspected",
             Reasons: DescribeReasons(reasons),
             Similarity: similarity,
-            QualityScore: IDuplicateDetectionService.QualityScore(m));
+            QualityScore: AudioQuality.Score(m));
     }
 
     /// <summary>The wire names of a link's match reasons, in flag order. Both clients switch on these.</summary>

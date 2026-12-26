@@ -1,46 +1,11 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
+using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Persistence;
-
-public record EnrichmentMatchData(
-    string? Artist,
-    string? AlbumArtist,
-    string? Title,
-    int? Year,
-    int? TrackNumber,
-    string? MusicBrainzId,
-    string? MusicBrainzReleaseId,
-    string? SpotifyId,
-    string? AcoustIdTrackId,
-    string? Isrc,
-    string MatchedBy,
-    double AdjustedScore,
-    string? WarningsJson,
-    EnrichmentStatus RecommendedStatus,
-    string? Album = null,
-    string? Artists = null,
-    string? ArtistMusicBrainzIds = null,
-    string? AlbumArtistMusicBrainzId = null,
-    string? MusicBrainzReleaseGroupId = null,
-    int? DiscNumber = null,
-    int? TotalDiscs = null,
-    int? TotalTracks = null,
-    bool? IsCompilation = null,
-    string? ReleaseTypePrimary = null,
-    string? ReleaseTypes = null,
-    string? Genre = null,
-    string? ReleaseDate = null,
-    string? OriginalReleaseDate = null,
-    string? Label = null,
-    string? CatalogNumber = null,
-    string? Upc = null,
-    string? Composer = null,
-    string? Copyright = null,
-    string? ArtistSort = null,
-    string? AlbumArtistSort = null);
 
 /// <summary>
 /// Why this track is in the collection — did the owner ask for it, or did the app add it on their
@@ -1073,39 +1038,34 @@ public class SongMetadata
         var changes = new List<(string, string?, string?)>();
         CaptureOriginalMetadata();
 
-        if (!string.IsNullOrWhiteSpace(album) && !string.Equals(album, Album, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(Album), Album, album));
-            Album = album;
-        }
+        Correct(changes, nameof(Album), Album, album, v => Album = v);
 
         // Album-artist is an album-level field; a divergent per-track spelling (one provider's
         // "Lauryn Hill" vs another's "Ms. Lauryn Hill") splits the album across destination folders.
-        if (!string.IsNullOrWhiteSpace(albumArtist) && !string.Equals(albumArtist, AlbumArtist, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(AlbumArtist), AlbumArtist, albumArtist));
-            AlbumArtist = albumArtist;
-        }
-
-        if (year is > 0 && year != Year)
-        {
-            changes.Add((nameof(Year), Year?.ToString(), year.Value.ToString()));
-            Year = year;
-        }
-
-        if (trackNumber is > 0 && trackNumber != TrackNumber)
-        {
-            changes.Add((nameof(TrackNumber), TrackNumber?.ToString(), trackNumber.Value.ToString()));
-            TrackNumber = trackNumber;
-        }
-
-        if (discNumber is > 0 && discNumber != DiscNumber)
-        {
-            changes.Add((nameof(DiscNumber), DiscNumber?.ToString(), discNumber.Value.ToString()));
-            DiscNumber = discNumber;
-        }
+        Correct(changes, nameof(AlbumArtist), AlbumArtist, albumArtist, v => AlbumArtist = v);
+        Correct(changes, nameof(Year), Year, year, v => Year = v);
+        Correct(changes, nameof(TrackNumber), TrackNumber, trackNumber, v => TrackNumber = v);
+        Correct(changes, nameof(DiscNumber), DiscNumber, discNumber, v => DiscNumber = v);
 
         return changes;
+    }
+
+    private static void Correct(
+        List<(string, string?, string?)> changes, string field, string? current, string? value, Action<string> assign)
+    {
+        if (string.IsNullOrWhiteSpace(value) || string.Equals(value, current, StringComparison.Ordinal))
+            return;
+        changes.Add((field, current, value));
+        assign(value);
+    }
+
+    private static void Correct(
+        List<(string, string?, string?)> changes, string field, int? current, int? value, Action<int> assign)
+    {
+        if (value is not > 0 || value == current)
+            return;
+        changes.Add((field, current?.ToString(), value.Value.ToString()));
+        assign(value.Value);
     }
 
     /// <summary>
@@ -1142,23 +1102,9 @@ public class SongMetadata
         var changes = new List<(string, string?, string?)>();
         CaptureOriginalMetadata();
 
-        if (!string.IsNullOrWhiteSpace(identity.Album) && !string.Equals(identity.Album, Album, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(Album), Album, identity.Album));
-            Album = identity.Album;
-        }
-
-        if (!string.IsNullOrWhiteSpace(identity.AlbumArtist) && !string.Equals(identity.AlbumArtist, AlbumArtist, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(AlbumArtist), AlbumArtist, identity.AlbumArtist));
-            AlbumArtist = identity.AlbumArtist;
-        }
-
-        if (identity.Year is > 0 && identity.Year != Year)
-        {
-            changes.Add((nameof(Year), Year?.ToString(), identity.Year.Value.ToString()));
-            Year = identity.Year;
-        }
+        Correct(changes, nameof(Album), Album, identity.Album, v => Album = v);
+        Correct(changes, nameof(AlbumArtist), AlbumArtist, identity.AlbumArtist, v => AlbumArtist = v);
+        Correct(changes, nameof(Year), Year, identity.Year, v => Year = v);
 
         // Compilation is additive in the election (any member true wins), so only ever flip false→true.
         if (identity.IsCompilation && !IsCompilation)
@@ -1167,41 +1113,13 @@ public class SongMetadata
             IsCompilation = true;
         }
 
-        if (identity.TotalDiscs is > 0 && identity.TotalDiscs != TotalDiscs)
-        {
-            changes.Add((nameof(TotalDiscs), TotalDiscs?.ToString(), identity.TotalDiscs.Value.ToString()));
-            TotalDiscs = identity.TotalDiscs;
-        }
+        Correct(changes, nameof(TotalDiscs), TotalDiscs, identity.TotalDiscs, v => TotalDiscs = v);
 
-        if (!string.IsNullOrWhiteSpace(identity.ReleaseTypePrimary) && !string.Equals(identity.ReleaseTypePrimary, ReleaseTypePrimary, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(ReleaseTypePrimary), ReleaseTypePrimary, identity.ReleaseTypePrimary));
-            ReleaseTypePrimary = identity.ReleaseTypePrimary;
-        }
-
-        if (!string.IsNullOrWhiteSpace(identity.ReleaseTypes) && !string.Equals(identity.ReleaseTypes, ReleaseTypes, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(ReleaseTypes), ReleaseTypes, identity.ReleaseTypes));
-            ReleaseTypes = identity.ReleaseTypes;
-        }
-
-        if (!string.IsNullOrWhiteSpace(identity.MusicBrainzReleaseId) && !string.Equals(identity.MusicBrainzReleaseId, MusicBrainzReleaseId, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(MusicBrainzReleaseId), MusicBrainzReleaseId, identity.MusicBrainzReleaseId));
-            MusicBrainzReleaseId = identity.MusicBrainzReleaseId;
-        }
-
-        if (!string.IsNullOrWhiteSpace(identity.MusicBrainzReleaseGroupId) && !string.Equals(identity.MusicBrainzReleaseGroupId, MusicBrainzReleaseGroupId, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(MusicBrainzReleaseGroupId), MusicBrainzReleaseGroupId, identity.MusicBrainzReleaseGroupId));
-            MusicBrainzReleaseGroupId = identity.MusicBrainzReleaseGroupId;
-        }
-
-        if (!string.IsNullOrWhiteSpace(identity.AlbumArtistMusicBrainzId) && !string.Equals(identity.AlbumArtistMusicBrainzId, AlbumArtistMusicBrainzId, StringComparison.Ordinal))
-        {
-            changes.Add((nameof(AlbumArtistMusicBrainzId), AlbumArtistMusicBrainzId, identity.AlbumArtistMusicBrainzId));
-            AlbumArtistMusicBrainzId = identity.AlbumArtistMusicBrainzId;
-        }
+        Correct(changes, nameof(ReleaseTypePrimary), ReleaseTypePrimary, identity.ReleaseTypePrimary, v => ReleaseTypePrimary = v);
+        Correct(changes, nameof(ReleaseTypes), ReleaseTypes, identity.ReleaseTypes, v => ReleaseTypes = v);
+        Correct(changes, nameof(MusicBrainzReleaseId), MusicBrainzReleaseId, identity.MusicBrainzReleaseId, v => MusicBrainzReleaseId = v);
+        Correct(changes, nameof(MusicBrainzReleaseGroupId), MusicBrainzReleaseGroupId, identity.MusicBrainzReleaseGroupId, v => MusicBrainzReleaseGroupId = v);
+        Correct(changes, nameof(AlbumArtistMusicBrainzId), AlbumArtistMusicBrainzId, identity.AlbumArtistMusicBrainzId, v => AlbumArtistMusicBrainzId = v);
 
         return changes;
     }
@@ -1226,7 +1144,7 @@ public class SongMetadata
             || (!string.IsNullOrWhiteSpace(identity.AlbumArtistMusicBrainzId) && !string.Equals(identity.AlbumArtistMusicBrainzId, AlbumArtistMusicBrainzId, StringComparison.Ordinal));
     }
 
-    public void ApplyEnrichmentMatch(EnrichmentMatchData match)
+    public void ApplyEnrichmentMatch(EnrichmentProviderResult match)
     {
         CaptureOriginalMetadata();
 
@@ -1262,8 +1180,8 @@ public class SongMetadata
         AcoustIdTrackId = match.AcoustIdTrackId ?? AcoustIdTrackId;
         if (!string.IsNullOrWhiteSpace(match.Isrc)) Isrc = match.Isrc;
         MatchedBy = match.MatchedBy;
-        MatchConfidence = match.AdjustedScore;
-        MatchWarnings = match.WarningsJson;
+        MatchConfidence = match.MatchConfidence;
+        MatchWarnings = match.MatchWarnings.Count > 0 ? JsonSerializer.Serialize(match.MatchWarnings) : null;
         EnrichmentStatus = match.RecommendedStatus;
         EnrichedAtUtc = DateTime.UtcNow;
         EnrichmentError = null;

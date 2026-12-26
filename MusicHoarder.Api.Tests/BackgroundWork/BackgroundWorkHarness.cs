@@ -92,7 +92,7 @@ internal sealed class BackgroundWorkHarness : IDisposable
     {
         using var scope = Scope();
         var insight = scope.ServiceProvider.GetServices<IBackgroundJobInsight>().Single(i => i.Id == id);
-        return await insight.SummarizeAsync(CancellationToken.None);
+        return await insight.SummarizeAsync(scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>(), CancellationToken.None);
     }
 
     public void Dispose() => _provider.Dispose();

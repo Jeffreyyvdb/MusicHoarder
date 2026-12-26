@@ -8,15 +8,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// Working out what a track actually is: the providers agreeing on a match, a track landing in review
 /// because they did not, and the owner settling it by hand.
 /// </summary>
-public sealed class EnrichmentActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class EnrichmentActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Enriched };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

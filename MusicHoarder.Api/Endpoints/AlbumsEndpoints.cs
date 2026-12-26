@@ -219,50 +219,11 @@ public static class AlbumsEndpoints
                 songsById.TryAdd(s.Id, s);
         }
 
-        var entries = new List<ZipTrackEntry>(album.TrackIds.Count);
-        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var position = 0;
-
-        foreach (var trackId in album.TrackIds)
-        {
-            if (!songsById.TryGetValue(trackId, out var song))
-                continue;
-
-            var filePath = SongsEndpoints.ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
-            if (filePath is null)
-                continue;
-
-            var fileInfo = new FileInfo(filePath);
-            if (!fileInfo.Exists)
-                continue;
-
-            position++;
-            var ext = Path.GetExtension(filePath);
-            if (string.IsNullOrWhiteSpace(ext))
-                ext = song.Extension;
-
-            var entryName = DownloadFilename.UniqueZipEntryName(
-                position,
-                song.TrackNumber,
-                song.Artist ?? song.AlbumArtist,
-                song.Title,
-                song.FileName,
-                ext,
-                includeArtist: false,
-                usedNames);
-
-            entries.Add(new ZipTrackEntry(entryName, filePath, fileInfo.Length));
-        }
-
-        if (entries.Count == 0)
-            return Results.NotFound(new { message = "No downloadable audio files found for this album." });
-
-        var limitError = ZipArchiveStreamResult.ValidateLimits(entries, options.Value);
-        if (limitError is not null)
-            return limitError;
-
-        var archiveName = DownloadFilename.ForAlbumArchive(album.Artist, album.Title);
-        return new ZipArchiveStreamResult(archiveName, entries, zipGate);
+        return ZipArchiveStreamResult.ForSongs(
+            DownloadFilename.ForAlbumArchive(album.Artist, album.Title),
+            album.TrackIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
+                s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, s.TrackNumber)),
+            includeArtist: false, "album", options.Value, zipGate);
     }
 
     private sealed record AlbumDownloadSong(
@@ -458,33 +419,10 @@ public static class AlbumsEndpoints
             || !string.IsNullOrWhiteSpace(format)
             || unreleased;
 
-        List<AlbumTrackRow> rows;
-        if (sharedRows.Count == 0 && !hasAttributeFilter)
-        {
-            // OwnRows already applied builtOnly, so no extra copy/filter pass is needed on the default call.
-            rows = ownRows;
-        }
-        else if (!hasAttributeFilter)
-        {
-            // Both OwnRows and BuildAlbumRowsAsync already applied builtOnly.
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
-            rows.AddRange(ownRows);
-            rows.AddRange(sharedRows);
-        }
-        else
-        {
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
-            foreach (var r in ownRows)
-            {
-                if (Matches(r, builtOnly, artist, year, unreleased, genre, decade, format))
-                    rows.Add(r);
-            }
-            foreach (var r in sharedRows)
-            {
-                if (Matches(r, builtOnly, artist, year, unreleased, genre, decade, format))
-                    rows.Add(r);
-            }
-        }
+        // Both reads already applied builtOnly.
+        List<AlbumTrackRow> rows = sharedRows.Count == 0 ? ownRows : [.. ownRows, .. sharedRows];
+        if (hasAttributeFilter)
+            rows = rows.FindAll(r => Matches(r, artist, year, unreleased, genre, decade, format));
 
         return (scope, AlbumProjection.Build(rows, merge));
     }
@@ -558,7 +496,6 @@ public static class AlbumsEndpoints
     /// </summary>
     private static bool Matches(
         AlbumTrackRow row,
-        bool builtOnly,
         string? artist,
         string? year,
         bool unreleased,
@@ -566,7 +503,6 @@ public static class AlbumsEndpoints
         string? decade,
         string? format)
     {
-        if (builtOnly && !row.IsBuilt) return false;
         if (unreleased && !row.IsUnreleased) return false;
 
         if (!string.IsNullOrWhiteSpace(artist) && !CreditedTo(row, artist)) return false;

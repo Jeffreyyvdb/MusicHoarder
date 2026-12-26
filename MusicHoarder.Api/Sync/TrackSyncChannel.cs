@@ -1,4 +1,4 @@
-using System.Threading.Channels;
+using MusicHoarder.Api.Common;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -12,38 +12,7 @@ namespace MusicHoarder.Api.Sync;
 /// per-track consumption doesn't fit the one-job-at-a-time model. Dedupes ids already queued or in
 /// flight so the periodic sweep can re-enqueue broadly without flooding.
 /// </summary>
-public class TrackSyncChannel
-{
-    private readonly Channel<int> _channel = Channel.CreateUnbounded<int>(
-        new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
-
-    private readonly Lock _lock = new();
-    private readonly HashSet<int> _queued = [];
-
-    public ChannelReader<int> Reader => _channel.Reader;
-
-    public void Enqueue(int songId) => EnqueueRange([songId]);
-
-    public void EnqueueRange(IEnumerable<int> songIds)
-    {
-        List<int> toQueue;
-        lock (_lock)
-        {
-            toQueue = songIds.Where(_queued.Add).ToList();
-        }
-        foreach (var id in toQueue)
-            _channel.Writer.TryWrite(id);
-    }
-
-    /// <summary>Called once per dequeued id, whatever the outcome, so it can be re-enqueued later.</summary>
-    public void MarkProcessed(int songId)
-    {
-        lock (_lock)
-        {
-            _queued.Remove(songId);
-        }
-    }
-}
+public class TrackSyncChannel : SongIdQueue;
 
 /// <summary>
 /// Thin gate the library builder calls after a track's build commits. A no-op unless this instance

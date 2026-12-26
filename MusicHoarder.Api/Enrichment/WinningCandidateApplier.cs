@@ -62,7 +62,7 @@ public static class WinningCandidateApplier
             };
         }
 
-        song.ApplyEnrichmentMatch(candidate.ToMatchData(EnrichmentStatus.Matched));
+        song.ApplyEnrichmentMatch(candidate with { RecommendedStatus = EnrichmentStatus.Matched });
         return true;
     }
 }

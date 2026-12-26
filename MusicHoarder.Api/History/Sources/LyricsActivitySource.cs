@@ -9,16 +9,13 @@ namespace MusicHoarder.Api.History.Sources;
 /// check that catches an LRC written for a different recording, the AI transcription that fills the gap
 /// neither source can, and translations.
 /// </summary>
-public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class LyricsActivitySource : IActivitySource
 {
     private const string SyncedDetail = "Line-by-line synced lyrics";
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Lyrics };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

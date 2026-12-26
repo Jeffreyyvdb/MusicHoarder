@@ -9,15 +9,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// <see cref="LibraryWriteEvent"/> rollups (tag diffs, consolidations, renames, covers) plus the
 /// moment each track first reached the destination.
 /// </summary>
-public sealed class LibraryWriteActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class LibraryWriteActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Written, ActivityCategory.Artwork };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

@@ -9,15 +9,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// <see cref="FollowedArtistRelease"/> rows the monitor keeps anyway (its seen set), so it costs the
 /// monitor nothing; the baseline and back-fill decisions are bookkeeping, not news, and are left out.
 /// </summary>
-public sealed class FollowedArtistActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class FollowedArtistActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Acquired };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

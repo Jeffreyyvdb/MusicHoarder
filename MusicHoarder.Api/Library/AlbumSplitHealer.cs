@@ -60,8 +60,6 @@ public sealed class AlbumSplitHealer(
     IOptions<MusicEnricherOptions> options,
     ILogger<AlbumSplitHealer> logger) : IAlbumSplitHealer
 {
-    internal const string ChangeSource = "album-identity-heal";
-
     /// <summary>
     /// Every song column the dry run reads, and so all it loads: what <see cref="AlbumGroupKey.For"/>
     /// keys on, what <see cref="IAlbumIdentityReconciler.Reconcile"/> votes over and
@@ -206,19 +204,7 @@ public sealed class AlbumSplitHealer(
                 groupTouched = true;
                 correctedIds.Add(song.Id);
                 foreach (var (field, oldValue, newValue) in changes)
-                {
-                    db.SongMetadataChanges.Add(new SongMetadataChange
-                    {
-                        SongId = song.Id,
-                        FieldName = field,
-                        OldValue = oldValue,
-                        NewValue = newValue,
-                        Source = ChangeSource,
-                        Confidence = 1.0,
-                        CreatedAtUtc = now,
-                        AppliedAtUtc = now,
-                    });
-                }
+                    SongChangeAudit.Record(db, SongChangeAudit.AlbumIdentityHeal, now, song.Id, field, oldValue, newValue);
 
                 // Re-tag/relocate the already-built file so the on-disk tags converge too.
                 // RequeueForRetag sets PreviousDestinationPath (the force-rebuild signal) and moves
@@ -337,7 +323,7 @@ public sealed class AlbumSplitHealer(
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(c => idList.Contains(c.SongId)
-                && c.Source == ChangeSource
+                && c.Source == SongChangeAudit.AlbumIdentityHeal
                 && c.FieldName == nameof(SongMetadata.AlbumArtist)
                 && c.NewValue != null)
             .Select(c => new { c.SongId, NewValue = c.NewValue! })
@@ -676,7 +662,7 @@ public sealed class AlbumSplitHealer(
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(c => suspectIds.Contains(c.SongId)
-                    && c.Source == ChangeSource
+                    && c.Source == SongChangeAudit.AlbumIdentityHeal
                     && c.FieldName == nameof(SongMetadata.AlbumArtist))
                 .Select(c => new { c.Id, c.SongId, c.CreatedAtUtc, c.OldValue, c.NewValue })
                 .ToListAsync(ct))
@@ -709,17 +695,7 @@ public sealed class AlbumSplitHealer(
             logger.LogInformation(
                 "Restored the album artist of song {SongId} on {Album}: {Previous} came from a canonical album of a different album; back to {RestoredTo}",
                 song.Id, song.Album, previous, restoreTo);
-            db.SongMetadataChanges.Add(new SongMetadataChange
-            {
-                SongId = song.Id,
-                FieldName = nameof(SongMetadata.AlbumArtist),
-                OldValue = previous,
-                NewValue = restoreTo,
-                Source = ChangeSource,
-                Confidence = 1.0,
-                CreatedAtUtc = now,
-                AppliedAtUtc = now,
-            });
+            SongChangeAudit.Record(db, SongChangeAudit.AlbumIdentityHeal, now, song.Id, nameof(SongMetadata.AlbumArtist), previous, restoreTo);
             if (song.LibraryBuildStatus == LibraryBuildStatus.Done)
             {
                 song.RequeueForRetag();

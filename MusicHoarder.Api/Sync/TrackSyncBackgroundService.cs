@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Sync;
@@ -54,14 +55,8 @@ public class TrackSyncBackgroundService(
                 logger.LogError(ex, "Sync sweep failed");
             }
 
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(options.CurrentValue.SweepIntervalSeconds), ct);
-            }
-            catch (OperationCanceledException)
-            {
+            if (!await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(options.CurrentValue.SweepIntervalSeconds), ct))
                 return;
-            }
         }
     }
 

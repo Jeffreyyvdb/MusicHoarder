@@ -14,7 +14,7 @@ namespace MusicHoarder.Api.Deezer;
 /// Free, no-auth Deezer catalog access (<c>api.deezer.com</c>). Mirrors the Spotify catalog
 /// service shape (in-memory cache + shared token-bucket rate limiter), minus the OAuth dance.
 /// This class owns the transport — URLs, rate limiting, 429 and quota-body retries, caching and
-/// playlist paging. Reading the catalog lookups' bodies into records is
+/// playlist paging. Reading the catalog and playlist bodies into records is
 /// <see cref="DeezerCatalogJson"/>'s job; the Discover browse readers are still local to this class.
 /// </summary>
 public sealed class DeezerCatalogService(
@@ -267,7 +267,7 @@ public sealed class DeezerCatalogService(
 
         var json = await GetAsync($"{BaseUrl}/playlist/{Uri.EscapeDataString(id)}", ct);
         if (json is null) return null;
-        var playlist = ParsePlaylistSummary(json);
+        var playlist = DeezerCatalogJson.ParsePlaylistSummary(json);
         cache.Set(cacheKey, playlist, new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, options.Value.DeezerBrowseCacheMinutes)),
@@ -290,7 +290,7 @@ public sealed class DeezerCatalogService(
                 // callers don't persist a checksum that would permanently hide the never-fetched tail.
                 return new DeezerPlaylistTracksResult(all, IsComplete: false);
 
-            if (ParsePlaylistTracksPage(json) is not var (page, hasNext))
+            if (DeezerCatalogJson.ParsePlaylistTracksPage(json) is not var (page, hasNext))
                 return new DeezerPlaylistTracksResult(all, IsComplete: false);
             all.AddRange(page);
 
@@ -302,108 +302,6 @@ public sealed class DeezerCatalogService(
         }
 
         return new DeezerPlaylistTracksResult(all, IsComplete: true);
-    }
-
-    private static DeezerPlaylistSummary? ParsePlaylistSummary(string json)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            return ParsePlaylistElement(doc.RootElement);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static DeezerPlaylistSummary? ParsePlaylistElement(JsonElement el)
-    {
-        if (el.ValueKind != JsonValueKind.Object) return null;
-
-        var id = el.TryGetProperty("id", out var idEl)
-            ? idEl.ValueKind switch
-            {
-                JsonValueKind.Number => idEl.GetInt64().ToString(),
-                JsonValueKind.String => idEl.GetString() ?? "",
-                _ => "",
-            }
-            : "";
-        if (string.IsNullOrEmpty(id)) return null;
-
-        var title = el.TryGetProperty("title", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() ?? "" : "";
-        var cover = FirstString(el, "picture_xl", "picture_big", "picture_medium", "picture");
-        var trackCount = el.TryGetProperty("nb_tracks", out var nbEl) && nbEl.ValueKind == JsonValueKind.Number ? nbEl.GetInt32() : 0;
-        string? checksum = el.TryGetProperty("checksum", out var cEl) && cEl.ValueKind == JsonValueKind.String ? cEl.GetString() : null;
-
-        return new DeezerPlaylistSummary(id, title, cover, trackCount, checksum);
-    }
-
-    /// <summary>Null when the body is an error or unreadable, which is not an empty page.</summary>
-    private static (IReadOnlyList<DeezerPlaylistTrack> Tracks, bool HasNext)? ParsePlaylistTracksPage(string json)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
-                return null;
-
-            var list = new List<DeezerPlaylistTrack>();
-            foreach (var t in data.EnumerateArray())
-            {
-                if (t.ValueKind != JsonValueKind.Object) continue;
-                var id = t.TryGetProperty("id", out var idEl)
-                    ? idEl.ValueKind switch
-                    {
-                        JsonValueKind.Number => idEl.GetInt64().ToString(),
-                        JsonValueKind.String => idEl.GetString() ?? "",
-                        _ => "",
-                    }
-                    : "";
-                if (string.IsNullOrEmpty(id)) continue;
-
-                var title = t.TryGetProperty("title", out var tiEl) && tiEl.ValueKind == JsonValueKind.String ? tiEl.GetString() ?? "" : "";
-                var durSec = t.TryGetProperty("duration", out var duEl) && duEl.ValueKind == JsonValueKind.Number ? duEl.GetInt32() : 0;
-
-                var artist = "";
-                if (t.TryGetProperty("artist", out var aEl) && aEl.ValueKind == JsonValueKind.Object &&
-                    aEl.TryGetProperty("name", out var an) && an.ValueKind == JsonValueKind.String)
-                    artist = an.GetString() ?? "";
-
-                string? album = null;
-                string? cover = null;
-                if (t.TryGetProperty("album", out var albEl) && albEl.ValueKind == JsonValueKind.Object)
-                {
-                    if (albEl.TryGetProperty("title", out var alt) && alt.ValueKind == JsonValueKind.String)
-                        album = alt.GetString().NullIfBlank();
-                    cover = FirstString(albEl, "cover_medium", "cover_big", "cover_xl", "cover");
-                }
-
-                list.Add(new DeezerPlaylistTrack(id, title, artist, album, durSec * 1000, cover));
-            }
-
-            var hasNext = root.TryGetProperty("next", out var nextEl) && nextEl.ValueKind == JsonValueKind.String
-                && !string.IsNullOrEmpty(nextEl.GetString());
-            return (list, hasNext);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static string? FirstString(JsonElement el, params string[] names)
-    {
-        foreach (var name in names)
-        {
-            if (el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String)
-            {
-                var s = v.GetString();
-                if (!string.IsNullOrEmpty(s)) return s;
-            }
-        }
-        return null;
     }
 
     /// <summary>GET with rate limiting + retry; returns the raw JSON body or null on failure.

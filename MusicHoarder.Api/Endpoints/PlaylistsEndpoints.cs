@@ -284,50 +284,11 @@ public static class PlaylistsEndpoints
             return NotFound(id);
 
         var (playlistName, songIds, songsById) = loaded.Value;
-        var entries = new List<ZipTrackEntry>(songIds.Count);
-        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var position = 0;
-
-        foreach (var songId in songIds)
-        {
-            if (!songsById.TryGetValue(songId, out var song))
-                continue;
-
-            var filePath = SongsEndpoints.ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
-            if (filePath is null)
-                continue;
-
-            var fileInfo = new FileInfo(filePath);
-            if (!fileInfo.Exists)
-                continue;
-
-            position++;
-            var ext = Path.GetExtension(filePath);
-            if (string.IsNullOrWhiteSpace(ext))
-                ext = song.Extension;
-
-            var entryName = DownloadFilename.UniqueZipEntryName(
-                position,
-                trackNumber: null,
-                song.Artist ?? song.AlbumArtist,
-                song.Title,
-                song.FileName,
-                ext,
-                includeArtist: true,
-                usedNames);
-
-            entries.Add(new ZipTrackEntry(entryName, filePath, fileInfo.Length));
-        }
-
-        if (entries.Count == 0)
-            return Results.NotFound(new { message = "No downloadable audio files found for this playlist." });
-
-        var limitError = ZipArchiveStreamResult.ValidateLimits(entries, options.Value);
-        if (limitError is not null)
-            return limitError;
-
-        var archiveName = DownloadFilename.ForPlaylistExport(playlistName, ".zip");
-        return new ZipArchiveStreamResult(archiveName, entries, zipGate);
+        return ZipArchiveStreamResult.ForSongs(
+            DownloadFilename.ForPlaylistExport(playlistName, ".zip"),
+            songIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
+                s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, TrackNumber: null)),
+            includeArtist: true, "playlist", options.Value, zipGate);
     }
 
     internal static async Task<IResult> ExportPlaylistFile(
