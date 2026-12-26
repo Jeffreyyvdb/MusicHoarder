@@ -45,6 +45,7 @@ public static class WebApplicationExtensions
         app.MapVersionEndpoints();
         app.MapEnrichmentEndpoints();
         app.MapDashboardEndpoints();
+        app.MapLibraryFoldersEndpoints();
         app.MapStorageEndpoints();
         app.MapHistoryEndpoints();
         app.MapBackgroundWorkEndpoints();
@@ -91,6 +92,7 @@ public static class WebApplicationExtensions
         app.MapDataExportEndpoints();
         app.MapWebAuthnEndpoints();
         app.MapDebugEndpoints();
+        app.MapSystemEndpoints();
         return app;
     }
 }

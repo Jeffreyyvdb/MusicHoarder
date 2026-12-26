@@ -46,8 +46,8 @@ on another device keeps the case and the remote-device status.
   opened from it), and `skinHousing(frame)` hands a component a snippet that draws _around_
   content it still renders. These checks stop the usual ways; a determined bypass (a dynamic
   import, `data-mh-skin` read off `<html>`) is what the comparison below is for.
-- **The deployed page is compared with itself** (`perf/src/web/preview-checks.ts`, on every PR
-  preview). The tracks list, and Now Playing with a song playing and with one only browsed, are
+- **The deployed page is compared with itself** (`perf/src/web/preview-checks.ts`, after every
+  PR preview deploy; those are off by default, so run it by hand, see `perf/README.md`). The tracks list, and Now Playing with a song playing and with one only browsed, are
   loaded with the skin off and on, and any control
   or column head present without the skin and missing with it fails the check. Add a scene there
   when a page gets a skin section of its own.

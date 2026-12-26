@@ -728,7 +728,9 @@ public class IndexService(
             if (existing is not { DeletedAtUtc: null } && left.TryGetValue(metadata.SourcePath.Replace('\\', '/'), out var size) && size == metadata.FileSizeBytes)
                 continue;
             if (existing is not { DeletedAtUtc: null }
-                && (purged.Contains(metadata.SourcePath.Replace('\\', '/')) || !File.Exists(metadata.SourcePath)))
+                && (purged.Contains(metadata.SourcePath.Replace('\\', '/'))
+                    || Assets.AudioAssetRegistry.IsDeleteReserved(metadata.SourcePath)
+                    || !File.Exists(metadata.SourcePath)))
                 continue;
 
             // Another index saved this very file since this one listed it: a scan and the index of a running
