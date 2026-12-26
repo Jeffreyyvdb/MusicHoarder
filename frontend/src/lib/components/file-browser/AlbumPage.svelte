@@ -736,11 +736,21 @@
   // with the sidebar open an iPad or a half-width window is "desktop" with ~530px to spare, where
   // the fixed columns once squeezed the titles out entirely. Title, duration and ⋯ always show;
   // Format joins at @xl, Size and Match at @3xl. Header and rows share this template.
-  const DESKTOP_GRID = [
-    'grid-cols-[28px_36px_minmax(0,1fr)_48px_32px]',
-    '@xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_56px_32px]',
-    '@3xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_80px_140px_60px_32px]'
-  ].join(' ');
+  // The leading checkbox column is there only in selection mode.
+  const DESKTOP_GRID = $derived(
+    (selection.active
+      ? [
+          'grid-cols-[28px_36px_minmax(0,1fr)_48px_32px]',
+          '@xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_56px_32px]',
+          '@3xl:grid-cols-[28px_44px_minmax(0,1fr)_110px_80px_140px_60px_32px]'
+        ]
+      : [
+          'grid-cols-[36px_minmax(0,1fr)_48px_32px]',
+          '@xl:grid-cols-[44px_minmax(0,1fr)_110px_56px_32px]',
+          '@3xl:grid-cols-[44px_minmax(0,1fr)_110px_80px_140px_60px_32px]'
+        ]
+    ).join(' ')
+  );
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -1240,33 +1250,40 @@
             DESKTOP_GRID
           )}
         >
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={selection.allSelected ? 'true' : selection.count > 0 ? 'mixed' : 'false'}
-            aria-label="Select all tracks"
-            disabled={ownedTracks.length === 0}
-            onclick={() => (selection.allSelected ? selection.clear() : selection.selectAll())}
-            class={cn(
-              'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-              ownedTracks.length === 0 && 'opacity-40'
-            )}
-          >
-            <span
+          {#if selection.active}
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={selection.allSelected
+                ? 'true'
+                : selection.count > 0
+                  ? 'mixed'
+                  : 'false'}
+              aria-label="Select all tracks"
+              disabled={ownedTracks.length === 0}
+              onclick={() =>
+                selection.allSelected ? selection.selectNone() : selection.selectAll()}
               class={cn(
-                'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                selection.allSelected || selection.count > 0
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
+                'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+                ownedTracks.length === 0 && 'opacity-40'
               )}
             >
-              {#if selection.allSelected}
-                <Check class="size-3 stroke-[3]" aria-hidden="true" />
-              {:else if selection.count > 0}
-                <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
-              {/if}
-            </span>
-          </button>
+              <span
+                class={cn(
+                  'grid size-4 place-items-center rounded-[4px] border transition-colors',
+                  selection.allSelected || selection.count > 0
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
+                )}
+              >
+                {#if selection.allSelected}
+                  <Check class="size-3 stroke-[3]" aria-hidden="true" />
+                {:else if selection.count > 0}
+                  <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
+                {/if}
+              </span>
+            </button>
+          {/if}
           <span class="text-right">#</span>
           <span>Title</span>
           <span class="hidden @xl:block">Format</span>
@@ -1311,32 +1328,29 @@
                   isCurrentlyLoaded && 'text-primary'
                 )}
               >
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={isChecked}
-                  aria-label="Select {(song.title ?? song.fileName).trim() || song.fileName}"
-                  onclick={(e) => selection.handleCheckboxClick(song.id, ownedIndex, e)}
-                  class={cn(
-                    'focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-                    selecting || isChecked
-                      ? 'opacity-100'
-                      : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
-                  )}
-                >
-                  <span
-                    class={cn(
-                      'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-                    )}
+                {#if selecting}
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={isChecked}
+                    aria-label="Select {(song.title ?? song.fileName).trim() || song.fileName}"
+                    onclick={(e) => selection.handleCheckboxClick(song.id, ownedIndex, e)}
+                    class="focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded focus-visible:ring-2 focus-visible:outline-hidden"
                   >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" aria-hidden="true" />
-                    {/if}
-                  </span>
-                </button>
+                    <span
+                      class={cn(
+                        'grid size-4 place-items-center rounded-[4px] border transition-colors',
+                        isChecked
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
+                      )}
+                    >
+                      {#if isChecked}
+                        <Check class="size-3 stroke-[3]" aria-hidden="true" />
+                      {/if}
+                    </span>
+                  </button>
+                {/if}
                 <span
                   class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
                 >
@@ -1489,7 +1503,7 @@
                 role="listitem"
                 class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}
               >
-                <span aria-hidden="true"></span>
+                {#if selection.active}<span aria-hidden="true"></span>{/if}
                 <span class="text-muted-foreground-dim text-right text-sm tabular-nums">
                   {numLabel}
                 </span>
