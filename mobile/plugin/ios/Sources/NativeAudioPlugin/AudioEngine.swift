@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import MediaPlayer
 import UIKit
+import WebKit
 import WidgetBridge
 
 /// One song as the web player describes it.
@@ -33,6 +34,10 @@ protocol AudioEngineDelegate: AnyObject {
 /// player moves to the next item by itself, with the page asleep or not, and reports where it got
 /// to (`trail`), so the page catches up whenever it next runs. Main thread only.
 final class AudioEngine: NSObject {
+    /// Shared engine used by both the Capacitor plugin and CarPlay so car-initiated playback works
+    /// on a cold start without waiting for the WebView and survives phone UI dismissal.
+    static let shared = AudioEngine()
+
     private final class Entry {
         var track: Track
         let item: AVPlayerItem
@@ -88,6 +93,10 @@ final class AudioEngine: NSObject {
     private let equalizerBox = EqualizerStateBox()
     private var current: Entry?
     private var upcoming: [Entry] = []
+    /// Playback was started natively (e.g. CarPlay) and owns its queue without the WebView.
+    private(set) var nativeQueueOwned = false
+    /// Tracks preceding `current` when `nativeQueueOwned` is true, enabling native Previous.
+    private var nativeHistory: [Track] = []
     /// The URLs that started playing since the last load, in order; the last one is current.
     private var trail: [String] = []
     private var loadId = 0
@@ -211,12 +220,34 @@ final class AudioEngine: NSObject {
         delegate = nil
     }
 
+    // MARK: - Native queue ownership (CarPlay)
+
+    /// Loads a full track list natively (e.g. from CarPlay) so playback starts on a cold start
+    /// without requiring the Capacitor WebView and handles transport commands natively.
+    func loadNativeQueue(_ tracks: [Track], startIndex: Int = 0, autoplay: Bool = true) {
+        guard !tracks.isEmpty else { return }
+        let safeIndex = max(0, min(startIndex, tracks.count - 1))
+        let nextLoadId = loadId + 1
+        let selected = tracks[safeIndex]
+        let remaining = safeIndex + 1 < tracks.count ? Array(tracks[(safeIndex + 1)...]) : []
+        let history = safeIndex > 0 ? Array(tracks[..<safeIndex]) : []
+        load(selected, position: 0, autoplay: autoplay, loadId: nextLoadId, seq: seq + 1)
+        nativeQueueOwned = true
+        nativeHistory = history
+        if !remaining.isEmpty {
+            setUpcoming(remaining, loadId: nextLoadId, after: nil)
+        }
+        refreshRemoteCommands()
+    }
+
     // MARK: - What the page asks for
 
     /// Replace whatever is loaded with `track`, at `position`, playing or not.
     func load(_ track: Track, position: Double, autoplay: Bool, loadId: Int, seq: Int) {
         cancelCrossfade()
         dropPreparedFade()
+        nativeQueueOwned = false
+        nativeHistory = []
         self.loadId = loadId
         self.seq = seq
         trail = [track.url.absoluteString]
@@ -414,6 +445,8 @@ final class AudioEngine: NSObject {
         current = nil
         upcoming = []
         trail = []
+        nativeQueueOwned = false
+        nativeHistory = []
         endedAtTail = false
         artworkGeneration += 1
         artworkTask?.cancel()
@@ -1057,7 +1090,16 @@ final class AudioEngine: NSObject {
         cookieWaiters.append(body)
         guard cookieWaiters.count == 1 else { return } // a fetch is on its way
         guard let delegate else {
-            flushCookieWaiters()
+            // Cold start (e.g. CarPlay before the WebView has loaded): read the synced session
+            // cookies directly from WKWebsiteDataStore.default().
+            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] fetched in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.cookies = fetched
+                    self.cookiesFetchedAt = Date()
+                    self.flushCookieWaiters()
+                }
+            }
             return
         }
         delegate.audioEngineCookies(self) { [weak self] fetched in
@@ -1188,7 +1230,7 @@ final class AudioEngine: NSObject {
         commands.togglePlayPauseCommand.isEnabled = loaded
         commands.changePlaybackPositionCommand.isEnabled = loaded
         commands.nextTrackCommand.isEnabled = loaded && (nextEnabledByPage || !upcoming.isEmpty)
-        commands.previousTrackCommand.isEnabled = loaded && previousEnabledByPage
+        commands.previousTrackCommand.isEnabled = loaded && (previousEnabledByPage || nativeQueueOwned)
         // A widget's Next and Previous follow the same two facts.
         publishToWidgets()
     }
@@ -1200,6 +1242,13 @@ final class AudioEngine: NSObject {
     private func remote(_ command: String, time: Double? = nil, fromWidget: Bool = false,
                         dealtWith: @escaping () -> Void = {}) -> MPRemoteCommandHandlerStatus {
         guard current != nil else { return .noActionableNowPlayingItem }
+        // When playback is natively owned (CarPlay) or no WebView delegate is attached, execute
+        // transport commands immediately instead of waiting for a WebView ack.
+        if nativeQueueOwned || delegate == nil {
+            carryOut(command, time: time, fromWidget: fromWidget)
+            dealtWith()
+            return .success
+        }
         remoteId += 1
         let id = remoteId
         pendingRemotes[id] = dealtWith
@@ -1234,10 +1283,24 @@ final class AudioEngine: NSObject {
                              position: player.currentTime().seconds,
                              source: fromWidget ? "widget" : "system")
             }
+            if nativeQueueOwned, let leaving {
+                nativeHistory.append(leaving)
+            }
             player.advanceToNextItem()
             if wantsPlay { startPlayback() }
         case "previous":
-            seek(to: 0, seq: seq)
+            if nativeQueueOwned, player.currentTime().seconds <= 3.0, let previous = nativeHistory.popLast() {
+                var queue = nativeHistory
+                let prevIndex = queue.count
+                queue.append(previous)
+                if let currentTrack = current?.track {
+                    queue.append(currentTrack)
+                }
+                queue.append(contentsOf: upcoming.map(\.track))
+                loadNativeQueue(queue, startIndex: prevIndex, autoplay: wantsPlay)
+            } else {
+                seek(to: 0, seq: seq)
+            }
         case "seek":
             if let time { seek(to: time, seq: seq) }
         default:
