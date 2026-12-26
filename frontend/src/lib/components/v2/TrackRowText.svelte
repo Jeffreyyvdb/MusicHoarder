@@ -34,23 +34,15 @@
      * loaded row): say so to a screen reader, as Android's "Show player" click label does.
      */
     opensPlayer?: boolean;
-    class?: string;
   };
-  const {
-    song,
-    loaded = false,
-    secondary,
-    heart = true,
-    opensPlayer = false,
-    class: className
-  }: Props = $props();
+  const { song, loaded = false, secondary, heart = true, opensPlayer = false }: Props = $props();
 
   const needsReview = $derived(awaitsReview(song));
   const liked = $derived(heart && Boolean(songsStore.likedAtOf(song)));
   const line = $derived(secondary ?? `${artistOf(song)}${song.album ? ` · ${song.album}` : ''}`);
 </script>
 
-<span class={cn('flex min-w-0 flex-1 flex-col', className)}>
+<span class="flex min-w-0 flex-1 flex-col">
   <span class={cn('text-body truncate md:text-sm', loaded && 'text-primary')}>
     {#if loaded}<span class="sr-only">Now playing, </span>{/if}{titleOf(song)}
   </span>

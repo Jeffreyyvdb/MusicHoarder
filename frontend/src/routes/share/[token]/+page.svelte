@@ -1278,7 +1278,6 @@
         {controller}
         wide={wide.current}
         {stage}
-        condensedTitleTag="h1"
         trackTitle={activeTrack.title}
         trackArtist={displayArtist}
         {albumTitle}

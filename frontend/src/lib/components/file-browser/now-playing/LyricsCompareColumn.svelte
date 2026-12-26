@@ -5,7 +5,6 @@
   import type { AiLyrics, LyricsSource } from '#lib/lyrics/ai-lyrics.svelte.ts';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
-  import { cn } from '#lib/utils.ts';
 
   /**
    * One version in "Compare versions": its name, the "Use as player default" choice (or a
@@ -19,17 +18,8 @@
     doc: LyricsDoc;
     isCurrentlyLoaded: boolean;
     lrclibUrl?: string;
-    class?: string;
   };
-  const {
-    ai,
-    songId,
-    source,
-    doc,
-    isCurrentlyLoaded,
-    lrclibUrl,
-    class: className
-  }: Props = $props();
+  const { ai, songId, source, doc, isCurrentlyLoaded, lrclibUrl }: Props = $props();
 
   const label = $derived(source === 'lrclib' ? doc.sourceLabel : 'AI transcript');
   const seek = $derived(
@@ -38,7 +28,7 @@
   const currentTimeMs = $derived(isCurrentlyLoaded ? playerStore.currentTime * 1000 : null);
 </script>
 
-<div class={cn('flex min-h-0 flex-1 flex-col gap-2', className)}>
+<div class="flex min-h-0 flex-1 flex-col gap-2">
   <div class="flex min-h-11 items-center justify-between gap-2 px-1 md:min-h-8">
     <span class="text-footnote text-muted-foreground font-semibold">{label}</span>
     {#if ai.preferredSource === source}
