@@ -88,7 +88,7 @@ public class SongMediaEndpointsTests : IDisposable
     public async Task StreamSong_SoftDeleted_Returns404()
     {
         await using var db = NewContext();
-        var song = NewSong("/absent.mp3", "absent.mp3");
+        var song = NewSong(TempFile("deleted.mp3"), "deleted.mp3");
         song.DeletedAtUtc = DateTime.UtcNow;
         db.Songs.Add(song);
         await db.SaveChangesAsync();

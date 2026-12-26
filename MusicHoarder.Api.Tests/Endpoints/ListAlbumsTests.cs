@@ -202,7 +202,7 @@ public class ListAlbumsTests
             .LogTo(
                 msg =>
                 {
-                    if (msg.Contains("UserSongStates", StringComparison.Ordinal))
+                    if (msg.Contains("EntityType: UserSongState", StringComparison.Ordinal))
                         Interlocked.Increment(ref userSongStateQueries);
                     if (msg.Contains("EntityType: SongMetadata", StringComparison.Ordinal))
                         Interlocked.Increment(ref songQueries);

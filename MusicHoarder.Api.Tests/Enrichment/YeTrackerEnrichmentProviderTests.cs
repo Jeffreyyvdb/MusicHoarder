@@ -30,13 +30,13 @@ public class YeTrackerEnrichmentProviderTests
     [Fact]
     public async Task AliasTitleMatch_ViaTrackTitles_ReturnsMatched()
     {
-        var provider = Create(new TrackerSong(2, "Wolves [V3]", ["Wolves"], "unreleased", "TLOP", "Kanye West", null, 200, 2015));
+        var provider = Create(new TrackerSong(2, "Untitled Idea", ["Wolves"], "unreleased", "TLOP", "Kanye West", null, 200, 2015));
         var song = Song(artist: "Ye", title: "Wolves", durationSec: 200);
 
         var outcome = await provider.TryEnrichAsync(song);
 
         var matched = Assert.IsType<ProviderMatched>(outcome);
-        Assert.Equal("Wolves [V3]", matched.Result.Title);
+        Assert.Equal("Untitled Idea", matched.Result.Title);
     }
 
     [Fact]

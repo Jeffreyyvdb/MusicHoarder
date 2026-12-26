@@ -317,7 +317,6 @@ public class SharingInvariantTests
                 var value = (string?)p.PropertyInfo!.GetValue(row) ?? "";
                 Assert.DoesNotContain(ip, value);
                 Assert.DoesNotContain("UniqueAgentZq81", value);
-                Assert.DoesNotContain("198.51.100", value);
             }
         Assert.DoesNotContain(entity.GetProperties(), p =>
             p.Name.Contains("Ip", StringComparison.OrdinalIgnoreCase) && !p.Name.Contains("Ship", StringComparison.Ordinal)

@@ -101,7 +101,7 @@ public class ListSongsTests
     }
 
     [Fact]
-    public async Task ListSongs_OrdersByInvariantCultureWithDeterministicIdTieBreak()
+    public async Task ListSongs_OrdersByInvariantCulture()
     {
         await using var db = NewContext();
         var zedd = NewSong("/z.mp3", "z.mp3"); zedd.Artist = "Zedd"; zedd.Title = "Clarity";
@@ -110,7 +110,7 @@ public class ListSongsTests
         db.Songs.AddRange(zedd, alice, olafur);
         await db.SaveChangesAsync();
 
-        var value = (await ListSongsCaller.Invoke(db)).GetType().GetProperty("Value")!.GetValue(await ListSongsCaller.Invoke(db))!;
+        var value = ((IValueHttpResult)await ListSongsCaller.Invoke(db)).Value!;
         var songs = ((IEnumerable)value.GetType().GetProperty("Songs")!.GetValue(value)!).Cast<object>().ToList();
         var artists = songs.Select(s => GetProperty<string>(s, "Artist")).ToList();
 

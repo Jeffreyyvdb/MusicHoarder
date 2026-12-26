@@ -308,10 +308,10 @@ public class AlbumSplitHealerTests
 
         var group = Assert.Single(report);
         Assert.Equal(2, group.MemberCount);
-        Assert.True(group.MembersNeedingCorrection >= 1);
+        Assert.Equal(1, group.MembersNeedingCorrection);
         Assert.Equal(new[] { "rel-a", "rel-b" }, group.DistinctReleaseIds);
         Assert.Equal(2, group.DistinctFolders.Count); // year split = two destination folders
-        Assert.NotNull(group.ElectedIdentity.MusicBrainzReleaseId);
+        Assert.Equal("rel-a", group.ElectedIdentity.MusicBrainzReleaseId);
 
         // Dry run: rows and change log untouched.
         var songs = await db.Songs.ToListAsync();

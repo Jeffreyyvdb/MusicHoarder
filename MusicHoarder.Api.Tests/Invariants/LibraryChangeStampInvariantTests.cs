@@ -82,7 +82,6 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         foreach (var f in fragments)
             Assert.True(sql.Contains(f, StringComparison.Ordinal), $"stamp SQL lacks: {f}");
         Assert.Equal(fragments.Length, System.Text.RegularExpressions.Regex.Count(sql, "\\(SELECT "));
-        Assert.Contains("RowVersions\"", sql.Replace("\"ListVersion\"", "RowVersions\""), StringComparison.Ordinal);
         Assert.Equal(3, System.Text.RegularExpressions.Regex.Count(sql, "\"ListVersion\""));
     }
 

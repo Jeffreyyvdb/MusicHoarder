@@ -109,7 +109,7 @@ public class IngestRunMonitorTests
         Assert.Equal(1, run.TracksCopied);     // Done
         Assert.Equal(1, run.TracksReview);     // NeedsReview
         Assert.Equal(1, run.TracksFailed);     // Failed
-        Assert.True(run.ThroughputPerSec >= 0);
+        Assert.True(run.ThroughputPerSec > 0);
     }
 
     [Fact]

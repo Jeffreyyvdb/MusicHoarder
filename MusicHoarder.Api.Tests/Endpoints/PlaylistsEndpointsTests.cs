@@ -750,9 +750,8 @@ public class PlaylistsEndpointsTests
         Assert.True(dto.ExportToLibrary);
 
         // Owner import must signal the export queue immediately.
-        var waitTask = exportQueue.WaitAsync(TimeSpan.FromMilliseconds(50), default);
-        await waitTask;
-        Assert.True(waitTask.IsCompletedSuccessfully);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await exportQueue.WaitAsync(timeout: null, cts.Token);
     }
 
     [Fact]

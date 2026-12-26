@@ -502,8 +502,8 @@ public sealed class MemberQuotaTests
         await using var handlerDb = SharedContext(name);
         var retryTask = WishlistEndpoints.RetryItem(item.Id, handlerDb, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 2), default);
 
-        // Give RetryItem time to read the row and park on the admission lock, then delete the row.
-        await Task.Delay(50);
+        // RetryItem has read the row and now waits on the held gate, so delete the row under it.
+        Assert.False(retryTask.IsCompleted);
         await using (var deleter = SharedContext(name))
         {
             deleter.WishlistItems.Remove(await deleter.WishlistItems.SingleAsync(w => w.Id == item.Id));

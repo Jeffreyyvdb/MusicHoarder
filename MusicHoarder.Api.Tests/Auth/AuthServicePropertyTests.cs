@@ -138,12 +138,12 @@ public class AuthServicePropertyTests
                 using var db = new MusicHoarderDbContext(options);
                 var demo = db.Sessions.Where(s => s.UserId == WellKnownUsers.DemoId).ToList();
                 Assert.Contains(created.Id, demo.Select(s => s.Id));
-                Assert.True(demo.Count <= limit, $"{demo.Count} demo sessions under a limit of {limit}");
+                var liveBefore = seeded.Where(s => s.RevokedAtUtc is null && s.ExpiresAtUtc > now).ToList();
+                Assert.Equal(Math.Min(limit, liveBefore.Count + 1), demo.Count);
                 Assert.All(demo, s => Assert.True(s.RevokedAtUtc is null && s.ExpiresAtUtc > now, "an ended demo session was kept"));
                 Assert.Contains(ownerSession.Id, db.Sessions.Select(s => s.Id));
 
                 var keptIds = demo.Select(s => s.Id).ToHashSet();
-                var liveBefore = seeded.Where(s => s.RevokedAtUtc is null && s.ExpiresAtUtc > now).ToList();
                 var kept = liveBefore.Where(s => keptIds.Contains(s.Id)).ToList();
                 var dropped = liveBefore.Where(s => !keptIds.Contains(s.Id)).ToList();
                 if (kept.Count > 0 && dropped.Count > 0)

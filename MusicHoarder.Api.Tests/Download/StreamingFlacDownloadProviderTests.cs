@@ -48,7 +48,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
 
         Assert.False(result.Success);
-        Assert.False(result.NotFound); // Failed
+        Assert.False(result.FallsThrough); // Failed
     }
 
     [Theory]
@@ -96,7 +96,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
 
         Assert.False(result.Success);
-        Assert.False(result.NotFound); // Failed — transport-level
+        Assert.False(result.FallsThrough); // Failed — transport-level
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
 
         Assert.False(result.Success);
-        Assert.False(result.NotFound); // Failed, not silently Downloaded
+        Assert.False(result.FallsThrough); // Failed, not silently Downloaded
     }
 
     [Fact]

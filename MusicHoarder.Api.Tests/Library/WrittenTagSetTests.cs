@@ -66,7 +66,7 @@ public class WrittenTagSetTests
     [Fact]
     public void FromOriginal_UsesCapturedOriginalArtists()
     {
-        var song = Song(artist: "Alice & Bob", artists: "Alice; Bob");
+        var song = Song(artist: "Alice & Bob", artists: "Alice; Bob", artistMbids: "mbid-a; mbid-b");
         song.OriginalMetadataCaptured = true;
         song.OriginalArtists = null; // pre-enrichment file had no discrete credit
 

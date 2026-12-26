@@ -79,7 +79,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
             s.Test._decoder.Audio[s.Better.AudioAsset!.StoragePath] = FakeDecoder.Track(lastWordMuted: true)),
         ("audio that cannot be decoded", false, s => s.Test._decoder.Audio[s.Song.AudioAsset!.StoragePath] = null),
         ("longer than the decoder reads", false, s =>
-            (s.Song.AudioAsset!.DurationMs, s.Better.AudioAsset!.DurationMs) = (900_000, 900_000)),
+            s.Song.AudioAsset!.DurationMs = s.Song.DurationMs = s.Better.AudioAsset!.DurationMs = s.Better.DurationMs = 900_000),
         ("another ISRC", false, s => s.Better.Isrc = "USXYZ9900001"),
         ("no ISRC on the better file", false, s => s.Better.Isrc = null),
         ("an ISRC that is only punctuation", false, s => (s.Song.Isrc, s.Better.Isrc) = ("- -", "-")),

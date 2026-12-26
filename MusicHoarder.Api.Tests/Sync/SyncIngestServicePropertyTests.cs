@@ -188,7 +188,7 @@ public class SyncIngestServicePropertyTests
                     {
                         await service.IngestAsync(Upload(extension, artist, fileName), new MemoryStream(new byte[32]), default);
                     }
-                    catch (Exception) { }
+                    catch (InvalidDataException) { }
 
                     var outside = Directory.EnumerateFiles(baseDir, "*", SearchOption.AllDirectories)
                         .Where(f => !f.StartsWith(synced + Path.DirectorySeparatorChar, StringComparison.Ordinal));

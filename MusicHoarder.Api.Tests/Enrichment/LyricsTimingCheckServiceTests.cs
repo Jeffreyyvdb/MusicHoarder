@@ -842,7 +842,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         await service.RunProbePassAsync(CancellationToken.None);
 
         var spend = await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds);
-        Assert.InRange(spend, 0, 60);
+        Assert.Equal(60, spend);
     }
 
     [Fact]

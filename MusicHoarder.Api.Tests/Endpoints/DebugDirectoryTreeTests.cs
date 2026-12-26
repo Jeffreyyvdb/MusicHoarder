@@ -73,7 +73,7 @@ public class DirectoryTreeTests
         var result = DebugEndpoints.BuildTree(fs, "/music", maxDepth: 6, maxEntries: 2);
 
         Assert.True(result.Truncated);
-        Assert.True(result.TotalEntries <= 2);
+        Assert.Equal(2, result.TotalEntries);
     }
 
     [Fact]

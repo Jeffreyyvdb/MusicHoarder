@@ -60,7 +60,7 @@ public sealed class RequestedTrackIdentityTests
     [Fact]
     public async Task A_row_that_already_has_a_length_is_not_looked_up()
     {
-        _deezer.SearchFailure = new InvalidOperationException("must not be asked");
+        _deezer.SearchResults.Add(Hit("1", "Band", "Song", 320_000));
         var row = Row("Band", "Song");
         row.DurationMs = 100;
 

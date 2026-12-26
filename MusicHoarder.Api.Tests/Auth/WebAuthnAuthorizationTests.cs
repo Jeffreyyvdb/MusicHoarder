@@ -65,7 +65,7 @@ public class WebAuthnAuthorizationTests
             new WebAuthnOptions(), new FrontendOptions());
 
         Assert.Equal("localhost", rpId);
-        Assert.NotEmpty(origins);
+        Assert.Equal("https://localhost", Assert.Single(origins));
     }
 
     [Fact]

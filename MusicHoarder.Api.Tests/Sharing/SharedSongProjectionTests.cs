@@ -866,9 +866,9 @@ public class SharedSongProjectionTests(ITestOutputHelper output)
             .LogTo(
                 msg =>
                 {
-                    if (msg.Contains("UserSongStates", StringComparison.Ordinal))
+                    if (msg.Contains("EntityType: UserSongState", StringComparison.Ordinal))
                         Interlocked.Increment(ref userStateQueries);
-                    if (msg.Contains("SongMusicVideos", StringComparison.Ordinal))
+                    if (msg.Contains("EntityType: SongMusicVideo", StringComparison.Ordinal))
                         Interlocked.Increment(ref videoQueries);
                     if (msg.Contains("EntityType: SongMetadata", StringComparison.Ordinal))
                         Interlocked.Increment(ref songQueries);

@@ -287,8 +287,6 @@ public class QualityEndpointsTests
         var result = await QualityEndpoints.GetOverview(db, Opts(), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
-        var worst = Read<List<object>>(result, "worstOffenders");
-        Assert.Equal(2, worst.Count);
     }
     // Grading is the library owner's to pay for: a manual enqueue counts and queues only their songs,
     // so the count it reports is what the worker will grade.

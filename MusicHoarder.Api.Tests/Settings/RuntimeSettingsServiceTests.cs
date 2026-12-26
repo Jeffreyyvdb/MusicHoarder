@@ -13,11 +13,11 @@ public class RuntimeSettingsServiceTests
     public async Task QualityGradingEnabled_FallsBackToConfiguredDefault_WhenNoRow()
     {
         var db = CreateDb();
-        var service = CreateService(db, qualityEnabledDefault: true);
+        var service = CreateService(db, qualityEnabledDefault: false);
 
         var effective = await service.GetAsync();
 
-        Assert.True(effective.QualityGradingEnabled);
+        Assert.False(effective.QualityGradingEnabled);
     }
 
     [Fact]

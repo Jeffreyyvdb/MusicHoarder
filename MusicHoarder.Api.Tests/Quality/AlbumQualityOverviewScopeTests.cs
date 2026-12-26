@@ -65,7 +65,7 @@ public class AlbumQualityOverviewScopeTests
         http.Response.Body = body;
         await result.ExecuteAsync(http);
 
-        Assert.Contains("\"coverage\":1", System.Text.Encoding.UTF8.GetString(body.ToArray()));
+        Assert.Contains("\"coverage\":1,", System.Text.Encoding.UTF8.GetString(body.ToArray()));
     }
 
     private static CanonicalAlbumQualityGrade Grade(int albumId) => new()

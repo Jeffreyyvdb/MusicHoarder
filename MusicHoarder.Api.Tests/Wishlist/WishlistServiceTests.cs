@@ -1492,7 +1492,7 @@ public class WishlistServiceTests
             .LogTo(
                 msg =>
                 {
-                    if (msg.Contains("WishlistItems", StringComparison.Ordinal))
+                    if (msg.Contains("EntityType: WishlistItem", StringComparison.Ordinal))
                         Interlocked.Increment(ref wishlistItemQueries);
                 },
                 [Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.QueryExecutionPlanned])
