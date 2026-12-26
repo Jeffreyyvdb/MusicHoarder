@@ -18,6 +18,7 @@ const mockSongsState = {
   error: null as string | null,
   grantors: [] as unknown[],
   likedAtOf: (song: ApiSong) => song.likedAtUtc ?? null,
+  ratingOf: (song: ApiSong) => song.rating ?? null,
   playStatsOf: () => ({ playCount: 0 }),
   loadSongs: vi.fn(),
   revalidate: vi.fn(),

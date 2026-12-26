@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226223648_AddSubsonicAppTokens";
+    public override string LastMigrationId => "20261226223700_AddSongRatings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2575,6 +2575,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("PreviousDestinationPath")
                     .HasColumnType("text");
 
+                b.Property<int?>("Rating")
+                    .HasColumnType("integer");
+
                 b.Property<string>("ReleaseDate")
                     .HasColumnType("text");
 
@@ -2797,7 +2800,10 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex(new[] { "Id" }, "IX_Songs_PendingFingerprint")
                     .HasFilter("\"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\" AND NOT \"HasFingerprint\"");
 
-                b.ToTable("Songs");
+                b.ToTable("Songs", t =>
+                    {
+                        t.HasCheckConstraint("CK_Songs_Rating_Range", "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 5)");
+                    });
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.SongMetadataChange", b =>
@@ -3689,6 +3695,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("PlayCount")
                     .HasColumnType("integer");
 
+                b.Property<int?>("Rating")
+                    .HasColumnType("integer");
+
                 b.Property<int>("SongId")
                     .HasColumnType("integer");
 
@@ -3704,7 +3713,10 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId", "SongId")
                     .IsUnique();
 
-                b.ToTable("UserSongStates");
+                b.ToTable("UserSongStates", t =>
+                    {
+                        t.HasCheckConstraint("CK_UserSongStates_Rating_Range", "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 5)");
+                    });
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.WebPushKeys", b =>

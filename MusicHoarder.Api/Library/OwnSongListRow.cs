@@ -101,6 +101,7 @@ internal sealed class OwnSongListRow
     public required string LyricsSyncStatus { get; init; }
     public required int? LyricsSyncOffsetMs { get; init; }
     public required DateTime? LikedAtUtc { get; init; }
+    public required int? Rating { get; init; }
     public required int PlayCount { get; init; }
     public required DateTime? LastPlayedAtUtc { get; init; }
     /// <summary>How the file got here, and which collection asked for it.</summary>
@@ -205,6 +206,7 @@ internal sealed class OwnSongListRow
             LyricsSyncStatus = s.LyricsSyncStatus.ToString(),
             LyricsSyncOffsetMs = s.LyricsSyncOffsetMs,
             LikedAtUtc = s.LikedAtUtc,
+            Rating = s.Rating,
             PlayCount = s.PlayCount,
             LastPlayedAtUtc = s.LastPlayedAtUtc,
             OriginKind = context.Origin.Kind.ToString(),

@@ -31,6 +31,7 @@ export type SmartRuleField =
   | 'acquiredAtUtc'
   | 'indexedAtUtc'
   | 'likedAtUtc'
+  | 'rating'
   | 'playCount'
   | 'lastPlayedAtUtc';
 

@@ -399,8 +399,18 @@
                   : mode === 'number' || mode === 'days'
                     ? 'number'
                     : 'text'}
-                min={mode === 'days' ? 1 : mode === 'number' ? 0 : undefined}
-                max={mode === 'days' ? MAX_SMART_RELATIVE_DAYS : undefined}
+                min={mode === 'days'
+                  ? 1
+                  : field === 'rating' && mode === 'number'
+                    ? 1
+                    : mode === 'number'
+                      ? 0
+                      : undefined}
+                max={mode === 'days'
+                  ? MAX_SMART_RELATIVE_DAYS
+                  : field === 'rating' && mode === 'number'
+                    ? 5
+                    : undefined}
                 maxlength={mode === 'text' ? MAX_SMART_STRING_LENGTH : undefined}
                 value={node.value ?? ''}
                 placeholder={mode === 'days' ? '30' : (fieldDef.placeholder ?? 'Value')}

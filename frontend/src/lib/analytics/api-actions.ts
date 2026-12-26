@@ -15,6 +15,7 @@ export const API_ACTIONS = {
   'POST /songs/:id/played': 'song-play',
   'POST /songs/:id/like': 'song-like',
   'DELETE /songs/:id/like': 'song-unlike',
+  'PUT /api/songs/:id/rating': 'song-rate',
 
   // Playlists
   'POST /api/playlists': 'playlist-create',

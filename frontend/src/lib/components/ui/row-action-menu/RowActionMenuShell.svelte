@@ -30,6 +30,7 @@
 
 <script lang="ts">
   import { Ellipsis } from '@lucide/svelte';
+  import type { Snippet } from 'svelte';
   import type { ClassValue } from 'svelte/elements';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
@@ -47,6 +48,8 @@
   type Props = {
     /** Action groups to render once mounted. Read lazily so idle rows skip building them. */
     groups: RowAction[][];
+    /** Optional interactive header rendered above the first group (e.g. star rating picker). */
+    header?: Snippet;
     /** Accessible label for the ⋯ trigger button. */
     triggerLabel: string;
     /** Extra classes for the ⋯ trigger button (e.g. hover-reveal on desktop rows). */
@@ -69,6 +72,7 @@
 
   const {
     groups,
+    header,
     triggerLabel,
     triggerClass,
     triggerProps,
@@ -232,6 +236,10 @@
         {onCloseAutoFocus}
         class={contentClass}
       >
+        {#if header}
+          {@render header()}
+          <DropdownMenu.Separator />
+        {/if}
         {#each groups as group, i (i)}
           {#if i > 0}<DropdownMenu.Separator />{/if}
           <DropdownMenu.Group>
@@ -260,6 +268,7 @@
       <RowActionSheet
         bind:open={() => open, setOpen}
         {groups}
+        {header}
         {nested}
         class={sheetClass}
         title={sheetTitle}
