@@ -92,7 +92,7 @@ final class DownloadDeltaAccumulator {
         beginChange();
     }
 
-    void recordStructuralChange(Set<Integer> changed, Set<Integer> removed, boolean collectionsChanged) {
+    void recordStructuralChange(Set<Integer> changed, Set<Integer> removed) {
         beginChange();
         if (fullSync) return;
         for (Integer id : changed) {
@@ -103,9 +103,7 @@ final class DownloadDeltaAccumulator {
             changedSongIds.remove(id);
             removedSongIds.add(id);
         }
-        if (collectionsChanged) {
-            this.collectionsChanged = true;
-        }
+        this.collectionsChanged = true;
     }
 
     void recordFullSync() {

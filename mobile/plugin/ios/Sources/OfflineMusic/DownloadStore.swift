@@ -82,7 +82,6 @@ public final class DownloadStore {
 
     public let owner: String
     public let root: URL
-    public let flushThreshold: Int
     public private(set) var manifest: DownloadManifest
     public private(set) var dirtyMutationCount = 0
     public var isDirty: Bool { dirtyMutationCount > 0 }
@@ -90,7 +89,6 @@ public final class DownloadStore {
     public private(set) var hasUnsavedFailure = false
 
     internal private(set) var manifestWriteCount = 0
-    internal private(set) var manifestBytesWritten: Int64 = 0
 
     private let audioDir: URL
     private let artDir: URL
@@ -117,12 +115,10 @@ public final class DownloadStore {
     public init(
         parent: URL,
         owner: String,
-        flushThreshold: Int = defaultFlushThreshold,
         manifestWriter: @escaping ManifestWriter = DownloadStore.defaultManifestWriter
     ) {
         self.manifestWriter = manifestWriter
         self.owner = owner
-        self.flushThreshold = max(1, flushThreshold)
         root = parent.appendingPathComponent(Self.hash(owner), isDirectory: true)
         audioDir = root.appendingPathComponent("audio", isDirectory: true)
         artDir = root.appendingPathComponent("art", isDirectory: true)
@@ -437,7 +433,7 @@ public final class DownloadStore {
 
     private func markDirty() throws {
         dirtyMutationCount += 1
-        let limit = hasUnsavedFailure ? min(flushThreshold, Self.failureFlushThreshold) : flushThreshold
+        let limit = hasUnsavedFailure ? min(Self.defaultFlushThreshold, Self.failureFlushThreshold) : Self.defaultFlushThreshold
         if dirtyMutationCount >= limit {
             try save()
         }
@@ -458,7 +454,6 @@ public final class DownloadStore {
             try manifestWriter(data, manifestURL, false)
         }
         manifestWriteCount += 1
-        manifestBytesWritten += Int64(data.count)
         dirtyMutationCount = 0
         hasUnsavedFailure = false
     }

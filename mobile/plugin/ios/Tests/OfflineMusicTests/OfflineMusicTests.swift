@@ -168,7 +168,7 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(file.pathExtension, "flac")
         XCTAssertNil(next.localAudio(for: url(2)))
         XCTAssertEqual(next.manifest.waiting.map(\.id), [2])
-        XCTAssertEqual(next.manifest.readyBytes, 7)
+        XCTAssertEqual(next.readyBytes, 7)
     }
 
     func testASongTwoCollectionsShareStaysUntilBothAreGone() throws {

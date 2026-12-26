@@ -148,7 +148,7 @@ async function mountShell(options: HarnessOptions = {}) {
       nativePromise(pluginName: string, method: string, opts: unknown) {
         calls.push({ plugin: pluginName, method, options: opts });
         if (pluginName === 'ShellServer' && method === 'getServer') {
-          return Promise.resolve({ url: server, chosen: Boolean(server) });
+          return Promise.resolve({ url: server });
         }
         if (pluginName === 'ShellServer' && method === 'checkServer') {
           return Promise.resolve({ status: checkServerStatus });

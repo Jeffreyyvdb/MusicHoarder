@@ -56,7 +56,7 @@ public class DownloadDeltaAccumulatorTest {
         // Drained state is clean until another mutation occurs.
         assertNull(acc.drain(store, false));
 
-        acc.recordStructuralChange(Collections.emptySet(), new HashSet<>(Collections.singletonList(99)), true);
+        acc.recordStructuralChange(Collections.emptySet(), new HashSet<>(Collections.singletonList(99)));
         DownloadDeltaAccumulator.Delta structural = acc.drain(store, false);
         assertNotNull(structural);
         assertEquals(2, structural.baseVersion);

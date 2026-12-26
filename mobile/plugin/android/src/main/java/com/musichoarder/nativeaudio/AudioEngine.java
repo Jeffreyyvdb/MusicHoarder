@@ -302,10 +302,6 @@ final class AudioEngine implements Player.Listener {
         return listener;
     }
 
-    boolean isPlaying() {
-        return loaded && player.getPlayWhenReady();
-    }
-
     void release() {
         sleepTimer.clear();
         cancelCrossfade();

@@ -523,8 +523,6 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertEqual(engine.sleepTimerMode, .off)
     }
 
-    // MARK: - Main-thread dispatch overhead benchmarks
-
     // MARK: - DownloadsPlugin Payloads
 
     func testDownloadsPluginLibraryPayloadDefaultAndCompactModes() throws {

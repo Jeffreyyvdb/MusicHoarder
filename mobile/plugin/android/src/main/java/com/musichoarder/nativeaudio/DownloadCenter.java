@@ -328,7 +328,7 @@ final class DownloadCenter {
             for (DownloadManifest.Song song : songs) {
                 if (currentIds.contains(song.id)) changed.add(song.id);
             }
-            deltaAccumulator.recordStructuralChange(changed, removed, true);
+            deltaAccumulator.recordStructuralChange(changed, removed);
             syncLookupIndex();
             if (!removed.isEmpty()) postFilesChanged(true); // the player may have one of them queued
             lastReportedWaitsForWifi = computeWaitsForWifi();
@@ -389,7 +389,7 @@ final class DownloadCenter {
             Set<Integer> currentIds = store.manifest().songs().keySet();
             Set<Integer> removed = new HashSet<>(previousIds);
             removed.removeAll(currentIds);
-            deltaAccumulator.recordStructuralChange(Collections.emptySet(), removed, true);
+            deltaAccumulator.recordStructuralChange(Collections.emptySet(), removed);
             syncLookupIndex();
             lastReportedWaitsForWifi = computeWaitsForWifi();
             if (!hasPendingWork()) cancelWork();
@@ -423,7 +423,7 @@ final class DownloadCenter {
             Set<Integer> currentIds = store.manifest().songs().keySet();
             Set<Integer> removed = new HashSet<>(previousIds);
             removed.removeAll(currentIds);
-            deltaAccumulator.recordStructuralChange(Collections.emptySet(), removed, true);
+            deltaAccumulator.recordStructuralChange(Collections.emptySet(), removed);
             syncLookupIndex();
             lastReportedWaitsForWifi = computeWaitsForWifi();
             if (!hasPendingWork()) cancelWork();

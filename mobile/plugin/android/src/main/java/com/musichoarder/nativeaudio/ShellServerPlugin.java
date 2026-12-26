@@ -57,11 +57,9 @@ public class ShellServerPlugin extends Plugin {
     public void getServer(PluginCall call) {
         String loaded = getBridge().getServerUrl();
         Uri origin = loaded == null ? null : origin(Uri.parse(loaded));
-        boolean chosen = preferences(getContext()).getString(KEY, null) != null;
         network.execute(() -> {
             JSObject result = new JSObject();
             result.put("url", origin == null ? JSONObject.NULL : origin.toString());
-            result.put("chosen", chosen);
             result.put("localNetworkBlocked", origin != null && LocalNetwork.blocks(getContext(), origin.getHost()));
             call.resolve(result);
         });
@@ -331,13 +329,11 @@ public class ShellServerPlugin extends Plugin {
     public static final class PairingLink {
         public final String origin;
         public final String token;
-        public final boolean localHttp;
         public final String errorCode;
 
-        private PairingLink(String origin, String token, boolean localHttp, String errorCode) {
+        private PairingLink(String origin, String token, String errorCode) {
             this.origin = origin;
             this.token = token;
-            this.localHttp = localHttp;
             this.errorCode = errorCode;
         }
 
@@ -345,12 +341,12 @@ public class ShellServerPlugin extends Plugin {
             return origin != null && token != null && errorCode == null;
         }
 
-        static PairingLink valid(String origin, String token, boolean localHttp) {
-            return new PairingLink(origin, token, localHttp, null);
+        static PairingLink valid(String origin, String token) {
+            return new PairingLink(origin, token, null);
         }
 
         static PairingLink error(String errorCode) {
-            return new PairingLink(null, null, false, errorCode);
+            return new PairingLink(null, null, errorCode);
         }
     }
 
@@ -399,8 +395,7 @@ public class ShellServerPlugin extends Plugin {
         if (!parsed.isValid()) {
             return PairingLink.error(parsed.errorCode);
         }
-        boolean localHttp = parsed.origin.startsWith("http://");
-        return PairingLink.valid(parsed.origin, tokenParam.trim(), localHttp);
+        return PairingLink.valid(parsed.origin, tokenParam.trim());
     }
 
     private static String urlDecode(String value) {

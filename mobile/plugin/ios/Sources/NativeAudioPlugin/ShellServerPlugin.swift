@@ -33,8 +33,7 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
             let loaded = self.bridge?.config.serverURL
             let remote = loaded.flatMap { Self.origin(of: $0) }
             call.resolve([
-                "url": remote?.absoluteString ?? NSNull(),
-                "chosen": UserDefaults.standard.string(forKey: Self.storageKey) != nil
+                "url": remote?.absoluteString ?? NSNull()
             ])
         }
     }

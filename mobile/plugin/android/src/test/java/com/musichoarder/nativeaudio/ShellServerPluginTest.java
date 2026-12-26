@@ -151,7 +151,6 @@ public class ShellServerPluginTest {
         assertTrue(https.isValid());
         assertEquals("https://music.example.com", https.origin);
         assertEquals("abc123", https.token);
-        assertFalse(https.localHttp);
 
         ShellServerPlugin.PairingLink lan = ShellServerPlugin.parsePairingUri(
             "musichoarder://pair?url=http%3A%2F%2F192.168.1.50%3A3000&token=xyz789"
@@ -159,7 +158,6 @@ public class ShellServerPluginTest {
         assertTrue(lan.isValid());
         assertEquals("http://192.168.1.50:3000", lan.origin);
         assertEquals("xyz789", lan.token);
-        assertTrue(lan.localHttp);
     }
 
     @Test
