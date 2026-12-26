@@ -3710,12 +3710,9 @@ export async function removeYouTubeCookies(): Promise<YouTubeCookieStatus> {
   return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies', { method: 'DELETE' });
 }
 
-/** Enrichment-review queue filter: songs still needing a human, or already matched. */
-export type ReviewQueueFilter = 'needsreview' | 'matched';
-
 /** Fetch the caller's own songs for the review queue. The route adds songs shared with them unfiltered. */
-export async function fetchReviewQueue(filter: ReviewQueueFilter): Promise<ReviewQueueSong[]> {
-  const result = await requestJson<SongsResponse>(`/songs?enrichmentStatus=${filter}`);
+export async function fetchReviewQueue(): Promise<ReviewQueueSong[]> {
+  const result = await requestJson<SongsResponse>('/songs?enrichmentStatus=needsreview');
   const originals = result.originalTags ?? {};
   const own = (result.songs ?? []).filter((song) => !song.sharedByUserId);
   return own.map((song) => {
@@ -4739,8 +4736,6 @@ export async function followArtist(input: {
   deezerArtistId: string;
   /** The library's name for the artist, so its page finds the follow under its own spelling. */
   artist?: string;
-  releaseKinds?: ArtistReleaseKind[];
-  autoDownload?: boolean;
 }): Promise<FollowedArtist> {
   return requestJson<FollowedArtist>('/api/artists/following', {
     method: 'POST',

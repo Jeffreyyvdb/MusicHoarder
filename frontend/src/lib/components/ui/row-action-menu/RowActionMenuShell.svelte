@@ -61,8 +61,6 @@
     sheetClass?: ClassValue;
     /** Lifts the mobile `BottomSheet` above Now Playing (z-70). */
     nested?: boolean;
-    /** Called whenever open state transitions. */
-    onOpenChange?: (open: boolean) => void;
     /** Forwarded to `DropdownMenu.Content` and `BottomSheet.Root` for custom focus return. */
     onCloseAutoFocus?: (e: Event) => void;
   };
@@ -77,7 +75,6 @@
     sheetDescription,
     sheetClass,
     nested = false,
-    onOpenChange,
     onCloseAutoFocus
   }: Props = $props();
 
@@ -115,7 +112,6 @@
       pendingTriggerFocus = false;
     }
     open = next;
-    onOpenChange?.(next);
   }
 
   function openFromRestingTrigger(target: MenuFocusTarget | null) {

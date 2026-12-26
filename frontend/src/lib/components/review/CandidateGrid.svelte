@@ -13,8 +13,6 @@
     error?: string | null;
     onretry?: () => void | Promise<void>;
     onpick: (c: ReviewCandidate) => void;
-    /** Single-column cards (a narrow pane). Defaults to a responsive 2-col grid. */
-    single?: boolean;
     /** Audit/overview mode: cards are non-interactive. */
     readonly?: boolean;
     /**
@@ -31,7 +29,6 @@
     error = null,
     onretry,
     onpick,
-    single = false,
     readonly = false,
     layout = 'cards'
   }: Props = $props();
@@ -145,7 +142,7 @@
        (an implicit auto track grows to the text's full width, and the pane clips it). -->
   <div class="@container">
     <div
-      class={cn('grid grid-cols-1 gap-2', !single && '@min-[30rem]:grid-cols-2')}
+      class="grid grid-cols-1 gap-2 @min-[30rem]:grid-cols-2"
       role={readonly ? undefined : 'radiogroup'}
       aria-label={readonly ? undefined : 'Candidate matches'}
       use:radioGroup

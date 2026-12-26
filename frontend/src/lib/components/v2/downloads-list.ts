@@ -20,9 +20,7 @@ export interface DownloadCollectionRow {
   subtitle: string;
   href: string;
   songCount: number;
-  readyCount: number;
   bytes: number;
-  album: AlbumSummary | null;
   playlist: LibraryPlaylist | null;
   coverArtist: string;
   coverTitle: string;
@@ -132,9 +130,7 @@ export function buildDownloadCollectionRows(
       subtitle,
       href: hrefForCollection(collection.id, kind),
       songCount,
-      readyCount,
       bytes,
-      album,
       playlist,
       coverArtist: album?.artist ?? collection.subtitle ?? firstSong?.albumArtist ?? '',
       coverTitle: album?.title ?? title,

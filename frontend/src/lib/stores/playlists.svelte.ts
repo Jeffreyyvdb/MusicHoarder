@@ -152,10 +152,6 @@ async function reorder(id: number, songIds: number[]): Promise<LibraryPlaylist> 
   return upsert(await reorderPlaylistSongs(id, songIds));
 }
 
-async function rename(id: number, name: string): Promise<LibraryPlaylist> {
-  return upsert(await updatePlaylist(id, { name }));
-}
-
 async function updateDetails(
   id: number,
   patch: { name?: string; description?: string | null }
@@ -236,7 +232,6 @@ export const playlistsStore = {
   removeSong,
   removeSongs,
   reorder,
-  rename,
   updateDetails,
   uploadCover,
   removeCover,

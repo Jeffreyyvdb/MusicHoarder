@@ -26,7 +26,6 @@ const toast = vi.hoisted(() =>
 );
 const api = vi.hoisted(() => ({
   handlers: null as PlaybackStreamHandlers | null,
-  opened: 0,
   reportPlaybackState: vi.fn(),
   sendPlaybackCommand: vi.fn(),
   fetchPlayback: vi.fn(),
@@ -55,7 +54,6 @@ vi.mock('#lib/api/playback-sync.ts', async (importOriginal) => {
     sendPlaybackCommand: api.sendPlaybackCommand,
     openPlaybackStream: (_device: unknown, handlers: PlaybackStreamHandlers) => {
       api.handlers = handlers;
-      api.opened += 1;
       return () => {
         api.handlers = null;
       };
@@ -82,7 +80,6 @@ beforeEach(() => {
   toast.mockClear();
   toast.error.mockClear();
   api.handlers = null;
-  api.opened = 0;
   audio = undefined;
   api.reportPlaybackState.mockReset();
   api.reportPlaybackState.mockImplementation(async (report: PlaybackStateReport) => ({
@@ -159,12 +156,10 @@ afterEach(() => {
 
 const flush = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
-async function boot(
-  user: Parameters<typeof import('./playback-sync.svelte').playbackSync.start>[0] = USER
-) {
+async function boot() {
   const player = await import('./player.svelte');
   const { playbackSync } = await import('./playback-sync.svelte');
-  playbackSync.start(user);
+  playbackSync.start(USER);
   await flush();
   return { ...player, playbackSync };
 }
@@ -260,19 +255,19 @@ describe('a stale snapshot during a transfer the target never received', () => {
 
 describe('counterexample: a command sent before a Play here is carried out after it', () => {
   /**
-   * The phone sent Pause (or Next) to this tab, which held the session; before it arrived, the
+   * The phone sent Pause to this tab, which held the session; before it arrived, the
    * person picked a song here. Nothing ties a command to the session it was sent against, so the
    * stale command acts on the new pick.
    */
-  async function run(command: 'pause' | 'next', pick: number) {
+  async function run() {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
     await playerStore.startQueue(QUEUE, 1);
     await flush(100);
-    await playerStore.startQueue(QUEUE, pick);
+    await playerStore.startQueue(QUEUE, 0);
     api.handlers!.onCommand({
       commandId: 'c-before',
-      command,
+      command: 'pause',
       positionMs: null,
       fromDeviceId: PHONE,
       fromDeviceName: 'Safari on iPhone'
@@ -282,13 +277,13 @@ describe('counterexample: a command sent before a Play here is carried out after
   }
 
   it.fails('plays the song the person picked last', async () => {
-    const pause = await run('pause', 0);
+    const pause = await run();
     expect(audio!.paused, 'the pick is not paused by an older Pause').toBe(false);
     expect(pause.currentSong?.id).toBe(1);
   });
 
   it('pins the observed output: the older Pause stops the new pick', async () => {
-    const player = await run('pause', 0);
+    const player = await run();
     expect(audio!.paused).toBe(true);
     expect(player.currentSong?.id).toBe(1);
   });

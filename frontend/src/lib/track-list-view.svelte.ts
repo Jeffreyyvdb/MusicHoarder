@@ -1,6 +1,5 @@
 import { untrack } from 'svelte';
 import {
-  albumKeyForSong,
   hasMusicVideo,
   isAddedByLink,
   isLocalFile,
@@ -660,9 +659,6 @@ export function createTrackListView(opts: {
     },
     get stats() {
       return stats;
-    },
-    get albumCount() {
-      return new Set(songs.map((s) => albumKeyForSong(s))).size;
     },
     get hasFilters() {
       return chips.length > 0;

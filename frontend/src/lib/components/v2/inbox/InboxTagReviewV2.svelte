@@ -224,7 +224,7 @@
     try {
       loading = true;
       error = null;
-      tracks = await fetchReviewQueue('needsreview');
+      tracks = await fetchReviewQueue();
       editedMetadata = {};
       dirtyFields = {};
       pickedKey = {};

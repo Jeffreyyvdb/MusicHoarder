@@ -1,7 +1,6 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
 declare global {
   namespace App {
-    // interface Error {}
     interface Locals {
       /** This request's id (`#lib/server/looping`): sent back as `x-request-id`, on every log line. */
       requestId: string;
@@ -15,8 +14,6 @@ declare global {
     interface PageData {
       user?: import('#lib/auth/session-types.ts').SessionUser;
     }
-    // interface PageState {}
-    // interface Platform {}
   }
 }
 
