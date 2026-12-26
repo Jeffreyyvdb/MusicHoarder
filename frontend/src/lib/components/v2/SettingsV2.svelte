@@ -494,7 +494,6 @@
         <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
           <LazyOverlay
             active={providersActive}
-            keepMounted={true}
             load={() => import('#lib/components/settings/ProvidersSection.svelte')}
             fallback={loadingSection}
             error={panelLoadError}
@@ -520,7 +519,6 @@
         <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
           <LazyOverlay
             active={section === 'instance'}
-            keepMounted={true}
             load={() => import('#lib/components/settings/InstanceSettingsCard.svelte')}
             fallback={loadingSection}
             error={panelLoadError}
@@ -555,7 +553,6 @@
           {:else if section === 'account'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/AccountSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -570,7 +567,6 @@
           {:else if section === 'playback'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/PlaybackSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -582,7 +578,6 @@
           {:else if section === 'preferences'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/PreferencesSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -594,7 +589,6 @@
           {:else if section === 'downloads'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/DownloadsSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -606,7 +600,6 @@
           {:else if section === 'sources'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/SourcesSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -618,7 +611,6 @@
           {:else if section === 'output'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/OutputSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -630,7 +622,6 @@
           {:else if section === 'people'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/PeopleCard.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -644,7 +635,6 @@
           {:else if section === 'whats-new'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/WhatsNewSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}

@@ -36,7 +36,6 @@ const lazyCalls = vi.hoisted(
   () =>
     [] as Array<{
       active: boolean;
-      keepMounted?: boolean;
       loadSource: string;
     }>
 );
@@ -78,13 +77,11 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
     _renderer: unknown,
     props: {
       active: boolean;
-      keepMounted?: boolean;
       load: () => Promise<unknown>;
     }
   ) => {
     lazyCalls.push({
       active: props.active,
-      keepMounted: props.keepMounted,
       loadSource: props.load.toString()
     });
   }
@@ -330,28 +327,24 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
   });
 
   it.each([
-    ['account', 'AccountSection.svelte', false],
-    ['playback', 'PlaybackSection.svelte', false],
-    ['preferences', 'PreferencesSection.svelte', false],
-    ['sources', 'SourcesSection.svelte', false],
-    ['providers', 'ProvidersSection.svelte', true],
-    ['output', 'OutputSection.svelte', false],
-    ['people', 'PeopleCard.svelte', false],
-    ['whats-new', 'WhatsNewSection.svelte', false],
-    ['instance', 'InstanceSettingsCard.svelte', true]
-  ] as const)(
-    'admin opening ?tab=%s activates only %s with keepMounted=%s',
-    (tab, expectedFile, expectedKeepMounted) => {
-      pageState.url = new URL(`http://localhost/settings?tab=${tab}`);
+    ['account', 'AccountSection.svelte'],
+    ['playback', 'PlaybackSection.svelte'],
+    ['preferences', 'PreferencesSection.svelte'],
+    ['sources', 'SourcesSection.svelte'],
+    ['providers', 'ProvidersSection.svelte'],
+    ['output', 'OutputSection.svelte'],
+    ['people', 'PeopleCard.svelte'],
+    ['whats-new', 'WhatsNewSection.svelte'],
+    ['instance', 'InstanceSettingsCard.svelte']
+  ] as const)('admin opening ?tab=%s activates only %s', (tab, expectedFile) => {
+    pageState.url = new URL(`http://localhost/settings?tab=${tab}`);
 
-      // Server rendering runs only when the body is read.
-      void render(SettingsV2).body;
-      expect(lazyCalls).toHaveLength(1);
-      expect(lazyCalls[0]?.active).toBe(true);
-      expect(lazyCalls[0]?.keepMounted).toBe(expectedKeepMounted);
-      expect(lazyCalls[0]?.loadSource).toContain(expectedFile);
-    }
-  );
+    // Server rendering runs only when the body is read.
+    void render(SettingsV2).body;
+    expect(lazyCalls).toHaveLength(1);
+    expect(lazyCalls[0]?.active).toBe(true);
+    expect(lazyCalls[0]?.loadSource).toContain(expectedFile);
+  });
 });
 
 describe('Settings per-endpoint failure tracking and retry recovery', () => {

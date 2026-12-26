@@ -58,7 +58,6 @@
   import {
     canHideControls,
     dismissResumeChip,
-    isChromePinned,
     type ResumeDismissReason
   } from '#lib/video-player/chrome.ts';
   import { buildCaptionsVtt } from '#lib/video-player/captions-vtt.ts';
@@ -425,14 +424,9 @@
     };
   });
 
-  $effect(() => () => {
-    if (idleTimer) clearTimeout(idleTimer);
-  });
-
   let barFocused = $state(false);
   let osdFocused = $state(false);
   let osdHovered = $state(false);
-  const chromePinned = $derived(isChromePinned({ barFocused, osdFocused, osdHovered }));
 
   function scheduleHide() {
     if (idleTimer) clearTimeout(idleTimer);
@@ -550,15 +544,6 @@
       untrack(() => {
         clearResumeChip('song-change');
       });
-    }
-  });
-
-  // Browsers do not fire focusout/pointerleave when an element unmounts, so reset chip flags
-  // whenever resumedAt clears.
-  $effect(() => {
-    if (resumedAt === null) {
-      osdFocused = false;
-      osdHovered = false;
     }
   });
 
@@ -1081,7 +1066,7 @@
     style:width={expanded ? undefined : `${fit.width}px`}
     style:height={expanded ? undefined : `${fit.height}px`}
     onpointerleave={(e) => {
-      if (e.pointerType === 'mouse' && scrub === null && !chromePinned) hideControls();
+      if (e.pointerType === 'mouse') hideControls();
     }}
     role={expanded ? 'dialog' : 'presentation'}
     aria-modal={expanded ? 'true' : undefined}
