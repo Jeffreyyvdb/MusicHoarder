@@ -15,7 +15,8 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 public class MusicBrainzWebEnrichmentProvider(
     IMusicBrainzWebService service,
     IOptions<MusicEnricherOptions> options,
-    ILogger<MusicBrainzWebEnrichmentProvider> logger) : IEnrichmentProvider
+    ILogger<MusicBrainzWebEnrichmentProvider> logger,
+    MusicBrainzAlbumIndex? albumIndex = null) : IEnrichmentProvider
 {
     public string Name => "MusicBrainzWeb";
     public int Priority => 200;
@@ -71,27 +72,44 @@ public class MusicBrainzWebEnrichmentProvider(
                 }
                 else
                 {
+                    var albumArtist = !string.IsNullOrWhiteSpace(effectiveAlbum)
+                        ? (string.IsNullOrWhiteSpace(song.AlbumArtist) ? effectiveArtist! : song.AlbumArtist.Trim())
+                        : null;
+                    if (albumIndex is not null && albumArtist is not null && !string.IsNullOrWhiteSpace(effectiveAlbum))
+                    {
+                        var albumRecordings = await albumIndex.GetRecordingsAsync(albumArtist, effectiveAlbum, ct);
+                        var (albumBest, albumScore, albumWarnings) = SelectBest(song, resolved, albumRecordings, opts);
+                        if (albumBest is not null
+                            && albumScore >= opts.MusicBrainzMatchedThreshold
+                            && !HasBlockingWarning(albumWarnings))
+                        {
+                            logger.LogDebug("MusicBrainz matched SongId={SongId} from cached release {ReleaseId}",
+                                song.Id, albumBest.ReleaseId);
+                            return BuildSearchOutcome(song, albumBest, albumScore, albumWarnings, opts);
+                        }
+                    }
+
                     results = await service.SearchAsync(effectiveArtist!, effectiveTitle!, 5, effectiveAlbum, ct);
                 }
                 if (results.Count == 0)
                     return new ProviderNoMatch();
 
-                MusicBrainzRecording? best = null;
-                double bestScore = 0;
-                List<string> bestWarnings = [];
-                foreach (var candidate in results)
-                {
-                    var (score, warnings) = Score(song, resolved, candidate, opts);
-                    if (score > bestScore)
-                    {
-                        bestScore = score;
-                        best = candidate;
-                        bestWarnings = warnings;
-                    }
-                }
+                var (best, bestScore, bestWarnings) = SelectBest(song, resolved, results, opts);
 
                 if (best is null)
                     return new ProviderNoMatch();
+
+                if (albumIndex is not null
+                    && !resolved.IdentityFromPath
+                    && string.IsNullOrWhiteSpace(pathQuery)
+                    && !string.IsNullOrWhiteSpace(effectiveAlbum)
+                    && !string.IsNullOrWhiteSpace(best.ReleaseId)
+                    && bestScore >= opts.MusicBrainzMatchedThreshold
+                    && !HasBlockingWarning(bestWarnings))
+                {
+                    var albumArtist = string.IsNullOrWhiteSpace(song.AlbumArtist) ? effectiveArtist! : song.AlbumArtist.Trim();
+                    albumIndex.NoteAlbumRelease(albumArtist, effectiveAlbum, best.ReleaseId);
+                }
 
                 return BuildSearchOutcome(song, best, bestScore, bestWarnings, opts);
             }
@@ -104,6 +122,29 @@ public class MusicBrainzWebEnrichmentProvider(
                 song.Id, ex.RetryAfter.TotalSeconds);
             return new ProviderRateLimited(ex.RetryAfter);
         }
+    }
+
+    private static (MusicBrainzRecording? Best, double Score, List<string> Warnings) SelectBest(
+        SongMetadata song,
+        SongSearchText.Resolved resolved,
+        IReadOnlyList<MusicBrainzRecording> candidates,
+        MusicEnricherOptions opts)
+    {
+        MusicBrainzRecording? best = null;
+        double bestScore = 0;
+        List<string> bestWarnings = [];
+        foreach (var candidate in candidates)
+        {
+            var (score, warnings) = Score(song, resolved, candidate, opts);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = candidate;
+                bestWarnings = warnings;
+            }
+        }
+
+        return (best, bestScore, bestWarnings);
     }
 
     private static ProviderOutcome BuildOutcome(

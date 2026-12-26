@@ -161,6 +161,21 @@ internal sealed class MusicBrainzReleaseDetailDto
     [JsonPropertyName("date")]
     public string? Date { get; set; }
 
+    [JsonPropertyName("barcode")]
+    public string? Barcode { get; set; }
+
+    [JsonPropertyName("label-info")]
+    public List<MusicBrainzLabelInfoDto>? LabelInfo { get; set; }
+
+    [JsonPropertyName("release-group")]
+    public MusicBrainzReleaseGroupDto? ReleaseGroup { get; set; }
+
+    [JsonPropertyName("genres")]
+    public List<MusicBrainzGenreDto>? Genres { get; set; }
+
+    [JsonPropertyName("tags")]
+    public List<MusicBrainzGenreDto>? Tags { get; set; }
+
     [JsonPropertyName("artist-credit")]
     public List<MusicBrainzArtistCreditDto>? ArtistCredit { get; set; }
 
@@ -206,6 +221,9 @@ internal sealed class MusicBrainzTrackDto
     [JsonPropertyName("length")]
     public int? Length { get; set; }
 
+    [JsonPropertyName("artist-credit")]
+    public List<MusicBrainzArtistCreditDto>? ArtistCredit { get; set; }
+
     [JsonPropertyName("recording")]
     public MusicBrainzRecordingRefDto? Recording { get; set; }
 }
@@ -220,4 +238,16 @@ internal sealed class MusicBrainzRecordingRefDto
 
     [JsonPropertyName("length")]
     public int? Length { get; set; }
+
+    [JsonPropertyName("artist-credit")]
+    public List<MusicBrainzArtistCreditDto>? ArtistCredit { get; set; }
+
+    [JsonPropertyName("isrcs")]
+    public List<string>? Isrcs { get; set; }
+
+    [JsonPropertyName("genres")]
+    public List<MusicBrainzGenreDto>? Genres { get; set; }
+
+    [JsonPropertyName("tags")]
+    public List<MusicBrainzGenreDto>? Tags { get; set; }
 }

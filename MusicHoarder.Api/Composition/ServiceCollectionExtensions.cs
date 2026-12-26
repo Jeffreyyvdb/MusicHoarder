@@ -625,6 +625,7 @@ public static class ServiceCollectionExtensions
             var logger = sp.GetRequiredService<ILogger<MusicBrainzWebService>>();
             return new MusicBrainzWebService(httpClient, options, logger);
         });
+        services.AddSingleton<MusicBrainzAlbumIndex>();
 
         services.AddSingleton<ITrackerCatalogService>(sp =>
         {
@@ -679,7 +680,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IAppleMusicCatalogService>(),
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
                 sp.GetRequiredService<ILogger<AppleMusicLyricsService>>(),
-                sp.GetRequiredService<TimeProvider>());
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<AppleMusicAlbumIndex>());
         });
 
         // Experimental AI lyrics transcription (OpenAI-compatible /audio/transcriptions). Infinite
