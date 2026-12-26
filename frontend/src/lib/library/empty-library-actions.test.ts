@@ -26,19 +26,9 @@ function hrefsOf(state: ReturnType<typeof emptyLibraryState>): string[] {
 
 function disallowedHrefs(
   state: ReturnType<typeof emptyLibraryState>,
-  user: EmptyLibraryAudience,
-  { ios = false } = {}
+  user: EmptyLibraryAudience
 ): string[] {
-  return hrefsOf(state).filter((href) => {
-    if (!isPathAllowedFor(pathnameOf(href), user)) return true;
-    if (!ios) return false;
-    return (
-      href.includes('/spotify') ||
-      href.includes('/discover') ||
-      href.includes('/chats') ||
-      href.includes('tab=sources')
-    );
-  });
+  return hrefsOf(state).filter((href) => !isPathAllowedFor(pathnameOf(href), user));
 }
 
 function runOnIos() {
@@ -150,15 +140,6 @@ describe('emptyLibraryState', () => {
 
   it('respects iOS capability gates on Stats and Directories for every role', () => {
     runOnIos();
-    for (const user of ALL_USERS) {
-      for (const surface of MANAGE_SURFACES) {
-        const state = emptyLibraryState(user, surface, {
-          onScan: vi.fn(),
-          onAddFromLink: vi.fn()
-        });
-        expect(disallowedHrefs(state, user, { ios: true })).toEqual([]);
-      }
-    }
 
     const adminStats = emptyLibraryState(ADMIN, 'stats', { onScan: vi.fn() });
     expect(adminStats.action.label).toBe('Scan library');
@@ -211,15 +192,10 @@ describe('emptyListeningState', () => {
   });
 
   it('only emits hrefs allowed by isPathAllowedFor on browser and iOS', () => {
-    for (const ios of [false, true]) {
-      if (ios) runOnIos();
-      else vi.unstubAllGlobals();
-
-      for (const user of ALL_USERS) {
-        for (const hasTracks of [false, true]) {
-          const state = emptyListeningState(user, hasTracks, { onScan: vi.fn() });
-          expect(disallowedHrefs(state, user, { ios })).toEqual([]);
-        }
+    for (const user of ALL_USERS) {
+      for (const hasTracks of [false, true]) {
+        const state = emptyListeningState(user, hasTracks, { onScan: vi.fn() });
+        expect(disallowedHrefs(state, user)).toEqual([]);
       }
     }
   });

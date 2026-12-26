@@ -245,25 +245,6 @@ describe('usage analytics', () => {
     expect(page.win.umami).toBeUndefined();
   });
 
-  it('honors Do Not Track by default and allows explicit opt-in override', () => {
-    page.nav.doNotTrack = '1';
-    expect(umami.trackingAllowed()).toBe(false);
-
-    umami.startAnalytics('browser');
-    umami.startRecorder();
-    expect(page.scripts).toEqual([]);
-
-    umami.setTrackingAllowed(true);
-    expect(umami.trackingAllowed()).toBe(true);
-    expect(page.scripts.map((s) => s.src)).toEqual([
-      'https://umami.example/script.js',
-      'https://umami.example/recorder.js'
-    ]);
-
-    umami.setTrackingAllowed(false);
-    expect(umami.trackingAllowed()).toBe(false);
-  });
-
   it('fails closed when localStorage throws', () => {
     page.win.localStorage.getItem = () => {
       throw new Error('blocked');

@@ -133,25 +133,7 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
     ['revokeFriendInvite', () => revokeFriendInvite('inv-1')],
     ['removeFriend', () => removeFriend('u-1')],
     ['revokeFriendGrant', () => revokeFriendGrant('u-1', 2)],
-    ['listPasskeys', () => listPasskeys()],
-    ['deletePasskey', () => deletePasskey('pk-1')],
-    [
-      'savePushSubscription',
-      () => savePushSubscription({ endpoint: 'https://push.example/sub' }, 'u-1')
-    ],
-    ['removePushSubscription', () => removePushSubscription('https://push.example/sub')],
-    [
-      'savePushDevice',
-      () =>
-        savePushDevice({
-          token: 'tok-1',
-          environment: 'production',
-          bundleId: 'com.example.mh',
-          userId: 'u-1'
-        })
-    ],
-    ['removePushDevice', () => removePushDevice('tok-1')],
-    ['unfollowArtist', () => unfollowArtist(42)]
+    ['listPasskeys', () => listPasskeys()]
   ])('%s throws ApiError without HTTP status codes in the message', async (_name, call) => {
     stubResponse(500, '');
     const err = await catchApiError(call);

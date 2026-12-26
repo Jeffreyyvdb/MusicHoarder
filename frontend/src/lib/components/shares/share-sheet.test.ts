@@ -303,86 +303,26 @@ describe('ShareItemPreviewRow', () => {
     expect(body).not.toContain('lucide-disc-3');
   });
 
-  it('renders album scope with cover art and formatted sublabel', () => {
-    const { body } = render(ShareItemPreviewRow, {
-      props: {
-        item: {
-          scope: 'album',
-          title: 'OutRun',
-          subtitle: 'Kavinsky',
-          coverUrl: '/api/songs/10/cover'
+  it.each([
+    ['song', 'Nightcall', 'Kavinsky', 'Song · Kavinsky', 'lucide-music'],
+    ['album', 'OutRun', 'Kavinsky', 'Album · Kavinsky', 'lucide-disc-3'],
+    ['playlist', 'Road Trip', '2 songs', 'Playlist · 2 songs', 'lucide-list-music']
+  ] as const)(
+    'renders %s fallback icon with aria-hidden when cover art is missing',
+    (scope, title, subtitle, label, iconClass) => {
+      const { body } = render(ShareItemPreviewRow, {
+        props: {
+          item: { scope, title, subtitle, coverUrl: null }
         }
-      }
-    });
+      });
 
-    expect(body).toContain('OutRun');
-    expect(body).toContain('Album · Kavinsky');
-    expect(body).toContain('mh-cover');
-    expect(body).toContain('width: 44px; height: 44px; border-radius: 6px;');
-    expect(body).not.toContain('lucide-music');
-    expect(body).not.toContain('lucide-disc-3');
-  });
-
-  it('renders Music fallback icon with aria-hidden when song cover art is missing', () => {
-    const { body } = render(ShareItemPreviewRow, {
-      props: {
-        item: {
-          scope: 'song',
-          title: 'Nightcall',
-          subtitle: 'Kavinsky',
-          coverUrl: null
-        }
-      }
-    });
-
-    expect(body).toContain('Nightcall');
-    expect(body).toContain('Song · Kavinsky');
-    expect(body).not.toContain('mh-cover');
-    expect(body).toContain('lucide-music');
-    expect(body).not.toContain('lucide-disc-3');
-    expect(body).toContain('aria-hidden="true"');
-  });
-
-  it('renders Disc3 fallback icon with aria-hidden when album cover art is missing', () => {
-    const { body } = render(ShareItemPreviewRow, {
-      props: {
-        item: {
-          scope: 'album',
-          title: 'OutRun',
-          subtitle: 'Kavinsky',
-          coverUrl: null
-        }
-      }
-    });
-
-    expect(body).toContain('OutRun');
-    expect(body).toContain('Album · Kavinsky');
-    expect(body).not.toContain('mh-cover');
-    expect(body).toContain('lucide-disc-3');
-    expect(body).not.toContain('lucide-music');
-    expect(body).toContain('aria-hidden="true"');
-  });
-
-  it('renders ListMusic fallback icon with aria-hidden when playlist cover art is missing', () => {
-    const { body } = render(ShareItemPreviewRow, {
-      props: {
-        item: {
-          scope: 'playlist',
-          title: 'Road Trip',
-          subtitle: '2 songs',
-          coverUrl: null
-        }
-      }
-    });
-
-    expect(body).toContain('Road Trip');
-    expect(body).toContain('Playlist · 2 songs');
-    expect(body).not.toContain('mh-cover');
-    expect(body).toContain('lucide-list-music');
-    expect(body).not.toContain('lucide-disc-3');
-    expect(body).not.toContain('lucide-music');
-    expect(body).toContain('aria-hidden="true"');
-  });
+      expect(body).toContain(title);
+      expect(body).toContain(label);
+      expect(body).not.toContain('mh-cover');
+      expect(body).toContain(iconClass);
+      expect(body).toContain('aria-hidden="true"');
+    }
+  );
 
   it('omits trailing separator when subtitle is null, undefined, or empty', () => {
     for (const subtitle of [null, undefined, '']) {

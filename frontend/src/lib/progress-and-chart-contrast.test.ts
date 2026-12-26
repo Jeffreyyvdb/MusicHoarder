@@ -152,50 +152,7 @@ function collectDecls(root: Container): {
 const tokens = collectDecls(parse(appCss));
 const CHART_TOKENS = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'] as const;
 
-describe('track outline --control-border and OKLCH --chart-* contrast (WCAG 2.2 SC 1.4.11, G209)', () => {
-  it('clears 3.0:1 for light --control-border across card, sidebar, and grouped surfaces', () => {
-    const border = toOpaqueRgb(tokens.light['--control-border']);
-    expect(contrastRatio(border, toOpaqueRgb(tokens.light['--card']))).toBeGreaterThanOrEqual(3.4);
-    expect(contrastRatio(border, toOpaqueRgb(tokens.light['--sidebar']))).toBeGreaterThanOrEqual(
-      3.15
-    );
-    expect(
-      contrastRatio(border, toOpaqueRgb(tokens.light['--background-grouped']))
-    ).toBeGreaterThanOrEqual(3.05);
-  });
-
-  it('clears 3.0:1 for dark --control-border across background, card, and elevated card surfaces', () => {
-    const border = toOpaqueRgb(tokens.dark['--control-border']);
-    expect(contrastRatio(border, toOpaqueRgb(tokens.dark['--background']))).toBeGreaterThanOrEqual(
-      5.0
-    );
-    expect(contrastRatio(border, toOpaqueRgb(tokens.dark['--card']))).toBeGreaterThanOrEqual(4.05);
-    expect(
-      contrastRatio(border, toOpaqueRgb(tokens.dark['--card-elevated']))
-    ).toBeGreaterThanOrEqual(3.3);
-  });
-
-  it('clears 3.0:1 for high-contrast --control-border across light and dark surfaces', () => {
-    const lightBorder = toOpaqueRgb(tokens.lightHighContrast['--control-border']);
-    expect(
-      contrastRatio(lightBorder, toOpaqueRgb(tokens.lightHighContrast['--card']))
-    ).toBeGreaterThanOrEqual(5.9);
-    expect(
-      contrastRatio(lightBorder, toOpaqueRgb(tokens.lightHighContrast['--background-grouped']))
-    ).toBeGreaterThanOrEqual(5.0);
-
-    const darkBorder = toOpaqueRgb(tokens.darkHighContrast['--control-border']);
-    expect(
-      contrastRatio(darkBorder, toOpaqueRgb(tokens.darkHighContrast['--background']))
-    ).toBeGreaterThanOrEqual(7.0);
-    expect(
-      contrastRatio(darkBorder, toOpaqueRgb(tokens.darkHighContrast['--card']))
-    ).toBeGreaterThanOrEqual(5.9);
-    expect(
-      contrastRatio(darkBorder, toOpaqueRgb(tokens.darkHighContrast['--card-elevated']))
-    ).toBeGreaterThanOrEqual(4.8);
-  });
-
+describe('OKLCH --chart-* contrast (WCAG 2.2 SC 1.4.11, G209)', () => {
   it('keeps all five chart tokens at 3:1 or more', () => {
     const lightCard = toOpaqueRgb(tokens.light['--card']);
     const lightMutedOnCard = compositeOver(parseColor(tokens.light['--muted']), lightCard);

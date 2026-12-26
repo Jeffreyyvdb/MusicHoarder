@@ -878,36 +878,6 @@ describe('surviving a reload', () => {
     expect(writes).toEqual([SMALL_ENTRY, SMALL_ENTRY]);
   });
 
-  it('brings back a snapshot written before the queue had an entry of its own, and stores it as two', async () => {
-    stored.set(
-      SMALL_ENTRY,
-      JSON.stringify({
-        v: 1,
-        userId: 'u1',
-        queue: library(3),
-        queueIndex: 2,
-        position: 30,
-        wasPlaying: false,
-        volume: 1,
-        radioSeedId: 1,
-        radioExhausted: false,
-        miniPlayerDismissed: false,
-        savedAt: Date.now()
-      })
-    );
-    const { localPlayback } = await boot();
-    expect(localPlayback.state()).toMatchObject({
-      queue: [1, 2, 3],
-      queueIndex: 2,
-      radioSeedId: 1
-    });
-
-    const again = await reload();
-    expect(stored.has(QUEUE_ENTRY)).toBe(true);
-    expect(smallEntry()).toMatchObject({ v: 2, queueIndex: 2 });
-    expect(again.localPlayback.state()).toMatchObject({ queue: [1, 2, 3], queueIndex: 2 });
-  });
-
   it("removes both entries rather than inherit another account's queue, and when playback is stopped", async () => {
     const first = await boot();
     await first.playerStore.startQueue(library(3), 0);

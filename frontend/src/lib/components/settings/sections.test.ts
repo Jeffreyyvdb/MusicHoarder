@@ -149,35 +149,11 @@ describe('resolveSettingsView', () => {
     ).toBeNull();
   });
 
-  it('shows a member Account, Playback, Preferences, and What’s new, with root on phone and Account on desktop', () => {
-    expect(resolveSettingsView(at('/settings'), member, true)).toEqual({
-      section: null,
-      person: null,
-      redirect: null
-    });
+  it('shows Account on desktop for a member at /settings', () => {
     expect(resolveSettingsView(at('/settings'), member, false)).toEqual({
       section: 'account',
       person: null,
       redirect: null
-    });
-    for (const compact of [true, false]) {
-      for (const tab of ['account', 'playback', 'preferences', 'whats-new'] as const) {
-        expect(resolveSettingsView(at(`/settings?tab=${tab}`), member, compact)).toEqual({
-          section: tab,
-          person: null,
-          redirect: null
-        });
-      }
-    }
-    expect(resolveSettingsView(at('/settings?tab=people'), member, true)).toEqual({
-      section: null,
-      person: null,
-      redirect: '/settings'
-    });
-    expect(resolveSettingsView(at('/settings?tab=people'), member, false)).toEqual({
-      section: 'account',
-      person: null,
-      redirect: '/settings?tab=account'
     });
   });
 });

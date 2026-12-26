@@ -1,4 +1,3 @@
-import { flushSync } from 'svelte';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SidebarState } from './context.svelte.js';
@@ -93,99 +92,27 @@ describe('Sidebar accessibility markup', () => {
 });
 
 describe('Sidebar focus restoration on Cmd/Ctrl+B collapse', () => {
-  it('moves focus to triggerEl when off-canvas sidebar collapses via Ctrl+B while focus is inside', () => {
-    const insideLink = {} as Node;
-    const focus = vi.fn();
-    const triggerEl = { focus } as unknown as HTMLElement;
-    const container = {
-      contains: (node: Node | null) => node === insideLink
-    };
-    vi.stubGlobal('document', { activeElement: insideLink });
-
-    const cleanup = $effect.root(() => {
-      const { sidebar } = createSidebarContext(true, 'sidebar-focus-1');
-      sidebar.triggerEl = triggerEl;
-
-      const isOffcanvasCollapsed = $derived(sidebar.state === 'collapsed');
-      $effect.pre(() => {
-        if (isOffcanvasCollapsed) {
-          sidebar.restoreFocusIfContained(container);
-        }
-      });
-
-      flushSync();
-      expect(focus).not.toHaveBeenCalled();
-
-      const { event, preventDefault } = makeShortcutEvent('b', { ctrlKey: true });
-      sidebar.handleShortcutKeydown(event);
-      flushSync();
-
-      expect(preventDefault).toHaveBeenCalledOnce();
-      expect(sidebar.open).toBe(false);
-      expect(sidebar.state).toBe('collapsed');
-      expect(focus).toHaveBeenCalledOnce();
-    });
-
-    cleanup();
-  });
-
-  it('moves focus to triggerEl on Meta+B as well', () => {
-    const insideLink = {} as Node;
+  it.each([
+    ['Ctrl inside', { ctrlKey: true }, true, 1],
+    ['Meta inside', { metaKey: true }, true, 1],
+    ['Ctrl outside', { ctrlKey: true }, false, 0]
+  ] as const)('%s', (_label, mods, inside, focusCount) => {
+    const node = {} as Node;
     const focus = vi.fn();
     const container = {
-      contains: (node: Node | null) => node === insideLink
+      contains: (active: Node | null) => inside && active === node
     };
-    vi.stubGlobal('document', { activeElement: insideLink });
+    vi.stubGlobal('document', { activeElement: node });
 
-    const cleanup = $effect.root(() => {
-      const { sidebar } = createSidebarContext(true, 'sidebar-focus-meta');
-      sidebar.triggerEl = { focus } as unknown as HTMLElement;
+    const { sidebar } = createSidebarContext(true, 'sidebar-focus');
+    sidebar.triggerEl = { focus } as unknown as HTMLElement;
 
-      $effect.pre(() => {
-        if (sidebar.state === 'collapsed') {
-          sidebar.restoreFocusIfContained(container);
-        }
-      });
+    const { event, preventDefault } = makeShortcutEvent('b', mods);
+    sidebar.handleShortcutKeydown(event);
 
-      flushSync();
-      const { event } = makeShortcutEvent('b', { metaKey: true });
-      sidebar.handleShortcutKeydown(event);
-      flushSync();
-
-      expect(sidebar.open).toBe(false);
-      expect(focus).toHaveBeenCalledOnce();
-    });
-
-    cleanup();
-  });
-
-  it('does not move focus when activeElement is outside the sidebar container', () => {
-    const outsideButton = {} as Node;
-    const focus = vi.fn();
-    const container = {
-      contains: () => false
-    };
-    vi.stubGlobal('document', { activeElement: outsideButton });
-
-    const cleanup = $effect.root(() => {
-      const { sidebar } = createSidebarContext(true, 'sidebar-focus-outside');
-      sidebar.triggerEl = { focus } as unknown as HTMLElement;
-
-      $effect.pre(() => {
-        if (sidebar.state === 'collapsed') {
-          sidebar.restoreFocusIfContained(container);
-        }
-      });
-
-      flushSync();
-      const { event } = makeShortcutEvent('b', { ctrlKey: true });
-      sidebar.handleShortcutKeydown(event);
-      flushSync();
-
-      expect(sidebar.open).toBe(false);
-      expect(focus).not.toHaveBeenCalled();
-    });
-
-    cleanup();
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(sidebar.state).toBe('collapsed');
+    sidebar.restoreFocusIfContained(container);
+    expect(focus).toHaveBeenCalledTimes(focusCount);
   });
 });

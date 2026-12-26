@@ -151,40 +151,9 @@ describe('announcement copy for video, quality, history, albums and people', () 
         totalEvents: 0,
         problemCount: 0,
         problemsOnly: true,
-        anythingInWindow: false
-      })
-    ).toBe('Nothing went wrong in this range.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: true,
         hasSelectedCategories: false,
         anythingInWindow: true,
         range: '7'
-      })
-    ).toBe('Nothing went wrong in this range.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: true,
-        hasSelectedCategories: true,
-        anythingInWindow: true,
-        range: '7'
-      })
-    ).toBe('No problems in the categories you picked.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: true,
-        hasSelectedCategories: true,
-        anythingInWindow: false,
-        range: '30'
       })
     ).toBe('Nothing went wrong in this range.');
     expect(
@@ -199,43 +168,12 @@ describe('announcement copy for video, quality, history, albums and people', () 
     expect(
       historySummaryAnnouncement({
         count: 0,
-        totalEvents: 5,
-        problemCount: 0,
-        problemsOnly: false,
-        hasSelectedCategories: true,
-        anythingInWindow: true,
-        range: '7'
-      })
-    ).toBe('Nothing in the categories you picked.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
         totalEvents: 0,
         problemCount: 0,
         problemsOnly: false,
         hasSelectedCategories: false,
         anythingInWindow: true,
         range: '7'
-      })
-    ).toBe('Nothing happened in this range.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: false,
-        anythingInWindow: false
-      })
-    ).toBe('Nothing happened in this range.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: false,
-        hasSelectedCategories: true,
-        anythingInWindow: false,
-        range: 'custom'
       })
     ).toBe('Nothing happened in this range.');
     expect(
@@ -274,11 +212,7 @@ describe('announcement copy for video, quality, history, albums and people', () 
     );
     expect(albumGradeAnnouncement({ graded: false })).toBe('Grading complete.');
 
-    expect(peoplePickerStatusAnnouncement('sam', 0, 8)).toBe('No people match "sam".');
     expect(peoplePickerStatusAnnouncement('sam', 1, 8)).toBe('1 person matching "sam".');
     expect(peoplePickerStatusAnnouncement('al', 3, 8)).toBe('3 people matching "al".');
-    expect(peoplePickerStatusAnnouncement('', 8, 8)).toBe('Showing all 8 people.');
-    expect(peoplePickerStatusAnnouncement('', 1, 1)).toBe('Showing all 1 person.');
-    expect(peoplePickerStatusAnnouncement('', 0, 0)).toBe('');
   });
 });

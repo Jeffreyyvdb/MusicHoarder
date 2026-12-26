@@ -350,26 +350,6 @@ describe('syncToSong', () => {
     expect(ai.transcription).toMatchObject({ synced: '[00:01.00] second song' });
   });
 
-  it('drops a remembered transcription when the fresh fetch is refused', async () => {
-    const { ai } = setup({
-      song: songWithLyrics({ hasTranscribedLyrics: true }),
-      api: {
-        lastFetchedTrackLyrics: () => ({
-          id: 1,
-          lyricsStatus: 'Fetched',
-          transcribedSynced: '[00:01.00] remembered'
-        }),
-        fetchTrackLyrics: vi.fn(async () => {
-          throw Object.assign(new Error('Forbidden'), { status: 403 });
-        })
-      }
-    });
-    ai.syncToSong();
-    expect(ai.transcription).not.toBeNull();
-    await flushMicrotasks();
-    expect(ai.transcription).toBeNull();
-  });
-
   it('is a no-op for the same song, so the driving $effect cannot loop', async () => {
     const { ai, api } = setup({ song: songWithLyrics() });
     ai.syncToSong();
@@ -531,6 +511,7 @@ describe('syncToSong', () => {
           id: 1,
           lyricsStatus: 'Fetched',
           synced: '[00:01.00] remembered',
+          transcribedSynced: '[00:01.00] remembered',
           lyricsSyncOffsetMs: 300
         }),
         fetchTrackLyrics: vi.fn(async () => {
@@ -540,9 +521,11 @@ describe('syncToSong', () => {
     });
     ai.syncToSong();
     expect(ai.fetchedLyrics?.synced).toBe('[00:01.00] remembered');
+    expect(ai.transcription).not.toBeNull();
     expect(ai.syncOffsetMs).toBe(300);
     await flushMicrotasks();
     expect(ai.fetchedLyrics).toBeNull();
+    expect(ai.transcription).toBeNull();
     expect(ai.syncOffsetMs).toBeNull();
     expect(ai.lyricsSettled).toBe(true);
   });
@@ -617,12 +600,18 @@ describe('enhance — the two-stage run', () => {
     ai.syncToSong();
     const run = ai.enhance();
     expect(ai.enhanceState).toBe('transcribing');
+    expect(ai.enhanceStep).toBe(1);
+    expect(ai.enhanceTotalSteps).toBe(2);
     transcribe.resolve({ id: 1, synced: '[00:01.00] ai', resynced: true });
     await flushMicrotasks();
     expect(ai.enhanceState).toBe('translating');
+    expect(ai.enhanceStep).toBe(2);
+    expect(ai.enhanceTotalSteps).toBe(2);
     translate.resolve({ id: 1, romanizedSynced: '[00:01.00] ro' });
     await run;
     expect(ai.enhanceState).toBe('success');
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
     expect(ai.enhanceError).toBeNull();
     // The fresh pronunciation is shown right away…
     expect(ai.lyricsView).toBe('pronunciation');
@@ -767,36 +756,6 @@ describe('enhance — the two-stage run', () => {
     transcribe.resolve({ id: 1, synced: '[00:01.00] ai' });
     await run;
     expect(api.transcribeSongLyrics).toHaveBeenCalledTimes(1);
-  });
-
-  it('exposes step 1 of 2 during transcription and step 2 of 2 during translation when both are enabled', async () => {
-    const transcribe =
-      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
-    const translate =
-      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
-    const { ai } = setup({
-      api: {
-        transcribeSongLyrics: vi.fn(() => transcribe.promise),
-        translateSongLyrics: vi.fn(() => translate.promise)
-      }
-    });
-    ai.syncToSong();
-    const run = ai.enhance();
-    expect(ai.enhanceState).toBe('transcribing');
-    expect(ai.enhanceStep).toBe(1);
-    expect(ai.enhanceTotalSteps).toBe(2);
-
-    transcribe.resolve({ id: 1, synced: '[00:01.00] ai', resynced: true });
-    await flushMicrotasks();
-    expect(ai.enhanceState).toBe('translating');
-    expect(ai.enhanceStep).toBe(2);
-    expect(ai.enhanceTotalSteps).toBe(2);
-
-    translate.resolve({ id: 1, romanizedSynced: '[00:01.00] ro' });
-    await run;
-    expect(ai.enhanceState).toBe('success');
-    expect(ai.enhanceStep).toBeNull();
-    expect(ai.enhanceTotalSteps).toBeNull();
   });
 
   it('exposes step 1 of 1 during translation when only translation is enabled', async () => {

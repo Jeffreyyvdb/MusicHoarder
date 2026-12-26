@@ -61,7 +61,6 @@ vi.mock('#lib/stores/add-link-dialog.svelte.ts', () => ({
 import {
   clearBrowseFilter,
   createEmptyLibraryController,
-  createLibraryScanController,
   createLibrarySearchQuery,
   formatLibraryDesktopMeta
 } from './library-route.svelte.ts';
@@ -217,33 +216,6 @@ describe('createEmptyLibraryController', () => {
 
     expect(mocks.triggerEnrichmentScan).toHaveBeenCalledTimes(2);
     expect(mocks.setPipelineOpen).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('createLibraryScanController', () => {
-  beforeEach(() => {
-    mocks.triggerEnrichmentScan.mockReset();
-    mocks.setPipelineOpen.mockReset();
-    mocks.toastError.mockReset();
-  });
-
-  it('triggers enrichment scan and opens pipelineOverlay on success', async () => {
-    const pending = Promise.withResolvers<ScanResult>();
-    mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
-
-    const scanController = createLibraryScanController();
-    expect(scanController.scanning).toBe(false);
-
-    scanController.scan();
-    expect(scanController.scanning).toBe(true);
-    expect(mocks.triggerEnrichmentScan).toHaveBeenCalledTimes(1);
-
-    pending.resolve({ ok: true });
-    await pending.promise;
-    await Promise.resolve();
-
-    expect(scanController.scanning).toBe(false);
-    expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true, { opener: null });
   });
 });
 

@@ -143,7 +143,8 @@ describe('semantic --control-border token contrast (WCAG 2.2 SC 1.4.11)', () => 
         '--card',
         '--card-elevated',
         '--popover',
-        '--sheet'
+        '--sheet',
+        '--sidebar'
       ]) {
         const surfaceColor = themeTokens[surface];
         expect(surfaceColor).toBeDefined();
@@ -202,6 +203,7 @@ describe('semantic --border-destructive and --ring-destructive contrast (WCAG 2.
         expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(minExpected);
         expect(contrastRatio(ring, surfaceColor)).toBeGreaterThanOrEqual(3.0);
         expect(contrastRatio(ring, surfaceColor)).toBeGreaterThanOrEqual(minExpected);
+        expect(contrastRatio(themeTokens['--ring'], surfaceColor)).toBeGreaterThanOrEqual(3.0);
       }
     }
   );
@@ -212,6 +214,7 @@ describe('semantic --border-destructive and --ring-destructive contrast (WCAG 2.
     for (const surface of [tokens.nowPlaying['--background'], '#464646']) {
       expect(contrastRatio(border, surface)).toBeGreaterThanOrEqual(3.0);
       expect(contrastRatio(ring, surface)).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(tokens.nowPlaying['--ring'], surface)).toBeGreaterThanOrEqual(3.0);
     }
   });
 });
