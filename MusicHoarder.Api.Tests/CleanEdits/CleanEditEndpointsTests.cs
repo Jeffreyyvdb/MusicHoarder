@@ -148,7 +148,7 @@ public class CleanEditEndpointsTests
         await AddAsync("Artist", "A Lossless", CleanEditVerdict.MutedWords, sourceFolder: "/downloads", extension: ".flac");
         await AddAsync("Artist", "B Lossy", CleanEditVerdict.CleanMaster, sourceFolder: "/downloads", extension: ".mp3");
 
-        var list = await ListAsync(providers: [new FakeProvider(lossyOnly: true)]);
+        var list = await ListAsync(providers: [new FakeUpgradeProvider(lossyOnly: true)]);
 
         Assert.True(list.HasUpgradeProvider);
         Assert.False(list.HasLosslessUpgradeProvider);
@@ -167,7 +167,7 @@ public class CleanEditEndpointsTests
         await AddAsync("Artist", "B Kept", CleanEditVerdict.CleanMaster, sourceFolder: "/downloads", extension: ".mp3", keptClean: true);
 
         var list = await ListAsync(
-            providers: [new FakeProvider(lossyOnly: false)],
+            providers: [new FakeUpgradeProvider(lossyOnly: false)],
             runtimeSettings: new FakeRuntimeSettings { AutomaticExplicitUpgradesEnabled = false });
 
         Assert.False(list.AutomaticReplacementEnabled);
@@ -204,7 +204,7 @@ public class CleanEditEndpointsTests
                 CleanEditSettings.Slskd(),
                 TimeProvider.System,
                 CancellationToken.None,
-                upgradeProviders: [new FakeProvider(lossyOnly: false)]);
+                upgradeProviders: [new FakeUpgradeProvider(lossyOnly: false)]);
             var body = Assert.IsType<Ok<CleanEditEndpoints.SetCleanEditKeptResponse>>(res).Value!;
             Assert.True(body.Kept);
             Assert.NotNull(body.KeptAtUtc);
@@ -212,12 +212,12 @@ public class CleanEditEndpointsTests
             Assert.False(body.CanRetry);
         }
 
-        var active = await ListAsync(kept: false, providers: [new FakeProvider(lossyOnly: false)]);
+        var active = await ListAsync(kept: false, providers: [new FakeUpgradeProvider(lossyOnly: false)]);
         Assert.Empty(active.Items);
         Assert.Equal(0, active.ActiveTotal);
         Assert.Equal(1, active.KeptTotal);
 
-        var keptList = await ListAsync(kept: true, providers: [new FakeProvider(lossyOnly: false)]);
+        var keptList = await ListAsync(kept: true, providers: [new FakeUpgradeProvider(lossyOnly: false)]);
         Assert.Single(keptList.Items);
         Assert.True(keptList.Items[0].Kept);
 
@@ -237,7 +237,7 @@ public class CleanEditEndpointsTests
                 CleanEditSettings.Slskd(),
                 TimeProvider.System,
                 CancellationToken.None,
-                upgradeProviders: [new FakeProvider(lossyOnly: false)]);
+                upgradeProviders: [new FakeUpgradeProvider(lossyOnly: false)]);
             var body = Assert.IsType<Ok<CleanEditEndpoints.SetCleanEditKeptResponse>>(res).Value!;
             Assert.False(body.Kept);
             Assert.Null(body.KeptAtUtc);
@@ -253,7 +253,7 @@ public class CleanEditEndpointsTests
         var ownId = await AddAsync("Artist", "Own MP3", CleanEditVerdict.CleanMaster, sourceFolder: "/src", extension: ".mp3");
         var keptId = await AddAsync("Artist", "Kept MP3", CleanEditVerdict.CleanMaster, sourceFolder: "/downloads", extension: ".mp3", keptClean: true);
         var channel = new QualityUpgradeChannel();
-        IUpgradeProvider[] lossyOnly = [new FakeProvider(lossyOnly: true)];
+        IUpgradeProvider[] lossyOnly = [new FakeUpgradeProvider(lossyOnly: true)];
 
         await using (var db = new MusicHoarderDbContext(_options))
         {
@@ -293,13 +293,5 @@ public class CleanEditEndpointsTests
                 TimeProvider.System, CancellationToken.None, upgradeProviders: lossyOnly);
             Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(keptRes).StatusCode);
         }
-    }
-
-    private sealed class FakeProvider(bool lossyOnly) : IUpgradeProvider
-    {
-        public string Name => "fake";
-        public bool CanUpgrade(UpgradeFloor floor) => !lossyOnly || floor.Tier < AudioCodecTier.Lossless;
-        public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
-            Task.FromResult(DownloadResult.Missing("test"));
     }
 }

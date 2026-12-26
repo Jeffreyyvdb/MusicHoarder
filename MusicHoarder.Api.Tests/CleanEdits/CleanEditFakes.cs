@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.CleanEdits;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
@@ -53,6 +55,14 @@ internal sealed class AcceptingVerifier : IExplicitEditionVerifier
 {
     public Task<string?> RejectReasonAsync(SongMetadata song, CleanEditVerdict found, string path, CancellationToken ct) =>
         Task.FromResult<string?>(null);
+}
+
+internal sealed class FakeUpgradeProvider(bool lossyOnly) : IUpgradeProvider
+{
+    public string Name => "fake";
+    public bool CanUpgrade(UpgradeFloor floor) => !lossyOnly || floor.Tier < AudioCodecTier.Lossless;
+    public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
+        Task.FromResult(DownloadResult.Missing("test"));
 }
 
 internal static class CleanEditSettings

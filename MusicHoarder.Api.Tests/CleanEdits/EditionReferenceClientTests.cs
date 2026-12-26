@@ -151,11 +151,7 @@ public class EditionReferenceClientTests
     [Fact]
     public async Task An_unreachable_catalog_never_throws()
     {
-        var client = new EditionReferenceClient(
-            new HttpClient(new StubHandler(_ => throw new HttpRequestException("no route"))),
-            Options,
-            NullLogger<EditionReferenceClient>.Instance,
-            TimeSpan.Zero);
+        var client = Client(_ => throw new HttpRequestException("no route"));
 
         var lookup = await client.FindAsync(Query, CancellationToken.None);
 

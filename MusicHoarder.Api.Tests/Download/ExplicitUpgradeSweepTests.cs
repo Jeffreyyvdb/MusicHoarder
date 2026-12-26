@@ -47,7 +47,7 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
             NullLogger<CleanEditSweep>.Instance);
         await using var db = contexts();
         var queued = await new ExplicitUpgradeSweep(
-            db, provider ? [new AnyProvider(lossyOnly)] : [], [], _channel, _checks, new OwnerLookupService(),
+            db, provider ? [new FakeUpgradeProvider(lossyOnly)] : [], [], _channel, _checks, new OwnerLookupService(),
             CleanEditSettings.Enricher(automatic: automatic), CleanEditSettings.Slskd(), TimeProvider.System,
             NullLogger<ExplicitUpgradeSweep>.Instance, runtimeSettings: runtimeSettings).SweepAsync(default);
         var deadline = DateTime.UtcNow.AddSeconds(30);
@@ -245,16 +245,8 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         var list = Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<CleanEditEndpoints.CleanEditListDto>>(
             await CleanEditEndpoints.List(
                 caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), null, null, CancellationToken.None,
-                upgradeProviders: [new AnyProvider(lossyOnly: false)])).Value!;
+                upgradeProviders: [new FakeUpgradeProvider(lossyOnly: false)])).Value!;
         Assert.Equal(["searching", "notFound", "ownFile"], list.Items.Select(i => i.ExplicitVersion!.State));
         Assert.Equal("reason", list.Items[1].ExplicitVersion!.Detail);
-    }
-
-    private sealed class AnyProvider(bool lossyOnly) : IUpgradeProvider
-    {
-        public string Name => "fake";
-        public bool CanUpgrade(UpgradeFloor floor) => !lossyOnly || floor.Tier < AudioCodecTier.Lossless;
-        public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
-            Task.FromResult(DownloadResult.Missing("test"));
     }
 }

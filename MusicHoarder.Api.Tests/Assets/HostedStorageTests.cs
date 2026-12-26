@@ -53,7 +53,7 @@ public sealed class HostedStorageTests : IDisposable
         var first = CopyFixture("silence.flac", Path.Combine(Source, "a", "one.flac"));
         var second = CopyFixture("silence.flac", Path.Combine(Source, "b", "two.flac"));
         var third = CopyFixture("silence.flac", Path.Combine(Downloads, "three.flac"));
-        var registry = Registry(Options(StorageMode.Folders));
+        var registry = TestAudioAssets.Registry(Options(StorageMode.Folders));
 
         await using (var db = NewContext())
         {
@@ -556,7 +556,7 @@ public sealed class HostedStorageTests : IDisposable
         var other = AddSong(db, Path.Combine(Downloads, "b.flac"));
         await db.SaveChangesAsync();
 
-        Assert.False(await Registry(Options(StorageMode.Hosted)).TryPurgeForSongAsync(db, copy, other.Id, default));
+        Assert.False(await TestAudioAssets.Registry(Options(StorageMode.Hosted)).TryPurgeForSongAsync(db, copy, other.Id, default));
     }
 
     /// <summary>The scan never reads the library folder, so a download that ended there would never become a song.</summary>
@@ -583,7 +583,7 @@ public sealed class HostedStorageTests : IDisposable
         await using var check = NewContext();
         var asset = await check.AudioAssets.SingleAsync();
         var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.SpotifyTrackId == "track-2");
-        Assert.Equal(Registry(options).ContentPath(asset.Sha256, "opus"), item.DownloadedFilePath);
+        Assert.Equal(TestAudioAssets.Registry(options).ContentPath(asset.Sha256, "opus"), item.DownloadedFilePath);
         Assert.Equal(item.DownloadedFilePath, asset.StoragePath);
         Assert.True(File.Exists(asset.StoragePath));
         Assert.True(File.Exists(copy));
@@ -593,7 +593,7 @@ public sealed class HostedStorageTests : IDisposable
     public async Task A_file_another_song_plays_is_not_purged_and_a_purged_asset_comes_back_when_its_bytes_do()
     {
         var path = CopyFixture("silence.flac", Path.Combine(Downloads, "shared.flac"));
-        var registry = Registry(Options(StorageMode.Folders));
+        var registry = TestAudioAssets.Registry(Options(StorageMode.Folders));
         await using var db = NewContext();
         var first = AddSong(db, path);
         var second = AddSong(db, Path.Combine(Source, "same-bytes.flac"));
@@ -754,7 +754,7 @@ public sealed class HostedStorageTests : IDisposable
         await using var database = await PostgresTestDatabase.CreateAsync();
         var path = CopyFixture("silence.flac", Path.Combine(Source, "pg.flac"), settled: true);
         var options = Options(StorageMode.Hosted, adoption: true);
-        var registry = Registry(options);
+        var registry = TestAudioAssets.Registry(options);
 
         await using (var db = database.NewContext())
         {
@@ -800,7 +800,7 @@ public sealed class HostedStorageTests : IDisposable
         if (column == "released copy")
             (song.SourceReleasedAtUtc, song.PreviousDestinationPath) = (DateTime.UtcNow, native);
         await db.SaveChangesAsync();
-        var registry = Registry(Options(StorageMode.Hosted));
+        var registry = TestAudioAssets.Registry(Options(StorageMode.Hosted));
 
         Assert.Equal([stored], await registry.PurgeForSongsAsync(db, [stored], new HashSet<int>(), default));
         Assert.Equal([native], await registry.PurgeForSongsAsync(db, [native], new HashSet<int>(), default));
@@ -848,7 +848,7 @@ public sealed class HostedStorageTests : IDisposable
         {
             var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
             Assert.NotNull(song.AudioAssetId);
-            var registry = Registry(options);
+            var registry = TestAudioAssets.Registry(options);
             Assert.Equal([copy], await registry.PurgeForSongsAsync(db, [copy], new HashSet<int>(), default));
             Assert.Null((await db.AudioAssets.SingleAsync()).PurgedAtUtc);
             Assert.Empty(await registry.PurgeForSongsAsync(db, [copy], new HashSet<int> { song.Id }, default));
@@ -871,9 +871,6 @@ public sealed class HostedStorageTests : IDisposable
             LyricsBeforeBuildWaitMinutes = 10,
         });
 
-    private static AudioAssetRegistry Registry(IOptions<MusicEnricherOptions> options)
-        => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
-
     private WishlistDownloadProcessor Processor(IDownloadProvider provider, IOptions<MusicEnricherOptions> options)
         => TestWishlistDownloadProcessor.Create(options, [provider]);
 
@@ -883,14 +880,14 @@ public sealed class HostedStorageTests : IDisposable
         services.AddScoped(_ => NewContext());
         return new HostedLibraryBuilder(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            Registry(options),
+            TestAudioAssets.Registry(options),
             options,
             TestPipelineMetrics.Create(),
             NullLogger<HostedLibraryBuilder>.Instance);
     }
 
     private static AudioAssetAdoptionService Adoption(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
-        => new(db, Registry(options), options, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
+        => new(db, TestAudioAssets.Registry(options), options, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
 
     private static StagedSourceReleaseService ReleaseService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
         => new(

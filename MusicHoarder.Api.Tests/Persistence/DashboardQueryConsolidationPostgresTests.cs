@@ -45,10 +45,7 @@ public class DashboardQueryConsolidationPostgresTests
         Assert.Equal(2, directSongQueries);
 
         // Compare against EF Core InMemory on the exact same dataset.
-        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
-            await SeedParityLibraryAsync(seedMem);
+        var inMemOptions = await SeededInMemoryOptionsAsync();
 
         JsonObject memPayload;
         await using (var memDb = new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(Owner)))
@@ -97,10 +94,7 @@ public class DashboardQueryConsolidationPostgresTests
         Assert.DoesNotContain("IS NULL OR", cteQuery.Sql, StringComparison.OrdinalIgnoreCase);
 
         // Compare against an unscoped EF Core InMemory context on the exact same dataset.
-        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
-            await SeedParityLibraryAsync(seedMem);
+        var inMemOptions = await SeededInMemoryOptionsAsync();
 
         JsonObject memPayload;
         await using (var memDb = new MusicHoarderDbContext(inMemOptions))
@@ -136,10 +130,7 @@ public class DashboardQueryConsolidationPostgresTests
         Assert.Contains("FROM \"Songs\"", interceptor.Captured[0].Sql, StringComparison.Ordinal);
 
         // Compare against EF Core InMemory on the exact same dataset.
-        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
-            await SeedParityLibraryAsync(seedMem);
+        var inMemOptions = await SeededInMemoryOptionsAsync();
 
         JsonObject memPayload;
         await using (var memDb = new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(Owner)))
@@ -187,10 +178,7 @@ public class DashboardQueryConsolidationPostgresTests
         await using var pg = await PostgresTestDatabase.CreateAsync();
         await SeedParityLibraryAsync(pg);
 
-        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
-            await SeedParityLibraryAsync(seedMem);
+        var inMemOptions = await SeededInMemoryOptionsAsync();
 
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -417,5 +405,14 @@ public class DashboardQueryConsolidationPostgresTests
         db.Songs.AddRange(songs);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlRawAsync("ANALYZE \"Songs\";");
+    }
+
+    private static async Task<DbContextOptions<MusicHoarderDbContext>> SeededInMemoryOptionsAsync()
+    {
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+        await using var seedMem = new MusicHoarderDbContext(options);
+        await SeedParityLibraryAsync(seedMem);
+        return options;
     }
 }

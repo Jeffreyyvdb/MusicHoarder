@@ -58,57 +58,10 @@ public class SpotifyLibraryComparisonServiceTests
     {
         await using var db = NewContext();
 
-        var t0 = DateTime.UtcNow;
         db.SpotifyTrackLibraryMatches.AddRange(
-            new SpotifyTrackLibraryMatch
-            {
-                OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-                SpotifyTrackId = "spotify:1",
-                MatchStatus = (int)ComparisonMatchStatus.InLibrary,
-                MatchedSongId = 1,
-                MatchConfidence = 1,
-                MatchedTitle = "Title 1",
-                MatchedArtist = "Artist 1",
-                MatchedEnrichmentStatus = "Matched",
-                UpdatedAtUtc = t0,
-                Source = SpotifyLibraryComparisonService.SourceLikedSync,
-                SpotifyTitle = "Title 1",
-                SpotifyArtist = "Artist 1",
-                SpotifyAlbum = "Album",
-                SpotifyDurationMs = 200000,
-                SpotifyAddedAtUtc = t0,
-            },
-            new SpotifyTrackLibraryMatch
-            {
-                OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-                SpotifyTrackId = "no-id",
-                MatchStatus = (int)ComparisonMatchStatus.InLibrary,
-                MatchedSongId = 2,
-                MatchConfidence = 0.95,
-                MatchedTitle = "Title 2",
-                MatchedArtist = "Artist 2",
-                MatchedEnrichmentStatus = "Matched",
-                UpdatedAtUtc = t0.AddMinutes(-1),
-                Source = SpotifyLibraryComparisonService.SourceLikedSync,
-                SpotifyTitle = "Title 2",
-                SpotifyArtist = "Artist 2 (feat. X)",
-                SpotifyAlbum = "Album",
-                SpotifyDurationMs = 200000,
-                SpotifyAddedAtUtc = t0.AddMinutes(-1),
-            },
-            new SpotifyTrackLibraryMatch
-            {
-                OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-                SpotifyTrackId = "no-id-2",
-                MatchStatus = (int)ComparisonMatchStatus.NotInLibrary,
-                UpdatedAtUtc = t0.AddMinutes(-2),
-                Source = SpotifyLibraryComparisonService.SourceLikedSync,
-                SpotifyTitle = "Unknown",
-                SpotifyArtist = "Unknown",
-                SpotifyAlbum = "Album",
-                SpotifyDurationMs = 200000,
-                SpotifyAddedAtUtc = t0.AddMinutes(-2),
-            });
+            LikedMatch("spotify:1", ComparisonMatchStatus.InLibrary),
+            LikedMatch("no-id", ComparisonMatchStatus.InLibrary),
+            LikedMatch("no-id-2", ComparisonMatchStatus.NotInLibrary));
         await db.SaveChangesAsync();
 
         var liked = new SpotifyLikedSongsResponse(0, 0, 50, []);
@@ -160,25 +113,7 @@ public class SpotifyLibraryComparisonServiceTests
     public async Task CompareAsync_WithMatchStatusFilter_FlagsWishlistedTracks()
     {
         await using var db = NewContext();
-        var t0 = DateTime.UtcNow;
-        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            SpotifyTrackId = "spotify:1",
-            MatchStatus = (int)ComparisonMatchStatus.InLibrary,
-            MatchedSongId = 1,
-            MatchConfidence = 1,
-            MatchedTitle = "Title 1",
-            MatchedArtist = "Artist 1",
-            MatchedEnrichmentStatus = "Matched",
-            UpdatedAtUtc = t0,
-            Source = SpotifyLibraryComparisonService.SourceLikedSync,
-            SpotifyTitle = "Title 1",
-            SpotifyArtist = "Artist 1",
-            SpotifyAlbum = "Album",
-            SpotifyDurationMs = 200000,
-            SpotifyAddedAtUtc = t0,
-        });
+        db.SpotifyTrackLibraryMatches.Add(LikedMatch("spotify:1", ComparisonMatchStatus.InLibrary));
         SeedWishlist(db, "spotify:1");
 
         var service = CreateService(db, new StubSpotifyApiService(new SpotifyLikedSongsResponse(0, 0, 50, [])));
@@ -877,6 +812,15 @@ public class SpotifyLibraryComparisonServiceTests
 
         public Task RemoveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
     }
+
+    private static SpotifyTrackLibraryMatch LikedMatch(string id, ComparisonMatchStatus status) => new()
+    {
+        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+        SpotifyTrackId = id,
+        MatchStatus = (int)status,
+        Source = SpotifyLibraryComparisonService.SourceLikedSync,
+        UpdatedAtUtc = DateTime.UtcNow,
+    };
 
     #endregion
 }

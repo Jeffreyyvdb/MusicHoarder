@@ -855,10 +855,7 @@ public class InboxNameSuggestionRefresherTests
         public Task<InboxNameReports> DetectAsync(Guid ownerUserId, bool splitAlbums, CancellationToken ct = default)
         {
             Detections++;
-            var clusters = Enumerable.Range(0, Clusters)
-                .Select(i => new ArtistDuplicateCluster($"Artist {i}", [new ArtistNameStat($"Artist {i}", 1, [])], []))
-                .ToList();
-            return Task.FromResult(new InboxNameReports(new ArtistDuplicateReport(clusters, []), [], []));
+            return Task.FromResult(ClusterReports(Clusters));
         }
 
         /// <summary>Counts a read once it has taken its inputs, so a test that waits on the count changes none mid-read.</summary>

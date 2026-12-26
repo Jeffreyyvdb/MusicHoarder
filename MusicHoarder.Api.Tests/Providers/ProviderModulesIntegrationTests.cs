@@ -458,7 +458,7 @@ public class ProviderModulesIntegrationTests
         ]);
 
         var requestedHosts = new List<string>();
-        using var http = new HttpClient(new StubHttpHandler(req =>
+        using var http = new HttpClient(new FakeHandler(req =>
         {
             requestedHosts.Add(req.RequestUri!.Host);
             var json = req.RequestUri.Host.Contains("deezer", StringComparison.OrdinalIgnoreCase)
@@ -669,12 +669,6 @@ public class ProviderModulesIntegrationTests
     {
         public Guid OwnerUserId => ownerId;
         public Task<Guid> GetOwnerUserIdAsync(CancellationToken ct = default) => Task.FromResult(ownerId);
-    }
-
-    private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(responder(request));
     }
 
     private sealed class FakeTracklistProvider(Action onFetch) : IAlbumTracklistProvider

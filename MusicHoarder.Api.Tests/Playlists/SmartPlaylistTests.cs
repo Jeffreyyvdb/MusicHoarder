@@ -412,10 +412,7 @@ public sealed class SmartPlaylistTests : IDisposable
     [Fact]
     public async Task Enabling_ExportToLibrary_on_owners_smart_playlist_writes_valid_m3u8()
     {
-        var dbName = "SmartPlaylistExport_" + Guid.NewGuid();
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName)
-            .Options;
+        var options = NewOptions();
 
         var dest1 = Path.Combine(_exportRoot, "Artist A", "Album", "01 - Rock Anthem.flac");
         var dest2 = Path.Combine(_exportRoot, "Artist B", "Album", "02 - Jazz Night.flac");

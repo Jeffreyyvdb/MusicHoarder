@@ -50,7 +50,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         const int HostedSongs = 10;
         var dbName = Guid.NewGuid().ToString("N");
         var opts = CreateOptions(StorageMode.Hosted);
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        var registry = TestAudioAssets.Registry(opts);
         var fixtureBytes = await File.ReadAllBytesAsync(Path.Combine(FixtureDir, "silence.flac"));
 
         // Seed a few unique files for HostedLibraryBuilder, 1 song for slow RestampWishlistDownloadsAsync,
@@ -227,7 +227,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             DestinationDirectory = "/dest",
             DownloadDirectory = "/downloads",
         });
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        var registry = TestAudioAssets.Registry(opts);
         var service = new SongReportService(
             db, fs, new LibraryDestinationCleaner(fs), opts,
             new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), registry, TestReplacedState.For(db),
@@ -262,7 +262,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
     {
         var dbName = Guid.NewGuid().ToString("N");
         var opts = CreateOptions(StorageMode.Hosted);
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        var registry = TestAudioAssets.Registry(opts);
 
         var reservedPath = Path.Combine(Downloads, "reserved-for-restamp.flac");
         File.Copy(Path.Combine(FixtureDir, "silence.flac"), reservedPath, overwrite: true);
@@ -377,7 +377,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
     {
         var dbName = Guid.NewGuid().ToString("N");
         var opts = CreateOptions(StorageMode.Hosted);
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        var registry = TestAudioAssets.Registry(opts);
 
         var rawPath = Path.Combine(Source, "not-a-taglib-file.bin");
         await File.WriteAllTextAsync(rawPath, "plain bytes that TagLib cannot parse");
