@@ -24,6 +24,8 @@ public sealed class LikedSongsAndNothingFoundMigrationTests
             var song = Song("1.flac", ProviderAttemptStatus.NoMatch);
             var failed = Song("2.flac", ProviderAttemptStatus.Failed);
             db.Songs.AddRange(song, failed);
+            // Added before the way down, because the row has columns the older table does not.
+            db.WishlistItems.AddRange(Item("a"), Item("b"), Item("c"), Item("d"));
             await db.SaveChangesAsync();
             await migrator.MigrateAsync(Before);
 
@@ -43,7 +45,8 @@ public sealed class LikedSongsAndNothingFoundMigrationTests
             var second = Playlist("second", sources[2].Id);
             second.Entries.Add(new PlaylistEntry { Song = song, Position = 0, AddedAtUtc = DateTime.UtcNow });
             db.Playlists.AddRange(first, second);
-            db.WishlistItems.AddRange(Item("a", sources[0].Id), Item("b", sources[1].Id), Item("c", sources[2].Id), Item("d", archive.Id));
+            foreach (var (title, sourceId) in new[] { ("a", sources[0].Id), ("b", sources[1].Id), ("c", sources[2].Id), ("d", archive.Id) })
+                await db.WishlistItems.Where(i => i.Title == title).ExecuteUpdateAsync(u => u.SetProperty(i => i.WishlistSourceId, sourceId));
             db.ExportedPlaylists.AddRange(Export("Liked Songs.m3u8"), Export("Liked Songs (2).m3u8"));
             await db.SaveChangesAsync();
             (empty, withSongs) = (first.Id, second.Id);
@@ -88,9 +91,9 @@ public sealed class LikedSongsAndNothingFoundMigrationTests
         OwnerUserId = Owner, Name = name, WishlistSourceId = sourceId, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
     };
 
-    private static WishlistItem Item(string title, int sourceId) => new()
+    private static WishlistItem Item(string title) => new()
     {
-        OwnerUserId = Owner, Title = title, Artist = "Artist", SpotifyTrackId = title, WishlistSourceId = sourceId,
+        OwnerUserId = Owner, Title = title, Artist = "Artist", SpotifyTrackId = title,
         CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
     };
 

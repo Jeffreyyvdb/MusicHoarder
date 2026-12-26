@@ -26,6 +26,7 @@
 
 import { toast } from 'svelte-sonner';
 import { browser } from '$app/env';
+import { untrack } from 'svelte';
 import { ApiError } from '#lib/api/core.ts';
 import {
   fetchPlayback,
@@ -34,6 +35,8 @@ import {
   sendPlaybackCommand
 } from '#lib/api/playback-sync.ts';
 import { getSongStreamUrl, toPlayerSong } from '#lib/media-urls.ts';
+import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
+import { libraryCopyOf } from '#lib/catalog-library.ts';
 import { isCatalogSong } from '#lib/catalog-song.ts';
 import { isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
@@ -162,7 +165,11 @@ let learned: { version: number; at: number } | null = null;
  * What a command this tab sent is expected to do (pause, resume, a seek), shown until it lands or
  * fails — the other device's next heartbeat must not flip the button back for a second.
  */
-let optimistic = $state<{ isPlaying: boolean; positionMs: number; at: number } | null>(null);
+let optimistic = $state<{
+  isPlaying: boolean;
+  positionMs: number;
+  at: number;
+} | null>(null);
 /** A scrub on a remembered session: where Play will pick it up. */
 let rememberedSeekMs = $state<number | null>(null);
 /** The clock the remote position is extrapolated to; ticks only while a remote song plays. */
@@ -211,7 +218,11 @@ let seekTimer: ReturnType<typeof setTimeout> | null = null;
  * The report waiting to go. `stopped`: this device holds the session as playing with nothing of it
  * loaded, and says it stopped (see onOverview) — anything else queued with it describes the player.
  */
-let queuedReport: { claim: boolean; inResponseTo: string | null; stopped: boolean } | null = null;
+let queuedReport: {
+  claim: boolean;
+  inResponseTo: string | null;
+  stopped: boolean;
+} | null = null;
 let reportTimer: ReturnType<typeof setTimeout> | null = null;
 let reportDueAt = 0;
 let reportInFlight = false;
@@ -929,7 +940,12 @@ async function send(
 }
 
 function watch(command: PendingCommand, name: string, seq: number): void {
-  const entry = { command, name, seq, timer: null as ReturnType<typeof setTimeout> | null };
+  const entry = {
+    command,
+    name,
+    seq,
+    timer: null as ReturnType<typeof setTimeout> | null
+  };
   pending.set(command.commandId, entry);
   // The acknowledgement (or a later command's) can beat the command's own response here.
   settleCommands();
@@ -965,7 +981,11 @@ function command(
   if (!target || mode !== 'remote') return;
   if (name === 'pause' || name === 'resume') {
     const at = monotonic();
-    optimistic = { isPlaying: name === 'resume', positionMs: currentPositionMs(at), at };
+    optimistic = {
+      isPlaying: name === 'resume',
+      positionMs: currentPositionMs(at),
+      at
+    };
     now = at;
   }
   void send(name, target, positionMs ?? null);
@@ -1215,6 +1235,22 @@ function start(user: SessionUser | null | undefined): void {
     $effect(() => {
       const rows = songsStore.songsById;
       if (rows.size > 0) localPlayback.hydrate(rows);
+    });
+    $effect(() => {
+      // Read here, because the swap itself tracks nothing.
+      if (!localPlayback.hasCatalogUpNext() || songsStore.builtSongs.length === 0) return;
+      localPlayback.adoptArrived((song) => libraryCopyOf({ ...song, deezerId: song.catalogId }));
+    });
+    // Only library pages hear of new songs. One saved from the queue can arrive on any page, so each
+    // song that starts is a moment to look again (at most twice a minute, see `revalidate`).
+    const playingId = $derived(localPlayback.song?.id ?? null);
+    $effect(() => {
+      if (
+        playingId === null ||
+        !untrack(() => catalogAdds.hasAsked() && localPlayback.hasCatalogUpNext())
+      )
+        return;
+      songsStore.revalidate();
     });
     // The music moving to another device is news even with the bar hidden: show it.
     let previous: PlaybackMode = 'local';

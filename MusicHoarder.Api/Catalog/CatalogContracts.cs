@@ -6,6 +6,8 @@ namespace MusicHoarder.Api.Catalog;
 
 /// <summary>
 /// One catalog track. <see cref="Disc"/> and <see cref="Position"/> are set on an album's tracklist only.
+/// <see cref="LikeWaiting"/> is a like the song gets when it arrives; <see cref="SongId"/> is the library song
+/// its request delivered.
 /// </summary>
 public sealed record CatalogTrack(
     string DeezerId,
@@ -19,9 +21,12 @@ public sealed record CatalogTrack(
     string? AlbumId = null,
     string? ArtistId = null,
     int? Disc = null,
-    int? Position = null)
+    int? Position = null,
+    int? WishlistItemId = null,
+    bool LikeWaiting = false,
+    int? SongId = null)
 {
-    internal static CatalogTrack From(DeezerCatalogTrack track, string? wishlistStatus) => new(
+    internal static CatalogTrack From(DeezerCatalogTrack track, CatalogRequest? request) => new(
         track.Id,
         track.Title,
         track.Artist,
@@ -29,12 +34,15 @@ public sealed record CatalogTrack(
         track.DurationMs,
         track.CoverUrl,
         track.Explicit,
-        wishlistStatus,
+        request?.Status,
         track.AlbumId,
-        track.ArtistId);
+        track.ArtistId,
+        WishlistItemId: request?.ItemId,
+        LikeWaiting: request?.LikeWaiting ?? false,
+        SongId: request?.SongId);
 
     /// <summary>A track of <paramref name="album"/>: it takes the album's title, id and cover.</summary>
-    internal static CatalogTrack From(DeezerAlbumTrackItem track, DeezerAlbumDetail album, string? wishlistStatus) => new(
+    internal static CatalogTrack From(DeezerAlbumTrackItem track, DeezerAlbumDetail album, CatalogRequest? request) => new(
         track.Id!,
         track.Title ?? "",
         track.Artist ?? album.Artist ?? "",
@@ -42,12 +50,18 @@ public sealed record CatalogTrack(
         track.DurationMs,
         album.CoverUrl,
         track.Explicit,
-        wishlistStatus,
+        request?.Status,
         album.Id,
         track.ArtistId ?? album.ArtistId,
         track.DiscNumber,
-        track.TrackNumber);
+        track.TrackNumber,
+        request?.ItemId,
+        request?.LikeWaiting ?? false,
+        request?.SongId);
 }
+
+/// <summary>The caller's wishlist row for a catalog track.</summary>
+internal sealed record CatalogRequest(int ItemId, string Status, bool LikeWaiting, int? SongId);
 
 public sealed record CatalogArtistHit(string DeezerId, string Name, string? PictureUrl, int Fans, int AlbumCount);
 

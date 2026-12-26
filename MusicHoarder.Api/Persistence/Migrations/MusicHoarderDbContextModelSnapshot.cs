@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226221858_AddCatalogTrackVideos";
+    public override string LastMigrationId => "20261226224341_AddArrivalWishes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3873,6 +3873,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
 
+                b.Property<DateTime?>("LikeOnArrivalAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<DateTime?>("NextAttemptAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -3950,6 +3953,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "DownloadedSongId")
                     .HasFilter("\"DownloadedSongId\" IS NOT NULL");
 
+                b.HasIndex("OwnerUserId", "LikeOnArrivalAtUtc")
+                    .HasFilter("\"LikeOnArrivalAtUtc\" IS NOT NULL");
+
                 b.HasIndex("OwnerUserId", "ReplacesSongId")
                     .HasFilter("\"ReplacesSongId\" IS NOT NULL");
 
@@ -3966,6 +3972,24 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "Status", "Origin");
 
                 b.ToTable("WishlistItems");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.WishlistItemPlaylist", b =>
+            {
+                b.Property<int>("WishlistItemId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("PlaylistId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("AddedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("WishlistItemId", "PlaylistId");
+
+                b.HasIndex("PlaylistId");
+
+                b.ToTable("WishlistItemPlaylists");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.WishlistSource", b =>
@@ -4488,6 +4512,25 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("DownloadedSong");
 
                 b.Navigation("WishlistSource");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.WishlistItemPlaylist", b =>
+            {
+                b.HasOne("MusicHoarder.Api.Persistence.Playlist", "Playlist")
+                    .WithMany()
+                    .HasForeignKey("PlaylistId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("MusicHoarder.Api.Persistence.WishlistItem", "WishlistItem")
+                    .WithMany()
+                    .HasForeignKey("WishlistItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Playlist");
+
+                b.Navigation("WishlistItem");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.WishlistSourceTrack", b =>

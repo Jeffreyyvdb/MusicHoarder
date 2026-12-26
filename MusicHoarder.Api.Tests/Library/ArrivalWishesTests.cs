@@ -1,0 +1,201 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Deezer;
+using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Jobs;
+using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Playlists;
+using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Deezer;
+using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Tests.Sharing;
+
+namespace MusicHoarder.Api.Tests.Library;
+
+/// <summary>Liking a song, or putting it on a playlist, before the library has it.</summary>
+public sealed class ArrivalWishesTests : IAsyncLifetime
+{
+    private const string DeezerId = "3135556";
+    private static readonly Guid Owner = WellKnownUsers.OwnerId;
+
+    private readonly RecordingNavidromeEnqueuer _navidrome = new();
+    private PostgresTestDatabase _pg = null!;
+    private int _files;
+
+    public async Task InitializeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(PostgresTestDatabase.ServerConnectionString)) return;
+        _pg = await PostgresTestDatabase.CreateAsync();
+        await using var db = _pg.NewContext();
+        db.Users.Add(new User { Id = TestUsers.FriendId, Email = "a@example.test", EmailNormalized = "A@EXAMPLE.TEST" });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_pg is not null) await _pg.DisposeAsync();
+    }
+
+    [PostgresFact]
+    public async Task A_like_and_a_playlist_wait_for_the_song_and_are_given_to_it_once()
+    {
+        var had = await AddSongAsync(Owner);
+        var playlist = await AddPlaylistAsync(Owner, had);
+        Assert.Equal(StatusCodes.Status202Accepted, await ImportAsync(like: true, playlist));
+        Assert.Equal(StatusCodes.Status202Accepted, await ImportAsync(like: true, playlist));
+        await GrantAsync();
+        Assert.Equal([had], await EntriesAsync(playlist));
+
+        var arrived = await AddSongAsync(Owner);
+        await LinkAsync(arrived);
+        await GrantAsync();
+        await GrantAsync();
+
+        await using var db = _pg.NewContext();
+        Assert.NotNull((await db.Songs.SingleAsync(s => s.Id == arrived)).LikedAtUtc);
+        Assert.Equal([had, arrived], await EntriesAsync(playlist));
+        Assert.Null((await db.WishlistItems.SingleAsync()).LikeOnArrivalAtUtc);
+        Assert.Empty(await db.WishlistItemPlaylists.ToListAsync());
+        Assert.Equal([(arrived, Owner)], _navidrome.Calls);
+    }
+
+    [PostgresFact]
+    public async Task Liking_a_song_that_already_arrived_likes_it_at_once_and_downloads_nothing()
+    {
+        await ImportAsync(like: false, playlist: null);
+        var arrived = await AddSongAsync(Owner);
+        await LinkAsync(arrived);
+
+        Assert.Equal(StatusCodes.Status200OK, await ImportAsync(like: true, playlist: null));
+
+        await using var db = _pg.NewContext();
+        Assert.NotNull((await db.Songs.SingleAsync(s => s.Id == arrived)).LikedAtUtc);
+        Assert.Equal(WishlistItemStatus.Downloaded, (await db.WishlistItems.SingleAsync()).Status);
+    }
+
+    [PostgresFact]
+    public async Task A_like_taken_back_before_the_song_arrives_does_not_come_with_it()
+    {
+        await ImportAsync(like: true, playlist: null);
+        await using (var db = _pg.NewContext())
+            await ImportEndpoints.WithdrawLike((await db.WishlistItems.SingleAsync()).Id, db, default);
+
+        var arrived = await AddSongAsync(Owner);
+        await LinkAsync(arrived);
+        await GrantAsync();
+
+        await using var after = _pg.NewContext();
+        Assert.Null((await after.Songs.SingleAsync(s => s.Id == arrived)).LikedAtUtc);
+        Assert.Empty(_navidrome.Calls);
+    }
+
+    [PostgresFact]
+    public async Task A_song_that_is_a_copy_of_one_the_library_shows_gives_the_like_to_that_one()
+    {
+        await ImportAsync(like: true, playlist: null);
+        var shown = await AddSongAsync(Owner);
+        var copy = await AddSongAsync(Owner, duplicateOf: shown);
+        await LinkAsync(copy);
+        await GrantAsync();
+
+        await using var db = _pg.NewContext();
+        Assert.NotNull((await db.Songs.SingleAsync(s => s.Id == shown)).LikedAtUtc);
+        Assert.Null((await db.Songs.SingleAsync(s => s.Id == copy)).LikedAtUtc);
+    }
+
+    [PostgresFact]
+    public async Task A_playlist_that_is_gone_or_somebody_elses_is_refused_before_anything_is_queued()
+    {
+        var theirs = await AddPlaylistAsync(TestUsers.FriendId);
+
+        Assert.Equal(StatusCodes.Status404NotFound, await ImportAsync(like: false, playlist: 9999));
+        Assert.Equal(StatusCodes.Status404NotFound, await ImportAsync(like: false, playlist: theirs, asOwner: true));
+
+        await using var db = _pg.NewContext();
+        Assert.Empty(await db.WishlistItems.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task Deleting_the_playlist_drops_the_wish_and_the_like_still_arrives()
+    {
+        var playlist = await AddPlaylistAsync(Owner);
+        await ImportAsync(like: true, playlist);
+        await using (var db = _pg.NewContext())
+            await db.Playlists.Where(p => p.Id == playlist).ExecuteDeleteAsync();
+
+        var arrived = await AddSongAsync(Owner);
+        await LinkAsync(arrived);
+        await GrantAsync();
+
+        await using var after = _pg.NewContext();
+        Assert.NotNull((await after.Songs.SingleAsync(s => s.Id == arrived)).LikedAtUtc);
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private ArrivalWishes Wishes(MusicHoarderDbContext db) =>
+        new(db, _navidrome, new RecordingTrackSyncEnqueuer(), new RecordingSpotifyLikeTrigger(),
+            new LibraryPlaylistExportQueue(), NullLogger<ArrivalWishes>.Instance);
+
+    private async Task GrantAsync()
+    {
+        await using var db = _pg.NewContext();
+        await Wishes(db).GrantArrivedAsync(default);
+    }
+
+    private async Task<int?> ImportAsync(bool like, int? playlist, bool asOwner = false)
+    {
+        var deezer = new FakeDeezerCatalogService();
+        deezer.TracksById[DeezerId] = new DeezerCatalogTrack(DeezerId, "Song", "Artist", "Album", 2001, 4, 224_000, "GBDUW0000059");
+        var user = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
+        await using var db = asOwner ? _pg.NewContextFor(user.User!) : _pg.NewContext();
+        var body = new ImportTrackRequest(null, null, null, null, null, null, null, null, null,
+            DeezerTrackId: DeezerId, Like: like, PlaylistId: playlist);
+        var result = await ImportEndpoints.ImportTrack(body, db, user, new JobManager(), deezer,
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),
+            default, wishes: Wishes(db));
+        return Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode;
+    }
+
+    private async Task<int> AddSongAsync(Guid owner, int? duplicateOf = null)
+    {
+        await using var db = _pg.NewContext();
+        var name = $"{++_files}.flac";
+        var song = new SongMetadata
+        {
+            OwnerUserId = owner, SourcePath = $"/downloads/{name}", FileName = name, Extension = ".flac",
+            Title = "Song", Artist = "Artist", FileSizeBytes = 1, LastModifiedUtc = DateTime.UtcNow, IndexedAtUtc = DateTime.UtcNow,
+            IsDuplicate = duplicateOf is not null, DuplicateOfId = duplicateOf,
+        };
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        return song.Id;
+    }
+
+    private async Task LinkAsync(int songId)
+    {
+        await using var db = _pg.NewContext();
+        await db.WishlistItems.ExecuteUpdateAsync(u => u
+            .SetProperty(w => w.Status, WishlistItemStatus.Downloaded).SetProperty(w => w.DownloadedSongId, songId));
+    }
+
+    private async Task<int> AddPlaylistAsync(Guid owner, params int[] songs)
+    {
+        await using var db = _pg.NewContext();
+        var playlist = new Playlist { OwnerUserId = owner, Name = "Mine" };
+        playlist.Entries.AddRange(songs.Select((id, i) => new PlaylistEntry { SongId = id, Position = i }));
+        db.Playlists.Add(playlist);
+        await db.SaveChangesAsync();
+        return playlist.Id;
+    }
+
+    private async Task<int[]> EntriesAsync(int playlistId)
+    {
+        await using var db = _pg.NewContext();
+        return await db.PlaylistEntries.Where(e => e.PlaylistId == playlistId).OrderBy(e => e.Position).Select(e => e.SongId).ToArrayAsync();
+    }
+}

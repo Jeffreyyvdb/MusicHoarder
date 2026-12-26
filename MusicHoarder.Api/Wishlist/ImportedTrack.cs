@@ -63,6 +63,14 @@ internal readonly record struct ImportMatch(WishlistItem? Item, bool ByIsrcOnly)
         ByIsrcOnly
         && Item is { Status: not (WishlistItemStatus.Failed or WishlistItemStatus.NotFound) }
         && Item.DownloadedSong is not { IsDeleted: true };
+
+    /// <summary>
+    /// The song is here or on its way in. Adding it again asks for a new download; liking it or putting
+    /// it on a playlist must not.
+    /// </summary>
+    public bool HasItsSong =>
+        Item is { Status: WishlistItemStatus.Downloading or WishlistItemStatus.Downloaded or WishlistItemStatus.SkippedOwned }
+        && Item.DownloadedSong is not { IsDeleted: true };
 }
 
 /// <summary>A track to import, with its metadata settled, and what it writes on the wishlist.</summary>

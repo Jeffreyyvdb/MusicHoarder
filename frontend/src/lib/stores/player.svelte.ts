@@ -1947,8 +1947,10 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   warmNextCatalogSong();
 }
 
+type CatalogEntry = PlayerSong & { catalogId: string };
+
 async function catalogPreflight(
-  song: PlayerSong & { catalogId: string }
+  song: CatalogEntry
 ): Promise<{ title: string; description?: string } | null> {
   const { ApiError, resolveCatalogFullSong } = cachedPlayerApi ?? (await loadPlayerApi());
   try {
@@ -3654,6 +3656,34 @@ function hydrateStandIns(rows: ReadonlyMap<number, ApiSong>) {
   });
 }
 
+/**
+ * Songs of the queue that stream from the catalog become the library's own copy once there is one.
+ * The song on the element plays on as it is: a new source would interrupt it.
+ */
+function adoptArrived(libraryCopyOf: (song: CatalogEntry) => ApiSong | undefined) {
+  untrack(() => {
+    const own = new Map<PlayerSong, PlayerSong>();
+    const swap = (item: PlayerSong): PlayerSong => {
+      if (!isCatalogSong(item) || item === queue[queueIndex]) return item;
+      const done = own.get(item);
+      if (done) return done;
+      const row = libraryCopyOf(item);
+      if (!row) return item;
+      const copy = toPlayerSong(row, artistOfSong(row));
+      if (addedByHand.has(item)) addedByHand.add(copy);
+      own.set(item, copy);
+      return copy;
+    };
+    const next = queue.map(swap);
+    if (own.size === 0) return;
+    queue = next;
+    if (unshuffledQueue) unshuffledQueue = unshuffledQueue.map(swap);
+    resetStandbyDeck();
+    refreshActionHandlers();
+    sync?.changed();
+  });
+}
+
 /** This device's own playback, as a report to the session describes it. */
 export interface LocalPlaybackState {
   /**
@@ -3813,6 +3843,10 @@ export const localPlayback = {
   adopt: adoptQueue,
   /** The library's rows arrived (or changed): stand-ins from a pick-up become their rows. */
   hydrate: hydrateStandIns,
+  /** The library changed: catalog songs of the queue it has now play from it. */
+  adoptArrived,
+  hasCatalogUpNext: (): boolean =>
+    queue.some((song, index) => index !== queueIndex && isCatalogSong(song)),
   /** The session just moved to another device: show it, even if the bar was hidden. */
   revealMiniPlayer(): void {
     miniPlayerDismissed = false;

@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
+vi.mock('$app/state', () => ({ page: { data: { user: null } } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
   IsMobile: class {

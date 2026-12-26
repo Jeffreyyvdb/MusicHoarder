@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiSong } from '#lib/api-client.ts';
 import { FakeAudio, playerSong as librarySong } from '#lib/testing/fake-audio.ts';
 
 const api = vi.hoisted(() => ({
@@ -213,5 +214,26 @@ describe("what the account's session is told", () => {
     const state = localPlayback.state();
     expect(state?.song.catalogId).toBe('101');
     expect(state?.queue).toEqual([1, 2]);
+  });
+});
+
+describe('a catalog track the library has by now', () => {
+  it('plays from the library when its turn comes, and the one playing is left alone', async () => {
+    const { playerStore, localPlayback, catalogSong, audio } = await loadPlayer();
+    await playerStore.startQueue(['101', '102', '103'].map(catalogSong), 0);
+    const loaded = audio.src;
+
+    localPlayback.adoptArrived((song) =>
+      song.catalogId === '103'
+        ? undefined
+        : ({ id: 5, title: 'Own', artist: 'Artist', fileName: 'own.flac' } as ApiSong)
+    );
+
+    expect(playerStore.currentSong?.id).toBe(-101);
+    expect(audio.src).toBe(loaded);
+    expect(playerStore.upNextSlice(5).map((song) => song.id)).toEqual([5, -103]);
+
+    localPlayback.next();
+    await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(5));
   });
 });

@@ -42,6 +42,10 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { albumKeyForSong } from '#lib/api-client.ts';
+  import { page } from '$app/state';
+  import { canRequestMusic } from '#lib/auth/capabilities.ts';
+  import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
+  import { isCatalogLiked, toggleCatalogLike } from '#lib/catalog-library.ts';
   import { isCatalogSong } from '#lib/catalog-song.ts';
   import { artistOf } from '#lib/track-list-view.svelte.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -117,13 +121,24 @@
     const id = playerStore.currentSong?.id;
     return id == null ? undefined : songsStore.songsById.get(id);
   });
-  const isLiked = $derived(librarySong ? Boolean(songsStore.likedAtOf(librarySong)) : false);
-  const streamsFromCatalog = $derived(
-    playerStore.currentSong !== null && isCatalogSong(playerStore.currentSong)
-  );
+  const catalogId = $derived.by(() => {
+    const song = playerStore.currentSong;
+    return song && isCatalogSong(song) ? song.catalogId : null;
+  });
+  $effect(() => {
+    if (catalogId) catalogAdds.know(catalogId);
+  });
+  const catalogTrack = $derived(catalogId ? catalogAdds.track(catalogId) : undefined);
+  // A song from the catalog has a heart only for someone who may save it: liking it does.
+  const canLike = $derived(catalogId === null || canRequestMusic(page.data.user));
+  const isLiked = $derived.by(() => {
+    if (librarySong) return Boolean(songsStore.likedAtOf(librarySong));
+    return catalogTrack ? isCatalogLiked(catalogTrack) : false;
+  });
 
   async function toggleLike() {
     if (librarySong) await toggleLikeWithToast(librarySong.id);
+    else if (catalogTrack) await toggleCatalogLike(catalogTrack);
   }
 
   const prefetchNowPlaying = prefetchOnIntent(loadSongDetail);
@@ -1054,7 +1069,7 @@
               </div>
             </div>
           </div>
-          {#if !streamsFromCatalog}
+          {#if canLike}
             <!-- Disabled, not missing, until the song's library row arrives (a session picked up
                  before the library loaded): its arrival must not move the buttons beside it. -->
             <FavouriteButton
@@ -1062,9 +1077,11 @@
               class="{isLiked
                 ? 'text-primary hover:text-primary'
                 : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 enabled:active:scale-90"
-              disabled={!librarySong}
+              disabled={!librarySong && !catalogTrack}
               onclick={toggleLike}
             />
+          {/if}
+          {#if playerStore.currentSong}
             <Button
               variant="ghost"
               size="icon"

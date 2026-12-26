@@ -47,6 +47,16 @@ public static class CatalogEndpoints
             .WithSummary("A Deezer artist with top tracks and a folded discography.")
             .RequireNonDemo();
 
+        group.MapGet("/tracks/{deezerId}", GetTrack)
+            .WithName("CatalogTrack")
+            .WithSummary("One Deezer track with the caller's wishlist row for it, for a player that only kept its id.")
+            .RequireNonDemo();
+
+        group.MapGet("/tracks/{deezerId}/lyrics", GetLyrics)
+            .WithName("CatalogLyrics")
+            .WithSummary("Lyrics for a track the library may not have, from the enabled lyrics sources. Nothing is stored.")
+            .RequireNonDemo();
+
         group.MapGet("/full/{deezerId}/resolve", ResolveFull)
             .WithName("CatalogFullResolve")
             .WithSummary("Find the YouTube audio for a track and warm the cache the stream route reads.")
@@ -99,7 +109,7 @@ public static class CatalogEndpoints
         }
 
         var tracks = hits.Take(MaxSearchResults).ToList();
-        var statusById = await WishlistStatuses(db, tracks.Select(t => t.Id), ct);
+        var requestById = await RequestsFor(db, tracks.Select(t => t.Id), ct);
 
         var artists = ((await artistsTask) ?? [])
             .Where(a => a.Id is not null && !string.IsNullOrWhiteSpace(a.Name))
@@ -116,7 +126,7 @@ public static class CatalogEndpoints
         return Results.Ok(new CatalogSearchResponse(
             artists,
             albums,
-            tracks.Select(t => CatalogTrack.From(t, statusById.GetValueOrDefault(t.Id))).ToList()));
+            tracks.Select(t => CatalogTrack.From(t, requestById.GetValueOrDefault(t.Id))).ToList()));
     }
 
     internal static async Task<IResult> GetAlbum(
@@ -151,7 +161,7 @@ public static class CatalogEndpoints
             .OrderBy(t => t.DiscNumber)
             .ThenBy(t => t.TrackNumber)
             .ToList();
-        var statusById = await WishlistStatuses(db, items.Select(t => t.Id!), ct);
+        var requestById = await RequestsFor(db, items.Select(t => t.Id!), ct);
 
         return Results.Ok(new CatalogAlbum(
             album.Id,
@@ -162,7 +172,7 @@ public static class CatalogEndpoints
             album.CoverUrl,
             ArtistDiscography.WireKind(ArtistDiscography.KindOf(album.RecordType)),
             album.Explicit,
-            items.Select(t => CatalogTrack.From(t, album, statusById.GetValueOrDefault(t.Id!))).ToList()));
+            items.Select(t => CatalogTrack.From(t, album, requestById.GetValueOrDefault(t.Id!))).ToList()));
     }
 
     internal static async Task<IResult> GetArtist(
@@ -205,14 +215,14 @@ public static class CatalogEndpoints
                 IsoDate(r.ReleaseDate), r.CoverUrl, r.Explicit, r.ReleaseDate is { } d && d > today))
             .ToList();
 
-        var statusById = await WishlistStatuses(db, top.Select(t => t.Id), ct);
+        var requestById = await RequestsFor(db, top.Select(t => t.Id), ct);
         return Results.Ok(new CatalogArtist(
             deezerId,
             artist.Name,
             artist.PictureUrlLarge ?? artist.PictureUrl,
             artist.Fans,
             artist.AlbumCount,
-            top.Select(t => CatalogTrack.From(t, statusById.GetValueOrDefault(t.Id))).ToList(),
+            top.Select(t => CatalogTrack.From(t, requestById.GetValueOrDefault(t.Id))).ToList(),
             releases,
             ReleasesUnavailable: listing is null));
     }
@@ -235,17 +245,25 @@ public static class CatalogEndpoints
         ex is HttpRequestException or TaskCanceledException or ProviderRateLimitedException && !ct.IsCancellationRequested;
 
     /// <summary>One query for the page: a track on the wishlist more than once shows its newest row.</summary>
-    private static async Task<Dictionary<string, string>> WishlistStatuses(
+    private static async Task<Dictionary<string, CatalogRequest>> RequestsFor(
         MusicHoarderDbContext db, IEnumerable<string> deezerIds, CancellationToken ct)
     {
         var ids = deezerIds.Distinct(StringComparer.Ordinal).ToList();
         var rows = await db.WishlistItems.AsNoTracking()
             .Where(w => w.DeezerTrackId != null && ids.Contains(w.DeezerTrackId))
-            .Select(w => new { w.DeezerTrackId, w.Status, w.UpdatedAtUtc })
+            .Select(w => new
+            {
+                w.DeezerTrackId, w.Id, w.Status, w.UpdatedAtUtc, w.LikeOnArrivalAtUtc,
+                SongId = w.DownloadedSong != null && w.DownloadedSong.DeletedAtUtc == null ? w.DownloadedSongId : null,
+            })
             .ToListAsync(ct);
         return rows
             .GroupBy(r => r.DeezerTrackId!)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.UpdatedAtUtc).First().Status.ToString());
+            .ToDictionary(g => g.Key, g =>
+            {
+                var newest = g.OrderByDescending(r => r.UpdatedAtUtc).First();
+                return new CatalogRequest(newest.Id, newest.Status.ToString(), newest.LikeOnArrivalAtUtc is not null, newest.SongId);
+            });
     }
 
     private static async Task<IResult?> ProviderGate(
@@ -259,6 +277,54 @@ public static class CatalogEndpoints
 
     private static string? IsoDate(DateOnly? date) =>
         date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    internal static async Task<IResult> GetTrack(
+        string deezerId,
+        IDeezerCatalogService deezer,
+        MusicHoarderDbContext db,
+        ILogger<CatalogTrack> logger,
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
+    {
+        if (await ProviderGate(providerRegistry, ProviderModuleIds.CatalogDeezer, "Deezer catalog browsing is switched off in Settings.", ct) is { } gated)
+            return gated;
+        if (!CatalogIds.IsValid(deezerId))
+            return InvalidId();
+
+        DeezerCatalogTrack? track;
+        try
+        {
+            track = await deezer.LookupByIdAsync(deezerId, ct);
+        }
+        catch (Exception ex) when (IsTransient(ex, ct))
+        {
+            logger.LogWarning(ex, "Deezer track {DeezerId} could not be read", LogSanitizer.ForLog(deezerId));
+            return Unavailable("Deezer could not be reached. Try again in a moment.");
+        }
+        if (track is null)
+            return Results.NotFound(new { error = "not_found" });
+
+        var requestById = await RequestsFor(db, [track.Id], ct);
+        return Results.Ok(CatalogTrack.From(track, requestById.GetValueOrDefault(track.Id)));
+    }
+
+    internal static async Task<IResult> GetLyrics(
+        string deezerId, CatalogLyrics lyrics, ILogger<CatalogTrack> logger, CancellationToken ct)
+    {
+        if (!CatalogIds.IsValid(deezerId))
+            return InvalidId();
+        try
+        {
+            return await lyrics.ForAsync(deezerId, ct) is { } found
+                ? Results.Ok(found)
+                : Results.NotFound(new { error = "not_found", message = "Deezer has no such track." });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Lyrics for Deezer track {DeezerId} could not be read", LogSanitizer.ForLog(deezerId));
+            return Unavailable("The lyrics could not be looked up. Try again in a moment.");
+        }
+    }
 
     internal static async Task<IResult> ResolveFull(
         string deezerId,

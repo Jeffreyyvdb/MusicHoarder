@@ -11,6 +11,7 @@
 
 import { goto } from '$app/navigation';
 import { resetFolderCovers, resetGrantors, resetTrackLyrics, signOut } from '#lib/api-client.ts';
+import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
 import { APP_HOME } from '#lib/app-home.ts';
 import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -64,6 +65,7 @@ export async function signOutAndReset(
   resetGrantors();
   resetFolderCovers();
   resetTrackLyrics();
+  catalogAdds.reset();
   deviceAccounts.reset();
   options?.onBeforeNavigate?.();
   await goto('/login', { refreshAll: true });

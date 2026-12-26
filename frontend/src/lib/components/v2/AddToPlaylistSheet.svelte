@@ -7,6 +7,9 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import type { CatalogTrack } from '#lib/api-client.ts';
+  import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
+  import { libraryCopyOf } from '#lib/catalog-library.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import { isSmart, playlistSubtitle } from '#lib/playlists.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
@@ -17,7 +20,9 @@
   // says what happened (a song already on it is not added twice).
   type Props = {
     open?: boolean;
-    songIds: number[];
+    songIds?: number[];
+    /** A song that may not be in the library yet: it goes on the playlist when it is. */
+    catalogTrack?: CatalogTrack;
     /** What is being added, for the sheet's subtitle ("One More Time", "Discovery"). */
     label: string;
     /** Opened from inside Now Playing: stacks above it (z-70) in its dark media appearance. */
@@ -26,7 +31,19 @@
     onComplete?: () => void;
   };
 
-  let { open = $bindable(false), songIds, label, nested = false, onComplete }: Props = $props();
+  let {
+    open = $bindable(false),
+    songIds: listed = [],
+    catalogTrack,
+    label,
+    nested = false,
+    onComplete
+  }: Props = $props();
+
+  const own = $derived(catalogTrack ? libraryCopyOf(catalogTrack) : undefined);
+  const songIds = $derived(own ? [own.id] : listed);
+  const awaited = $derived(own ? undefined : catalogTrack);
+  const ARRIVES = 'It shows up there once it has downloaded.';
 
   let mode = $state<'pick' | 'create'>('pick');
   let busyId = $state<number | 'new' | null>(null);
@@ -52,12 +69,20 @@
       .sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc))
   );
 
-  const what = $derived(songIds.length === 1 ? label : `${songIds.length} tracks`);
+  const what = $derived(awaited || songIds.length === 1 ? label : `${songIds.length} tracks`);
 
   async function addTo(id: number) {
     if (busyId !== null) return;
     busyId = id;
     try {
+      if (awaited) {
+        await catalogAdds.addToPlaylist(awaited, id);
+        const name = playlistsStore.playlists.find((p) => p.id === id)?.name ?? 'the playlist';
+        toast.success(`Added to ${name}`, { description: ARRIVES });
+        open = false;
+        onComplete?.();
+        return;
+      }
       const result = await playlistsStore.addSongs(id, songIds);
       const target = result.playlist.name;
       if (result.added === 0) toast.info(`Already in ${target}`);
@@ -82,12 +107,18 @@
     if (!trimmed || busyId !== null) return;
     busyId = 'new';
     try {
+      const track = awaited;
       const playlist = await playlistsStore.create(trimmed, songIds);
-      toast.success(`Added to ${playlist.name}`);
+      if (track) {
+        // The playlist is there from here on, so a refused song sends them back to the list with it.
+        mode = 'pick';
+        await catalogAdds.addToPlaylist(track, playlist.id);
+      }
+      toast.success(`Added to ${playlist.name}`, track ? { description: ARRIVES } : undefined);
       open = false;
       onComplete?.();
     } catch (err) {
-      toast.error('Could not make the playlist', {
+      toast.error(mode === 'pick' ? 'Could not add the song' : 'Could not make the playlist', {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {

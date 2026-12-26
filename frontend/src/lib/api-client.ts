@@ -299,7 +299,12 @@ export interface InsightCoverage {
 }
 export interface LibraryInsights {
   generatedAtUtc: string;
-  source: { indexed: number; inLibrary: number; inLibraryPct: number; notYetBuilt: number };
+  source: {
+    indexed: number;
+    inLibrary: number;
+    inLibraryPct: number;
+    notYetBuilt: number;
+  };
   funnel: InsightFunnelStage[];
   covers: {
     albumCoversAdded: number;
@@ -317,7 +322,12 @@ export interface LibraryInsights {
     breakdown: InsightLabelCount[];
   };
   wishlist: {
-    liked: { total: number; downloaded: number; inLibrary: number; skippedOwned: number };
+    liked: {
+      total: number;
+      downloaded: number;
+      inLibrary: number;
+      skippedOwned: number;
+    };
     all: { total: number; downloaded: number; inLibrary: number };
     sources: number;
     funnel: InsightFunnelStage[];
@@ -435,7 +445,10 @@ export async function fetchRadio(
   exclude: number[] = [],
   limit = 20
 ): Promise<number[]> {
-  const params = new URLSearchParams({ seedSongId: String(seedSongId), limit: String(limit) });
+  const params = new URLSearchParams({
+    seedSongId: String(seedSongId),
+    limit: String(limit)
+  });
   if (exclude.length > 0) params.set('exclude', exclude.join(','));
   const result = await requestJson<{ songIds?: number[] }>(`/api/radio?${params}`);
   return result.songIds ?? [];
@@ -707,7 +720,9 @@ export interface AlbumGradeResult {
 
 export async function gradeAlbum(artist: string, album: string): Promise<AlbumGradeResult> {
   const qs = new URLSearchParams({ artist, album }).toString();
-  return requestJson<AlbumGradeResult>(`/api/albums/quality/grade?${qs}`, { method: 'POST' });
+  return requestJson<AlbumGradeResult>(`/api/albums/quality/grade?${qs}`, {
+    method: 'POST'
+  });
 }
 
 export async function fetchAlbumQualityOverview(): Promise<AlbumQualityOverview> {
@@ -715,7 +730,9 @@ export async function fetchAlbumQualityOverview(): Promise<AlbumQualityOverview>
 }
 
 export async function gradeAllAlbums(): Promise<{ enqueued: number }> {
-  return requestJson<{ enqueued: number }>('/api/albums/quality/grade-all', { method: 'POST' });
+  return requestJson<{ enqueued: number }>('/api/albums/quality/grade-all', {
+    method: 'POST'
+  });
 }
 
 export async function gradeOutdatedAlbums(): Promise<{ enqueued: number }> {
@@ -850,11 +867,15 @@ export async function retryCleanEditSearch(songId: number): Promise<RetryCleanEd
 }
 
 export async function startCleanEditCheck(): Promise<CleanEditProgress> {
-  return requestJson<CleanEditProgress>('/api/clean-edits/check', { method: 'POST' });
+  return requestJson<CleanEditProgress>('/api/clean-edits/check', {
+    method: 'POST'
+  });
 }
 
 export async function stopCleanEditCheck(): Promise<CleanEditProgress> {
-  return requestJson<CleanEditProgress>('/api/clean-edits/stop', { method: 'POST' });
+  return requestJson<CleanEditProgress>('/api/clean-edits/stop', {
+    method: 'POST'
+  });
 }
 
 export async function fetchCleanEditProgress(): Promise<CleanEditProgress> {
@@ -896,7 +917,11 @@ export async function rebuildAlbum(artist: string, album: string): Promise<Rebui
   const qs = new URLSearchParams({ artist, album }).toString();
   const { response, body, refusal } = await startJob(`/api/enrichment/rebuild/album?${qs}`);
   if (response.ok) {
-    return { ok: true, requeued: Number(body.requeued ?? 0), jobId: String(body.jobId ?? '') };
+    return {
+      ok: true,
+      requeued: Number(body.requeued ?? 0),
+      jobId: String(body.jobId ?? '')
+    };
   }
   return refusal;
 }
@@ -1262,7 +1287,9 @@ export interface RecheckLyricsResponse {
 export async function recheckSongLyrics(songId: number): Promise<RecheckLyricsResponse> {
   return writingLyrics(
     songId,
-    requestJson<RecheckLyricsResponse>(`/songs/${songId}/lyrics/recheck`, { method: 'POST' })
+    requestJson<RecheckLyricsResponse>(`/songs/${songId}/lyrics/recheck`, {
+      method: 'POST'
+    })
   );
 }
 
@@ -1302,10 +1329,16 @@ export async function verifyLyricsTiming(songId: number): Promise<VerifyLyricsTi
 export async function setPreferredLyricsSource(
   songId: number,
   source: 'lrclib' | 'transcribed'
-): Promise<{ id: number; preferredLyricsSource: string; lyricsTranslationStale?: boolean | null }> {
+): Promise<{
+  id: number;
+  preferredLyricsSource: string;
+  lyricsTranslationStale?: boolean | null;
+}> {
   return writingLyrics(
     songId,
-    requestJson(`/songs/${songId}/lyrics/preferred?source=${source}`, { method: 'POST' })
+    requestJson(`/songs/${songId}/lyrics/preferred?source=${source}`, {
+      method: 'POST'
+    })
   );
 }
 
@@ -1750,7 +1783,10 @@ export async function sendChatToPeople(
 
 // ── Push notifications ───────────────────────────────────────────────────────
 
-export async function sendTestPush(): Promise<{ subscriptions: number; delivered: number }> {
+export async function sendTestPush(): Promise<{
+  subscriptions: number;
+  delivered: number;
+}> {
   return requestJson<{ subscriptions: number; delivered: number }>('/api/push/test', {
     method: 'POST'
   });
@@ -1857,7 +1893,11 @@ export async function eraseFriend(
 
 export async function createFriendGrant(
   userId: string,
-  grant: { scope: 'album' | 'artist' | 'library'; artist?: string; album?: string }
+  grant: {
+    scope: 'album' | 'artist' | 'library';
+    artist?: string;
+    album?: string;
+  }
 ): Promise<FriendGrantView> {
   return requestJson<FriendGrantView>(`/api/people/${userId}/grants`, {
     method: 'POST',
@@ -1901,7 +1941,11 @@ export async function reportSongPlayed(
   songId: number
 ): Promise<{ id: number; playCount: number; lastPlayedAtUtc: string }> {
   const path = `/songs/${songId}/played`;
-  return requestJson<{ id: number; playCount: number; lastPlayedAtUtc: string }>(path, {
+  return requestJson<{
+    id: number;
+    playCount: number;
+    lastPlayedAtUtc: string;
+  }>(path, {
     method: 'POST'
   });
 }
@@ -2126,7 +2170,12 @@ export interface SongReport {
  */
 export async function reportSong(
   songId: number,
-  body: { reason: SongReportReason; note?: string | null; remove?: boolean; replace?: boolean }
+  body: {
+    reason: SongReportReason;
+    note?: string | null;
+    remove?: boolean;
+    replace?: boolean;
+  }
 ): Promise<SongReport> {
   return requestJson<SongReport>(`/api/songs/${songId}/report`, {
     method: 'POST',
@@ -2196,7 +2245,9 @@ export async function deleteUnusedFiles(
 ): Promise<UnusedFileDeletion> {
   return requestJson<UnusedFileDeletion>('/api/unused-files/delete', {
     method: 'POST',
-    body: JSON.stringify({ files: files.map(({ kind, id, fileName }) => ({ kind, id, fileName })) })
+    body: JSON.stringify({
+      files: files.map(({ kind, id, fileName }) => ({ kind, id, fileName }))
+    })
   });
 }
 
@@ -2286,7 +2337,9 @@ export async function fetchSpotifyConnectUrl(): Promise<SpotifyConnectResponse> 
 }
 
 export async function disconnectSpotify(): Promise<{ message: string }> {
-  return requestJson<{ message: string }>('/api/spotify/disconnect', { method: 'DELETE' });
+  return requestJson<{ message: string }>('/api/spotify/disconnect', {
+    method: 'DELETE'
+  });
 }
 
 export async function fetchSpotifyCredentials(): Promise<SpotifyCredentialsResponse> {
@@ -2458,7 +2511,10 @@ export async function fetchWishlist(
   source?: WishlistSourceFilter,
   signal?: AbortSignal
 ): Promise<WishlistItemsResponse> {
-  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+  const params = new URLSearchParams({
+    offset: String(offset),
+    limit: String(limit)
+  });
   if (status) params.set('status', status);
   if (source) params.set('source', source);
   return requestJson<WishlistItemsResponse>(`/api/wishlist?${params.toString()}`, { signal });
@@ -2522,10 +2578,14 @@ export async function acquireCanonicalTrack(canonicalTrackId: number): Promise<{
   requeued?: boolean;
   status?: string;
 }> {
-  return requestJson(`/api/albums/tracks/${canonicalTrackId}/acquire`, { method: 'POST' });
+  return requestJson(`/api/albums/tracks/${canonicalTrackId}/acquire`, {
+    method: 'POST'
+  });
 }
 
-export async function fetchWishlistSources(): Promise<{ sources: WishlistSource[] }> {
+export async function fetchWishlistSources(): Promise<{
+  sources: WishlistSource[];
+}> {
   return requestJson<{ sources: WishlistSource[] }>('/api/wishlist/sources');
 }
 
@@ -2574,7 +2634,10 @@ export async function subscribeToResolvedPlaylist(
         autoSync: true
       });
     default:
-      return addWishlistSource('Playlist', { playlistId: r.playlistId, autoSync: true });
+      return addWishlistSource('Playlist', {
+        playlistId: r.playlistId,
+        autoSync: true
+      });
   }
 }
 
@@ -2602,7 +2665,9 @@ export async function setWishlistSourceAutoSync(
 }
 
 export async function removeWishlistSource(id: number): Promise<{ message: string }> {
-  return requestJson<{ message: string }>(`/api/wishlist/sources/${id}`, { method: 'DELETE' });
+  return requestJson<{ message: string }>(`/api/wishlist/sources/${id}`, {
+    method: 'DELETE'
+  });
 }
 
 export async function fetchWishlistCandidates(
@@ -2641,18 +2706,25 @@ export async function retryWishlistItem(
 }
 
 export async function removeWishlistItem(id: number): Promise<{ message: string }> {
-  return requestJson<{ message: string }>(`/api/wishlist/items/${id}`, { method: 'DELETE' });
+  return requestJson<{ message: string }>(`/api/wishlist/items/${id}`, {
+    method: 'DELETE'
+  });
 }
 
 /** `leftOut`: failed rows a member's request limit kept back (absent for an unlimited caller). */
-export async function retryFailedWishlistItems(): Promise<{ reset: number; leftOut?: number }> {
+export async function retryFailedWishlistItems(): Promise<{
+  reset: number;
+  leftOut?: number;
+}> {
   return requestJson<{ reset: number; leftOut?: number }>('/api/wishlist/items/retry-failed', {
     method: 'POST'
   });
 }
 
 export async function triggerWishlistDownload(): Promise<{ jobId: string }> {
-  return requestJson<{ jobId: string }>('/api/wishlist/download', { method: 'POST' });
+  return requestJson<{ jobId: string }>('/api/wishlist/download', {
+    method: 'POST'
+  });
 }
 
 // ── Add from URL (single-track import) ─────────────────────────────────────────
@@ -2689,6 +2761,10 @@ export interface ImportTrackPayload {
   sourceUrl?: string | null;
   /** "Also download the music video" — omit/null to follow the server default. */
   downloadMusicVideo?: boolean | null;
+  /** Like the song once it is in the library. */
+  like?: boolean;
+  /** Put the song on this playlist once it is in the library. */
+  playlistId?: number;
 }
 
 export interface ImportTrackResult {
@@ -2715,6 +2791,18 @@ export async function importTrack(payload: ImportTrackPayload): Promise<ImportTr
   });
 }
 
+/**
+ * Takes back a like that waits for its song. `songId` names the song when it has arrived meanwhile:
+ * the like is then that song's own.
+ */
+export async function withdrawImportLike(
+  wishlistItemId: number
+): Promise<{ songId: number | null }> {
+  return requestJson<{ songId: number | null }>(`/api/import/${wishlistItemId}/like`, {
+    method: 'DELETE'
+  });
+}
+
 // ── Find music (Deezer catalog search, full songs through YouTube) ─────────────
 
 export interface CatalogTrack {
@@ -2732,6 +2820,12 @@ export interface CatalogTrack {
   /** Set only on an album's tracklist. */
   disc?: number | null;
   position?: number | null;
+  /** The caller's request for this track, when there is one. */
+  wishlistItemId?: number | null;
+  /** The song is liked as soon as it is in the library. */
+  likeWaiting?: boolean;
+  /** The library song the request delivered. */
+  songId?: number | null;
 }
 
 export interface CatalogArtistHit {
@@ -2829,6 +2923,19 @@ export async function fetchCatalogArtist(
   return requestJson<CatalogArtistProfile>(`/api/catalog/artists/${encodeURIComponent(deezerId)}`, {
     signal
   });
+}
+
+export async function fetchCatalogTrack(deezerId: string): Promise<CatalogTrack> {
+  return requestJson<CatalogTrack>(`/api/catalog/tracks/${encodeURIComponent(deezerId)}`);
+}
+
+/** The words of a track the library may not have; an answer without any when no source has them. */
+export async function fetchCatalogLyrics(
+  deezerId: string
+): Promise<Omit<TrackLyricsResponse, 'id'>> {
+  return requestJson<Omit<TrackLyricsResponse, 'id'>>(
+    `/api/catalog/tracks/${encodeURIComponent(deezerId)}/lyrics`
+  );
 }
 
 /**
@@ -3056,7 +3163,9 @@ export async function unsubscribePlaylist(id: number): Promise<{ message: string
 }
 
 export async function regenerateExportedPlaylists(): Promise<PlaylistExportQueued> {
-  return requestJson<PlaylistExportQueued>('/api/playlist-sync/regenerate', { method: 'POST' });
+  return requestJson<PlaylistExportQueued>('/api/playlist-sync/regenerate', {
+    method: 'POST'
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3098,7 +3207,9 @@ export async function setAccountPassword(input: {
   newPassword: string;
   revokeOtherSessions?: boolean;
 }): Promise<UpdateAccountPasswordResult> {
-  const { response, body, refusal } = await authRequest<{ revokedOtherSessions: number }>(
+  const { response, body, refusal } = await authRequest<{
+    revokedOtherSessions: number;
+  }>(
     '/api/auth/password',
     'password_update_failed',
     {
@@ -3109,7 +3220,11 @@ export async function setAccountPassword(input: {
     'PUT'
   );
   if (!response.ok) return refusal;
-  return { ok: true, hasPassword: true, revokedOtherSessions: body.revokedOtherSessions ?? 0 };
+  return {
+    ok: true,
+    hasPassword: true,
+    revokedOtherSessions: body.revokedOtherSessions ?? 0
+  };
 }
 
 export type RemoveAccountPasswordResult =
@@ -3144,11 +3259,15 @@ export async function fetchDeletionRequest(): Promise<DeletionRequestState> {
  * is the one the page shows: the server refuses when another tab has switched to a different one.
  */
 export async function requestAccountDeletion(account: string): Promise<DeletionRequestState> {
-  return requestJson<DeletionRequestState>(deletionRequestPath(account), { method: 'POST' });
+  return requestJson<DeletionRequestState>(deletionRequestPath(account), {
+    method: 'POST'
+  });
 }
 
 export async function withdrawDeletionRequest(account: string): Promise<DeletionRequestState> {
-  return requestJson<DeletionRequestState>(deletionRequestPath(account), { method: 'DELETE' });
+  return requestJson<DeletionRequestState>(deletionRequestPath(account), {
+    method: 'DELETE'
+  });
 }
 
 function deletionRequestPath(account: string): string {
@@ -3175,13 +3294,17 @@ export async function signOut(allSessions = false): Promise<SignOutResult> {
     cache: 'no-store'
   });
   await throwIfFailed('/api/auth/logout', response);
-  const body = (await response.json().catch(() => ({}))) as { fallback?: AccountView | null };
+  const body = (await response.json().catch(() => ({}))) as {
+    fallback?: AccountView | null;
+  };
   return { fallback: body.fallback ?? null };
 }
 
 /** Accounts remembered in this browser: the active one first, then parked ones by recency. */
 export async function listAccounts(): Promise<AccountView[]> {
-  const response = await fetch(`${API_PREFIX}/api/auth/accounts`, { cache: 'no-store' });
+  const response = await fetch(`${API_PREFIX}/api/auth/accounts`, {
+    cache: 'no-store'
+  });
   await throwIfFailed('/api/auth/accounts', response);
   const body = (await response.json()) as { accounts: AccountView[] };
   return body.accounts;
@@ -3265,7 +3388,9 @@ export async function registerPasskey(displayName: string): Promise<PasskeyView>
  */
 export async function syncPasskeysWithPasswordManager(): Promise<void> {
   try {
-    const response = await fetch(`${WEBAUTHN_PREFIX}/credentials/signal`, { cache: 'no-store' });
+    const response = await fetch(`${WEBAUTHN_PREFIX}/credentials/signal`, {
+      cache: 'no-store'
+    });
     if (!response.ok) return;
     await signalAccountPasskeys((await response.json()) as PasskeySignalInfo);
   } catch {
@@ -3274,7 +3399,9 @@ export async function syncPasskeysWithPasswordManager(): Promise<void> {
 }
 
 export async function listPasskeys(): Promise<PasskeyView[]> {
-  const response = await fetch(`${WEBAUTHN_PREFIX}/credentials`, { cache: 'no-store' });
+  const response = await fetch(`${WEBAUTHN_PREFIX}/credentials`, {
+    cache: 'no-store'
+  });
   await throwIfFailed(
     '/api/auth/webauthn/credentials',
     response,
@@ -3462,7 +3589,9 @@ export async function replaceYouTubeCookies(content: string): Promise<YouTubeCoo
 }
 
 export async function removeYouTubeCookies(): Promise<YouTubeCookieStatus> {
-  return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies', { method: 'DELETE' });
+  return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies', {
+    method: 'DELETE'
+  });
 }
 
 /** Fetch the caller's own songs for the review queue. The route adds songs shared with them unfiltered. */
@@ -3717,7 +3846,10 @@ export interface AlbumDuplicatePair {
 }
 
 /** Dry-run report of split albums (tracks of one logical album disagreeing on identity). */
-export async function fetchSplitAlbums(): Promise<{ count: number; groups: AlbumSplitGroup[] }> {
+export async function fetchSplitAlbums(): Promise<{
+  count: number;
+  groups: AlbumSplitGroup[];
+}> {
   return requestJson('/api/enrichment/split-albums');
 }
 
@@ -3779,7 +3911,10 @@ export interface DedupAction {
 }
 
 /** Recent dedup actions, newest first (reconstructed from the metadata-change audit log). */
-export async function fetchDedupActions(): Promise<{ count: number; actions: DedupAction[] }> {
+export async function fetchDedupActions(): Promise<{
+  count: number;
+  actions: DedupAction[];
+}> {
   return requestJson('/api/library/dedup/actions');
 }
 
@@ -4093,7 +4228,9 @@ export interface QualityGradeDismissResponse {
 }
 
 export async function gradeSong(songId: number): Promise<QualityGradeResult> {
-  return requestJson<QualityGradeResult>(`/api/quality/songs/${songId}/grade`, { method: 'POST' });
+  return requestJson<QualityGradeResult>(`/api/quality/songs/${songId}/grade`, {
+    method: 'POST'
+  });
 }
 
 export async function dismissQualitySongFlag(songId: number): Promise<QualityGradeDismissResponse> {
@@ -4111,11 +4248,15 @@ export async function undismissQualitySongFlag(
 }
 
 export async function gradeOutdatedSongs(): Promise<{ enqueued: number }> {
-  return requestJson<{ enqueued: number }>('/api/quality/grade-outdated', { method: 'POST' });
+  return requestJson<{ enqueued: number }>('/api/quality/grade-outdated', {
+    method: 'POST'
+  });
 }
 
 export async function gradeAllSongs(): Promise<{ enqueued: number }> {
-  return requestJson<{ enqueued: number }>('/api/quality/grade-all', { method: 'POST' });
+  return requestJson<{ enqueued: number }>('/api/quality/grade-all', {
+    method: 'POST'
+  });
 }
 
 export async function getBackgroundWork(signal?: AbortSignal): Promise<BackgroundWorkSummary> {
@@ -4581,7 +4722,13 @@ export interface ListeningFacts {
   longestStreak?: { days: number; start: string; end: string };
   currentStreakDays: number;
   busiestDay?: { date: string; streams: number };
-  mostRepeated?: { songId: number; title: string; artist?: string; date: string; streams: number };
+  mostRepeated?: {
+    songId: number;
+    title: string;
+    artist?: string;
+    date: string;
+    streams: number;
+  };
   nightOwlShare?: number;
   peakHour?: number;
 }
@@ -4751,7 +4898,11 @@ export async function saveInstanceSettings(
       errors?: InstanceSettingError[];
     } | null;
     if (body && Array.isArray(body.errors)) {
-      return { ok: false, message: body.message ?? 'Not saved.', errors: body.errors };
+      return {
+        ok: false,
+        message: body.message ?? 'Not saved.',
+        errors: body.errors
+      };
     }
     throw new ApiError(body?.message ?? 'Not saved.', null, 400);
   }
@@ -4798,7 +4949,9 @@ export async function updateScrobblingPreferences(
   });
 }
 
-export async function startLastFmConnect(): Promise<{ authorizationUrl: string }> {
+export async function startLastFmConnect(): Promise<{
+  authorizationUrl: string;
+}> {
   return requestJson<{ authorizationUrl: string }>('/api/scrobbling/lastfm/connect');
 }
 
