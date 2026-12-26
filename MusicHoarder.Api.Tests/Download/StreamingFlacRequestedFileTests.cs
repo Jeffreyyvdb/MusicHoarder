@@ -127,7 +127,7 @@ public sealed class StreamingFlacRequestedFileTests : IDisposable
             new StreamingFlacSidecarClient(
                 new HttpClient(new Sidecar(reply)), sidecarOptions, NullLogger<StreamingFlacSidecarClient>.Instance),
             catalogSearch: null!, // never asked without Spotify credentials
-            new NoCredentials(),
+            new FakeSpotifyCredentials(),
             sidecarOptions,
             options,
             NullLogger<StreamingFlacDownloadProvider>.Instance);
@@ -163,11 +163,5 @@ public sealed class StreamingFlacRequestedFileTests : IDisposable
             var json = JsonSerializer.Serialize(new { status = "ok", file = reply(requested), provider = "tidal" });
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
-    }
-
-    private sealed class NoCredentials : ISpotifyAppCredentialsProvider
-    {
-        public Task<(string? ClientId, string? ClientSecret)> ResolveAsync(CancellationToken ct = default) =>
-            Task.FromResult<(string?, string?)>((null, null));
     }
 }

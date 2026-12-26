@@ -238,8 +238,11 @@ public class SpotifyPeriodicBackgroundServiceTests
         Assert.Empty(logs.Lines);
     }
 
-    [Fact]
-    public async Task ExecuteAsync_WhenWorkThrowsSpotifyRateLimitException_LogsWarningAndContinues()
+    [Theory]
+    [InlineData(true, "Test rate limit message", "too many requests")]
+    [InlineData(false, "Test failure message", "boom")]
+    public async Task ExecuteAsync_WhenWorkThrows_LogsTheMessageAndContinues(
+        bool rateLimited, string message, string exceptionText)
     {
         await using var sp = BuildServices(seedConnected: true);
         var logs = new ListLoggerProvider();
@@ -256,7 +259,9 @@ public class SpotifyPeriodicBackgroundServiceTests
             {
                 attempts++;
                 if (attempts == 1)
-                    throw new SpotifyRateLimitException("too many requests");
+                    throw rateLimited
+                        ? new SpotifyRateLimitException(exceptionText)
+                        : new InvalidOperationException(exceptionText);
 
                 cts.Cancel();
                 return Task.CompletedTask;
@@ -266,40 +271,8 @@ public class SpotifyPeriodicBackgroundServiceTests
 
         Assert.Equal(2, attempts);
         var line = Assert.Single(logs.Lines);
-        Assert.Contains("Test rate limit message", line);
-        Assert.Contains("too many requests", line);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_WhenWorkThrowsUnexpectedException_LogsErrorAndContinues()
-    {
-        await using var sp = BuildServices(seedConnected: true);
-        var logs = new ListLoggerProvider();
-        var attempts = 0;
-        using var cts = new CancellationTokenSource();
-
-        var service = new TestPeriodicService(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            logs.CreateLogger("test"),
-            period: TimeSpan.FromMinutes(15),
-            startupDelay: TimeSpan.FromSeconds(5),
-            onDelay: (_, _) => Task.CompletedTask,
-            onWork: (_, _) =>
-            {
-                attempts++;
-                if (attempts == 1)
-                    throw new InvalidOperationException("boom");
-
-                cts.Cancel();
-                return Task.CompletedTask;
-            });
-
-        await service.RunAsync(cts.Token);
-
-        Assert.Equal(2, attempts);
-        var line = Assert.Single(logs.Lines);
-        Assert.Contains("Test failure message", line);
-        Assert.Contains("boom", line);
+        Assert.Contains(message, line);
+        Assert.Contains(exceptionText, line);
     }
 
     [Fact]
