@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ProviderCategoryDto, ProviderModuleDto, SettingsResponse } from '#lib/api-client.ts';
+import { ADMIN, MEMBER } from '#lib/testing/test-page.ts';
 
 const apiMocks = vi.hoisted(() => ({
   fetchSettings: vi.fn(),
@@ -17,20 +18,17 @@ const featuresMock = vi.hoisted(() => ({
   syncFromProviderModule: vi.fn()
 }));
 
-const pageState = vi.hoisted(() => ({
-  url: new URL('http://localhost/settings'),
-  data: {
-    user: {
-      id: 'admin-1',
-      email: 'admin@example.com',
-      displayName: 'Admin',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: []
-    } as Record<string, unknown>,
-    appVersion: '2.5.0'
-  }
-}));
+const pageState = await vi.hoisted(async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  const page = testPage('/settings', {
+    ...ADMIN,
+    id: 'admin-1',
+    email: 'admin@example.com',
+    displayName: 'Admin',
+    capabilities: []
+  });
+  return { ...page, data: { ...page.data, appVersion: '2.5.0' } };
+});
 
 const mobileState = vi.hoisted(() => ({ current: false }));
 
@@ -177,11 +175,10 @@ function resetAllMocks() {
   mobileState.current = false;
   pageState.url = new URL('http://localhost/settings');
   pageState.data.user = {
+    ...ADMIN,
     id: 'admin-1',
     email: 'admin@example.com',
     displayName: 'Admin',
-    role: 'Admin',
-    isAdmin: true,
     capabilities: []
   };
 }
@@ -324,12 +321,10 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
 
   it('non-admin member opening /settings activates only AccountSection', () => {
     pageState.data.user = {
+      ...MEMBER,
       id: 'member-1',
       email: 'member@example.com',
-      displayName: 'Member',
-      role: 'Member',
-      isAdmin: false,
-      capabilities: []
+      displayName: 'Member'
     };
     pageState.url = new URL('http://localhost/settings');
 

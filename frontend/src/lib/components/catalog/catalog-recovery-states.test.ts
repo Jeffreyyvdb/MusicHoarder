@@ -24,20 +24,10 @@ vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
   replaceState: vi.fn()
 }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/catalog/artist/399'),
-    data: {
-      user: {
-        id: 'u1',
-        email: 'owner@example.com',
-        role: 'Admin',
-        isAdmin: true,
-        capabilities: ['DownloadMusic']
-      }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/catalog/artist/399') };
+});
 vi.mock('#lib/catalog-page.svelte.ts', () => ({
   loadCatalog: () => mockLoadState
 }));

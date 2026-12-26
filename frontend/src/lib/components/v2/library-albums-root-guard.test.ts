@@ -52,18 +52,10 @@ const mockSongsState = {
   findAlbumByKey: () => null
 };
 
-const mockPage = {
-  url: new URL('http://localhost/library'),
-  data: {
-    user: {
-      id: 'u1',
-      email: 'owner@example.com',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: []
-    }
-  }
-};
+const mockPage = await vi.hoisted(async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  return testPage('/library', { ...ADMIN, capabilities: [] });
+});
 
 const capturedAnnouncer: { options: SearchStatusAnnouncerOptions | null } = { options: null };
 const filterRowsBySearchSpy = vi.fn();

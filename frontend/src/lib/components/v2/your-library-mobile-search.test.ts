@@ -16,14 +16,10 @@ const mockItems: LibraryCollectionItem[] = [
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), replaceState: vi.fn() }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/library'),
-    data: {
-      user: { id: 'u1', email: 'user@example.com', role: 'User', isAdmin: false, capabilities: [] }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { MEMBER, testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/library', MEMBER) };
+});
 vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
   IsMobile: class {
     get current() {

@@ -70,14 +70,10 @@ const capturedMenus: CapturedMenuProps[] = [];
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/playlists/42'),
-    data: {
-      user: { id: 'u1', email: 'owner@example.com', role: 'Admin', isAdmin: true, capabilities: [] }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/playlists/42', { ...ADMIN, capabilities: [] }) };
+});
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: mockSongsState
 }));

@@ -27,18 +27,10 @@ const mockArtistShelves = {
   revalidate: vi.fn()
 };
 
-const mockPage = {
-  url: new URL('http://localhost/artists'),
-  data: {
-    user: {
-      id: 'u1',
-      email: 'owner@example.com',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: ['DownloadMusic']
-    }
-  }
-};
+const mockPage = await vi.hoisted(async () => {
+  const { testPage } = await import('#lib/testing/test-page.ts');
+  return testPage('/artists');
+});
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));

@@ -1,20 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
+import { ADMIN, MEMBER } from '#lib/testing/test-page.ts';
 
-const pageState = vi.hoisted(() => ({
-  url: new URL('http://localhost/inbox'),
-  data: {
-    user: {
-      id: 'admin-1',
-      email: 'admin@example.com',
-      displayName: 'Admin',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: []
-    } as Record<string, unknown>,
-    appVersion: '2.5.0'
-  }
-}));
+const pageState = await vi.hoisted(async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  const page = testPage('/inbox', {
+    ...ADMIN,
+    id: 'admin-1',
+    email: 'admin@example.com',
+    displayName: 'Admin',
+    capabilities: []
+  });
+  return { ...page, data: { ...page.data, appVersion: '2.5.0' } };
+});
 
 const badgeMocks = vi.hoisted(() => ({
   publishInboxQueueCount: vi.fn()
@@ -98,11 +96,10 @@ function resetAllMocks() {
   hubRenderCount.count = 0;
   pageState.url = new URL('http://localhost/inbox');
   pageState.data.user = {
+    ...ADMIN,
     id: 'admin-1',
     email: 'admin@example.com',
     displayName: 'Admin',
-    role: 'Admin',
-    isAdmin: true,
     capabilities: []
   };
 }
@@ -164,12 +161,10 @@ describe('InboxV2 lazy queue loading and bundle boundaries', () => {
     lazyState.mode = 'loaded';
     lazyState.reportedCount = 4;
     pageState.data.user = {
+      ...MEMBER,
       id: 'member-1',
       email: 'member@example.com',
-      displayName: 'Member',
-      role: 'Member',
-      isAdmin: false,
-      capabilities: []
+      displayName: 'Member'
     };
     pageState.url = new URL('http://localhost/inbox?tab=albums');
 
