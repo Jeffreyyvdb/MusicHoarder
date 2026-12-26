@@ -12,13 +12,6 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
-    "animate-expo": {
-      "commit": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf",
-      "computedHash": "f221c9cfe03d9255ac3e2383bfb8b1481036142fe2fe9567403eb071d21092bb",
-      "skillPath": "skills/animate-expo/SKILL.md",
-      "source": "emilkowalski/skills",
-      "sourceType": "github"
-    },
     "animation-performance": {
       "commit": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf",
       "computedHash": "1ff92f577fc2b7781ed622fd4eb5e514c252cf5cb95c3661743cd127ee01290a",
@@ -174,21 +167,11 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github"
     },
-    "shadcn": {
-      "computedHash": "3e169b77921692101a11b3195a756159f4136ce5f721a7a58e51cf1837d39943",
-      "source": "shadcn/ui",
-      "sourceType": "github"
-    },
     "ui-sdk": {
       "commit": "7213cd402c7b42982bacd6d87ee654f97788a92f",
       "computedHash": "5538091cb01d665527d95b848318c7653bce8dcbda85875660f8fe1286ca4c27",
       "skillPath": "packages/core/skills/ui-sdk/SKILL.md",
       "source": "vercel-labs/ui",
-      "sourceType": "github"
-    },
-    "vercel-react-best-practices": {
-      "computedHash": "",
-      "source": "vercel-labs/agent-skills",
       "sourceType": "github"
     },
     "write-swift": {
