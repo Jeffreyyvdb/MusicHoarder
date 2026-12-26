@@ -7,6 +7,7 @@ import type {
 import { isAbortError } from '#lib/utils.ts';
 
 export const WISHLIST_PAGE_SIZE = 200;
+export const WISHLIST_PAGE_CONCURRENCY = 4;
 
 export type WishlistPageSource = 'user' | 'albumfill';
 
@@ -98,17 +99,58 @@ export function createWishlistItemsLoader<TFilter extends string>(
       return first;
     }
 
-    let merged = first.items;
+    const pageCount = Math.min(targetPages, Math.ceil(first.total / WISHLIST_PAGE_SIZE));
+    if (pageCount <= 1) {
+      return first;
+    }
+
+    const results = Array.from<WishlistItemsResponse | undefined>({ length: pageCount - 1 });
+    let nextPage = 1;
+    let limitPage = pageCount;
+
+    const worker = async (): Promise<void> => {
+      while (true) {
+        if (seq !== reqSeq || signal.aborted) return;
+        const page = nextPage;
+        if (page >= limitPage) return;
+        nextPage += 1;
+        const offset = page * WISHLIST_PAGE_SIZE;
+        const res = await deps.fetchPage(status, offset, WISHLIST_PAGE_SIZE, source, signal);
+        if (seq !== reqSeq || signal.aborted) return;
+        results[page - 1] = res;
+        if (res.items.length < WISHLIST_PAGE_SIZE) {
+          limitPage = Math.min(limitPage, page + 1);
+        }
+      }
+    };
+
+    const workerCount = Math.min(WISHLIST_PAGE_CONCURRENCY, pageCount - 1);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    if (seq !== reqSeq) return first;
+
+    const seen = new Set<number>();
+    const merged: WishlistItem[] = [];
+    const appendUnique = (items: WishlistItem[]): void => {
+      for (const item of items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+    };
+
+    appendUnique(first.items);
+
     let total = first.total;
     let failedCount = first.failedCount;
     let hasOutstanding = first.hasOutstanding;
 
-    for (let page = 1; page < targetPages; page += 1) {
-      const offset = page * WISHLIST_PAGE_SIZE;
+    for (let i = 0; i < results.length; i += 1) {
+      const offset = (i + 1) * WISHLIST_PAGE_SIZE;
       if (offset >= total) break;
-      const next = await deps.fetchPage(status, offset, WISHLIST_PAGE_SIZE, source, signal);
-      if (seq !== reqSeq) return first;
-      merged = mergeUniqueById(merged, next.items);
+      const next = results[i];
+      if (!next) break;
+      appendUnique(next.items);
       total = next.total;
       if (next.failedCount != null) failedCount = next.failedCount;
       if (next.hasOutstanding != null) hasOutstanding = next.hasOutstanding;
