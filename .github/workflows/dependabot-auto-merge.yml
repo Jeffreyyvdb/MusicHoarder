@@ -54,7 +54,9 @@ jobs:
       # `main` across the 8 `.github/dependabot.yml` entries covered by `ci-gate`:
       #   - `bun` in `/frontend` and `/perf`
       #   - `pip` in `/sidecars/spotiflac` and `/`
-      #   - `nuget` in `/`
+      #   - `nuget` in `/`, `/.config`, `/MusicHoarder.Api`,
+      #     `/MusicHoarder.Api.Tests`, `/MusicHoarder.AppHost`,
+      #     `/MusicHoarder.ServiceDefaults`, and `/perf/seed`
       #   - `docker` in `/`, `/frontend`, and `/sidecars/spotiflac`
       # Major updates, pre-1.0 (0.x) minor bumps (single or grouped),
       # Conventional Commit breaking-change markers, drafts, and excluded
