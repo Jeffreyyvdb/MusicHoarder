@@ -180,6 +180,38 @@ jobs:
     runs-on: ubuntu-latest
     steps: []"
 
+run_case "workflow-run-multi-trigger-isolated-group" 0 "workflow concurrency check passed" \
+  "name: Cache cleanup
+on:
+  pull_request:
+    types: [closed]
+  delete:
+  workflow_run:
+    workflows: ['CodeQL', 'CI']
+    types: [completed]
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+concurrency:
+  group: >-
+    cache-cleanup-\${{
+      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+      (github.event_name == 'delete' && format('branch-{0}', github.event.ref) ||
+        ((github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'workflow_run' &&
+           github.event.workflow_run.head_repository.full_name == github.repository &&
+           github.event.workflow_run.conclusion != 'cancelled' &&
+           github.event.workflow_run.conclusion != 'skipped'))
+         && 'sweep'
+         || format('ignored-{0}', github.run_id)))
+    }}
+  cancel-in-progress: false
+jobs:
+  prune-caches:
+    runs-on: ubuntu-latest
+    steps: []"
+
 run_case "workflow-run-unconditional-per-run-group" 0 "workflow concurrency check passed" \
   "name: Followup
 on:
