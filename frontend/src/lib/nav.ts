@@ -749,14 +749,8 @@ const DEMO_TABS: NavTab[] = [HOME_TAB, LIBRARY_TAB, DISCOVER_TAB];
 /** Listener-only member tab bar: Home · Library · Chats (no Discover/Add permission). */
 const LISTENER_TABS: NavTab[] = [HOME_TAB, LIBRARY_TAB, CHATS_TAB];
 
-const LISTEN = (() => {
-  const group = NAV_GROUPS.find((g) => g.id === 'listen');
-  if (!group) throw new Error('nav: no Listen group');
-  return group;
-})();
-
 function listenItem(id: string): NavItem {
-  const item = LISTEN.items.find((i) => i.id === id);
+  const item = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === id);
   if (!item) throw new Error(`nav: no Listen item '${id}'`);
   return item;
 }

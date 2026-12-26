@@ -63,7 +63,7 @@
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { isApplePlatform } from '#lib/keyboard.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
-  import { sectionHref, visibleSections } from '#lib/components/settings/sections.ts';
+  import { sectionHref } from '#lib/components/settings/sections.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { parseMusicLink } from '#lib/music-link.ts';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
@@ -149,25 +149,21 @@
         group: 'Account'
       });
     }
-    if (visibleSections(page.data.user).some((section) => section.id === 'preferences')) {
-      commands.push({
-        label: 'Preferences',
-        href: sectionHref('preferences'),
-        icon: SlidersHorizontal,
-        keywords:
-          'preferences settings scrobbling last.fm lastfm listenbrainz keyboard shortcuts push notifications',
-        group: 'Settings'
-      });
-    }
-    if (visibleSections(page.data.user).some((section) => section.id === 'whats-new')) {
-      commands.push({
-        label: 'What’s new',
-        href: sectionHref('whats-new'),
-        icon: Sparkles,
-        keywords: "what's new whats release notes changelog version features fixes performance",
-        group: 'Settings'
-      });
-    }
+    commands.push({
+      label: 'Preferences',
+      href: sectionHref('preferences'),
+      icon: SlidersHorizontal,
+      keywords:
+        'preferences settings scrobbling last.fm lastfm listenbrainz keyboard shortcuts push notifications',
+      group: 'Settings'
+    });
+    commands.push({
+      label: 'What’s new',
+      href: sectionHref('whats-new'),
+      icon: Sparkles,
+      keywords: "what's new whats release notes changelog version features fixes performance",
+      group: 'Settings'
+    });
     commands.push({
       label: 'Account',
       href: '/settings?tab=account',

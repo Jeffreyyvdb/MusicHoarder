@@ -94,7 +94,6 @@
   );
   const loaded = $derived(songsReady && detailLoaded);
   const loadError = $derived(!song && songsStore.error ? songsStore.error : null);
-  const notFound = $derived(songsStore.loaded && !song && !waitingOnMissingCheck);
 
   async function loadDetail(id: number) {
     const seq = ++loadSeq;
@@ -215,11 +214,6 @@
 
   const sourcePath = $derived(song?.sourcePath ?? '');
   const destinationPath = $derived(song?.destinationPath ?? null);
-
-  function bitrateChip(): string {
-    if (!song) return '—';
-    return formatBitrate(song.bitRate, song.extension);
-  }
 
   // ── timeline (reuses buildTimeline; appends the AI grade as a real event) ────
   const baseTimeline = $derived<TimelineEvent[]>(song ? buildTimeline(song, detail) : []);
@@ -480,7 +474,7 @@
         retrying={songsStore.isLoading || !detailLoaded}
         secondaryLink={{ label: 'Back to library', href: '/library' }}
       />
-    {:else if notFound || !song}
+    {:else if !song}
       <div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
         <AlertTriangle class="text-muted-foreground size-7" aria-hidden="true" />
         <h2 class="text-headline">Track not found</h2>
@@ -557,7 +551,7 @@
 
       <GroupedList.Section headingLevel={3} header="File">
         <GroupedList.Row label="Duration" value={formatDuration(song.durationSeconds)} />
-        <GroupedList.Row label="Format" value={bitrateChip()} />
+        <GroupedList.Row label="Format" value={formatBitrate(song.bitRate, song.extension)} />
         <GroupedList.Row label="Size" value={formatFileSize(song.fileSizeBytes)} />
       </GroupedList.Section>
 

@@ -176,11 +176,7 @@ export function provideHardwareSkin(active: () => boolean): void {
 
 /** Read the enclosing SSR/share skin override (must be called during component initialisation). */
 export function useSkinOverride(): () => boolean {
-  try {
-    return getContext<(() => boolean) | undefined>(SKIN_OVERRIDE_KEY) ?? (() => false);
-  } catch {
-    return () => false;
-  }
+  return getContext<(() => boolean) | undefined>(SKIN_OVERRIDE_KEY) ?? (() => false);
 }
 
 /**

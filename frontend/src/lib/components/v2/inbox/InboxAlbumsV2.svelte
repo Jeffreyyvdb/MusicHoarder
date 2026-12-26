@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { page } from '$app/state';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { Loader2, Disc3, Wand2 } from '@lucide/svelte';
   import {
     fetchSplitAlbums,
@@ -30,12 +28,7 @@
 
   const controller = new DedupQueueController({
     fetch: async () => {
-      // The split-album dry run spans every account's library, so it is the admin's alone; the
-      // demo account gets the near-duplicate titles, which are its own.
-      const [splitRes, pairRes] = await Promise.all([
-        isAdmin(page.data.user) ? fetchSplitAlbums() : { groups: [] },
-        fetchAlbumDuplicates()
-      ]);
+      const [splitRes, pairRes] = await Promise.all([fetchSplitAlbums(), fetchAlbumDuplicates()]);
       return () => {
         splits = splitRes.groups ?? [];
         pairs = pairRes.pairs ?? [];

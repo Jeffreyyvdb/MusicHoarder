@@ -189,12 +189,11 @@ export function settingsTargetLabel(
   tab: string | null | undefined,
   group?: string | null
 ): string | null {
-  if (!isSectionId(tab)) return null;
-  const sectionLabel = SECTIONS.find((s) => s.id === tab)?.label ?? null;
-  if (!sectionLabel) return null;
-  if (tab === 'instance' && isInstanceSettingGroup(group)) {
+  const section = SECTIONS.find((s) => s.id === tab);
+  if (!section) return null;
+  if (tab === 'instance') {
     const groupTitle = INSTANCE_GROUPS.find((g) => g.id === group)?.title;
-    if (groupTitle) return `${sectionLabel} · ${groupTitle}`;
+    if (groupTitle) return `${section.label} · ${groupTitle}`;
   }
-  return sectionLabel;
+  return section.label;
 }

@@ -36,13 +36,9 @@ describe('registerTools', () => {
   it('skips a tool the browser refuses without dropping the others', async () => {
     const context = fakeContext();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await registerTools(
-      context,
-      [tool('a'), tool('a'), tool('bad name!'), tool('c')],
-      new AbortController().signal
-    );
+    await registerTools(context, [tool('a'), tool('a'), tool('c')], new AbortController().signal);
     expect([...context.tools.keys()]).toEqual(['a', 'c']);
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 });

@@ -2747,14 +2747,9 @@ export async function addWishlistSource(
     autoSync?: boolean;
   } = {}
 ): Promise<AddWishlistSourceResult> {
-  // Send both `type`/`sourceType` and `playlistId`/`deezerPlaylistId` so the request satisfies the
-  // established Spotify shape and the new Deezer contract regardless of which field names the API
-  // binds — a Deezer subscribe carries `deezerPlaylistId`, a Spotify one carries `playlistId`, a
-  // YouTube one `youTubePlaylistId`.
   return requestJson<AddWishlistSourceResult>('/api/wishlist/sources', {
     method: 'POST',
     body: JSON.stringify({
-      type,
       sourceType: type,
       playlistId: options.playlistId,
       deezerPlaylistId: options.deezerPlaylistId,

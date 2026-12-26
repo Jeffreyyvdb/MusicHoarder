@@ -266,16 +266,13 @@
   const isCurrentSong = $derived(isCurrent ?? player.currentSong?.id === songId);
   const isPlaying = $derived(isCurrentSong && player.isPlaying);
 
-  let wasClipOverNotice = false;
   $effect(() => {
-    const showingClipOver = clipOver && isCurrentSong;
-    if (showingClipOver && !wasClipOverNotice) {
+    if (clipOver && isCurrentSong) {
       liveAnnouncer.announce('Clip ended — song continues.', {
         politeness: 'polite',
         channel: 'video-clip-ended'
       });
     }
-    wasClipOverNotice = showingClipOver;
   });
   const effectiveDuration = $derived(
     isCurrentSong && player.duration > 0 ? player.duration : fallbackDuration

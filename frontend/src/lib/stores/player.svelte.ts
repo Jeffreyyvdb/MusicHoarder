@@ -1155,9 +1155,7 @@ interface StandbyDeckState {
   queueIndex: number;
   url: string;
   converted: boolean;
-  preflightGen: number;
   preflightPromise?: Promise<Response>;
-  preflightOk: boolean;
   ready: boolean;
   failed: boolean;
 }
@@ -1176,7 +1174,6 @@ interface ActiveCrossfade {
 
 let standbyAudioEl: PlayerAudio | null = null;
 let standby: StandbyDeckState | null = null;
-let standbyPreflightGen = 0;
 let activeCrossfade: ActiveCrossfade | null = null;
 
 function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
@@ -1320,7 +1317,6 @@ function detachDeck(el: PlayerAudio) {
 }
 
 function resetStandbyDeck() {
-  standbyPreflightGen += 1;
   const prev = standby;
   standby = null;
   if (standbyAudioEl && standbyAudioEl !== activeCrossfade?.outgoingEl) {
@@ -1389,29 +1385,25 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
   const source = streamSourceFor(target.song);
   if (isStandbyMatchingTarget(standby, target) && standby.url === source.url) return;
 
-  const preflightGen = ++standbyPreflightGen;
   const nextStandby: StandbyDeckState = {
     el: null,
     song: target.song,
     queueIndex: target.index,
     url: source.url,
     converted: source.converted,
-    preflightGen,
-    preflightOk: false,
     ready: false,
     failed: false
   };
   standby = nextStandby;
 
   const beginLoad = () => {
-    if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+    if (standby !== nextStandby) return;
     const deck = ensureStandbyAudioEl();
     if (!deck) {
       nextStandby.failed = true;
       return;
     }
     nextStandby.el = deck;
-    nextStandby.preflightOk = true;
     deck.preload = 'auto';
     deck.defaultPlaybackRate = playbackRateState;
     deck.playbackRate = playbackRateState;
@@ -1429,7 +1421,7 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
 
   if (isCatalogSong(target.song)) {
     void catalogPreflight(target.song).then((failure) => {
-      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      if (standby !== nextStandby) return;
       if (failure) {
         nextStandby.failed = true;
         return;
@@ -1445,7 +1437,7 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
   nextStandby.preflightPromise = preflightPromise;
   void preflightPromise.then(
     (res) => {
-      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      if (standby !== nextStandby) return;
       if (!res.ok) {
         nextStandby.failed = true;
         return;
@@ -1453,7 +1445,7 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
       beginLoad();
     },
     () => {
-      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      if (standby !== nextStandby) return;
       nextStandby.failed = true;
     }
   );
@@ -1478,7 +1470,6 @@ function promoteStandbyDeck(
   }
 
   standby = null;
-  standbyPreflightGen += 1;
   audioEl = incomingEl;
   standbyAudioEl = outgoingEl;
 
@@ -1554,7 +1545,7 @@ function promoteStandbyDeck(
 function tryGaplessStandbyHandoff(outgoingEl: PlayerAudio): boolean {
   if (nativeEl || activeCrossfade) return false;
   const target = nextQueueTarget();
-  if (!isStandbyMatchingTarget(standby, target) || !standby.preflightOk || !standby.el) {
+  if (!isStandbyMatchingTarget(standby, target) || !standby.el) {
     return false;
   }
   if (!standby.ready && standby.el.readyState < HAVE_METADATA) return false;
@@ -1567,7 +1558,7 @@ function maybeStartCrossfade(activeEl: PlayerAudio) {
   if (sleepTimerMode === 'end_of_track') return; // the next song must not start
   if (!Number.isFinite(activeEl.duration) || activeEl.duration <= 0) return;
   const target = nextQueueTarget();
-  if (!isStandbyMatchingTarget(standby, target) || !standby.preflightOk || !standby.el) return;
+  if (!isStandbyMatchingTarget(standby, target) || !standby.el) return;
   if (!standby.ready && standby.el.readyState < HAVE_METADATA) return;
 
   const effective = resolveCrossfadeSeconds({
@@ -1920,7 +1911,7 @@ async function loadAndPlay(
 
   const reusedPreflight =
     standby &&
-    !standby.preflightOk &&
+    !standby.el &&
     !standby.failed &&
     standby.preflightPromise &&
     standby.song.streamUrl === song.streamUrl
@@ -1947,7 +1938,7 @@ async function loadAndPlay(
       if (gen !== loadGeneration) return;
       if (failure) {
         toast.error(failure.title, { description: failure.description });
-        if (!moveOnFromUnplayable(song, gen)) preflightFailed(gen);
+        if (!moveOnFromUnplayable(song)) preflightFailed();
         return;
       }
     } else {
@@ -1959,7 +1950,7 @@ async function loadAndPlay(
           toast.error('Unable to play track', {
             description: 'The audio file could not be found on the server.'
           });
-          preflightFailed(gen);
+          preflightFailed();
           return;
         }
       } catch {
@@ -1967,7 +1958,7 @@ async function loadAndPlay(
         toast.error('Unable to play track', {
           description: 'Could not connect to the server.'
         });
-        preflightFailed(gen);
+        preflightFailed();
         return;
       }
     }
@@ -2011,8 +2002,7 @@ async function catalogPreflight(
   }
 }
 
-function moveOnFromUnplayable(song: PlayerSong, gen: number): boolean {
-  if (gen !== loadGeneration) return false;
+function moveOnFromUnplayable(song: PlayerSong): boolean {
   if (queue[queueIndex]?.id !== song.id) return false;
   if (skipsInARow >= MAX_SKIPS_IN_A_ROW || !canAdvance()) return false;
   skipsInARow += 1;
@@ -2050,8 +2040,7 @@ function warmNextCatalogSong() {
  * The pick never reached the element: the queue points at it, but what is loaded (and playing, or
  * not) is still the song before it — and that, not the pick, is what the session is told.
  */
-function preflightFailed(gen: number) {
-  if (gen !== loadGeneration) return; // a newer load owns the queue now
+function preflightFailed() {
   pendingLoad = null;
   sync?.changed();
 }

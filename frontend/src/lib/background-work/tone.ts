@@ -34,10 +34,6 @@ export function toneTextClass(tone: BackgroundTone): string {
   return 'text-foreground';
 }
 
-export function toneIsTrouble(tone: BackgroundTone): boolean {
-  return tone === 'bad' || tone === 'warning';
-}
-
 export const STATE_WORD: Record<BackgroundJobState, string> = {
   working: 'Working',
   idle: 'Idle',

@@ -41,10 +41,8 @@
     return () => cancelIdleCallback(idle);
   });
 
-  let announcedUpdate = false;
   $effect(() => {
-    if (!updated.current || announcedUpdate) return;
-    announcedUpdate = true;
+    if (!updated.current) return;
     void import('svelte-sonner')
       .then(({ toast }) => {
         toast('A new version of MusicHoarder is ready', {

@@ -88,15 +88,6 @@ export function pushSupported(): boolean {
   );
 }
 
-async function registration(): Promise<ServiceWorkerRegistration | null> {
-  if (!('serviceWorker' in navigator)) return null;
-  try {
-    return await navigator.serviceWorker.ready;
-  } catch {
-    return null;
-  }
-}
-
 /** The key as the browser wants it: raw bytes of the uncompressed point. */
 export function urlBase64ToBytes(base64url: string): Uint8Array<ArrayBuffer> {
   const padded = base64url + '='.repeat((4 - (base64url.length % 4)) % 4);
@@ -116,9 +107,8 @@ function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
  * The browser's subscription made against the server's current key: reused when it matches, made
  * again when the server's key changed (its data-protection keys were reset), created when missing.
  */
-async function ensureSubscription(publicKey: string): Promise<PushSubscription | null> {
-  const reg = await registration();
-  if (!reg) return null;
+async function ensureSubscription(publicKey: string): Promise<PushSubscription> {
+  const reg = await navigator.serviceWorker.ready;
   const key = urlBase64ToBytes(publicKey);
   const existing = await reg.pushManager.getSubscription();
   if (existing && sameKey(existing.options.applicationServerKey, key)) return existing;
@@ -131,8 +121,8 @@ const webPush: PushChannel = {
     if (!pushSupported()) return isIosDevice() && !isInstalledApp() ? 'install' : 'unsupported';
     if (Notification.permission === 'denied') return 'denied';
     if (!wanted || Notification.permission !== 'granted') return 'off';
-    const reg = await registration();
-    const subscription = await reg?.pushManager.getSubscription();
+    const reg = await navigator.serviceWorker.ready;
+    const subscription = await reg.pushManager.getSubscription();
     return subscription ? 'on' : 'off';
   },
 
@@ -149,7 +139,6 @@ const webPush: PushChannel = {
     const config = await fetchPushConfig();
     if (!config.enabled || !config.publicKey) return 'unavailable';
     const subscription = await ensureSubscription(config.publicKey);
-    if (!subscription) return 'unsupported';
     await savePushSubscription(subscription.toJSON(), userId);
     return 'on';
   },
@@ -160,14 +149,14 @@ const webPush: PushChannel = {
     const config = await fetchPushConfig();
     if (!config.enabled || !config.publicKey) return;
     const subscription = await ensureSubscription(config.publicKey);
-    if (subscription) await savePushSubscription(subscription.toJSON(), userId);
+    await savePushSubscription(subscription.toJSON(), userId);
   },
 
   // The browser's subscription itself stays: another account in this browser may still use it.
   async forget() {
     if (!pushSupported()) return;
-    const reg = await registration();
-    const subscription = await reg?.pushManager.getSubscription();
+    const reg = await navigator.serviceWorker.ready;
+    const subscription = await reg.pushManager.getSubscription();
     if (subscription) await removePushSubscription(subscription.endpoint);
   },
 
