@@ -257,7 +257,7 @@ for file in "${changed[@]}"; do
     scripts/test-looping-apply-verification.sh)
       add_script_test "scripts/test-looping-apply-verification.sh"
       ;;
-    scripts/dependabot-auto-merge-policy.sh|scripts/test-dependabot-auto-merge.sh)
+    scripts/dependabot-auto-merge-policy.sh|scripts/dependabot-resolve-pr.sh|scripts/dependabot-verify-commits.sh|scripts/dependabot-extract-metadata.sh|scripts/test-dependabot-auto-merge.sh)
       add_script_test "scripts/test-dependabot-auto-merge.sh"
       ;;
     scripts/sync-main-ruleset.sh|scripts/test-sync-main-ruleset.sh)
