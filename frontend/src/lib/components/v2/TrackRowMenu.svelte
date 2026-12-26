@@ -14,6 +14,7 @@
     ListMinus,
     ListPlus,
     ListStart,
+    Loader2,
     Mic2,
     Play,
     Share,
@@ -25,7 +26,7 @@
   import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
   import { albumKeyForSong, type ApiSong } from '#lib/api/songs.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
-  import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
+  import { canBrowserDownload, downloadWithPreflight } from '#lib/browser-download.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import { getSongDownloadUrl } from '#lib/media-urls.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -114,6 +115,21 @@
   let reportOpen = $state(false);
   let removeSongOpen = $state(false);
   let removeDownloadOpen = $state(false);
+  let downloadingFile = $state(false);
+
+  async function downloadTrackFile() {
+    if (downloadingFile) return;
+    downloadingFile = true;
+    try {
+      await downloadWithPreflight(getSongDownloadUrl(song.id), {
+        kind: 'song',
+        label: title,
+        onRetry: () => void downloadTrackFile()
+      });
+    } finally {
+      downloadingFile = false;
+    }
+  }
 
   async function keepDownload() {
     try {
@@ -172,9 +188,11 @@
       });
     } else if (!downloadsStore.available && canBrowserDownload(user, online)) {
       library.push({
-        label: 'Download file',
-        icon: ArrowDownToLine,
-        run: () => triggerBrowserDownload(getSongDownloadUrl(song.id))
+        label: downloadingFile ? 'Checking download…' : 'Download file',
+        icon: downloadingFile ? Loader2 : ArrowDownToLine,
+        disabled: downloadingFile,
+        busy: downloadingFile,
+        run: () => void downloadTrackFile()
       });
     }
     if (showAlbum && albumHref) {
