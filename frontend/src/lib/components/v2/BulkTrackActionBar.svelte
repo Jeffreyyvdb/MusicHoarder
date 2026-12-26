@@ -10,6 +10,7 @@
   } from '@lucide/svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { selectAllWithFocusHandoff } from '#lib/components/v2/bulk-track-action-bar.ts';
   import {
     activeMenuContainer,
     captureBannerDismissHandoff,
@@ -35,6 +36,9 @@
   const { selection, totalCount, onRemove, removableCount, fallbackFocus }: Props = $props();
 
   let barEl = $state<HTMLDivElement | null>(null);
+  let dismissBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let selectAllBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let clearBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let playlistOpen = $state(false);
 
   const selectedCount = $derived(selection.count);
@@ -84,6 +88,16 @@
     selection.clear({ silent: true });
   }
 
+  function handleSelectAll(): void {
+    void selectAllWithFocusHandoff({
+      container: selectAllBtn ?? barEl,
+      selectAll: () => selection.selectAll(),
+      getClearButton: () => clearBtn,
+      getSelectAllButton: () => selectAllBtn,
+      getDismissButton: () => dismissBtn
+    });
+  }
+
   function handleQueue(where: 'next' | 'last'): void {
     if (!canQueue) return;
     queueSongs(playableSongs, where);
@@ -128,6 +142,7 @@
   >
     <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
       <Button
+        bind:ref={dismissBtn}
         variant="ghost"
         size="icon-sm"
         onclick={handleClear}
@@ -157,9 +172,10 @@
       {/if}
       {#if totalCount > 0 && !selection.allSelected && !selection.atLimit}
         <Button
+          bind:ref={selectAllBtn}
           variant="ghost"
           size="sm"
-          onclick={() => selection.selectAll()}
+          onclick={handleSelectAll}
           class="text-primary h-8 shrink-0 px-2 text-xs font-medium"
           title={totalCount > selection.maxSelection
             ? `Select first ${selection.maxSelection.toLocaleString()} tracks`
@@ -170,6 +186,7 @@
         </Button>
       {:else if selectedCount > 0}
         <Button
+          bind:ref={clearBtn}
           variant="ghost"
           size="sm"
           onclick={handleClear}

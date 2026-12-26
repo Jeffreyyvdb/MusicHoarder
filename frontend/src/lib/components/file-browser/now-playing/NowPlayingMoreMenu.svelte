@@ -6,6 +6,7 @@
     Flag,
     Trash2,
     GitCompareArrows,
+    ListMusic,
     ListPlus,
     Loader2,
     MicVocal,
@@ -75,6 +76,8 @@
     onManageVideo: () => void;
     /** "Add to playlist…": the host opens the sheet over Now Playing. */
     onAddToPlaylist: () => void;
+    /** "Save queue as playlist…": the host opens the save-queue sheet over Now Playing. */
+    onSaveQueueAsPlaylist?: () => void;
     /** "Report wrong download…": the host opens the report sheet over Now Playing. */
     onReport?: () => void;
     /** "Remove from library…": the host asks first. */
@@ -101,6 +104,7 @@
     onEnhance,
     onManageVideo,
     onAddToPlaylist,
+    onSaveQueueAsPlaylist,
     onReport,
     onRemove,
     onHidePlayer,
@@ -246,6 +250,12 @@
         <ListPlus />
         Add to playlist…
       </DropdownMenu.Item>
+      {#if onSaveQueueAsPlaylist}
+        <DropdownMenu.Item onSelect={onSaveQueueAsPlaylist}>
+          <ListMusic />
+          Save queue as playlist…
+        </DropdownMenu.Item>
+      {/if}
     {/if}
     <DropdownMenu.Item onSelect={() => onGo(albumHref)}>
       <Disc3 />

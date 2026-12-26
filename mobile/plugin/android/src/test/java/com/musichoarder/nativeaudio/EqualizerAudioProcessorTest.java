@@ -32,33 +32,95 @@ public class EqualizerAudioProcessorTest {
         assertEquals(1.0, processor.getConfig().headroomLinear, 0.0001);
     }
 
+    private static double biquadMagnitudeAt(double[] coeffs, double frequencyHz, double sampleRateHz) {
+        double w = (2.0 * Math.PI * frequencyHz) / sampleRateHz;
+        double numRe = coeffs[0] + coeffs[1] * Math.cos(w) + coeffs[2] * Math.cos(2 * w);
+        double numIm = -(coeffs[1] * Math.sin(w) + coeffs[2] * Math.sin(2 * w));
+        double denRe = 1.0 + coeffs[3] * Math.cos(w) + coeffs[4] * Math.cos(2 * w);
+        double denIm = -(coeffs[3] * Math.sin(w) + coeffs[4] * Math.sin(2 * w));
+        return Math.hypot(numRe, numIm) / Math.hypot(denRe, denIm);
+    }
+
+    private static void assertUnityCoefficients(double[] coeffs) {
+        assertEquals(1.0, coeffs[0], 0.00001);
+        assertEquals(0.0, coeffs[1], 0.00001);
+        assertEquals(0.0, coeffs[2], 0.00001);
+        assertEquals(0.0, coeffs[3], 0.00001);
+        assertEquals(0.0, coeffs[4], 0.00001);
+    }
+
     @Test
     public void computesAccurateBiquadCoefficientsAndUnityBypass() {
-        double[] unity = EqualizerAudioProcessor.computeBiquadCoefficients(
-            EqualizerAudioProcessor.TYPE_PEAKING,
-            1000.0,
-            48000.0,
-            0.0
-        );
-        assertEquals(1.0, unity[0], 0.00001);
-        assertEquals(0.0, unity[1], 0.00001);
-        assertEquals(0.0, unity[2], 0.00001);
-        assertEquals(0.0, unity[3], 0.00001);
-        assertEquals(0.0, unity[4], 0.00001);
+        double[] coeffs = { 9.0, 8.0, 7.0, 6.0, 5.0 };
 
-        double[] peak = EqualizerAudioProcessor.computeBiquadCoefficients(
+        EqualizerAudioProcessor.computeBiquadCoefficients(
             EqualizerAudioProcessor.TYPE_PEAKING,
             1000.0,
             48000.0,
-            6.0
+            0.0,
+            coeffs
         );
-        double w = (2.0 * Math.PI * 1000.0) / 48000.0;
-        double numRe = peak[0] + peak[1] * Math.cos(w) + peak[2] * Math.cos(2 * w);
-        double numIm = -(peak[1] * Math.sin(w) + peak[2] * Math.sin(2 * w));
-        double denRe = 1.0 + peak[3] * Math.cos(w) + peak[4] * Math.cos(2 * w);
-        double denIm = -(peak[3] * Math.sin(w) + peak[4] * Math.sin(2 * w));
-        double mag = Math.hypot(numRe, numIm) / Math.hypot(denRe, denIm);
-        assertEquals(Math.pow(10.0, 6.0 / 20.0), mag, 0.001);
+        assertUnityCoefficients(coeffs);
+
+        EqualizerAudioProcessor.computeBiquadCoefficients(
+            EqualizerAudioProcessor.TYPE_PEAKING,
+            1000.0,
+            48000.0,
+            6.0,
+            coeffs
+        );
+        assertEquals(Math.pow(10.0, 6.0 / 20.0), biquadMagnitudeAt(coeffs, 1000.0, 48000.0), 0.001);
+
+        EqualizerAudioProcessor.computeBiquadCoefficients(
+            EqualizerAudioProcessor.TYPE_LOW_SHELF,
+            125.0,
+            48000.0,
+            6.0,
+            coeffs
+        );
+        assertEquals(Math.pow(10.0, 6.0 / 20.0), biquadMagnitudeAt(coeffs, 1.0, 48000.0), 0.005);
+        assertEquals(Math.pow(10.0, 6.0 / 40.0), biquadMagnitudeAt(coeffs, 125.0, 48000.0), 0.005);
+        assertEquals(1.0, biquadMagnitudeAt(coeffs, 12000.0, 48000.0), 0.005);
+
+        EqualizerAudioProcessor.computeBiquadCoefficients(
+            EqualizerAudioProcessor.TYPE_HIGH_SHELF,
+            8000.0,
+            48000.0,
+            -6.0,
+            coeffs
+        );
+        assertEquals(Math.pow(10.0, -6.0 / 20.0), biquadMagnitudeAt(coeffs, 23900.0, 48000.0), 0.005);
+        assertEquals(Math.pow(10.0, -6.0 / 40.0), biquadMagnitudeAt(coeffs, 8000.0, 48000.0), 0.005);
+        assertEquals(1.0, biquadMagnitudeAt(coeffs, 100.0, 48000.0), 0.005);
+
+        // Nyquist, above-Nyquist, and invalid inputs must overwrite the buffer with unity bypass
+        double[][] invalidCases = {
+            { 24000.0, 48000.0 },
+            { 30000.0, 48000.0 },
+            { 0.0, 48000.0 },
+            { -100.0, 48000.0 },
+            { 1000.0, 0.0 },
+            { 1000.0, -48000.0 },
+            { Double.NaN, 48000.0 },
+            { 1000.0, Double.NaN },
+            { Double.POSITIVE_INFINITY, 48000.0 },
+            { 1000.0, Double.POSITIVE_INFINITY }
+        };
+        for (double[] invalid : invalidCases) {
+            coeffs[0] = 2.0;
+            coeffs[1] = -1.0;
+            coeffs[2] = 0.5;
+            coeffs[3] = -0.25;
+            coeffs[4] = 0.125;
+            EqualizerAudioProcessor.computeBiquadCoefficients(
+                EqualizerAudioProcessor.TYPE_PEAKING,
+                invalid[0],
+                invalid[1],
+                6.0,
+                coeffs
+            );
+            assertUnityCoefficients(coeffs);
+        }
     }
 
     @Test
