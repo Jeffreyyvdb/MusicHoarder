@@ -108,7 +108,7 @@ public final class DownloadStore {
     private var readyAudioByURL: [String: URL] = [:]
     private var artByCoverURL: [String: URL] = [:]
     public private(set) var readyBytes: Int64 = 0
-    private var namedArtCounts: [String: Int] = [:]
+    private var namedArt: Set<String> = []
 
     private let manifestWriter: ManifestWriter
 
@@ -224,11 +224,7 @@ public final class DownloadStore {
 
     /// The covers the manifest names that are not here yet.
     public func missingArt() -> Set<String> {
-        var missing: Set<String> = []
-        for cover in namedArtCounts.keys where artByCoverURL[cover] == nil {
-            missing.insert(cover)
-        }
-        return missing
+        namedArt.filter { artByCoverURL[$0] == nil }
     }
 
     /// Returns the current lookup maps without materializing `Array(manifest.songs.values)`.
@@ -284,7 +280,7 @@ public final class DownloadStore {
     }
 
     public func takeArt(_ temporary: URL, cover: String) throws {
-        guard (namedArtCounts[cover] ?? 0) > 0 else { return }
+        guard namedArt.contains(cover) else { return }
         let name = cachedArtName(for: cover)
         let destination = artDir.appendingPathComponent(name)
         try move(temporary, to: destination)
@@ -335,7 +331,7 @@ public final class DownloadStore {
         artNameCache.removeAll()
         readyAudioByURL.removeAll()
         artByCoverURL.removeAll()
-        namedArtCounts.removeAll()
+        namedArt.removeAll()
         readyBytes = 0
         dirtyMutationCount = 0
         hasUnsavedFailure = false
@@ -369,7 +365,7 @@ public final class DownloadStore {
     private func rebuildIndices() {
         readyAudioByURL.removeAll(keepingCapacity: true)
         artByCoverURL.removeAll(keepingCapacity: true)
-        namedArtCounts.removeAll(keepingCapacity: true)
+        namedArt.removeAll(keepingCapacity: true)
         readyBytes = 0
 
         for song in manifest.songs.values {
@@ -379,25 +375,10 @@ public final class DownloadStore {
                     readyAudioByURL[song.url] = audioDir.appendingPathComponent(song.fileName)
                 }
             }
-            if let cover = song.artwork {
-                namedArtCounts[cover, default: 0] += 1
-                if artByCoverURL[cover] == nil {
-                    let name = cachedArtName(for: cover)
-                    if presentArtFiles.contains(name) {
-                        artByCoverURL[cover] = artDir.appendingPathComponent(name)
-                    }
-                }
-            }
         }
-        for collection in manifest.collections {
-            if let cover = collection.artwork {
-                namedArtCounts[cover, default: 0] += 1
-                if artByCoverURL[cover] == nil {
-                    let name = cachedArtName(for: cover)
-                    if presentArtFiles.contains(name) {
-                        artByCoverURL[cover] = artDir.appendingPathComponent(name)
-                    }
-                }
+        for cover in manifest.songs.values.compactMap(\.artwork) + manifest.collections.compactMap(\.artwork) {
+            if namedArt.insert(cover).inserted {
+                artByCoverURL[cover] = localArt(for: cover)
             }
         }
     }
@@ -422,7 +403,7 @@ public final class DownloadStore {
             }
         }
         rebuildIndices()
-        let named = Set(namedArtCounts.keys.map(cachedArtName(for:)))
+        let named = Set(namedArt.map(cachedArtName(for:)))
         let obsoleteArt = presentArtFiles.subtracting(named)
         for file in obsoleteArt {
             try? FileManager.default.removeItem(at: artDir.appendingPathComponent(file))

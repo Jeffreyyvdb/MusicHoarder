@@ -157,15 +157,9 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         let candidate = text.contains("://") ? text : "https://" + text
         guard let components = URLComponents(string: candidate),
               let url = components.url,
-              let normalized = origin(of: url),
-              let scheme = normalized.scheme?.lowercased(),
-              let host = normalized.host?.lowercased()
+              let normalized = origin(of: url)
         else { return .invalid }
-        if scheme == "https" { return .valid(normalized) }
-        if scheme == "http" {
-            return isPrivateLanHost(host) ? .valid(normalized) : .publicHTTP
-        }
-        return .invalid
+        return isAllowedServerURL(normalized) ? .valid(normalized) : .publicHTTP
     }
 
     static func origin(of url: URL) -> URL? {

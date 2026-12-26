@@ -79,23 +79,13 @@ enum EqualizerDSP {
     }
 
     static func makeSnapshot(version: UInt64, enabled: Bool, bands: [Float]) -> EqualizerSnapshot {
-        let b0 = bands.count > 0 ? clampGain(bands[0]) : 0
-        let b1 = bands.count > 1 ? clampGain(bands[1]) : 0
-        let b2 = bands.count > 2 ? clampGain(bands[2]) : 0
-        let b3 = bands.count > 3 ? clampGain(bands[3]) : 0
-        let b4 = bands.count > 4 ? clampGain(bands[4]) : 0
-        let b5 = bands.count > 5 ? clampGain(bands[5]) : 0
-        let b6 = bands.count > 6 ? clampGain(bands[6]) : 0
-        let b7 = bands.count > 7 ? clampGain(bands[7]) : 0
-        let b8 = bands.count > 8 ? clampGain(bands[8]) : 0
-        let b9 = bands.count > 9 ? clampGain(bands[9]) : 0
-
-        let tuple: EqualizerBandTuple = (b0, b1, b2, b3, b4, b5, b6, b7, b8, b9)
-        let maxBoost = max(0, max(b0, max(b1, max(b2, max(b3, max(b4, max(b5, max(b6, max(b7, max(b8, b9))))))))))
-        let hasActive =
-            abs(b0) >= 0.01 || abs(b1) >= 0.01 || abs(b2) >= 0.01 || abs(b3) >= 0.01 ||
-            abs(b4) >= 0.01 || abs(b5) >= 0.01 || abs(b6) >= 0.01 || abs(b7) >= 0.01 ||
-            abs(b8) >= 0.01 || abs(b9) >= 0.01
+        let gains = (0..<bandCount).map { $0 < bands.count ? clampGain(bands[$0]) : 0 }
+        let tuple: EqualizerBandTuple = (
+            gains[0], gains[1], gains[2], gains[3], gains[4],
+            gains[5], gains[6], gains[7], gains[8], gains[9]
+        )
+        let maxBoost = max(0, gains.max() ?? 0)
+        let hasActive = gains.contains { $0 != 0 }
 
         let headroom: Float = (enabled && maxBoost > 0) ? powf(10.0, -maxBoost / 20.0) : 1.0
         return EqualizerSnapshot(
