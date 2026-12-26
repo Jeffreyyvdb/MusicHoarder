@@ -48,8 +48,6 @@ export function providerLabel(name: string | null | undefined): string {
       return 'Apple Music';
     case 'Tracker':
       return 'Community Tracker';
-    case 'AcoustID':
-    case 'Deezer':
     default:
       return name ?? 'Unknown';
   }
@@ -216,15 +214,12 @@ export function providerColor(name: string | null | undefined): string {
       return '#fa243c';
     case 'Community Tracker':
       return '#4a9a6a';
+    case 'Discogs':
+      return '#5b5b5b';
+    case 'Deezer':
+      return '#ff5500';
     default:
-      switch (name) {
-        case 'Discogs':
-          return '#5b5b5b';
-        case 'Deezer':
-          return '#ff5500';
-        default:
-          return '#9a9a9a';
-      }
+      return '#9a9a9a';
   }
 }
 
@@ -250,8 +245,6 @@ export function providerSearchUrl(
       return `https://musicbrainz.org/search?query=${q}&type=recording&method=indexed`;
     case 'Tracker':
       return `https://juicewrldapi.com/juicewrld/songs/?format=json&search=${q}`;
-    case 'AcoustID':
-    case 'YeTracker':
     default:
       return null;
   }

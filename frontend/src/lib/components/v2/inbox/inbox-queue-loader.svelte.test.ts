@@ -57,11 +57,9 @@ describe('createInboxQueueLoader', () => {
     const onSuccess = vi.fn();
     const loader = createInboxQueueLoader({
       fetch: () => req.promise,
-      onSuccess,
-      initialLoading: false
+      onSuccess
     });
 
-    expect(loader.loading).toBe(false);
     expect(loader.hasLoaded).toBe(false);
 
     const pending = loader.refresh();

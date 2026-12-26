@@ -4,10 +4,6 @@
     label: string;
     /** Shown after the label in a lighter weight, e.g. "Playlists 12". */
     count?: number | string;
-    /** Optional explicit ID for the tab button when role="tablist". */
-    id?: string;
-    /** Optional ID of the controlled tabpanel when role="tablist". */
-    controls?: string;
     disabled?: boolean;
   };
 </script>
@@ -71,8 +67,7 @@
 
   // iOS's rule for a segmented control: two to five short, equal-weight choices. More than that
   // (Settings' seven sections, say) wants a list or a tab strip — say so loudly while developing.
-  // Also warn when a tablist omits idPrefix and per-item controls, since screen readers need a
-  // linked role="tabpanel".
+  // Also warn when a tablist omits idPrefix, since screen readers need a linked role="tabpanel".
 
   $effect(() => {
     if (!import.meta.env.DEV) return;
@@ -144,13 +139,12 @@
       <button
         bind:this={buttons[i]}
         type="button"
-        id={role === 'tablist' ? (item.id ?? segmentedTabId(prefix, item.value)) : item.id}
+        id={role === 'tablist' ? segmentedTabId(prefix, item.value) : undefined}
         role={role === 'radiogroup' ? 'radio' : 'tab'}
         aria-checked={role === 'radiogroup' ? selected : undefined}
         aria-selected={role === 'tablist' ? selected : undefined}
-        aria-controls={role === 'tablist'
-          ? (item.controls ??
-            (idPrefix && selected ? segmentedPanelId(prefix, item.value) : undefined))
+        aria-controls={role === 'tablist' && idPrefix && selected
+          ? segmentedPanelId(prefix, item.value)
           : undefined}
         tabindex={selected || (selectedIndex < 0 && i === 0) ? 0 : -1}
         disabled={disabled || item.disabled}

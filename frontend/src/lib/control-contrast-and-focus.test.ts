@@ -73,7 +73,6 @@ function collectDecls(root: Container): {
   lightHighContrast: Record<string, string>;
   darkHighContrast: Record<string, string>;
   nowPlayingHighContrast: Record<string, string>;
-  theme: Record<string, string>;
 } {
   const light: Record<string, string> = {};
   const dark: Record<string, string> = {};
@@ -81,7 +80,6 @@ function collectDecls(root: Container): {
   const lightHighContrast: Record<string, string> = {};
   const darkHighContrast: Record<string, string> = {};
   const nowPlayingHighContrast: Record<string, string> = {};
-  const theme: Record<string, string> = {};
 
   const recordRule = (rule: Rule, target: Record<string, string>) => {
     rule.walkDecls(/^--/, (decl) => {
@@ -96,11 +94,7 @@ function collectDecls(root: Container): {
       if (node.selector === '.dark.mh-np') recordRule(node, nowPlaying);
     } else if (node.type === 'atrule') {
       const atRule = node as AtRule;
-      if (atRule.name === 'theme') {
-        atRule.walkDecls(/^--/, (decl) => {
-          theme[decl.prop] = decl.value.trim();
-        });
-      } else if (atRule.name === 'media' && atRule.params.includes('prefers-contrast: more')) {
+      if (atRule.name === 'media' && atRule.params.includes('prefers-contrast: more')) {
         atRule.each((child) => {
           if (child.type === 'rule' && child.selector === ':root') {
             recordRule(child, lightHighContrast);
@@ -125,8 +119,7 @@ function collectDecls(root: Container): {
       ...darkHighContrast,
       ...nowPlaying,
       ...nowPlayingHighContrast
-    },
-    theme
+    }
   };
 }
 

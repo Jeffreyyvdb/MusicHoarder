@@ -12,11 +12,6 @@ export type InboxQueueLoaderOptions<T = void> = {
   loadErrorMessage?: string;
   /** Fallback error message when a refresh fails with a non-Error or empty message. */
   reloadErrorMessage?: string;
-  /**
-   * Whether `loading` starts `true` before the first `load()` call (default `true`, matching
-   * SSR and initial-mount queue shells that fetch inside `$effect`).
-   */
-  initialLoading?: boolean;
 };
 
 export interface InboxQueueLoader<T = void> {
@@ -62,7 +57,7 @@ export function createInboxQueueLoader<T = void>(
   const reloadErrorMessage = options.reloadErrorMessage ?? loadErrorMessage;
 
   let hasLoaded = $state(false);
-  let loading = $state(options.initialLoading ?? true);
+  let loading = $state(true);
   let refreshing = $state(false);
   let error = $state<string | null>(null);
   let refreshError = $state<string | null>(null);

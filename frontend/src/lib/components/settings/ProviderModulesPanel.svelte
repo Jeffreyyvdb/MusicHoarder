@@ -785,12 +785,4 @@
       min-inline-size: 2.5rem;
     }
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    :global(::view-transition-group(*)),
-    :global(::view-transition-old(*)),
-    :global(::view-transition-new(*)) {
-      animation: none;
-    }
-  }
 </style>

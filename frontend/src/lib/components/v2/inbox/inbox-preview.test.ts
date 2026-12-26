@@ -1,15 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DuplicateMember, QualitySongRow, ReviewQueueSong } from '#lib/api-client.ts';
-import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 
-const togglePreview = vi.fn<(song: PlayerSong) => Promise<void>>();
 const coverUrlForSongId = vi.fn<(songId: number) => string | null>();
 
-vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
-  inboxPreviewStore: {
-    toggle: (song: PlayerSong) => togglePreview(song)
-  }
-}));
+vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({ inboxPreviewStore: {} }));
 
 vi.mock('./song-cover', () => ({
   coverUrlForSongId: (songId: number) => coverUrlForSongId(songId)
@@ -82,7 +76,6 @@ function makeQualityRow(overrides: Partial<QualitySongRow> = {}): QualitySongRow
 describe('inbox-preview', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    togglePreview.mockResolvedValue(undefined);
     coverUrlForSongId.mockImplementation((songId) => `/api/mh/songs/${songId}/cover`);
   });
 
@@ -197,7 +190,7 @@ describe('inbox-preview', () => {
     });
   });
 
-  describe('previewStatusForSong and toggleInboxPreview', () => {
+  describe('previewStatusForSong', () => {
     it('maps previewStatusForSong to idle for non-matching songs and preserves active status for matches', () => {
       const song = duplicateMemberToPlayerSong(makeDuplicateMember());
       const other = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 999 }));

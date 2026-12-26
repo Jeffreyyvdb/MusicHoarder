@@ -108,12 +108,8 @@ async function create(name: string, songIds: number[] = []): Promise<LibraryPlay
   return upsert(await createPlaylist(name, songIds));
 }
 
-async function createSmart(
-  name: string,
-  rules: SmartPlaylistRules,
-  exportToLibrary?: boolean
-): Promise<LibraryPlaylist> {
-  return upsert(await createSmartPlaylist(name, rules, exportToLibrary));
+async function createSmart(name: string, rules: SmartPlaylistRules): Promise<LibraryPlaylist> {
+  return upsert(await createSmartPlaylist(name, rules));
 }
 
 async function updateSmartRules(

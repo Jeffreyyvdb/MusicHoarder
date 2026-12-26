@@ -15,7 +15,6 @@ export type JobConfirmCopy = (typeof JOB_CONFIRM_COPY)[JobConfirm];
 
 export type PipelineConfirmController = {
   open: boolean;
-  readonly kind: JobConfirm;
   readonly copy: JobConfirmCopy;
   requestStop: () => void;
   togglePause: (key: StageKey) => void;
@@ -64,9 +63,6 @@ export function createPipelineConfirm(): PipelineConfirmController {
     },
     set open(value: boolean) {
       open = value;
-    },
-    get kind() {
-      return kind;
     },
     get copy() {
       return copy;

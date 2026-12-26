@@ -42,14 +42,6 @@ import {
   type TabMemoryState
 } from '#lib/navigation/tab-stacks.ts';
 
-export {
-  reduceTabStacks,
-  decideBack,
-  backTargetFor,
-  normUrl,
-  type TabMemoryState
-} from '#lib/navigation/tab-stacks.ts';
-
 const KEY_PREFIX = 'mh:tab-memory:';
 
 let memory = $state.raw<TabMemoryState>(EMPTY_TAB_MEMORY);

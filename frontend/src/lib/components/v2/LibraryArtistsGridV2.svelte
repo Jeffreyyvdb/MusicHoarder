@@ -42,7 +42,7 @@
      * What an empty list shows — the page knows why (a search miss) and what would undo it. An
      * empty desktop letter is told apart from it here: that one offers "Show all".
      */
-    empty?: Snippet;
+    empty: Snippet;
     /**
      * Hides the phone's A–Z index while something above the list is on screen (the Artists page's
      * shelves): the index is fixed down the trailing edge and would sit over it, taking its taps and
@@ -219,19 +219,11 @@
   }
 </script>
 
-{#snippet emptyList()}
-  {#if empty}
-    {@render empty()}
-  {:else}
-    <EmptyState icon={Users} title="No artists" />
-  {/if}
-{/snippet}
-
 {#if compact}
   {#if isLoading && groups.length === 0}
     <LibraryArtistsSkeletonV2 compact ariaHidden />
   {:else if groups.length === 0}
-    {@render emptyList()}
+    {@render empty()}
   {:else}
     <div class={cn(showIndex && 'pr-7')} bind:this={containerEl}>
       {#each sections as section (section.letter)}
@@ -377,7 +369,7 @@
     <!-- Skeleton tiles in the real grid, not a spinner or a sentence. -->
     <LibraryArtistsSkeletonV2 compact={false} />
   {:else if groups.length === 0}
-    {@render emptyList()}
+    {@render empty()}
   {:else if filtered.length === 0}
     <!-- A letter whose artists the search has narrowed away: say which letter, and undo it. -->
     <EmptyState

@@ -4,15 +4,11 @@
   import { setTableContext } from './context.ts';
 
   type Props = WithElementRef<HTMLTableAttributes> & {
-    label?: string;
-    labelledBy?: string;
     containerClass?: string;
   };
 
   let {
     ref = $bindable(null),
-    label,
-    labelledBy,
     containerClass,
     class: className,
     children,
@@ -22,9 +18,6 @@
   const uid = $props.id();
   const captionId = `${uid}-caption`;
   setTableContext({ captionId });
-
-  const regionLabelledBy = $derived(labelledBy ?? (label ? undefined : captionId));
-  const regionLabel = $derived(labelledBy ? undefined : label);
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -33,8 +26,7 @@
   data-scroll-x
   role="region"
   tabindex="0"
-  aria-label={regionLabel}
-  aria-labelledby={regionLabelledBy}
+  aria-labelledby={captionId}
   class={cn(
     'focus-visible:outline-ring relative w-full overflow-x-auto overflow-y-hidden focus-visible:outline-2 focus-visible:-outline-offset-2',
     containerClass
