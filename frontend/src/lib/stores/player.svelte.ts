@@ -2077,9 +2077,8 @@ function reportPlay(song: PlayerSong) {
     scrobbleTracker.reset();
     return;
   }
-  if (scrobbleTracker.startTrack(song.id, 0)) {
-    dispatchNowPlaying(song.id);
-  }
+  scrobbleTracker.startTrack(song.id);
+  dispatchNowPlaying(song.id);
   if (offlineStore.active) return;
   if (cachedSongsStore && cachedPlayerApi) {
     cachedSongsStore.notePlayed(song.id);

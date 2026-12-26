@@ -64,7 +64,6 @@ describe('add-tracks-picker helpers', () => {
 
     // Exact title match outranks remix.
     const midnight = matchLibrarySongs(songs, 'midnight city');
-    expect(midnight.hasQuery).toBe(true);
     expect(midnight.totalMatches).toBe(2);
     expect(midnight.matches.map((s) => s.id)).toEqual([2, 1]);
 
@@ -85,12 +84,10 @@ describe('add-tracks-picker helpers', () => {
     );
 
     const unfiltered = matchLibrarySongs(songs, '');
-    expect(unfiltered.hasQuery).toBe(false);
     expect(unfiltered.totalMatches).toBe(120);
     expect(unfiltered.matches).toBe(songs);
 
     const filtered = matchLibrarySongs(songs, 'synthwave');
-    expect(filtered.hasQuery).toBe(true);
     expect(filtered.totalMatches).toBe(120);
     expect(filtered.matches).toHaveLength(120);
   });

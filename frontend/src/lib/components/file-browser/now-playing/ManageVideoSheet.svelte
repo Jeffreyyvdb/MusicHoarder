@@ -252,7 +252,7 @@
 
   // The motion verdict as a word on a contrast-checked tint — never a hue alone.
   const MOTION_LABELS: Record<
-    VideoMotion,
+    Exclude<VideoMotion, 'Unknown'>,
     { label: string; variant: BadgeVariant; title: string }
   > = {
     RealVideo: {
@@ -269,11 +269,6 @@
       label: 'Still image',
       variant: 'destructive',
       title: 'One image for the whole song — an album cover or an audio-only upload.'
-    },
-    Unknown: {
-      label: 'Not checked',
-      variant: 'secondary',
-      title: 'Not measured: only the top candidates are probed.'
     }
   };
 
@@ -404,7 +399,6 @@
           </GroupedList.Row>
         {:else if candidates}
           {#each candidates as candidate (candidate.videoId)}
-            {@const motion = MOTION_LABELS[candidate.motion]}
             <GroupedList.Row>
               {#snippet leading()}
                 <span
@@ -436,6 +430,7 @@
               </span>
               <span class="mt-1 flex flex-wrap items-center gap-1">
                 {#if candidate.motion !== 'Unknown'}
+                  {@const motion = MOTION_LABELS[candidate.motion]}
                   <Badge variant={motion.variant} title={motion.title}>{motion.label}</Badge>
                 {/if}
                 {#if candidate.squareSource}

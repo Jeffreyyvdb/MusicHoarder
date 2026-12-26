@@ -18,7 +18,6 @@
     formatArtistMeta,
     isAlbumCoveredByGrants,
     isArtistCoveredByGrants,
-    MAX_PICKER_RESULTS,
     type PickerArtist,
     type PickerSelection
   } from '#lib/components/settings/people-library-picker.ts';
@@ -80,12 +79,8 @@
 
   $effect(() => () => cancelScheduledClose());
 
-  const matchingAlbums = $derived(
-    scope === 'album' ? filterPickerAlbums(albums, query, MAX_PICKER_RESULTS) : []
-  );
-  const matchingArtists = $derived(
-    scope === 'artist' ? filterPickerArtists(artists, query, MAX_PICKER_RESULTS) : []
-  );
+  const matchingAlbums = $derived(scope === 'album' ? filterPickerAlbums(albums, query) : []);
+  const matchingArtists = $derived(scope === 'artist' ? filterPickerArtists(artists, query) : []);
 
   const resultCount = $derived(scope === 'album' ? matchingAlbums.length : matchingArtists.length);
 

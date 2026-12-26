@@ -81,25 +81,19 @@
 
   const builtSongs = $derived(open ? (songsStore.builtSongs ?? []) : []);
   const matchedSongs = $derived(matchLibrarySongs(builtSongs, query));
-  const searchResult = $derived({
-    visible: matchedSongs.matches.slice(0, shownCount),
-    totalMatches: matchedSongs.totalMatches,
-    hasQuery: matchedSongs.hasQuery
-  });
+  const visibleSongs = $derived(matchedSongs.matches.slice(0, shownCount));
 
   const existingSongIds = $derived(new Set(playlist.songIds));
   const selectedCount = $derived(selectedIds.size);
   const atLimit = $derived(selectedCount >= MAX_PLAYLIST_ADD_SONGS);
-  const remainingCount = $derived(
-    Math.max(0, searchResult.totalMatches - searchResult.visible.length)
-  );
+  const remainingCount = $derived(Math.max(0, matchedSongs.totalMatches - visibleSongs.length));
   const hasLoadError = $derived(Boolean(songsStore.error) && songsStore.songs.length === 0);
   const isInitialLoading = $derived(songsStore.isLoading && songsStore.songs.length === 0);
 
   useSearchStatusAnnouncer({
     channel: 'add-tracks-sheet-search',
     query: () => query,
-    shown: () => searchResult.totalMatches,
+    shown: () => matchedSongs.totalMatches,
     total: () => builtSongs.length,
     singular: 'track',
     plural: 'tracks',
@@ -114,12 +108,7 @@
 
   function toggleSong(songId: number): void {
     if (submitting) return;
-    selectedIds = toggleTrackSelection(
-      selectedIds,
-      songId,
-      existingSongIds,
-      MAX_PLAYLIST_ADD_SONGS
-    );
+    selectedIds = toggleTrackSelection(selectedIds, songId, existingSongIds);
   }
 
   function clearSelection(): void {
@@ -260,7 +249,7 @@
         hint="Tracks built into your library will appear here so you can add them to playlists."
         class="py-12"
       />
-    {:else if searchResult.totalMatches === 0}
+    {:else if matchedSongs.totalMatches === 0}
       <div bind:this={emptySearchEl}>
         <EmptyState
           role={null}
@@ -272,7 +261,7 @@
       </div>
     {:else}
       <ul aria-label="Library tracks" class="bg-card mx-4 overflow-hidden rounded-xl">
-        {#each searchResult.visible as song, index (song.id)}
+        {#each visibleSongs as song, index (song.id)}
           {@const isExisting = existingSongIds.has(song.id)}
           {@const isSelected = !isExisting && selectedIds.has(song.id)}
           {@const isDisabled = isExisting || submitting || (atLimit && !isSelected)}
@@ -280,7 +269,7 @@
           <li
             class={cn(
               'relative',
-              index < searchResult.visible.length - 1 &&
+              index < visibleSongs.length - 1 &&
                 "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[72px] after:h-(--hairline) after:content-['']"
             )}
           >

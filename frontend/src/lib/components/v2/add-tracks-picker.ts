@@ -12,7 +12,6 @@ export const ADD_TRACKS_PAGE_SIZE = 50;
 export type LibrarySongMatchResult = {
   matches: readonly ApiSong[];
   totalMatches: number;
-  hasQuery: boolean;
 };
 
 export type AddTracksToast = {
@@ -44,35 +43,31 @@ function songSearchFields(song: ApiSong): (string | null | undefined)[] {
  */
 export function matchLibrarySongs(
   songs: readonly ApiSong[],
-  query: string,
-  cache: WeakMap<ApiSong, SearchEntry<ApiSong>> = songSearchCache
+  query: string
 ): LibrarySongMatchResult {
   const terms = searchTerms(query);
   if (terms.length === 0) {
     return {
       matches: songs,
-      totalMatches: songs.length,
-      hasQuery: false
+      totalMatches: songs.length
     };
   }
 
-  const matches = rankRowsBySearch(songs, terms, songSearchFields, Infinity, cache);
+  const matches = rankRowsBySearch(songs, terms, songSearchFields, Infinity, songSearchCache);
   return {
     matches,
-    totalMatches: matches.length,
-    hasQuery: true
+    totalMatches: matches.length
   };
 }
 
 /**
  * Toggle a song's selection state while keeping songs already in the playlist non-selectable and
- * enforcing `maxSelection` (deselecting is always allowed even at the cap).
+ * enforcing `MAX_PLAYLIST_ADD_SONGS` (deselecting is always allowed even at the cap).
  */
 export function toggleTrackSelection(
   selected: ReadonlySet<number>,
   songId: number,
-  existingIds: ReadonlySet<number>,
-  maxSelection = MAX_PLAYLIST_ADD_SONGS
+  existingIds: ReadonlySet<number>
 ): Set<number> {
   if (existingIds.has(songId)) {
     return new Set(selected);
@@ -82,7 +77,7 @@ export function toggleTrackSelection(
     next.delete(songId);
     return next;
   }
-  if (next.size >= maxSelection) {
+  if (next.size >= MAX_PLAYLIST_ADD_SONGS) {
     return next;
   }
   next.add(songId);

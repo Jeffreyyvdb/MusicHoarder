@@ -27,7 +27,6 @@ interface ActiveListen {
   durationSeconds: number;
   accumulatedSeconds: number;
   lastPositionSeconds: number | null;
-  nowPlayingSent: boolean;
   scrobbleSent: boolean;
 }
 
@@ -41,22 +40,16 @@ export function scrobbleThresholdSeconds(durationSeconds: number): number | null
 export class ScrobbleTracker {
   private active: ActiveListen | null = null;
 
-  /**
-   * Begins tracking a fresh listen of `songId`. Returns true when the caller should dispatch
-   * a Now Playing update.
-   */
-  startTrack(songId: number, durationSeconds = 0, now: Date = new Date()): boolean {
+  /** Begins tracking a fresh listen of `songId`. */
+  startTrack(songId: number, now: Date = new Date()): void {
     this.active = {
       songId,
       startedAtUtc: now.toISOString(),
-      durationSeconds:
-        Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 0,
+      durationSeconds: 0,
       accumulatedSeconds: 0,
       lastPositionSeconds: null,
-      nowPlayingSent: true,
       scrobbleSent: false
     };
-    return true;
   }
 
   /**

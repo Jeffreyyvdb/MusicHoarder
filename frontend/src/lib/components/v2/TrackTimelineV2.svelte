@@ -317,24 +317,16 @@
     }
   }
 
-  // Per-track sync state badge (Push deployments only; null otherwise). Token fills; success is a
-  // tint check glyph beside foreground text, never tint text.
-  const syncBadge = $derived.by(() => {
-    const ts = detail?.trackSync;
-    if (!ts) return null;
-    switch (ts.status) {
-      case 'Synced':
-        return { label: 'Synced', cls: 'bg-primary/12 text-foreground', ok: true };
-      case 'Uploading':
-        return { label: 'Uploading', cls: 'bg-secondary text-foreground', ok: false };
-      case 'SkippedRemoteBetter':
-        return { label: 'Remote has better', cls: 'bg-muted text-muted-foreground', ok: false };
-      case 'Failed':
-        return { label: 'Sync failed', cls: 'bg-destructive/10 text-destructive-text', ok: false };
-      default:
-        return { label: 'Sync pending', cls: 'bg-secondary text-foreground', ok: false };
-    }
-  });
+  // Per-track sync state badge (Push deployments only; null otherwise). Success is a check glyph
+  // beside foreground text, never tint text.
+  const SYNC_LABEL: Record<string, string> = {
+    Synced: 'Synced',
+    Uploading: 'Uploading',
+    SkippedRemoteBetter: 'Remote has better',
+    Failed: 'Sync failed'
+  };
+  const syncStatus = $derived(detail?.trackSync?.status);
+  const syncLabel = $derived(syncStatus ? (SYNC_LABEL[syncStatus] ?? 'Sync pending') : null);
   const syncError = $derived(
     detail?.trackSync?.status === 'Failed' ? (detail.trackSync.lastError ?? null) : null
   );
@@ -527,22 +519,20 @@
           />
         {/if}
         <GroupedList.Row label="Processing time" value={wallClock} />
-        {#if syncBadge}
+        {#if syncLabel}
           <GroupedList.Row label="Sync" sublabel={syncError ?? undefined}>
             {#snippet trailing()}
               <span
                 class={cn(
                   'text-body inline-flex items-center gap-1.5 md:text-sm',
-                  syncBadge.label === 'Sync failed'
-                    ? 'text-destructive-text'
-                    : 'text-muted-foreground'
+                  syncStatus === 'Failed' ? 'text-destructive-text' : 'text-muted-foreground'
                 )}
               >
-                {#if syncBadge.ok}<CircleCheck
+                {#if syncStatus === 'Synced'}<CircleCheck
                     class="text-primary size-4"
                     aria-hidden="true"
                   />{/if}
-                {syncBadge.label}
+                {syncLabel}
               </span>
             {/snippet}
           </GroupedList.Row>

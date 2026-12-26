@@ -111,7 +111,6 @@
         })
       : []
   );
-  const sidebarTotalCount = $derived(sidebarPinned.length + sidebarItems.length);
   const SIDEBAR_ROW_CAP = 40;
   const visibleRows = $derived(sidebarItems.slice(0, SIDEBAR_ROW_CAP));
 
@@ -183,12 +182,6 @@
       ro.disconnect();
       el.removeEventListener('scroll', measureEdge);
     };
-  });
-  $effect(() => {
-    if (sidebar.isMobile) return;
-    void libraryFilter;
-    void sidebarTotalCount;
-    requestAnimationFrame(measureEdge);
   });
   type NavLinkDensity = 'primary' | 'sub' | 'footer';
 

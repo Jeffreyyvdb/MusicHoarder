@@ -19,9 +19,6 @@
     ref = $bindable(null),
     value = $bindable(''),
     surface = 'pill',
-    maxlength = 4000,
-    autocapitalize = 'sentences',
-    oninput,
     class: className,
     ...restProps
   }: Props = $props();
@@ -41,11 +38,6 @@
     void value;
     resize();
   });
-
-  function handleInput(event: Event & { currentTarget: EventTarget & HTMLTextAreaElement }): void {
-    resize();
-    oninput?.(event);
-  }
 </script>
 
 <Textarea
@@ -53,8 +45,8 @@
   bind:value
   data-slot="chat-composer-field"
   data-surface={surface}
-  {maxlength}
-  {autocapitalize}
+  maxlength={4000}
+  autocapitalize="sentences"
   class={cn(
     'resize-none border-0 text-base focus-visible:border-transparent md:text-sm',
     surface === 'pill' &&
@@ -65,6 +57,5 @@
       'min-h-0 w-full min-w-0 rounded-none bg-transparent px-0 py-1 focus-visible:ring-0 focus-visible:ring-transparent md:px-0 md:py-1',
     className
   )}
-  oninput={handleInput}
   {...restProps}
 />
