@@ -324,7 +324,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             .Where(p => !Domain(p, null, [1]).Any())
             .Select(p => $"{clr.Name}.{p.Name}:{p.ClrType.Name}"));
 
-    internal sealed record Outcome(int Total, int Covered, int Checked, int Invalid, List<string> Rejected, List<string> Misses);
+    internal sealed record Outcome(int Total, int Covered, int Checked, int Invalid, List<string> Misses);
 
     /// <summary>The (table, column) a mutation's label belongs to.</summary>
     private static string Group(string label) =>
@@ -335,17 +335,17 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     /// in a column its version tracks, or changes which accounts share with the caller. Every other
     /// write must leave the caller's responses as they were.
     /// </summary>
-    internal static async Task<Outcome> SweepAsync(CurrentUser caller, bool full)
+    internal static async Task<Outcome> SweepAsync(CurrentUser caller)
     {
         var baselineOptions = NewDatabase();
         var baseline = await ResponsesAsync(baselineOptions, caller);
         List<Mutation> mutations;
         await using (var probe = new MusicHoarderDbContext(baselineOptions))
             mutations = Mutations(probe);
-        if (!full) mutations = Sample(mutations);
+        if (!Full) mutations = Sample(mutations);
 
         var before = await Snapshot.TakeAsync(baselineOptions, caller.Id);
-        int covered = 0, checkedCount = 0, invalid = 0;
+        int covered = 0, checkedCount = 0;
         var rejected = new List<string>();
         var misses = new List<string>();
         foreach (var mutation in mutations)
@@ -361,14 +361,13 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
                 }
                 catch (Exception)
                 {
-                    invalid++;
                     rejected.Add(mutation.Label);
                     continue;
                 }
             }
             after = await Snapshot.TakeAsync(options, caller.Id);
 
-            if (StampMoves(before, after, caller.Id))
+            if (StampMoves(before, after))
             {
                 covered++;
                 continue;
@@ -389,7 +388,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         foreach (var group in mutations.GroupBy(m => Group(m.Label)))
             if (group.All(m => rejected.Contains(m.Label)))
                 misses.Add($"{group.Key}: every sampled edit was rejected; the column went unchecked");
-        return new Outcome(mutations.Count, covered, checkedCount, invalid, rejected, misses);
+        return new Outcome(mutations.Count, covered, checkedCount, rejected.Count, misses);
     }
 
     /// <summary>
@@ -445,13 +444,13 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         }
     }
 
-    private static bool StampMoves(Snapshot before, Snapshot after, Guid caller) =>
+    private static bool StampMoves(Snapshot before, Snapshot after) =>
         !before.Grantors.SequenceEqual(after.Grantors) || !before.Stamped.SetEquals(after.Stamped);
 
     [Fact]
     public async Task Every_write_the_stamp_cannot_see_leaves_the_admins_lists_unchanged()
     {
-        var outcome = await SweepAsync(CallerA, Full);
+        var outcome = await SweepAsync(CallerA);
         Report(outcome);
         Assert.True(outcome.Checked > 100, $"only {outcome.Checked} uncovered writes checked");
         Assert.True(outcome.Misses.Count == 0, $"{outcome.Misses.Count} writes change the admin's lists without moving the stamp: " + string.Join("; ", outcome.Misses.Take(25)));
@@ -460,7 +459,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     [Fact]
     public async Task Every_write_the_stamp_cannot_see_leaves_the_members_lists_unchanged()
     {
-        var outcome = await SweepAsync(CallerM, Full);
+        var outcome = await SweepAsync(CallerM);
         Report(outcome);
         Assert.True(outcome.Checked > 100, $"only {outcome.Checked} uncovered writes checked");
         Assert.True(outcome.Misses.Count == 0, $"{outcome.Misses.Count} writes change the member's lists without moving the stamp: " + string.Join("; ", outcome.Misses.Take(25)));

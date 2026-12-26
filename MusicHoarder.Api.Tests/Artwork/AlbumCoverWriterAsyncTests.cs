@@ -87,7 +87,7 @@ public class AlbumCoverWriterAsyncTests
         {
             Result = new ExternalCoverArtFetchResult(new FetchedCoverArt(Png, "image/png", "deezer"), false),
         };
-        var writer = CreateWriter(fs, fetcher, embedded: new EmbeddedPicture(corrupt, "image/jpeg"));
+        var writer = CreateWriter(fs, fetcher, embedded: new EmbeddedPicture(corrupt));
 
         var result = await writer.WriteIfMissingAsync("/dest/Album", "/source/track.mp3", Query);
 

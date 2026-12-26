@@ -57,9 +57,6 @@ public class SpotifyLibraryComparisonServiceTests
     public async Task CompareAsync_WithMatchStatusFilter_ReturnsPagedSubset()
     {
         await using var db = NewContext();
-        SeedTracks(db,
-            ("spotify:1", "Artist 1", "Title 1"),
-            (null, "Artist 2", "Title 2"));
 
         var t0 = DateTime.UtcNow;
         db.SpotifyTrackLibraryMatches.AddRange(

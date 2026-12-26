@@ -627,7 +627,7 @@ public class LibraryBuilderServiceTests
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new FixedEmbeddedPictureReader(new EmbeddedPicture(pngBytes, "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture(pngBytes)));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 
@@ -678,7 +678,7 @@ public class LibraryBuilderServiceTests
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47])));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 
@@ -702,7 +702,7 @@ public class LibraryBuilderServiceTests
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47])));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 

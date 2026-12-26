@@ -234,7 +234,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
             yield return "heal stamp set by something other than the heal";
     }
 
-    private sealed record Exploration(int States, int Transitions, int Depth, List<string> Violations, List<string> Witnesses);
+    private sealed record Exploration(int States, int Transitions, int Depth, List<string> Violations);
 
     private static Exploration Explore(
         Machine machine,
@@ -284,7 +284,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
         }
 
         Assert.True(frontier.Count == 0, $"the {machine.Name} state space saturates within {maxDepth} steps");
-        return new Exploration(seen.Count, transitions, depth, violations, []);
+        return new Exploration(seen.Count, transitions, depth, violations);
     }
 
     [Fact]

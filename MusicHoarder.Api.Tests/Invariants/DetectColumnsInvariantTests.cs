@@ -171,7 +171,6 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
             [
                 .. Named(typeof(AlbumSplitHealer), "DetectAsync", BindingFlags.Instance)
                     .Where(m => m.GetParameters().FirstOrDefault()?.ParameterType == typeof(IReadOnlyList<SongMetadata>)),
-                .. Named(typeof(AlbumSplitHealer), "CountSplitGroupsAsync", BindingFlags.Instance),
             ],
             AlbumSplitHealer.DetectColumns,
             new Dictionary<string, string>

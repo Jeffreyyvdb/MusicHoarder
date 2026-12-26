@@ -322,10 +322,10 @@ public class ListDuplicatesEndpointTests
     private static List<string?> Strings(JsonElement el, string property) =>
         el.GetProperty(property).EnumerateArray().Select(x => x.GetString()).ToList();
 
-    private static SongMetadata Song(int id, string extension, int? bitrate = null, long size = 20_000_000, Guid? owner = null) => new()
+    private static SongMetadata Song(int id, string extension, int? bitrate = null, long size = 20_000_000) => new()
     {
         Id = id,
-        OwnerUserId = owner ?? OwnerA,
+        OwnerUserId = OwnerA,
         SourcePath = $"/src/{id}{extension}",
         FileName = $"{id}{extension}",
         Extension = extension,
@@ -340,10 +340,9 @@ public class ListDuplicatesEndpointTests
         DuplicateMatchReason reasons,
         DuplicateConfidence confidence,
         double? similarity = null,
-        DuplicateLinkStatus status = DuplicateLinkStatus.Active,
-        Guid? owner = null) => new()
+        DuplicateLinkStatus status = DuplicateLinkStatus.Active) => new()
         {
-            OwnerUserId = owner ?? OwnerA,
+            OwnerUserId = OwnerA,
             SongIdLow = low,
             SongIdHigh = high,
             Reasons = reasons,

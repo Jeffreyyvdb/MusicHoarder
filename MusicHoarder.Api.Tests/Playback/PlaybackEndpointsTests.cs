@@ -366,14 +366,13 @@ public class PlaybackEndpointsTests
         string deviceId,
         TimeSpan? pingInterval = null,
         TimeSpan? lifetime = null,
-        Func<CancellationToken, Task<bool>>? stillSignedIn = null,
-        CancellationToken stopping = default) =>
+        Func<CancellationToken, Task<bool>>? stillSignedIn = null) =>
         PlaybackEndpoints.StreamEventsAsync(
             kit.Coordinator, Alice, Device(deviceId),
             pingInterval ?? TimeSpan.FromSeconds(30),
             lifetime ?? TimeSpan.FromMinutes(5),
             stillSignedIn ?? (_ => Task.FromResult(true)),
-            stopping,
+            CancellationToken.None,
             CancellationToken.None);
 
     private static async Task<(int Status, JsonDocument Json)> Execute(IResult result)

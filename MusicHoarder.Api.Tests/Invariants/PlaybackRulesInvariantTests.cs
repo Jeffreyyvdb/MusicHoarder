@@ -76,7 +76,7 @@ public sealed class PlaybackRulesInvariantTests
         for (var length = 0; length <= 1_102; length++)
         {
             var queue = Enumerable.Range(10_000, length).ToArray();
-            var indices = length is 1_001 or 1_050 or 2_000
+            var indices = length is 1_001 or 1_050
                 ? Enumerable.Range(0, length)
                 : new[] { 0, 1, 49, 50, 51, length / 2, length - 52, length - 51, length - 50, length - 2, length - 1 }
                     .Where(i => i >= 0 && i < length).Distinct();

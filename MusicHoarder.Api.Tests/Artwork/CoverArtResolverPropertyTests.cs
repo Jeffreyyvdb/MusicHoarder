@@ -21,15 +21,14 @@ public class CoverArtResolverPropertyTests
 
     [Fact]
     [Trait("Regression", "3ed0745b")]
-    public void An_embedded_cover_is_served_with_the_type_its_bytes_have_whatever_the_tag_claims()
+    public void An_embedded_cover_is_served_with_the_type_its_bytes_have()
     {
-        Gen.Select(Gen.Int[0, Formats.Length - 1], Gen.Byte.Array[0, 16],
-                Gen.OneOf<string?>(null, "", "image/svg+xml", "text/html", "image/png", "image/jpeg", "application/octet-stream"))
-            .Sample((format, tail, tagMime) =>
+        Gen.Select(Gen.Int[0, Formats.Length - 1], Gen.Byte.Array[0, 16])
+            .Sample((format, tail) =>
             {
                 var (magic, expected) = Formats[format];
                 var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Track] = new("audio") });
-                var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(new EmbeddedPicture([.. magic, .. tail], tagMime!)));
+                var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(new EmbeddedPicture([.. magic, .. tail])));
 
                 Assert.Equal(expected, resolver.Resolve(Track)?.ContentType);
             });
