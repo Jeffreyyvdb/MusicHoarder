@@ -40,6 +40,7 @@ using MusicHoarder.Api.Snapshots;
 using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.StreamingFlac;
+using MusicHoarder.Api.Subsonic;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Version;
 using MusicHoarder.Api.Wishlist;
@@ -801,6 +802,8 @@ public static class ServiceCollectionExtensions
         // in-memory singleton (the API runs as one replica); the flusher sweeps reachability and
         // writes changed sessions to PlaybackSessions in batches, plus once more at shutdown.
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<ISubsonicTokenService, SubsonicTokenService>();
+        services.AddScoped<SubsonicLibraryService>();
         services.AddSingleton<IPlaybackSessionStore, EfPlaybackSessionStore>();
         services.AddSingleton<PlaybackCoordinator>();
         services.AddHostedService<PlaybackSessionFlushService>();

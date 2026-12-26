@@ -89,6 +89,7 @@ public static class WebApplicationExtensions
         app.MapAccountDeletionEndpoints();
         app.MapDataExportEndpoints();
         app.MapWebAuthnEndpoints();
+        app.MapSubsonicEndpoints();
         app.MapDebugEndpoints();
         return app;
     }

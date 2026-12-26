@@ -39,6 +39,9 @@ public class RequireAuthMiddlewareTests
     // Anonymous invite peek and accept; owner-only management stays under /api/people.
     [InlineData("/api/invite/some-token")]
     [InlineData("/api/invite/accept")]
+    // OpenSubsonic REST facade handles its own token auth and returns HTTP 200 error 40.
+    [InlineData("/rest/ping")]
+    [InlineData("/rest/ping.view")]
     public async Task AllowlistedPathsAndTheirChildren_PassThrough_WithoutASession(string path)
     {
         var (_, nextCalled) = await RunAsync(path, user: null);
