@@ -65,7 +65,7 @@ public class SongMediaEndpointsTests : IDisposable
 
         public string CacheDirectory => "/cache";
 
-        public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => cachedThumb;
+        public Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int size, CancellationToken ct = default) => Task.FromResult<ResolvedCover?>(cachedThumb);
 
         public Task<ResolvedCover?> GetThumbnailAsync(
             ResolvedCover source, string identityPath, int size, CancellationToken ct = default)
@@ -74,7 +74,7 @@ public class SongMediaEndpointsTests : IDisposable
             return Task.FromResult(thumb);
         }
 
-        public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
+        public Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default) => Task.FromResult<string?>(null);
 
         public void Prewarm(ResolvedCover source, string identityPath) { }
     }

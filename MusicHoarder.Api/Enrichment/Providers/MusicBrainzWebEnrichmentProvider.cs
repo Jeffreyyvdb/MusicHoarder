@@ -40,7 +40,7 @@ public class MusicBrainzWebEnrichmentProvider(
             {
                 var byId = await service.LookupByRecordingIdAsync(song.MusicBrainzId!, ct);
                 if (byId is not null)
-                    return BuildOutcome(song, resolved, byId, opts, exactIdentifier: true);
+                    return BuildOutcome(song, resolved, byId, opts);
             }
 
             // 2) Exact lookup by the file's ISRC tag.
@@ -48,7 +48,7 @@ public class MusicBrainzWebEnrichmentProvider(
             {
                 var byIsrc = await service.LookupByIsrcAsync(song.Isrc!, ct);
                 if (byIsrc is not null)
-                    return BuildOutcome(song, resolved, byIsrc, opts, exactIdentifier: true);
+                    return BuildOutcome(song, resolved, byIsrc, opts);
             }
 
             // 3) Fall back to a name search. MusicBrainz ranks a bare free-text query poorly (it can't
@@ -82,7 +82,7 @@ public class MusicBrainzWebEnrichmentProvider(
                         var (albumBest, albumScore, albumWarnings) = SelectBest(song, resolved, albumRecordings, opts);
                         if (albumBest is not null
                             && albumScore >= opts.MusicBrainzMatchedThreshold
-                            && !HasBlockingWarning(albumWarnings)
+                            && !MatchWarnings.AnyBlocking(albumWarnings)
                             && !albumWarnings.Contains("album_mismatch"))
                         {
                             logger.LogDebug("MusicBrainz matched SongId={SongId} from cached release {ReleaseId}",
@@ -109,7 +109,7 @@ public class MusicBrainzWebEnrichmentProvider(
                     && !string.IsNullOrWhiteSpace(best.ReleaseId)
                     && !string.IsNullOrWhiteSpace(best.ReleaseTitle)
                     && bestScore >= opts.MusicBrainzMatchedThreshold
-                    && !HasBlockingWarning(bestWarnings)
+                    && !MatchWarnings.AnyBlocking(bestWarnings)
                     && !bestWarnings.Contains("album_mismatch"))
                 {
                     var albumArtist = string.IsNullOrWhiteSpace(song.AlbumArtist) ? effectiveArtist! : song.AlbumArtist.Trim();
@@ -142,7 +142,7 @@ public class MusicBrainzWebEnrichmentProvider(
         foreach (var candidate in candidates)
         {
             var (score, warnings) = Score(song, resolved, candidate, opts);
-            var blocked = HasBlockingWarning(warnings);
+            var blocked = MatchWarnings.AnyBlocking(warnings);
             if (score > bestScore || (score == bestScore && best is not null && bestBlocked && !blocked))
             {
                 bestScore = score;
@@ -157,12 +157,12 @@ public class MusicBrainzWebEnrichmentProvider(
 
     private static ProviderOutcome BuildOutcome(
         SongMetadata song, SongSearchText.Resolved source,
-        MusicBrainzRecording rec, MusicEnricherOptions opts, bool exactIdentifier)
+        MusicBrainzRecording rec, MusicEnricherOptions opts)
     {
         // An exact-identifier hit is high-confidence, but still verify the returned recording
         // is consistent with the file's existing tags so a stale/wrong tag can't sail through.
         var (score, warnings) = Score(song, source, rec, opts);
-        var confidence = exactIdentifier ? Math.Max(score, 0.9) : score;
+        var confidence = Math.Max(score, 0.9);
 
         if (rec.CandidateCount > 1)
         {
@@ -170,7 +170,7 @@ public class MusicBrainzWebEnrichmentProvider(
             confidence = Math.Min(confidence, opts.MusicBrainzMatchedThreshold - 0.01);
         }
 
-        var status = confidence >= opts.MusicBrainzMatchedThreshold && !HasBlockingWarning(warnings)
+        var status = confidence >= opts.MusicBrainzMatchedThreshold && !MatchWarnings.AnyBlocking(warnings)
             ? EnrichmentStatus.Matched
             : EnrichmentStatus.NeedsReview;
 
@@ -183,7 +183,7 @@ public class MusicBrainzWebEnrichmentProvider(
         if (score < opts.MusicBrainzMinConfidence)
             return new ProviderNoMatch(BuildResult(song, rec, score, warnings, EnrichmentStatus.NeedsReview));
 
-        var status = score >= opts.MusicBrainzMatchedThreshold && !HasBlockingWarning(warnings)
+        var status = score >= opts.MusicBrainzMatchedThreshold && !MatchWarnings.AnyBlocking(warnings)
             ? EnrichmentStatus.Matched
             : EnrichmentStatus.NeedsReview;
 
@@ -279,6 +279,4 @@ public class MusicBrainzWebEnrichmentProvider(
 
         return (Math.Clamp(score, 0, 1), warnings);
     }
-
-    private static bool HasBlockingWarning(List<string> warnings) => MatchWarnings.AnyBlocking(warnings);
 }

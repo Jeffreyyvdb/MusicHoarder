@@ -485,10 +485,10 @@ public class StorageUsageCalculatorTests
         public string CacheDirectory => directory;
         public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default)
             => Task.FromResult<ResolvedCover?>(null);
-        public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
+        public Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default) => Task.FromResult<string?>(null);
         public void Prewarm(ResolvedCover source, string identityPath) { }
 
-        public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => null;
+        public Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int size, CancellationToken ct = default) => Task.FromResult<ResolvedCover?>(null);
     }
 
     private sealed class FakeVolumeProbe(Func<string, VolumeCapacity?> probe) : IStorageVolumeProbe

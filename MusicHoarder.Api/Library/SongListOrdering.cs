@@ -2,7 +2,8 @@ namespace MusicHoarder.Api.Library;
 
 /// <summary>
 /// Value-type key used by <see cref="SongListOrdering"/> so in-place <see cref="List{T}.Sort(Comparison{T})"/>
-/// does not allocate per-comparison objects on the heap.
+/// does not allocate per-comparison objects on the heap. A list that leaves out <c>DiscNumber</c> is not
+/// ordered by disc: a missing one counts as disc 1.
 /// </summary>
 internal readonly record struct SongSortKey(
     string? Artist,
@@ -27,7 +28,7 @@ internal static class SongListOrdering
 {
     private static readonly StringComparer Names = StringComparer.InvariantCulture;
 
-    internal static int Compare(in SongSortKey a, in SongSortKey b, bool includeDisc = false)
+    internal static int Compare(in SongSortKey a, in SongSortKey b)
     {
         var cmp = Names.Compare(a.Artist ?? string.Empty, b.Artist ?? string.Empty);
         if (cmp != 0) return cmp;
@@ -35,11 +36,8 @@ internal static class SongListOrdering
         cmp = Names.Compare(a.Album ?? string.Empty, b.Album ?? string.Empty);
         if (cmp != 0) return cmp;
 
-        if (includeDisc)
-        {
-            cmp = (a.DiscNumber ?? 1).CompareTo(b.DiscNumber ?? 1);
-            if (cmp != 0) return cmp;
-        }
+        cmp = (a.DiscNumber ?? 1).CompareTo(b.DiscNumber ?? 1);
+        if (cmp != 0) return cmp;
 
         cmp = (a.TrackNumber ?? 0).CompareTo(b.TrackNumber ?? 0);
         if (cmp != 0) return cmp;
@@ -51,8 +49,8 @@ internal static class SongListOrdering
         return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
     }
 
-    internal static void SortInPlace<T>(List<T> rows, Func<T, SongSortKey> keySelector, bool includeDisc = false)
+    internal static void SortInPlace<T>(List<T> rows, Func<T, SongSortKey> keySelector)
     {
-        rows.Sort((a, b) => Compare(keySelector(a), keySelector(b), includeDisc));
+        rows.Sort((a, b) => Compare(keySelector(a), keySelector(b)));
     }
 }

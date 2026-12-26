@@ -73,24 +73,10 @@ public sealed class AlbumSplitHealer(
     /// run reads those copies and the rows are thrown away, so they are left out.
     /// </para>
     /// </summary>
-    internal static readonly SongColumnSet DetectColumns = new(
+    internal static readonly SongColumnSet DetectColumns = LibraryBuilderService.AlbumElectionColumns.With(
         nameof(SongMetadata.Id),
-        nameof(SongMetadata.OwnerUserId),
-        nameof(SongMetadata.Album),
-        nameof(SongMetadata.AlbumArtist),
-        nameof(SongMetadata.AlbumArtistMusicBrainzId),
-        nameof(SongMetadata.Artist),
         nameof(SongMetadata.Artists),
         nameof(SongMetadata.Title),
-        nameof(SongMetadata.Year),
-        nameof(SongMetadata.IsCompilation),
-        nameof(SongMetadata.TrackNumber),
-        nameof(SongMetadata.DiscNumber),
-        nameof(SongMetadata.TotalDiscs),
-        nameof(SongMetadata.ReleaseTypePrimary),
-        nameof(SongMetadata.ReleaseTypes),
-        nameof(SongMetadata.MusicBrainzReleaseId),
-        nameof(SongMetadata.MusicBrainzReleaseGroupId),
         nameof(SongMetadata.AcquisitionIntent),
         // The destination path only: the file name, and the folder of an unreleased track.
         nameof(SongMetadata.FileName),
