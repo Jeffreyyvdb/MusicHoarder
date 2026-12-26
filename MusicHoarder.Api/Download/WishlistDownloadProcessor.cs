@@ -598,8 +598,10 @@ public class WishlistDownloadProcessor(
         foreach (var (item, staged) in candidateEntries)
         {
             var storedPath = assetRegistry.ContentPath(staged.Sha256, staged.Container);
+            await AudioAssetRegistry.WaitForDeleteReservationAsync(storedPath, CancellationToken.None);
             if (existingBySha.TryGetValue(staged.Sha256, out var existingPath)
                 && MayHoldDownload(existingPath, forLibraryOwner, opts)
+                && !AudioAssetRegistry.IsDeleteReserved(existingPath)
                 && verifiedStorage.GetValueOrDefault(existingPath))
             {
                 // Keep staged.Path on disk until Claims confirms the existing asset was not purged.
@@ -640,7 +642,7 @@ public class WishlistDownloadProcessor(
         var downloadedCount = 0;
         var parked = new List<(WishlistItem Item, string Path)>();
         var memberToFinalize = new List<(WishlistItem Item, string Path, SongMetadata Read)>();
-        var deferredForPark = new List<(WishlistItem Item, DownloadBatchEntry Entry, string StoredPath)>();
+        var deferredForPark = new List<(WishlistItem Item, DownloadBatchEntry Entry, string StoredPath, bool AlreadyParked)>();
 
         using (await AudioAssetRegistry.ClaimAsync(CancellationToken.None))
         {
@@ -675,6 +677,7 @@ public class WishlistDownloadProcessor(
                     if (knownAssets.TryGetValue(staged.Sha256, out var existing)
                         && existing is { PurgedAtUtc: null, Id: > 0 }
                         && MayHoldDownload(existing.StoragePath, forLibraryOwner, opts)
+                        && !AudioAssetRegistry.IsDeleteReserved(existing.StoragePath)
                         // Another process may have deleted it since it was verified (UnusedFiles.DeleteAsync).
                         && File.Exists(existing.StoragePath)
                         && (verifiedStorage.GetValueOrDefault(existing.StoragePath)
@@ -686,12 +689,15 @@ public class WishlistDownloadProcessor(
                             stagedToDelete.Add(staged.Path);
                         filePath = NormalizePath(existing.StoragePath);
                     }
-                    else if (prep.ExistingVerified || (!prep.Parked && !File.Exists(prep.StoredPath)))
+                    else if (prep.ExistingVerified
+                        || AudioAssetRegistry.IsDeleteReserved(prep.StoredPath)
+                        || (!prep.Parked && !File.Exists(prep.StoredPath)))
                     {
-                        // Rare race: the file seen before the claim was purged and deleted since (a
-                        // reported download, a finished upgrade). Store the staged copy after all.
+                        // Rare race: the file seen before the claim was purged and deleted (or is being deleted)
+                        // since (a reported download, a finished upgrade, or an unused-file deletion). Store the
+                        // staged copy after any active deletion reservation clears.
                         stagedToDelete.Remove(staged.Path);
-                        deferredForPark.Add((item, entry, prep.StoredPath));
+                        deferredForPark.Add((item, entry, prep.StoredPath, prep.Parked));
                         continue;
                     }
                     else
@@ -715,16 +721,25 @@ public class WishlistDownloadProcessor(
             await db.SaveChangesAsync(CancellationToken.None);
         }
 
-        // 4. Handle any rare deferred items whose pre-verified asset was purged mid-flight.
+        // 4. Handle any rare deferred items whose pre-verified asset was purged or delete-reserved mid-flight.
         if (deferredForPark.Count > 0)
         {
-            // Files are only deleted under the claim, so hold it from the check to the save.
+            // Wait outside ClaimAsync for any in-flight unused-file deletion on these paths to finish
+            // unlinking and finalizing before we park/register and publish.
+            await AudioAssetRegistry.WaitForDeleteReservationsAsync(
+                deferredForPark.Select(d => d.StoredPath), CancellationToken.None);
+
+            // Files are only deleted under the claim (or while delete-reserved), so hold it from the check to the save.
             using var assetClaim = await AudioAssetRegistry.ClaimAsync(CancellationToken.None);
             var deferredPrepared = new List<(WishlistItem Item, DownloadBatchEntry Entry, string StoredPath, bool Parked, bool Failed)>();
-            foreach (var (item, entry, storedPath) in deferredForPark)
+            foreach (var (item, entry, storedPath, alreadyParked) in deferredForPark)
             {
                 var staged = entry.Staged!;
-                if (File.Exists(storedPath))
+                if (alreadyParked)
+                {
+                    deferredPrepared.Add((item, entry, storedPath, Parked: true, Failed: false));
+                }
+                else if (File.Exists(storedPath) && !AudioAssetRegistry.IsDeleteReserved(storedPath))
                 {
                     stagedToDelete.Add(staged.Path);
                     deferredPrepared.Add((item, entry, storedPath, Parked: false, Failed: false));

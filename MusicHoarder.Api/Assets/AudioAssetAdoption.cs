@@ -88,6 +88,7 @@ public sealed class AudioAssetAdoptionService(
             {
                 var path = song.ReadableAudioPath!;
                 if (AudioAssetRegistry.IsRestampReserved(path)
+                    || AudioAssetRegistry.IsDeleteReserved(path)
                     || !IsSettledAndIndexed(song, path, settledBefore))
                     return;
                 try
@@ -162,7 +163,8 @@ public sealed class AudioAssetAdoptionService(
                             && string.Equals(now.Path, song.ReadableAudioPath, StringComparison.Ordinal)
                             && now.FileSizeBytes == song.FileSizeBytes
                             && now.LastModifiedUtc == song.LastModifiedUtc
-                            && !AudioAssetRegistry.IsRestampReserved(facts.Path))
+                            && !AudioAssetRegistry.IsRestampReserved(facts.Path)
+                            && !AudioAssetRegistry.IsDeleteReserved(facts.Path))
                         {
                             registry.LinkPrepared(db, knownAssets, verifiedStorage, song, facts);
                             linked++;

@@ -258,6 +258,68 @@ public sealed class ClaimLockNarrowingTests : IDisposable
     }
 
     [Fact]
+    public async Task AdoptionAndHostedBuilder_SkipDeleteReservedPaths()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var opts = CreateOptions(StorageMode.Hosted);
+        var registry = TestAudioAssets.Registry(opts);
+
+        var deleteReservedPath = Path.Combine(Downloads, "reserved-for-delete.flac");
+        File.Copy(Path.Combine(FixtureDir, "silence.flac"), deleteReservedPath, overwrite: true);
+        File.SetLastWriteTimeUtc(deleteReservedPath, DateTime.UtcNow.AddMinutes(-10));
+
+        int songId;
+        await using (var db = NewContext(dbName))
+        {
+            var song = NewSong(deleteReservedPath);
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            db.Songs.Add(song);
+            await db.SaveChangesAsync();
+            songId = song.Id;
+        }
+
+        var services = new ServiceCollection();
+        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+        await using var provider = services.BuildServiceProvider();
+
+        using (AudioAssetRegistry.ReserveDeletePaths([deleteReservedPath]))
+        {
+            Assert.True(AudioAssetRegistry.IsDeleteReserved(deleteReservedPath));
+
+            await using var adoptDb = NewContext(dbName);
+            var adoption = new AudioAssetAdoptionService(
+                adoptDb, registry, opts, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
+            var page = await adoption.AdoptNextPageAsync(0, CancellationToken.None);
+            Assert.NotNull(page);
+            Assert.Equal(0, page.Linked);
+
+            var builder = new HostedLibraryBuilder(
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                registry, opts, TestPipelineMetrics.Create(), NullLogger<HostedLibraryBuilder>.Instance);
+            var build = await builder.ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None);
+            Assert.Equal(0, build.Done);
+
+            await using var verifySkipped = NewContext(dbName);
+            var song = await verifySkipped.Songs.SingleAsync(s => s.Id == songId);
+            Assert.Null(song.AudioAssetId);
+            Assert.Equal(LibraryBuildStatus.Pending, song.LibraryBuildStatus);
+        }
+
+        Assert.False(AudioAssetRegistry.IsDeleteReserved(deleteReservedPath));
+        await using (var adoptDb = NewContext(dbName))
+        {
+            var adoption = new AudioAssetAdoptionService(
+                adoptDb, registry, opts, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
+            var page = await adoption.AdoptNextPageAsync(0, CancellationToken.None);
+            Assert.NotNull(page);
+            Assert.Equal(1, page.Linked);
+
+            var song = await adoptDb.Songs.SingleAsync(s => s.Id == songId);
+            Assert.NotNull(song.AudioAssetId);
+        }
+    }
+
+    [Fact]
     public async Task AdoptionAndHostedBuilder_SkipRestampReservedPaths_AndRestampNeverWritesActiveAssets()
     {
         var dbName = Guid.NewGuid().ToString("N");
