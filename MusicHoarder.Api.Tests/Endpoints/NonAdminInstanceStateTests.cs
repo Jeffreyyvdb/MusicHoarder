@@ -2,7 +2,6 @@ using MusicHoarder.Api.Tests.Download;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -19,6 +18,7 @@ using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Invariants;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -143,16 +143,7 @@ public class NonAdminInstanceStateTests
         builder.Services.AddSingleton<IRuntimeSettingsService>(new FakeRuntimeSettings { QualityGradingEnabled = true });
         builder.Services.AddSingleton<IOptionsMonitor<QualityGradingOptions>>(new MutableOptionsMonitor<QualityGradingOptions>(new()));
         var app = builder.Build();
-        // The route tables hold many handlers with unrelated dependencies; only the requested route runs.
-        var routes = new TestRouteBuilder(app.Services);
-        routes.MapDashboardEndpoints();
-        routes.MapEnrichmentEndpoints();
-        routes.MapQualityEndpoints();
-
-        var endpoint = routes.DataSources
-            .SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
-            .Single(e => e.RoutePattern.RawText == path
-                         && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("GET"));
+        var endpoint = RouteTable.Resolve("GET", path)!.Endpoint;
 
         using var scope = app.Services.CreateScope();
         var body = new MemoryStream();
@@ -171,24 +162,5 @@ public class NonAdminInstanceStateTests
         {
         }
         return (http.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
-    }
-
-    private sealed class TestRouteBuilder(IServiceProvider inner) : IEndpointRouteBuilder
-    {
-        public IServiceProvider ServiceProvider { get; } = new AnyServiceProvider(inner);
-        public ICollection<EndpointDataSource> DataSources { get; } = new List<EndpointDataSource>();
-        public IApplicationBuilder CreateApplicationBuilder() => throw new NotSupportedException();
-    }
-
-    private sealed class AnyServiceProvider(IServiceProvider inner) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(IServiceProviderIsService) ? new AnyServiceIsService() : inner.GetService(serviceType);
-    }
-
-    private sealed class AnyServiceIsService : IServiceProviderIsService
-    {
-        public bool IsService(Type serviceType) => true;
-        public bool IsKeyedService(Type serviceType, object? serviceKey) => true;
     }
 }
