@@ -242,13 +242,13 @@ public sealed class LibraryChangeStamp(
         var songId = Column<SongMetadata>(nameof(SongMetadata.Id));
         var songOwner = Column<SongMetadata>(nameof(SongMetadata.OwnerUserId));
 
-        // The server's start time comes first: row versions are only comparable within one run of
+        // The server's run comes first: row versions are only comparable within one run of
         // one database server. A restore to an earlier point hands the same transaction ids out
         // again for different changes, and cannot happen without a restart.
         const string snapshot = SnapshotCache.SnapshotSql;
         return $"""
             SELECT CASE WHEN {snapshot} = @known THEN @known ELSE {snapshot} || E'\n' || concat_ws('|',
-              pg_postmaster_start_time()::text,
+              {SnapshotCache.ServerRunSql},
               (SELECT {RowVersions.FoldSql("s", songId, RowVersions.Kept("s", RowVersions.List))}
                  FROM {songs} s
                 WHERE s.{songOwner} = ANY (@owners)),

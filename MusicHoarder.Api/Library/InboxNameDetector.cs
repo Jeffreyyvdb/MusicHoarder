@@ -163,7 +163,7 @@ public sealed class InboxNameDetector(
         var tables = string.Join(", ", StampedTables.Select(t => $"'{TableName(db, t)}'::regclass"));
         return $"""
             SELECT concat_ws('|',
-              pg_postmaster_start_time()::text,
+              {SnapshotCache.ServerRunSql},
               (SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::text
                  FROM pg_stat_user_tables
                 WHERE relid IN ({tables}))
@@ -187,7 +187,7 @@ public sealed class InboxNameDetector(
 
         return $"""
             SELECT concat_ws('|',
-              pg_postmaster_start_time()::text,
+              {SnapshotCache.ServerRunSql},
               (SELECT {RowVersions.FoldSql("s", Column<SongMetadata>(nameof(SongMetadata.Id)), RowVersions.Kept("s", RowVersions.Names))}
                  FROM {Table<SongMetadata>()} s
                 WHERE s.{Column<SongMetadata>(nameof(SongMetadata.DeletedAtUtc))} IS NULL

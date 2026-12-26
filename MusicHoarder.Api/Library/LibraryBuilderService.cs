@@ -440,7 +440,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
 // reconciliation is disabled, or for a NeedsReview/unreleased track that keeps its own per-song tags).
 // It drives BOTH the destination folder (via DestinationPath, already resolved from it) and the tags.
 internal record LibraryBuildTrackCandidate(
-    int SongId, string DestinationPath, string AlbumFolderKey, AlbumIdentity? Identity);
+    int SongId, string DestinationPath, string AlbumFolderKey, AlbumIdentity? Identity, bool TriedBefore);
 
 internal enum LibraryBuildOutcome
 {
@@ -581,6 +581,15 @@ public class LibraryBuilderService(
             pathDeduped = await ApplyCrossBatchPathGuardAsync(db, pathDeduped, ct);
 
             candidates = await ApplyPositionGuardAsync(db, pathDeduped, ct);
+
+            // On disk before any file is: a crash can take back a track's own commits (SaveTrackAsync) but
+            // not its finished file, and this is how the next run knows that file is a build it must redo.
+            var firstTries = candidates.Where(c => !c.TriedBefore).Select(c => c.SongId).ToList();
+            if (firstTries.Count > 0 && db.Database.IsRelational())
+            {
+                await db.Songs.IgnoreQueryFilters().Where(s => firstTries.Contains(s.Id))
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.LibraryBuildLastAttemptedAtUtc, DateTime.UtcNow), ct);
+            }
         }
 
         if (candidates.Count == 0)
@@ -617,7 +626,7 @@ public class LibraryBuilderService(
                     LibraryBuildTrackResult result;
                     using (await AcquireDestinationLockAsync(candidate.DestinationPath, token))
                     {
-                        result = await ProcessTrackAsync(candidate.SongId, candidate.DestinationPath, candidate.Identity, runId, token);
+                        result = await ProcessTrackAsync(candidate, runId, token);
                     }
 
                     switch (result.Outcome)
@@ -811,7 +820,7 @@ public class LibraryBuilderService(
             if (isFreshBuild && candidate.Song.TrackNumber is not null)
                 guarded.Add(candidate);
             else
-                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity));
+                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
         }
 
         if (guarded.Count == 0)
@@ -903,7 +912,7 @@ public class LibraryBuilderService(
                 : null;
             if (occupant is null)
             {
-                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity));
+                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
                 continue;
             }
 
@@ -912,7 +921,7 @@ public class LibraryBuilderService(
                 logger.LogWarning(
                     "Building song {SongId} into {Folder} disc {Disc} track {Track} even though song {OccupantId} already holds that position — the new copy is higher quality, the old file stays beside it",
                     candidate.Song.Id, candidate.FolderKey, candidate.Song.DiscNumber ?? 1, candidate.Song.TrackNumber, occupant.Id);
-                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity));
+                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
                 continue;
             }
 
@@ -1084,8 +1093,9 @@ public class LibraryBuilderService(
     }
 
     private async Task<LibraryBuildTrackResult> ProcessTrackAsync(
-        int songId, string destinationPath, AlbumIdentity? albumIdentity, Guid runId, CancellationToken ct)
+        LibraryBuildTrackCandidate candidate, Guid runId, CancellationToken ct)
     {
+        var (songId, destinationPath, _, albumIdentity, triedBefore) = candidate;
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
@@ -1194,6 +1204,15 @@ public class LibraryBuilderService(
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
         }
 
+        // What a crash may take back is only built again, from the same source to the same path. Not so
+        // when the source is gone, when a copy elsewhere is deleted after the save, when a retired
+        // duplicate still holds this path (yielding it must stick once its file is overwritten), or when
+        // an earlier error is cleared, which only the first save writes: those wait for the disk.
+        var canBuildAgain = !song.IsSourceReleased
+            && song.LibraryBuildError is null
+            && duplicateHolders.Count == 0
+            && (song.PreviousDestinationPath is null || PathsEqual(song.PreviousDestinationPath, destinationPath));
+
         var tempPath = BuildTempPath(destinationPath, songId);
         song.LibraryBuildLastAttemptedAtUtc = DateTime.UtcNow;
 
@@ -1205,10 +1224,14 @@ public class LibraryBuilderService(
             fileSystem.Directory.CreateDirectory(destinationDirectory);
 
             // Skip the copy when a same-size file already sits at the destination — but only on a
-            // fresh build. A forced rebuild (signalled by PreviousDestinationPath, set by
-            // ResetLibraryBuild) must always re-copy + re-tag so changed metadata reaches the file;
-            // the size heuristic compares against the source and could otherwise drop the re-tag.
-            if (string.IsNullOrWhiteSpace(song.PreviousDestinationPath) && fileSystem.File.Exists(destinationPath))
+            // fresh build, and only on its first try: after that the file can be this song's own, from
+            // a build that stopped before it recorded what it wrote. A forced rebuild (signalled by
+            // PreviousDestinationPath, set by ResetLibraryBuild) must always re-copy + re-tag so changed
+            // metadata reaches the file; the size heuristic compares against the source and could
+            // otherwise drop the re-tag.
+            if (!triedBefore
+                && string.IsNullOrWhiteSpace(song.PreviousDestinationPath)
+                && fileSystem.File.Exists(destinationPath))
             {
                 var existingSize = fileSystem.FileInfo.New(destinationPath).Length;
                 if (existingSize == song.FileSizeBytes)
@@ -1217,7 +1240,7 @@ public class LibraryBuilderService(
                     // snapshot intact — the prior write's record stays accurate.
                     song.MarkBuildDone(destinationPath);
                     YieldToBuiltSong(duplicateHolders, songId, destinationPath);
-                    await db.SaveChangesAsync(ct);
+                    await SaveTrackAsync(db, canBuildAgain, ct);
                     logger.LogInformation(
                         "Skipping copy for {Track} (SongId={SongId}): destination already exists with same size ({Bytes} bytes)",
                         song.TrackLabel, songId, existingSize);
@@ -1233,13 +1256,13 @@ public class LibraryBuilderService(
             var copySource = ResolveCopySource(song, songId);
             await StreamCopyAsync(copySource, tempPath, ct);
             song.MarkCopied();
-            await db.SaveChangesAsync(ct);
+            await SaveTrackAsync(db, canBuildAgain, ct);
             logger.LogInformation("Copied {Track} (SongId={SongId}) to temp file {TempPath}",
                 song.TrackLabel, songId, tempPath);
 
             await tagWriter.WriteTagsAsync(tempPath, song, identity, ct);
             song.MarkTagged();
-            await db.SaveChangesAsync(ct);
+            await SaveTrackAsync(db, canBuildAgain, ct);
             logger.LogInformation("Tagged temp file for {Track} (SongId={SongId})",
                 song.TrackLabel, songId);
 
@@ -1257,7 +1280,7 @@ public class LibraryBuilderService(
 
             song.MarkBuildDone(destinationPath);
             YieldToBuiltSong(duplicateHolders, songId, destinationPath);
-            await db.SaveChangesAsync(ct);
+            await SaveTrackAsync(db, canBuildAgain, ct);
             // Only now: until the row names the new file, a stopped build must still find the old one.
             if (!string.IsNullOrWhiteSpace(oldPath) && !PathsEqual(oldPath, destinationPath))
                 await DeleteOldCopyUnlessHeldAsync(db, song, oldPath);
@@ -1317,6 +1340,29 @@ public class LibraryBuilderService(
             }
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
         }
+    }
+
+    // Waiting for the disk after each of a track's three commits was most of a build. Without the wait
+    // Postgres still writes them whole and in order, and any later commit that does wait takes them along;
+    // a crash of the server loses at most the last fraction of a second. SET LOCAL ends with the
+    // transaction, so the pooled connection goes back as it came.
+    private static async Task SaveTrackAsync(MusicHoarderDbContext db, bool canBuildAgain, CancellationToken ct)
+    {
+        if (!canBuildAgain || !db.Database.IsNpgsql())
+        {
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlRawAsync("SET LOCAL synchronous_commit = off", ct);
+            // The changes stay pending until the commit, so a retry saves them again.
+            await db.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
+            await tx.CommitAsync(ct);
+        });
+        db.ChangeTracker.AcceptAllChanges();
     }
 
     // A row that moved prunes its old copy, unless another live row still claims that file: rows built

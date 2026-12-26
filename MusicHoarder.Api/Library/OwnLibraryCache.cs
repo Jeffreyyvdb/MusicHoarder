@@ -41,8 +41,8 @@ public sealed class OwnLibraryCache
         public SemaphoreSlim Reading { get; } = new(1, 1);
         public string? Stamp { get; set; }
         public OwnLibrary? Library { get; set; }
-        /// <summary>When the database server that gave <see cref="Library"/> its row versions started.</summary>
-        public DateTime? ServerStartedAtUtc { get; set; }
+        /// <summary>The run of the database server that gave <see cref="Library"/> its row versions.</summary>
+        public string? ServerRun { get; set; }
         public long LastUsed { get; set; }
         /// <summary>The lists last sent, so that a client holding one can be sent what changed since.</summary>
         public SentSongLists Sent { get; } = new();
@@ -121,14 +121,14 @@ public sealed class OwnLibraryCache
             //
             // Versions compare only within one run of one database server: a restore to an earlier
             // point hands the same ones out again for other changes, and cannot happen without a restart.
-            var serverStarted = await ServerStartedAtAsync(db, ct);
-            var previous = slot.ServerStartedAtUtc == serverStarted ? slot.Library : null;
+            var serverRun = await ServerRunAsync(db, ct);
+            var previous = slot.ServerRun == serverRun ? slot.Library : null;
             var library = await OwnLibrary.ReadAsync(db, scope.SongsFor(db, self), previous, ct);
             lock (_gate)
             {
                 slot.Library = library;
                 slot.Stamp = stamp;
-                slot.ServerStartedAtUtc = serverStarted;
+                slot.ServerRun = serverRun;
                 Trim(slot);
             }
             return library;
@@ -139,9 +139,9 @@ public sealed class OwnLibraryCache
         }
     }
 
-    private static async Task<DateTime?> ServerStartedAtAsync(MusicHoarderDbContext db, CancellationToken ct) =>
+    private static async Task<string?> ServerRunAsync(MusicHoarderDbContext db, CancellationToken ct) =>
         db.Database.IsNpgsql()
-            ? await db.Database.SqlQueryRaw<DateTime>("SELECT pg_postmaster_start_time() AS \"Value\"").SingleAsync(ct)
+            ? await db.Database.SqlQueryRaw<string>($"SELECT {SnapshotCache.ServerRunSql} AS \"Value\"").SingleAsync(ct)
             : null;
 
     private void Trim(Slot current)

@@ -21,11 +21,21 @@ namespace MusicHoarder.Api.Persistence;
 public sealed class SnapshotCache
 {
     /// <summary>
+    /// Names one run of the database server as SQL text. When a single backend crashes, Postgres recovers
+    /// from its log without changing <c>pg_postmaster_start_time()</c>, and commits that did not wait for
+    /// the disk (<c>synchronous_commit = off</c>) can roll back — handing their transaction ids and row
+    /// versions out again. Crash recovery resets the stats collector, advancing
+    /// <c>pg_stat_get_bgwriter_stat_reset_time()</c>, which is <c>PUBLIC</c>-readable and O(1).
+    /// </summary>
+    internal const string ServerRunSql =
+        "concat_ws('/', pg_postmaster_start_time(), pg_stat_get_bgwriter_stat_reset_time())";
+
+    /// <summary>
     /// The snapshot as SQL text, with the database and the server run it belongs to: a restore to an
     /// earlier point hands the same transaction ids out again, and cannot happen without a restart.
     /// </summary>
     internal const string SnapshotSql =
-        "concat_ws('|', current_database(), pg_postmaster_start_time(), pg_current_snapshot())";
+        $"concat_ws('|', current_database(), {ServerRunSql}, pg_current_snapshot())";
 
     /// <summary>Answers held over all accounts. The callers keep them small: counts and short lists.</summary>
     private const int MaxHeld = 500;
