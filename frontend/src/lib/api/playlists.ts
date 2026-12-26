@@ -92,6 +92,32 @@ export interface SmartPlaylistPreviewResponse {
   sampleTracks: SmartPlaylistPreviewTrack[];
 }
 
+export type PlaylistRole = 'owner' | 'editor' | 'viewer';
+export type PlaylistCollaboratorRole = 'editor' | 'viewer';
+
+export interface PlaylistCollaborator {
+  userId: string;
+  displayName: string;
+  role: PlaylistCollaboratorRole;
+  addedAtUtc: string;
+}
+
+export interface PlaylistTrackContributor {
+  userId: string;
+  displayName: string;
+}
+
+export interface PlaylistCollaboratorAccount {
+  userId: string;
+  displayName: string;
+}
+
+export interface PlaylistCollaboratorsResponse {
+  owner: PlaylistCollaboratorAccount;
+  collaborators: PlaylistCollaborator[];
+  eligibleUsers: PlaylistCollaboratorAccount[];
+}
+
 // A playlist carries song ids, joined against the /songs list like an album's trackIds.
 export interface LibraryPlaylist {
   id: number;
@@ -111,6 +137,10 @@ export interface LibraryPlaylist {
   updatedAtUtc: string;
   isSmart?: boolean;
   smartRules?: SmartPlaylistRules | null;
+  role?: PlaylistRole;
+  ownerDisplayName?: string | null;
+  collaborators?: PlaylistCollaborator[] | null;
+  trackContributors?: Record<number, PlaylistTrackContributor> | null;
 }
 
 export interface PlaylistsResponse {
@@ -320,5 +350,47 @@ export async function removePlaylistSongs(
   return requestJson<PlaylistRemoveSongsResult>(`/api/playlists/${id}/songs/remove`, {
     method: 'POST',
     body: JSON.stringify({ songIds })
+  });
+}
+
+export async function fetchPlaylistCollaborators(
+  id: number
+): Promise<PlaylistCollaboratorsResponse> {
+  return requestJson<PlaylistCollaboratorsResponse>(`/api/playlists/${id}/collaborators`);
+}
+
+export async function addPlaylistCollaborator(
+  id: number,
+  payload: { userId?: string; query?: string; role: PlaylistCollaboratorRole }
+): Promise<LibraryPlaylist> {
+  return requestJson<LibraryPlaylist>(`/api/playlists/${id}/collaborators`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function updatePlaylistCollaboratorRole(
+  id: number,
+  userId: string,
+  role: PlaylistCollaboratorRole
+): Promise<LibraryPlaylist> {
+  return requestJson<LibraryPlaylist>(`/api/playlists/${id}/collaborators/${userId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role })
+  });
+}
+
+export async function removePlaylistCollaborator(
+  id: number,
+  userId: string
+): Promise<LibraryPlaylist> {
+  return requestJson<LibraryPlaylist>(`/api/playlists/${id}/collaborators/${userId}`, {
+    method: 'DELETE'
+  });
+}
+
+export async function leavePlaylist(id: number): Promise<{ message: string }> {
+  return requestJson<{ message: string }>(`/api/playlists/${id}/collaborators/me`, {
+    method: 'DELETE'
   });
 }

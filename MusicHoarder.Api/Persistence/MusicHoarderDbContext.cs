@@ -189,6 +189,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<WishlistSourceTrack> WishlistSourceTracks { get; set; } = null!;
     public DbSet<Playlist> Playlists { get; set; } = null!;
     public DbSet<PlaylistEntry> PlaylistEntries { get; set; } = null!;
+    public DbSet<PlaylistCollaborator> PlaylistCollaborators { get; set; } = null!;
     public DbSet<RuntimeSettings> RuntimeSettings { get; set; } = null!;
     public DbSet<InstanceSetting> InstanceSettings { get; set; } = null!;
     public DbSet<ProviderModuleSetting> ProviderModuleSettings { get; set; } = null!;
@@ -830,7 +831,19 @@ public class MusicHoarderDbContext : DbContext
                 .HasForeignKey(e => e.WishlistSourceId)
                 .OnDelete(DeleteBehavior.SetNull);
 
-            entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
+            entity.HasQueryFilter(e =>
+                !hasUser || e.OwnerUserId == FilterUserId || e.Collaborators.Any(c => c.UserId == FilterUserId));
+        });
+
+        modelBuilder.Entity<PlaylistCollaborator>(entity =>
+        {
+            entity.HasIndex(e => new { e.PlaylistId, e.UserId }).IsUnique();
+            entity.HasIndex(e => e.UserId);
+
+            entity.HasOne(e => e.Playlist)
+                .WithMany(p => p.Collaborators)
+                .HasForeignKey(e => e.PlaylistId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<PlaylistEntry>(entity =>
@@ -844,13 +857,16 @@ public class MusicHoarderDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
 
             // Crosses tenants for a member's playlist (the song is the grantor's), like UserSongState:
-            // the filter is on the playlist's owner, and reads re-check the song through the library scope.
+            // the filter is on the playlist's owner/collaborators, and reads re-check the song through the library scope.
             entity.HasOne(e => e.Song)
                 .WithMany()
                 .HasForeignKey(e => e.SongId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            entity.HasQueryFilter(e => !hasUser || e.Playlist.OwnerUserId == FilterUserId);
+            entity.HasQueryFilter(e =>
+                !hasUser
+                || e.Playlist.OwnerUserId == FilterUserId
+                || e.Playlist.Collaborators.Any(c => c.UserId == FilterUserId));
         });
 
         modelBuilder.Entity<ProviderModuleSetting>(entity =>

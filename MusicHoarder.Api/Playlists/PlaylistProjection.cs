@@ -24,19 +24,27 @@ internal static class PlaylistProjection
     {
         // Load sources and playlists once each instead of reading both tables twice (ensure + build).
         var sources = await db.WishlistSources.AsNoTracking().ToDictionaryAsync(s => s.Id, ct);
-        var playlists = await db.Playlists.AsNoTracking().Include(p => p.Entries).ToListAsync(ct);
+        var playlists = await db.Playlists
+            .AsNoTracking()
+            .Include(p => p.Entries)
+            .Include(p => p.Collaborators)
+            .ToListAsync(ct);
 
         if (userId != Guid.Empty && sources.Count > 0)
         {
             var linked = playlists
-                .Where(p => p.WishlistSourceId != null)
+                .Where(p => p.OwnerUserId == userId && p.WishlistSourceId != null)
                 .Select(p => p.WishlistSourceId!.Value)
                 .ToHashSet();
             var missing = sources.Values.Where(s => !linked.Contains(s.Id)).ToList();
             if (missing.Count > 0)
             {
                 await InsertMissingSourcePlaylistsAsync(db, userId, missing, ct);
-                playlists = await db.Playlists.AsNoTracking().Include(p => p.Entries).ToListAsync(ct);
+                playlists = await db.Playlists
+                    .AsNoTracking()
+                    .Include(p => p.Entries)
+                    .Include(p => p.Collaborators)
+                    .ToListAsync(ct);
             }
         }
 
@@ -82,14 +90,29 @@ internal static class PlaylistProjection
         if (playlists.Count == 0)
             return [];
         var scope = await scopeResolver.ResolveAsync(db, ct);
+        var callerId = scope.Slices.FirstOrDefault(s => s.IsSelf)?.GrantorUserId ?? Guid.Empty;
         Dictionary<int, WishlistSource> sources;
         if (preloadedSources is not null)
         {
             sources = new Dictionary<int, WishlistSource>();
+            var missingSourceIds = new List<int>();
             foreach (var p in playlists)
             {
-                if (p.WishlistSourceId is { } sid && preloadedSources.TryGetValue(sid, out var src))
+                if (p.WishlistSourceId is not { } sid) continue;
+                if (preloadedSources.TryGetValue(sid, out var src))
                     sources[sid] = src;
+                else
+                    missingSourceIds.Add(sid);
+            }
+            if (missingSourceIds.Count > 0)
+            {
+                var extra = await db.WishlistSources
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(s => missingSourceIds.Contains(s.Id))
+                    .ToListAsync(ct);
+                foreach (var src in extra)
+                    sources[src.Id] = src;
             }
         }
         else
@@ -97,8 +120,14 @@ internal static class PlaylistProjection
             sources = await LoadSourcesAsync(db, playlists, ct);
         }
         var resolved = await ResolveAsync(db, scope, playlists, ct, sources);
+        var userNames = await LoadUserDisplayNamesAsync(db, playlists, resolved, ct);
         return playlists
-            .Select(p => ToDto(p, p.WishlistSourceId is { } sid ? sources.GetValueOrDefault(sid) : null, resolved[p.Id]))
+            .Select(p => ToDto(
+                p,
+                p.WishlistSourceId is { } sid ? sources.GetValueOrDefault(sid) : null,
+                resolved[p.Id],
+                callerId,
+                userNames))
             .ToList();
     }
 
@@ -134,18 +163,115 @@ internal static class PlaylistProjection
         return resolved;
     }
 
-    /// <summary>The playlists' sources, through the ambient filter — a playlist only ever follows its owner's own source.</summary>
+    /// <summary>The playlists' sources — uses IgnoreQueryFilters so shared imported playlists resolve their source metadata.</summary>
     private static async Task<Dictionary<int, WishlistSource>> LoadSourcesAsync(
         MusicHoarderDbContext db, IReadOnlyList<Playlist> playlists, CancellationToken ct)
     {
-        var ids = playlists.Where(p => p.WishlistSourceId != null).Select(p => p.WishlistSourceId!.Value).ToList();
+        var ids = playlists.Where(p => p.WishlistSourceId != null).Select(p => p.WishlistSourceId!.Value).Distinct().ToList();
         if (ids.Count == 0)
             return [];
-        return await db.WishlistSources.AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
+        return await db.WishlistSources
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => ids.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, ct);
     }
 
-    private static PlaylistDto ToDto(Playlist playlist, WishlistSource? source, ResolvedPlaylistTracks tracks) =>
-        new(
+    private static async Task<Dictionary<Guid, string>> LoadUserDisplayNamesAsync(
+        MusicHoarderDbContext db,
+        IReadOnlyList<Playlist> playlists,
+        Dictionary<int, ResolvedPlaylistTracks> resolved,
+        CancellationToken ct)
+    {
+        var userIds = new HashSet<Guid>();
+        foreach (var p in playlists)
+        {
+            if (p.OwnerUserId != Guid.Empty)
+                userIds.Add(p.OwnerUserId);
+            foreach (var c in p.Collaborators)
+            {
+                if (c.UserId != Guid.Empty)
+                    userIds.Add(c.UserId);
+            }
+            if (resolved.TryGetValue(p.Id, out var tracks) && tracks.TrackAddedBy is not null)
+            {
+                foreach (var uid in tracks.TrackAddedBy.Values)
+                {
+                    if (uid != Guid.Empty)
+                        userIds.Add(uid);
+                }
+            }
+        }
+        if (userIds.Count == 0)
+            return [];
+
+        var users = await db.Users
+            .AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.DisplayName, u.Email })
+            .ToListAsync(ct);
+
+        return users.ToDictionary(u => u.Id, u => FormatDisplayName(u.DisplayName, u.Email));
+    }
+
+    internal static string FormatDisplayName(string? displayName, string? email)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName))
+            return displayName.Trim();
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            var at = email.IndexOf('@');
+            return at > 0 ? email[..at] : email;
+        }
+        return "Unknown";
+    }
+
+    internal static string EffectiveRole(Playlist playlist, Guid callerId)
+    {
+        if (callerId == Guid.Empty || playlist.OwnerUserId == callerId)
+            return "owner";
+        var collab = playlist.Collaborators.FirstOrDefault(c => c.UserId == callerId);
+        return collab?.Role == PlaylistCollaboratorRole.Editor ? "editor" : "viewer";
+    }
+
+    internal static string RoleToString(PlaylistCollaboratorRole role) =>
+        role == PlaylistCollaboratorRole.Editor ? "editor" : "viewer";
+
+    private static PlaylistDto ToDto(
+        Playlist playlist,
+        WishlistSource? source,
+        ResolvedPlaylistTracks tracks,
+        Guid callerId,
+        Dictionary<Guid, string> userNames)
+    {
+        var role = EffectiveRole(playlist, callerId);
+        var ownerDisplayName = userNames.GetValueOrDefault(playlist.OwnerUserId);
+        IReadOnlyList<PlaylistCollaboratorDto>? collaborators = playlist.Collaborators.Count == 0
+            ? null
+            : playlist.Collaborators
+                .OrderBy(c => c.AddedAtUtc)
+                .ThenBy(c => c.Id)
+                .Select(c => new PlaylistCollaboratorDto(
+                    c.UserId,
+                    userNames.GetValueOrDefault(c.UserId, "Unknown"),
+                    RoleToString(c.Role),
+                    c.AddedAtUtc))
+                .ToList();
+
+        Dictionary<int, PlaylistTrackContributorDto>? trackContributors = null;
+        if (tracks.TrackAddedBy is { Count: > 0 })
+        {
+            trackContributors = new Dictionary<int, PlaylistTrackContributorDto>(tracks.TrackAddedBy.Count);
+            foreach (var (songId, addedById) in tracks.TrackAddedBy)
+            {
+                if (userNames.TryGetValue(addedById, out var name))
+                    trackContributors[songId] = new PlaylistTrackContributorDto(addedById, name);
+            }
+            if (trackContributors.Count == 0)
+                trackContributors = null;
+        }
+
+        return new(
             playlist.Id,
             source is not null && !string.IsNullOrWhiteSpace(source.Name) ? source.Name : playlist.Name,
             playlist.Description,
@@ -159,7 +285,12 @@ internal static class PlaylistProjection
             playlist.CreatedAtUtc,
             playlist.UpdatedAtUtc,
             playlist.IsSmart,
-            playlist.IsSmart ? SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson) : null);
+            playlist.IsSmart ? SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson) : null,
+            role,
+            ownerDisplayName,
+            collaborators,
+            trackContributors);
+    }
 
     private static string? CoverUrlOf(Playlist playlist) =>
         string.IsNullOrWhiteSpace(playlist.CoverImagePath)
