@@ -13,8 +13,8 @@ import type { ApiAction } from './api-actions.ts';
 export const APP_EVENTS = {
   'share-open': 'A shared song or album was opened',
   'share-play': 'A track on a share page was played',
-  'search-run': 'A search in the command palette found something',
-  'search-no-results': 'A search in the command palette found nothing in the library',
+  'search-run': 'A search in the command palette or on the Search page found something',
+  'search-no-results': 'A search in the command palette or on the Search page found nothing',
   'app-error': 'A page crashed'
 } as const;
 

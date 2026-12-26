@@ -3089,7 +3089,6 @@ function adjustSleepTimer(deltaMinutes: number) {
   if (sleepTimerMode === 'duration' && sleepTimerEndsAt !== null) {
     const nextEndsAt = sleepTimerEndsAt + Math.round(deltaMinutes * 60_000);
     if (nextEndsAt <= Date.now()) {
-      cancelSleepTimer();
       return;
     }
     scheduleSleepTimerDeadline(nextEndsAt);
@@ -3097,8 +3096,6 @@ function adjustSleepTimer(deltaMinutes: number) {
   }
   if (deltaMinutes > 0) {
     setSleepTimer(deltaMinutes);
-  } else {
-    cancelSleepTimer();
   }
 }
 

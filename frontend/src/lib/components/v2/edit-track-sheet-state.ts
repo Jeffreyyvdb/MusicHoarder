@@ -5,6 +5,7 @@ import type {
   UpdateSongLyricsRequest,
   UpdateSongMetadataRequest
 } from '#lib/api-client.ts';
+import { parsePositiveIntTag } from './metadata-edit-helpers.ts';
 
 export const STRING_TAG_FIELDS = [
   'title',
@@ -412,11 +413,7 @@ export class NumericTagError extends Error {
 }
 
 function parseNumericTag(values: TagValues, field: NumericTagField): number | undefined {
-  const trimmed = values[field].trim();
-  if (!trimmed) return undefined;
-  const parsed = /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : Number.NaN;
-  if (!Number.isFinite(parsed) || parsed <= 0) throw new NumericTagError(field);
-  return parsed;
+  return parsePositiveIntTag(values[field], () => new NumericTagError(field));
 }
 
 export function buildUpdateMetadataPayload(

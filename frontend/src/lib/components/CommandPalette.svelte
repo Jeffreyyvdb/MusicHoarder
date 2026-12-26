@@ -1,22 +1,14 @@
-<script module lang="ts">
+<script lang="ts">
   import type { AlbumSummary, ApiSong, PaletteArtistSummary } from '#lib/api-client.ts';
   import {
     albumSearchFields,
-    createPaletteSearchCaches,
     getPaletteArtistSummaries,
     indexPaletteArtists,
+    paletteSearchCaches,
     playlistSearchFields,
     trackSearchFields,
     warmPaletteSearchCache
   } from '#lib/components/command-palette-search.ts';
-
-  // Per-row search entry caches for playlists, tracks, and albums (object-identity WeakMaps), plus
-  // a string-keyed normalized-label cache for artists so unchanged artist names survive `builtSongs`
-  // refreshes without repeating Unicode normalization.
-  const paletteSearchCaches = createPaletteSearchCaches();
-</script>
-
-<script lang="ts">
   import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -30,6 +22,7 @@
     Keyboard,
     Link,
     Loader2,
+    Search,
     Settings,
     SlidersHorizontal,
     Sparkles,
@@ -62,6 +55,7 @@
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { indexForSearch, rankBySearch, searchTerms } from '#lib/search/match.ts';
+  import { MAX_RECENT, recentSearches } from '#lib/search/recent-searches.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { glassOverlay } from '#lib/glass/glass-overlay.svelte.ts';
   import { toast } from 'svelte-sonner';
@@ -411,6 +405,12 @@
       libraryTracks.length > 0
   );
 
+  // The Search page has the same results with room for them, and the catalog's among them. First, so
+  // Enter goes there; not offered when it would have nothing more to show.
+  const offersSearchPage = $derived(
+    hasQuery && !secret && !loopingCommand && !detectedLink && (hasLibraryResults || offersCatalog)
+  );
+
   const statusMessage = $derived(
     commandPaletteStatus({
       open: dialogOpen,
@@ -448,22 +448,8 @@
   // Suggestions, not the whole map: recent searches, recently played tracks and a short "Go to"
   // (the tab roots and Settings). Listing every destination here only repeated the tab bar and the
   // hubs; typing still finds any page ("Pages" below).
-  // Per account: the next one signed in here must not see what this one searched for.
-  const RECENT_KEY = `mh:palette-recent:${untrack(() => page.data.user?.id) ?? ''}`;
-  const MAX_RECENT = 5;
-  function readRecent(): string[] {
-    try {
-      const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(RECENT_KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed)
-        ? parsed.filter((q) => typeof q === 'string').slice(0, MAX_RECENT)
-        : [];
-    } catch {
-      return [];
-    }
-  }
-  // Per viewer and per browser — a convenience, so a blocked storage just starts empty.
-  let recentSearches = $state<string[]>(readRecent());
+  const userId = $derived(page.data.user?.id ?? '');
+  const recent = $derived(recentSearches.of(userId));
   // A search counts once the typing pauses. How many results it had, never what was typed.
   $effect(() => {
     if (!dialogOpen || !query.trim() || secret || loopingCommand || loading) return;
@@ -481,17 +467,7 @@
   });
 
   function rememberSearch() {
-    const term = query.trim();
-    if (!term) return;
-    recentSearches = [
-      term,
-      ...recentSearches.filter((q) => q.toLowerCase() !== term.toLowerCase())
-    ].slice(0, MAX_RECENT);
-    try {
-      localStorage.setItem(RECENT_KEY, JSON.stringify(recentSearches));
-    } catch {
-      /* not remembered */
-    }
+    recentSearches.remember(userId, query);
   }
 
   const recentlyPlayed = $derived.by(() => {
@@ -682,6 +658,24 @@
           </Command.Group>
         {/if}
 
+        {#if offersSearchPage && !catalogShown}
+          <Command.Group>
+            <Command.Item
+              data-ui="CommandPalette: Search page"
+              value="search-page"
+              onSelect={() => navigate(`/search?q=${encodeURIComponent(query.trim())}`)}
+            >
+              <Search class="text-muted-foreground" />
+              <span class="min-w-0 flex-1 truncate">Search for “{query.trim()}”</span>
+              <kbd
+                class="text-muted-foreground text-footnote hidden shrink-0 pl-3 font-sans md:inline md:text-xs"
+              >
+                ↵
+              </kbd>
+            </Command.Item>
+          </Command.Group>
+        {/if}
+
         <!-- Asked for, so first: the library groups below stay where they were. -->
         {#if catalogShown && catalogQuery}
           <CatalogPaletteResults
@@ -726,9 +720,9 @@
         {/if}
 
         {#if !hasQuery}
-          {#if recentSearches.length > 0}
+          {#if recent.length > 0}
             <Command.Group heading="Recent searches">
-              {#each recentSearches as term (term)}
+              {#each recent as term (term)}
                 <Command.Item
                   data-ui="CommandPalette: Recent search"
                   value={`recent-${term}`}

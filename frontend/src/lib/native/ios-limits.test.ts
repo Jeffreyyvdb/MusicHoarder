@@ -162,7 +162,7 @@ const GETS_MUSIC =
 /** Files that make one without asking, each with the reason it cannot be reached in the iOS app. */
 const UNREACHABLE: Record<string, string> = {
   'lib/api-client.ts': 'defines the calls',
-  'lib/catalog-adds.svelte.ts': 'used by the catalog pages and palette results',
+  'lib/catalog-adds.svelte.ts': 'used by the catalog pages, the palette and Search page results',
   'lib/catalog-preview.svelte.ts': 'previews are off in the app shell (previewAvailable)',
   'lib/components/CatalogPaletteResults.svelte': 'mounted only when canRequestMusic',
   'lib/components/catalog/CatalogAlbumPage.svelte': '/catalog',

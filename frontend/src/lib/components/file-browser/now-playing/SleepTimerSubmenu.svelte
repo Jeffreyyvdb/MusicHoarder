@@ -6,6 +6,7 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import {
+    canSubtractSleepTimer,
     formatSleepTimerRemaining,
     formatSleepTimerStatus,
     SLEEP_TIMER_PRESETS,
@@ -18,6 +19,7 @@
   const isActive = $derived(playerStore.sleepTimerMode !== 'off');
   const isDuration = $derived(playerStore.sleepTimerMode === 'duration');
   const isEndOfTrack = $derived(playerStore.sleepTimerMode === 'end_of_track');
+  const canSubtract = $derived(canSubtractSleepTimer(playerStore.sleepTimerRemainingSeconds));
 
   let subContentEl = $state<HTMLElement | null>(null);
   let presetEls = $state<(HTMLElement | null)[]>([]);
@@ -95,7 +97,11 @@
             <Plus />
             Add {SLEEP_TIMER_STEP_MINUTES} minutes
           </DropdownMenu.Item>
-          <DropdownMenu.Item closeOnSelect={false} onSelect={handleSubtract}>
+          <DropdownMenu.Item
+            closeOnSelect={false}
+            disabled={!canSubtract}
+            onSelect={handleSubtract}
+          >
             <Minus />
             Subtract {SLEEP_TIMER_STEP_MINUTES} minutes
           </DropdownMenu.Item>
