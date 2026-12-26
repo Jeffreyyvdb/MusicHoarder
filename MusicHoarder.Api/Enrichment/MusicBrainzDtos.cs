@@ -134,6 +134,12 @@ internal sealed class MusicBrainzReleaseGroupDto
 
     [JsonPropertyName("first-release-date")]
     public string? FirstReleaseDate { get; set; }
+
+    [JsonPropertyName("genres")]
+    public List<MusicBrainzGenreDto>? Genres { get; set; }
+
+    [JsonPropertyName("tags")]
+    public List<MusicBrainzGenreDto>? Tags { get; set; }
 }
 
 internal sealed class MusicBrainzMediaDto

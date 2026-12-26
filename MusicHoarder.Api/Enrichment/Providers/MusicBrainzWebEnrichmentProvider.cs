@@ -72,16 +72,18 @@ public class MusicBrainzWebEnrichmentProvider(
                 }
                 else
                 {
-                    var albumArtist = !string.IsNullOrWhiteSpace(effectiveAlbum)
-                        ? (string.IsNullOrWhiteSpace(song.AlbumArtist) ? effectiveArtist! : song.AlbumArtist.Trim())
-                        : null;
-                    if (albumIndex is not null && albumArtist is not null && !string.IsNullOrWhiteSpace(effectiveAlbum))
+                    var canUseAlbumIndex = albumIndex is not null
+                        && !resolved.AlbumFromPath
+                        && !string.IsNullOrWhiteSpace(effectiveAlbum);
+                    if (canUseAlbumIndex)
                     {
-                        var albumRecordings = await albumIndex.GetRecordingsAsync(albumArtist, effectiveAlbum, ct);
+                        var albumArtist = string.IsNullOrWhiteSpace(song.AlbumArtist) ? effectiveArtist! : song.AlbumArtist.Trim();
+                        var albumRecordings = await albumIndex!.GetRecordingsAsync(albumArtist, effectiveAlbum, ct);
                         var (albumBest, albumScore, albumWarnings) = SelectBest(song, resolved, albumRecordings, opts);
                         if (albumBest is not null
                             && albumScore >= opts.MusicBrainzMatchedThreshold
-                            && !HasBlockingWarning(albumWarnings))
+                            && !HasBlockingWarning(albumWarnings)
+                            && !albumWarnings.Contains("album_mismatch"))
                         {
                             logger.LogDebug("MusicBrainz matched SongId={SongId} from cached release {ReleaseId}",
                                 song.Id, albumBest.ReleaseId);
@@ -101,11 +103,14 @@ public class MusicBrainzWebEnrichmentProvider(
 
                 if (albumIndex is not null
                     && !resolved.IdentityFromPath
+                    && !resolved.AlbumFromPath
                     && string.IsNullOrWhiteSpace(pathQuery)
                     && !string.IsNullOrWhiteSpace(effectiveAlbum)
                     && !string.IsNullOrWhiteSpace(best.ReleaseId)
+                    && !string.IsNullOrWhiteSpace(best.ReleaseTitle)
                     && bestScore >= opts.MusicBrainzMatchedThreshold
-                    && !HasBlockingWarning(bestWarnings))
+                    && !HasBlockingWarning(bestWarnings)
+                    && !bestWarnings.Contains("album_mismatch"))
                 {
                     var albumArtist = string.IsNullOrWhiteSpace(song.AlbumArtist) ? effectiveArtist! : song.AlbumArtist.Trim();
                     albumIndex.NoteAlbumRelease(albumArtist, effectiveAlbum, best.ReleaseId);
@@ -133,14 +138,17 @@ public class MusicBrainzWebEnrichmentProvider(
         MusicBrainzRecording? best = null;
         double bestScore = 0;
         List<string> bestWarnings = [];
+        var bestBlocked = true;
         foreach (var candidate in candidates)
         {
             var (score, warnings) = Score(song, resolved, candidate, opts);
-            if (score > bestScore)
+            var blocked = HasBlockingWarning(warnings);
+            if (score > bestScore || (score == bestScore && best is not null && bestBlocked && !blocked))
             {
                 bestScore = score;
                 best = candidate;
                 bestWarnings = warnings;
+                bestBlocked = blocked;
             }
         }
 

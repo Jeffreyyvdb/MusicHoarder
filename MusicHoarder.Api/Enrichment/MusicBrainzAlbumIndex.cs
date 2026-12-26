@@ -64,35 +64,60 @@ public sealed class MusicBrainzAlbumIndex(
             return [];
 
         // Single-flight per album key: run the inner fetch uncancelled so one caller cancelling does
-        // not fail sibling tracks waiting on the same release lookup; each caller stops via WaitAsync(ct).
-        var load = _inFlight.GetOrAdd(recsKey, _ => new Lazy<Task<IReadOnlyList<MusicBrainzRecording>?>>(
-            () => LoadAsync(recsKey, releaseId!, artist, album)));
+        // not fail sibling tracks waiting on the same release lookup; each caller stops via WaitAsync(ct),
+        // and cleanup runs in LoadAsync's own finally so a cancelled caller never leaks a faulted
+        // or completed Lazy<Task> in _inFlight.
+        Lazy<Task<IReadOnlyList<MusicBrainzRecording>?>>? created = null;
+        var load = _inFlight.GetOrAdd(recsKey, _ =>
+        {
+            created = new Lazy<Task<IReadOnlyList<MusicBrainzRecording>?>>(
+                () => LoadAsync(recsKey, releaseId!, artist, album, created!));
+            return created;
+        });
+        var task = load.Value;
         try
         {
-            return await load.Value.WaitAsync(ct) ?? [];
+            return await task.WaitAsync(ct) ?? [];
         }
-        finally
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            if (load.Value.IsCompleted)
-                _inFlight.TryRemove(new KeyValuePair<string, Lazy<Task<IReadOnlyList<MusicBrainzRecording>?>>>(recsKey, load));
+            // Observe any subsequent fault on an abandoned fetch so it cannot surface as an
+            // unobserved task exception when no other caller is awaiting it.
+            _ = task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
         }
     }
 
     private async Task<IReadOnlyList<MusicBrainzRecording>?> LoadAsync(
-        string recsKey, string releaseId, string artist, string album)
+        string recsKey,
+        string releaseId,
+        string artist,
+        string album,
+        Lazy<Task<IReadOnlyList<MusicBrainzRecording>?>> self)
     {
-        var recordings = await service.LookupReleaseRecordingsAsync(releaseId, CancellationToken.None);
-        if (recordings is null)
-            return null;
-
-        cache.Set(recsKey, recordings, new MemoryCacheEntryOptions
+        try
         {
-            AbsoluteExpirationRelativeToNow = CacheTtl,
-        });
-        logger.LogInformation(
-            "MusicBrainz release {ReleaseId} cached {Count} recording(s) for '{Album}' by {Artist}",
-            releaseId, recordings.Count, album, artist);
-        return recordings;
+            var recordings = await service.LookupReleaseRecordingsAsync(releaseId, CancellationToken.None).ConfigureAwait(false);
+            if (recordings is null)
+                return null;
+
+            cache.Set(recsKey, recordings, new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = CacheTtl,
+            });
+            logger.LogInformation(
+                "MusicBrainz release {ReleaseId} cached {Count} recording(s) for '{Album}' by {Artist}",
+                releaseId, recordings.Count, album, artist);
+            return recordings;
+        }
+        finally
+        {
+            _inFlight.TryRemove(new KeyValuePair<string, Lazy<Task<IReadOnlyList<MusicBrainzRecording>?>>>(recsKey, self));
+        }
     }
 
     private static string ReleaseIdKey(string artist, string album) => $"mb_album_rel:{Fold(artist)}|{Fold(album)}";

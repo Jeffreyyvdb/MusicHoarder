@@ -53,28 +53,47 @@ public sealed class AppleMusicAlbumIndex(
             return cached;
 
         // The fetch runs uncancelled so one caller giving up does not fail the others waiting on it;
-        // each caller stops waiting on its own token. Its requests are bounded by the HTTP timeout.
-        var load = _inFlight.GetOrAdd(key, _ => new Lazy<Task<IReadOnlyList<AppleMusicCatalogTrack>>>(
-            () => LoadAsync(key, artist, album)));
+        // each caller stops waiting on its own token, and cleanup runs in LoadAsync's own finally so
+        // an abandoned fetch never leaves a completed/faulted Lazy<Task> pinned in _inFlight.
+        Lazy<Task<IReadOnlyList<AppleMusicCatalogTrack>>>? created = null;
+        var load = _inFlight.GetOrAdd(key, _ =>
+        {
+            created = new Lazy<Task<IReadOnlyList<AppleMusicCatalogTrack>>>(
+                () => LoadAsync(key, artist, album, created!));
+            return created;
+        });
+        var task = load.Value;
         try
         {
-            return await load.Value.WaitAsync(ct);
+            return await task.WaitAsync(ct);
         }
-        finally
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            if (load.Value.IsCompleted)
-                _inFlight.TryRemove(new KeyValuePair<string, Lazy<Task<IReadOnlyList<AppleMusicCatalogTrack>>>>(key, load));
+            _ = task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
         }
     }
 
-    private async Task<IReadOnlyList<AppleMusicCatalogTrack>> LoadAsync(string key, string artist, string album)
+    private async Task<IReadOnlyList<AppleMusicCatalogTrack>> LoadAsync(
+        string key, string artist, string album, Lazy<Task<IReadOnlyList<AppleMusicCatalogTrack>>> self)
     {
-        var tracks = await FetchAsync(artist, album);
-        cache.Set(key, tracks, new MemoryCacheEntryOptions
+        try
         {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, options.Value.AppleMusicApiSearchCacheMinutes)),
-        });
-        return tracks;
+            var tracks = await FetchAsync(artist, album).ConfigureAwait(false);
+            cache.Set(key, tracks, new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, options.Value.AppleMusicApiSearchCacheMinutes)),
+            });
+            return tracks;
+        }
+        finally
+        {
+            _inFlight.TryRemove(new KeyValuePair<string, Lazy<Task<IReadOnlyList<AppleMusicCatalogTrack>>>>(key, self));
+        }
     }
 
     private async Task<IReadOnlyList<AppleMusicCatalogTrack>> FetchAsync(string artist, string album)

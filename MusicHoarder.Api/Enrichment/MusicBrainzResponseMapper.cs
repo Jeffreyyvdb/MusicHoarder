@@ -146,8 +146,12 @@ internal static class MusicBrainzResponseMapper
         var catalogNumber = r.LabelInfo?
             .Select(li => li.CatalogNumber)
             .FirstOrDefault(c => !string.IsNullOrWhiteSpace(c));
-        var releaseGenre = BuildGenre(r.Genres)
+        var releaseGroupGenre = BuildGenre(releaseGroup?.Genres)
+            ?? BuildGenre(releaseGroup?.Tags?.Where(t => t.Name is not null && KnownGenres.Contains(t.Name)).ToList());
+        var releaseGenre = releaseGroupGenre
+            ?? BuildGenre(r.Genres)
             ?? BuildGenre(r.Tags?.Where(t => t.Name is not null && KnownGenres.Contains(t.Name)).ToList());
+        var releaseId = string.IsNullOrWhiteSpace(r.Id) ? null : r.Id;
         var barcode = string.IsNullOrWhiteSpace(r.Barcode) ? null : r.Barcode;
         var isCompilation = secondaryTypes.Contains("compilation");
 
@@ -175,7 +179,7 @@ internal static class MusicBrainzResponseMapper
                     Title: rec.Title ?? track.Title ?? string.Empty,
                     Artist: BuildArtistCredit(credit),
                     AlbumArtist: BuildLeadArtist(credit),
-                    ReleaseId: r.Id,
+                    ReleaseId: releaseId,
                     ReleaseTitle: r.Title,
                     Year: year,
                     Isrc: rec.Isrcs is { Count: > 0 } ? rec.Isrcs[0] : null,

@@ -139,6 +139,84 @@ public sealed class MusicBrainzAlbumIndexTests
     }
 
     [Fact]
+    public async Task CancelledCaller_DoesNotLeakInFlightEntryOrReplayStaleFault()
+    {
+        // Default TCS runs continuations synchronously so SetException completes LoadAndCleanupAsync's
+        // finally block deterministically before the retry call below.
+        var firstGate = new TaskCompletionSource<IReadOnlyList<MusicBrainzRecording>?>();
+        var call = 0;
+        var svc = new StubMbService
+        {
+            ReleaseRecordingsAsync = (_, _) =>
+            {
+                call++;
+                return call == 1
+                    ? firstGate.Task
+                    : Task.FromResult<IReadOnlyList<MusicBrainzRecording>?>(
+                        [Rec("rec-1", "Track One", "Artist", "rel-1", "Album", 200_000)]);
+            },
+        };
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var index = new MusicBrainzAlbumIndex(svc, cache, NullLogger<MusicBrainzAlbumIndex>.Instance);
+        index.NoteAlbumRelease("Artist", "Album", "rel-1");
+
+        using var cts = new CancellationTokenSource();
+        var cancelledTask = index.GetRecordingsAsync("Artist", "Album", cts.Token);
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledTask);
+
+        // The abandoned first fetch later faults with a rate limit; _inFlight must still be cleaned up
+        // so the next caller retries cleanly rather than replaying the stale fault.
+        firstGate.SetException(new ProviderRateLimitedException(TimeSpan.FromSeconds(2)));
+
+        var retry = await index.GetRecordingsAsync("Artist", "Album");
+        Assert.Single(retry);
+        Assert.Equal(2, svc.ReleaseRecordingCalls);
+    }
+
+    [Fact]
+    public async Task AlbumMismatchAndPathGuessedAlbum_AreNeverPinnedInAlbumIndex()
+    {
+        var svc = new StubMbService
+        {
+            Search = (_, title, _) =>
+            [
+                // Returns a Greatest Hits compilation rather than the tagged album.
+                Rec("rec-gh", title, "Artist", "rel-greatest-hits", "Greatest Hits", 200_000),
+            ],
+            ReleaseRecordings = _ =>
+            [
+                Rec("rec-gh", "Track Two", "Artist", "rel-greatest-hits", "Greatest Hits", 200_000),
+            ],
+        };
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var index = new MusicBrainzAlbumIndex(svc, cache, NullLogger<MusicBrainzAlbumIndex>.Instance);
+        var provider = CreateProvider(svc, index);
+
+        // Track 1 has album_mismatch ("Greatest Hits" vs "Studio Album"): must not pin rel-greatest-hits.
+        await provider.TryEnrichAsync(Song("Artist", "Studio Album", "Track One", 200));
+        await provider.TryEnrichAsync(Song("Artist", "Studio Album", "Track Two", 200));
+        Assert.Equal(0, svc.ReleaseRecordingCalls);
+        Assert.Equal(2, svc.SearchCalls);
+
+        // File with embedded Artist+Title tags but blank Album sitting under /source/Artist/Downloads/:
+        // AlbumFromPath is true, so "Downloads" must never pin or query the album index.
+        var pathAlbumSong1 = Song("Artist", "", "Loose One", 200);
+        pathAlbumSong1.Album = null;
+        pathAlbumSong1.SourcePath = "/source/Artist/Downloads/01 - Loose One.flac";
+        var pathAlbumSong2 = Song("Artist", "", "Loose Two", 200);
+        pathAlbumSong2.Album = null;
+        pathAlbumSong2.SourcePath = "/source/Artist/Downloads/02 - Loose Two.flac";
+
+        await provider.TryEnrichAsync(pathAlbumSong1);
+        await provider.TryEnrichAsync(pathAlbumSong2);
+        Assert.Equal(0, svc.ReleaseRecordingCalls);
+        Assert.Equal(4, svc.SearchCalls);
+    }
+
+    [Fact]
     public async Task LookupReleaseRecordingsAsync_MapsReleaseGroupLabelIsrcAndArtistCredits()
     {
         const string json = """
