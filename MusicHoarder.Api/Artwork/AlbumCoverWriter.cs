@@ -115,7 +115,7 @@ public class AlbumCoverWriter(
             ct.ThrowIfCancellationRequested();
 
             if (!destinationVerified
-                && !await RunBlockingIoAsync(() => DestinationNeedsCover(destinationDirectory), ct))
+                && !await Task.Run(() => DestinationNeedsCover(destinationDirectory), ct))
             {
                 return new AlbumCoverWriteResult(false, null);
             }
@@ -187,7 +187,7 @@ public class AlbumCoverWriter(
             }
 
             if (!destinationVerified
-                && !await RunBlockingIoAsync(() => fileSystem.Directory.Exists(destinationDirectory), ct))
+                && !await Task.Run(() => fileSystem.Directory.Exists(destinationDirectory), ct))
             {
                 return new AlbumCoverWriteResult(false, null, Skipped: true);
             }
@@ -204,7 +204,7 @@ public class AlbumCoverWriter(
             }
 
             var newPath = await WriteCoverFileAsync(destinationDirectory, fetched.Cover.Bytes, fetched.Cover.ContentType, ct);
-            await RunBlockingIoAsync(() => RemoveStaleCoverFiles(destinationDirectory, newPath, ct), ct);
+            await Task.Run(() => RemoveStaleCoverFiles(destinationDirectory, newPath, ct), ct);
             return new AlbumCoverWriteResult(true, fetched.Cover.Source, fetched.HadTransientFailure);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -226,13 +226,13 @@ public class AlbumCoverWriter(
     {
         ct.ThrowIfCancellationRequested();
 
-        if (!await RunBlockingIoAsync(() => fileSystem.Directory.Exists(destinationDirectory), ct))
+        if (!await Task.Run(() => fileSystem.Directory.Exists(destinationDirectory), ct))
         {
             return new AlbumCoverWriteResult(false, null, Skipped: true);
         }
 
         var newPath = await WriteCoverFileAsync(destinationDirectory, bytes, contentType, ct);
-        await RunBlockingIoAsync(() => RemoveStaleCoverFiles(destinationDirectory, newPath, ct), ct);
+        await Task.Run(() => RemoveStaleCoverFiles(destinationDirectory, newPath, ct), ct);
         return new AlbumCoverWriteResult(true, "manual");
     }
 
@@ -242,7 +242,7 @@ public class AlbumCoverWriter(
     private async Task<bool> TryWriteFromSourceAsync(
         string destinationDirectory, string sourceAudioPath, CancellationToken ct)
     {
-        var cover = await RunBlockingIoAsync(() => coverArtResolver.Resolve(sourceAudioPath), ct);
+        var cover = await Task.Run(() => coverArtResolver.Resolve(sourceAudioPath), ct);
         if (cover is null)
         {
             return false;
@@ -292,18 +292,6 @@ public class AlbumCoverWriter(
         thumbnails.Prewarm(
             new ResolvedCover { FilePath = coverPath, ContentType = contentType },
             coverPath);
-    }
-
-    private static Task<T> RunBlockingIoAsync<T>(Func<T> action, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        return Task.Run(action, ct);
-    }
-
-    private static Task RunBlockingIoAsync(Action action, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        return Task.Run(action, ct);
     }
 
     // When a replacement cover changes format (e.g. cover.png → cover.jpg), remove the older

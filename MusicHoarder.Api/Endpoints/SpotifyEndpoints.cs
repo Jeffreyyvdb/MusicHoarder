@@ -112,18 +112,7 @@ public static class SpotifyEndpoints
                 if (currentUser.User?.IsAdmin != true)
                     return Results.Ok(new { connected = false, connectedAt = (DateTime?)null, hasCredentials = false, tokenExpired = false, canSaveLikes = false, reconnectNeeded = false, loginExpiresAt = (DateTime?)null, loginExpiresSoon = false });
 
-                var status = await spotifyOAuth.GetStatusAsync(ct);
-                return Results.Ok(new
-                {
-                    connected = status.Connected,
-                    connectedAt = status.ConnectedAt,
-                    hasCredentials = status.HasCredentials,
-                    tokenExpired = status.TokenExpired,
-                    canSaveLikes = status.CanSaveLikes,
-                    reconnectNeeded = status.ReconnectNeeded,
-                    loginExpiresAt = status.LoginExpiresAt,
-                    loginExpiresSoon = status.LoginExpiresSoon,
-                });
+                return Results.Ok(await spotifyOAuth.GetStatusAsync(ct));
             })
             .WithName("SpotifyStatus")
             .WithSummary("Returns the current Spotify connection status.");

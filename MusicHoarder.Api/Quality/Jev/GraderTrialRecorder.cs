@@ -4,23 +4,18 @@ using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Quality.Jev;
 
-/// <summary>Records the incumbent grader's answers for the grader trial while it runs.</summary>
-public interface IGraderTrialRecorder
-{
-    /// <summary>Writes the row when the trial is on. Never throws for a failed write: the trial only observes.</summary>
-    Task RecordAsync(GraderComparisonRun run, CancellationToken ct);
-}
-
 /// <summary>
-/// Writes trial rows in a DB scope of its own, after the grade is saved, so a failed trial write
-/// can neither fail nor roll back the grade it describes.
+/// Records the incumbent grader's answers for the grader trial while it runs. Writes in a DB scope of
+/// its own, after the grade is saved, so a failed trial write can neither fail nor roll back the grade it
+/// describes.
 /// </summary>
 public sealed class GraderTrialRecorder(
     IServiceScopeFactory scopeFactory,
     IOptionsMonitor<JevGradingOptions> options,
     ILogger<GraderTrialRecorder> logger,
-    IDecisionClient? decisionClient = null) : IGraderTrialRecorder
+    IDecisionClient? decisionClient = null)
 {
+    /// <summary>Writes the row when the trial is on. Never throws for a failed write: the trial only observes.</summary>
     public async Task RecordAsync(GraderComparisonRun run, CancellationToken ct)
     {
         try

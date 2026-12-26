@@ -2061,8 +2061,8 @@ public class EnrichmentOrchestratorTests
         IEnrichmentProvider[] providerList,
         IOptions<MusicEnricherOptions>? opts = null,
         ILrcLibService? lrcLibService = null,
-        IGeniusLyricsService? geniusService = null,
-        IAppleMusicLyricsService? appleService = null)
+        ILyricsProvider? geniusService = null,
+        ILyricsProvider? appleService = null)
     {
         opts ??= CreateOptions();
         var scopeFactory = new FixedScopeFactory(db);
@@ -2114,13 +2114,13 @@ public class EnrichmentOrchestratorTests
     private static LyricsFetcher CreateLyricsFetcher(
         IProviderRegistry registry,
         ILrcLibService lrcLibService,
-        IAppleMusicLyricsService appleService,
-        IGeniusLyricsService geniusService) =>
+        ILyricsProvider appleService,
+        ILyricsProvider geniusService) =>
         new(
             [
                 new LrcLibLyricsProvider(lrcLibService),
-                new AppleMusicLyricsProvider(appleService),
-                new GeniusLyricsProvider(geniusService),
+                appleService,
+                geniusService,
             ],
             registry);
 
@@ -2138,8 +2138,10 @@ public class EnrichmentOrchestratorTests
     }
 
     private sealed class StubGeniusService(
-        Func<SongMetadata, Task<LyricsResult?>> handler) : IGeniusLyricsService
+        Func<SongMetadata, Task<LyricsResult?>> handler) : ILyricsProvider
     {
+        public string ModuleId => ProviderModuleIds.LyricsGenius;
+        public bool SupportsSyncedLyrics => false;
         public int CallCount { get; private set; }
 
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
@@ -2150,8 +2152,10 @@ public class EnrichmentOrchestratorTests
     }
 
     private sealed class StubAppleService(
-        Func<SongMetadata, Task<LyricsResult?>> handler) : IAppleMusicLyricsService
+        Func<SongMetadata, Task<LyricsResult?>> handler) : ILyricsProvider
     {
+        public string ModuleId => ProviderModuleIds.LyricsAppleMusic;
+        public bool SupportsSyncedLyrics => true;
         public int CallCount { get; private set; }
 
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)

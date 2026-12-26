@@ -24,7 +24,7 @@ public sealed record TrialPassResult(int Graded, int Failed, int Stale, int Back
 /// </summary>
 public sealed class GraderTrialRunner(
     IServiceScopeFactory scopeFactory,
-    IJevGradingService jev,
+    JevGradingService jev,
     IOwnerLookupService ownerLookup,
     IOptionsMonitor<JevGradingOptions> options,
     ILogger<GraderTrialRunner> logger)

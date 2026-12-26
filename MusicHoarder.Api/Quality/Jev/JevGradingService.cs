@@ -20,25 +20,6 @@ public enum TrialRunStatus
 
 public sealed record TrialRunResult(TrialRunStatus Status, GraderComparisonRun? Run = null);
 
-public interface IJevGradingService
-{
-    /// <summary>
-    /// Grades one song with one decision model and records the answer in the trial table — never in
-    /// <c>SongQualityGrades</c>. With <paramref name="expectedFingerprint"/>, does nothing unless the
-    /// song's dossier still hashes to it (the grade it is paired with must have seen the same input).
-    /// </summary>
-    Task<TrialRunResult> GradeSongAsync(int songId, string model, string? expectedFingerprint, GraderRunSource source, CancellationToken ct = default);
-
-    /// <summary>The album counterpart of <see cref="GradeSongAsync"/>.</summary>
-    Task<TrialRunResult> GradeAlbumAsync(int canonicalAlbumId, string model, string? expectedFingerprint, GraderRunSource source, CancellationToken ct = default);
-
-    /// <summary>
-    /// Asks the chat grader again on the same input, for the stability measure. The answer goes to
-    /// the trial table only; the authoritative grade is not touched.
-    /// </summary>
-    Task<TrialRunResult> RegradeWithIncumbentAsync(GraderSubjectKind kind, int subjectId, string expectedFingerprint, CancellationToken ct = default);
-}
-
 public sealed class JevGradingService(
     IServiceScopeFactory scopeFactory,
     IDecisionClient decisionClient,
@@ -48,8 +29,13 @@ public sealed class JevGradingService(
     IOwnerLookupService ownerLookup,
     IOptionsMonitor<JevGradingOptions> options,
     IOptionsMonitor<QualityGradingOptions> gradingOptions,
-    ILogger<JevGradingService> logger) : IJevGradingService
+    ILogger<JevGradingService> logger)
 {
+    /// <summary>
+    /// Grades one song with one decision model and records the answer in the trial table — never in
+    /// <c>SongQualityGrades</c>. With <paramref name="expectedFingerprint"/>, does nothing unless the
+    /// song's dossier still hashes to it (the grade it is paired with must have seen the same input).
+    /// </summary>
     public async Task<TrialRunResult> GradeSongAsync(
         int songId, string model, string? expectedFingerprint, GraderRunSource source, CancellationToken ct = default)
     {
@@ -78,6 +64,7 @@ public sealed class JevGradingService(
         return new TrialRunResult(TrialRunStatus.Recorded, run);
     }
 
+    /// <summary>The album counterpart of <see cref="GradeSongAsync"/>.</summary>
     public async Task<TrialRunResult> GradeAlbumAsync(
         int canonicalAlbumId, string model, string? expectedFingerprint, GraderRunSource source, CancellationToken ct = default)
     {
@@ -103,6 +90,10 @@ public sealed class JevGradingService(
         return new TrialRunResult(TrialRunStatus.Recorded, run);
     }
 
+    /// <summary>
+    /// Asks the chat grader again on the same input, for the stability measure. The answer goes to
+    /// the trial table only; the authoritative grade is not touched.
+    /// </summary>
     public async Task<TrialRunResult> RegradeWithIncumbentAsync(
         GraderSubjectKind kind, int subjectId, string expectedFingerprint, CancellationToken ct = default)
     {

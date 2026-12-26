@@ -60,21 +60,10 @@ public class TrackSyncState
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    public void MarkSynced(string? fingerprint, int? remoteSongId, int? remoteQualityScore)
+    public void MarkDelivered(
+        TrackSyncStatus status, string? fingerprint, int? remoteSongId, int? remoteQualityScore)
     {
-        Status = TrackSyncStatus.Synced;
-        SyncedFingerprint = fingerprint;
-        RemoteSongId = remoteSongId;
-        RemoteQualityScore = remoteQualityScore;
-        LastError = null;
-        NextAttemptAtUtc = null;
-        Attempts = 0;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void MarkSkippedRemoteBetter(string? fingerprint, int? remoteSongId, int? remoteQualityScore)
-    {
-        Status = TrackSyncStatus.SkippedRemoteBetter;
+        Status = status;
         SyncedFingerprint = fingerprint;
         RemoteSongId = remoteSongId;
         RemoteQualityScore = remoteQualityScore;

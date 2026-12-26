@@ -118,12 +118,6 @@ public sealed class SharedLibraryGrantResolver : ISharedLibraryGrantResolver
         return Expression.Lambda<Func<SongMetadata, bool>>(body, parameter);
     }
 
-    private sealed class ParameterReplacer(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
-    {
-        protected override Expression VisitParameter(ParameterExpression node) =>
-            node == from ? to : base.VisitParameter(node);
-    }
-
     public async Task<SongMetadata?> ResolveSongAsync(MusicHoarderDbContext db, Guid granteeId, int songId, CancellationToken ct)
     {
         var sets = await ResolveAsync(db, granteeId, ct);
