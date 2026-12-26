@@ -102,7 +102,8 @@ public class MusicVideoBackgroundService(
 
     /// <summary>
     /// Re-enqueues rows a restart left mid-fetch. The pinned video id survives on the row (stamped at
-    /// enqueue time when the fetch had an explicit URL), so the retry hits the same video.
+    /// enqueue time when the fetch had an explicit URL), so the retry hits the same video. A
+    /// <see cref="MusicVideoPick.Searched"/> row searches again: its id, if any, is the held file's.
     /// </summary>
     internal async Task ResetStaleFetchingAsync(CancellationToken ct)
     {
@@ -119,7 +120,7 @@ public class MusicVideoBackgroundService(
                 .Where(v => v.Status == MusicVideoStatus.Fetching)
                 .Select(v => new
                 {
-                    v.Id, v.SongId, v.YouTubeVideoId,
+                    v.Id, v.SongId, v.YouTubeVideoId, v.Pick,
                     Deleted = v.Song.DeletedAtUtc != null,
                     LibraryOwners = v.Song.OwnerUserId == WellKnownUsers.OwnerId,
                 })
@@ -148,7 +149,9 @@ public class MusicVideoBackgroundService(
             logger.LogInformation("Re-enqueued {Count} unfinished music video fetch(es) on startup", live.Count);
             foreach (var row in live)
             {
-                var url = row.YouTubeVideoId is null ? null : ImportUrlParser.YouTubeWatchUrl(row.YouTubeVideoId);
+                var url = row.YouTubeVideoId is null || row.Pick == MusicVideoPick.Searched
+                    ? null
+                    : ImportUrlParser.YouTubeWatchUrl(row.YouTubeVideoId);
                 channel.Enqueue(new MusicVideoWorkItem(row.SongId, MusicVideoWorkKind.Fetch, url));
             }
         }

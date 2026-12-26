@@ -43,7 +43,7 @@ public class MusicVideosInsightTests
             Add(db, 5);
             db.SongMusicVideos.AddRange(
                 Video(Add(db, 6), MusicVideoStatus.Ready, MusicVideoPick.Automatic, h.Now.AddDays(-1)),
-                Video(Add(db, 7), MusicVideoStatus.Fetching, MusicVideoPick.Requested),
+                Video(Add(db, 7), MusicVideoStatus.Fetching, MusicVideoPick.Searched),
                 Video(failedVideo, MusicVideoStatus.Failed, MusicVideoPick.Automatic));
             Add(db, 11, s => s.DeletedAtUtc = h.Now);
             Add(db, 12, s => s.EnrichmentStatus = EnrichmentStatus.Pending);

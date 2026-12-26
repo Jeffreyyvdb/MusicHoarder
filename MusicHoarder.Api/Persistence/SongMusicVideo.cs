@@ -30,11 +30,17 @@ public enum MusicVideoSyncSource
 /// <summary>How the video came to be fetched.</summary>
 public enum MusicVideoPick
 {
-    /// <summary>A person asked for it (the picker, a pasted link), or it predates automatic downloads.</summary>
+    /// <summary>A person chose this video (the picker, a pasted link), or it predates automatic downloads.</summary>
     Requested = 0,
 
     /// <summary>The candidate prefetch downloaded it on its own, having judged it the song's real video.</summary>
     Automatic = 1,
+
+    /// <summary>
+    /// A person asked for a search by artist and title. A restart mid-fetch searches again, whatever video
+    /// <see cref="SongMusicVideo.YouTubeVideoId"/> still names.
+    /// </summary>
+    Searched = 2,
 }
 
 /// <summary>

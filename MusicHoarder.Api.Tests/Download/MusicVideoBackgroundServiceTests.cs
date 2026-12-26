@@ -58,6 +58,49 @@ public class MusicVideoBackgroundServiceTests
         Assert.Equal(MusicVideoStatus.Failed, rows[2].Status);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("/videos/1.mp4")]
+    public async Task A_restart_searches_again_when_the_interrupted_fetch_was_a_search(string? heldFile)
+    {
+        await using var db = NewContext();
+        db.Songs.Add(Song(1, WellKnownUsers.OwnerId));
+        db.SongMusicVideos.Add(new SongMusicVideo
+        {
+            SongId = 1, FilePath = heldFile, YouTubeVideoId = "aaaaaaaaaaa",
+            Status = heldFile is null ? MusicVideoStatus.Failed : MusicVideoStatus.Ready,
+        });
+        await db.SaveChangesAsync();
+
+        await MusicVideoFetchQueue.RequestAsync(db, new MusicVideoChannel(), 1, pinnedVideoId: null, default);
+        var afterRestart = new MusicVideoChannel();
+        await Worker(db, afterRestart).ResetStaleFetchingAsync(default);
+
+        Assert.True(afterRestart.Reader.TryRead(out var work));
+        Assert.Null(work.ExplicitUrl);
+        // A held file keeps the id it came from: if the search fails, that file is still the song's video.
+        var row = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        Assert.Equal(heldFile is null ? null : "aaaaaaaaaaa", row.YouTubeVideoId);
+    }
+
+    [Fact]
+    public async Task A_restart_fetches_the_pinned_video_again_over_an_earlier_search()
+    {
+        await using var db = NewContext();
+        db.Songs.Add(Song(1, WellKnownUsers.OwnerId));
+        await db.SaveChangesAsync();
+        var video = await MusicVideoFetchQueue.RequestAsync(db, new MusicVideoChannel(), 1, pinnedVideoId: null, default);
+        video.Status = MusicVideoStatus.Failed;
+        await db.SaveChangesAsync();
+
+        await MusicVideoFetchQueue.RequestAsync(db, new MusicVideoChannel(), 1, "dQw4w9WgXcQ", default);
+        var afterRestart = new MusicVideoChannel();
+        await Worker(db, afterRestart).ResetStaleFetchingAsync(default);
+
+        Assert.True(afterRestart.Reader.TryRead(out var work));
+        Assert.Contains("dQw4w9WgXcQ", work.ExplicitUrl);
+    }
+
     [Fact]
     public async Task Startup_queues_measurements_only_for_live_library_owner_videos()
     {

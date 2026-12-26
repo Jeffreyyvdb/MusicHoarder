@@ -131,7 +131,7 @@ public sealed class MusicVideoDownloadsInsight(
                 new("ready-automatic", "Ready, downloaded automatically",
                     d.Of(MusicVideoStatus.Ready, MusicVideoPick.Automatic), BackgroundTone.Good),
                 new("ready-requested", "Ready, picked by a person",
-                    d.Of(MusicVideoStatus.Ready, MusicVideoPick.Requested), BackgroundTone.Good),
+                    d.Of(MusicVideoStatus.Ready) - d.Of(MusicVideoStatus.Ready, MusicVideoPick.Automatic), BackgroundTone.Good),
                 new("fetching", "Downloading", d.Of(MusicVideoStatus.Fetching), BackgroundTone.Pending),
                 new("failed", "Failed", d.Of(MusicVideoStatus.Failed), BackgroundTone.Bad,
                     "Waits for a person: the automatic download never retries a song that has a row."),
