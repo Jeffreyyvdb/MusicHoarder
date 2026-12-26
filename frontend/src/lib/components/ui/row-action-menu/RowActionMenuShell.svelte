@@ -9,6 +9,8 @@
     icon: Component;
     run: () => void;
     destructive?: boolean;
+    disabled?: boolean;
+    busy?: boolean;
   };
 
   /** The ⋯ trigger's classes, worked out once: what `Button variant="ghost" size="icon"` renders. */
@@ -236,9 +238,12 @@
             {#each group as action (action.label)}
               <DropdownMenu.Item
                 variant={action.destructive ? 'destructive' : 'default'}
+                disabled={action.disabled}
                 onSelect={action.run}
               >
-                <action.icon />
+                <action.icon
+                  class={action.busy ? 'animate-spin motion-reduce:animate-none' : undefined}
+                />
                 {action.label}
               </DropdownMenu.Item>
             {/each}

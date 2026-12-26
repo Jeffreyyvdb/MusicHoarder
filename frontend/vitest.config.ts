@@ -25,7 +25,7 @@ const localMaxWorkers = Math.max(
 );
 
 const SONGS_CLIENT_RE =
-  /\/(?:songs|library-feed|playlists|dedup-queue|inbox-queue-loader|queue-count|async-resource|quality-detail-loader|pipeline-controls|overview-shelves|viewport-fill|search-status-announcer|catalog-page|downloads|offline|offline-sync|track-list-view|artist-portraits\.client)(?:\.svelte(?:\.(?:bench\.)?test)?)\.ts$/;
+  /\/(?:songs|library-feed|playlists|dedup-queue|inbox-queue-loader|queue-count|async-resource|quality-detail-loader|pipeline-controls|overview-shelves|viewport-fill|search-status-announcer|pairing-countdown|catalog-page|downloads|offline|offline-sync|track-list-view|artist-portraits\.client)(?:\.svelte(?:\.(?:bench\.)?test)?)\.ts$/;
 const ARTIST_PORTRAITS_TEST_RE = /\/artist-portraits\.svelte\.test\.ts$/;
 const ARTIST_PORTRAITS_REAL = join(
   import.meta.dirname,

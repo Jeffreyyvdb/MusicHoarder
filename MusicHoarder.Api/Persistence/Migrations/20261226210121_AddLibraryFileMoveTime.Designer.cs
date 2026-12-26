@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226214856_AddCatalogTrackVideos")]
-partial class _20261226214856_AddCatalogTrackVideos
+[Migration("20261226210121_AddLibraryFileMoveTime")]
+partial class _20261226210121_AddLibraryFileMoveTime
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -886,33 +886,6 @@ partial class _20261226214856_AddCatalogTrackVideos
                 b.HasIndex("CanonicalAlbumId", "DiscNumber", "TrackNumber");
 
                 b.ToTable("CanonicalAlbumTracks");
-            });
-
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.CatalogTrackVideo", b =>
-            {
-                b.Property<string>("DeezerTrackId")
-                    .HasMaxLength(19)
-                    .HasColumnType("character varying(19)");
-
-                b.Property<DateTime>("ChosenAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<int?>("DurationMs")
-                    .HasColumnType("integer");
-
-                b.Property<string>("VideoTitle")
-                    .IsRequired()
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<string>("YouTubeVideoId")
-                    .IsRequired()
-                    .HasMaxLength(32)
-                    .HasColumnType("character varying(32)");
-
-                b.HasKey("DeezerTrackId");
-
-                b.ToTable("CatalogTrackVideos");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.ChatConversation", b =>
@@ -1986,6 +1959,9 @@ partial class _20261226214856_AddCatalogTrackVideos
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
 
@@ -2391,6 +2367,9 @@ partial class _20261226214856_AddCatalogTrackVideos
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");
 
@@ -2593,6 +2572,15 @@ partial class _20261226214856_AddCatalogTrackVideos
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RenamedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")

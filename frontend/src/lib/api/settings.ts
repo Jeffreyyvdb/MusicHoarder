@@ -68,6 +68,12 @@ export interface SettingsDownloadsView {
   automaticExplicitUpgrades?: boolean;
 }
 
+/** How paths in the destination folder are written, such as `{albumartist}/{album}/{title}`. */
+export interface SettingsLibraryOutputView {
+  pathTemplate: string;
+  defaultPathTemplate: string;
+}
+
 export interface SettingsResponse {
   paths: SettingsPathsView;
   providers: SettingsProvidersView;
@@ -76,6 +82,8 @@ export interface SettingsResponse {
   lyricsTranscription: SettingsLyricsTranscriptionView;
   lyricsTranslation?: SettingsLyricsTranslationView;
   downloads: SettingsDownloadsView;
+  /** Null with hosted storage, which has no library folder. Absent from a server that predates the setting. */
+  libraryOutput?: SettingsLibraryOutputView | null;
   updatedAtUtc: string | null;
 }
 

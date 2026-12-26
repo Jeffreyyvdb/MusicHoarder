@@ -1,12 +1,21 @@
 <script lang="ts">
-  import { CheckCheck, ListEnd, ListMinus, ListPlus, ListStart, X } from '@lucide/svelte';
+  import {
+    CheckCheck,
+    ListEnd,
+    ListMinus,
+    ListPlus,
+    ListStart,
+    TriangleAlert,
+    X
+  } from '@lucide/svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { selectAllWithFocusHandoff } from '#lib/components/v2/bulk-track-action-bar.ts';
   import {
-    observeBulkBarStickyPad,
-    selectAllWithFocusHandoff
-  } from '#lib/components/v2/bulk-track-action-bar.ts';
-  import { captureBannerDismissHandoff, type FocusTargetCandidate } from '#lib/focus-handoff.ts';
+    activeMenuContainer,
+    captureBannerDismissHandoff,
+    type FocusTargetCandidate
+  } from '#lib/focus-handoff.ts';
   import { queueSongs } from '#lib/queue/queue-actions.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { titleOf } from '#lib/track-list-view.svelte.ts';
@@ -32,12 +41,8 @@
   let clearBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let playlistOpen = $state(false);
 
-  $effect(() => {
-    if (!selection.active || !barEl) return;
-    return observeBulkBarStickyPad(barEl);
-  });
-
   const selectedCount = $derived(selection.count);
+  const isCapped = $derived(selection.atLimit && totalCount > selection.maxSelection);
   const playableSongs = $derived(
     selection.selectedSongs.filter((song) => offlineStore.canPlay(song.id))
   );
@@ -66,7 +71,7 @@
     const checkbox = document.activeElement?.closest('[role="checkbox"]');
     const row = checkbox?.parentElement?.querySelector<HTMLElement>('[data-row-main]');
     const handoff = captureBannerDismissHandoff({
-      containers: [barEl, checkbox],
+      containers: [barEl, checkbox, activeMenuContainer()],
       fallbacks: [row, fallbackFocus],
       fallbackToMain: true
     });
@@ -76,6 +81,11 @@
   function handleClear(): void {
     handoffOnDismiss();
     selection.clear();
+  }
+
+  function handlePlaylistComplete(): void {
+    handoffOnDismiss();
+    selection.clear({ silent: true });
   }
 
   function handleSelectAll(): void {
@@ -128,9 +138,9 @@
     role="toolbar"
     aria-label="Track selection actions"
     data-mh-bulk-action-bar=""
-    class="mh-glass mh-chrome border-control-border fixed inset-x-3 bottom-[calc(var(--mh-content-pad,80px))] z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_12px_32px_rgb(0_0_0/0.24)] md:inset-x-6 md:bottom-[max(1rem,var(--mh-content-pad,0px))] md:px-4"
+    class="border-border bg-card mb-(--mh-content-pad) flex w-full shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 md:px-6"
   >
-    <div class="flex min-w-0 items-center gap-1.5">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
       <Button
         bind:ref={dismissBtn}
         variant="ghost"
@@ -145,11 +155,22 @@
       <span class="text-subheadline truncate font-semibold tabular-nums md:text-sm">
         {#if selectedCount === 0}
           Select tracks
+        {:else if isCapped}
+          {selectedCount.toLocaleString()} of {totalCount.toLocaleString()} selected
         {:else}
           {selectedCount.toLocaleString()} selected
         {/if}
       </span>
-      {#if totalCount > 0 && !selection.allSelected}
+      {#if isCapped}
+        <span
+          data-mh-selection-cap=""
+          class="text-warning-text inline-flex shrink-0 items-center gap-1 text-xs font-medium tabular-nums"
+        >
+          <TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{selection.maxSelection.toLocaleString()}-track batch limit</span>
+        </span>
+      {/if}
+      {#if totalCount > 0 && !selection.allSelected && !selection.atLimit}
         <Button
           bind:ref={selectAllBtn}
           variant="ghost"
@@ -250,6 +271,7 @@
       bind:open={playlistOpen}
       songIds={selection.selectedSongIds}
       label={playlistLabel}
+      onComplete={handlePlaylistComplete}
     />
   {/snippet}
 </LazyOverlay>

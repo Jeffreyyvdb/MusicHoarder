@@ -171,7 +171,8 @@ public static class AlbumsEndpoints
         ZipDownloadConcurrencyGate? zipGate = null,
         string? genre = null,
         string? decade = null,
-        string? format = null)
+        string? format = null,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -226,7 +227,8 @@ public static class AlbumsEndpoints
             "album",
             options.Value,
             zipGate,
-            ct);
+            ct,
+            preflight: preflight);
     }
 
     private sealed record AlbumDownloadSong(
