@@ -67,7 +67,7 @@
     "svelte": "^5.61.1",
     "svelte-check": "^4.8.1",
     "tailwindcss": "^4.3.5",
-    "tsrs": "0.25.0-ts7.1.0-beta",
+    "tsrs": "7.1.0",
     "tw-animate-css": "^1.5.0",
     "typescript": "^6.0.3",
     "vite": "^8.4.4",

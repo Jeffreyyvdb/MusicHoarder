@@ -225,7 +225,6 @@ public class QualityAggregationPostgresTests
         Assert.Single(rawResponseQueries);
         Assert.Equal(3, rawResponseQueries[0].RowsRead);
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("CanonicalAlbums", StringComparison.Ordinal));
-        Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("GraderComparisonRuns", StringComparison.Ordinal));
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("\"B0\"", StringComparison.Ordinal));
 
         // 3. QualityGradingInsight.DescribeAsync must transfer bounded rows and only fetch RawResponseJson for MaybeBlank (2 rows).
@@ -458,12 +457,6 @@ public class QualityAggregationPostgresTests
         {
             CanonicalAlbumId = a1.Id, OwnerUserId = Owner.Id, Score = 88, Verdict = SongQualityVerdict.Good,
             GradedAtUtc = Now.AddDays(-1),
-        });
-        db.GraderComparisonRuns.Add(new GraderComparisonRun
-        {
-            OwnerUserId = Owner.Id, SubjectKind = GraderSubjectKind.Song, SubjectId = songs[0].Id,
-            Arm = GraderArm.Decision, Model = "shadow/model",
-            InputFingerprint = "fp", CreatedAtUtc = Now.AddDays(-2),
         });
         await db.SaveChangesAsync();
     }

@@ -237,8 +237,8 @@ public static class QualityGradingPrompt
         return new GradingResult(score ?? 0, verdict, summary, issues);
     }
 
-    /// <summary>A verdict word ("good", "Wrong "…) as a verdict; null when it is not one. Shared with the grader trial.</summary>
-    internal static SongQualityVerdict? ParseVerdictWord(string? raw) => raw?.Trim().ToLowerInvariant() switch
+    /// <summary>A verdict word ("good", "Wrong "…) as a verdict; null when it is not one.</summary>
+    private static SongQualityVerdict? ParseVerdictWord(string? raw) => raw?.Trim().ToLowerInvariant() switch
     {
         "excellent" => SongQualityVerdict.Excellent,
         "good" => SongQualityVerdict.Good,
