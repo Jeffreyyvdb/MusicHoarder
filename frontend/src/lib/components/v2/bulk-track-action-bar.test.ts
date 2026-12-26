@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render } from 'svelte/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiSong } from '#lib/api/songs.ts';
 import {
   BULK_BAR_CONTENT_ROOT_SELECTOR,
   BULK_BAR_STICKY_PAD_PROPERTY,
@@ -9,21 +10,48 @@ import {
   observeBulkBarStickyPad,
   selectAllWithFocusHandoff
 } from '#lib/components/v2/bulk-track-action-bar.ts';
-import type { TrackSelection } from '#lib/track-selection.svelte.ts';
+import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+import { createTrackListView } from '#lib/track-list-view.svelte.ts';
+import {
+  createTrackSelection,
+  MAX_TRACK_SELECTION,
+  type TrackSelection
+} from '#lib/track-selection.svelte.ts';
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/state', () => ({ updated: { current: false } }));
+vi.mock('$app/navigation', () => ({
+  goto: vi.fn(),
+  beforeNavigate: vi.fn(),
+  afterNavigate: vi.fn()
+}));
+vi.mock('$app/state', () => ({
+  page: { url: new URL('http://localhost/library'), data: {} },
+  updated: { current: false }
+}));
 
-const { default: BulkTrackActionBar } = await import('./BulkTrackActionBar.svelte');
+import BulkTrackActionBar from './BulkTrackActionBar.svelte';
+import TrackList from '#lib/components/file-browser/TrackList.svelte';
+
+function makeSong(id: number): ApiSong {
+  return {
+    id,
+    title: `Track ${id}`,
+    artist: 'Artist',
+    album: 'Album',
+    fileName: `Track ${id}.flac`,
+    durationSeconds: 180
+  } as ApiSong;
+}
 
 function createSelectionStub(overrides: Partial<TrackSelection> = {}): TrackSelection {
   return {
     count: 2,
     active: true,
     allSelected: false,
+    atLimit: false,
     selectedSongs: [],
     selectedSongIds: [1, 2],
-    maxSelection: 1000,
+    maxSelection: MAX_TRACK_SELECTION,
     isSelected: () => false,
     enterMode: vi.fn(),
     toggleMode: vi.fn(),
@@ -77,23 +105,69 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('BulkTrackActionBar surface markup', () => {
-  it('renders mh-glass, mh-chrome, and border-control-border without border-border/80', () => {
-    const html = render(BulkTrackActionBar, {
-      props: {
-        selection: createSelectionStub({ active: true, count: 2, allSelected: false }),
-        totalCount: 10
-      }
-    }).body;
+describe('BulkTrackActionBar docked cap state', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(liveAnnouncer, 'announce').mockImplementation(() => true);
+  });
 
-    const toolbarMatch = html.match(/<div\b[^>]*data-mh-bulk-action-bar=""[^>]*>/);
+  it('renders docked in flow with explicit cap notice when selection is capped below totalCount', () => {
+    const songs = Array.from({ length: 1500 }, (_, i) => makeSong(i + 1));
+    const selection = createTrackSelection({ tracks: () => songs });
+    selection.selectAll();
+
+    const { body } = render(BulkTrackActionBar, {
+      props: {
+        selection,
+        totalCount: songs.length
+      }
+    });
+
+    const toolbarMatch = body.match(/<div\b[^>]*data-mh-bulk-action-bar[^>]*>/);
     expect(toolbarMatch).not.toBeNull();
-    const toolbarTag = toolbarMatch?.[0] ?? '';
-    expect(toolbarTag).toContain('mh-glass');
-    expect(toolbarTag).toContain('mh-chrome');
-    expect(toolbarTag).toContain('border-control-border');
-    expect(toolbarTag).not.toContain('border-border/80');
-    expect(html).toContain('Select all');
+    expect(toolbarMatch?.[0]).not.toContain('fixed ');
+    expect(toolbarMatch?.[0]).toContain('shrink-0');
+    expect(body).toContain('1,000 of 1,500 selected');
+    expect(body).toContain('data-mh-selection-cap');
+    expect(body).toContain(`${MAX_TRACK_SELECTION.toLocaleString()}-track batch limit`);
+    expect(body).not.toContain('Select all');
+    expect(body).toContain('Clear');
+  });
+
+  it('omits cap notice when totalCount does not exceed maxSelection', () => {
+    const songs = Array.from({ length: MAX_TRACK_SELECTION }, (_, i) => makeSong(i + 1));
+    const selection = createTrackSelection({ tracks: () => songs });
+    selection.selectAll();
+
+    const { body } = render(BulkTrackActionBar, {
+      props: {
+        selection,
+        totalCount: songs.length
+      }
+    });
+
+    expect(body).toContain('1,000 selected');
+    expect(body).not.toContain('data-mh-selection-cap');
+    expect(body).not.toContain('batch limit');
+    expect(body).not.toContain('Select all');
+    expect(body).toContain('Clear');
+  });
+
+  it('shows Select all when selection is partial and below the cap', () => {
+    const songs = Array.from({ length: 1500 }, (_, i) => makeSong(i + 1));
+    const selection = createTrackSelection({ tracks: () => songs });
+    selection.toggle(1, 0);
+
+    const { body } = render(BulkTrackActionBar, {
+      props: {
+        selection,
+        totalCount: songs.length
+      }
+    });
+
+    expect(body).toContain('1 selected');
+    expect(body).not.toContain('data-mh-selection-cap');
+    expect(body).toContain('Select all');
   });
 
   it('renders Clear button when all tracks are selected and hides toolbar when inactive', () => {
@@ -113,6 +187,70 @@ describe('BulkTrackActionBar surface markup', () => {
       }
     }).body;
     expect(inactiveHtml).not.toContain('data-mh-bulk-action-bar');
+  });
+});
+
+describe('TrackList header checkbox cap state', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(liveAnnouncer, 'announce').mockImplementation(() => true);
+  });
+
+  it('renders header checkbox as indeterminate (aria-checked="mixed") when capped on >1,000 tracks', () => {
+    const songs = Array.from({ length: 1500 }, (_, i) => makeSong(i + 1));
+    const view = createTrackListView({
+      songs: () => songs,
+      searchQuery: () => '',
+      chips: () => [],
+      onChipsChange: () => {}
+    });
+    const selection = createTrackSelection({ tracks: () => view.sorted });
+    selection.selectAll();
+
+    const { body } = render(TrackList, {
+      props: {
+        view,
+        playbackSource: { label: 'My tracks', href: '/library' },
+        isLoading: false,
+        selection,
+        onSelect: () => {}
+      }
+    });
+
+    const checkboxMatch = body.match(
+      /<button\b[^>]*role="checkbox"[^>]*aria-label="Select all tracks"[^>]*>/
+    );
+    expect(checkboxMatch).not.toBeNull();
+    expect(checkboxMatch?.[0]).toContain('aria-checked="mixed"');
+    expect(body).toContain('data-mh-no-clearance');
+  });
+
+  it('renders header checkbox as checked (aria-checked="true") when all tracks of a <=1,000 list are selected', () => {
+    const songs = Array.from({ length: 5 }, (_, i) => makeSong(i + 1));
+    const view = createTrackListView({
+      songs: () => songs,
+      searchQuery: () => '',
+      chips: () => [],
+      onChipsChange: () => {}
+    });
+    const selection = createTrackSelection({ tracks: () => view.sorted });
+    selection.selectAll();
+
+    const { body } = render(TrackList, {
+      props: {
+        view,
+        playbackSource: { label: 'My tracks', href: '/library' },
+        isLoading: false,
+        selection,
+        onSelect: () => {}
+      }
+    });
+
+    const checkboxMatch = body.match(
+      /<button\b[^>]*role="checkbox"[^>]*aria-label="Select all tracks"[^>]*>/
+    );
+    expect(checkboxMatch).not.toBeNull();
+    expect(checkboxMatch?.[0]).toContain('aria-checked="true"');
   });
 });
 
