@@ -6,8 +6,7 @@ namespace MusicHoarder.Api.Quality;
 
 /// <summary>
 /// The stable hash of a grading dossier that a grade stores as its <c>InputFingerprint</c>. One
-/// implementation for the song grader, the album grader and the grader trial, which pairs arms on it:
-/// two copies that drifted would pair nothing.
+/// implementation for the song grader and the album grader.
 /// </summary>
 public static class DossierFingerprint
 {

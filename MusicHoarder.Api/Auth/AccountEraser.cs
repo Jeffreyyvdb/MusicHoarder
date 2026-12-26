@@ -98,8 +98,6 @@ public sealed class AccountEraser(
         Delete<DirectoryPreference>(u => x => x.OwnerUserId == u.Id),
         Delete<SongQualityGrade>(u => x => x.OwnerUserId == u.Id),
         Delete<CanonicalAlbumQualityGrade>(u => x => x.OwnerUserId == u.Id),
-        Delete<GraderComparisonRun>(u => x => x.OwnerUserId == u.Id),
-        Delete<GraderTrialLabel>(u => x => x.OwnerUserId == u.Id),
         Delete<EnrichmentSnapshot>(u => x => x.OwnerUserId == u.Id),
         Delete<IngestRun>(u => x => x.OwnerUserId == u.Id),
         Delete<LibraryWriteEvent>(u => x => x.OwnerUserId == u.Id),
