@@ -68,11 +68,11 @@
 </script>
 
 <script lang="ts">
+  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { albumGradeAnnouncement, albumProviderMatchAnnouncement } from '#lib/announcements.ts';
   import {
     Check,
-    CheckSquare,
     ChevronRight,
     CircleCheck,
     Clock,
@@ -543,15 +543,6 @@
     untrack(() => selection.clear({ silent: true }));
   });
 
-  function toggleSelectionMode() {
-    if (selection.active) {
-      bulkBar?.handoffOnDismiss();
-      selection.clear();
-    } else {
-      selection.enterMode();
-    }
-  }
-
   /** `H` toggles hiding missing tracks — page-scoped, guarded by single-key shortcut prefs. */
   function onKeydown(e: KeyboardEvent) {
     if (selection.handleKeydown(e)) return;
@@ -916,27 +907,7 @@
     >
       {#snippet actions()}
         {#if ownedTracks.length > 0}
-          {#if compact}
-            <Button
-              variant={selection.active ? 'secondary' : 'ghost'}
-              size="sm"
-              onclick={toggleSelectionMode}
-              class="h-9 rounded-full px-3 text-xs font-medium"
-            >
-              {selection.active ? 'Done' : 'Select'}
-            </Button>
-          {:else}
-            <Button
-              variant={selection.active ? 'secondary' : 'ghost'}
-              size="icon"
-              aria-pressed={selection.active}
-              aria-label="Select tracks"
-              title="Select tracks"
-              onclick={toggleSelectionMode}
-            >
-              <CheckSquare />
-            </Button>
-          {/if}
+          <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
         {/if}
         {@render albumMenu()}
       {/snippet}
