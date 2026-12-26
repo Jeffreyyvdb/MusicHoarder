@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, HardDrive, RefreshCw } from '@lucide/svelte';
+  import { HardDrive, RefreshCw } from '@lucide/svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PaginationControls from '#lib/components/spotify/PaginationControls.svelte';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -9,6 +9,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
+  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
   import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import {
     deleteUnusedFiles,
@@ -275,18 +276,12 @@
                   {unusedFileDetails(file)}
                 </span>
                 {#snippet trailing()}
-                  <span
-                    class={cn(
-                      'ml-3 flex size-6 items-center justify-center rounded-full border md:size-5',
-                      chosen ? 'bg-primary border-primary text-primary-foreground' : 'border-input'
-                    )}
-                    aria-hidden="true"
-                  >
-                    <Check
-                      class={cn('size-4 md:size-3.5', !chosen && 'invisible')}
-                      strokeWidth={3}
-                    />
-                  </span>
+                  <SelectionCheckbox
+                    variant="circular"
+                    checked={chosen}
+                    class="ml-3 size-6 md:size-5"
+                    iconClass="size-4 md:size-3.5"
+                  />
                 {/snippet}
               </GroupedList.Row>
             {/each}

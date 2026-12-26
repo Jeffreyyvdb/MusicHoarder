@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, type AtRule, type Container, type Rule } from 'postcss';
 import { describe, expect, it } from 'vitest';
@@ -542,4 +542,61 @@ describe('interactive primary and destructive tint contrast (WCAG 2.2 SC 1.4.3)'
       }
     }
   );
+});
+
+const componentsDir = resolve(here, 'components');
+const FORBIDDEN_CONTROL_BORDER_TOKENS = [
+  { name: 'border-input', pattern: /\bborder-input\b/ },
+  { name: 'border-muted-foreground/50', pattern: /\bborder-muted-foreground\/50\b/ }
+] as const;
+
+function collectProductionComponentFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectProductionComponentFiles(fullPath));
+    } else if (
+      (entry.name.endsWith('.svelte') || entry.name.endsWith('.ts')) &&
+      !entry.name.includes('.test.')
+    ) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+describe('production component control border token discipline (WCAG 2.2 SC 1.4.11)', () => {
+  it('forbids border-input and border-muted-foreground/50 in production component files', () => {
+    const violations: string[] = [];
+    for (const file of collectProductionComponentFiles(componentsDir)) {
+      const source = readFileSync(file, 'utf8');
+      const rel = relative(componentsDir, file);
+      for (const { name, pattern } of FORBIDDEN_CONTROL_BORDER_TOKENS) {
+        if (pattern.test(source)) {
+          violations.push(`${rel}: uses forbidden low-contrast token "${name}"`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('backs shared form control and selection checkbox primitives with --control-border', () => {
+    const selectionCheckbox = readFileSync(
+      join(componentsDir, 'ui/selection-checkbox/selection-checkbox.svelte'),
+      'utf8'
+    );
+    expect(selectionCheckbox).toContain('border-control-border');
+    expect(selectionCheckbox).toContain('aria-hidden="true"');
+
+    const nativeSelect = readFileSync(join(componentsDir, 'ui/native-select/index.ts'), 'utf8');
+    expect(nativeSelect).toContain('bg-input');
+    expect(nativeSelect).toContain('border-control-border');
+    expect(nativeSelect).toContain('focus-ring');
+
+    const inputPrimitive = readFileSync(join(componentsDir, 'ui/input/input.svelte'), 'utf8');
+    expect(inputPrimitive).toContain('bg-input');
+    expect(inputPrimitive).toContain('border-control-border');
+    expect(inputPrimitive).toContain('focus-ring');
+  });
 });

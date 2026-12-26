@@ -72,7 +72,6 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { albumGradeAnnouncement, albumProviderMatchAnnouncement } from '#lib/announcements.ts';
   import {
-    Check,
     ChevronRight,
     CircleCheck,
     Clock,
@@ -100,6 +99,7 @@
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
@@ -1099,19 +1099,7 @@
                 class="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
                 {#if selecting}
-                  <span
-                    aria-hidden="true"
-                    class={cn(
-                      'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 bg-transparent'
-                    )}
-                  >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" />
-                    {/if}
-                  </span>
+                  <SelectionCheckbox variant="circular" checked={isChecked} />
                 {/if}
                 <span
                   class="text-body text-muted-foreground grid w-8 shrink-0 place-items-center tabular-nums"
@@ -1252,20 +1240,10 @@
               ownedTracks.length === 0 && 'opacity-40'
             )}
           >
-            <span
-              class={cn(
-                'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                selection.allSelected || selection.count > 0
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-              )}
-            >
-              {#if selection.allSelected}
-                <Check class="size-3 stroke-[3]" aria-hidden="true" />
-              {:else if selection.count > 0}
-                <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
-              {/if}
-            </span>
+            <SelectionCheckbox
+              checked={selection.allSelected}
+              indeterminate={!selection.allSelected && selection.count > 0}
+            />
           </button>
           <span class="text-right">#</span>
           <span>Title</span>
@@ -1324,18 +1302,7 @@
                       : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
                   )}
                 >
-                  <span
-                    class={cn(
-                      'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-                    )}
-                  >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" aria-hidden="true" />
-                    {/if}
-                  </span>
+                  <SelectionCheckbox checked={isChecked} />
                 </button>
                 <span
                   class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
