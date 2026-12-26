@@ -14,7 +14,10 @@ import android.view.View;
 import android.widget.RemoteViews;
 import androidx.annotation.Nullable;
 import java.io.File;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** What the two widgets look like and what their taps do, drawn from the stored documents. */
 final class WidgetViews {
@@ -23,14 +26,23 @@ final class WidgetViews {
     static final String EXTRA_ACTION = "mh.widget";
     static final String ACTION_COMMAND = "com.musichoarder.nativeaudio.WIDGET_COMMAND";
     static final String EXTRA_COMMAND = "command";
+    static final int SHELF_ART_PX = 160;
 
     private static final int[] CELLS = { R.id.mh_lp_cell0, R.id.mh_lp_cell1, R.id.mh_lp_cell2, R.id.mh_lp_cell3 };
     private static final int[] COVERS = { R.id.mh_lp_cover0, R.id.mh_lp_cover1, R.id.mh_lp_cover2, R.id.mh_lp_cover3 };
     private static final int[] TITLES = { R.id.mh_lp_title0, R.id.mh_lp_title1, R.id.mh_lp_title2, R.id.mh_lp_title3 };
 
+    /** Package-private counter for tests to verify single-decode reuse per render pass. */
+    static final AtomicInteger DECODE_COUNT = new AtomicInteger(0);
+
     private WidgetViews() {}
 
     static RemoteViews nowPlaying(Context context, WidgetStore store, WidgetSnapshot.NowPlaying now, boolean wide) {
+        Bitmap cover = now.isNothing() ? null : cover(store, now.art, WidgetPublisher.ART_PX);
+        return nowPlaying(context, now, cover, wide);
+    }
+
+    static RemoteViews nowPlaying(Context context, WidgetSnapshot.NowPlaying now, @Nullable Bitmap cover, boolean wide) {
         RemoteViews views = new RemoteViews(context.getPackageName(), wide ? R.layout.mh_widget_now_playing_wide : R.layout.mh_widget_now_playing_small);
         views.setImageViewResource(R.id.mh_np_icon, context.getApplicationInfo().icon);
         WidgetSnapshot.Transport transport = now.transport;
@@ -50,7 +62,6 @@ final class WidgetViews {
 
         views.setTextViewText(R.id.mh_np_title, now.title);
         views.setTextViewText(R.id.mh_np_artist, now.artist);
-        Bitmap cover = cover(store, now.art, WidgetPublisher.ART_PX);
         if (cover != null) views.setImageViewBitmap(R.id.mh_np_cover, cover);
         else views.setImageViewResource(R.id.mh_np_cover, R.drawable.mh_widget_cover_placeholder);
 
@@ -74,6 +85,29 @@ final class WidgetViews {
     }
 
     static RemoteViews lastPlayed(Context context, WidgetStore store, List<WidgetSnapshot.ShelfItem> shelf, boolean tall) {
+        return lastPlayed(context, shelf, shelfCovers(store, shelf), tall);
+    }
+
+    /** Decodes and rounds each distinct cover in {@code shelf} once for reuse across responsive sizes. */
+    static Bitmap[] shelfCovers(WidgetStore store, List<WidgetSnapshot.ShelfItem> shelf) {
+        int count = Math.min(CELLS.length, shelf.size());
+        Bitmap[] covers = new Bitmap[count];
+        Map<String, Bitmap> decoded = new HashMap<>();
+        for (int i = 0; i < count; i++) {
+            String art = shelf.get(i).art;
+            if (art == null) continue;
+            if (decoded.containsKey(art)) {
+                covers[i] = decoded.get(art);
+            } else {
+                Bitmap bitmap = cover(store, art, SHELF_ART_PX);
+                decoded.put(art, bitmap);
+                covers[i] = bitmap;
+            }
+        }
+        return covers;
+    }
+
+    static RemoteViews lastPlayed(Context context, List<WidgetSnapshot.ShelfItem> shelf, Bitmap[] covers, boolean tall) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.mh_widget_last_played);
         views.setOnClickPendingIntent(R.id.mh_lp_root, launch(context, null));
         boolean any = !shelf.isEmpty();
@@ -84,7 +118,7 @@ final class WidgetViews {
             views.setViewVisibility(CELLS[i], present ? View.VISIBLE : View.INVISIBLE);
             if (!present) continue;
             WidgetSnapshot.ShelfItem item = shelf.get(i);
-            Bitmap cover = cover(store, item.art, 160);
+            Bitmap cover = i < covers.length ? covers[i] : null;
             if (cover != null) views.setImageViewBitmap(COVERS[i], cover);
             else views.setImageViewResource(COVERS[i], R.drawable.mh_widget_cover_placeholder);
             views.setTextViewText(TITLES[i], item.title);
@@ -96,12 +130,13 @@ final class WidgetViews {
 
     /** A cover as a square with rounded corners, or null when its file is not there (yet). */
     @Nullable
-    private static Bitmap cover(WidgetStore store, @Nullable String name, int px) {
+    static Bitmap cover(WidgetStore store, @Nullable String name, int px) {
         File file = store.artFile(name);
         if (file == null || !file.isFile()) return null;
+        DECODE_COUNT.incrementAndGet();
         Bitmap source = BitmapFactory.decodeFile(file.getPath());
         if (source == null) return null;
-        Bitmap square = source.getWidth() == px ? source : Bitmap.createScaledBitmap(source, px, px, true);
+        Bitmap square = source.getWidth() == px && source.getHeight() == px ? source : Bitmap.createScaledBitmap(source, px, px, true);
         Bitmap rounded = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(rounded);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -109,6 +144,8 @@ final class WidgetViews {
         canvas.drawRoundRect(new RectF(0, 0, px, px), radius, radius, paint);
         paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
         canvas.drawBitmap(square, 0, 0, paint);
+        if (square != source) square.recycle();
+        source.recycle();
         return rounded;
     }
 
