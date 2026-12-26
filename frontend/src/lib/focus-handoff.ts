@@ -221,6 +221,12 @@ export type BannerDismissHandoff = FocusHandoff & {
   complete(): Promise<HTMLElement | null>;
 };
 
+function mainContentCandidate(): HTMLElement | null {
+  return typeof document !== 'undefined'
+    ? document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
+    : null;
+}
+
 /**
  * Captures focus inside a dismissible banner, preview bar, or tip card before unmounting it and
  * hands focus to ordered fallback candidates (defaulting to `#mh-content` for page-level banners).
@@ -234,17 +240,88 @@ export function captureBannerDismissHandoff(
   function complete(): Promise<HTMLElement | null> {
     const candidates: FocusTargetCandidate[] = [...(options.fallbacks ?? [])];
     if (fallbackToMain) {
-      candidates.push(() =>
-        typeof document !== 'undefined'
-          ? document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
-          : null
-      );
+      candidates.push(mainContentCandidate);
     }
     return handoff.moveAfterTick(candidates);
   }
 
   return {
     ...handoff,
+    complete
+  };
+}
+
+export type FilterRemovalHandoffOptions<K = string> = {
+  /** Container(s) for the filter strip or clear control holding focus before removal. */
+  containers: FocusContainer | readonly FocusContainer[];
+  /**
+   * Ordered active filter chip keys before a single-chip removal. Omit (along with `removedKey`
+   * and `resolveChip`) when clearing the entire filter strip or unmounting a standalone Clear
+   * button.
+   */
+  keys?: readonly K[];
+  /** Key of the single filter chip being removed from `keys`. */
+  removedKey?: K;
+  /** Resolves the focusable element for a remaining sibling chip key after Svelte `tick()`. */
+  resolveChip?: (key: K) => HTMLElement | null | undefined;
+  /** Ordered fallback targets when no sibling chip is eligible (e.g. Clear or toolbar trigger). */
+  fallbacks?: readonly FocusTargetCandidate[];
+  /**
+   * Whether to append `#mh-content` as the final fallback candidate. Defaults to `true`.
+   */
+  fallbackToMain?: boolean;
+};
+
+export type FilterRemovalHandoff = FocusHandoff & {
+  /**
+   * Optionally awaits an in-flight async transition (such as `replaceUrl`), waits for Svelte's
+   * `tick()`, re-verifies focus eligibility, and moves focus to the next/previous remaining chip,
+   * then `fallbacks` in order, then `#mh-content` (when `fallbackToMain` is `true`).
+   */
+  complete(pending?: Promise<unknown>): Promise<HTMLElement | null>;
+};
+
+/**
+ * Captures focus inside a removable filter strip or Clear button before updating filter state and
+ * hands focus to the next/previous remaining chip (for single-chip removal) or ordered toolbar
+ * fallbacks (for full-strip clear), defaulting to `#mh-content` (WCAG 2.2 SC 2.4.3).
+ */
+export function captureFilterRemovalHandoff<K = string>(
+  options: FilterRemovalHandoffOptions<K>
+): FilterRemovalHandoff {
+  const fallbackToMain = options.fallbackToMain ?? true;
+  const { keys, removedKey, resolveChip } = options;
+  const baseHandoff =
+    keys !== undefined && removedKey !== undefined && resolveChip !== undefined
+      ? captureListRemovalHandoff({
+          containers: options.containers,
+          keys,
+          removedIndex: keys.indexOf(removedKey),
+          resolveItem: resolveChip,
+          fallbacks: fallbackToMain
+            ? [...(options.fallbacks ?? []), mainContentCandidate]
+            : options.fallbacks
+        })
+      : captureBannerDismissHandoff({
+          containers: options.containers,
+          fallbacks: options.fallbacks,
+          fallbackToMain
+        });
+
+  async function complete(pending?: Promise<unknown>): Promise<HTMLElement | null> {
+    if (!baseHandoff.hadFocus) return null;
+    if (pending) {
+      try {
+        await pending;
+      } catch {
+        // Still attempt focus restoration if the transition detached the focused control.
+      }
+    }
+    return baseHandoff.complete();
+  }
+
+  return {
+    ...baseHandoff,
     complete
   };
 }
