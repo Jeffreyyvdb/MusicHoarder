@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, globSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectStaticGraph } from '#lib/testing/static-graph.ts';
 
@@ -62,7 +62,7 @@ describe('(app) layout lazy boundaries', () => {
   });
 
   it.each(['overview', 'library', 'tracks', 'playlists/[id]'])(
-    'keeps the API facade and the menu and confirm dialogs out of what /%s loads first',
+    'keeps the API facade, Toaster, and the menu and confirm dialogs out of what /%s loads first',
     (route) => {
       const graph = collectStaticGraph(
         resolve(SRC_ROOT, `routes/(app)/${route}/+page.svelte`)
@@ -70,6 +70,7 @@ describe('(app) layout lazy boundaries', () => {
       const violations = [
         'src/lib/api-client.ts',
         'src/lib/components/ui/row-action-menu/RowActionSheet.svelte',
+        'src/lib/components/ui/sonner/sonner.svelte',
         'src/lib/components/v2/RemoveDownloadDialog.svelte'
       ].flatMap((mod) => {
         const chain = graph.get(mod);
@@ -78,6 +79,22 @@ describe('(app) layout lazy boundaries', () => {
       expect(violations).toEqual([]);
     }
   );
+
+  it('keeps sonner.svelte out of every (app) route static graph', () => {
+    const appRoutesDir = resolve(SRC_ROOT, 'routes/(app)');
+    const pages = globSync('**/+page.svelte', { cwd: appRoutesDir }).sort();
+    expect(pages.length).toBeGreaterThan(0);
+
+    const violations = pages.flatMap((page) => {
+      const entry = resolve(appRoutesDir, page);
+      const chain = collectStaticGraph(entry).files.get(
+        'src/lib/components/ui/sonner/sonner.svelte'
+      );
+      return chain ? [`${relative(SRC_ROOT, entry)} <- ${chain.join(' -> ')}`] : [];
+    });
+
+    expect(violations).toEqual([]);
+  });
 
   it('keeps admin-tools.ts out of the static graph of webmcp/install.ts', () => {
     const installEntry = resolve(SRC_ROOT, 'lib/webmcp/install.ts');
