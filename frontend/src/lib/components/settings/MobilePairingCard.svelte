@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Copy, QrCode, RefreshCw, Smartphone } from '@lucide/svelte';
+  import { Check, Copy, Pause, Play, QrCode, RefreshCw, Smartphone } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -8,13 +8,12 @@
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { copyText } from '#lib/components/settings/copy-text.ts';
   import { createPairingToken, respondQuickConnect } from '#lib/auth/pairing-client.ts';
+  import { usePairingCountdown } from '#lib/hooks/pairing-countdown.svelte.ts';
   import { buildQrSvgData } from '#lib/qr/qr-svg.ts';
 
   let generating = $state(false);
   let pairUrl = $state<string | null>(null);
   let pairOrigin = $state<string | null>(null);
-  let expiresAtMs = $state<number | null>(null);
-  let remainingSeconds = $state(0);
   let qrError = $state<string | null>(null);
   let copiedLink = $state(false);
 
@@ -22,29 +21,13 @@
   let quickConnectBusy = $state(false);
   let quickConnectResult = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
 
-  const qrSvg = $derived(pairUrl ? buildQrSvgData(pairUrl) : null);
-  const qrExpired = $derived(pairUrl !== null && remainingSeconds <= 0);
-
-  $effect(() => {
-    if (expiresAtMs === null) {
-      remainingSeconds = 0;
-      return;
-    }
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((expiresAtMs! - Date.now()) / 1000));
-      remainingSeconds = left;
-    };
-    tick();
-    // oxlint-disable-next-line local/no-bare-poll -- 1s local countdown display, not a network poll
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
+  const countdown = usePairingCountdown({
+    kind: 'pairing-qr',
+    channel: 'mobile-pairing-countdown'
   });
 
-  function formatCountdown(seconds: number): string {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  }
+  const qrSvg = $derived(pairUrl ? buildQrSvgData(pairUrl) : null);
+  const qrExpired = $derived(pairUrl !== null && countdown.expired);
 
   function formatErrorMessage(code: string): string {
     switch (code) {
@@ -72,8 +55,7 @@
       }
       pairUrl = result.pairUrl;
       pairOrigin = result.origin;
-      // By this device's own clock, which need not agree with the server's.
-      expiresAtMs = Date.now() + result.ttlSeconds * 1000;
+      countdown.start(result.ttlSeconds);
     } catch {
       qrError = 'Could not reach the server to generate a pairing code.';
     } finally {
@@ -163,14 +145,20 @@
         </div>
 
         {#if qrExpired}
-          <StatusLine tone="error">
+          <StatusLine tone="error" role={null}>
             This pairing QR code has expired. Generate a new one.
           </StatusLine>
         {:else}
           <p class="text-footnote text-muted-foreground tabular-nums md:text-xs">
-            Expires in <span class="text-foreground font-semibold">
-              {formatCountdown(remainingSeconds)}
-            </span>
+            {#if countdown.paused}
+              Expires at <span class="text-foreground font-semibold">
+                {countdown.formattedExpiryTime}
+              </span>
+            {:else}
+              Expires in <span class="text-foreground font-semibold">
+                {countdown.formattedRemaining}
+              </span>
+            {/if}
             {#if pairOrigin}
               · {pairOrigin}
             {/if}
@@ -194,6 +182,13 @@
                 <Check class="size-4" aria-hidden="true" /> Copied
               {:else}
                 <Copy class="size-4" aria-hidden="true" /> Copy pairing link
+              {/if}
+            </Button>
+            <Button variant="ghost" size="sm" class="min-h-11" onclick={countdown.togglePaused}>
+              {#if countdown.paused}
+                <Play class="size-4" aria-hidden="true" /> Resume countdown
+              {:else}
+                <Pause class="size-4" aria-hidden="true" /> Pause countdown
               {/if}
             </Button>
           {/if}
