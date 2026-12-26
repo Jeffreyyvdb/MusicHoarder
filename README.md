@@ -93,9 +93,8 @@ curl -fsSLO https://raw.githubusercontent.com/Jeffreyyvdb/MusicHoarder/main/dock
 docker compose up -d
 ```
 
-1. Open `http://localhost:3000` and sign in as `owner@musichoarder.local`.
-2. Get the sign-in link from the logs: `docker compose logs api | grep -i magic`.
-3. Copy some music into `./music-source`. The next scan picks it up.
+1. Open `http://localhost:3000` and create your admin account.
+2. Copy some music into `./music-source`. The next scan picks it up.
 
 Add a free [AcoustID key](https://acoustid.org/new-application) in **Settings → Server → Keys and
 integrations**. Without it, most songs land in the Inbox instead of matching automatically.

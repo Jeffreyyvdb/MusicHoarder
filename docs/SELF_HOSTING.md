@@ -381,10 +381,15 @@ set `MUSICHOARDER_VERSION` in `.env` (no leading `v`):
 
 ## Backups
 
-Three named volumes hold state worth backing up:
+These named volumes hold state worth backing up:
 
 - **`postgres-data`** — your catalog: scan results, matches, review decisions, lyrics. Back this
-  up (e.g. `docker compose exec postgres pg_dump -U musichoarder musichoarderdb > backup.sql`).
+  up with a dump:
+
+  ```bash
+  docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U postgres musichoarderdb' > backup.sql
+  ```
+
 - **`musichoarder-dpkeys`** — the DataProtection keys that sign session cookies and encrypt the
   Spotify credentials stored in the database. Losing it logs everyone out and disconnects Spotify
   (sign in and connect again); it's not catastrophic, but persisting it keeps both across restarts.
@@ -392,9 +397,13 @@ Three named volumes hold state worth backing up:
   Spotify token.
 - **`musichoarder-playlist-covers`** — the covers people uploaded for their playlists. The database
   only holds their paths.
+- **`musichoarder-downloads`** — songs downloaded for you. They were never in your source folder.
+- **`musichoarder-content`** — every song, when `STORAGE_MODE=Hosted`.
+- **`musichoarder-synced-source`** — songs received from another server, when `SYNC_MODE=Receive`.
 
-Your **source** library is read-only and never touched. The **destination** library is fully
-regenerable from the source + catalog, so it doesn't strictly need backing up.
+Your **source** library is read-only and never touched. The **destination** library can
+be rebuilt for the songs that came from it. A downloaded or received song can only be rebuilt from
+the volumes above, so back up the destination too if you don't back those up.
 
 ## Build from source
 

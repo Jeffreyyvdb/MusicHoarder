@@ -237,6 +237,8 @@ jobs:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Without one the action asks for an OIDC token, which this job has no permission for.
+          github_token: ${{ github.token }}
           prompt: |
             Triage Looping report ${{ env.REPORT_ID }} for this repository in CI artifact mode.
             Follow .claude/skills/looping-triage/SKILL.md ("CI artifact mode") exactly.
