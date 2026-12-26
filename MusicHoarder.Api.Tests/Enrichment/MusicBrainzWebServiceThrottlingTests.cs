@@ -1,9 +1,8 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Options;
+using static MusicHoarder.Api.Tests.Enrichment.MusicBrainzTestService;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
@@ -76,20 +75,6 @@ public class MusicBrainzWebServiceThrottlingTests
         Assert.True(MusicBrainzWebService.RequestInterval(2) > TimeSpan.FromSeconds(0.5));
         // Out-of-range values never mean "no spacing".
         Assert.Equal(MusicBrainzWebService.RequestInterval(1), MusicBrainzWebService.RequestInterval(0));
-    }
-
-    private static MusicBrainzWebService CreateService(RecordingHandler handler)
-    {
-        var httpClient = new HttpClient(handler)
-        {
-            BaseAddress = new Uri("https://musicbrainz.org/ws/2/"),
-        };
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-        });
-        return new MusicBrainzWebService(httpClient, options, NullLogger<MusicBrainzWebService>.Instance);
     }
 
     private sealed class RecordingHandler(Func<HttpRequestMessage, (HttpStatusCode Status, string Json)> respond) : HttpMessageHandler

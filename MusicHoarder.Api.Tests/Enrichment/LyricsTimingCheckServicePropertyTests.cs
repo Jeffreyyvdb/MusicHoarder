@@ -1,11 +1,11 @@
 using CsCheck;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Settings;
+using static MusicHoarder.Api.Tests.Enrichment.LyricsTimingCheckServiceTests;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
@@ -28,7 +28,7 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
                 using var db = NewContext();
                 var songs = missing.Select((gone, i) => AddSong(db, i + 1, probeAttempts: 0, gone)).ToList();
                 db.SaveChanges();
-                var transcriber = new ClipRecorder();
+                var transcriber = new FakeTranscriber();
 
                 NewService(db, transcriber, new LyricsTimingOptions { SweepBatchSize = batchSize })
                     .RunProbePassAsync(default).GetAwaiter().GetResult();
@@ -49,7 +49,7 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
                 using var db = NewContext();
                 var songs = missing.Select((gone, i) => AddSong(db, i + 1, probeAttempts: 1, gone)).ToList();
                 db.SaveChanges();
-                var transcriber = new ClipRecorder();
+                var transcriber = new FakeTranscriber();
 
                 NewService(db, transcriber, new LyricsTimingOptions())
                     .RunResyncPassAsync(default).GetAwaiter().GetResult();
@@ -74,7 +74,7 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
                 using var db = NewContext();
                 var songs = durations.Select((d, i) => AddSong(db, i + 1, probeAttempts: 1, fileMissing: false, durationSeconds: d)).ToList();
                 db.SaveChanges();
-                var transcriber = new ClipRecorder();
+                var transcriber = new FakeTranscriber();
 
                 NewService(db, transcriber, new LyricsTimingOptions { AudioSecondsPerHour = ceiling, AudioSecondsPerDay = 100_000 })
                     .RunResyncPassAsync(default).GetAwaiter().GetResult();
@@ -116,47 +116,5 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
         };
         db.Songs.Add(song);
         return song;
-    }
-
-    private static LyricsTimingCheckService NewService(MusicHoarderDbContext db, ClipRecorder transcriber, LyricsTimingOptions opts)
-    {
-        opts.EnableAutoSync ??= true;
-        var monitor = new MutableOptionsMonitor<LyricsTimingOptions>(opts);
-        var budget = TestBudget.Over(db, opts);
-        var probe = new LyricsTimingProbe(transcriber, budget, monitor, NullLogger<LyricsTimingProbe>.Instance);
-        var runtimeSettings = new RuntimeSettingsService(
-            new FixedScopeFactory(db),
-            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst" }),
-            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
-            monitor);
-        return new LyricsTimingCheckService(
-            new FixedScopeFactory(db), probe, transcriber, budget, runtimeSettings, monitor,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst" }),
-            NullLogger<LyricsTimingCheckService>.Instance);
-    }
-
-    private sealed class ClipRecorder : ILyricsTranscriptionService
-    {
-        public List<string> ClipCalls { get; } = [];
-        public List<string> FullCalls { get; } = [];
-
-        public bool IsConfigured => true;
-
-        public Task<TranscriptionResult> TranscribeAsync(
-            SongMetadata song, string audioFilePath, CancellationToken ct = default, Func<CancellationToken, Task>? beforeRetry = null)
-        {
-            FullCalls.Add(audioFilePath);
-            return Task.FromResult(new TranscriptionResult(
-                "[00:10.00]line 0 words here\n[00:15.00]line 1 words here", "line 0 words here\nline 1 words here",
-                "whisper-test", AlignedToReference: true));
-        }
-
-        public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null, CancellationToken ct = default,
-            Func<CancellationToken, Task>? beforeRetry = null)
-        {
-            ClipCalls.Add(audioFilePath);
-            return Task.FromResult<IReadOnlyList<TimedWord>>([]);
-        }
     }
 }

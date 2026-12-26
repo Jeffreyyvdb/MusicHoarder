@@ -59,13 +59,7 @@ public class WishlistServiceTests
             CreatedAtUtc = DateTime.UtcNow,
             UpdatedAtUtc = DateTime.UtcNow,
         });
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = LikedSongsSource();
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -86,13 +80,7 @@ public class WishlistServiceTests
     public async Task SyncSource_DedupesDuplicatesWithinSameFetch()
     {
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = LikedSongsSource();
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -109,13 +97,7 @@ public class WishlistServiceTests
     public async Task SyncSource_CarriesIsrcOntoItems()
     {
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = LikedSongsSource();
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -132,13 +114,7 @@ public class WishlistServiceTests
     public async Task SyncSource_FastPoll_StopsAfterMaxPages()
     {
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = LikedSongsSource();
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -670,14 +646,7 @@ public class WishlistServiceTests
             UpdatedAtUtc = DateTime.UtcNow,
         };
         db.WishlistItems.Add(liked);
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.Playlist,
-            SpotifyPlaylistId = "pl",
-            Name = "Road trip",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = SpotifyPlaylistSource();
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -694,14 +663,7 @@ public class WishlistServiceTests
     public async Task SyncSource_Playlist_FollowsTheRemoteListWhenTracksMoveOrLeave()
     {
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.Playlist,
-            SpotifyPlaylistId = "pl",
-            Name = "Road trip",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = SpotifyPlaylistSource();
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
         var api = new FakeSpotifyApi { PlaylistTracks = [Track("a", "A"), Track("b", "B"), Track("c", "C")] };
@@ -725,14 +687,7 @@ public class WishlistServiceTests
         // A full page of entries with no id parses to nothing, but the list goes on after it. Stopping
         // there would record a prefix as the whole playlist, and "b" would read as removed from it.
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.Playlist,
-            SpotifyPlaylistId = "pl",
-            Name = "Road trip",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = SpotifyPlaylistSource();
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
         var unavailable = Enumerable.Range(0, 50).Select(i => Track("", $"Gone {i}"));
@@ -747,13 +702,7 @@ public class WishlistServiceTests
     public async Task SyncSource_FastPoll_DoesNotRecordAPartialTracklist()
     {
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = LikedSongsSource();
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
         var api = new FakeSpotifyApi { LikedSongs = Enumerable.Range(0, 60).Select(i => Track($"t{i}", $"T{i}")).ToList() };
@@ -1738,6 +1687,23 @@ public class WishlistServiceTests
         public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default) =>
             Task.FromResult(new DeezerPlaylistTracksResult(Tracks, IsComplete: true));
     }
+
+    private static WishlistSource LikedSongsSource() => new()
+    {
+        OwnerUserId = Owner,
+        SourceType = WishlistSourceType.LikedSongs,
+        Name = "Liked Songs",
+        CreatedAtUtc = DateTime.UtcNow,
+    };
+
+    private static WishlistSource SpotifyPlaylistSource() => new()
+    {
+        OwnerUserId = Owner,
+        SourceType = WishlistSourceType.Playlist,
+        SpotifyPlaylistId = "pl",
+        Name = "Road trip",
+        CreatedAtUtc = DateTime.UtcNow,
+    };
 
     private static WishlistSource DeezerSource(Guid owner) => new()
     {

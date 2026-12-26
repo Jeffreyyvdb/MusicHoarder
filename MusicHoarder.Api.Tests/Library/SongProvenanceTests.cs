@@ -375,39 +375,9 @@ public class SongProvenanceTests
         db.WishlistSources.AddRange(playlist, liked);
         await db.SaveChangesAsync();
 
-        var movedItem = new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSource = playlist,
-            Title = "Moved Track",
-            Artist = "Daft Punk",
-            SpotifyTrackId = "sp-moved-item",
-            SpotifyAddedAtUtc = playlistAddedAt,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = movedSong.Id,
-        };
-        var unlikedItem = new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSource = playlist,
-            Title = "Unliked Track",
-            Artist = "Daft Punk",
-            SpotifyTrackId = "sp-unliked",
-            SpotifyAddedAtUtc = playlistAddedAt,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = unlikedSong.Id,
-        };
-        var unrelatedItem = new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSource = playlist,
-            Title = "Unrelated Track",
-            Artist = "Other",
-            SpotifyTrackId = "sp-unrelated",
-            SpotifyAddedAtUtc = playlistAddedAt,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = unrelatedSong.Id,
-        };
+        var movedItem = DownloadedItem(playlist, "Moved Track", "sp-moved-item", playlistAddedAt, movedSong.Id);
+        var unlikedItem = DownloadedItem(playlist, "Unliked Track", "sp-unliked", playlistAddedAt, unlikedSong.Id);
+        var unrelatedItem = DownloadedItem(playlist, "Unrelated Track", "sp-unrelated", playlistAddedAt, unrelatedSong.Id, artist: "Other");
         db.WishlistItems.AddRange(movedItem, unlikedItem, unrelatedItem);
         await db.SaveChangesAsync();
 
@@ -512,28 +482,8 @@ public class SongProvenanceTests
         var album = AddCanonicalAlbum(db);
         await db.SaveChangesAsync();
 
-        var liveItem = new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSource = playlist,
-            Title = "One More Time",
-            Artist = "Daft Punk",
-            SpotifyTrackId = "sp-omt-item",
-            SpotifyAddedAtUtc = playlistAt,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = liveSeed.Id,
-        };
-        var deletedItem = new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSource = playlist,
-            Title = "Harder Better",
-            Artist = "Daft Punk",
-            SpotifyTrackId = "sp-hb-item",
-            SpotifyAddedAtUtc = playlistAt.AddDays(-1),
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = deletedSeed.Id,
-        };
+        var liveItem = DownloadedItem(playlist, "One More Time", "sp-omt-item", playlistAt, liveSeed.Id);
+        var deletedItem = DownloadedItem(playlist, "Harder Better", "sp-hb-item", playlistAt.AddDays(-1), deletedSeed.Id);
         db.WishlistItems.AddRange(liveItem, deletedItem);
         AddFillItem(db, filled, album.Id, likedAt.AddHours(1));
         await db.SaveChangesAsync();
@@ -585,6 +535,19 @@ public class SongProvenanceTests
         db.CanonicalAlbums.Add(album);
         return album;
     }
+
+    private static WishlistItem DownloadedItem(
+        WishlistSource source, string title, string spotifyTrackId, DateTime addedAt, int songId, string artist = "Daft Punk") => new()
+    {
+        OwnerUserId = WellKnownUsers.OwnerId,
+        WishlistSource = source,
+        Title = title,
+        Artist = artist,
+        SpotifyTrackId = spotifyTrackId,
+        SpotifyAddedAtUtc = addedAt,
+        Status = WishlistItemStatus.Downloaded,
+        DownloadedSongId = songId,
+    };
 
     private static void AddPlaylistItem(MusicHoarderDbContext db, int songId, string playlist, DateTime addedAt)
     {

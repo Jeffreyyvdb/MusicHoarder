@@ -1,8 +1,6 @@
 using System.Net;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Options;
+using static MusicHoarder.Api.Tests.Enrichment.MusicBrainzTestService;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
@@ -90,19 +88,4 @@ public class MusicBrainzReleaseLookupTests
         var release = await CreateService(handler).LookupReleaseAsync("missing");
         Assert.Null(release);
     }
-
-    private static MusicBrainzWebService CreateService(FakeHandler handler)
-    {
-        var httpClient = new HttpClient(handler)
-        {
-            BaseAddress = new Uri("https://musicbrainz.org/ws/2/"),
-        };
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-        });
-        return new MusicBrainzWebService(httpClient, options, NullLogger<MusicBrainzWebService>.Instance);
-    }
-
 }

@@ -1562,7 +1562,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     }
 
     /// <summary>The sweep as production wires it. AI sync is on unless the test says otherwise.</summary>
-    private static LyricsTimingCheckService NewService(
+    internal static LyricsTimingCheckService NewService(
         MusicHoarderDbContext db,
         FakeTranscriber transcriber,
         LyricsTimingOptions opts,
@@ -1600,7 +1600,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
             status);
     }
 
-    private sealed class FakeTranscriber : ILyricsTranscriptionService
+    internal sealed class FakeTranscriber : ILyricsTranscriptionService
     {
         public bool Aligned { get; init; } = true;
         /// <summary>What the line timer says about the song's LRC; null when it did not run.</summary>
