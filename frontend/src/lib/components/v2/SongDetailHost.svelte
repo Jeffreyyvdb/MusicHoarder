@@ -429,6 +429,22 @@
   });
 </script>
 
+{#snippet problem(message: string, actionLabel: string, onAction: () => unknown)}
+  <div
+    role="alert"
+    aria-live="off"
+    class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+  >
+    <p class="text-body text-muted-foreground max-w-xs text-balance">
+      {message}
+    </p>
+    <div class="flex gap-3">
+      <Button variant="gray" size="pill" onclick={() => songDetail.close()}>Close</Button>
+      <Button variant="gray" size="pill" onclick={onAction}>{actionLabel}</Button>
+    </div>
+  </div>
+{/snippet}
+
 <DialogPrimitive.Root open={songDetail.isOpen} onOpenChange={(open) => !open && songDetail.close()}>
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay
@@ -542,59 +558,25 @@
               />
             {/snippet}
             {#snippet error(retry, info)}
-              <div
-                role="alert"
-                aria-live="off"
-                class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
-              >
-                <p class="text-body text-muted-foreground max-w-xs text-balance">
-                  {info.updateReady
-                    ? 'MusicHoarder was updated. Refresh to open this song.'
-                    : 'Couldn’t load this song.'}
-                </p>
-                <div class="flex gap-3">
-                  <Button variant="gray" size="pill" onclick={() => songDetail.close()}>
-                    Close
-                  </Button>
-                  <Button
-                    variant="gray"
-                    size="pill"
-                    onclick={info.updateReady ? info.reload : retry}
-                  >
-                    {info.updateReady ? 'Refresh' : 'Retry'}
-                  </Button>
-                </div>
-              </div>
+              {#if info.updateReady}
+                {@render problem(
+                  'MusicHoarder was updated. Refresh to open this song.',
+                  'Refresh',
+                  info.reload
+                )}
+              {:else}
+                {@render problem('Couldn’t load this song.', 'Retry', retry)}
+              {/if}
             {/snippet}
           </LazyOverlay>
         {:else if detailState === 'error'}
-          <div
-            role="alert"
-            aria-live="off"
-            class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
-          >
-            <p class="text-body text-muted-foreground max-w-xs text-balance">
-              Couldn’t load this song.
-            </p>
-            <div class="flex gap-3">
-              <Button variant="gray" size="pill" onclick={() => songDetail.close()}>Close</Button>
-              <Button variant="gray" size="pill" onclick={retryDetailAlbums}>Retry</Button>
-            </div>
-          </div>
+          {@render problem('Couldn’t load this song.', 'Retry', retryDetailAlbums)}
         {:else if unresolvedTimedOut && !songsStore.isLoading}
-          <div
-            role="alert"
-            aria-live="off"
-            class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
-          >
-            <p class="text-body text-muted-foreground max-w-xs text-balance">
-              This song isn’t in your library view any more.
-            </p>
-            <div class="flex gap-3">
-              <Button variant="gray" size="pill" onclick={() => songDetail.close()}>Close</Button>
-              <Button variant="gray" size="pill" onclick={retryResolve}>Try again</Button>
-            </div>
-          </div>
+          {@render problem(
+            'This song isn’t in your library view any more.',
+            'Try again',
+            retryResolve
+          )}
         {:else}
           <SheetStatusNotice
             kind="loading"

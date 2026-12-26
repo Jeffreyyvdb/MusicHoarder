@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { PointMenu } from '#lib/components/v2/point-menu.svelte.ts';
   import { untrack, type Snippet } from 'svelte';
   import { flip, type AnimationConfig } from 'svelte/animate';
   import type { TransitionConfig } from 'svelte/transition';
@@ -11,7 +12,7 @@
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
-  import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
+  import { longpress } from '#lib/actions/long-press.ts';
   import { easeInOut, easeOut, prefersReducedMotion } from '#lib/motion.ts';
   import type { AlbumStatusInfo } from '#lib/api/album-status.ts';
   import type { AlbumSummary } from '#lib/api/songs.ts';
@@ -80,54 +81,7 @@
   }
 
   // ── tile menu ─────────────────────────────────────────────────────────────
-  // One menu for the whole grid, anchored at the finger (or pointer) of whichever tile opened it,
-  // the way an iOS context menu grows out of the thing held.
-  let menuAlbum = $state<AlbumSummary | null>(null);
-  let menuOpen = $state(false);
-  let menuPoint = $state<LongPressPoint>({ x: 0, y: 0 });
-  const menuAnchor = $derived.by(() => {
-    const { x, y } = menuPoint;
-    return { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
-  });
-
-  // The tile that opened the menu, so focus goes back to it on close. The menu's own trigger is a
-  // hidden stand-in (it anchors nowhere), and returning focus there left a keyboard or Switch
-  // Control user on <body>.
-  let menuTile: HTMLElement | null = null;
-
-  function openMenu(album: AlbumSummary, point: LongPressPoint, tile: HTMLElement | null) {
-    menuAlbum = album;
-    menuPoint = point;
-    menuTile = tile;
-    menuOpen = true;
-  }
-  /** The tile link under a long-press point (the hold is on its inner box). */
-  function tileOf(point: LongPressPoint): HTMLElement | null {
-    const el = document.elementFromPoint(point.x, point.y);
-    return (
-      el?.closest<HTMLElement>('a[href]') ??
-      el?.closest<HTMLElement>('[data-album-tile]')?.querySelector<HTMLElement>('a[href]') ??
-      null
-    );
-  }
-  function onTileContextMenu(e: MouseEvent, album: AlbumSummary) {
-    e.preventDefault();
-    const wrapper = e.currentTarget as HTMLElement;
-    const tile = wrapper.querySelector<HTMLElement>('a[href]') ?? wrapper;
-    // The keyboard's Menu key (or Shift+F10) sends a contextmenu with no pointer position: open it
-    // under the tile's art instead of at the corner of the window.
-    if (e.clientX === 0 && e.clientY === 0) {
-      const r = tile.getBoundingClientRect();
-      openMenu(album, { x: r.left + 8, y: r.top + Math.min(r.height, r.width) }, tile);
-      return;
-    }
-    openMenu(album, { x: e.clientX, y: e.clientY }, tile);
-  }
-  function openMenuFromButton(e: MouseEvent, album: AlbumSummary) {
-    const button = e.currentTarget as HTMLElement;
-    const rect = button.getBoundingClientRect();
-    openMenu(album, { x: rect.left, y: rect.bottom }, button);
-  }
+  const tileMenu = new PointMenu<AlbumSummary>('[data-album-tile]');
 
   // A library's grid is hundreds or thousands of tiles, and building every cover, badge, button
   // and gesture handler in one task — or eagerly in idle slices — held the main thread for seconds
@@ -243,7 +197,7 @@
   <div
     data-album-tile=""
     data-album-key={shelf ? undefined : album.key}
-    oncontextmenu={menu ? (e) => onTileContextMenu(e, album) : undefined}
+    oncontextmenu={menu ? (e) => tileMenu.openFromContextMenu(e, album) : undefined}
     class={cn(
       'group relative flex flex-col rounded-lg',
       shelf
@@ -274,7 +228,7 @@
         <div
           class="flex flex-col gap-2"
           use:longpress={{
-            onlongpress: (p) => openMenu(album, p, tileOf(p)),
+            onlongpress: (p) => tileMenu.openFromLongPress(album, p),
             disabled: !menu
           }}
         >
@@ -318,8 +272,8 @@
         {#if menu}
           <MoreActionsButton
             label={`More actions for ${album.title}`}
-            expanded={menuOpen && menuAlbum?.key === album.key}
-            onclick={(e) => openMenuFromButton(e, album)}
+            expanded={tileMenu.open && tileMenu.item?.key === album.key}
+            onclick={(e) => tileMenu.openFromButton(e, album)}
             class="pointer-events-auto absolute top-2 right-2 z-10 bg-black/55 text-white shadow-sm hover:bg-black/75 hover:text-white focus-visible:ring-offset-2"
           />
         {/if}
@@ -384,22 +338,18 @@
 {/if}
 
 {#if menu}
-  <LazyDropdownMenu bind:open={menuOpen}>
+  <LazyDropdownMenu bind:open={tileMenu.open}>
     {#snippet content(DropdownMenu)}
       <DropdownMenu.Content
-        customAnchor={menuAnchor}
+        customAnchor={tileMenu.anchor}
         detached
         side="bottom"
         align="start"
         class="w-60 pointer-coarse:w-72"
-        onCloseAutoFocus={(e) => {
-          if (!menuTile?.isConnected) return;
-          e.preventDefault();
-          menuTile.focus({ preventScroll: true });
-        }}
+        onCloseAutoFocus={tileMenu.restoreFocus}
       >
-        {#if menuAlbum}
-          {@const album = menuAlbum}
+        {#if tileMenu.item}
+          {@const album = tileMenu.item}
           <DropdownMenu.Label class="truncate">{album.title}</DropdownMenu.Label>
           <DropdownMenu.Group>
             <DropdownMenu.Item onSelect={() => playAlbum(album)}>
