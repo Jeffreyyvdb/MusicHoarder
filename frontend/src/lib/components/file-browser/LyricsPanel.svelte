@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { LyricsProvenance, LyricsStatus } from '#lib/types.ts';
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -18,7 +17,7 @@
   } from '@lucide/svelte';
   import { cn, mediaFocusRingClass, mediaFocusRingInsetClass } from '#lib/utils.ts';
   import { parseLrc, parseLrcWithUntimed } from '#lib/lyrics/parse-lrc.ts';
-  import { createLyricsDoc, type LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+  import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import {
     captureTopVisibleLine,
     computeAnchoredScrollTop,
@@ -32,11 +31,6 @@
 
   type Props = {
     songId: number | null;
-    syncedLyrics?: string;
-    plainLyrics?: string;
-    lyricsStatus?: LyricsStatus;
-    hasSyncedLyrics?: boolean;
-    hasPlainLyrics?: boolean;
     isInstrumental?: boolean;
     currentTimeMs?: number | null;
     onSeek?: (timeMs: number) => void;
@@ -55,27 +49,16 @@
     secondarySynced?: string;
     secondaryPlain?: string;
     /**
-     * How much of these lyrics came from an AI. Passed in by callers that already hold the lyrics
-     * (the share page fetches through its own anonymous endpoint); when the panel fetches for
-     * itself it reads the value off that response instead.
-     */
-    provenance?: LyricsProvenance | null;
-    /**
      * A lyrics document owned by the caller (Now Playing keeps one per song so its ⋯ menu can act
-     * on it while no panel is mounted). Without one the panel makes its own from the props above.
+     * on it while no panel is mounted).
      */
-    doc?: LyricsDoc;
+    doc: LyricsDoc;
     /** Hide owner-only mutation controls (lyrics re-check) — used on the public share page. */
     readOnly?: boolean;
   };
 
   const {
     songId,
-    syncedLyrics: syncedLyricsFromProps,
-    plainLyrics: plainLyricsFromProps,
-    lyricsStatus,
-    hasSyncedLyrics: hasSyncedFromProps,
-    hasPlainLyrics: hasPlainFromProps,
     isInstrumental,
     currentTimeMs,
     onSeek,
@@ -83,8 +66,7 @@
     variant = 'panel',
     secondarySynced,
     secondaryPlain,
-    provenance: provenanceFromProps,
-    doc: docFromProps,
+    doc,
     readOnly = false
   }: Props = $props();
 
@@ -97,22 +79,9 @@
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   }
 
-  const ownDoc = createLyricsDoc({
-    songId: () => songId,
-    synced: () => syncedLyricsFromProps,
-    plain: () => plainLyricsFromProps,
-    hasSynced: () => hasSyncedFromProps,
-    hasPlain: () => hasPlainFromProps,
-    status: () => lyricsStatus,
-    provenance: () => provenanceFromProps
-  });
-  const doc = $derived(docFromProps ?? ownDoc);
-
-  // Re-sync from the inputs whenever the song changes, then fetch the text if only the flags came
-  // in. Both are no-ops on repeat (see lyrics-doc), so an owner driving the same document from its
-  // own effects is harmless.
+  // Re-sync from the inputs whenever the song changes. A no-op on repeat (see lyrics-doc), so an
+  // owner driving the same document from its own effects is harmless.
   $effect(() => doc.syncToSong());
-  $effect(() => doc.ensureLoaded());
 
   let containerEl: HTMLDivElement | undefined = $state();
 

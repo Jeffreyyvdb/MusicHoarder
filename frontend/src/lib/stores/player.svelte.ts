@@ -411,15 +411,6 @@ let loadGeneration = 0;
  */
 let pendingLoad = $state.raw<{ gen: number; songId: number } | null>(null);
 /**
- * Initial seek timestamp requested by `playSong` / `startQueue` (e.g. clicking a synced lyric line
- * or scrubbing before first play), applied once `loadedmetadata` arrives for that `loadGeneration`.
- */
-let pendingStartTime: { gen: number; seconds: number } | null = null;
-
-function normalizeStartTime(seconds: number | undefined): number | null {
-  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
-}
-/**
  * The generation of a song put on the element without playing it (see `dropPendingLoad`): its
  * listen is counted when it first plays, not when it loaded. Stale once another load bumps it.
  */
@@ -1039,7 +1030,6 @@ function streamSourceFor(song: PlayerSong): {
 /** Point the element at `song`'s source (see `streamSourceFor`) and start loading it. */
 function loadSource(el: PlayerAudio, song: PlayerSong) {
   sourceFinished = false;
-  pendingStartTime = null;
   const source = streamSourceFor(song);
   sourceIsConverted = source.converted;
   suspectedFormat = null;
@@ -1475,7 +1465,6 @@ function promoteStandbyDeck(
 
   loadGeneration += 1;
   pendingLoad = null;
-  pendingStartTime = null;
   queueIndex = incomingIndex;
   currentSong = incomingSong;
   arrival = { song: currentSong, step: 'next' };
@@ -1617,16 +1606,6 @@ function attachDeckListeners(el: PlayerAudio) {
     }
     if (el !== audioEl) return;
     duration = el.duration;
-    if (pendingStartTime && pendingStartTime.gen === loadGeneration) {
-      const target =
-        Number.isFinite(el.duration) && el.duration > 0
-          ? Math.min(pendingStartTime.seconds, el.duration)
-          : pendingStartTime.seconds;
-      pendingStartTime = null;
-      el.currentTime = target;
-      currentTime = target;
-      lastPlayedPosition = target;
-    }
     updatePositionState();
     confirmSuspectedFormat();
     sync?.changed(); // the session learns the track's length
@@ -1902,11 +1881,7 @@ function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
 }
 
 /** Load a fresh song onto the element and start playback (no queue changes). */
-async function loadAndPlay(
-  song: PlayerSong,
-  step?: 'next' | 'previous',
-  startTimeSeconds?: number
-) {
+async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   if (!ensureAudioEl() || !audioEl) return;
 
   const reusedPreflight =
@@ -1964,19 +1939,15 @@ async function loadAndPlay(
     }
   }
 
-  const initialTime = normalizeStartTime(startTimeSeconds);
   pendingLoad = null;
   currentSong = song;
   arrival = step ? { song: currentSong, step } : null;
-  currentTime = initialTime ?? 0;
+  currentTime = 0;
   duration = 0;
   updateMediaMetadata(song);
   applyCurrentGain();
   refreshActionHandlers(); // queue position may have changed (next/prev availability)
   loadSource(audioEl, song);
-  if (initialTime !== null) {
-    pendingStartTime = { gen, seconds: initialTime };
-  }
   void attemptPlay();
   reportPlay(song);
   warmNextCatalogSong();
@@ -2243,14 +2214,6 @@ function seedQueue(
   maybePrefetchRadio();
 }
 
-/** Options for {@link playSong} when specifying shuffle or an initial seek timestamp. */
-export interface PlaySongOptions {
-  source?: PlaybackSource | null;
-  shuffle?: boolean;
-  /** Seek to this position (in seconds) once the track's metadata loads. */
-  startTimeSeconds?: number;
-}
-
 /**
  * Play a song, optionally seeding the playback queue it belongs to so the
  * player can auto-advance and offer prev/next. Re-clicking the current song
@@ -2263,25 +2226,16 @@ async function playSong(
   song: PlayerSong,
   contextQueue?: PlayerSong[],
   index?: number,
-  sourceOrOptions?: PlaybackSource | PlaySongOptions
+  source?: PlaybackSource | null
 ) {
   if (!canPlay(song)) return;
-  const opts: PlaySongOptions =
-    sourceOrOptions && 'href' in sourceOrOptions
-      ? { source: sourceOrOptions }
-      : (sourceOrOptions ?? {});
-  const initialTime = normalizeStartTime(opts.startTimeSeconds);
-  const hasExplicitStart = opts.startTimeSeconds !== undefined;
 
   // The session's song on another device toggles THERE, like the glyph on screen promises.
   // Match streamUrl too so starting a public share stream does not toggle an in-app library session
   // that happens to share the same song id.
   const remote = remoteView();
   if (remote && remote.song?.id === song.id && remote.song?.streamUrl === song.streamUrl) {
-    if (hasExplicitStart) {
-      remote.seek(initialTime ?? 0);
-      if (!remote.isPlaying) remote.resume();
-    } else if (remote.isPlaying) {
+    if (remote.isPlaying) {
       remote.pause();
     } else {
       remote.resume();
@@ -2306,21 +2260,11 @@ async function playSong(
       index = playable.index;
     }
     seedQueue(song, contextQueue, index, {
-      source: opts.source ?? null,
-      shuffle: opts.shuffle
+      source: source ?? null
     });
   }
 
   if (toggles) {
-    if (hasExplicitStart) {
-      localSeek(initialTime ?? 0);
-      if (playbackFailed) {
-        retry();
-      } else if (audioEl.paused) {
-        localResume();
-      }
-      return;
-    }
     if (playbackFailed) {
       retry();
     } else if (isPlaying || wantsPlayback || reconnecting || bufferingVisible || !audioEl.paused) {
@@ -2332,7 +2276,7 @@ async function playSong(
   }
 
   sync?.playIntent();
-  await loadAndPlay(song, undefined, opts.startTimeSeconds);
+  await loadAndPlay(song);
 }
 
 /** How {@link startQueue} treats the song it starts at. */
@@ -2352,8 +2296,6 @@ export interface StartQueueOptions {
    * shuffle off in Now Playing carries on in the list's order.
    */
   shuffle?: boolean;
-  /** Seek to this position (in seconds) once the starting track's metadata loads. */
-  startTimeSeconds?: number;
 }
 
 /**
@@ -2408,9 +2350,6 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
     // place that clears this) only runs when paused.
     miniPlayerDismissed = false;
     refreshActionHandlers(); // the new queue decides whether Next is live
-    if (options.startTimeSeconds !== undefined) {
-      localSeek(normalizeStartTime(options.startTimeSeconds) ?? 0);
-    }
     if (audioEl.paused) {
       reloadIfGivenUp();
       void attemptPlay();
@@ -2420,7 +2359,7 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
     return;
   }
 
-  await loadAndPlay(song, undefined, options.startTimeSeconds);
+  await loadAndPlay(song);
 }
 
 function skipToRecord(source: SkipSource): SkipPress | null {
@@ -3013,7 +2952,6 @@ function seek(time: number) {
 }
 
 function localSeek(time: number) {
-  pendingStartTime = null;
   cancelCrossfade();
   if (audioEl) {
     audioEl.currentTime = time;
@@ -3195,7 +3133,6 @@ function restoreMiniPlayer() {
 
 function stop() {
   loadGeneration += 1; // a pick in its pre-flight, or a reload's gated resume, must not land after this
-  pendingStartTime = null;
   stopCrossfade(false);
   resetStandbyDeck();
   if (audioEl) {

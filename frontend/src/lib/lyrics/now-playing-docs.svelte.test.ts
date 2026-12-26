@@ -55,7 +55,6 @@ function setup(opts: {
     ai,
     api: {
       fetchTrackLyrics,
-      lastFetchedTrackLyrics: opts.remembered,
       recheckSongLyrics: vi.fn(),
       verifyLyricsTiming: vi.fn(),
       ...opts.docApi
@@ -65,18 +64,15 @@ function setup(opts: {
   const songChanged = (next: ApiSong) => {
     song = next;
     lrclibDoc.syncToSong();
-    lrclibDoc.ensureLoaded();
     aiDoc.syncToSong();
     ai.syncToSong();
     lrclibDoc.syncToSong();
-    lrclibDoc.ensureLoaded();
     aiDoc.syncToSong();
   };
   /** The same effects with TrackPanel's first, as when nothing else is mounted yet. */
   const openParentFirst = () => {
     ai.syncToSong();
     lrclibDoc.syncToSong();
-    lrclibDoc.ensureLoaded();
     aiDoc.syncToSong();
   };
   /** A library refresh changed the row of the song on screen. */
@@ -89,7 +85,6 @@ function setup(opts: {
   /** Effects whose inputs changed when an answer landed. */
   const rerun = () => {
     lrclibDoc.syncToSong();
-    lrclibDoc.ensureLoaded();
     aiDoc.syncToSong();
   };
   return {

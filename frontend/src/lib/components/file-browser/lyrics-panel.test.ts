@@ -28,8 +28,7 @@ function createSyncedDoc(opts: { songId: number; synced?: string; plain?: string
     plain: () => opts.plain,
     hasSynced: () => Boolean(opts.synced),
     hasPlain: () => Boolean(opts.plain),
-    status: () => 'Fetched',
-    fetchable: false
+    status: () => 'Fetched'
   });
   doc.syncToSong();
   return doc;
@@ -105,7 +104,6 @@ describe('LyricsPanel', () => {
         hasSynced: () => false,
         hasPlain: () => false,
         status: () => 'NotFound',
-        fetchable: false,
         api: {
           fetchTrackLyrics: vi.fn(),
           verifyLyricsTiming: vi.fn(),
@@ -140,7 +138,6 @@ describe('LyricsPanel', () => {
         hasSynced: () => false,
         hasPlain: () => true,
         status: () => 'Fetched',
-        fetchable: false,
         api: {
           fetchTrackLyrics: vi.fn(),
           verifyLyricsTiming: vi.fn(),

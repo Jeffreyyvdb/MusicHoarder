@@ -521,7 +521,6 @@
       showSyncedLyrics = value;
     },
     syncToSong() {},
-    ensureLoaded() {},
     retry() {},
     async recheck() {
       return { status: 'skipped' as const };

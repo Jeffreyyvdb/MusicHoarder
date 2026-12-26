@@ -1,6 +1,6 @@
 import type { ApiSong, PlaylistSongsResult } from '#lib/api-client.ts';
 import { trackCountLabel } from '#lib/playlists.ts';
-import { rankRowsBySearchWithCount, searchTerms, type SearchEntry } from '#lib/search/match.ts';
+import { rankRowsBySearch, searchTerms, type SearchEntry } from '#lib/search/match.ts';
 import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
 
 /** Matches `PlaylistsEndpoints.MaxSongsPerRequest` in `MusicHoarder.Api/Endpoints/PlaylistsEndpoints.cs`. */
@@ -56,16 +56,10 @@ export function matchLibrarySongs(
     };
   }
 
-  const { items, totalMatches } = rankRowsBySearchWithCount(
-    songs,
-    terms,
-    songSearchFields,
-    Infinity,
-    cache
-  );
+  const matches = rankRowsBySearch(songs, terms, songSearchFields, Infinity, cache);
   return {
-    matches: items,
-    totalMatches,
+    matches,
+    totalMatches: matches.length,
     hasQuery: true
   };
 }

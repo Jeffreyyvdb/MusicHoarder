@@ -8,7 +8,6 @@ import {
   normalizeForSearch,
   rankBySearch,
   rankRowsBySearch,
-  rankRowsBySearchWithCount,
   scoreFields,
   searchTerms,
   type SearchEntry
@@ -270,102 +269,6 @@ describe('filterRowsBySearch and rankRowsBySearch', () => {
         expect(
           rankRowsBySearch(sampleRows, terms, (r) => [r.title, r.artist, r.album], limit, cache)
         ).toEqual(rankBySearch(index, terms, limit));
-      }
-    }
-  });
-});
-
-describe('rankRowsBySearchWithCount', () => {
-  type Row = { id: number; title: string; artist: string; album: string };
-  const sampleRows: Row[] = [
-    {
-      id: 0,
-      title: "Girl's Best Friend (feat. Ty Dolla $ign)",
-      artist: '2 Chainz',
-      album: 'Rap or Go'
-    },
-    { id: 1, title: 'Best Friend', artist: '50 Cent', album: 'Get Rich Or Die Tryin’' },
-    { id: 2, title: 'Best Friend (Remix)', artist: '50 Cent and Olivia', album: 'Best Of 50 Cent' },
-    { id: 3, title: 'Beyoncé Medley', artist: 'Beyoncé', album: 'Renaissance' },
-    {
-      id: 4,
-      title: 'Best Friend (with Fall Out Boy)',
-      artist: 'Juice WRLD, Fall Out Boy',
-      album: 'TPNE 2.0'
-    }
-  ];
-
-  it('short-circuits empty, whitespace, and punctuation-only queries without calling fieldsOf', () => {
-    const cache = new WeakMap<Row, SearchEntry<Row>>();
-    const fieldsOf = vi.fn((r: Row) => [r.title, r.artist, r.album]);
-
-    for (const emptyQuery of ['', '   ', '!!!', [] as string[]]) {
-      expect(rankRowsBySearchWithCount(sampleRows, emptyQuery, fieldsOf, 3, cache)).toEqual({
-        items: sampleRows.slice(0, 3),
-        totalMatches: sampleRows.length
-      });
-      expect(rankRowsBySearchWithCount(sampleRows, emptyQuery, fieldsOf, 0, cache)).toEqual({
-        items: [],
-        totalMatches: sampleRows.length
-      });
-      expect(
-        rankRowsBySearchWithCount(sampleRows, emptyQuery, fieldsOf, Number.NaN, cache)
-      ).toEqual({
-        items: [],
-        totalMatches: sampleRows.length
-      });
-      expect(rankRowsBySearchWithCount(sampleRows, emptyQuery, fieldsOf, Infinity, cache)).toEqual({
-        items: sampleRows,
-        totalMatches: sampleRows.length
-      });
-    }
-
-    expect(fieldsOf).not.toHaveBeenCalled();
-    for (const row of sampleRows) expect(cache.has(row)).toBe(false);
-  });
-
-  it('matches filterBySearch length and rankBySearch order across queries and limits', () => {
-    const index = indexForSearch(sampleRows, (r) => [r.title, r.artist, r.album]);
-    const cache = new WeakMap<Row, SearchEntry<Row>>();
-    const queries = [
-      'best friend',
-      'beyonce',
-      'juice best friend',
-      'girls',
-      'best friend with fall out',
-      'nonexistent'
-    ];
-
-    for (const query of queries) {
-      const terms = searchTerms(query);
-      const expectedTotal = filterBySearch(index, terms).length;
-
-      for (const limit of [0, -5, 0.5, Number.NaN, 1, 2, 3, sampleRows.length, Infinity]) {
-        const expectedItems = rankBySearch(index, terms, limit);
-        expect(
-          rankRowsBySearchWithCount(
-            sampleRows,
-            query,
-            (r) => [r.title, r.artist, r.album],
-            limit,
-            cache
-          )
-        ).toEqual({
-          items: expectedItems,
-          totalMatches: expectedTotal
-        });
-        expect(
-          rankRowsBySearchWithCount(
-            sampleRows,
-            terms,
-            (r) => [r.title, r.artist, r.album],
-            limit,
-            cache
-          )
-        ).toEqual({
-          items: expectedItems,
-          totalMatches: expectedTotal
-        });
       }
     }
   });

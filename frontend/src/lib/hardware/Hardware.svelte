@@ -1,7 +1,6 @@
 <script lang="ts">
   // The root of the SPEC-01 hardware skin (vendored in ./skin). Everything inside it is styled by the
-  // skin, and the page-wide behaviors it relies on (haptics, opt-in sounds, keyboard-only focus
-  // rings, the block caret) are installed once.
+  // skin, and the page-wide behaviors it relies on (haptics, opt-in sounds) are installed once.
   import type { Snippet } from 'svelte';
   import './mh2-skin.css';
   import './musichoarder.css';

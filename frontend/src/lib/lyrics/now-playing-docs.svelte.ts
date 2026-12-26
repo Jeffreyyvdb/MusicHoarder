@@ -7,7 +7,7 @@ import { createLyricsDoc, type LyricsDocApi } from '#lib/lyrics/lyrics-doc.svelt
  * viewer, the compare view and the ⋯ menu share them, so "Check the timing" works from the artwork
  * view too, and a remounted viewer keeps what was loaded.
  *
- * The caller's `$effect`s drive `syncToSong()` / `ensureLoaded()` on both, as do the LyricsPanels
+ * The caller's `$effect`s drive `syncToSong()` on both, as do the LyricsPanels
  * that show them, in whatever order Svelte runs those effects.
  */
 export function createNowPlayingLyricsDocs(opts: {
@@ -40,7 +40,6 @@ export function createNowPlayingLyricsDocs(opts: {
     hasPlain: () => hasWords(ai.fetchedLyrics?.plain, opts.song().hasPlainLyrics),
     status: () => ai.lyricsStatus,
     provenance: () => ai.lrclibProvenance,
-    trustProvidedProvenance: true,
     api: opts.api
   });
   const aiDoc = createLyricsDoc({
@@ -54,8 +53,6 @@ export function createNowPlayingLyricsDocs(opts: {
     hasPlain: () => Boolean(ai.transcription?.plain),
     status: () => 'Fetched',
     provenance: () => ai.aiProvenance,
-    trustProvidedProvenance: true,
-    fetchable: false,
     api: opts.api
   });
   return { lrclibDoc, aiDoc };

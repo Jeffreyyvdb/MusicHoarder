@@ -117,7 +117,7 @@ with its dim. Everything else is restyled, never hidden.
   fullscreen overlay inside it. Loaded on demand from `TrackPanel`. `mh2-skin.css` is the MH-2
   entry point importing seven sheets (about 17 KB gzipped); nobody without the easter egg should
   download it.
-- `behaviors/` — haptics, key sounds, keyboard-only focus rings and the block caret, loaded only once
+- `behaviors/` — haptics and key sounds, loaded only once
   the skin is on.
 
 ## What is vendored, and from where
@@ -133,7 +133,7 @@ with its dim. Everything else is restyled, never hidden.
 - `behaviors/` — SPEC-01's page-wide behaviours, same commit and licence, with local changes:
   - everything checks `skinActive()` (`active.ts`) first, because these listen at the document and
     cannot be uninstalled — switching the skin off must make the app feel exactly as before (the
-    caret only follows a skin field, and the popup watcher only works while sounds are on);
+    popup watcher only works while sounds are on);
   - the app's own buttons, switches, rows and tabs are added to the haptic and sound selectors;
   - sounds are **off unless turned on** (a second Web Audio context clicking over the music could
     disturb the iOS audio session that background playback relies on), and not offered at all in

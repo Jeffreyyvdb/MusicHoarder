@@ -151,7 +151,6 @@
   // The stored LRCLIB lyrics and the AI transcription as documents (see now-playing-docs).
   const { lrclibDoc, aiDoc } = createNowPlayingLyricsDocs({ song: () => song, ai });
   $effect(() => lrclibDoc.syncToSong());
-  $effect(() => lrclibDoc.ensureLoaded());
   $effect(() => aiDoc.syncToSong());
   const viewerDoc = $derived(ai.showAiInViewer ? aiDoc : lrclibDoc);
 

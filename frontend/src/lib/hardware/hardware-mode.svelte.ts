@@ -23,7 +23,7 @@ export const STORAGE_KEY = 'mh:hardware';
 const SOUND_KEY = 'spec01:sound';
 
 /**
- * The page-wide behaviours (haptics, sounds, keyboard-only focus rings, the block caret) load only
+ * The page-wide behaviours (haptics, sounds) load only
  * once the skin is on: nobody who never finds the egg downloads them.
  */
 function loadBehaviors(): void {
