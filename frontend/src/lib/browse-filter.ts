@@ -142,18 +142,75 @@ export function applyBrowseFilter(songs: ApiSong[], filter: BrowseFilter | null)
   });
 }
 
+export type BrowseFilterKey = 'artist' | 'genre' | 'decade' | 'year' | 'format';
+
+export interface BrowseFilterChip {
+  key: BrowseFilterKey;
+  label: string;
+  ariaLabel: string;
+}
+
 export function formatLabel(format: AudioFormatFilter): string {
   return format === 'lossless' ? 'Lossless' : 'Lossy';
 }
 
+export function browseFilterChips(filter: BrowseFilter): BrowseFilterChip[] {
+  const chips: BrowseFilterChip[] = [];
+  if (filter.artist != null) {
+    chips.push({
+      key: 'artist',
+      label: filter.artist,
+      ariaLabel: `Remove artist filter ${filter.artist}`
+    });
+  }
+  if (filter.genre != null) {
+    chips.push({
+      key: 'genre',
+      label: filter.genre,
+      ariaLabel: `Remove genre filter ${filter.genre}`
+    });
+  }
+  if (filter.decadeUnknown) {
+    chips.push({
+      key: 'decade',
+      label: UNKNOWN_GROUP,
+      ariaLabel: `Remove decade filter ${UNKNOWN_GROUP}`
+    });
+  } else if (filter.decade != null) {
+    const label = `${filter.decade}s`;
+    chips.push({
+      key: 'decade',
+      label,
+      ariaLabel: `Remove decade filter ${label}`
+    });
+  }
+  if (filter.yearUnknown) {
+    chips.push({
+      key: 'year',
+      label: UNKNOWN_GROUP,
+      ariaLabel: `Remove year filter ${UNKNOWN_GROUP}`
+    });
+  } else if (filter.year != null) {
+    const label = String(filter.year);
+    chips.push({
+      key: 'year',
+      label,
+      ariaLabel: `Remove year filter ${label}`
+    });
+  }
+  if (filter.format != null) {
+    const label = formatLabel(filter.format);
+    chips.push({
+      key: 'format',
+      label,
+      ariaLabel: `Remove format filter ${label}`
+    });
+  }
+  return chips;
+}
+
 export function browseFilterLabel(filter: BrowseFilter): string {
-  const parts: string[] = [];
-  if (filter.artist != null) parts.push(filter.artist);
-  if (filter.genre != null) parts.push(filter.genre);
-  if (filter.decadeUnknown) parts.push(UNKNOWN_GROUP);
-  else if (filter.decade != null) parts.push(`${filter.decade}s`);
-  if (filter.yearUnknown) parts.push(UNKNOWN_GROUP);
-  else if (filter.year != null) parts.push(String(filter.year));
-  if (filter.format != null) parts.push(formatLabel(filter.format));
-  return parts.join(' · ');
+  return browseFilterChips(filter)
+    .map((chip) => chip.label)
+    .join(' · ');
 }

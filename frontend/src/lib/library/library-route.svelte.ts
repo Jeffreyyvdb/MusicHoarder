@@ -3,6 +3,7 @@ import { page } from '$app/state';
 import { toast } from 'svelte-sonner';
 import { triggerEnrichmentScan } from '#lib/api/enrichment.ts';
 import type { AlbumSummary, ApiSong, GroupSummary } from '#lib/api/songs.ts';
+import type { BrowseFilterKey } from '#lib/browse-filter.ts';
 import { toPlayerSong } from '#lib/media-urls.ts';
 import { artistOf } from '#lib/track-list-view.svelte.ts';
 import { canRequestMusic } from '#lib/auth/capabilities.ts';
@@ -71,14 +72,28 @@ export function createLibrarySearchQuery(view: LibrarySearchView) {
   };
 }
 
-/** Clears `year`, `artist`, `genre`, `decade`, and `format` browse filter query parameters in place. */
-export function clearBrowseFilter(): void {
-  const url = new URL(page.url.href);
+/** Strips `year`, `artist`, `genre`, `decade`, `format`, and arrival `q` from a URL in place. */
+export function stripBrowseFilterParams(url: URL): void {
   url.searchParams.delete('year');
   url.searchParams.delete('artist');
   url.searchParams.delete('genre');
   url.searchParams.delete('decade');
   url.searchParams.delete('format');
+  // It only seeds the search field on arrival; kept, it would overwrite what was typed since.
+  url.searchParams.delete('q');
+}
+
+/** Clears `year`, `artist`, `genre`, `decade`, and `format` browse filter query parameters in place. */
+export function clearBrowseFilter(): void {
+  const url = new URL(page.url.href);
+  stripBrowseFilterParams(url);
+  void replaceUrl(url.pathname + url.search);
+}
+
+/** Removes a single browse filter query parameter in place without discarding other active filters. */
+export function removeBrowseFilterParam(key: BrowseFilterKey): void {
+  const url = new URL(page.url.href);
+  url.searchParams.delete(key);
   // It only seeds the search field on arrival; kept, it would overwrite what was typed since.
   url.searchParams.delete('q');
   void replaceUrl(url.pathname + url.search);

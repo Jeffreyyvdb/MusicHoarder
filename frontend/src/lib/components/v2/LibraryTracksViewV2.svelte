@@ -31,6 +31,7 @@
   import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import TrackList from '#lib/components/file-browser/TrackList.svelte';
+  import ActiveBrowseFiltersV2 from '#lib/components/v2/ActiveBrowseFiltersV2.svelte';
   import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
   import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
@@ -66,6 +67,7 @@
     formatSharedBySuffix,
     playAll,
     playQueue,
+    stripBrowseFilterParams,
     useSongDeepLink,
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
@@ -126,17 +128,35 @@
       : 0
   );
 
+  let pendingClearBrowse = false;
+
   function setChips(next: ChipKey[]) {
+    const clearBrowse = pendingClearBrowse;
+    pendingClearBrowse = false;
     const url = new URL(page.url.href);
     const value = serializeChips(next);
     if (value) url.searchParams.set('f', value);
     else url.searchParams.delete('f');
     // "Offline Songs" is the Downloaded filter on its own.
     if (value !== 'downloaded') url.searchParams.delete('offline');
+    if (clearBrowse) stripBrowseFilterParams(url);
     // It only seeds the search field on arrival; kept, it would overwrite what was typed since.
     url.searchParams.delete('q');
     // A replace, not a page: Back must leave Tracks, not step through chip states.
     void replaceUrl(url.pathname + url.search);
+  }
+
+  function clearTrackAndBrowseFilters() {
+    if (favouritesView) {
+      if (browse) clearBrowseFilter();
+      return;
+    }
+    if (listView.hasFilters) {
+      pendingClearBrowse = Boolean(browse);
+      listView.clearFilters();
+      return;
+    }
+    if (browse) clearBrowseFilter();
   }
 
   const search = createLibrarySearchQuery('tracks');
@@ -501,20 +521,7 @@
     {/snippet}
   </PageToolbarV2>
   {#if browse}
-    <div
-      role="group"
-      aria-label="Active browse filters"
-      class="flex flex-wrap items-center gap-2 px-4 pt-1 pb-1 md:px-7"
-    >
-      <span
-        class="bg-primary/12 text-primary text-subheadline inline-flex h-7 items-center rounded-full px-3 font-medium"
-      >
-        {browseFilterLabel(browse)}
-      </span>
-      <Button variant="ghost" size="sm" class="text-primary h-7 px-2" onclick={clearBrowseFilter}>
-        Clear
-      </Button>
-    </div>
+    <ActiveBrowseFiltersV2 {browse} class="px-4 pt-1 pb-1 md:px-7" />
   {/if}
   {#if compact && listView.hasFilters && !titledByFilter}
     <div
@@ -583,13 +590,15 @@
 
 {#snippet tracksEmpty()}
   {#if search.value.trim()}
-    <!-- In Favourites, clearing the filters would leave Favourites for My tracks: offer the search. -->
-    {@const filtersOn = listView.hasFilters && !favouritesView}
+    <!-- In Favourites, clearing track chips would leave Favourites for My tracks: keep mh-liked
+         and only clear active browse filters. -->
+    {@const filtersOn = Boolean(browse) || (listView.hasFilters && !favouritesView)}
     <LibrarySearchEmptyStateV2
       query={search.value}
       filtersActive={filtersOn}
-      onClearFilters={() => listView.clearFilters()}
+      onClearFilters={clearTrackAndBrowseFilters}
       onClearSearch={() => search.clear()}
+      showSecondaryClearSearch
     />
   {:else if sharedFrom && trackListBase.length === 0 && !listView.hasFilters}
     <EmptyState
@@ -624,7 +633,7 @@
       icon={ListMusic}
       title="No tracks match these filters"
       hint="Each filter's number is what it would leave, so a zero is the dead end."
-      action={{ label: 'Clear filters', onclick: () => listView.clearFilters() }}
+      action={{ label: 'Clear filters', onclick: clearTrackAndBrowseFilters }}
     />
   {:else if browse && trackListBase.length > 0}
     <EmptyState
