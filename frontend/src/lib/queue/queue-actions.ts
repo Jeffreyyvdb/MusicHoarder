@@ -28,6 +28,26 @@ export function openQueue(): void {
   if (id != null) songDetail.open(id, undefined, { mode: 'queue' });
 }
 
+function announce(
+  outcome: ReturnType<typeof playerStore.addToQueue>,
+  where: 'next' | 'last',
+  description: string
+): void {
+  if (outcome === 'queued') {
+    toast(where === 'next' ? 'Playing next' : 'Added to queue', {
+      id: TOAST_ID,
+      description,
+      duration: 2500,
+      action: { label: 'Open', onClick: openQueue }
+    });
+  } else if (outcome === 'elsewhere') {
+    toast('Playing on another device', {
+      id: TOAST_ID,
+      description: 'Its queue is on that device. Play here to queue songs on this one.'
+    });
+  }
+}
+
 /** Add `song` to the queue (`last`) or straight after the current song (`next`), and say so. */
 export function queueSong(song: ApiSong, where: 'next' | 'last' = 'last'): void {
   queuePlayerSong(toPlayerSong(song, artistOf(song)), where);
@@ -35,46 +55,21 @@ export function queueSong(song: ApiSong, where: 'next' | 'last' = 'last'): void 
 
 export function queuePlayerSong(entry: PlayerSong, where: 'next' | 'last' = 'last'): void {
   const outcome = playerStore.addToQueue(entry, where);
-  if (outcome === 'queued') {
-    toast(where === 'next' ? 'Playing next' : 'Added to queue', {
-      id: TOAST_ID,
-      description: entry.title,
-      duration: 2500,
-      action: { label: 'Open', onClick: openQueue }
-    });
-  } else if (outcome === 'elsewhere') {
-    toast('Playing on another device', {
-      id: TOAST_ID,
-      description: 'Its queue is on that device. Play here to queue songs on this one.'
-    });
-  }
+  announce(outcome, where, entry.title);
 }
 
 /**
  * Add multiple `ApiSong` items to the queue in list order (`last`) or right after the current song
  * (`next`), emitting a single summary toast instead of one toast per track.
  */
-export function queueSongs(songs: readonly ApiSong[], where: 'next' | 'last' = 'last'): number {
+export function queueSongs(songs: readonly ApiSong[], where: 'next' | 'last' = 'last'): void {
   const playable = songs.filter((song) => offlineStore.canPlay(song.id));
-  if (playable.length === 0) return 0;
+  if (playable.length === 0) return;
   if (playable.length === 1) {
     queueSong(playable[0], where);
-    return 1;
+    return;
   }
   const entries = playable.map((song) => toPlayerSong(song, artistOf(song)));
   const outcome = playerStore.addManyToQueue(entries, where);
-  if (outcome === 'queued') {
-    toast(where === 'next' ? 'Playing next' : 'Added to queue', {
-      id: TOAST_ID,
-      description: `${entries.length.toLocaleString()} tracks`,
-      duration: 2500,
-      action: { label: 'Open', onClick: openQueue }
-    });
-  } else if (outcome === 'elsewhere') {
-    toast('Playing on another device', {
-      id: TOAST_ID,
-      description: 'Its queue is on that device. Play here to queue songs on this one.'
-    });
-  }
-  return outcome === 'queued' || outcome === 'started' ? entries.length : 0;
+  announce(outcome, where, `${entries.length.toLocaleString()} tracks`);
 }

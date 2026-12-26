@@ -229,29 +229,17 @@
   let triggering = $state(false);
   let retryingFailed = $state(false);
   let banner = $state<WishlistFeedback | null>(null);
-  let lastBanner: WishlistFeedback | null = null;
-  $effect(() => {
-    const current = banner;
-    if (current && current !== lastBanner) {
-      liveAnnouncer.announce(current.message, {
-        politeness: feedbackAnnouncementPoliteness(current),
-        channel: 'wishlist-banner'
-      });
-    }
-    lastBanner = current;
-  });
+  $effect(() => announceFeedback(banner, 'wishlist-banner'));
   let sheetBanner = $state<WishlistFeedback | null>(null);
-  let lastSheetBanner: WishlistFeedback | null = null;
-  $effect(() => {
-    const current = sheetBanner;
-    if (current && current !== lastSheetBanner) {
-      liveAnnouncer.announce(current.message, {
-        politeness: feedbackAnnouncementPoliteness(current),
-        channel: 'wishlist-sheet-banner'
-      });
-    }
-    lastSheetBanner = current;
-  });
+  $effect(() => announceFeedback(sheetBanner, 'wishlist-sheet-banner'));
+
+  function announceFeedback(feedback: WishlistFeedback | null, channel: string) {
+    if (!feedback) return;
+    liveAnnouncer.announce(feedback.message, {
+      politeness: feedbackAnnouncementPoliteness(feedback),
+      channel
+    });
+  }
 
   function setSettingsFeedback(feedback: WishlistFeedback | null) {
     if (resolveSettingsFeedbackTarget(compact, settingsOpen) === 'sheet') {

@@ -1244,24 +1244,13 @@ function applyDeckGain(el: PlayerAudio, baseGain: number, forceWebAudio = false)
     (forceWebAudio || playbackSettingsStore.enabled || playbackSettingsStore.equalizerEnabled) &&
     !airPlayWireless;
 
-  if (wantsWebAudio) {
-    const node = ensureWebAudioGain(el);
-    if (node) {
-      applyEqualizerFilters();
-      el.volume = 1;
-      node.gain.value = effective;
-      if (audioCtx?.state === 'suspended' && !el.paused) {
-        void audioCtx.resume().catch(() => {});
-      }
-      return;
-    }
-  }
+  if (wantsWebAudio) ensureWebAudioGain(el);
 
-  const existingNode = deckGainNodes.get(el);
-  if (existingNode) {
+  const node = deckGainNodes.get(el);
+  if (node) {
     applyEqualizerFilters();
     el.volume = 1;
-    existingNode.gain.value = effective;
+    node.gain.value = effective;
     if (audioCtx?.state === 'suspended' && !el.paused) {
       void audioCtx.resume().catch(() => {});
     }

@@ -752,23 +752,12 @@
     >
       <ArrowDownToLine class={mode === 'list' ? 'size-6' : 'size-12'} />
     </div>
-  {:else if item.kind === 'genre'}
+  {:else if item.kind === 'genre' || item.kind === 'decade'}
+    {@const group = item.kind === 'genre' ? item.genre : item.decade}
     <Cover
-      artist={item.genre.coverArtist}
-      title={item.genre.coverTitle}
-      coverUrl={item.genre.coverUrl}
-      {size}
-      {corner}
-      dprCap={mode === 'list' ? 3 : 2}
-      class={mode === 'grid'
-        ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
-        : 'shrink-0'}
-    />
-  {:else if item.kind === 'decade'}
-    <Cover
-      artist={item.decade.coverArtist}
-      title={item.decade.coverTitle}
-      coverUrl={item.decade.coverUrl}
+      artist={group.coverArtist}
+      title={group.coverTitle}
+      coverUrl={group.coverUrl}
       {size}
       {corner}
       dprCap={mode === 'list' ? 3 : 2}
