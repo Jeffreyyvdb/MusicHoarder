@@ -42,16 +42,6 @@ vi.mock('$app/state', () => ({
 vi.mock('@lucide/svelte', () => stubModuleProxy(() => null));
 vi.mock('bits-ui', () => stubModuleProxy(stubModuleProxy(() => null)));
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -122,7 +112,7 @@ describe('runAlbumDetailLoad transitions', () => {
     let loadingDetail = false;
     let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
 
-    const first = deferred<AlbumDetailResult>();
+    const first = Promise.withResolvers<AlbumDetailResult>();
     runAlbumDetailLoad({
       fetchDetail: () => first.promise,
       onStart: () => {
@@ -151,7 +141,7 @@ describe('runAlbumDetailLoad transitions', () => {
 
     // Retry resets to pending and enters loadingDetail before fetching again.
     linkStatus = 'pending';
-    const retry = deferred<AlbumDetailResult>();
+    const retry = Promise.withResolvers<AlbumDetailResult>();
     runAlbumDetailLoad({
       fetchDetail: () => retry.promise,
       onStart: () => {
@@ -183,7 +173,7 @@ describe('runAlbumDetailLoad transitions', () => {
     let loadingDetail = false;
     let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
 
-    const staleReq = deferred<AlbumDetailResult>();
+    const staleReq = Promise.withResolvers<AlbumDetailResult>();
     const cancelStale = runAlbumDetailLoad({
       fetchDetail: () => staleReq.promise,
       onStart: () => {
@@ -203,7 +193,7 @@ describe('runAlbumDetailLoad transitions', () => {
     // Navigate to another album while the previous request is still in flight.
     cancelStale();
     linkStatus = 'pending';
-    const nextReq = deferred<AlbumDetailResult>();
+    const nextReq = Promise.withResolvers<AlbumDetailResult>();
     runAlbumDetailLoad({
       fetchDetail: () => nextReq.promise,
       onStart: () => {

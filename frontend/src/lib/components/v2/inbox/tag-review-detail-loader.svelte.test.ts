@@ -6,16 +6,6 @@ import {
   mergeSeededMetadata
 } from './tag-review-detail-loader.svelte.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -129,8 +119,8 @@ describe('createTagReviewDetailLoader', () => {
   });
 
   it('applies out-of-order responses from rapid track switching only to their matching song ID', async () => {
-    const d1 = deferred<EnrichmentDetail>();
-    const d2 = deferred<EnrichmentDetail>();
+    const d1 = Promise.withResolvers<EnrichmentDetail>();
+    const d2 = Promise.withResolvers<EnrichmentDetail>();
 
     const fetchEnrichmentDetail = vi
       .fn<(id: number) => Promise<EnrichmentDetail>>()
@@ -169,7 +159,7 @@ describe('createTagReviewDetailLoader', () => {
   });
 
   it('retries once on explicit retry, deduplicates concurrent calls, and clears error on success', async () => {
-    const retryDeferred = deferred<EnrichmentDetail>();
+    const retryDeferred = Promise.withResolvers<EnrichmentDetail>();
     let callCount = 0;
 
     const fetchEnrichmentDetail = vi
@@ -209,7 +199,7 @@ describe('createTagReviewDetailLoader', () => {
   });
 
   it('ignores stale in-flight responses after reset()', async () => {
-    const pending = deferred<EnrichmentDetail>();
+    const pending = Promise.withResolvers<EnrichmentDetail>();
     const fetchEnrichmentDetail = vi
       .fn<(id: number) => Promise<EnrichmentDetail>>()
       .mockReturnValueOnce(pending.promise);

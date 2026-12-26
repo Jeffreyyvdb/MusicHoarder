@@ -6,16 +6,6 @@ import {
   type ChatMessageTarget
 } from './chat-thread-actions.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeMessage(id: number, conversationId: string, text: string): ChatMessage {
   return {
     id,
@@ -37,7 +27,7 @@ describe('createChatThreadActions', () => {
     const scroller = { scrollHeight: 500, scrollTop: 100 };
     const toastError = vi.fn();
 
-    const olderReq = deferred<{ messages: ChatMessage[]; hasMore: boolean }>();
+    const olderReq = Promise.withResolvers<{ messages: ChatMessage[]; hasMore: boolean }>();
 
     const actions = createChatThreadActions({
       getConversationId: () => conversationId,
@@ -99,7 +89,7 @@ describe('createChatThreadActions', () => {
     const refreshConversations = vi.fn();
     const scrollToBottom = vi.fn();
     const toastError = vi.fn();
-    const sendReq = deferred<ChatMessage>();
+    const sendReq = Promise.withResolvers<ChatMessage>();
 
     const actions = createChatThreadActions({
       getConversationId: () => conversationId,
@@ -164,7 +154,7 @@ describe('createChatThreadActions', () => {
     const refreshConversations = vi.fn();
     const scrollToBottom = vi.fn();
     const toastError = vi.fn();
-    const sendReq = deferred<ChatMessage>();
+    const sendReq = Promise.withResolvers<ChatMessage>();
 
     const actions = createChatThreadActions({
       getConversationId: () => conversationId,
@@ -216,7 +206,7 @@ describe('createChatThreadActions', () => {
     let conversationId = 'conv-a';
     let sending = false;
     const toastError = vi.fn();
-    const sendReq = deferred<ChatMessage>();
+    const sendReq = Promise.withResolvers<ChatMessage>();
 
     const actions = createChatThreadActions({
       getConversationId: () => conversationId,
@@ -351,7 +341,7 @@ describe('createShowMessage', () => {
     const announce = vi.fn();
     const toastError = vi.fn();
     let highlightId: number | null = null;
-    const loadOlderReq = deferred<undefined>();
+    const loadOlderReq = Promise.withResolvers<undefined>();
 
     const showMessage = createShowMessage({
       getConversationId: () => conversationId,
@@ -397,7 +387,7 @@ describe('createShowMessage', () => {
     const announce = vi.fn();
     const toastError = vi.fn();
     let highlightId: number | null = null;
-    const firstPage = deferred<{ messages: ChatMessage[]; hasMore: boolean }>();
+    const firstPage = Promise.withResolvers<{ messages: ChatMessage[]; hasMore: boolean }>();
 
     const actions = createChatThreadActions({
       getConversationId: () => 'conv-a',

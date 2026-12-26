@@ -6,16 +6,6 @@ import {
   type WishlistPageSource
 } from './wishlist-items-loader.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeItem(id: number, status: WishlistItem['status'] = 'Pending'): WishlistItem {
   return {
     id,
@@ -56,10 +46,10 @@ describe('createWishlistItemsLoader', () => {
     let albumFillItems: WishlistItem[] = [];
     let albumFillTotal = 0;
 
-    const firstUser = deferred<WishlistItemsResponse>();
-    const firstFill = deferred<WishlistItemsResponse>();
-    const secondUser = deferred<WishlistItemsResponse>();
-    const secondFill = deferred<WishlistItemsResponse>();
+    const firstUser = Promise.withResolvers<WishlistItemsResponse>();
+    const firstFill = Promise.withResolvers<WishlistItemsResponse>();
+    const secondUser = Promise.withResolvers<WishlistItemsResponse>();
+    const secondFill = Promise.withResolvers<WishlistItemsResponse>();
     const signals: AbortSignal[] = [];
 
     const fetchPage = vi.fn(
@@ -150,8 +140,8 @@ describe('createWishlistItemsLoader', () => {
     let error: string | null = null;
     let items: WishlistItem[] = [];
 
-    const explicitReq = deferred<WishlistItemsResponse>();
-    const quietReq = deferred<WishlistItemsResponse>();
+    const explicitReq = Promise.withResolvers<WishlistItemsResponse>();
+    const quietReq = Promise.withResolvers<WishlistItemsResponse>();
     let call = 0;
 
     const loader = createWishlistItemsLoader<'All'>({
@@ -209,8 +199,8 @@ describe('createWishlistItemsLoader', () => {
     let error: string | null = null;
     const onErrorAnnounce = vi.fn();
 
-    const explicitReq = deferred<WishlistItemsResponse>();
-    const quietReq = deferred<WishlistItemsResponse>();
+    const explicitReq = Promise.withResolvers<WishlistItemsResponse>();
+    const quietReq = Promise.withResolvers<WishlistItemsResponse>();
     let call = 0;
 
     const loader = createWishlistItemsLoader<'All'>({
@@ -358,7 +348,7 @@ describe('createWishlistItemsLoader', () => {
         getAlbumFillItems: () => [],
         getAlbumFillTotal: () => 0,
         fetchPage: (_status, offset, _limit, _source, signal) => {
-          const req = deferred<WishlistItemsResponse>();
+          const req = Promise.withResolvers<WishlistItemsResponse>();
           const page = offset === 0 ? items : [makeItem(offset + 1)];
           answers.push({ offset, signal, answer: () => req.resolve(makePage(page, 300)) });
           return req.promise;
@@ -414,8 +404,8 @@ describe('createWishlistItemsLoader', () => {
     let loadingMoreUser = false;
     let loadMoreUserError: string | null = null;
 
-    const loadMoreReq = deferred<WishlistItemsResponse>();
-    const filterReq = deferred<WishlistItemsResponse>();
+    const loadMoreReq = Promise.withResolvers<WishlistItemsResponse>();
+    const filterReq = Promise.withResolvers<WishlistItemsResponse>();
     let loadMoreSignal: AbortSignal | null = null;
 
     const fetchPage = vi.fn(

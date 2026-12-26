@@ -163,16 +163,6 @@ function matchedTrack(sourceIndex: number, songId = sourceIndex + 100): Playlist
   };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('bulk selection helpers', () => {
   it('deselects and re-selects all matched tracks while tracking selection counts', () => {
     const tracks = [matchedTrack(0), matchedTrack(1), matchedTrack(2)];
@@ -285,7 +275,7 @@ describe('createPlaylistImportPreviewController', () => {
   }
 
   it('aborts the fetch signal and discards late responses when closed during preview', async () => {
-    const pendingReq = deferred<PlaylistImportPreview>();
+    const pendingReq = Promise.withResolvers<PlaylistImportPreview>();
     const { state, announcements, focusMoves, signals, previewImport, controller } =
       createHarness();
     previewImport.mockImplementationOnce((_file, signal) => {
@@ -324,8 +314,8 @@ describe('createPlaylistImportPreviewController', () => {
   });
 
   it('aborts the first preview and keeps only the second when picking a replacement file', async () => {
-    const firstReq = deferred<PlaylistImportPreview>();
-    const secondReq = deferred<PlaylistImportPreview>();
+    const firstReq = Promise.withResolvers<PlaylistImportPreview>();
+    const secondReq = Promise.withResolvers<PlaylistImportPreview>();
     const { state, announcements, focusMoves, signals, previewImport, controller } =
       createHarness();
     previewImport
@@ -381,7 +371,7 @@ describe('createPlaylistImportPreviewController', () => {
   });
 
   it('discards results and focus handoffs if the sheet is no longer open when preview resolves', async () => {
-    const pendingReq = deferred<PlaylistImportPreview>();
+    const pendingReq = Promise.withResolvers<PlaylistImportPreview>();
     const { state, announcements, focusMoves, previewImport, controller } = createHarness();
     previewImport.mockReturnValueOnce(pendingReq.promise);
 

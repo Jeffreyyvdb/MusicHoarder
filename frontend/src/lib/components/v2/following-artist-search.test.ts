@@ -8,16 +8,6 @@ import {
   type FollowingArtistSearchError
 } from './following-artist-search.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((_resolve, _reject) => {
-    resolve = _resolve;
-    reject = _reject;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeArtist(id: string, name: string): CatalogArtist {
   return {
     id,
@@ -174,8 +164,8 @@ describe('createFollowingArtistSearchRunner', () => {
   });
 
   it('aborts in-flight requests and ignores late rejections on rapid typing or short queries', async () => {
-    const first = deferred<CatalogArtist[]>();
-    const second = deferred<CatalogArtist[]>();
+    const first = Promise.withResolvers<CatalogArtist[]>();
+    const second = Promise.withResolvers<CatalogArtist[]>();
     const signals: AbortSignal[] = [];
 
     const search = vi.fn((q: string, signal: AbortSignal) => {

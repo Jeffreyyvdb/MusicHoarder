@@ -3,22 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '#lib/api-client.ts';
 import { loadCatalog } from './catalog-page.svelte.ts';
 
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (err: unknown) => void;
-};
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (err: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -26,9 +10,9 @@ async function flushMicrotasks(): Promise<void> {
 
 describe('loadCatalog', () => {
   it('loads data, preserves retry() loading skeleton behavior, and handles 404/error states', async () => {
-    const req1 = deferred<{ name: string }>();
-    const req2 = deferred<{ name: string }>();
-    const req3 = deferred<{ name: string }>();
+    const req1 = Promise.withResolvers<{ name: string }>();
+    const req2 = Promise.withResolvers<{ name: string }>();
+    const req3 = Promise.withResolvers<{ name: string }>();
     const queue = [req1, req2, req3];
 
     let load!: ReturnType<typeof loadCatalog<{ name: string }>>;
@@ -68,9 +52,9 @@ describe('loadCatalog', () => {
   });
 
   it('keeps existing ready data and exposes refreshError when background refresh fails, then clears on next success', async () => {
-    const initial = deferred<{ name: string; version: number }>();
-    const failedRefresh = deferred<{ name: string; version: number }>();
-    const succeededRefresh = deferred<{ name: string; version: number }>();
+    const initial = Promise.withResolvers<{ name: string; version: number }>();
+    const failedRefresh = Promise.withResolvers<{ name: string; version: number }>();
+    const succeededRefresh = Promise.withResolvers<{ name: string; version: number }>();
     const queue = [initial, failedRefresh, succeededRefresh];
 
     let load!: ReturnType<typeof loadCatalog<{ name: string; version: number }>>;
@@ -106,9 +90,9 @@ describe('loadCatalog', () => {
   });
 
   it('aborts an earlier refresh when a newer refresh overlaps and ignores stale responses', async () => {
-    const initial = deferred<{ version: number }>();
-    const refresh1 = deferred<{ version: number }>();
-    const refresh2 = deferred<{ version: number }>();
+    const initial = Promise.withResolvers<{ version: number }>();
+    const refresh1 = Promise.withResolvers<{ version: number }>();
+    const refresh2 = Promise.withResolvers<{ version: number }>();
     const signals: AbortSignal[] = [];
     const queue = [initial, refresh1, refresh2];
 
@@ -148,11 +132,11 @@ describe('loadCatalog', () => {
 
   it('aborts in-flight refresh when route id changes or retry() is called and never writes stale data', async () => {
     let id = $state('artist-1');
-    const initial = deferred<{ id: string; rev: number }>();
-    const staleRefresh = deferred<{ id: string; rev: number }>();
-    const nextRoute = deferred<{ id: string; rev: number }>();
-    const retryRefresh = deferred<{ id: string; rev: number }>();
-    const retryLoad = deferred<{ id: string; rev: number }>();
+    const initial = Promise.withResolvers<{ id: string; rev: number }>();
+    const staleRefresh = Promise.withResolvers<{ id: string; rev: number }>();
+    const nextRoute = Promise.withResolvers<{ id: string; rev: number }>();
+    const retryRefresh = Promise.withResolvers<{ id: string; rev: number }>();
+    const retryLoad = Promise.withResolvers<{ id: string; rev: number }>();
     const signals: AbortSignal[] = [];
     const queue = [initial, staleRefresh, nextRoute, retryRefresh, retryLoad];
 
@@ -209,8 +193,8 @@ describe('loadCatalog', () => {
   });
 
   it('aborts in-flight refresh on unmount and ignores late settlement', async () => {
-    const initial = deferred<{ name: string }>();
-    const inFlightRefresh = deferred<{ name: string }>();
+    const initial = Promise.withResolvers<{ name: string }>();
+    const inFlightRefresh = Promise.withResolvers<{ name: string }>();
     const signals: AbortSignal[] = [];
     const queue = [initial, inFlightRefresh];
 

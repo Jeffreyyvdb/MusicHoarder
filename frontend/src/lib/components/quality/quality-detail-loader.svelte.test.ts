@@ -3,16 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EnrichmentDetail, SongQualityGradeView } from '#lib/api-client.ts';
 import { createQualityDetailLoader } from './quality-detail-loader.svelte.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -154,10 +144,10 @@ describe('createQualityDetailLoader', () => {
   });
 
   it('applies out-of-order responses from rapid track switching only to their matching song ID', async () => {
-    const d1 = deferred<EnrichmentDetail>();
-    const d2 = deferred<EnrichmentDetail>();
-    const g1 = deferred<SongQualityGradeView>();
-    const g2 = deferred<SongQualityGradeView>();
+    const d1 = Promise.withResolvers<EnrichmentDetail>();
+    const d2 = Promise.withResolvers<EnrichmentDetail>();
+    const g1 = Promise.withResolvers<SongQualityGradeView>();
+    const g2 = Promise.withResolvers<SongQualityGradeView>();
 
     const fetchEnrichmentDetail = vi
       .fn<(id: number) => Promise<EnrichmentDetail>>()
@@ -202,7 +192,7 @@ describe('createQualityDetailLoader', () => {
   });
 
   it('retries once on explicit retry, tracks retrying state while in flight, and clears error on success', async () => {
-    const retryDeferred = deferred<EnrichmentDetail>();
+    const retryDeferred = Promise.withResolvers<EnrichmentDetail>();
     let callCount = 0;
 
     const fetchEnrichmentDetail = vi

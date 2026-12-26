@@ -23,16 +23,6 @@ vi.mock('$app/state', () => ({
 
 const { default: QualityDetail } = await import('./QualityDetail.svelte');
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeRow(songId: number, overrides: Partial<QualitySongRow> = {}): QualitySongRow {
   return {
     songId,
@@ -133,7 +123,7 @@ describe('QualityDetail component rendering', () => {
 
   it('disables the Retry button while a dossier retry is in flight', async () => {
     const row = makeRow(88);
-    const pendingRetry = deferred<EnrichmentDetail>();
+    const pendingRetry = Promise.withResolvers<EnrichmentDetail>();
     let attempt = 0;
 
     const loader = createQualityDetailLoader({

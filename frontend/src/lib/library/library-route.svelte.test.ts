@@ -89,16 +89,6 @@ const DEMO: EmptyLibraryAudience = {
   capabilities: []
 };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((_resolve, _reject) => {
-    resolve = _resolve;
-    reject = _reject;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('createEmptyLibraryController', () => {
   let currentUser: EmptyLibraryAudience = ADMIN;
 
@@ -112,7 +102,7 @@ describe('createEmptyLibraryController', () => {
   });
 
   it('updates handlers.scanning reactively while a scan is in flight and guards concurrent scans', async () => {
-    const pending = deferred<ScanResult>();
+    const pending = Promise.withResolvers<ScanResult>();
     mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
 
     const controller = createEmptyLibraryController('overview');
@@ -210,7 +200,7 @@ describe('createEmptyLibraryController', () => {
     vi.stubGlobal('document', doc);
 
     try {
-      const pending = deferred<ScanResult>();
+      const pending = Promise.withResolvers<ScanResult>();
       mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
 
       const controller = createEmptyLibraryController('overview');
@@ -261,7 +251,7 @@ describe('createLibraryScanController', () => {
   });
 
   it('triggers enrichment scan and opens pipelineOverlay on success', async () => {
-    const pending = deferred<ScanResult>();
+    const pending = Promise.withResolvers<ScanResult>();
     mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
 
     const scanController = createLibraryScanController();

@@ -12,16 +12,6 @@ function setVisibility(state: 'visible' | 'hidden') {
   doc.dispatchEvent(new Event('visibilitychange'));
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 const ADMIN_USER: GradingUser = { role: 'Admin', isAdmin: true };
 const DEMO_USER: GradingUser = { role: 'Demo', isAdmin: false };
 const MEMBER_USER: GradingUser = { role: 'Member', isAdmin: false };
@@ -114,7 +104,7 @@ describe('createGradingRunController', () => {
   });
 
   it('cancels polling on destroy and ignores in-flight progress responses without calling onComplete', async () => {
-    const inFlightPoll = deferred<QualityProgress>();
+    const inFlightPoll = Promise.withResolvers<QualityProgress>();
     const fetchProgress = vi
       .fn<() => Promise<QualityProgress>>()
       .mockResolvedValueOnce({
@@ -170,7 +160,7 @@ describe('createGradingRunController', () => {
   });
 
   it('ignores an in-flight initial loadProgress response after destroy', async () => {
-    const initialLoad = deferred<QualityProgress>();
+    const initialLoad = Promise.withResolvers<QualityProgress>();
     const fetchProgress = vi.fn(() => initialLoad.promise);
     const onComplete = vi.fn();
 
@@ -202,7 +192,7 @@ describe('createGradingRunController', () => {
   });
 
   it('prevents duplicate triggers while queuing or while a run is active', async () => {
-    const gradeAllReq = deferred<{ enqueued: number }>();
+    const gradeAllReq = Promise.withResolvers<{ enqueued: number }>();
     const gradeAll = vi.fn(() => gradeAllReq.promise);
     const gradeOutdated = vi.fn(async () => ({ enqueued: 10 }));
     const fetchProgress = vi.fn(async () => ({

@@ -31,16 +31,6 @@ function makeInfo(overrides: Partial<SongVideoInfo> = {}): SongVideoInfo {
   };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (err: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function flushMicrotasks() {
   for (let i = 0; i < 4; i++) await Promise.resolve();
 }
@@ -60,7 +50,7 @@ beforeEach(() => {
 describe('SongVideo offset sequencing', () => {
   it('updates offsetMs optimistically and commits the confirmed server response', async () => {
     const { video } = await loadedVideo(1, makeInfo({ syncOffsetMs: 200 }));
-    const req = deferred<SongVideoInfo>();
+    const req = Promise.withResolvers<SongVideoInfo>();
     apiMocks.setSongVideoOffset.mockReturnValueOnce(req.promise);
 
     const pending = video.nudge(100);
@@ -77,8 +67,8 @@ describe('SongVideo offset sequencing', () => {
 
   it('keeps the second nudge response when two overlapping nudges resolve out of order', async () => {
     const { video } = await loadedVideo(1, makeInfo({ syncOffsetMs: 0 }));
-    const first = deferred<SongVideoInfo>();
-    const second = deferred<SongVideoInfo>();
+    const first = Promise.withResolvers<SongVideoInfo>();
+    const second = Promise.withResolvers<SongVideoInfo>();
     apiMocks.setSongVideoOffset
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
@@ -107,8 +97,8 @@ describe('SongVideo offset sequencing', () => {
 
   it('ignores a stale nudge rejection after a newer nudge has been issued', async () => {
     const { video } = await loadedVideo(1, makeInfo({ syncOffsetMs: 0 }));
-    const first = deferred<SongVideoInfo>();
-    const second = deferred<SongVideoInfo>();
+    const first = Promise.withResolvers<SongVideoInfo>();
+    const second = Promise.withResolvers<SongVideoInfo>();
     apiMocks.setSongVideoOffset
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
@@ -139,8 +129,8 @@ describe('SongVideo offset sequencing', () => {
 
   it('ignores a stale in-flight nudge when resetAuto is called after it', async () => {
     const { video } = await loadedVideo(1, makeInfo({ syncOffsetMs: 500, syncSource: 'Manual' }));
-    const nudgeReq = deferred<SongVideoInfo>();
-    const resetReq = deferred<SongVideoInfo>();
+    const nudgeReq = Promise.withResolvers<SongVideoInfo>();
+    const resetReq = Promise.withResolvers<SongVideoInfo>();
     apiMocks.setSongVideoOffset.mockReturnValueOnce(nudgeReq.promise);
     apiMocks.resetSongVideoOffset.mockReturnValueOnce(resetReq.promise);
 
@@ -164,8 +154,8 @@ describe('SongVideo offset sequencing', () => {
 
   it('ignores a stale resetAuto response when a newer nudge is issued', async () => {
     const { video } = await loadedVideo(1, makeInfo({ syncOffsetMs: 500, syncSource: 'Manual' }));
-    const resetReq = deferred<SongVideoInfo>();
-    const nudgeReq = deferred<SongVideoInfo>();
+    const resetReq = Promise.withResolvers<SongVideoInfo>();
+    const nudgeReq = Promise.withResolvers<SongVideoInfo>();
     apiMocks.resetSongVideoOffset.mockReturnValueOnce(resetReq.promise);
     apiMocks.setSongVideoOffset.mockReturnValueOnce(nudgeReq.promise);
 
@@ -186,7 +176,7 @@ describe('SongVideo offset sequencing', () => {
   it('reverts offsetMs and returns false when the latest resetAuto rejects', async () => {
     const confirmed = makeInfo({ syncOffsetMs: 300, syncSource: 'Manual' });
     const { video } = await loadedVideo(1, confirmed);
-    const nudgeReq = deferred<SongVideoInfo>();
+    const nudgeReq = Promise.withResolvers<SongVideoInfo>();
     apiMocks.setSongVideoOffset.mockReturnValueOnce(nudgeReq.promise);
     apiMocks.resetSongVideoOffset.mockRejectedValueOnce(new Error('timeout'));
 
@@ -205,8 +195,8 @@ describe('SongVideo offset sequencing', () => {
 
   it('cancels in-flight nudge and resetAuto mutations when load switches songs', async () => {
     const { video } = await loadedVideo(1, makeInfo({ syncOffsetMs: 100 }));
-    const nudgeReq = deferred<SongVideoInfo>();
-    const resetReq = deferred<SongVideoInfo>();
+    const nudgeReq = Promise.withResolvers<SongVideoInfo>();
+    const resetReq = Promise.withResolvers<SongVideoInfo>();
     apiMocks.setSongVideoOffset.mockReturnValueOnce(nudgeReq.promise);
     apiMocks.resetSongVideoOffset.mockReturnValueOnce(resetReq.promise);
 
@@ -250,7 +240,7 @@ describe('SongVideo fetch and remove', () => {
   it('clears info on remove, invalidates in-flight nudges, and preserves state on remove error', async () => {
     const initial = makeInfo({ syncOffsetMs: 200 });
     const { video } = await loadedVideo(1, initial);
-    const nudgeReq = deferred<SongVideoInfo>();
+    const nudgeReq = Promise.withResolvers<SongVideoInfo>();
     apiMocks.setSongVideoOffset.mockReturnValueOnce(nudgeReq.promise);
     apiMocks.deleteSongVideo.mockRejectedValueOnce(new Error('delete failed'));
 

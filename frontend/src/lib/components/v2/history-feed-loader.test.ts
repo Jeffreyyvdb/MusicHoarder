@@ -8,16 +8,6 @@ import {
 import { resolveHistoryDateWindow } from '#lib/history.ts';
 import { createHistoryFeedLoader, type HistoryDateWindow } from './history-feed-loader.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeSummary(id: string): HistorySummary {
   return {
     id,
@@ -52,8 +42,8 @@ describe('createHistoryFeedLoader', () => {
     let loadingMore = false;
     let error: string | null = null;
 
-    const loadMoreReq = deferred<HistoryFeedResponse>();
-    const newLoadReq = deferred<HistoryFeedResponse>();
+    const loadMoreReq = Promise.withResolvers<HistoryFeedResponse>();
+    const newLoadReq = Promise.withResolvers<HistoryFeedResponse>();
     let loadMoreSignal: AbortSignal | undefined;
 
     const loader = createHistoryFeedLoader({
@@ -133,8 +123,8 @@ describe('createHistoryFeedLoader', () => {
     let error: string | null = null;
     let loadMoreError: string | null = null;
 
-    const loadMoreReq = deferred<HistoryFeedResponse>();
-    const newLoadReq = deferred<HistoryFeedResponse>();
+    const loadMoreReq = Promise.withResolvers<HistoryFeedResponse>();
+    const newLoadReq = Promise.withResolvers<HistoryFeedResponse>();
 
     const loader = createHistoryFeedLoader({
       getDateWindow: () => ({ from: '2026-12-01' }),
@@ -186,8 +176,8 @@ describe('createHistoryFeedLoader', () => {
     let nextCursor: string | null = 'cursor-1';
     let loadingMore = false;
 
-    const firstPage = deferred<HistoryFeedResponse>();
-    const secondPage = deferred<HistoryFeedResponse>();
+    const firstPage = Promise.withResolvers<HistoryFeedResponse>();
+    const secondPage = Promise.withResolvers<HistoryFeedResponse>();
     const signals: (AbortSignal | undefined)[] = [];
 
     const loader = createHistoryFeedLoader({
@@ -246,8 +236,8 @@ describe('createHistoryFeedLoader', () => {
       loadMoreError = msg;
     });
 
-    const firstAttempt = deferred<HistoryFeedResponse>();
-    const retryAttempt = deferred<HistoryFeedResponse>();
+    const firstAttempt = Promise.withResolvers<HistoryFeedResponse>();
+    const retryAttempt = Promise.withResolvers<HistoryFeedResponse>();
     let callCount = 0;
 
     const loader = createHistoryFeedLoader({
@@ -306,8 +296,8 @@ describe('createHistoryFeedLoader', () => {
     let loadMoreError: string | null = null;
     const onError = vi.fn();
 
-    const failedPage = deferred<HistoryFeedResponse>();
-    const freshLoad = deferred<HistoryFeedResponse>();
+    const failedPage = Promise.withResolvers<HistoryFeedResponse>();
+    const freshLoad = Promise.withResolvers<HistoryFeedResponse>();
 
     const loader = createHistoryFeedLoader({
       getDateWindow: () => ({ from: '2026-12-01' }),

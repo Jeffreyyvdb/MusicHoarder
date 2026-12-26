@@ -286,17 +286,11 @@ function reports(): PlaybackStateReport[] {
   return api.reportPlaybackState.mock.calls.map((call) => call[0] as PlaybackStateReport);
 }
 
-const deferred = () => {
-  let resolve!: (value: unknown) => void;
-  const promise = new Promise((r) => (resolve = r));
-  return { promise, resolve };
-};
-
 describe('one play intent claims once', () => {
   async function run() {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
-    const first = deferred();
+    const first = Promise.withResolvers<unknown>();
     api.reportPlaybackState.mockImplementationOnce(() => first.promise);
     await playerStore.startQueue(QUEUE, 0);
     await flush(100);

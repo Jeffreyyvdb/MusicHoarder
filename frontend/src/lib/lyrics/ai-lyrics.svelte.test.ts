@@ -95,16 +95,6 @@ const flushMicrotasks = async () => {
 };
 
 /** A promise the test resolves by hand, to observe in-between states of the two-stage run. */
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (err: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(toast).mockClear();
@@ -324,7 +314,7 @@ describe('syncToSong', () => {
   });
 
   it('keeps a transcription made while an older load was still in flight', async () => {
-    const load = deferred<TrackLyricsResponse>();
+    const load = Promise.withResolvers<TrackLyricsResponse>();
     const { ai } = setup({
       song: songWithLyrics(),
       api: { fetchTrackLyrics: vi.fn(() => load.promise) }
@@ -338,7 +328,8 @@ describe('syncToSong', () => {
   });
 
   it('keeps a transcription off the next song when it lands after a switch', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
     const { ai, setSong } = setup({
       song: songWithLyrics({ id: 1 }),
       api: {
@@ -389,7 +380,7 @@ describe('syncToSong', () => {
   });
 
   it("resets a previous song's state and discards its in-flight response after navigating away", async () => {
-    const first = deferred<Awaited<ReturnType<AiLyricsApi['fetchTrackLyrics']>>>();
+    const first = Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['fetchTrackLyrics']>>>();
     const fetchTrackLyrics = vi
       .fn()
       .mockReturnValueOnce(first.promise)
@@ -559,7 +550,7 @@ describe('syncToSong', () => {
 
   it('is not settled by a remembered answer, only by the fresh one', async () => {
     // Now Playing decides whether to stay in Lyrics on this; a remembered "none" can be out of date.
-    const fresh = deferred<TrackLyricsResponse>();
+    const fresh = Promise.withResolvers<TrackLyricsResponse>();
     const { ai } = setup({
       song: makeSong({ id: 1 }),
       api: {
@@ -592,8 +583,8 @@ describe('syncToSong', () => {
   });
 
   it('keeps the newest answer when an older load for the same song lands after it', async () => {
-    const first = deferred<TrackLyricsResponse>();
-    const second = deferred<TrackLyricsResponse>();
+    const first = Promise.withResolvers<TrackLyricsResponse>();
+    const second = Promise.withResolvers<TrackLyricsResponse>();
     const fetchTrackLyrics = vi
       .fn()
       .mockReturnValueOnce(first.promise)
@@ -614,8 +605,10 @@ describe('syncToSong', () => {
 
 describe('enhance — the two-stage run', () => {
   it('runs transcribe then translate, reporting the stage in flight, and settles on success', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
-    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const translate =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
     const { ai } = setup({
       api: {
         transcribeSongLyrics: vi.fn(() => transcribe.promise),
@@ -724,7 +717,8 @@ describe('enhance — the two-stage run', () => {
   });
 
   it('abandons a run silently when the user navigates to another song mid-flight', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
     const { ai, api, setSong } = setup({
       api: { transcribeSongLyrics: vi.fn(() => transcribe.promise) }
     });
@@ -742,7 +736,8 @@ describe('enhance — the two-stage run', () => {
 
   it('drops a run whose song was left and came back to, so its results and progress agree', async () => {
     // Coming back to song 1 starts its state afresh; the run belongs to the state it started on.
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
     const { ai, setSong } = setup({
       api: { transcribeSongLyrics: vi.fn(() => transcribe.promise) }
     });
@@ -762,7 +757,8 @@ describe('enhance — the two-stage run', () => {
   });
 
   it('ignores a second click while a run is in flight', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
     const { ai, api } = setup({
       api: { transcribeSongLyrics: vi.fn(() => transcribe.promise) }
     });
@@ -775,8 +771,10 @@ describe('enhance — the two-stage run', () => {
   });
 
   it('exposes step 1 of 2 during transcription and step 2 of 2 during translation when both are enabled', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
-    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const translate =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
     const { ai } = setup({
       api: {
         transcribeSongLyrics: vi.fn(() => transcribe.promise),
@@ -803,7 +801,8 @@ describe('enhance — the two-stage run', () => {
   });
 
   it('exposes step 1 of 1 during translation when only translation is enabled', async () => {
-    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
+    const translate =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
     const { ai } = setup({
       lyricsFeature: false,
       api: {
@@ -827,7 +826,7 @@ describe('enhance — the two-stage run', () => {
 describe('setPreferred', () => {
   it('shows a saved choice made before leaving a song, once back on it', async () => {
     // The return visit's load finished before the save did, so it holds the old default.
-    const saved = deferred<{ id: number; preferredLyricsSource: string }>();
+    const saved = Promise.withResolvers<{ id: number; preferredLyricsSource: string }>();
     let serverDefault = 'Lrclib';
     const { ai, setSong } = setup({
       api: {
@@ -857,7 +856,7 @@ describe('setPreferred', () => {
   });
 
   it('does not regenerate a translation for a song that was left and came back to', async () => {
-    const saved = deferred<{
+    const saved = Promise.withResolvers<{
       id: number;
       preferredLyricsSource: string;
       lyricsTranslationStale: boolean;
@@ -962,7 +961,7 @@ describe('setPreferred', () => {
   });
 
   it('suppresses the error toast if the listener navigated to another song before rejection', async () => {
-    const saved = deferred<{ id: number; preferredLyricsSource: string }>();
+    const saved = Promise.withResolvers<{ id: number; preferredLyricsSource: string }>();
     const { ai, setSong } = setup({
       song: songWithLyrics({ id: 1 }),
       api: { setPreferredLyricsSource: vi.fn(() => saved.promise) }

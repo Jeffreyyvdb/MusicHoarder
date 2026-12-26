@@ -57,16 +57,6 @@ function makeInvite(overrides: Partial<FriendInviteView> = {}): FriendInviteView
   };
 }
 
-function deferred() {
-  let resolve!: () => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('PeopleCard load error state and guarded cache', () => {
   it('renders loading state on cold SSR mount for list and person detail views without false empty copy', () => {
     const listHtml = render(PeopleCard, { props: { personId: null } }).body;
@@ -115,7 +105,7 @@ describe('PeopleCard grant revocation confirmation, busy guard, and error handli
   it('closes the dialog before starting the request, guards duplicate clicks while busy, shows a success toast, and completes focus handoff', async () => {
     const friend = makeFriend();
     const grant = friend.grants[0];
-    const request = deferred();
+    const request: PromiseWithResolvers<void> = Promise.withResolvers();
     const events: string[] = [];
     let revokingGrantId: number | null = null;
     let dialogOpen = true;
@@ -230,7 +220,7 @@ describe('PeopleCard pending invite revocation confirmation, busy guard, and err
 
   it('closes the dialog before starting the request, guards duplicate revocations while busy, shows a success toast, and completes focus handoff', async () => {
     const invite = makeInvite();
-    const request = deferred();
+    const request: PromiseWithResolvers<void> = Promise.withResolvers();
     const events: string[] = [];
     let revokingInviteId: string | null = null;
     let dialogOpen = true;
