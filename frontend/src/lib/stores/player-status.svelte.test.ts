@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerRemote, PlayerSong } from './player.svelte.ts';
+import { playerSong as song } from '#lib/testing/fake-audio.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({
@@ -64,13 +65,6 @@ class FakeAudio extends EventTarget {
     this.dispatchEvent(new Event('error'));
   }
 }
-
-const song = (id: number): PlayerSong => ({
-  id,
-  title: `Track ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
 
 let audio: FakeAudio;
 

@@ -7,6 +7,8 @@ import {
   getPresetBands
 } from '#lib/audio/equalizer.ts';
 import { dbToLinear } from '#lib/audio/replay-gain.ts';
+import { FakeAudioContext, LoadedFakeAudio } from '#lib/testing/fake-web-audio.ts';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
@@ -23,122 +25,6 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
 
-class FakeAudio extends EventTarget {
-  static instances: FakeAudio[] = [];
-  src = '';
-  preload = '';
-  volume = 1;
-  defaultPlaybackRate = 1;
-  playbackRate = 1;
-  preservesPitch = true;
-  currentTime = 0;
-  duration = 200;
-  paused = true;
-  loop = false;
-  seeking = false;
-  readyState = 4;
-  play = vi.fn(async () => {
-    this.paused = false;
-  });
-  pause = vi.fn(() => {
-    this.paused = true;
-  });
-  load = vi.fn();
-  setAttribute = vi.fn();
-  removeAttribute = vi.fn();
-  webkitCurrentPlaybackTargetIsWireless = false;
-  error: { code: number } | null = null;
-  canPlayType = vi.fn(() => 'maybe');
-
-  constructor() {
-    super();
-    FakeAudio.instances.push(this);
-  }
-}
-
-class FakeBiquadFilterNode {
-  type: BiquadFilterType = 'peaking';
-  frequency = { value: 350 };
-  Q = { value: 1 };
-  gain = { value: 0 };
-  connectedTo: unknown[] = [];
-  connect(dest: unknown) {
-    this.connectedTo.push(dest);
-  }
-}
-
-class FakeGainNode {
-  gain = { value: 1 };
-  connectedTo: unknown[] = [];
-  connect(dest: unknown) {
-    this.connectedTo.push(dest);
-  }
-}
-
-class FakeAudioContext {
-  static instances: FakeAudioContext[] = [];
-  state: AudioContextState = 'suspended';
-  destination = { kind: 'destination' };
-  biquadFilters: FakeBiquadFilterNode[] = [];
-  gainNodes: FakeGainNode[] = [];
-  sources: Array<{ el: HTMLAudioElement; connectedTo: unknown[] }> = [];
-  resume = vi.fn(async () => {
-    this.state = 'running';
-  });
-  close = vi.fn(async () => {
-    this.state = 'closed';
-  });
-  createMediaElementSource = vi.fn((el: HTMLAudioElement) => {
-    const src = {
-      el,
-      connectedTo: [] as unknown[],
-      connect(dest: unknown) {
-        this.connectedTo.push(dest);
-      }
-    };
-    this.sources.push(src);
-    return src;
-  });
-  createBiquadFilter = vi.fn(() => {
-    const node = new FakeBiquadFilterNode();
-    this.biquadFilters.push(node);
-    return node;
-  });
-  createGain = vi.fn(() => {
-    const node = new FakeGainNode();
-    this.gainNodes.push(node);
-    return node;
-  });
-
-  constructor() {
-    FakeAudioContext.instances.push(this);
-  }
-}
-
-function createMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear() {
-      map.clear();
-    },
-    getItem(key: string) {
-      return map.get(key) ?? null;
-    },
-    key(index: number) {
-      return [...map.keys()][index] ?? null;
-    },
-    removeItem(key: string) {
-      map.delete(key);
-    },
-    setItem(key: string, value: string) {
-      map.set(key, String(value));
-    }
-  };
-}
-
 const makeSong = (id: number, overrides: Partial<PlayerSong> = {}): PlayerSong => ({
   id,
   title: `Track ${id}`,
@@ -152,9 +38,9 @@ const makeSong = (id: number, overrides: Partial<PlayerSong> = {}): PlayerSong =
 describe('playerStore Web Audio 10-band equalizer integration', () => {
   beforeEach(() => {
     vi.resetModules();
-    FakeAudio.instances = [];
-    FakeAudioContext.instances = [];
-    vi.stubGlobal('Audio', FakeAudio);
+    LoadedFakeAudio.instances.length = 0;
+    FakeAudioContext.instances.length = 0;
+    vi.stubGlobal('Audio', LoadedFakeAudio);
     vi.stubGlobal('document', { hidden: false });
     vi.stubGlobal('navigator', {});
     vi.stubGlobal(
@@ -162,7 +48,7 @@ describe('playerStore Web Audio 10-band equalizer integration', () => {
       vi.fn(async () => ({ ok: true }))
     );
     vi.stubGlobal('window', {
-      localStorage: createMemoryStorage(),
+      localStorage: memoryStorage(),
       AudioContext: FakeAudioContext,
       WebKitPlaybackTargetAvailabilityEvent: class {}
     });
@@ -184,7 +70,7 @@ describe('playerStore Web Audio 10-band equalizer integration', () => {
     const song = makeSong(1);
     await playerStore.playSong(song, [song]);
 
-    const el = FakeAudio.instances[0];
+    const el = LoadedFakeAudio.instances[0];
     const ctx = FakeAudioContext.instances[0];
     expect(ctx).toBeDefined();
     expect(ctx.biquadFilters).toHaveLength(10);
@@ -236,7 +122,7 @@ describe('playerStore Web Audio 10-band equalizer integration', () => {
     playbackSettingsStore.setEqualizerEnabled(false);
     expect(ctx.biquadFilters.every((f) => f.gain.value === 0)).toBe(true);
     expect(ctx.gainNodes[0].gain.value).toBeCloseTo(1, 5);
-    expect(FakeAudio.instances).toHaveLength(1);
+    expect(LoadedFakeAudio.instances).toHaveLength(1);
   });
 
   it('combines equalizer headroom attenuation with ReplayGain boost to prevent clipping', async () => {
@@ -271,7 +157,7 @@ describe('playerStore Web Audio 10-band equalizer integration', () => {
     const song = makeSong(3);
     await playerStore.playSong(song, [song]);
 
-    const el = FakeAudio.instances[0];
+    const el = LoadedFakeAudio.instances[0] as LoadedFakeAudio;
     const ctx = FakeAudioContext.instances[0];
     expect(ctx.biquadFilters[4].gain.value).toBe(4);
 

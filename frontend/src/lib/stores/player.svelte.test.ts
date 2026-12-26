@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerSong } from './player.svelte';
 import type { ShuffleScope } from '#lib/shuffle-prefs.ts';
+import { FakeAudio, playerSong } from '#lib/testing/fake-audio.ts';
 
 /**
  * Background playback in the installed iOS app hangs on three things this store does, none of
@@ -33,65 +34,7 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
 
-class FakeAudio extends EventTarget {
-  static instances: FakeAudio[] = [];
-  src = '';
-  preload = '';
-  volume = 1;
-  defaultPlaybackRate = 1;
-  playbackRate = 1;
-  preservesPitch = true;
-  currentTime = 0;
-  duration = NaN;
-  paused = true;
-  loop = false;
-  seeking = false;
-  readyState = 0;
-  play = vi.fn(async () => {
-    this.paused = false;
-  });
-  pause = vi.fn(() => {
-    this.paused = true;
-  });
-  load = vi.fn();
-  removeAttribute = vi.fn();
-  error: { code: number } | null = null;
-  /** Every type playable unless a test says otherwise, like a desktop Chrome. */
-  canPlayType = vi.fn((_type: string) => 'maybe');
-
-  /** The element failing its load the way a browser reports it: `error` set, then the event. */
-  fail(code: number) {
-    this.error = { code };
-    this.dispatchEvent(new Event('error'));
-  }
-
-  /** Audio flowing from `position`, as the element reports it. */
-  playFrom(position: number) {
-    this.readyState = 4;
-    this.currentTime = position;
-    this.dispatchEvent(new Event('playing'));
-    this.dispatchEvent(new Event('timeupdate'));
-  }
-
-  /** The song reaching its end with `loop` set: the element seeks itself back to the start. */
-  loopToStart() {
-    this.currentTime = 0;
-    this.dispatchEvent(new Event('seeking'));
-  }
-
-  constructor() {
-    super();
-    FakeAudio.instances.push(this);
-  }
-}
-
-const song = (id: number, format?: string): PlayerSong => ({
-  id,
-  title: `Track ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`,
-  format
-});
+const song = (id: number, format?: string): PlayerSong => ({ ...playerSong(id), format });
 
 /** Lets every pending promise run, so a negative assertion is not just early. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -141,7 +84,7 @@ async function loadPlayer() {
 
 beforeEach(() => {
   vi.resetModules();
-  FakeAudio.instances = [];
+  FakeAudio.instances.length = 0;
   doc = { hidden: false };
   audioSession = { type: 'auto' };
   fetchMock = vi.fn(async () => ({ ok: true }));
@@ -745,7 +688,7 @@ describe('surviving a reload', () => {
   async function reload() {
     pageEvents.get('pagehide')!();
     vi.resetModules();
-    FakeAudio.instances = [];
+    FakeAudio.instances.length = 0;
     writes = [];
     return boot();
   }
@@ -973,7 +916,7 @@ describe('surviving a reload', () => {
 
     // Another account signs in on this tab.
     vi.resetModules();
-    FakeAudio.instances = [];
+    FakeAudio.instances.length = 0;
     const { playerStore, initPlayer } = await import('./player.svelte');
     initPlayer('u2');
     expect(playerStore.currentSong).toBeNull();

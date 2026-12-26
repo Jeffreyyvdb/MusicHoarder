@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerSong } from './player.svelte';
+import { playerSong as song } from '#lib/testing/fake-audio.ts';
 
 /**
  * Explicit-state checks of the real player store against a fake audio element: every sequence of
@@ -101,13 +101,6 @@ class FakeAudio extends EventTarget {
     }
   }
 }
-
-const song = (id: number): PlayerSong => ({
-  id,
-  title: `Track ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
 
 async function flush() {
   for (let k = 0; k < 8; k++) await Promise.resolve();

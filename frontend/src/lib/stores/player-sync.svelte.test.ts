@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPlaybackSnapshotStore } from '#lib/player-snapshot.ts';
-import type { PlaybackSyncHooks, PlayerRemote, PlayerSong, PlayOutcome } from './player.svelte';
+import type { PlayerSong } from './player.svelte';
+import { fakeSync } from '#lib/testing/fake-audio.ts';
 
 /**
  * The player's side of the account's playback session: what it tells the session (a play intent,
@@ -146,32 +147,6 @@ const QUEUE = [song(1), song(2), song(3)];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** A hand-driven stand-in for the sync store. */
-function fakeSync(overrides: Partial<PlayerRemote> = {}) {
-  const remote = {
-    active: false,
-    heldByReachableDevice: true,
-    song: song(9) as PlayerSong | null,
-    isPlaying: true,
-    currentTime: 42,
-    duration: 180,
-    hasNext: true,
-    pause: vi.fn(),
-    resume: vi.fn(),
-    next: vi.fn(),
-    previous: vi.fn(),
-    seek: vi.fn(),
-    ...overrides
-  };
-  const hooks = {
-    remote,
-    playIntent: vi.fn(),
-    changed: vi.fn(),
-    restoreGate: vi.fn(async () => true),
-    playHere: vi.fn(() => Promise.resolve<PlayOutcome>('played'))
-  } satisfies PlaybackSyncHooks;
-  return hooks;
-}
-
 async function load() {
   const mod = await import('./player.svelte');
   await mod.preloadPlayerLibraryDeps();
