@@ -13,13 +13,6 @@ import { OfflinePlayer, playable, shuffled } from './offline-player.js';
  * }} CapacitorBridge
  */
 
-/** @returns {CapacitorBridge | undefined} */
-function bridge() {
-  return typeof window === 'undefined'
-    ? undefined
-    : /** @type {Window & { Capacitor?: CapacitorBridge }} */ (window).Capacitor;
-}
-
 /** @param {string} id @returns {HTMLElement} */
 function byId(id) {
   const element = document.getElementById(id);
@@ -41,7 +34,7 @@ function byIdAs(id, ctor) {
 
 /** @param {string} name @returns {Plugin | null} */
 function plugin(name) {
-  const cap = bridge();
+  const cap = /** @type {Window & { Capacitor?: CapacitorBridge }} */ (window).Capacitor;
   if (!cap?.PluginHeaders?.some((header) => header.name === name)) return null;
   return {
     call: (method, options) => cap.nativePromise(name, method, options ?? {}),
@@ -66,32 +59,33 @@ export const isInUse = () => player?.current != null;
 
 /**
  * Whether a `"changed"` event payload affects playable offline downloads (a song entered or left
- * the `ready` state, collections changed, a cover arrived, or the payload is a full sync / legacy
- * empty object).
- * @param {unknown} delta
+ * the `ready` state, collections changed, a cover arrived, or the payload is a full sync).
+ * @typedef {{
+ *   version: number,
+ *   baseVersion?: number,
+ *   bytes?: number,
+ *   waitsForWifi?: boolean,
+ *   fullSync: boolean,
+ *   coverArrived?: boolean,
+ *   collections?: unknown[],
+ *   songs: { id: number, state: string, failure?: string, bytes?: number }[],
+ *   removedSongIds: number[]
+ * }} DownloadDelta
+ * @param {DownloadDelta} delta
  * @param {ReadonlySet<number>} currentReadyIds
  * @returns {boolean}
  */
 export function shouldRefreshFromDelta(delta, currentReadyIds) {
-  if (!delta || typeof delta !== 'object') return true;
-  const payload = /** @type {Record<string, unknown>} */ (delta);
-  if (typeof payload.version !== 'number') return true;
-  if (payload.fullSync === true) return true;
-  if (payload.coverArrived === true) return true;
-  if (Array.isArray(payload.collections)) return true;
+  if (delta.fullSync) return true;
+  if (delta.coverArrived) return true;
+  if (delta.collections) return true;
 
-  const songs = Array.isArray(payload.songs) ? payload.songs : [];
-  for (const item of songs) {
-    if (!item || typeof item !== 'object') continue;
-    const song = /** @type {Record<string, unknown>} */ (item);
-    if (song.state === 'ready') return true;
-    if (typeof song.cover === 'string') return true;
-    if (typeof song.id === 'number' && currentReadyIds.has(song.id)) return true;
+  for (const song of delta.songs) {
+    if (song.state === 'ready' || currentReadyIds.has(song.id)) return true;
   }
 
-  const removed = Array.isArray(payload.removedSongIds) ? payload.removedSongIds : [];
-  for (const id of removed) {
-    if (typeof id === 'number' && currentReadyIds.has(id)) return true;
+  for (const id of delta.removedSongIds) {
+    if (currentReadyIds.has(id)) return true;
   }
 
   return false;

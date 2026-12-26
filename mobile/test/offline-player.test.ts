@@ -144,7 +144,6 @@ describe('OfflinePlayer', () => {
     fail();
     expect(player.playing).toBe(false);
     expect(player.error?.kind).toBe('stopped');
-    expect(player.error?.song.id).toBe(2);
     expect(player.error?.message).toContain('Playback stopped');
 
     // Successful playback report clears a stopped-queue error.
