@@ -112,10 +112,16 @@
 
   /** The desktop row's glyph shows Play/Pause for its own song, so it is the one that toggles. */
   function togglePlayFrom(target: ApiSong) {
+    const playerSong = toPlayerSong(target, artistOf(target));
+    const current = playerStore.currentSong;
+    if (current?.id === playerSong.id && current.streamUrl === playerSong.streamUrl) {
+      void playerStore.playSong(playerSong);
+      return;
+    }
     const list = sorted;
     const queue = list.map((s) => toPlayerSong(s, artistOf(s)));
     const index = list.findIndex((s) => s.id === target.id);
-    void playerStore.playSong(toPlayerSong(target, artistOf(target)), queue, index, playbackSource);
+    void playerStore.playSong(playerSong, queue, index, playbackSource);
   }
 
   async function toggleLike(song: ApiSong) {

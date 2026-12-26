@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   AUTO_RESUME_WINDOW_MS,
+  MAX_PERSISTED_QUEUE,
+  PERSIST_KEEP_BEHIND,
   PLAYBACK_QUEUE_KEY,
   PLAYBACK_SNAPSHOT_KEY,
   canAutoResume,
@@ -349,5 +351,99 @@ describe('canAutoResume', () => {
 
   it('treats a stamp from the future as stale rather than fresh', () => {
     expect(canAutoResume(snapshot({ savedAt }), savedAt - 1)).toBe(false);
+  });
+});
+
+describe('large queue windowing', () => {
+  it('windows a 30k-song queue around queueIndex so it fits under a 5 MB storage quota and restores cleanly', () => {
+    // 2.6M chars ≈ 5.2 MB UTF-16, matching Chrome/Safari/Firefox sessionStorage limits.
+    const storage = new SmallStorage(2_600_000);
+    const store = createPlaybackSnapshotStore(storage);
+    const bigQueue = Array.from({ length: 30_000 }, (_, i) => song(i + 1));
+
+    store.write(
+      snapshot({
+        queue: bigQueue,
+        queueIndex: 5_000,
+        queued: { from: 5_001, end: 5_004 }
+      })
+    );
+
+    const restored = storage.reloaded().read();
+    expect(restored).not.toBeNull();
+    expect(restored!.queue).toHaveLength(MAX_PERSISTED_QUEUE);
+    expect(restored!.queueIndex).toBe(PERSIST_KEEP_BEHIND);
+    expect(restored!.queue[restored!.queueIndex].id).toBe(5_001);
+    expect(restored!.queue[0].id).toBe(5_001 - PERSIST_KEEP_BEHIND);
+    expect(restored!.queued).toEqual({
+      from: PERSIST_KEEP_BEHIND + 1,
+      end: PERSIST_KEEP_BEHIND + 4
+    });
+  });
+
+  it('reuses the stored window across position and track advances inside it, and slides when skipping past it', () => {
+    const storage = new MemoryStorage();
+    const store = createPlaybackSnapshotStore(storage);
+    const bigQueue = Array.from({ length: MAX_PERSISTED_QUEUE + 500 }, (_, i) => song(i + 1));
+
+    store.write(snapshot({ queue: bigQueue, queueIndex: 100, queued: { from: 101, end: 103 } }));
+    const queueWritesAfterFirst = storage.writes.filter((k) => k === PLAYBACK_QUEUE_KEY).length;
+    expect(queueWritesAfterFirst).toBe(1);
+    expect(store.needsQueueWrite(bigQueue, 100)).toBe(false);
+    expect(store.needsQueueWrite(bigQueue, 200)).toBe(false);
+
+    // Position update and forward advance within the same window only update the small state entry.
+    store.write(
+      snapshot({ queue: bigQueue, queueIndex: 101, position: 80, queued: { from: 101, end: 103 } })
+    );
+    expect(storage.writes.filter((k) => k === PLAYBACK_QUEUE_KEY)).toHaveLength(1);
+    const mid = storage.reloaded().read()!;
+    expect(mid.queue[mid.queueIndex].id).toBe(102);
+    expect(mid.queued).toEqual({
+      from: PERSIST_KEEP_BEHIND + 1,
+      end: PERSIST_KEEP_BEHIND + 3
+    });
+
+    // Skipping near/past the end of the stored window triggers a single window slide.
+    const farIndex = bigQueue.length - 10;
+    expect(store.needsQueueWrite(bigQueue, farIndex)).toBe(true);
+    store.write(snapshot({ queue: bigQueue, queueIndex: farIndex }));
+    expect(storage.writes.filter((k) => k === PLAYBACK_QUEUE_KEY)).toHaveLength(2);
+    expect(store.needsQueueWrite(bigQueue, farIndex)).toBe(false);
+
+    const endRestored = storage.reloaded().read()!;
+    expect(endRestored.queue).toHaveLength(MAX_PERSISTED_QUEUE);
+    expect(endRestored.queue[endRestored.queueIndex].id).toBe(bigQueue[farIndex].id);
+    expect(endRestored.queue.at(-1)!.id).toBe(bigQueue.at(-1)!.id);
+  });
+
+  it('clamps or drops a queued block that extends past or falls outside the persisted window', () => {
+    const storage = new MemoryStorage();
+    const store = createPlaybackSnapshotStore(storage);
+    const bigQueue = Array.from({ length: MAX_PERSISTED_QUEUE + 500 }, (_, i) => song(i + 1));
+
+    // Block starting inside the window and extending beyond its end is clamped to window length.
+    store.write(
+      snapshot({
+        queue: bigQueue,
+        queueIndex: 0,
+        queued: { from: MAX_PERSISTED_QUEUE - 2, end: MAX_PERSISTED_QUEUE + 10 }
+      })
+    );
+    expect(storage.reloaded().read()?.queued).toEqual({
+      from: MAX_PERSISTED_QUEUE - 2,
+      end: MAX_PERSISTED_QUEUE
+    });
+
+    // Block completely past the window is omitted cleanly.
+    const storage2 = new MemoryStorage();
+    createPlaybackSnapshotStore(storage2).write(
+      snapshot({
+        queue: bigQueue,
+        queueIndex: 0,
+        queued: { from: MAX_PERSISTED_QUEUE + 10, end: MAX_PERSISTED_QUEUE + 20 }
+      })
+    );
+    expect(storage2.reloaded().read()?.queued).toBeUndefined();
   });
 });

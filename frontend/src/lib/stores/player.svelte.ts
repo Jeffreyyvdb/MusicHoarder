@@ -33,6 +33,7 @@ import {
   type PlaybackSource
 } from '#lib/player-snapshot.ts';
 import { describeDevice } from '#lib/playback-sync/device.ts';
+import { QUEUE_CAP, QUEUE_KEEP_BEHIND } from '#lib/playback-sync/session.ts';
 import { computeTrackGain } from '#lib/audio/replay-gain.ts';
 import { equalPowerGains, resolveCrossfadeSeconds } from '#lib/audio/transitions.ts';
 import {
@@ -2242,9 +2243,13 @@ function seedQueue(
     queue = [song];
     queueIndex = 0;
   }
-  const carried = carryQueued(pending, queue, queueIndex);
-  if (pending.length > 0) queue = carried.queue;
-  queuedBlock = carried.block;
+  if (pending.length > 0) {
+    const carried = carryQueued(pending, queue, queueIndex);
+    queue = carried.queue;
+    queuedBlock = carried.block;
+  } else {
+    queuedBlock = { from: queueIndex + 1, end: queueIndex + 1 };
+  }
   shuffleOn = shuffle;
   unshuffledQueue = shuffle && contextQueue && contextQueue.length > 0 ? contextQueue : null;
 
@@ -3377,7 +3382,12 @@ function persistPlayback(queueToo = false) {
   if (!persistUserId) return;
   const snapshot = untrack(composePlaybackSnapshot);
   const store = snapshotStore();
-  if (snapshot && !queueToo && !document.hidden && store.needsQueueWrite(snapshot.queue)) {
+  if (
+    snapshot &&
+    !queueToo &&
+    !document.hidden &&
+    store.needsQueueWrite(snapshot.queue, snapshot.queueIndex)
+  ) {
     // Still inside the delay after a change: that delay comes back here, so leave it to it.
     if (!persistTimer) scheduleQueueWrite();
     return;
@@ -3623,9 +3633,9 @@ function localState(): LocalPlaybackState | null {
     const loading = pendingPick() !== null;
     const song = loading || !currentSong ? item : currentSong;
     if (!song) return null;
-    let ids = librarySongIds(queue);
-    let index =
-      ids.length === queue.length ? queueIndex : librarySongIds(queue.slice(0, queueIndex)).length;
+    const windowed = localLibraryQueueIds(queue, queueIndex);
+    let ids = windowed.ids;
+    let index = windowed.index;
     if (song.id !== item?.id) {
       index = indexNear(ids, song.id, index);
       if (index < 0) {
@@ -3650,6 +3660,44 @@ function localState(): LocalPlaybackState | null {
       shuffle: shuffleOn
     };
   });
+}
+
+/**
+ * Collect library song ids around `at` for Connect state reports. Queues within {@link QUEUE_CAP}
+ * are scanned in one pass without intermediate copies; longer queues (e.g. a 30k-track library)
+ * only inspect the bounded window that `trimQueue` keeps, avoiding full-library allocations on
+ * every state change and 20s heartbeat.
+ */
+function localLibraryQueueIds(
+  songs: readonly PlayerSong[],
+  at: number
+): { ids: number[]; index: number } {
+  if (songs.length <= QUEUE_CAP) {
+    const ids: number[] = [];
+    let index = 0;
+    for (let i = 0; i < songs.length; i++) {
+      if (i === at) index = ids.length;
+      if (!isCatalogSong(songs[i])) ids.push(songs[i].id);
+    }
+    if (at >= songs.length) index = ids.length;
+    return { ids, index };
+  }
+
+  const behind: number[] = [];
+  for (
+    let i = Math.min(at - 1, songs.length - 1);
+    i >= 0 && behind.length < QUEUE_KEEP_BEHIND;
+    i--
+  ) {
+    if (!isCatalogSong(songs[i])) behind.push(songs[i].id);
+  }
+  behind.reverse();
+  const ids = behind;
+  const index = ids.length;
+  for (let i = Math.max(0, at); i < songs.length && ids.length < QUEUE_CAP; i++) {
+    if (!isCatalogSong(songs[i])) ids.push(songs[i].id);
+  }
+  return { ids, index };
 }
 
 /** Where `id` sits in `ids`: the nearest occurrence at or before `from`, else the first after it. */
@@ -3891,6 +3939,16 @@ export const playerStore = {
     if (remoteView()) return [];
     return queueIndex < 0 ? [] : queue.slice(queueIndex + 1);
   },
+  /** Count of songs queued after the loaded one on THIS device, without slicing the queue. */
+  get upNextLength(): number {
+    if (remoteView() || queueIndex < 0) return 0;
+    return Math.max(0, queue.length - queueIndex - 1);
+  },
+  /** First `limit` songs queued after the loaded one on THIS device. */
+  upNextSlice(limit: number): readonly PlayerSong[] {
+    if (remoteView() || queueIndex < 0 || limit <= 0) return [];
+    return queue.slice(queueIndex + 1, queueIndex + 1 + limit);
+  },
   /**
    * Read-only Repeat All loop preview on THIS device: tracks before the current one
    * (`queue[0..queueIndex - 1]`), or `[currentSong]` for a single-track queue. Empty outside
@@ -3899,6 +3957,24 @@ export const playerStore = {
   get repeatLoop(): readonly PlayerSong[] {
     if (remoteView() || repeatMode !== 'all' || queueIndex < 0 || queue.length === 0) return [];
     return queue.length === 1 ? [queue[0]] : queue.slice(0, queueIndex);
+  },
+  /** Count of Repeat All loop preview entries on THIS device, without slicing the queue. */
+  get repeatLoopLength(): number {
+    if (remoteView() || repeatMode !== 'all' || queueIndex < 0 || queue.length === 0) return 0;
+    return queue.length === 1 ? 1 : queueIndex;
+  },
+  /** First `limit` Repeat All loop preview entries on THIS device. */
+  repeatLoopSlice(limit: number): readonly PlayerSong[] {
+    if (
+      remoteView() ||
+      repeatMode !== 'all' ||
+      queueIndex < 0 ||
+      queue.length === 0 ||
+      limit <= 0
+    ) {
+      return [];
+    }
+    return queue.length === 1 ? [queue[0]] : queue.slice(0, Math.min(queueIndex, limit));
   },
   /**
    * How many of `upNext`, at its head, were added by hand ("Next in queue"); the rest is the list

@@ -59,13 +59,15 @@ export function getSongCoverUrl(songId: number, size?: number, version?: string 
   const local = offlineStore.cover(songId);
   if (local) return local;
   const base = `${API_PREFIX}/songs/${songId}/cover`;
-  const params = new URLSearchParams();
-  if (size) params.set('size', String(Math.round(size)));
   // The cover's content version: when present, the API answers with an immutable Cache-Control,
   // so a changed cover (new version) is a new URL and never a stale cached one.
-  if (version) params.set('v', version);
-  const qs = params.size > 0 ? `?${params.toString()}` : '';
-  return `${base}${qs}`;
+  if (size) {
+    const sizeStr = String(Math.round(size));
+    return version
+      ? `${base}?size=${sizeStr}&v=${encodeURIComponent(version)}`
+      : `${base}?size=${sizeStr}`;
+  }
+  return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
 
 /** Marks our cover-endpoint URLs so {@link coverThumbUrl} only appends a size to those. */
@@ -124,19 +126,20 @@ export function coverUrlForSong(song: ApiSong): string | null {
  * sites. `fallbackArtist` is typically the owning album's artist.
  */
 export function toPlayerSong(song: ApiSong, fallbackArtist: string): PlayerSong {
-  return {
+  const out: PlayerSong = {
     id: song.id,
     title: (song.title ?? song.fileName).trim() || song.fileName,
     artist: (song.artist ?? fallbackArtist).trim() || fallbackArtist,
     streamUrl: getSongStreamUrl(song.id),
     coverUrl: coverUrlForSong(song),
     album: song.album ?? null,
-    format: formatOf(song.extension),
-    ...(song.replayGainTrackGain != null ? { replayGainTrackGain: song.replayGainTrackGain } : {}),
-    ...(song.replayGainTrackPeak != null ? { replayGainTrackPeak: song.replayGainTrackPeak } : {}),
-    ...(song.replayGainAlbumGain != null ? { replayGainAlbumGain: song.replayGainAlbumGain } : {}),
-    ...(song.replayGainAlbumPeak != null ? { replayGainAlbumPeak: song.replayGainAlbumPeak } : {})
+    format: formatOf(song.extension)
   };
+  if (song.replayGainTrackGain != null) out.replayGainTrackGain = song.replayGainTrackGain;
+  if (song.replayGainTrackPeak != null) out.replayGainTrackPeak = song.replayGainTrackPeak;
+  if (song.replayGainAlbumGain != null) out.replayGainAlbumGain = song.replayGainAlbumGain;
+  if (song.replayGainAlbumPeak != null) out.replayGainAlbumPeak = song.replayGainAlbumPeak;
+  return out;
 }
 
 /** Album-artist fallback for a library song row (matches `artistOf` in `track-list-view.svelte.ts`). */

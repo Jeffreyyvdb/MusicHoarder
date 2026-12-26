@@ -33,8 +33,11 @@ const STORAGE_KEY = 'mh:unplayable-formats';
 
 /** A file extension as a format: '.OPUS' → 'opus'. Null when there is none. */
 export function formatOf(extension: string | null | undefined): string | null {
-  const format = (extension ?? '').trim().replace(/^\./, '').toLowerCase();
-  return format || null;
+  if (!extension) return null;
+  const trimmed = extension.trim();
+  if (!trimmed) return null;
+  const noDot = trimmed.charCodeAt(0) === 46 ? trimmed.slice(1) : trimmed;
+  return noDot ? noDot.toLowerCase() : null;
 }
 
 /** Lossy codecs the server can transcode to on demand (`?format=<codec>&bitrate=<kbps>`). */
