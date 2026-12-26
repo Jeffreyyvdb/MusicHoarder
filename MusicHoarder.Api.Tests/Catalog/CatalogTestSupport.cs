@@ -1,22 +1,46 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Http;
 using MusicHoarder.Api.Catalog;
-using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Deezer;
 
 namespace MusicHoarder.Api.Tests.Catalog;
 
-internal sealed class FakeLocator(Func<DownloadRequest, ResolvedAudio> locate) : ICatalogAudioLocator
+/// <summary>Every track's video is <c>vid123</c> unless <c>find</c> says otherwise; <c>open</c> answers for the stream.</summary>
+internal sealed class FakeLocator(
+    Func<CatalogVideo, ResolvedAudio> open, Func<DeezerCatalogTrack, IReadOnlySet<string>, CatalogVideo>? find = null) : ICatalogAudioLocator
 {
+    private int searches;
     private int calls;
+    public int Searches => searches;
     public int Calls => calls;
     public TaskCompletionSource? Gate { get; init; }
 
-    public async Task<ResolvedAudio> LocateAsync(DownloadRequest track, CancellationToken ct)
+    public Task<CatalogVideo> FindVideoAsync(DeezerCatalogTrack track, IReadOnlySet<string> rejected, CancellationToken ct)
+    {
+        Interlocked.Increment(ref searches);
+        return Task.FromResult(find?.Invoke(track, rejected) ?? new CatalogVideo("vid123", "Artist - Title", 223_000));
+    }
+
+    public async Task<ResolvedAudio> OpenAsync(CatalogVideo video, CancellationToken ct)
     {
         Interlocked.Increment(ref calls);
         if (Gate is not null)
             await Gate.Task;
-        return locate(track);
+        return open(video);
+    }
+}
+
+internal sealed class FakeVideoStore : ICatalogVideoStore
+{
+    public ConcurrentDictionary<string, CatalogVideo> Videos { get; } = new();
+
+    public Task<CatalogVideo?> FindAsync(string deezerId, CancellationToken ct) => Task.FromResult(Videos.GetValueOrDefault(deezerId));
+
+    public Task SaveAsync(string deezerId, CatalogVideo video, CancellationToken ct)
+    {
+        Videos[deezerId] = video;
+        return Task.CompletedTask;
     }
 }
 
@@ -26,6 +50,8 @@ internal sealed class FakeResolver(Func<int, ResolvedAudio> resolve) : ICatalogA
     public int Invalidations { get; private set; }
 
     public Task<ResolvedAudio> ResolveAsync(string deezerId, CancellationToken ct) => Task.FromResult(resolve(Resolves++));
+
+    public void Warm(string deezerId) { }
 
     public void Invalidate(string deezerId, string staleUrl) => Invalidations++;
 }

@@ -34,6 +34,9 @@ public class MusicRequestAccessTests
 
         /// <summary>A read every signed-in account has.</summary>
         AnyAccount,
+
+        /// <summary>The same, but not the demo account.</summary>
+        RealAccount,
     }
 
     private static readonly (string Route, Access Access)[] Table =
@@ -57,12 +60,12 @@ public class MusicRequestAccessTests
         ("GET /api/discover/playlists/{id}", Access.AnyAccount),
         ("POST /api/discover/resolve", Access.RequestWrite),
 
-        ("GET /api/catalog/search", Access.RequestRead),
-        ("GET /api/catalog/albums/{deezerId}", Access.AdminRead),
-        ("GET /api/catalog/artists/{deezerId}", Access.AdminRead),
-        ("GET /api/catalog/preview/{deezerId}", Access.RequestRead),
-        ("GET /api/catalog/full/{deezerId}/resolve", Access.AdminRead),
-        ("GET /api/catalog/full/{deezerId}", Access.AdminRead),
+        ("GET /api/catalog/search", Access.RealAccount),
+        ("GET /api/catalog/albums/{deezerId}", Access.RealAccount),
+        ("GET /api/catalog/artists/{deezerId}", Access.RealAccount),
+        ("GET /api/catalog/full/{deezerId}/resolve", Access.RealAccount),
+        ("GET /api/catalog/full/{deezerId}/warm", Access.RealAccount),
+        ("GET /api/catalog/full/{deezerId}", Access.RealAccount),
 
         ("GET /api/artists/discography", Access.RequestRead),
         ("POST /api/artists/catalog-link", Access.AdminWrite),
@@ -149,7 +152,8 @@ public class MusicRequestAccessTests
 
         var expected = (access, caller) switch
         {
-            (Access.AnyAccount, _) or (_, "admin") or (Access.RequestReadWithDemo, "demo") => Handler,
+            (Access.RealAccount, "demo") => "403 demo_read_only",
+            (Access.AnyAccount or Access.RealAccount, _) or (_, "admin") or (Access.RequestReadWithDemo, "demo") => Handler,
             (Access.RequestRead or Access.RequestReadWithDemo or Access.RequestWrite, "downloader") => Handler,
             (Access.RequestRead or Access.RequestReadWithDemo or Access.RequestWrite, "listener") => "403 capability_required",
             _ => "403 admin_required",

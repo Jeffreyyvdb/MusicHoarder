@@ -10,6 +10,7 @@
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import type { ApiSong, CatalogTrack } from '#lib/api-client.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
+  import { warmsOnIntent } from '#lib/catalog-warm.ts';
   import { ownedSong } from '#lib/catalog-match.ts';
   import { formatDuration } from '#lib/formatters.ts';
   import { ADD_TO_QUEUE_ICON, queuePlayerSong } from '#lib/queue/queue-actions.ts';
@@ -42,6 +43,7 @@
     {@const status = song ? 'In library' : catalogAdds.labelOf(track)}
     {@const artist = numbered && track.artist === albumArtist ? null : track.artist}
     <li
+      {@attach warmsOnIntent(song ? null : track.deezerId)}
       use:longpress={{ onlongpress: (p) => menus[track.deezerId]?.openAt(p) }}
       use:swipeRow={{
         side: 'leading',

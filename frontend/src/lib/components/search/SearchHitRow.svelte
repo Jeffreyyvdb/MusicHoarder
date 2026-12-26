@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { CircleCheck, Pause, Play, Plus, RotateCw } from '@lucide/svelte';
+  import { CircleCheck, Plus } from '@lucide/svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
-  import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
+  import { warmsOnIntent } from '#lib/catalog-warm.ts';
   import CatalogTrackMenu from '#lib/components/catalog/CatalogTrackMenu.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
@@ -18,18 +18,28 @@
 
   type Props = {
     hit: SearchHit;
-    /** The song as the player takes it; null when this account can only preview or add it. */
+    /** The song as the player takes it; null for a result that opens a page instead. */
     entry: PlayerSong | null;
     /** Plays the list the row belongs to, starting at it. */
     onplay: () => void;
-    /** The result was used: opened, played, previewed or added. */
+    /** The result was used: opened, played or added. */
     onuse: () => void;
     /** The top result: a card with a larger cover. */
     prominent?: boolean;
     /** On a phone, where the card's cover is smaller to leave its title room. */
     compact?: boolean;
+    /** Whether this account may add a catalog song to the library. */
+    canAdd?: boolean;
   };
-  const { hit, entry, onplay, onuse, prominent = false, compact = false }: Props = $props();
+  const {
+    hit,
+    entry,
+    onplay,
+    onuse,
+    prominent = false,
+    compact = false,
+    canAdd = false
+  }: Props = $props();
 
   const shown = $derived(describeHit(hit));
   const track = $derived(hit.from === 'catalog' && hit.kind === 'song' ? hit.track : null);
@@ -37,37 +47,23 @@
   const adding = $derived(track !== null && catalogAdds.isAdding(track.deezerId));
 
   const isLoaded = $derived(entry !== null && playerStore.currentSong?.id === entry.id);
-  const previews = $derived(
-    entry === null && track !== null && track.hasPreview && previewAvailable()
-  );
   /** What the song is doing, drawn on its cover; null while it does nothing. */
-  const activity = $derived.by((): 'loading' | 'playing' | 'paused' | 'error' | null => {
-    if (entry) {
-      if (playerStore.loadingSong?.id === entry.id) return 'loading';
-      if (!isLoaded) return null;
-      return playerStore.isPlaying ? 'playing' : 'paused';
-    }
-    if (!track || catalogPreview.track?.deezerId !== track.deezerId) return null;
-    return catalogPreview.state === 'idle' ? null : catalogPreview.state;
+  const activity = $derived.by((): 'loading' | 'playing' | 'paused' | null => {
+    if (!entry) return null;
+    if (playerStore.loadingSong?.id === entry.id) return 'loading';
+    if (!isLoaded) return null;
+    return playerStore.isPlaying ? 'playing' : 'paused';
   });
   const active = $derived(activity !== null);
 
   const size = $derived(prominent ? (compact ? 64 : 96) : 48);
   const corner = $derived(hit.kind === 'artist' ? size / 2 : prominent ? 8 : 6);
 
-  const detail = $derived(
-    [shown.detail, previews ? '30 s preview' : null, added].filter(Boolean).join(' · ')
-  );
+  const detail = $derived([shown.detail, added].filter(Boolean).join(' · '));
 
   function activate() {
     onuse();
     if (entry) activateTrack(entry.id, onplay);
-    else if (track && previews)
-      catalogPreview.toggle(
-        { deezerId: track.deezerId, title: track.title, artist: track.artist },
-        false
-      );
-    else if (track) void catalogAdds.add(track);
   }
 
   function add() {
@@ -96,7 +92,7 @@
         dprCap={3}
       />
     {/if}
-    {#if active || (previews && !prominent)}
+    {#if active}
       <span
         class="absolute inset-0 grid place-items-center bg-black/45 text-white"
         style:border-radius="{corner}px"
@@ -104,14 +100,8 @@
       >
         {#if activity === 'loading'}
           <Spinner class="size-4" />
-        {:else if activity === 'error'}
-          <RotateCw class="size-4" />
-        {:else if entry}
-          <PlaybackEqualizer playing={activity === 'playing'} />
-        {:else if activity === 'playing'}
-          <Pause class="size-4" />
         {:else}
-          <Play class="size-4" />
+          <PlaybackEqualizer playing={activity === 'playing'} />
         {/if}
       </span>
     {/if}
@@ -138,9 +128,6 @@
     <span class="text-subheadline text-muted-foreground truncate md:text-xs">
       <span class={cn(!prominent && 'md:sr-only')}>{shown.type}{detail ? ' · ' : ''}</span>{detail}
     </span>
-    {#if activity === 'error'}
-      <span class="text-footnote text-destructive-text md:text-xs">Could not play this.</span>
-    {/if}
   </span>
   {#if !prominent}
     <span class="text-muted-foreground hidden w-24 shrink-0 text-xs md:block" aria-hidden="true">
@@ -150,6 +137,7 @@
 {/snippet}
 
 <div
+  {@attach warmsOnIntent(track?.deezerId)}
   use:longpress={{ onlongpress: (point) => menu?.openAt(point) }}
   oncontextmenu={(event) => {
     if (!menu) return;
@@ -198,7 +186,7 @@
         <span class="grid size-11 place-items-center md:size-8" title={added}>
           <CircleCheck class="text-primary size-5" aria-hidden="true" />
         </span>
-      {:else}
+      {:else if canAdd}
         <Button
           variant="ghost"
           size="icon"

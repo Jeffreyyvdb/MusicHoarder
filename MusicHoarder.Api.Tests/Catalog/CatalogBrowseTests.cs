@@ -16,7 +16,7 @@ namespace MusicHoarder.Api.Tests.Catalog;
 public class CatalogBrowseTests
 {
     private static DeezerAlbumTrackItem Item(string id, int disc, int position, string? artist = null) =>
-        new(disc, position, $"Song {id}", 200_000, id, artist, artist is null ? null : "99", HasPreview: true);
+        new(disc, position, $"Song {id}", 200_000, id, artist, artist is null ? null : "99");
 
     private static DeezerAlbumDetail Album(params DeezerAlbumTrackItem[] tracks) =>
         new("7", "Discovery", "Daft Punk", 2001, "https://cdn/xl.jpg", tracks, ArtistId: "27",
@@ -33,7 +33,7 @@ public class CatalogBrowseTests
         CatalogEndpoints.Search("daft punk", deezer, db, NullLogger<CatalogTrack>.Instance, default);
 
     private static DeezerCatalogTrack Track(string id, string album = "Alb") =>
-        new(id, $"Hit {id}", "Daft Punk", album, null, null, 200_000, null, AlbumId: "7", ArtistId: "27", PreviewUrl: "https://p/x.mp3");
+        new(id, $"Hit {id}", "Daft Punk", album, null, null, 200_000, null, AlbumId: "7", ArtistId: "27");
 
     private static DeezerArtistRelease Release(string id, string title, string type, string? date, bool isExplicit = false) =>
         new(id, title, type, date is null ? null : DateOnly.Parse(date), $"https://cdn/{id}.jpg", isExplicit);
@@ -145,7 +145,6 @@ public class CatalogBrowseTests
         Assert.All(album.Tracks, t => Assert.Equal(("Discovery", "7", "https://cdn/xl.jpg"), (t.Album, t.AlbumId, t.CoverUrl)));
         Assert.Equal(["Daft Punk", "Guest", "Daft Punk", "Daft Punk"], album.Tracks.Select(t => t.Artist));
         Assert.Equal(["27", "99", "27", "27"], album.Tracks.Select(t => t.ArtistId));
-        Assert.All(album.Tracks, t => Assert.True(t.HasPreview));
     }
 
     [Fact]

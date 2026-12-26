@@ -73,15 +73,6 @@ public sealed class DeezerCatalogService(
         return tracks;
     }
 
-    public async Task<string?> GetPreviewUrlAsync(string id, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(id))
-            return null;
-
-        var json = await GetAsync($"{BaseUrl}/track/{Uri.EscapeDataString(id)}", ct);
-        return json is null ? null : DeezerCatalogJson.ParseTrackDetail(json)?.PreviewUrl;
-    }
-
     /// <summary>Hydrate a search hit to full detail (ISRC / release year / track position).</summary>
     public async Task<DeezerCatalogTrack?> LookupByIdAsync(string id, CancellationToken ct = default)
     {

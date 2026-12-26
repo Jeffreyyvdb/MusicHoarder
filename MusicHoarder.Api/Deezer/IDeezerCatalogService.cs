@@ -14,11 +14,6 @@ public interface IDeezerCatalogService
     Task<IReadOnlyList<DeezerCatalogTrack>> SearchTracksAsync(string query, int limit, CancellationToken ct = default) =>
         SearchTracksAsync(query, ct);
 
-    /// <summary>The track's current preview clip URL, read fresh from <c>GET /track/{id}</c> every call
-    /// because the URL carries an expiring token (so neither this nor <see cref="LookupByIdAsync"/>'s
-    /// cache may answer it). Null when Deezer has no such track or no clip.</summary>
-    Task<string?> GetPreviewUrlAsync(string id, CancellationToken ct = default) => Task.FromResult<string?>(null);
-
     /// <summary>Hydrate a search hit to full detail (<c>GET /track/{id}</c>): ISRC, release year,
     /// track position.</summary>
     Task<DeezerCatalogTrack?> LookupByIdAsync(string id, CancellationToken ct = default);

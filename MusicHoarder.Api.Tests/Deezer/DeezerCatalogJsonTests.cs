@@ -51,7 +51,7 @@ public class DeezerCatalogJsonTests
     public void CoverPreviewAndExplicit_AreReadFromTheSearchItemAndTheDetail()
     {
         const string payload = """
-            { "id": 7, "title": "T", "duration": 30, "preview": "https://cdnt-preview.dzcdn.net/clip.mp3?hdnea=x",
+            { "id": 7, "title": "T", "duration": 30,
               "explicit_lyrics": true, "artist": { "name": "A" },
               "album": { "title": "B", "cover_medium": "https://img/medium.jpg", "cover_big": "https://img/big.jpg" } }
             """;
@@ -62,7 +62,6 @@ public class DeezerCatalogJsonTests
         foreach (var track in new[] { hit, detail })
         {
             Assert.Equal("https://img/medium.jpg", track.CoverUrl);
-            Assert.Equal("https://cdnt-preview.dzcdn.net/clip.mp3?hdnea=x", track.PreviewUrl);
             Assert.True(track.Explicit);
         }
     }
@@ -73,9 +72,8 @@ public class DeezerCatalogJsonTests
         var bigOnly = DeezerCatalogJson.ParseTrackDetail("""{ "id": 7, "album": { "cover_big": "https://img/big.jpg" } }""")!;
         Assert.Equal("https://img/big.jpg", bigOnly.CoverUrl);
 
-        var bare = DeezerCatalogJson.ParseTrackDetail("""{ "id": 7, "preview": "", "explicit_lyrics": false }""")!;
+        var bare = DeezerCatalogJson.ParseTrackDetail("""{ "id": 7, "explicit_lyrics": false }""")!;
         Assert.Null(bare.CoverUrl);
-        Assert.Null(bare.PreviewUrl);
         Assert.False(bare.Explicit);
     }
 
@@ -112,7 +110,7 @@ public class DeezerCatalogJsonTests
     {
         const string body = """
             { "data": [
-              { "id": 7, "title": "A", "duration": 100, "track_position": 1, "disk_number": 2, "explicit_lyrics": true, "preview": "https://p/7.mp3",
+              { "id": 7, "title": "A", "duration": 100, "track_position": 1, "disk_number": 2, "explicit_lyrics": true,
                 "artist": { "id": 9, "name": "X" } } ],
               "total": 26, "next": "https://api.deezer.com/album/1/tracks?index=100" }
             """;
@@ -120,6 +118,6 @@ public class DeezerCatalogJsonTests
         var (tracks, hasNext) = DeezerCatalogJson.ParseAlbumTracksPage(body)!.Value;
 
         Assert.True(hasNext);
-        Assert.Equal(new DeezerAlbumTrackItem(2, 1, "A", 100_000, "7", "X", "9", true, true), Assert.Single(tracks));
+        Assert.Equal(new DeezerAlbumTrackItem(2, 1, "A", 100_000, "7", "X", "9", true), Assert.Single(tracks));
     }
 }

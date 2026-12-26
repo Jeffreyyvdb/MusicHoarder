@@ -2,10 +2,12 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Catalog;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 
 namespace MusicHoarder.Api.Tests.Catalog;
@@ -13,32 +15,108 @@ namespace MusicHoarder.Api.Tests.Catalog;
 public class CatalogAudioResolverTests
 {
     private static (CatalogAudioResolver Resolver, FakeLocator Locator) Build(
-        FakeLocator? locator = null, bool knownTrack = true, Exception? lookupFailure = null)
+        FakeLocator? locator = null, FakeVideoStore? videos = null, bool knownTrack = true, Exception? lookupFailure = null)
     {
         var deezer = new FakeDeezerCatalogService { LookupFailure = lookupFailure };
         if (knownTrack)
             deezer.TracksById["42"] = new DeezerCatalogTrack("42", "Harder", "Daft Punk", "Discovery", 2001, 4, 224_000, "GBDUW0000059");
         locator ??= new FakeLocator(_ => CatalogTestData.Audio());
-        var resolver = new CatalogAudioResolver(deezer, locator, new MemoryCache(new MemoryCacheOptions()), TimeProvider.System,
+        var resolver = new CatalogAudioResolver(deezer, locator, videos ?? new FakeVideoStore(), new MemoryCache(new MemoryCacheOptions()), TimeProvider.System,
             NullLogger<CatalogAudioResolver>.Instance);
         return (resolver, locator);
     }
 
+    private static CatalogResolveException Gone() => new(CatalogResolveFailure.VideoGone, "gone");
+
     [Fact]
-    public async Task ResolvesFromTheDeezerTracksArtistAndTitle()
+    public async Task TheFirstPlay_SearchesForTheDeezerTrack_AndStoresTheVideoItOpened()
     {
-        DownloadRequestSeen? seen = null;
-        var locator = new FakeLocator(request =>
+        DeezerCatalogTrack? seen = null;
+        var videos = new FakeVideoStore();
+        var (resolver, _) = Build(new FakeLocator(_ => CatalogTestData.Audio(), (track, _) =>
         {
-            seen = new DownloadRequestSeen(request.Artist, request.Title, request.Album, request.Isrc, request.DurationMs);
-            return CatalogTestData.Audio();
-        });
-        var (resolver, _) = Build(locator);
+            seen = track;
+            return new CatalogVideo("found", "Daft Punk - Harder", 224_000);
+        }), videos);
 
-        var audio = await resolver.ResolveAsync("42", default);
+        await resolver.ResolveAsync("42", default);
 
-        Assert.Equal("vid123", audio.YouTubeVideoId);
-        Assert.Equal(new DownloadRequestSeen("Daft Punk", "Harder", "Discovery", "GBDUW0000059", 224_000), seen);
+        Assert.Equal(("Daft Punk", "Harder", 224_000), (seen!.Artist, seen.Title, seen.DurationMs));
+        Assert.Equal("found", videos.Videos["42"].Id);
+    }
+
+    [Fact]
+    public async Task AStoredVideo_IsOpenedWithoutAskingDeezerOrSearching()
+    {
+        var videos = new FakeVideoStore { Videos = { ["42"] = new CatalogVideo("stored", "t", null) } };
+        CatalogVideo? opened = null;
+        var (resolver, locator) = Build(new FakeLocator(v => { opened = v; return CatalogTestData.Audio(); }), videos, knownTrack: false);
+
+        await resolver.ResolveAsync("42", default);
+
+        Assert.Equal("stored", opened!.Id);
+        Assert.Equal(0, locator.Searches);
+    }
+
+    [Fact]
+    public async Task AVideoThatIsGone_IsReplacedByAnotherOne()
+    {
+        var videos = new FakeVideoStore { Videos = { ["42"] = new CatalogVideo("stored", "t", null) } };
+        var (resolver, locator) = Build(new FakeLocator(
+            v => v.Id is "stored" or "blocked" ? throw Gone() : CatalogTestData.Audio(),
+            (_, rejected) => new CatalogVideo(rejected.Contains("blocked") ? "third" : "blocked", "t", null)), videos);
+
+        await resolver.ResolveAsync("42", default);
+
+        Assert.Equal("third", videos.Videos["42"].Id);
+        Assert.Equal(2, locator.Searches);
+    }
+
+    [Fact]
+    public async Task ATrackWhoseEveryVideoIsGone_Fails_AndStoresNothing()
+    {
+        var videos = new FakeVideoStore();
+        var (resolver, locator) = Build(new FakeLocator(
+            _ => throw Gone(), (_, rejected) => new CatalogVideo($"v{rejected.Count}", "t", null)), videos);
+
+        var ex = await Assert.ThrowsAsync<CatalogResolveException>(() => resolver.ResolveAsync("42", default));
+
+        Assert.Equal(CatalogResolveFailure.VideoGone, ex.Kind);
+        Assert.Equal(3, locator.Searches);
+        Assert.Empty(videos.Videos);
+    }
+
+    [Fact]
+    public async Task AFailureThatIsNotTheVideos_KeepsTheStoredChoice()
+    {
+        var videos = new FakeVideoStore { Videos = { ["42"] = new CatalogVideo("stored", "t", null) } };
+        var (resolver, locator) = Build(new FakeLocator(_ => throw new CatalogResolveException(CatalogResolveFailure.YtDlpFailed, "bot check")), videos);
+
+        await Assert.ThrowsAsync<CatalogResolveException>(() => resolver.ResolveAsync("42", default));
+
+        Assert.Equal("stored", videos.Videos["42"].Id);
+        Assert.Equal(0, locator.Searches);
+    }
+
+    [Fact]
+    public async Task Warming_LeavesASlotFree_AndThePlayThatFollowsJoinsIt()
+    {
+        var gate = new TaskCompletionSource();
+        var locator = new FakeLocator(_ => CatalogTestData.Audio()) { Gate = gate };
+        var deezer = new FakeDeezerCatalogService();
+        for (var id = 1; id <= 5; id++)
+            deezer.TracksById[$"{id}"] = new DeezerCatalogTrack($"{id}", $"Song {id}", "Artist", "Album", 2001, 1, 200_000, null);
+        var resolver = new CatalogAudioResolver(deezer, locator, new FakeVideoStore(), new MemoryCache(new MemoryCacheOptions()), TimeProvider.System,
+            NullLogger<CatalogAudioResolver>.Instance);
+
+        for (var id = 1; id <= 5; id++)
+            resolver.Warm($"{id}");
+        Assert.Equal(CatalogAudioResolver.YtDlpSlots - 1, locator.Calls);
+
+        var play = resolver.ResolveAsync("1", default);
+        gate.SetResult();
+        await play;
+        Assert.Equal(CatalogAudioResolver.YtDlpSlots - 1, locator.Calls);
     }
 
     [Fact]
@@ -107,12 +185,12 @@ public class CatalogAudioResolverTests
 
         Assert.Equal(CatalogResolveFailure.CatalogUnavailable, ex.Kind);
         Assert.Equal(0, locator.Calls);
-        var result = Assert.IsAssignableFrom<IStatusCodeHttpResult>(CatalogEndpoints.ResolveFailure(ex));
+        var result = Assert.IsAssignableFrom<IStatusCodeHttpResult>(CatalogEndpoints.ResolveFailure(ex, showHostDetails: true));
         Assert.Equal(StatusCodes.Status502BadGateway, result.StatusCode);
     }
 
     [Fact]
-    public async Task AtMostTwoYtDlpRuns_GoAtOnce()
+    public async Task YtDlpRunsAreCapped()
     {
         var gate = new TaskCompletionSource();
         var running = 0;
@@ -124,16 +202,17 @@ public class CatalogAudioResolverTests
             return CatalogTestData.Audio();
         });
         var deezer = new FakeDeezerCatalogService();
-        foreach (var id in new[] { "1", "2", "3", "4" })
+        string[] ids = ["1", "2", "3", "4", "5"];
+        foreach (var id in ids)
             deezer.TracksById[id] = new DeezerCatalogTrack(id, "Song " + id, "Artist", "Album", 2001, 1, 200_000, null);
-        var resolver = new CatalogAudioResolver(deezer, locator, new MemoryCache(new MemoryCacheOptions()), TimeProvider.System,
+        var resolver = new CatalogAudioResolver(deezer, locator, new FakeVideoStore(), new MemoryCache(new MemoryCacheOptions()), TimeProvider.System,
             NullLogger<CatalogAudioResolver>.Instance);
 
-        var calls = new[] { "1", "2", "3", "4" }.Select(id => Task.Run(() => resolver.ResolveAsync(id, default))).ToList();
-        // Wait for two runs rather than a fixed time: under a busy thread pool the calls can take
-        // longer than any fixed delay just to start. Then give a third the chance to slip in.
+        var calls = ids.Select(id => Task.Run(() => resolver.ResolveAsync(id, default))).ToList();
+        // Wait for the runs rather than a fixed time: under a busy thread pool the calls can take
+        // longer than any fixed delay just to start. Then give another the chance to slip in.
         var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (Volatile.Read(ref running) < 2 && DateTime.UtcNow < deadline)
+        while (Volatile.Read(ref running) < CatalogAudioResolver.YtDlpSlots && DateTime.UtcNow < deadline)
             await Task.Delay(10);
         await Task.Delay(300);
         // Every run that started is still waiting on the gate, so this is how many went at once.
@@ -141,8 +220,8 @@ public class CatalogAudioResolverTests
         gate.SetResult();
         await Task.WhenAll(calls);
 
-        Assert.Equal(2, peakWhileBlocked);
-        Assert.Equal(4, locator.Calls);
+        Assert.Equal(CatalogAudioResolver.YtDlpSlots, peakWhileBlocked);
+        Assert.Equal(ids.Length, locator.Calls);
     }
 
     [Fact]
@@ -220,6 +299,18 @@ public class CatalogAudioResolverTests
     }
 
     [Fact]
+    public async Task WhatYtDlpWrote_IsNotShownToAMember()
+    {
+        var (resolver, _) = Build(new FakeLocator(_ => throw new CatalogResolveException(CatalogResolveFailure.YtDlpFailed, "exited 1: /data/cookies")));
+        var member = new TestCurrentUserAccessor(new CurrentUser(TestUsers.FriendId, "m@test.local", UserRole.Member, "M"));
+
+        var result = await CatalogEndpoints.ResolveFull("42", resolver, default, currentUser: member);
+
+        var value = ((IValueHttpResult)result).Value!;
+        Assert.DoesNotContain("cookies", (string)value.GetType().GetProperty("message")!.GetValue(value)!);
+    }
+
+    [Fact]
     public async Task TheResolveEndpoint_Answers400_ForANonNumericId()
     {
         var (resolver, locator) = Build();
@@ -229,6 +320,4 @@ public class CatalogAudioResolverTests
         Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)result).StatusCode);
         Assert.Equal(0, locator.Calls);
     }
-
-    private sealed record DownloadRequestSeen(string Artist, string Title, string? Album, string? Isrc, int DurationMs);
 }

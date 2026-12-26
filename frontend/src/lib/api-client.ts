@@ -2715,7 +2715,7 @@ export async function importTrack(payload: ImportTrackPayload): Promise<ImportTr
   });
 }
 
-// ── Find music (Deezer catalog search, 30 s previews, full songs through YouTube) ─────────────
+// ── Find music (Deezer catalog search, full songs through YouTube) ─────────────
 
 export interface CatalogTrack {
   deezerId: string;
@@ -2725,7 +2725,6 @@ export interface CatalogTrack {
   durationMs: number;
   coverUrl: string | null;
   explicit: boolean;
-  hasPreview: boolean;
   /** The wishlist item's status when the track is already queued, else null. */
   wishlistStatus: string | null;
   albumId?: string | null;
@@ -2832,12 +2831,12 @@ export async function fetchCatalogArtist(
   });
 }
 
-/** An `<audio>` source: the 30-second clip. */
-export function catalogPreviewUrl(deezerId: string): string {
-  return `${API_PREFIX}/api/catalog/preview/${encodeURIComponent(deezerId)}`;
+/** Asks the server to find a track's audio in the background; `#lib/catalog-warm` decides when. */
+export async function warmCatalogSong(deezerId: string): Promise<void> {
+  await requestVoid(`/api/catalog/full/${encodeURIComponent(deezerId)}/warm`);
 }
 
-/** Finds the YouTube audio for a catalog track (about 4 s cold, instant once warm). */
+/** Finds the YouTube audio for a catalog track (a few seconds cold, instant once warm). */
 export async function resolveCatalogFullSong(deezerId: string): Promise<CatalogFullSong> {
   return requestJson<CatalogFullSong>(`/api/catalog/full/${encodeURIComponent(deezerId)}/resolve`);
 }

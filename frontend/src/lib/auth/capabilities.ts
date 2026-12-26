@@ -48,6 +48,14 @@ export function canRequestMusic(
 }
 
 /**
+ * True when the person may search the music catalog and stream songs the library does not have:
+ * everyone signed in except the shared demo, outside the iOS app. Saving one is {@link canRequestMusic}.
+ */
+export function canStreamCatalog(user: Pick<SessionUser, 'role'> | null | undefined): boolean {
+  return offersMusicSources() && user != null && !isDemo(user);
+}
+
+/**
  * True when the person may change which songs their own library holds: everyone signed in except the
  * shared demo. Whose row a song is comes from `sharedByUserId`, not from here.
  */

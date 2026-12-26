@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { can, canEditLibrary, canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+import {
+  can,
+  canEditLibrary,
+  canRequestMusic,
+  canStreamCatalog,
+  isAdmin,
+  isDemo
+} from '#lib/auth/capabilities.ts';
 
 describe('canEditLibrary', () => {
   it('is everyone signed in but the shared demo', () => {
@@ -60,5 +67,14 @@ describe('canRequestMusic', () => {
       canRequestMusic({ role: 'Member', isAdmin: false, capabilities: ['DownloadMusic'] })
     ).toBe(true);
     expect(canRequestMusic({ role: 'Admin', isAdmin: true, capabilities: [] })).toBe(true);
+  });
+});
+
+describe('canStreamCatalog', () => {
+  it('is true for every signed-in account but the demo, whatever it may request', () => {
+    expect(canStreamCatalog(null)).toBe(false);
+    expect(canStreamCatalog({ role: 'Demo' })).toBe(false);
+    expect(canStreamCatalog({ role: 'Member' })).toBe(true);
+    expect(canStreamCatalog({ role: 'Admin' })).toBe(true);
   });
 });

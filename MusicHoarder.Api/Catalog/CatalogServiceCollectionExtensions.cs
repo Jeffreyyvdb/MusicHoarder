@@ -15,7 +15,8 @@ public static class CatalogServiceCollectionExtensions
                 userAgent: "MusicHoarder-Catalog")));
 
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<CatalogPreviewService>();
+        services.AddSingleton<IYouTubeMusicSearch, YouTubeMusicSearch>();
+        services.AddSingleton<ICatalogVideoStore, CatalogVideoStore>();
         services.AddSingleton<ICatalogAudioLocator, YtDlpAudioLocator>();
         services.AddSingleton<ICatalogAudioResolver, CatalogAudioResolver>();
         return services;

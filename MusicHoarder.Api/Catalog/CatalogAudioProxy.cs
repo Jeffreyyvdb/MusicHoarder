@@ -11,12 +11,18 @@ namespace MusicHoarder.Api.Catalog;
 /// </summary>
 internal static class CatalogAudioProxy
 {
+    private static readonly TimeSpan NotYetValidRetry = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The longest wait for a fresh URL to start working, whatever moment YouTube named.</summary>
+    private static readonly TimeSpan NotYetValidLimit = TimeSpan.FromSeconds(15);
+
     internal static async Task<IResult> StreamAsync(
         string deezerId,
         HttpContext context,
         ICatalogAudioResolver resolver,
         CatalogHttpClient http,
         ILogger logger,
+        bool showHostDetails,
         CancellationToken ct)
     {
         var range = context.Request.Headers.Range;
@@ -32,10 +38,18 @@ internal static class CatalogAudioProxy
                 if (!CatalogHosts.IsGoogleVideo(audio.StreamUrl))
                     return Results.Json(new { error = "youtube_failed", message = "The resolved audio URL is not a YouTube one." }, statusCode: StatusCodes.Status422UnprocessableEntity);
 
-                using var headersBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                headersBudget.CancelAfter(CatalogHttp.HeadersTimeout);
-                upstream = await client.SendAsync(
-                    BuildUpstreamRequest(audio.StreamUrl, range), HttpCompletionOption.ResponseHeadersRead, headersBudget.Token);
+                upstream = await SendAsync(client, audio.StreamUrl, range, ct);
+
+                // A URL YouTube has just handed out answers 403 for its first seconds. Another one would be
+                // as fresh, so wait for this one: it usually works a little before the moment named.
+                var giveUp = DateTimeOffset.UtcNow + NotYetValidLimit;
+                while (upstream.StatusCode == HttpStatusCode.Forbidden && DateTimeOffset.UtcNow < audio.AvailableAt && DateTimeOffset.UtcNow < giveUp)
+                {
+                    upstream.Dispose();
+                    upstream = null;
+                    await Task.Delay(NotYetValidRetry, ct);
+                    upstream = await SendAsync(client, audio.StreamUrl, range, ct);
+                }
 
                 if (attempt == 0 && IsStaleUrlStatus(upstream.StatusCode))
                 {
@@ -61,7 +75,7 @@ internal static class CatalogAudioProxy
         }
         catch (CatalogResolveException ex)
         {
-            return CatalogEndpoints.ResolveFailure(ex);
+            return CatalogEndpoints.ResolveFailure(ex, showHostDetails);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -81,6 +95,13 @@ internal static class CatalogAudioProxy
         {
             upstream?.Dispose();
         }
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, string url, StringValues range, CancellationToken ct)
+    {
+        using var headersBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        headersBudget.CancelAfter(CatalogHttp.HeadersTimeout);
+        return await client.SendAsync(BuildUpstreamRequest(url, range), HttpCompletionOption.ResponseHeadersRead, headersBudget.Token);
     }
 
     internal static bool IsStaleUrlStatus(HttpStatusCode status) =>

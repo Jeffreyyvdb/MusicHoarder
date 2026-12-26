@@ -28,11 +28,6 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     /// <summary>Thrown by search when set, as a transport failure would.</summary>
     public Exception? SearchFailure { get; set; }
 
-    /// <summary>The fresh preview URL per track id.</summary>
-    public Dictionary<string, string> PreviewUrls { get; } = new(StringComparer.Ordinal);
-
-    public int PreviewUrlReads { get; private set; }
-
     public Task<IReadOnlyList<DeezerCatalogTrack>> SearchTracksAsync(string query, CancellationToken ct = default) =>
         SearchTracksAsync(query, 10, ct);
 
@@ -41,12 +36,6 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
         if (SearchFailure is not null)
             throw SearchFailure;
         return Task.FromResult<IReadOnlyList<DeezerCatalogTrack>>(SearchResults.Take(limit).ToList());
-    }
-
-    public Task<string?> GetPreviewUrlAsync(string id, CancellationToken ct = default)
-    {
-        PreviewUrlReads++;
-        return Task.FromResult(PreviewUrls.GetValueOrDefault(id));
     }
 
     /// <summary>Thrown by a lookup by id when set, as a transport failure or rate limit would.</summary>

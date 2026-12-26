@@ -8,15 +8,15 @@ using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Sharing;
 
 namespace MusicHoarder.Api.Endpoints;
 
 /// <summary>
-/// Find a song, hear it, queue it: Deezer search, its 30-second clip, and a full-song audition
-/// through YouTube. The audio is served from here because the page may only load media from its own
-/// origin. The search and the clip are for any account that may download, like the import they
-/// feed. The full-song audition runs yt-dlp on the instance's YouTube session for something nobody
-/// asked to keep, so it stays the admin's.
+/// All music there is, whether the library has it or not: Deezer's search, albums and artists,
+/// and the whole song through YouTube. The audio is served from here because the page
+/// may only load media from its own origin. Listening is for every account but the shared demo; keeping a
+/// song goes through the import, which asks for <see cref="Capability.DownloadMusic"/>.
 /// </summary>
 public static class CatalogEndpoints
 {
@@ -35,32 +35,32 @@ public static class CatalogEndpoints
         group.MapGet("/search", Search)
             .WithName("CatalogSearch")
             .WithSummary("Search Deezer's catalog for artists, albums and tracks, marking tracks already on the wishlist.")
-            .RequireCapability(Capability.DownloadMusic);
+            .RequireNonDemo();
 
         group.MapGet("/albums/{deezerId}", GetAlbum)
             .WithName("CatalogAlbum")
             .WithSummary("A Deezer album with its whole tracklist, marking tracks already on the wishlist.")
-            .RequireAdmin();
+            .RequireNonDemo();
 
         group.MapGet("/artists/{deezerId}", GetArtist)
             .WithName("CatalogArtist")
             .WithSummary("A Deezer artist with top tracks and a folded discography.")
-            .RequireAdmin();
-
-        group.MapGet("/preview/{deezerId}", Preview)
-            .WithName("CatalogPreview")
-            .WithSummary("A track's 30-second Deezer clip as audio/mpeg.")
-            .RequireCapability(Capability.DownloadMusic);
+            .RequireNonDemo();
 
         group.MapGet("/full/{deezerId}/resolve", ResolveFull)
             .WithName("CatalogFullResolve")
             .WithSummary("Find the YouTube audio for a track and warm the cache the stream route reads.")
-            .RequireAdmin();
+            .RequireNonDemo();
+
+        group.MapGet("/full/{deezerId}/warm", WarmFull)
+            .WithName("CatalogFullWarm")
+            .WithSummary("Start finding a track's audio ahead of a likely play. Answers at once, and does nothing while the server is busy.")
+            .RequireNonDemo();
 
         group.MapGet("/full/{deezerId}", StreamFull)
             .WithName("CatalogFullStream")
             .WithSummary("The full song, proxied from YouTube with range support.")
-            .RequireAdmin();
+            .RequireNonDemo();
 
         return app;
     }
@@ -260,45 +260,14 @@ public static class CatalogEndpoints
     private static string? IsoDate(DateOnly? date) =>
         date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
-    internal static async Task<IResult> Preview(
-        string deezerId,
-        HttpContext http,
-        CatalogPreviewService previews,
-        ILogger<CatalogPreviewService> logger,
-        CancellationToken ct,
-        IProviderRegistry? providerRegistry = null)
-    {
-        if (await ProviderGate(providerRegistry, ProviderModuleIds.CatalogDeezer, "Deezer catalog previews are switched off in Settings.", ct) is { } gated)
-            return gated;
-
-        if (!CatalogIds.IsValid(deezerId))
-            return InvalidId();
-
-        byte[]? clip;
-        try
-        {
-            clip = await previews.GetClipAsync(deezerId, ct);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or ProviderRateLimitedException && !ct.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Could not fetch the preview clip for {DeezerId}", LogSanitizer.ForLog(deezerId));
-            return Unavailable("The preview could not be loaded. Try again in a moment.");
-        }
-
-        if (clip is null)
-            return Results.NotFound(new { error = "no_preview" });
-
-        http.Response.Headers.CacheControl = "private, max-age=1800";
-        return Results.File(clip, "audio/mpeg", enableRangeProcessing: true);
-    }
-
     internal static async Task<IResult> ResolveFull(
         string deezerId,
         ICatalogAudioResolver resolver,
         CancellationToken ct,
-        IProviderRegistry? providerRegistry = null)
+        IProviderRegistry? providerRegistry = null,
+        ICurrentUserAccessor? currentUser = null)
     {
-        if (await ProviderGate(providerRegistry, ProviderModuleIds.CatalogYouTube, "YouTube full-song audition is switched off in Settings.", ct) is { } gated)
+        if (await ProviderGate(providerRegistry, ProviderModuleIds.CatalogYouTube, "Playing songs from the catalog is switched off in Settings.", ct) is { } gated)
             return gated;
 
         if (!CatalogIds.IsValid(deezerId))
@@ -311,8 +280,23 @@ public static class CatalogEndpoints
         }
         catch (CatalogResolveException ex)
         {
-            return ResolveFailure(ex);
+            return ResolveFailure(ex, HostDetails.VisibleTo(currentUser?.User));
         }
+    }
+
+    internal static async Task<IResult> WarmFull(
+        string deezerId,
+        ICatalogAudioResolver resolver,
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
+    {
+        if (await ProviderGate(providerRegistry, ProviderModuleIds.CatalogYouTube, "Playing songs from the catalog is switched off in Settings.", ct) is { } gated)
+            return gated;
+        if (!CatalogIds.IsValid(deezerId))
+            return InvalidId();
+
+        resolver.Warm(deezerId);
+        return Results.NoContent();
     }
 
     internal static async Task<IResult> StreamFull(
@@ -322,17 +306,19 @@ public static class CatalogEndpoints
         CatalogHttpClient audioHttp,
         ILogger<CatalogAudioResolver> logger,
         CancellationToken ct,
-        IProviderRegistry? providerRegistry = null)
+        IProviderRegistry? providerRegistry = null,
+        ICurrentUserAccessor? currentUser = null)
     {
-        if (await ProviderGate(providerRegistry, ProviderModuleIds.CatalogYouTube, "YouTube full-song audition is switched off in Settings.", ct) is { } gated)
+        if (await ProviderGate(providerRegistry, ProviderModuleIds.CatalogYouTube, "Playing songs from the catalog is switched off in Settings.", ct) is { } gated)
             return gated;
 
         return CatalogIds.IsValid(deezerId)
-            ? await CatalogAudioProxy.StreamAsync(deezerId, context, resolver, audioHttp, logger, ct)
+            ? await CatalogAudioProxy.StreamAsync(deezerId, context, resolver, audioHttp, logger, HostDetails.VisibleTo(currentUser?.User), ct)
             : InvalidId();
     }
 
-    internal static IResult ResolveFailure(CatalogResolveException ex) => ex.Kind switch
+    /// <summary>What yt-dlp wrote describes the server, so only a caller who may see the host gets it.</summary>
+    internal static IResult ResolveFailure(CatalogResolveException ex, bool showHostDetails) => ex.Kind switch
     {
         CatalogResolveFailure.NotFound =>
             Results.NotFound(new { error = "not_found", message = ex.Message }),
@@ -341,7 +327,7 @@ public static class CatalogEndpoints
         CatalogResolveFailure.YtDlpMissing =>
             Results.Json(new { error = "youtube_unavailable", message = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable),
         _ =>
-            Results.UnprocessableEntity(new { error = "youtube_failed", message = ex.Message }),
+            Results.UnprocessableEntity(new { error = "youtube_failed", message = showHostDetails ? ex.Message : "YouTube would not play this song. Try again in a moment." }),
     };
 
     private static IResult InvalidId() =>

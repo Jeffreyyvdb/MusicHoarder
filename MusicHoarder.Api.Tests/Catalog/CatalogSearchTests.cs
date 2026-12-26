@@ -14,32 +14,29 @@ namespace MusicHoarder.Api.Tests.Catalog;
 
 public class CatalogSearchTests
 {
-    private const string SecretPreviewUrl = "https://cdnt-preview.dzcdn.net/stream/c-abc-1.mp3?hdnea=exp=1~hmac=secret";
 
-    private static DeezerCatalogTrack Hit(string id, string title = "Song", string? preview = SecretPreviewUrl,
+    private static DeezerCatalogTrack Hit(string id, string title = "Song",
         string? cover = "https://cdn-images.dzcdn.net/cover.jpg", bool isExplicit = false, string album = "Album") =>
-        new(id, title, "Artist", album, null, null, 200_000, null, CoverUrl: cover, PreviewUrl: preview, Explicit: isExplicit);
+        new(id, title, "Artist", album, null, null, 200_000, null, CoverUrl: cover, Explicit: isExplicit);
 
     private static Task<IResult> Search(string? q, FakeDeezerCatalogService deezer, MusicHoarderDbContext db) =>
         CatalogEndpoints.Search(q, deezer, db, NullLogger<CatalogTrack>.Instance, default);
 
     [Fact]
-    public async Task MapsEachHit_AndNeverCarriesThePreviewUrl()
+    public async Task MapsEachHit()
     {
         await using var db = NewContext();
         var deezer = new FakeDeezerCatalogService();
         deezer.SearchResults.Add(Hit("1", isExplicit: true));
-        deezer.SearchResults.Add(Hit("2", preview: null, cover: null, album: ""));
+        deezer.SearchResults.Add(Hit("2", cover: null, album: ""));
 
         var ok = Assert.IsType<Ok<CatalogSearchResponse>>(await Search("artist song", deezer, db));
         var tracks = ok.Value!.Tracks;
 
-        Assert.Equal(new CatalogTrack("1", "Song", "Artist", "Album", 200_000, "https://cdn-images.dzcdn.net/cover.jpg", true, true, null), tracks[0]);
-        Assert.Equal(new CatalogTrack("2", "Song", "Artist", null, 200_000, null, false, false, null), tracks[1]);
+        Assert.Equal(new CatalogTrack("1", "Song", "Artist", "Album", 200_000, "https://cdn-images.dzcdn.net/cover.jpg", true, null), tracks[0]);
+        Assert.Equal(new CatalogTrack("2", "Song", "Artist", null, 200_000, null, false, null), tracks[1]);
 
         var json = JsonSerializer.Serialize(ok.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        Assert.DoesNotContain("hdnea", json);
-        Assert.DoesNotContain("preview", json.Replace("hasPreview", ""), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"deezerId\":\"1\"", json);
         Assert.Contains("\"durationMs\":200000", json);
     }

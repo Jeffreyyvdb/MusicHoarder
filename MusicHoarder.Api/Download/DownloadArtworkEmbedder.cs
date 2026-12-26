@@ -123,7 +123,7 @@ public sealed class DownloadArtworkEmbedder(
         }
 
         await using var body = await response.Content.ReadAsStreamAsync(budget.Token);
-        var bytes = await CatalogPreviewService.ReadCappedAsync(body, MaxArtworkBytes, budget.Token);
+        var bytes = await CatalogHttp.ReadCappedAsync(body, MaxArtworkBytes, budget.Token);
         return bytes is null ? null : AboveFloor(bytes);
     }
 

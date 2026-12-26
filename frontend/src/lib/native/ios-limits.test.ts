@@ -157,15 +157,14 @@ describe('a queue saved with a catalog song in it', () => {
  * to be on a page the iOS app refuses, or ask before it offers the control.
  */
 const GETS_MUSIC =
-  /\b(acquireArtistReleases|acquireCanonicalTrack|addWishlistSource|fetchSongVideo|fetchYouTubeCookies|followArtist|getSongVideoCandidates|importTrack|requestUpgrade|resolveCatalogFullSong|resolveImportUrl|retryFailedWishlistItems|retryWishlistItem|searchCatalog|subscribePlaylist|subscribeToResolvedPlaylist|triggerWishlistDownload)\b/;
+  /\b(acquireArtistReleases|acquireCanonicalTrack|addWishlistSource|fetchSongVideo|fetchYouTubeCookies|followArtist|getSongVideoCandidates|importTrack|requestUpgrade|resolveCatalogFullSong|resolveImportUrl|retryFailedWishlistItems|retryWishlistItem|searchCatalog|subscribePlaylist|subscribeToResolvedPlaylist|triggerWishlistDownload|warmCatalogSong)\b/;
 
 /** Files that make one without asking, each with the reason it cannot be reached in the iOS app. */
 const UNREACHABLE: Record<string, string> = {
   'lib/api-client.ts': 'defines the calls',
   'lib/catalog-adds.svelte.ts': 'used by the catalog pages, the palette and Search page results',
-  'lib/catalog-preview.svelte.ts': 'previews are off in the app shell (previewAvailable)',
-  'lib/components/CatalogPaletteResults.svelte': 'mounted only when canRequestMusic',
-  'lib/components/catalog/CatalogAlbumPage.svelte': '/catalog',
+  'lib/catalog-warm.ts': 'used by the catalog pages, the palette and Search page results',
+  'lib/components/CatalogPaletteResults.svelte': 'mounted only when canStreamCatalog',
   'lib/components/file-browser/now-playing/song-video.svelte.ts':
     'its callers, TrackPanel and ManageVideoSheet, ask',
   'lib/components/settings/YouTubeCookiesCard.svelte': 'Settings → Sources',
@@ -187,10 +186,13 @@ describe('a new way to get music', () => {
     .filter((f) => /\.(svelte|ts)$/.test(f) && !f.endsWith('.test.ts'))
     .map((f) => relative(src, join(src, f)).replaceAll('\\', '/'));
 
-  it('asks offersMusicSources() or canRequestMusic(), or sits on a page the iOS app refuses', () => {
+  it('asks offersMusicSources(), canRequestMusic() or canStreamCatalog(), or sits on a page the iOS app refuses', () => {
     const unguarded = files.filter((file) => {
       const text = readFileSync(join(src, file), 'utf8');
-      return GETS_MUSIC.test(text) && !/offersMusicSources\(|canRequestMusic\(/.test(text);
+      return (
+        GETS_MUSIC.test(text) &&
+        !/offersMusicSources\(|canRequestMusic\(|canStreamCatalog\(/.test(text)
+      );
     });
     // A file missing from UNREACHABLE offers it in the iOS app too, which App Review guideline 5.2.3
     // does not allow: ask offersMusicSources() there, or add the file with the reason it is unreachable.

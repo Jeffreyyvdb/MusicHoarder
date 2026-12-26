@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226155332_DropGraderTrial";
+    public override string LastMigrationId => "20261226214856_AddCatalogTrackVideos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -888,6 +888,33 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("CanonicalAlbumId", "DiscNumber", "TrackNumber");
 
                 b.ToTable("CanonicalAlbumTracks");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.CatalogTrackVideo", b =>
+            {
+                b.Property<string>("DeezerTrackId")
+                    .HasMaxLength(19)
+                    .HasColumnType("character varying(19)");
+
+                b.Property<DateTime>("ChosenAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("DurationMs")
+                    .HasColumnType("integer");
+
+                b.Property<string>("VideoTitle")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("YouTubeVideoId")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.HasKey("DeezerTrackId");
+
+                b.ToTable("CatalogTrackVideos");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.ChatConversation", b =>

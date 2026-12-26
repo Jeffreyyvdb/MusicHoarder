@@ -14,34 +14,46 @@ public interface ICatalogAudioResolver
     /// <exception cref="CatalogResolveException">Nothing usable, or yt-dlp failed or is missing.</exception>
     Task<ResolvedAudio> ResolveAsync(string deezerId, CancellationToken ct);
 
+    /// <summary>
+    /// Starts resolving a track somebody may play next, and returns at once. Does nothing while other
+    /// lookups are busy, so a guess never makes a listener wait.
+    /// </summary>
+    void Warm(string deezerId);
+
     /// <summary>Forgets <paramref name="staleUrl"/> if it is still the cached stream; a newer one stays.</summary>
     void Invalidate(string deezerId, string staleUrl);
 }
 
-/// <summary>Finds an audio stream on YouTube for a track.</summary>
+/// <summary>Finds a track's video on YouTube, and that video's audio stream.</summary>
 public interface ICatalogAudioLocator
 {
+    /// <summary>The video to play for <paramref name="track"/>, never one of <paramref name="rejected"/>.</summary>
     /// <exception cref="CatalogResolveException"/>
-    Task<ResolvedAudio> LocateAsync(DownloadRequest track, CancellationToken ct);
+    Task<CatalogVideo> FindVideoAsync(DeezerCatalogTrack track, IReadOnlySet<string> rejected, CancellationToken ct);
+
+    /// <exception cref="CatalogResolveException"/>
+    Task<ResolvedAudio> OpenAsync(CatalogVideo video, CancellationToken ct);
 }
 
 /// <summary>
 /// Deezer id to a playable YouTube stream, cached per id for as long as googlevideo's signed URL
-/// lives. A resolve costs a yt-dlp search and an extraction, so callers that arrive while one runs
-/// wait for it instead of starting their own.
+/// lives. The video chosen for a track is stored, so only its first play searches; every resolve still
+/// costs a yt-dlp extraction, so callers that arrive while one runs wait for it instead of starting
+/// their own.
 /// </summary>
 public sealed class CatalogAudioResolver(
     IDeezerCatalogService deezer,
     ICatalogAudioLocator locator,
+    ICatalogVideoStore videos,
     IMemoryCache cache,
     TimeProvider time,
     ILogger<CatalogAudioResolver> logger) : ICatalogAudioResolver
 {
     private static readonly TimeSpan ResolveBudget = TimeSpan.FromSeconds(90);
 
-    // Skimming results starts a resolve per track; each is a yt-dlp search plus an extraction
-    // against YouTube, which also serves the wishlist downloads.
-    private readonly SemaphoreSlim ytDlpSlots = new(2);
+    // Each resolve runs yt-dlp against YouTube, which also serves the wishlist downloads.
+    internal const int YtDlpSlots = 3;
+    private readonly SemaphoreSlim ytDlpSlots = new(YtDlpSlots);
 
     private readonly ConcurrentDictionary<string, Lazy<Task<ResolvedAudio>>> inflight = new(StringComparer.Ordinal);
 
@@ -53,6 +65,15 @@ public sealed class CatalogAudioResolver(
         // A caller that leaves does not cancel the shared run; the next caller still wants it.
         var run = inflight.GetOrAdd(deezerId, id => new Lazy<Task<ResolvedAudio>>(() => StartResolve(id))).Value;
         return run.WaitAsync(ct);
+    }
+
+    public void Warm(string deezerId)
+    {
+        if (cache.TryGetValue(CacheKey(deezerId), out ResolvedAudio? _) || inflight.ContainsKey(deezerId))
+            return;
+        // Always leaves a slot for a song somebody pressed play on.
+        if (ytDlpSlots.CurrentCount > 1)
+            _ = inflight.GetOrAdd(deezerId, id => new Lazy<Task<ResolvedAudio>>(() => StartResolve(id))).Value;
     }
 
     public void Invalidate(string deezerId, string staleUrl)
@@ -75,27 +96,11 @@ public sealed class CatalogAudioResolver(
         {
             using var budget = new CancellationTokenSource(ResolveBudget);
 
-            DeezerCatalogTrack? track;
-            try
-            {
-                track = await deezer.LookupByIdAsync(deezerId, budget.Token);
-            }
-            // The Deezer client's own timeout surfaces as a cancellation that is not this run's budget.
-            catch (Exception ex) when (ex is HttpRequestException or ProviderRateLimitedException or TimeoutException
-                || ex is OperationCanceledException && !budget.IsCancellationRequested)
-            {
-                logger.LogWarning(ex, "Deezer lookup failed for catalog track {DeezerId}", LogSanitizer.ForLog(deezerId));
-                throw new CatalogResolveException(CatalogResolveFailure.CatalogUnavailable, "Deezer could not be reached. Try again in a moment.");
-            }
-            if (track is null)
-                throw new CatalogResolveException(CatalogResolveFailure.NotFound, "Deezer has no such track.");
-
-            var request = new DownloadRequest(track.Artist, track.Title, track.AlbumName, track.Isrc, track.DurationMs, DestinationDirectory: "");
             ResolvedAudio audio;
             await ytDlpSlots.WaitAsync(budget.Token);
             try
             {
-                audio = await locator.LocateAsync(request, budget.Token);
+                audio = await FindAndOpenAsync(deezerId, budget.Token);
             }
             finally
             {
@@ -118,6 +123,64 @@ public sealed class CatalogAudioResolver(
             inflight.TryRemove(deezerId, out _);
         }
     }
+
+    /// <summary>Opens the stored video, or searches for one. A video that is gone is replaced once.</summary>
+    private async Task<ResolvedAudio> FindAndOpenAsync(string deezerId, CancellationToken ct)
+    {
+        if (await videos.FindAsync(deezerId, ct) is not { } stored)
+            return await SearchAndOpenAsync(deezerId, new HashSet<string>(), ct);
+
+        try
+        {
+            return await locator.OpenAsync(stored, ct);
+        }
+        catch (CatalogResolveException ex) when (ex.Kind == CatalogResolveFailure.VideoGone)
+        {
+            logger.LogInformation("Video {VideoId} of catalog track {DeezerId} is gone; searching again", stored.Id, LogSanitizer.ForLog(deezerId));
+            return await SearchAndOpenAsync(deezerId, new HashSet<string> { stored.Id }, ct);
+        }
+    }
+
+    private async Task<ResolvedAudio> SearchAndOpenAsync(string deezerId, HashSet<string> rejected, CancellationToken ct)
+    {
+        var track = await LookUpAsync(deezerId, ct);
+        while (true)
+        {
+            var video = await locator.FindVideoAsync(track, rejected, ct);
+            try
+            {
+                var audio = await locator.OpenAsync(video, ct);
+                await videos.SaveAsync(deezerId, video, ct);
+                return audio;
+            }
+            // A song search can list an upload this server's country may not play.
+            catch (CatalogResolveException ex) when (ex.Kind == CatalogResolveFailure.VideoGone && rejected.Count < 2 && rejected.Add(video.Id))
+            {
+                logger.LogInformation("Video {VideoId} cannot be played for catalog track {DeezerId}; trying another", video.Id, LogSanitizer.ForLog(deezerId));
+            }
+        }
+    }
+
+    private async Task<DeezerCatalogTrack> LookUpAsync(string deezerId, CancellationToken ct)
+    {
+        try
+        {
+            return await deezer.LookupByIdAsync(deezerId, ct)
+                ?? throw new CatalogResolveException(CatalogResolveFailure.NotFound, "Deezer has no such track.");
+        }
+        // The Deezer client's own timeout surfaces as a cancellation that is not this run's budget.
+        catch (Exception ex) when (ex is HttpRequestException or ProviderRateLimitedException or TimeoutException
+            || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Deezer lookup failed for catalog track {DeezerId}", LogSanitizer.ForLog(deezerId));
+            throw new CatalogResolveException(CatalogResolveFailure.CatalogUnavailable, "Deezer could not be reached. Try again in a moment.");
+        }
+    }
+
+    /// <summary>The track as the downloader's search rules take it.</summary>
+    internal static DownloadRequest RequestFor(DeezerCatalogTrack track, IReadOnlySet<string> rejected) => new(
+        track.Artist, track.Title, track.AlbumName, track.Isrc, track.DurationMs, DestinationDirectory: "",
+        RejectedSourceIds: rejected);
 
     private static string CacheKey(string deezerId) => $"catalog_full:{deezerId}";
 }

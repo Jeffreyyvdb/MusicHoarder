@@ -192,6 +192,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<RuntimeSettings> RuntimeSettings { get; set; } = null!;
     public DbSet<InstanceSetting> InstanceSettings { get; set; } = null!;
     public DbSet<ProviderModuleSetting> ProviderModuleSettings { get; set; } = null!;
+    public DbSet<CatalogTrackVideo> CatalogTrackVideos { get; set; } = null!;
     public DbSet<YouTubeCookieJar> YouTubeCookieJars { get; set; } = null!;
     public DbSet<IngestRun> IngestRuns { get; set; } = null!;
     public DbSet<LibraryWriteEvent> LibraryWriteEvents { get; set; } = null!;

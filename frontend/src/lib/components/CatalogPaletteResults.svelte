@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CircleCheck, Mic2, Pause, Play, RotateCw, TriangleAlert, X } from '@lucide/svelte';
+  import { CircleCheck, Mic2, TriangleAlert, X } from '@lucide/svelte';
   import * as Command from '#lib/components/ui/command/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -11,13 +11,15 @@
     type CatalogTrack
   } from '#lib/api-client.ts';
   import { KIND_LABEL, messageOf } from '#lib/artist-discography.ts';
-  import { page } from '$app/state';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { buildOwnedIndex, isInLibrary } from '#lib/catalog-match.ts';
-  import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
+  import { catalogQueueEntry } from '#lib/catalog-queue.ts';
+  import { warmsOnIntent } from '#lib/catalog-warm.ts';
   import { catalogPaletteStatus } from '#lib/components/command-palette-status.ts';
+  import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import { formatDuration } from '#lib/formatters.ts';
+  import { shuffleScopes } from '#lib/shuffle-prefs.ts';
+  import { playerStore } from '#lib/stores/player.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -28,6 +30,8 @@
     query,
     onhighlight,
     onnavigate,
+    onplay,
+    canAdd,
     onclear,
     onstatus
   }: {
@@ -35,6 +39,10 @@
     /** The row to highlight once the search answers: the row the palette highlighted is gone. */
     onhighlight: (value: string) => void;
     onnavigate: (href: string) => void;
+    /** A song was chosen and starts playing. */
+    onplay: () => void;
+    /** Whether this account may add a song to the library. */
+    canAdd: boolean;
     /** Empties the palette's field, offered when the catalog has nothing for the query. */
     onclear: () => void;
     /** Reports polite live-region status updates for the palette's status region outside the listbox. */
@@ -44,8 +52,6 @@
   const VALUE_PREFIX = 'catalog-track-';
   const ARTIST_PREFIX = 'catalog-artist-';
   const ALBUM_PREFIX = 'catalog-album-';
-  const canPreview = previewAvailable();
-  const canBrowseCatalog = $derived(isAdmin(page.data.user));
 
   type Search =
     | { status: 'loading' }
@@ -57,17 +63,15 @@
 
   $effect(() => {
     const q = query;
-    const browse = canBrowseCatalog;
     void attempt;
     const controller = new AbortController();
     search = { status: 'loading' };
     searchCatalog(q, controller.signal).then(
       (result) => {
         if (controller.signal.aborted) return;
-        const visible = browse ? result : { ...result, artists: [], albums: [] };
-        search = { status: 'ready', ...visible };
-        catalogAdds.remember(visible.tracks);
-        onhighlight(firstValue(visible));
+        search = { status: 'ready', ...result };
+        catalogAdds.remember(result.tracks);
+        onhighlight(firstValue(result));
       },
       (err: unknown) => {
         if (controller.signal.aborted) return;
@@ -113,24 +117,26 @@
     return true;
   }
 
+  /** Plays the songs found, from this one; one the library has plays from there. */
   function choose(track: CatalogTrack) {
-    if (canPreview && track.hasPreview) {
-      catalogPreview.toggle(
-        { deezerId: track.deezerId, title: track.title, artist: track.artist },
-        canBrowseCatalog
+    if (search.status !== 'ready') return;
+    const entry = catalogQueueEntry(track, owned);
+    // Several editions of a song can all be the one the library has: it plays once.
+    const queue = [
+      ...new Map(
+        search.tracks.map((t) => catalogQueueEntry(t, owned)).map((other) => [other.id, other])
+      ).values()
+    ];
+    const label = `Search: ${query}`;
+    const href = `/search?q=${encodeURIComponent(query)}`;
+    onplay();
+    activateTrack(entry.id, () => {
+      void playerStore.startQueue(
+        queue,
+        queue.findIndex((other) => other.id === entry.id),
+        { source: { label, href, shuffleScope: shuffleScopes.library } }
       );
-    } else {
-      void catalogAdds.add(track);
-    }
-  }
-
-  function previewIcon(id: string): 'play' | 'pause' | 'loading' | 'error' {
-    if (catalogPreview.track?.deezerId !== id) return 'play';
-    const state = catalogPreview.state;
-    if (state === 'playing') return 'pause';
-    if (state === 'loading') return 'loading';
-    if (state === 'error') return 'error';
-    return 'play';
+    });
   }
 
   const secondLine =
@@ -237,42 +243,25 @@
     {:else}
       {#each search.tracks as track (track.deezerId)}
         {@const label = catalogAdds.labelOf(track)}
-        {@const previews = canPreview && track.hasPreview}
-        {@const icon = previewIcon(track.deezerId)}
+        {@const inLibrary = isInLibrary(owned, track)}
+        {@const active = playerStore.currentSong?.id === catalogQueueEntry(track, owned).id}
         <Command.Item value={VALUE_PREFIX + track.deezerId} onSelect={() => choose(track)}>
-          <span class="relative shrink-0">
-            <Cover
-              artist={track.artist}
-              title={track.title}
-              coverUrl={track.coverUrl}
-              size={40}
-              corner={4}
-            />
-            {#if previews}
-              <!-- What choosing the row does, drawn on the cover: play, pause or loading. -->
-              <span
-                class="absolute inset-0 flex items-center justify-center rounded-[4px] bg-black/40 text-white"
-                aria-hidden="true"
-              >
-                {#if icon === 'pause'}
-                  <Pause class="size-4" />
-                {:else if icon === 'loading'}
-                  <Spinner class="size-4" />
-                {:else if icon === 'error'}
-                  <RotateCw class="size-4" />
-                {:else}
-                  <Play class="size-4" />
-                {/if}
-              </span>
-            {/if}
-          </span>
+          <!-- A row warms by pointer only: the arrow keys pass over every row on their way. -->
+          <span
+            class="absolute inset-0"
+            aria-hidden="true"
+            {@attach warmsOnIntent(inLibrary ? null : track.deezerId)}
+          ></span>
+          <Cover
+            artist={track.artist}
+            title={track.title}
+            coverUrl={track.coverUrl}
+            size={40}
+            corner={4}
+            class="shrink-0"
+          />
           <span class="flex min-w-0 flex-1 flex-col">
-            <span
-              class={cn(
-                'flex min-w-0 items-center gap-1.5',
-                catalogPreview.track?.deezerId === track.deezerId && 'text-primary'
-              )}
-            >
+            <span class={cn('flex min-w-0 items-center gap-1.5', active && 'text-primary')}>
               <span class="truncate">{track.title}</span>
               {#if track.explicit}{@render explicitBadge()}{/if}
             </span>
@@ -282,7 +271,7 @@
                   track.durationMs / 1000
                 )}
               </span>
-              {#if isInLibrary(owned, track)}
+              {#if inLibrary}
                 <span class="shrink-0">· In library</span>
               {/if}
             </span>
@@ -299,7 +288,7 @@
               <CircleCheck class="text-primary size-4" aria-hidden="true" />
               {label}
             </span>
-          {:else if !previews}
+          {:else if canAdd && !inLibrary}
             <span class="text-primary text-footnote shrink-0 pl-2 md:text-xs">Add</span>
           {/if}
         </Command.Item>

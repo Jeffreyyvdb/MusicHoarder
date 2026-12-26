@@ -4,12 +4,12 @@
   import { Clock, Link, Search, X } from '@lucide/svelte';
   import { searchCatalog, toPlayerSong, type CatalogSearchResult } from '#lib/api-client.ts';
   import { trackEvent } from '#lib/analytics/umami.ts';
-  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, canStreamCatalog } from '#lib/auth/capabilities.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { buildOwnedIndex } from '#lib/catalog-match.ts';
   import { loadCatalog } from '#lib/catalog-page.svelte.ts';
-  import { catalogPreview } from '#lib/catalog-preview.svelte.ts';
   import { catalogPlayerSong } from '#lib/catalog-song.ts';
+  import { warmCatalog } from '#lib/catalog-warm.ts';
   import {
     albumSearchFields,
     getPaletteArtistSummaries,
@@ -46,12 +46,12 @@
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
-  import { localPlayback, playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
+  import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf } from '#lib/track-list-view.svelte.ts';
 
-  // One search over the library and, for whoever may request music, the catalog behind it. The
+  // One search over the library and, for everyone but the demo, the catalog behind it. The
   // library answers per keystroke; the catalog is an outside service, so it is asked once the
   // typing pauses.
 
@@ -67,9 +67,8 @@
 
   const isMobile = new IsMobile();
   const userId = $derived(page.data.user?.id ?? '');
-  const canSearchCatalog = $derived(canRequestMusic(page.data.user));
-  // Album and artist pages of the catalog, and streaming a whole song from it, are the admin's.
-  const canBrowseCatalog = $derived(isAdmin(page.data.user));
+  const canSearchCatalog = $derived(canStreamCatalog(page.data.user));
+  const canAdd = $derived(canRequestMusic(page.data.user));
 
   useSongsStoreLifecycle();
   $effect(() => {
@@ -143,10 +142,15 @@
   const libraryFailed = $derived(Boolean(songsStore.error) && songsStore.songs.length === 0);
 
   // ── the catalog ─────────────────────────────────────────────────────────────
+  const pastedLink = $derived(parseMusicLink(query));
   const inCatalog = $derived(
-    canSearchCatalog && view !== 'playlists' && query.length >= MIN_CATALOG_QUERY && mayLeaveDevice
+    canSearchCatalog &&
+      view !== 'playlists' &&
+      query.length >= MIN_CATALOG_QUERY &&
+      mayLeaveDevice &&
+      !pastedLink
   );
-  const link = $derived(canSearchCatalog ? parseMusicLink(query) : null);
+  const link = $derived(canAdd ? pastedLink : null);
   const catalogQuery = $derived(
     canSearchCatalog && settled.length >= MIN_CATALOG_QUERY && !parseMusicLink(settled)
       ? settled
@@ -155,10 +159,7 @@
   const NOTHING: CatalogSearchResult = { artists: [], albums: [], tracks: [] };
   const load = loadCatalog(async (signal) => {
     const asked = catalogQuery;
-    const browse = canBrowseCatalog;
-    if (!asked) return { asked, result: NOTHING };
-    const found = await searchCatalog(asked, signal);
-    return { asked, result: browse ? found : { ...found, artists: [], albums: [] } };
+    return { asked, result: asked ? await searchCatalog(asked, signal) : NOTHING };
   });
   const catalogResult = $derived(
     inCatalog && load.state.status === 'ready' && load.state.data.asked === query
@@ -168,7 +169,7 @@
   const catalogError = $derived(
     inCatalog && settled === query && load.state.status === 'error' ? load.state.message : null
   );
-  const catalogPending = $derived(inCatalog && !link && !catalogResult && !catalogError);
+  const catalogPending = $derived(inCatalog && !catalogResult && !catalogError);
 
   $effect(() => {
     if (catalogResult) catalogAdds.remember(catalogResult.tracks);
@@ -182,6 +183,21 @@
     results.library.length + results.catalog.length + (results.top ? 1 : 0)
   );
   const working = $derived(libraryPending || catalogPending);
+
+  // The song most likely to be played next, once the results have been looked at for a moment: each
+  // pause in the typing brings new ones, and each song asked for is work for the server.
+  const LOOKED_AT_MS = 800;
+  const likelyPlay = $derived.by(() => {
+    if (results.top?.from === 'library') return null;
+    const hit = results.top?.kind === 'song' ? results.top : results.catalog.find(isCatalogSongHit);
+    return hit && isCatalogSongHit(hit) ? hit.track.deezerId : null;
+  });
+  $effect(() => {
+    const id = likelyPlay;
+    if (!id) return;
+    const timer = setTimeout(() => warmCatalog(id), LOOKED_AT_MS);
+    return () => clearTimeout(timer);
+  });
 
   $effect(() => {
     if (!query || working || link) return;
@@ -199,10 +215,16 @@
   });
 
   // ── playing ─────────────────────────────────────────────────────────────────
+  function isCatalogSongHit(
+    hit: SearchHit
+  ): hit is Extract<SearchHit, { from: 'catalog'; kind: 'song' }> {
+    return hit.from === 'catalog' && hit.kind === 'song';
+  }
+
   function entryOf(hit: SearchHit): PlayerSong | null {
     if (hit.kind !== 'song') return null;
     if (hit.from === 'library') return toPlayerSong(hit.song, artistOf(hit.song));
-    return canBrowseCatalog ? catalogPlayerSong(hit.track) : null;
+    return catalogPlayerSong(hit.track);
   }
 
   /**
@@ -234,12 +256,6 @@
   };
   const recent = $derived(recentSearches.of(userId));
 
-  // A preview never outlives the page, and gives way to the player.
-  $effect(() => () => catalogPreview.release());
-  $effect(() => {
-    if (localPlayback.isPlaying) catalogPreview.yieldToMainPlayer();
-  });
-
   const headingClass = 'text-title-3 px-2 pb-1 md:text-base md:font-semibold';
 </script>
 
@@ -248,6 +264,7 @@
     {hit}
     {prominent}
     compact={isMobile.current}
+    {canAdd}
     entry={entryOf(hit)}
     onplay={() => play(hit)}
     onuse={remember}
