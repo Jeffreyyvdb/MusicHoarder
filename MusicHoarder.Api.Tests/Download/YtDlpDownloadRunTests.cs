@@ -4,6 +4,7 @@ using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Options;
+using static MusicHoarder.Api.Tests.Download.YtDlpProcessTests;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -289,21 +290,6 @@ public sealed class YtDlpDownloadRunTests : IDisposable
         try
         {
             return int.TryParse(File.ReadAllText(path).Trim(), out pid) && pid > 0;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>Alive and not a zombie waiting to be reaped.</summary>
-    private static bool IsRunning(int pid)
-    {
-        try
-        {
-            var stat = File.ReadAllText($"/proc/{pid}/stat");
-            var state = stat[(stat.LastIndexOf(')') + 2)..][0];
-            return state is not ('Z' or 'X');
         }
         catch (IOException)
         {

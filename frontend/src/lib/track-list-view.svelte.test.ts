@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { SvelteSet } from 'svelte/reactivity';
 import {
   CHIP_KEYS,
   CHIP_PREDICATES,
@@ -13,8 +14,8 @@ import {
   type ChipKey,
   type SortKey
 } from './track-list-view.svelte';
-import * as apiClient from './api-client';
 import type { ApiSong } from './api-client';
+import * as songsApi from './api/songs';
 import * as match from './search/match';
 
 /**
@@ -185,9 +186,9 @@ describe('the per-row search + sort caches', () => {
     const spy = vi.spyOn(match, 'normalizeFields');
     try {
       const cleanup = $effect.root(() => {
-        const a = song(1, { title: 'Alpha' });
-        const b = song(2, { title: 'Beta' });
-        let rows = $state<ApiSong[]>([a, b]);
+        const a = song(1, { title: 'Alpha', album: 'One' });
+        const b = song(2, { title: 'Beta', album: 'Two' });
+        let rows = $state.raw<ApiSong[]>([a, b]);
         let query = $state('al');
         const v = createTrackListView({ songs: () => rows, searchQuery: () => query });
         flushSync();
@@ -196,7 +197,7 @@ describe('the per-row search + sort caches', () => {
         expect(callsAfterFirstFold).toBe(2); // one call per row, not per field
 
         // A patchSong-style update: a NEW object for row 1, the same object for row 2.
-        rows = [song(1, { title: 'Gamma' }), b];
+        rows = [song(1, { title: 'Gamma', album: 'One' }), b];
         query = 'gam';
         flushSync();
 
@@ -237,7 +238,7 @@ describe('the per-row search + sort caches', () => {
   });
 
   it("parses a row's date-based sort keys once, even across repeated re-sorts of the same rows", () => {
-    const spy = vi.spyOn(apiClient, 'songAddedTime');
+    const spy = vi.spyOn(songsApi, 'songAddedTime');
     try {
       const cleanup = $effect.root(() => {
         const v = view([
@@ -585,27 +586,32 @@ describe('text and null-last sorting', () => {
 
   it('filters and counts tracks using the live isDownloaded predicate for the downloaded chip', () => {
     expect(parseChips('downloaded')).toEqual(['downloaded']);
-    const downloadedIds = new Set([2, 3]);
-    let activeChips: ChipKey[] = [];
+    const downloadedIds = new SvelteSet([2, 3]);
+    let activeChips = $state<ChipKey[]>([]);
     const rows = [song(1), song(2), song(3)];
-    const v = createTrackListView({
-      songs: () => rows,
-      searchQuery: () => '',
-      chips: () => activeChips,
-      onChipsChange: (next) => {
-        activeChips = next;
-      },
-      isDownloaded: (s) => downloadedIds.has(s.id)
+    const cleanup = $effect.root(() => {
+      const v = createTrackListView({
+        songs: () => rows,
+        searchQuery: () => '',
+        chips: () => activeChips,
+        onChipsChange: (next) => {
+          activeChips = next;
+        },
+        isDownloaded: (s) => downloadedIds.has(s.id)
+      });
+
+      expect(v.countFor('downloaded')).toBe(2);
+      activeChips = ['downloaded'];
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([2, 3]);
+      expect(v.countFor('downloaded')).toBe(2);
+
+      downloadedIds.delete(2);
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([3]);
+      expect(v.countFor('downloaded')).toBe(1);
     });
-
-    expect(v.countFor('downloaded')).toBe(2);
-    activeChips = ['downloaded'];
-    expect(v.filtered.map((s) => s.id)).toEqual([2, 3]);
-    expect(v.countFor('downloaded')).toBe(2);
-
-    downloadedIds.delete(2);
-    expect(v.filtered.map((s) => s.id)).toEqual([3]);
-    expect(v.countFor('downloaded')).toBe(1);
+    cleanup();
   });
 
   it('recomputes only the downloaded chip count when isDownloaded changes without re-evaluating the other chip predicates', () => {
@@ -615,43 +621,47 @@ describe('text and null-last sorting', () => {
       addedSong(3),
       song(4, { hasSyncedLyrics: true, hasMusicVideo: true })
     ];
-    const downloadedIds = new Set<number>([1]);
+    const downloadedIds = new SvelteSet<number>([1]);
     const otherKeys = CHIP_KEYS.filter((key) => key !== 'downloaded');
     const spies = Object.fromEntries(
       otherKeys.map((key) => [key, vi.spyOn(CHIP_PREDICATES, key)])
     ) as Record<Exclude<ChipKey, 'downloaded'>, ReturnType<typeof vi.spyOn>>;
 
-    try {
-      const v = createTrackListView({
-        songs: () => rows,
-        searchQuery: () => '',
-        chips: () => [],
-        isDownloaded: (s) => downloadedIds.has(s.id)
-      });
+    const cleanup = $effect.root(() => {
+      try {
+        const v = createTrackListView({
+          songs: () => rows,
+          searchQuery: () => '',
+          chips: () => [],
+          isDownloaded: (s) => downloadedIds.has(s.id)
+        });
 
-      // Initial pass computes every chip.
-      expect(v.countFor('downloaded')).toBe(1);
-      expect(v.countFor('spotify-liked')).toBe(1);
-      expect(v.countFor('local')).toBe(1);
-      expect(v.countFor('added')).toBe(1);
-      expect(v.countFor('lyrics')).toBe(1);
-      expect(v.countFor('video')).toBe(1);
-      for (const key of otherKeys) {
-        expect(spies[key]).toHaveBeenCalledTimes(rows.length);
-        spies[key].mockClear();
-      }
+        // Initial pass computes every chip.
+        expect(v.countFor('downloaded')).toBe(1);
+        expect(v.countFor('spotify-liked')).toBe(1);
+        expect(v.countFor('local')).toBe(1);
+        expect(v.countFor('added')).toBe(1);
+        expect(v.countFor('lyrics')).toBe(1);
+        expect(v.countFor('video')).toBe(1);
+        for (const key of otherKeys) {
+          expect(spies[key]).toHaveBeenCalledTimes(rows.length);
+          spies[key].mockClear();
+        }
 
-      // Mutating the isDownloaded source updates downloaded count with zero re-evaluations of the other chip predicates.
-      downloadedIds.add(2);
-      downloadedIds.add(4);
-      expect(v.countFor('downloaded')).toBe(3);
-      for (const key of otherKeys) {
-        void v.countFor(key);
-        expect(spies[key]).not.toHaveBeenCalled();
+        // Mutating the isDownloaded source updates downloaded count with zero re-evaluations of the other chip predicates.
+        downloadedIds.add(2);
+        downloadedIds.add(4);
+        flushSync();
+        expect(v.countFor('downloaded')).toBe(3);
+        for (const key of otherKeys) {
+          void v.countFor(key);
+          expect(spies[key]).not.toHaveBeenCalled();
+        }
+      } finally {
+        for (const key of otherKeys) spies[key].mockRestore();
       }
-    } finally {
-      for (const key of otherKeys) spies[key].mockRestore();
-    }
+    });
+    cleanup();
   });
 
   it('sorts by playCount and bitrate descending by default with deterministic tie-breaking and live playCountOf', () => {
@@ -704,7 +714,7 @@ describe('text and null-last sorting', () => {
         song(1, { extension: '.flac', fileName: 'a.flac' }),
         song(2, { extension: '.mp3', fileName: 'b.mp3' }),
         song(3, { extension: '.wav', fileName: 'c.wav' }),
-        song(4, { extension: '', fileName: 'd.alac' })
+        song(4, { extension: '.alac', fileName: 'd.alac' })
       ];
       const v = view(rows);
       expect(v.countFor('lossless')).toBe(3);

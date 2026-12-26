@@ -866,18 +866,8 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task FetchLyrics_LrclibEmpty_UsesGeniusAndLabelsTheOrigin()
     {
-        await using var db = NewContext();
-        var song = AddPendingSong(db);
-        song.EnrichmentStatus = EnrichmentStatus.Matched;
-        await db.SaveChangesAsync();
+        var (updated, _, _) = await FetchWith(null, null, GeniusLyrics());
 
-        var genius = new StubGeniusService(_ => Task.FromResult<LyricsResult?>(GeniusLyrics()));
-        var orchestrator = CreateOrchestratorWithProviders(
-            db, [], lrcLibService: new StubLrcLibService(_ => Task.FromResult<LyricsResult?>(null)), geniusService: genius);
-
-        Assert.True(await orchestrator.FetchLyricsForSongAsync(song.Id));
-
-        var updated = await db.Songs.SingleAsync();
         Assert.Equal(LyricsStatus.Fetched, updated.LyricsStatus);
         Assert.Equal("Scheisse\nEyo, Gubes", updated.PlainLyrics);
         Assert.Null(updated.SyncedLyrics);
@@ -888,19 +878,9 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task FetchLyrics_GeniusUnavailable_LeavesTheSongAsLrclibLeftIt()
     {
-        await using var db = NewContext();
-        var song = AddPendingSong(db);
-        song.EnrichmentStatus = EnrichmentStatus.Matched;
-        await db.SaveChangesAsync();
-
-        var genius = new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null));
-        var orchestrator = CreateOrchestratorWithProviders(
-            db, [], lrcLibService: new StubLrcLibService(_ => Task.FromResult<LyricsResult?>(null)), geniusService: genius);
-
-        await orchestrator.FetchLyricsForSongAsync(song.Id);
+        var (updated, _, genius) = await FetchWith(null, null);
 
         Assert.Equal(1, genius.CallCount);
-        var updated = await db.Songs.SingleAsync();
         Assert.Equal(LyricsStatus.NotFound, updated.LyricsStatus);
         Assert.Equal(LyricsOrigin.Lrclib, updated.LyricsOrigin);
         Assert.Null(updated.GeniusSongId);

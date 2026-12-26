@@ -653,7 +653,7 @@ public class WishlistServiceTests
         var api = new FakeSpotifyApi { PlaylistTracks = [Track("c", "Song C"), Track("a", "Song A"), Track("b", "Song B"), Track("c", "Song C")] };
         await CreateService(db, api).SyncSourceAsync(Owner, source, default);
 
-        Assert.Equal(["c", "a", "b"], await RecordedSpotifyIdsAsync(db, source.Id));
+        Assert.Equal(["c", "a", "b"], await RecordedAsync(db, source, w => w.SpotifyTrackId));
         Assert.NotNull(source.TracksRecordedAtUtc);
         var tracks = await db.WishlistSourceTracks.IgnoreQueryFilters().Where(t => t.WishlistSourceId == source.Id).ToListAsync();
         Assert.Contains(tracks, t => t.WishlistItemId == liked.Id);
@@ -674,7 +674,7 @@ public class WishlistServiceTests
         api.PlaylistTracks = [Track("c", "C"), Track("a", "A")];
         await service.SyncSourceAsync(Owner, source, default);
 
-        Assert.Equal(["c", "a"], await RecordedSpotifyIdsAsync(db, source.Id));
+        Assert.Equal(["c", "a"], await RecordedAsync(db, source, w => w.SpotifyTrackId));
         // Written once: the library lists read it, so a write on every read would invalidate them.
         Assert.Equal(firstRecorded, source.TracksRecordedAtUtc);
         // The wishlist itself stays append-only: "b" left the playlist, not the wishlist.
@@ -695,7 +695,7 @@ public class WishlistServiceTests
 
         await CreateService(db, api).SyncSourceAsync(Owner, source, default);
 
-        Assert.Equal(["a", "b"], await RecordedSpotifyIdsAsync(db, source.Id));
+        Assert.Equal(["a", "b"], await RecordedAsync(db, source, w => w.SpotifyTrackId));
     }
 
     [Fact]
@@ -743,21 +743,9 @@ public class WishlistServiceTests
 
         await CreateService(db, new FakeSpotifyApi(), deezer).SyncSourceAsync(Owner, source, default);
 
-        var recorded = await db.WishlistSourceTracks.IgnoreQueryFilters()
-            .Where(t => t.WishlistSourceId == source.Id)
-            .OrderBy(t => t.Position)
-            .Select(t => t.WishlistItem.DeezerTrackId)
-            .ToListAsync();
-        Assert.Equal(["d2", "d1"], recorded);
+        Assert.Equal(["d2", "d1"], await RecordedAsync(db, source, w => w.DeezerTrackId));
         Assert.NotNull(source.TracksRecordedAtUtc);
     }
-
-    private static Task<List<string?>> RecordedSpotifyIdsAsync(MusicHoarderDbContext db, int sourceId) =>
-        db.WishlistSourceTracks.IgnoreQueryFilters()
-            .Where(t => t.WishlistSourceId == sourceId)
-            .OrderBy(t => t.Position)
-            .Select(t => t.WishlistItem.SpotifyTrackId)
-            .ToListAsync();
 
     private static async Task<WishlistSource> AddYouTubeSourceAsync(MusicHoarderDbContext db, string name = "Cool music")
     {
@@ -831,10 +819,8 @@ public class WishlistServiceTests
 
         Assert.Equal((2, 1), (result.Added, result.AlreadyPresent));
         Assert.Equal(3, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
-        var recorded = await db.WishlistSourceTracks.IgnoreQueryFilters()
-            .Where(t => t.WishlistSourceId == source.Id).OrderBy(t => t.Position)
-            .Select(t => t.WishlistItem!.SpotifyTrackId).ToListAsync();
-        Assert.Equal(["0aaaaaaaaaaaaaaaaaaaa1", "0aaaaaaaaaaaaaaaaaaaa2", "0aaaaaaaaaaaaaaaaaaaa3"], recorded);
+        Assert.Equal(["0aaaaaaaaaaaaaaaaaaaa1", "0aaaaaaaaaaaaaaaaaaaa2", "0aaaaaaaaaaaaaaaaaaaa3"],
+            await RecordedAsync(db, source, w => w.SpotifyTrackId));
         Assert.NotNull(source.TracksRecordedAtUtc);
     }
 

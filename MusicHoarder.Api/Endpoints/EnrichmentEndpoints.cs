@@ -710,16 +710,17 @@ public static class EnrichmentEndpoints
         return string.IsNullOrWhiteSpace(name) ? path : name;
     }
 
-    /// <summary>
-    /// Resolves a folder path (relative to the source root, as emitted by the directory tree, or an
-    /// absolute source path) to the absolute, forward-slash-normalized prefix used to match
-    /// <see cref="SongMetadata.SourcePath"/> values beneath it.
-    /// </summary>
+    /// <summary>The songs under a folder that a folder run may touch.</summary>
     internal static IQueryable<SongMetadata> FolderEnrichmentCandidates(MusicHoarderDbContext db, string prefix) =>
         db.Songs
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsManuallyApproved)
             .Where(s => s.SourcePath.StartsWith(prefix + "/"));
 
+    /// <summary>
+    /// Resolves a folder path (relative to the source root, as emitted by the directory tree, or an
+    /// absolute source path) to the absolute, forward-slash-normalized prefix used to match
+    /// <see cref="SongMetadata.SourcePath"/> values beneath it.
+    /// </summary>
     internal static string ResolveFolderPrefix(string? sourceDirectory, string path)
     {
         static string Normalize(string? p) => (p ?? string.Empty).Replace('\\', '/').TrimEnd('/');

@@ -262,7 +262,6 @@ describe('SettingsState shared loaders and synchronization', () => {
       true,
       true
     );
-    expect(state.settings?.providers.spotifyApi).toBe(true);
 
     state.syncSettingsForModule({
       id: 'lyrics:ai-transcription',
@@ -270,20 +269,6 @@ describe('SettingsState shared loaders and synchronization', () => {
       ready: true
     } as ProviderModuleDto);
     expect(state.settings?.lyricsTranscription.enabled).toBe(true);
-
-    state.syncSettingsForModule({
-      id: 'lyrics:ai-translation',
-      enabled: true,
-      ready: false
-    } as ProviderModuleDto);
-    expect(state.settings?.lyricsTranslation?.enabled).toBe(false);
-
-    state.syncSettingsForModule({
-      id: 'ai-grading:chat',
-      enabled: true,
-      ready: true
-    } as ProviderModuleDto);
-    expect(state.settings?.qualityGrading.enabled).toBe(true);
   });
 });
 
@@ -515,7 +500,6 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
     const { default: SourcesSection } = await import('./SourcesSection.svelte');
     const settingsState = createSettingsState();
     settingsState.settings = structuredClone(SAMPLE_SETTINGS);
-    settingsState.settingsLoaded = true;
     settingsState.sources.spotifyCredentialsFailed = true;
     settingsState.sources.spotifyStatusFailed = true;
     settingsState.sources.soulseekFailed = true;

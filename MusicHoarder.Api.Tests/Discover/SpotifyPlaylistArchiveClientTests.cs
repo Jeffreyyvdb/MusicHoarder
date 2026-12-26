@@ -25,6 +25,9 @@ public class SpotifyPlaylistArchiveClientTests
         return output.ToArray();
     }
 
+    private static HttpResponseMessage MetadataResponse(string json) =>
+        new(HttpStatusCode.OK) { Content = new ByteArrayContent(Brotli(json)) };
+
     private static string Metadata(params (string Id, string Name, long Followers)[] entries) =>
         "{" + string.Join(",", entries.Select(e =>
             $$"""
@@ -43,8 +46,7 @@ public class SpotifyPlaylistArchiveClientTests
 
         public Stub Metadata(string baseUrl, string json)
         {
-            Routes[$"{baseUrl}/playlists/metadata/metadata-full.json.br"] =
-                () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Brotli(json)) };
+            Routes[$"{baseUrl}/playlists/metadata/metadata-full.json.br"] = () => MetadataResponse(json);
             return this;
         }
 
@@ -225,8 +227,7 @@ public class SpotifyPlaylistArchiveClientTests
         var options = new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" };
         config.GetSection("MusicEnricher").Bind(options);
         var stub = new Stub().Metadata(New, Metadata((IdA, "A", 1)));
-        var client = new SpotifyPlaylistArchiveClient(new HttpClient(stub), new MemoryCache(new MemoryCacheOptions()),
-            Microsoft.Extensions.Options.Options.Create(options), NullLogger<SpotifyPlaylistArchiveClient>.Instance);
+        var client = CreateClient(stub, options.SpotifyPlaylistArchiveSources);
 
         await client.BrowseAsync(null, 10, default);
 
@@ -242,18 +243,12 @@ public class SpotifyPlaylistArchiveClientTests
         stub.AsyncRoutes[$"{Old}/playlists/metadata/metadata-full.json.br"] = async ct =>
         {
             await newFinished.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(Brotli(Metadata((IdA, "Old name", 1), (IdB, "Only old", 5)))),
-            };
+            return MetadataResponse(Metadata((IdA, "Old name", 1), (IdB, "Only old", 5)));
         };
         stub.AsyncRoutes[$"{New}/playlists/metadata/metadata-full.json.br"] = _ =>
         {
             newFinished.TrySetResult();
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(Brotli(Metadata((IdA, "New name", 9)))),
-            });
+            return Task.FromResult(MetadataResponse(Metadata((IdA, "New name", 9))));
         };
 
         var playlists = await CreateClient(stub, Old, New).BrowseAsync(null, 10, default);
@@ -270,10 +265,7 @@ public class SpotifyPlaylistArchiveClientTests
         stub.AsyncRoutes[$"{Old}/playlists/metadata/metadata-full.json.br"] = async ct =>
         {
             await newFailed.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(Brotli(Metadata((IdA, "Old name", 1)))),
-            };
+            return MetadataResponse(Metadata((IdA, "Old name", 1)));
         };
         stub.AsyncRoutes[$"{New}/playlists/metadata/metadata-full.json.br"] = _ =>
         {
@@ -298,10 +290,7 @@ public class SpotifyPlaylistArchiveClientTests
         {
             fetchStarted.TrySetResult();
             await releaseFetch.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(Brotli(Metadata((IdA, "Shared", 10)))),
-            };
+            return MetadataResponse(Metadata((IdA, "Shared", 10)));
         };
 
         var client = CreateClient(stub, Old);
@@ -331,10 +320,7 @@ public class SpotifyPlaylistArchiveClientTests
             if (Interlocked.Increment(ref attempts) == 1)
                 return Task.FromException<HttpResponseMessage>(new InvalidOperationException("boom"));
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(Brotli(Metadata((IdA, "Recovered", 42)))),
-            });
+            return Task.FromResult(MetadataResponse(Metadata((IdA, "Recovered", 42))));
         };
 
         var client = CreateClient(stub, Old);

@@ -401,9 +401,8 @@ public class SpotifyLikeMirrorSafetyTests
 
         public Task ImportLikedSongsAsync(bool autoLike)
         {
-            var enqueuer = new NoEnqueuer();
             var comparison = new SpotifyLibraryComparisonService(
-                _api, _scopes, _owner, enqueuer, enqueuer,
+                _api, _scopes, _owner, new RecordingNavidromeEnqueuer(), new RecordingTrackSyncEnqueuer(),
                 Microsoft.Extensions.Options.Options.Create(new SpotifyOptions { AutoLikeMatchedSongs = autoLike }),
                 NullLogger<SpotifyLibraryComparisonService>.Instance);
             return comparison.SyncLikedSongsMatchesAsync();

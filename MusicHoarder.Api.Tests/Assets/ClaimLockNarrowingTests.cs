@@ -473,19 +473,9 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         }
     }
 
-    private sealed class FailingDeleteFileSystem(MockFileSystem inner, string failPath) : FileSystemBase
+    private sealed class FailingDeleteFileSystem(MockFileSystem inner, string failPath)
+        : DelegatingFileSystem(inner, new FailingFile(inner, failPath))
     {
-        public override IFile File { get; } = new FailingFile(inner, failPath);
-        public override IDirectory Directory => inner.Directory;
-        public override IFileInfoFactory FileInfo => inner.FileInfo;
-        public override IFileStreamFactory FileStream => inner.FileStream;
-        public override IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public override IPath Path => inner.Path;
-        public override IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public override IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public override IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-        public override IRandomAccess RandomAccess => inner.RandomAccess;
-
         private sealed class FailingFile(MockFileSystem inner, string failPath) : MockFile(inner)
         {
             public override void Delete(string path)

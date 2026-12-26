@@ -290,14 +290,6 @@ function applyChips(
   return songs.filter((song) => active.every((predicate) => predicate(song)));
 }
 
-function sameChips(a: readonly ChipKey[], b: readonly ChipKey[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
 /**
  * Per-row caches, keyed by row object identity rather than id. `songsStore` never mutates a row in
  * place (a full refetch swaps in a new array of new objects — see `#lib/stores/songs.svelte.ts`),
@@ -471,44 +463,16 @@ export function createTrackListView(opts: {
     (key) => key !== 'downloaded'
   );
 
-  let cachedCountsSongs: ApiSong[] | null = null;
-  let cachedCountsQuery = '';
-  let cachedCountsChips: readonly ChipKey[] = [];
-  let cachedCountsValue: Record<ChipKey, number> | null = null;
-
-  let cachedDownloadedSongs: ApiSong[] | null = null;
-  let cachedDownloadedQuery = '';
-  let cachedDownloadedChips: readonly ChipKey[] = [];
-  let cachedDownloadedCount: number | null = null;
-
   /**
    * Per-chip counts for the seven non-download chips computed in one shared pass over `filtered`:
    * every active chip reports `filtered.length` (excluding itself and re-applying is a no-op), and
-   * every inactive chip is counted against `filtered` once. Memoized on `(songs, searchQuery, chips)`
-   * in addition to `$derived.by` so non-browser runtimes (e.g. SSR/Node tests where `$derived.by`
-   * does not memoize outside a render context) also compute counts once. The `downloaded` chip is
-   * isolated into its own `$derived.by` below so static chip counts stay memoized even when
-   * `opts.isDownloaded` is provided.
+   * every inactive chip is counted against `filtered` once. The `downloaded` chip is isolated into
+   * its own `$derived.by` below so static chip counts stay memoized even when `opts.isDownloaded`
+   * is provided.
    */
-  const countsMemoizable = opts.likedAtOf === undefined;
   const chipCounts = $derived.by((): Record<ChipKey, number> => {
-    const currentSongs = songs;
-    const currentQuery = searchQuery;
-    const currentChips = chips;
-    const canUseCache =
-      countsMemoizable && !(opts.isDownloaded !== undefined && currentChips.includes('downloaded'));
-    if (
-      canUseCache &&
-      cachedCountsValue !== null &&
-      cachedCountsSongs === currentSongs &&
-      cachedCountsQuery === currentQuery &&
-      sameChips(cachedCountsChips, currentChips)
-    ) {
-      return cachedCountsValue;
-    }
-
     const currentFiltered = filtered;
-    const active = new Set(currentChips);
+    const active = new Set(chips);
     const counts: Record<ChipKey, number> = {
       'spotify-liked': 0,
       'mh-liked': 0,
@@ -535,44 +499,19 @@ export function createTrackListView(opts: {
         }
       }
     }
-
-    cachedCountsSongs = currentSongs;
-    cachedCountsQuery = currentQuery;
-    cachedCountsChips = [...currentChips];
-    cachedCountsValue = counts;
     return counts;
   });
 
-  const downloadedCountMemoizable = opts.isDownloaded === undefined;
+  // Kept apart from chipCounts so a live isDownloaded change does not re-run the other predicates.
   const downloadedChipCount = $derived.by((): number => {
-    const currentSongs = songs;
-    const currentQuery = searchQuery;
-    const currentChips = chips;
-    if (
-      downloadedCountMemoizable &&
-      cachedDownloadedCount !== null &&
-      cachedDownloadedSongs === currentSongs &&
-      cachedDownloadedQuery === currentQuery &&
-      sameChips(cachedDownloadedChips, currentChips)
-    ) {
-      return cachedDownloadedCount;
-    }
-
     const currentFiltered = filtered;
+    if (chips.includes('downloaded')) return currentFiltered.length;
+    if (currentFiltered.length === 0) return 0;
+    const predicate = predicates.downloaded;
     let count = 0;
-    if (currentChips.includes('downloaded')) {
-      count = currentFiltered.length;
-    } else if (currentFiltered.length > 0) {
-      const predicate = predicates.downloaded;
-      for (const song of currentFiltered) {
-        if (predicate(song)) count += 1;
-      }
+    for (const song of currentFiltered) {
+      if (predicate(song)) count += 1;
     }
-
-    cachedDownloadedSongs = currentSongs;
-    cachedDownloadedQuery = currentQuery;
-    cachedDownloadedChips = [...currentChips];
-    cachedDownloadedCount = count;
     return count;
   });
 

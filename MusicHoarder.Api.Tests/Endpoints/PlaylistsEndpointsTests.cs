@@ -1086,7 +1086,7 @@ public class PlaylistsEndpointsTests
         UpdatedAtUtc = DateTime.UtcNow,
     };
 
-    private sealed class RecordingExporter : ILibraryPlaylistExporter
+    internal sealed class RecordingExporter : ILibraryPlaylistExporter
     {
         public List<string> Removed { get; } = [];
 
@@ -1100,7 +1100,7 @@ public class PlaylistsEndpointsTests
         }
     }
 
-    private sealed class RecordingCoverStore : IPlaylistCoverStore
+    internal sealed class RecordingCoverStore : IPlaylistCoverStore
     {
         public List<string> Deleted { get; } = [];
 

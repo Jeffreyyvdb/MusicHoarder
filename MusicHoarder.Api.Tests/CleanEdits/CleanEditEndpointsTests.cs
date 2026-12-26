@@ -66,6 +66,21 @@ public class CleanEditEndpointsTests
         return song.Id;
     }
 
+    private static async Task<CleanEditEndpoints.SetCleanEditKeptResponse> SetKeptAsync(
+        MusicHoarderDbContext db, int songId, bool kept)
+    {
+        var res = await CleanEditEndpoints.SetKept(
+            songId,
+            new CleanEditEndpoints.SetCleanEditKeptRequest(kept),
+            db,
+            CleanEditSettings.Enricher(),
+            CleanEditSettings.Slskd(),
+            TimeProvider.System,
+            CancellationToken.None,
+            upgradeProviders: [new FakeUpgradeProvider(lossyOnly: false)]);
+        return Assert.IsType<Ok<CleanEditEndpoints.SetCleanEditKeptResponse>>(res).Value!;
+    }
+
     private async Task<CleanEditEndpoints.CleanEditListDto> ListAsync(
         int? limit = null,
         int? offset = null,
@@ -196,16 +211,7 @@ public class CleanEditEndpointsTests
 
         await using (var db = new MusicHoarderDbContext(_options))
         {
-            var res = await CleanEditEndpoints.SetKept(
-                songId,
-                new CleanEditEndpoints.SetCleanEditKeptRequest(true),
-                db,
-                CleanEditSettings.Enricher(),
-                CleanEditSettings.Slskd(),
-                TimeProvider.System,
-                CancellationToken.None,
-                upgradeProviders: [new FakeUpgradeProvider(lossyOnly: false)]);
-            var body = Assert.IsType<Ok<CleanEditEndpoints.SetCleanEditKeptResponse>>(res).Value!;
+            var body = await SetKeptAsync(db, songId, kept: true);
             Assert.True(body.Kept);
             Assert.NotNull(body.KeptAtUtc);
             Assert.Equal("kept", body.ExplicitVersion?.State);
@@ -229,16 +235,7 @@ public class CleanEditEndpointsTests
 
         await using (var db = new MusicHoarderDbContext(_options))
         {
-            var res = await CleanEditEndpoints.SetKept(
-                songId,
-                new CleanEditEndpoints.SetCleanEditKeptRequest(false),
-                db,
-                CleanEditSettings.Enricher(),
-                CleanEditSettings.Slskd(),
-                TimeProvider.System,
-                CancellationToken.None,
-                upgradeProviders: [new FakeUpgradeProvider(lossyOnly: false)]);
-            var body = Assert.IsType<Ok<CleanEditEndpoints.SetCleanEditKeptResponse>>(res).Value!;
+            var body = await SetKeptAsync(db, songId, kept: false);
             Assert.False(body.Kept);
             Assert.Null(body.KeptAtUtc);
             Assert.True(body.CanRetry);
@@ -257,9 +254,11 @@ public class CleanEditEndpointsTests
 
         await using (var db = new MusicHoarderDbContext(_options))
         {
-            var ok = await CleanEditEndpoints.Retry(
-                eligibleId, db, channel, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(),
+            Task<IResult> RetryAsync(int songId) => CleanEditEndpoints.Retry(
+                songId, db, channel, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(),
                 TimeProvider.System, CancellationToken.None, upgradeProviders: lossyOnly);
+
+            var ok = await RetryAsync(eligibleId);
             var accepted = Assert.IsType<Accepted<CleanEditEndpoints.RetryCleanEditResponse>>(ok).Value!;
             Assert.Equal("searching", accepted.ExplicitVersion.State);
             Assert.True(channel.Reader.TryRead(out var queuedId));
@@ -270,27 +269,19 @@ public class CleanEditEndpointsTests
             Assert.Equal(UpgradeTrigger.Manual, req.Trigger);
 
             // Second retry while active is rejected with 409.
-            var duplicate = await CleanEditEndpoints.Retry(
-                eligibleId, db, channel, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(),
-                TimeProvider.System, CancellationToken.None, upgradeProviders: lossyOnly);
+            var duplicate = await RetryAsync(eligibleId);
             Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(duplicate).StatusCode);
 
             // Lossless on lossy-only provider -> 400.
-            var losslessRes = await CleanEditEndpoints.Retry(
-                losslessId, db, channel, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(),
-                TimeProvider.System, CancellationToken.None, upgradeProviders: lossyOnly);
+            var losslessRes = await RetryAsync(losslessId);
             Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(losslessRes).StatusCode);
 
             // Unmanaged file -> 400.
-            var ownRes = await CleanEditEndpoints.Retry(
-                ownId, db, channel, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(),
-                TimeProvider.System, CancellationToken.None, upgradeProviders: lossyOnly);
+            var ownRes = await RetryAsync(ownId);
             Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(ownRes).StatusCode);
 
             // Kept track -> 409.
-            var keptRes = await CleanEditEndpoints.Retry(
-                keptId, db, channel, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(),
-                TimeProvider.System, CancellationToken.None, upgradeProviders: lossyOnly);
+            var keptRes = await RetryAsync(keptId);
             Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(keptRes).StatusCode);
         }
     }

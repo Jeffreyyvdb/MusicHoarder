@@ -942,14 +942,7 @@ public class IndexServiceTests : IDisposable
         {
             case "wishlist":
                 db.Songs.Add(SongAt(path, TestUsers.FriendId));
-                db.WishlistItems.Add(new WishlistItem
-                {
-                    OwnerUserId = WellKnownUsers.OwnerId,
-                    Title = "Shared",
-                    Artist = "Artist",
-                    Status = WishlistItemStatus.Downloaded,
-                    DownloadedFilePath = path,
-                });
+                db.WishlistItems.Add(DownloadedItem(path, WishlistItemOrigin.UserRequested));
                 break;
             case "upgrade":
                 db.Songs.Add(SongAt(path, TestUsers.FriendId));
@@ -986,15 +979,9 @@ public class IndexServiceTests : IDisposable
         db.Songs.Add(SongAt(path, TestUsers.FriendId));
         if (reason == "linked download")
         {
-            db.WishlistItems.Add(new WishlistItem
-            {
-                OwnerUserId = WellKnownUsers.OwnerId,
-                Title = "Shared",
-                Artist = "Artist",
-                Status = WishlistItemStatus.Downloaded,
-                DownloadedFilePath = path,
-                DownloadedSongId = 999,
-            });
+            var item = DownloadedItem(path, WishlistItemOrigin.UserRequested);
+            item.DownloadedSongId = 999;
+            db.WishlistItems.Add(item);
         }
         else
         {

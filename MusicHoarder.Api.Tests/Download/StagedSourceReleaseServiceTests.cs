@@ -594,19 +594,9 @@ public class StagedSourceReleaseServiceTests
     }
 
     /// <summary>Delegates everything to the inner mock filesystem except File.Delete, which throws.</summary>
-    private sealed class DeleteThrowingFileSystem(MockFileSystem inner) : IFileSystem
+    private sealed class DeleteThrowingFileSystem(MockFileSystem inner)
+        : DelegatingFileSystem(inner, new DeleteThrowingFile(inner))
     {
-        public IFile File { get; } = new DeleteThrowingFile(inner);
-        public IDirectory Directory => inner.Directory;
-        public IFileInfoFactory FileInfo => inner.FileInfo;
-        public IFileStreamFactory FileStream => inner.FileStream;
-        public IPath Path => inner.Path;
-        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public IRandomAccess RandomAccess => inner.RandomAccess;
-
         private sealed class DeleteThrowingFile(MockFileSystem inner) : MockFile(inner)
         {
             public override void Delete(string path) => throw new IOException("simulated locked file");
@@ -619,19 +609,12 @@ public class StagedSourceReleaseServiceTests
         TaskCompletionSource enteredFileDelete,
         ManualResetEventSlim allowFileDelete,
         TaskCompletionSource enteredPruneDir,
-        ManualResetEventSlim allowPruneDir) : IFileSystem
+        ManualResetEventSlim allowPruneDir)
+        : DelegatingFileSystem(
+            inner,
+            new PausingFile(inner, enteredFileDelete, allowFileDelete),
+            new PausingDirectory(inner, enteredPruneDir, allowPruneDir))
     {
-        public IFile File { get; } = new PausingFile(inner, enteredFileDelete, allowFileDelete);
-        public IDirectory Directory { get; } = new PausingDirectory(inner, enteredPruneDir, allowPruneDir);
-        public IFileInfoFactory FileInfo => inner.FileInfo;
-        public IFileStreamFactory FileStream => inner.FileStream;
-        public IPath Path => inner.Path;
-        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public IRandomAccess RandomAccess => inner.RandomAccess;
-
         private sealed class PausingFile(
             MockFileSystem inner,
             TaskCompletionSource entered,

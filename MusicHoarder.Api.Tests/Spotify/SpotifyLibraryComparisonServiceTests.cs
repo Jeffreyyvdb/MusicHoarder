@@ -12,6 +12,7 @@ using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Spotify;
 
@@ -172,15 +173,15 @@ public class SpotifyLibraryComparisonServiceTests
         var songId = db.Songs.Single().Id;
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
-        var navidrome = new RecordingLikeEnqueuer();
+        var navidrome = new RecordingNavidromeEnqueuer();
         var trackSync = new RecordingTrackSyncEnqueuer();
         var service = CreateService(db, new StubSpotifyApiService(liked), navidrome, trackSync);
 
         await service.SyncLikedSongsMatchesAsync();
 
         Assert.NotNull(db.Songs.Single().LikedAtUtc);
-        Assert.Equal(new[] { songId }, navidrome.Enqueued);
-        Assert.Equal(new[] { songId }, trackSync.Enqueued);
+        Assert.Equal(new[] { songId }, navidrome.Calls.Select(c => c.SongId));
+        Assert.Equal(new[] { songId }, trackSync.Calls.Select(c => c.SongId));
     }
 
     [Fact]
@@ -193,13 +194,13 @@ public class SpotifyLibraryComparisonServiceTests
         {
             MakeLikedSong("no-id", "Drake feat. Lil Wayne", "God's Plan (Official Video)"),
         });
-        var navidrome = new RecordingLikeEnqueuer();
+        var navidrome = new RecordingNavidromeEnqueuer();
         var service = CreateService(db, new StubSpotifyApiService(liked), navidrome);
 
         await service.SyncLikedSongsMatchesAsync();
 
         Assert.NotNull(db.Songs.Single().LikedAtUtc);
-        Assert.Single(navidrome.Enqueued);
+        Assert.Single(navidrome.Calls);
     }
 
     [Fact]
@@ -209,13 +210,13 @@ public class SpotifyLibraryComparisonServiceTests
         SeedTracks(db, (null, "Kendrik Lamar", "HUMBLE")); // misspelled → fuzzy PossibleMatch only
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("no-id", "Kendrick Lamar", "HUMBLE") });
-        var navidrome = new RecordingLikeEnqueuer();
+        var navidrome = new RecordingNavidromeEnqueuer();
         var service = CreateService(db, new StubSpotifyApiService(liked), navidrome);
 
         await service.SyncLikedSongsMatchesAsync();
 
         Assert.Null(db.Songs.Single().LikedAtUtc);
-        Assert.Empty(navidrome.Enqueued);
+        Assert.Empty(navidrome.Calls);
     }
 
     [Fact]
@@ -229,15 +230,15 @@ public class SpotifyLibraryComparisonServiceTests
         await db.SaveChangesAsync();
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
-        var navidrome = new RecordingLikeEnqueuer();
+        var navidrome = new RecordingNavidromeEnqueuer();
         var trackSync = new RecordingTrackSyncEnqueuer();
         var service = CreateService(db, new StubSpotifyApiService(liked), navidrome, trackSync);
 
         await service.SyncLikedSongsMatchesAsync();
 
         Assert.Equal(likedAt, db.Songs.Single().LikedAtUtc); // timestamp preserved, not bumped
-        Assert.Empty(navidrome.Enqueued);                    // additive-only: no re-sync of an existing like
-        Assert.Empty(trackSync.Enqueued);
+        Assert.Empty(navidrome.Calls);                    // additive-only: no re-sync of an existing like
+        Assert.Empty(trackSync.Calls);
     }
 
     [Fact]
@@ -247,13 +248,13 @@ public class SpotifyLibraryComparisonServiceTests
         SeedTracks(db, ("spotify:1", "Artist", "Title"));
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
-        var navidrome = new RecordingLikeEnqueuer();
+        var navidrome = new RecordingNavidromeEnqueuer();
         var service = CreateService(db, new StubSpotifyApiService(liked), navidrome, autoLike: false);
 
         await service.SyncLikedSongsMatchesAsync();
 
         Assert.Null(db.Songs.Single().LikedAtUtc);
-        Assert.Empty(navidrome.Enqueued);
+        Assert.Empty(navidrome.Calls);
         // The comparison row is still persisted — the sweep stays comparison-capable with auto-like off.
         Assert.Equal(ComparisonMatchStatus.InLibrary, (ComparisonMatchStatus)db.SpotifyTrackLibraryMatches.Single().MatchStatus);
     }
@@ -268,13 +269,13 @@ public class SpotifyLibraryComparisonServiceTests
         SeedLikeMirror(db, db.Songs.Single().Id, lastSyncedLiked, pendingLiked);
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
-        var navidrome = new RecordingLikeEnqueuer();
+        var navidrome = new RecordingNavidromeEnqueuer();
         var service = CreateService(db, new StubSpotifyApiService(liked), navidrome);
 
         await service.SyncLikedSongsMatchesAsync();
 
         Assert.Null(db.Songs.Single().LikedAtUtc);
-        Assert.Empty(navidrome.Enqueued);
+        Assert.Empty(navidrome.Calls);
     }
 
     [Theory]
@@ -593,7 +594,7 @@ public class SpotifyLibraryComparisonServiceTests
                 : LikedAt($"sp:unmatched:{i}", $"Unknown Band {i}", $"Unrelated Song {i}", Day(1).AddMinutes(i)))
             .ToArray();
         var api = new StubSpotifyApiService(Feed(feedItems));
-        var navidrome = new RecordingLikeEnqueuer();
+        var navidrome = new RecordingNavidromeEnqueuer();
         var trackSync = new RecordingTrackSyncEnqueuer();
         var service = CreateService(db, api, navidrome, trackSync, autoLike: true);
 
@@ -626,8 +627,8 @@ public class SpotifyLibraryComparisonServiceTests
             .Where(s => s.LikedAtUtc != null)
             .ToListAsync();
         Assert.Equal(matchedCount, likedSongs.Count);
-        Assert.Equal(matchedCount, navidrome.Enqueued.Count);
-        Assert.Equal(matchedCount, trackSync.Enqueued.Count);
+        Assert.Equal(matchedCount, navidrome.Calls.Count);
+        Assert.Equal(matchedCount, trackSync.Calls.Count);
     }
 
     private static DateTime Day(int n) => new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(n);
@@ -731,22 +732,10 @@ public class SpotifyLibraryComparisonServiceTests
             spotifyApi,
             scopeFactory,
             new TestOwnerLookupService(),
-            navidrome ?? new RecordingLikeEnqueuer(),
+            navidrome ?? new RecordingNavidromeEnqueuer(),
             trackSync ?? new RecordingTrackSyncEnqueuer(),
             options,
             logger);
-    }
-
-    private sealed class RecordingLikeEnqueuer : INavidromeLikeEnqueuer
-    {
-        public List<int> Enqueued { get; } = [];
-        public void TryEnqueue(int songId, Guid ownerUserId) => Enqueued.Add(songId);
-    }
-
-    private sealed class RecordingTrackSyncEnqueuer : ITrackSyncEnqueuer
-    {
-        public List<int> Enqueued { get; } = [];
-        public void TryEnqueue(int songId, Guid ownerUserId) => Enqueued.Add(songId);
     }
 
     private sealed class StubSpotifyApiService(SpotifyLikedSongsResponse likedSongs) : ISpotifyApiService

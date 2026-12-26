@@ -226,17 +226,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
             song.SetOfficialLyricsText(updatedLrc, song.PlainLyrics);
             await other.SaveChangesAsync(ct);
         });
-        var log = new CapturingLogger<LyricsTimingCheckService>();
-
-        await using (var db = database.NewContext(interceptors: interceptor))
-        {
-            var service = NewService(db, new FakeTranscriber(), new LyricsTimingOptions(), logger: log);
-            Assert.True(await service.RunFreePassAsync(CancellationToken.None));
-        }
-
-        Assert.True(interceptor.Fired);
-        await using var verify = database.NewContext();
-        var songs = await verify.Songs.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(s => s.Id);
+        var (songs, log) = await RunFreePassRaceAsync(database, interceptor);
         Assert.Equal(updatedLrc, songs[1].SyncedLyrics);
         Assert.Equal(LyricsSyncStatus.NotChecked, songs[1].LyricsSyncStatus);
         Assert.Null(songs[1].LyricsSyncCheckedAtUtc);
@@ -270,17 +260,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
             s2.ApplyLyricsSyncVerdict(LyricsSyncStatus.Corrected, null, 0.95);
             await other.SaveChangesAsync(ct);
         });
-        var log = new CapturingLogger<LyricsTimingCheckService>();
-
-        await using (var db = database.NewContext(interceptors: interceptor))
-        {
-            var service = NewService(db, new FakeTranscriber(), new LyricsTimingOptions(), logger: log);
-            Assert.True(await service.RunFreePassAsync(CancellationToken.None));
-        }
-
-        Assert.True(interceptor.Fired);
-        await using var verify = database.NewContext();
-        var songs = await verify.Songs.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(s => s.Id);
+        var (songs, log) = await RunFreePassRaceAsync(database, interceptor);
         Assert.Equal(LyricsSyncStatus.Ok, songs[1].LyricsSyncStatus);
         Assert.Equal(1, songs[1].LyricsSyncProbeAttempts);
         Assert.Null(songs[1].LyricsSyncIssue);
@@ -1542,6 +1522,22 @@ public class LyricsTimingCheckServiceTests : IDisposable
             }),
             logger ?? NullLogger<LyricsTimingCheckService>.Instance,
             status);
+    }
+
+    private static async Task<(Dictionary<int, SongMetadata> Songs, CapturingLogger<LyricsTimingCheckService> Log)> RunFreePassRaceAsync(
+        PostgresTestDatabase database, RunOnceAfter interceptor)
+    {
+        var log = new CapturingLogger<LyricsTimingCheckService>();
+        await using (var db = database.NewContext(interceptors: interceptor))
+        {
+            var service = NewService(db, new FakeTranscriber(), new LyricsTimingOptions(), logger: log);
+            Assert.True(await service.RunFreePassAsync(CancellationToken.None));
+        }
+
+        Assert.True(interceptor.Fired);
+        await using var verify = database.NewContext();
+        var songs = await verify.Songs.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(s => s.Id);
+        return (songs, log);
     }
 
     internal sealed class FakeTranscriber : ILyricsTranscriptionService

@@ -13,35 +13,19 @@
 //   ticks of a drag aren't.
 // - Older iOS has no way to make haptics from a web page; nothing happens.
 //
-// Presses map to taps by weight: a key is `light`, a primary key `medium`, a
-// latch going down `rigid` and coming up `soft`. Anything that steps through
-// values, like a detent, a wheel row or a switch position, is `selection`.
-// Outcomes are `success`, `warning` and `error`. Weight shows only where the
-// Vibration API plays durations; on iOS every tap is the switch's one tick.
+// Presses map to taps by weight: a key is `light`, a primary key `medium`.
+// Anything that steps through values, like a tab or a menu item, is `selection`.
+// Weight shows only where the Vibration API plays durations; on iOS every tap
+// is the switch's one tick.
 import { skinActive } from './active.ts';
 import { soundFor } from './sound.ts';
 
-type Haptic =
-  | 'selection'
-  | 'light'
-  | 'medium'
-  | 'heavy'
-  | 'soft'
-  | 'rigid'
-  | 'success'
-  | 'warning'
-  | 'error';
+type Haptic = 'selection' | 'light' | 'medium';
 
 const patterns: Record<Haptic, number | number[]> = {
   selection: 8,
   light: 12,
-  rigid: 14,
-  soft: 18,
-  medium: 22,
-  heavy: 36,
-  success: [14, 70, 22],
-  warning: [24, 90, 24],
-  error: [28, 60, 28, 60, 28]
+  medium: 22
 };
 
 const canVibrate = () =>
@@ -96,54 +80,12 @@ function haptic(kind: Haptic) {
   }
 }
 
-// Whether a value moving from `from` to `to` crosses into another step of
-// `size`: a detent, for controls that turn or slide through many values.
-const crosses = (from: number, to: number, size: number) =>
-  Math.floor(from / size) !== Math.floor(to / size);
-
 // Discrete presses, felt from one listener on the page rather than in each
 // part: the first selector the clicked element sits in decides the tap.
-// Parts that step through values tick from their own change handlers too;
-// the 30ms window keeps a click on one of them to a single tap.
-const latch = (el: Element) => {
-  const box = el.matches('[data-kit="checkbox"]') ? el : el.querySelector('[data-kit="checkbox"]');
-  // Read before the click lands: checked now means it's about to come up.
-  return box?.hasAttribute('data-checked') ? 'soft' : 'rigid';
-};
-
-// How far the pointer travelled between its press and the click, so a drag
-// that ends on a track isn't also counted as a tap on it.
-let pressed = { x: 0, y: 0 };
-let moved = false;
-
-const presses: [string, Haptic | 'none' | ((el: Element) => Haptic | 'none')][] = [
-  ['[data-kit="check"], [data-kit="checkbox"]', latch],
-  ['[data-kit="switch"]', 'medium'],
-  ['[data-kit="dpad-zone"], [data-kit="rocker-part"]', 'light'],
-  ['[data-kit="jog-center"]', 'medium'],
-  // A tap on a slider's track or the page wheel jumps the value. Their drags
-  // tick from their own handlers, and a drag's closing click isn't a tap.
-  // Where the jump already ticked on the press (Android; iOS won't play a
-  // haptic before the click), the click adds nothing.
-  [
-    '[data-kit="slider-control"], [data-kit="page-wheel"]',
-    () => (moved || performance.now() - last < 200 ? 'none' : 'selection')
-  ],
+const presses: [string, Haptic][] = [
+  ['[data-kit="rocker-part"]', 'light'],
   [
     [
-      '[data-kit="segment"]',
-      '[data-kit="tab"]',
-      '[data-kit="radio"]',
-      '[data-kit="slide-switch-stop"]',
-      '[data-kit="mode-stop"]',
-      '[data-kit="toggle"]',
-      '[data-kit="page"]',
-      '[data-kit="key-swatch"]',
-      '[data-kit="item-list-row"]',
-      '[data-kit="accordion-trigger"]',
-      '[data-kit="menubar-trigger"]',
-      '[data-kit="carousel-indicator"]',
-      '[data-kit="navbar-link"]',
       '[role="menuitem"]',
       '[role="menuitemcheckbox"]',
       '[role="menuitemradio"]',
@@ -151,10 +93,6 @@ const presses: [string, Haptic | 'none' | ((el: Element) => Haptic | 'none')][] 
       '[role="gridcell"]'
     ].join(', '),
     'selection'
-  ],
-  [
-    '[data-kit="button"], [data-kit="code-copy"]',
-    (el) => (el.matches('[data-tone="primary"]') ? 'medium' : 'light')
   ],
   // MusicHoarder: the app's own controls, so the skin feels like hardware everywhere, not only on
   // the device. (Menu items and options are already covered by their roles above.)
@@ -168,26 +106,17 @@ const presses: [string, Haptic | 'none' | ((el: Element) => Haptic | 'none')][] 
 
 function installHaptics() {
   document.addEventListener(
-    'pointerdown',
-    (event) => {
-      pressed = { x: event.clientX, y: event.clientY };
-    },
-    true
-  );
-  document.addEventListener(
     'click',
     (event) => {
       const target = event.target as Element | null;
       if (!target?.closest) return;
       // The hidden switch's own clicks aren't presses.
       if (target.closest('[data-haptic-switch]')) return;
-      moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 6;
       for (const [selector, kind] of presses) {
         const el = target.closest(selector);
         if (!el) continue;
         if (el.matches(':disabled, [aria-disabled="true"], [data-disabled]')) return;
-        const tap = typeof kind === 'function' ? kind(el) : kind;
-        if (tap !== 'none') haptic(tap);
+        haptic(kind);
         return;
       }
     },
@@ -195,5 +124,5 @@ function installHaptics() {
   );
 }
 
-export { crosses, haptic, installHaptics };
+export { haptic, installHaptics };
 export type { Haptic };

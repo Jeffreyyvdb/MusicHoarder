@@ -125,6 +125,19 @@ public class AuthEndpointsTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GetMe_Exposes_DownloadsEnabled_Flag(bool enabled)
+    {
+        var result = AuthEndpoints.GetMe(
+            OwnerAccessor(),
+            new StubMagicLinkSender(isConsoleFallback: true),
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { EnableDownloads = enabled }));
+
+        Assert.Equal(enabled, GetProperty<bool>(Value(result), "downloadsEnabled"));
+    }
+
+    [Theory]
     [InlineData(StorageMode.Hosted, UserRole.Member, true)]
     [InlineData(StorageMode.Folders, UserRole.Member, false)]
     [InlineData(StorageMode.Folders, UserRole.Admin, true)]

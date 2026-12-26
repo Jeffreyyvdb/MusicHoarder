@@ -95,20 +95,7 @@ public class MusicVideoCandidateCachePropertyTests
             using (var seed = new MusicHoarderDbContext(dbOptions))
             {
                 seed.Users.Add(new User { Id = WellKnownUsers.OwnerId, Email = "a@example.com", EmailNormalized = "A@EXAMPLE.COM", Role = UserRole.Admin });
-                seed.Songs.Add(new SongMetadata
-                {
-                    Id = 1,
-                    OwnerUserId = WellKnownUsers.OwnerId,
-                    SourcePath = "/src/1.opus",
-                    FileName = "1.opus",
-                    Extension = ".opus",
-                    FileSizeBytes = 1,
-                    LastModifiedUtc = Now,
-                    IndexedAtUtc = Now,
-                    Artist = "Artist",
-                    Title = "Title",
-                    DurationSeconds = 200,
-                });
+                seed.Songs.Add(Song());
                 seed.SaveChanges();
             }
 

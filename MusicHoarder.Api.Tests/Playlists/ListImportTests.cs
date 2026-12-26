@@ -15,6 +15,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Tests.Endpoints;
 using MusicHoarder.Api.Tests.Sharing;
 using MusicHoarder.Api.Wishlist;
 using static MusicHoarder.Api.Endpoints.PlaylistsEndpoints;
@@ -207,7 +208,7 @@ public sealed class ListImportTests
         {
             var renamed = await PlaylistsEndpoints.UpdatePlaylist(
                 id, new UpdatePlaylistRequest("Yours", null), db, Accessor(Member), TestLibraryScope.For(Member),
-                new TestOwnerLookupService(), new NoExporter(), new LibraryPlaylistExportQueue(), default);
+                new TestOwnerLookupService(), new PlaylistsEndpointsTests.RecordingExporter(), new LibraryPlaylistExportQueue(), default);
             Assert.Equal("Yours", Value<PlaylistDto>(renamed).Name);
         }
 
@@ -215,7 +216,7 @@ public sealed class ListImportTests
 
         Assert.Equal([id], again.PlaylistIds);
         await using var after = Context(Member);
-        await PlaylistsEndpoints.DeletePlaylist(id, after, new NoExporter(), new NoCoverStore(), default);
+        await PlaylistsEndpoints.DeletePlaylist(id, after, new PlaylistsEndpointsTests.RecordingExporter(), new PlaylistsEndpointsTests.RecordingCoverStore(), default);
         Assert.Empty(await after.Playlists.ToListAsync());
         Assert.Empty(await after.WishlistSources.ToListAsync());
         Assert.Equal(2, await after.WishlistItems.CountAsync());
@@ -532,14 +533,6 @@ public sealed class ListImportTests
             new LibraryPlaylistExportQueue(), default);
     }
 
-    private sealed class NoExporter : ILibraryPlaylistExporter
-    {
-        public Task<LibraryPlaylistExportResult> RunAsync(CancellationToken ct = default) =>
-            Task.FromResult(new LibraryPlaylistExportResult(0, 0, 0));
-
-        public Task RemoveFileAsync(string? filePath, CancellationToken ct = default) => Task.CompletedTask;
-    }
-
     private static TestCurrentUserAccessor Accessor(CurrentUser user) => new(user);
 
     private MusicHoarderDbContext Context(CurrentUser user, params IInterceptor[] interceptors) => new(
@@ -645,13 +638,5 @@ public sealed class ListImportTests
         set?.Invoke(item);
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
-    }
-
-    private sealed class NoCoverStore : IPlaylistCoverStore
-    {
-        public Task<string> SaveAsync(int playlistId, byte[] bytes, string contentType, CancellationToken ct) =>
-            Task.FromResult($"/tmp/playlist-{playlistId}.jpg");
-        public Task DeleteAsync(string? path, CancellationToken ct) => Task.CompletedTask;
-        public bool Exists(string? path) => false;
     }
 }

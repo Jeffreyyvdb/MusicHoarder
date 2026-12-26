@@ -153,33 +153,6 @@ public class BrowserDownloadEndpointsTests : IDisposable
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    // ── Auth /api/auth/me ────────────────────────────────────────────────────
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void GetMe_Exposes_DownloadsEnabled_Flag(bool enabled)
-    {
-        var user = new CurrentUser(TestUsers.OwnerId, "owner@example.com", UserRole.Admin, "Owner", CapabilityDefaults.All);
-        var result = AuthEndpoints.GetMe(
-            new TestCurrentUserAccessor(user),
-            new StubMagicLinkSender(),
-            OptionsOf(o => o.EnableDownloads = enabled));
-
-        var ok = Assert.IsAssignableFrom<IValueHttpResult>(result);
-        var prop = ok.Value!.GetType().GetProperty("downloadsEnabled");
-        Assert.NotNull(prop);
-        Assert.Equal(enabled, prop.GetValue(ok.Value));
-    }
-
-    private sealed class StubMagicLinkSender : IMagicLinkSender
-    {
-        public bool IsConsoleFallback => true;
-        public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct) => Task.FromResult(LinkDelivery.Console);
-        public Task<LinkDelivery> SendInviteAsync(User user, string inviteUrl, string invitedByDisplayName, CancellationToken ct) => Task.FromResult(LinkDelivery.Console);
-        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct) => Task.FromResult(LinkDelivery.Console);
-    }
-
     // ── Single-track download ────────────────────────────────────────────────
 
     [Fact]

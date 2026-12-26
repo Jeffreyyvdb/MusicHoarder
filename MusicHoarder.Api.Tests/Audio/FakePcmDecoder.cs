@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Audio;
+using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Tests.Audio;
 
@@ -29,6 +32,31 @@ internal sealed class FakePcmDecoder(long? frames = 1_000, long? producedFrames 
 
     /// <summary>The byte the fake decoder produces at <paramref name="dataOffset"/> into the PCM.</summary>
     public static byte PatternAt(long dataOffset) => (byte)(dataOffset % 251);
+}
+
+internal sealed class AbortRecorder : IHttpRequestLifetimeFeature
+{
+    public CancellationToken RequestAborted { get; set; }
+    public bool Aborted { get; private set; }
+    public void Abort() => Aborted = true;
+}
+
+internal static class WavTestAudio
+{
+    internal static FfmpegPcmDecoder RealDecoder(int concurrency = 16) =>
+        new(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StreamDecodeConcurrency = concurrency }),
+            NullLogger<FfmpegPcmDecoder>.Instance);
+
+    internal static async Task<byte[]> ReadAll(Stream? stream)
+    {
+        Assert.NotNull(stream);
+        await using (stream)
+        {
+            var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            return buffer.ToArray();
+        }
+    }
 }
 
 internal static class FfmpegPcmDecoderExtensions

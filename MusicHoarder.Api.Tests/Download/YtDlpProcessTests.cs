@@ -53,7 +53,7 @@ public class YtDlpProcessTests
     }
 
     /// <summary>Alive and not a zombie waiting to be reaped.</summary>
-    private static bool IsRunning(int pid)
+    internal static bool IsRunning(int pid)
     {
         try
         {

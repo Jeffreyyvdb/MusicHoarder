@@ -22,9 +22,8 @@ public class CatalogBrowseTests
         new("7", "Discovery", "Daft Punk", 2001, "https://cdn/xl.jpg", tracks, ArtistId: "27",
             RecordType: "album", ReleaseDate: new DateOnly(2001, 3, 7), Explicit: true, TrackCount: tracks.Length);
 
-    private static Task<IResult> GetAlbum(string id, FakeDeezerCatalogService deezer, MusicHoarderDbContext db,
-        IProviderRegistry? registry = null) =>
-        CatalogEndpoints.GetAlbum(id, deezer, db, NullLogger<CatalogTrack>.Instance, default, registry);
+    private static Task<IResult> GetAlbum(string id, FakeDeezerCatalogService deezer, MusicHoarderDbContext db) =>
+        CatalogEndpoints.GetAlbum(id, deezer, db, NullLogger<CatalogTrack>.Instance, default);
 
     private static Task<IResult> GetArtist(string id, FakeDeezerCatalogService deezer, MusicHoarderDbContext db,
         TimeProvider? time = null) =>
@@ -43,21 +42,6 @@ public class CatalogBrowseTests
 
     private static string ErrorOf(IResult result) =>
         JsonSerializer.Serialize(((IValueHttpResult)result).Value);
-
-    private sealed class Registry(bool enabled) : IProviderRegistry
-    {
-        public event Action<ProviderCategory>? Changed { add { } remove { } }
-        public Task<bool> IsEnabledAsync(string moduleId, CancellationToken ct = default) => Task.FromResult(enabled);
-        public Task<bool> HasAnyEnabledAsync(ProviderCategory category, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<int> GetPriorityAsync(string moduleId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProviderModuleState>> GetAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProviderModuleState>> GetCategoryAsync(ProviderCategory category, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<T>> GetEnabledAsync<T>(ProviderCategory category, IEnumerable<T> candidates, Func<T, string> moduleIdOf, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ProviderModuleState?> SetEnabledAsync(string moduleId, bool? enabled, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProviderModuleState>> ReorderCategoryAsync(ProviderCategory category, IReadOnlyList<string> orderedModuleIds, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProviderModuleState>> ResetCategoryAsync(ProviderCategory category, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> WaitForChangeOrDelayAsync(ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null) => throw new NotSupportedException();
-    }
 
     // --- Search ---
 
@@ -136,7 +120,7 @@ public class CatalogBrowseTests
         await using var db = NewContext();
 
         var result = await CatalogEndpoints.Search("daft punk", new FakeDeezerCatalogService(), db,
-            NullLogger<CatalogTrack>.Instance, default, new Registry(enabled: false));
+            NullLogger<CatalogTrack>.Instance, default, new StaticProviderRegistry().Register(ProviderModuleIds.CatalogDeezer, ProviderCategory.Catalog, defaultEnabled: false));
 
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, Status(result));
         Assert.Contains("provider_disabled", ErrorOf(result));
