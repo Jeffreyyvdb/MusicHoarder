@@ -46,9 +46,19 @@
     admin: boolean;
     settingsState: SettingsState;
     initialLbFeedback?: Feedback | null;
+    initialLbEditing?: boolean;
   };
 
-  const { admin, settingsState, initialLbFeedback = null }: Props = $props();
+  const {
+    admin,
+    settingsState,
+    initialLbFeedback = null,
+    initialLbEditing = false
+  }: Props = $props();
+
+  const headingBaseId = $props.id();
+  const lastFmHeadingId = `${headingBaseId}-lastfm`;
+  const listenBrainzHeadingId = `${headingBaseId}-listenbrainz`;
 
   let status = $state<ScrobblingStatusResponse | null>(
     untrack(() => settingsState.account.scrobblingStatus)
@@ -62,7 +72,7 @@
     untrack(() => settingsState.account.scrobblingStatus?.listenBrainzBaseUrl ?? DEFAULT_LB_URL)
   );
   let lbToken = $state('');
-  let lbEditing = $state(false);
+  let lbEditing = $state(untrack(() => initialLbEditing));
 
   let lastFmBusy = $state(false);
   let lastFmTesting = $state(false);
@@ -423,6 +433,7 @@
           variant="ghost"
           size="sm"
           class="text-destructive-text hover:text-destructive-text h-8 rounded-full px-3"
+          srContext={`for ${name}`}
           {busy}
           {disabled}
         >
@@ -486,12 +497,16 @@
     <div
       bind:this={lastFmRowEl}
       tabindex="-1"
+      role="group"
+      aria-labelledby={lastFmHeadingId}
       data-slot="grouped-list-row"
       class="after:bg-separator relative flex flex-col gap-2 px-4 py-3 outline-hidden after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
     >
       <div class="flex items-center justify-between gap-3">
         <div class="flex min-w-0 flex-col">
-          <span class="text-body text-foreground font-medium md:text-sm">Last.fm</span>
+          <h3 id={lastFmHeadingId} class="text-body text-foreground font-medium md:text-sm">
+            Last.fm
+          </h3>
           {#if status.lastFmConnected}
             <span class="text-subheadline text-muted-foreground md:text-xs">
               {status.lastFmUsername ? `Connected as ${status.lastFmUsername}` : 'Connected'}
@@ -521,6 +536,7 @@
               variant="secondary"
               size="sm"
               class="h-8 rounded-full px-3.5"
+              srContext="for Last.fm"
               onclick={handleLastFmTest}
               busy={lastFmTesting}
               disabled={lastFmBusy}
@@ -543,6 +559,7 @@
               variant="ghost"
               size="sm"
               class="text-primary hover:text-primary h-8 rounded-lg px-3"
+              srContext="for Last.fm"
               onclick={handleLastFmConnect}
               busy={lastFmBusy}
             >
@@ -561,12 +578,16 @@
 
     <div
       bind:this={listenBrainzRowEl}
+      role="group"
+      aria-labelledby={listenBrainzHeadingId}
       data-slot="grouped-list-row"
       class="after:bg-separator relative flex flex-col gap-3 px-4 py-3 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
     >
       <div class="flex items-center justify-between gap-3">
         <div class="flex min-w-0 flex-col">
-          <span class="text-body text-foreground font-medium md:text-sm">ListenBrainz</span>
+          <h3 id={listenBrainzHeadingId} class="text-body text-foreground font-medium md:text-sm">
+            ListenBrainz
+          </h3>
           {#if status.listenBrainzConnected}
             <span class="text-subheadline text-muted-foreground md:text-xs">
               {status.listenBrainzUsername
@@ -582,6 +603,7 @@
                 variant="secondary"
                 size="sm"
                 class="h-8 rounded-full px-3.5"
+                srContext="for ListenBrainz"
                 onclick={handleListenBrainzTest}
                 busy={lbTesting}
                 disabled={lbSaving || lbDisconnecting}
@@ -596,6 +618,7 @@
                 variant="secondary"
                 size="sm"
                 class="h-8 rounded-full px-3.5"
+                srContext="for ListenBrainz"
                 onclick={handleListenBrainzStartEdit}
                 disabled={lbTesting || lbSaving || lbDisconnecting}
               >
@@ -668,6 +691,7 @@
               variant="ghost"
               size="sm"
               class="h-9 rounded-full px-3.5 md:h-8"
+              srContext="for ListenBrainz"
               onclick={handleListenBrainzCancelEdit}
               disabled={lbSaving || lbTesting}
             >
@@ -678,6 +702,7 @@
             variant="outline"
             size="sm"
             class="h-9 rounded-full px-4 md:h-8"
+            srContext="for ListenBrainz"
             onclick={handleListenBrainzTest}
             busy={lbTesting}
             disabled={lbSaving || (!lbToken.trim() && !status.listenBrainzConnected)}
@@ -690,6 +715,7 @@
           <Button
             size="sm"
             class="h-9 rounded-lg px-4 md:h-8"
+            srContext="for ListenBrainz"
             onclick={handleListenBrainzSave}
             busy={lbSaving}
             disabled={lbTesting || (!lbToken.trim() && !status.listenBrainzConnected)}
