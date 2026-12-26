@@ -49,20 +49,22 @@
   let listRows = $state(LIST_ROWS);
 
   const current = $derived(playerStore.currentSong);
-  const upNext = $derived(playerStore.upNext);
+  const upNextLength = $derived(playerStore.upNextLength);
   const repeat = $derived(playerStore.repeat);
-  const repeatLoop = $derived(playerStore.repeatLoop);
+  const repeatLoopLength = $derived(playerStore.repeatLoopLength);
   const addedFrom = $derived(playerStore.upNextAddedFrom);
   const addedEnd = $derived(addedFrom + playerStore.upNextAdded);
   const editable = $derived(playerStore.queueEditable);
-  const shown = $derived(Math.min(upNext.length, Math.max(addedEnd, 0) + listRows));
+  const shown = $derived(Math.min(upNextLength, Math.max(addedEnd, 0) + listRows));
   const shownLoop = $derived(
-    upNext.length > shown
+    upNextLength > shown
       ? 0
-      : Math.min(repeatLoop.length, Math.max(0, Math.max(addedEnd, 0) + listRows - upNext.length))
+      : Math.min(repeatLoopLength, Math.max(0, Math.max(addedEnd, 0) + listRows - upNextLength))
   );
+  const upNext = $derived(playerStore.upNextSlice(shown));
+  const repeatLoop = $derived(playerStore.repeatLoopSlice(shownLoop));
   const showEmptyState = $derived(
-    upNext.length === 0 && !(current && (repeat === 'all' || repeat === 'one'))
+    upNextLength === 0 && !(current && (repeat === 'all' || repeat === 'one'))
   );
 
   type Section = { kind: 'added' | 'list'; start: number; end: number };
@@ -80,9 +82,9 @@
     if (addedEnd > addedFrom) {
       push('list', 0, addedFrom);
       push('added', addedFrom, addedEnd);
-      push('list', addedEnd, upNext.length);
+      push('list', addedEnd, upNextLength);
     } else {
-      push('list', 0, upNext.length);
+      push('list', 0, upNextLength);
     }
     return out;
   });
@@ -93,7 +95,7 @@
    */
   const keys = $derived.by(() => {
     const seen = new Map<number, number>();
-    return upNext.slice(0, shown).map((song) => {
+    return upNext.map((song) => {
       const n = seen.get(song.id) ?? 0;
       seen.set(song.id, n + 1);
       return `${song.id}:${n}`;
@@ -102,7 +104,7 @@
 
   const loopKeys = $derived.by(() => {
     const seen = new Map<number, number>();
-    return repeatLoop.slice(0, shownLoop).map((song) => {
+    return repeatLoop.map((song) => {
       const n = seen.get(song.id) ?? 0;
       seen.set(song.id, n + 1);
       return `loop:${song.id}:${n}`;
@@ -175,7 +177,7 @@
   function remove(pos: number, song: PlayerSong) {
     const handoff = captureListRemovalHandoff({
       containers: [listEl, activeMenuContainer()],
-      keys: upNext.slice(0, shown).map((_, i) => i),
+      keys: upNext.map((_, i) => i),
       removedIndex: pos,
       resolveItem: (idx) => {
         const targetPos = idx > pos ? idx - 1 : idx;
@@ -225,7 +227,7 @@
     ]);
   }
 
-  const moreCount = $derived(upNext.length - shown + (repeatLoop.length - shownLoop));
+  const moreCount = $derived(upNextLength - shown + (repeatLoopLength - shownLoop));
 </script>
 
 {#snippet sectionHeader(section: Section, isFirst: boolean)}
@@ -414,7 +416,7 @@
         </h3>
       </div>
       <ol class="relative" aria-label="Repeating from start">
-        {#each repeatLoop.slice(0, shownLoop) as song, i (loopKeys[i])}
+        {#each repeatLoop as song, i (loopKeys[i])}
           {@const key = loopKeys[i]}
           {#if !buildState.isBuilt(key)}
             <li class="h-16 md:h-14" data-queue-key={key}>

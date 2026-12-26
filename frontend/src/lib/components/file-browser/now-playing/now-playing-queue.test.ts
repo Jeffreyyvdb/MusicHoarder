@@ -36,11 +36,23 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     get upNext() {
       return mockState.upNext;
     },
+    get upNextLength() {
+      return mockState.upNext.length;
+    },
+    upNextSlice(limit: number) {
+      return limit <= 0 ? [] : mockState.upNext.slice(0, limit);
+    },
     get repeat() {
       return mockState.repeat;
     },
     get repeatLoop() {
       return mockState.repeatLoop;
+    },
+    get repeatLoopLength() {
+      return mockState.repeatLoop.length;
+    },
+    repeatLoopSlice(limit: number) {
+      return limit <= 0 ? [] : mockState.repeatLoop.slice(0, limit);
     },
     get upNextAddedFrom() {
       return mockState.upNextAddedFrom;
