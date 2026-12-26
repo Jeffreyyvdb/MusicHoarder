@@ -2326,26 +2326,7 @@ public static class SongsEndpoints
         if (request.SyncedLyrics is not null && request.SyncedLyrics.Length > SongMetadata.MaxLyricsCharacters)
             return Results.BadRequest(new { message = $"Synced lyrics must be {SongMetadata.MaxLyricsCharacters} characters or fewer." });
 
-        var isInstrumental = request.IsInstrumental == true;
-        if (isInstrumental)
-        {
-            song.IsInstrumental = true;
-            song.SetOfficialLyricsText(null, null);
-            song.LyricsStatus = LyricsStatus.Instrumental;
-            song.LyricsNextRecheckAfterUtc = null;
-        }
-        else
-        {
-            song.IsInstrumental = false;
-            song.SetOfficialLyricsText(request.SyncedLyrics, request.PlainLyrics);
-            song.LyricsStatus = song.SyncedLyrics is null && song.PlainLyrics is null
-                ? LyricsStatus.NotFound
-                : LyricsStatus.Fetched;
-            if (!string.IsNullOrWhiteSpace(song.SyncedLyrics))
-                song.LyricsNextRecheckAfterUtc = null;
-        }
-
-        song.PreferredLyricsSource = PreferredLyricsSource.Lrclib;
+        song.ApplyManualLyrics(request.SyncedLyrics, request.PlainLyrics, request.IsInstrumental == true);
 
         var retagQueued = song.RequeueForLyricsRetag(options.Value.StorageMode);
         await db.SaveChangesAsync(ct);

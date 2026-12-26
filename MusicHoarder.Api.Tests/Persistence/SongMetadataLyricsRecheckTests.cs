@@ -272,4 +272,38 @@ public class SongMetadataLyricsRecheckTests
 
         Assert.Equal(PreferredLyricsSource.Transcribed, song.PreferredLyricsSource);
     }
+
+    // --- Manual lyrics ---
+
+    [Theory]
+    [InlineData(null, "my line")]
+    [InlineData("[00:01.00]my line", null)]
+    [InlineData(null, null)]
+    public void What_the_owner_wrote_or_cleared_is_never_replaced_by_a_lookup(string? synced, string? plain)
+    {
+        var song = NewSong();
+        song.ApplyLyricsResult(null, "a line", instrumental: false, lrclibId: 7);
+
+        song.ApplyManualLyrics(synced, plain, instrumental: false);
+
+        Assert.False(song.IsLyricsRecheckCandidate);
+        Assert.Null(song.LrclibId);
+        Assert.False(song.TryApplyLyricsUpgrade(null, "a line, corrected", instrumental: false, lrclibId: 7));
+        Assert.False(song.TryApplyLyricsUpgrade("[00:01.00]a line", "a line", instrumental: false, lrclibId: 8));
+        Assert.Equal(synced, song.SyncedLyrics);
+        Assert.Equal(plain, song.PlainLyrics);
+        Assert.Equal(LyricsOrigin.Manual, song.LyricsOrigin);
+    }
+
+    [Fact]
+    public void Resetting_lyrics_hands_a_manual_song_back_to_the_lookups()
+    {
+        var song = NewSong();
+        song.ApplyManualLyrics(null, "my line", instrumental: false);
+
+        song.ResetLyrics();
+
+        Assert.Equal(LyricsOrigin.Lrclib, song.LyricsOrigin);
+        Assert.True(song.TryApplyLyricsUpgrade(null, "a line", instrumental: false, lrclibId: 7));
+    }
 }

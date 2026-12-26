@@ -228,6 +228,7 @@ public sealed class LyricsActivitySource : IActivitySource
         [LyricsOrigin.Genius] => "From Genius",
         [LyricsOrigin.AppleMusic] when allSynced => "From Apple Music, timed line by line",
         [LyricsOrigin.AppleMusic] => "From Apple Music",
+        [LyricsOrigin.Manual] => "Added by hand",
         _ => "From " + JoinNames([.. origins.Order().Select(OriginName)]),
     };
 
@@ -238,6 +239,7 @@ public sealed class LyricsActivitySource : IActivitySource
     {
         LyricsOrigin.Genius => "Genius",
         LyricsOrigin.AppleMusic => "Apple Music",
+        LyricsOrigin.Manual => "your own edits",
         _ => "LRCLIB",
     };
 

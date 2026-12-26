@@ -141,6 +141,23 @@ public sealed class LyricsQueryPresenceFlagTests
     }
 
     [Fact]
+    public async Task The_recheck_sweep_skips_songs_whose_lyrics_the_owner_wrote_or_cleared()
+    {
+        using var h = new BackgroundWorkHarness();
+        h.Seed(db => db.Songs.Add(BackgroundWorkTestData.NewSong(1, s => s.ApplyManualLyrics(null, "my line", instrumental: false))));
+        h.Seed(db => db.Songs.Add(BackgroundWorkTestData.NewSong(2, s => s.ApplyManualLyrics(null, null, instrumental: false))));
+        h.Seed(db => db.Songs.Add(BackgroundWorkTestData.NewSong(3, s => s.MarkLyricsNotFound())));
+
+        using var scope = h.Scope();
+        var due = await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().Songs.AsNoTracking()
+            .WhereReadyForLyricsRecheck(h.Now)
+            .Select(s => s.Id)
+            .ToListAsync();
+
+        Assert.Equal([3], due);
+    }
+
+    [Fact]
     public async Task Presence_flag_queries_treat_null_empty_and_non_empty_lyrics_identically()
     {
         using var h = new BackgroundWorkHarness();

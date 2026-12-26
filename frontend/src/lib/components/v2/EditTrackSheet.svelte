@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { ChevronDown } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Label } from '#lib/components/ui/label/index.ts';
   import {
@@ -106,7 +107,8 @@
   let lyricsMode = $state<LyricsMode>('synced');
   let lyricsDirtyFields = new Set<LyricsField>();
   let lyricsModeTouched = false;
-  let loadingLyrics = $state(false);
+  /** Saving replaces both lyric fields, so nothing is editable until the stored ones are here. */
+  let lyricsLoad = $state<'loading' | 'ready' | 'failed'>('loading');
   let savingLyrics = $state(false);
   let lyricsError = $state<string | null>(null);
 
@@ -172,6 +174,23 @@
     lyricsError = null;
   }
 
+  async function loadLyrics(id: number, seq: number) {
+    lyricsLoad = 'loading';
+    try {
+      const lyrics = await fetchTrackLyrics(id);
+      if (seq !== hydrateSeq || !open) return;
+      const merged = mergeHydratedLyrics(lyricsValues, lyricsBaseline, lyricsDirtyFields, lyrics);
+      lyricsValues = merged.values;
+      lyricsBaseline = merged.baseline;
+      if (!lyricsModeTouched) {
+        lyricsMode = defaultLyricsMode(merged.values);
+      }
+      lyricsLoad = 'ready';
+    } catch {
+      if (seq === hydrateSeq) lyricsLoad = 'failed';
+    }
+  }
+
   $effect(() => {
     if (!open) {
       wasOpen = false;
@@ -199,7 +218,6 @@
     lyricsDirtyFields = new Set();
     lyricsMode = 'synced';
     lyricsModeTouched = false;
-    loadingLyrics = true;
     lyricsError = null;
     snapshotTitle = snapshot.snapshotTitle;
     snapshotArtist = snapshot.snapshotArtist;
@@ -233,22 +251,7 @@
         // Store / initial values remain editable even if detail fetch fails.
       });
 
-    void fetchTrackLyrics(snapshot.songId)
-      .then((lyrics) => {
-        if (seq !== hydrateSeq || !open) return;
-        const merged = mergeHydratedLyrics(lyricsValues, lyricsBaseline, lyricsDirtyFields, lyrics);
-        lyricsValues = merged.values;
-        lyricsBaseline = merged.baseline;
-        if (!lyricsModeTouched) {
-          lyricsMode = defaultLyricsMode(merged.values);
-        }
-      })
-      .catch(() => {
-        // Empty editor remains usable even if lyrics fetch fails.
-      })
-      .finally(() => {
-        if (seq === hydrateSeq) loadingLyrics = false;
-      });
+    void loadLyrics(snapshot.songId, seq);
   });
 
   function clearFieldError(field: NumericTagField) {
@@ -322,7 +325,7 @@
 
   async function handleSaveLyrics(event: SubmitEvent) {
     event.preventDefault();
-    if (savingLyrics) return;
+    if (savingLyrics || lyricsLoad !== 'ready') return;
     lyricsError = null;
 
     if (lyricsOverLimit) {
@@ -440,7 +443,7 @@
   saving={busy}
   {hasUnsavedChanges}
   saveBusy={busy || (activeTab === 'tags' && uploadingCover)}
-  saveDisabled={activeTab === 'lyrics' && lyricsOverLimit}
+  saveDisabled={activeTab === 'lyrics' && (lyricsLoad !== 'ready' || lyricsOverLimit)}
   footerNote={activeTab === 'tags'
     ? 'Saving locks manual approval and re-tags the library file.'
     : 'Saving updates stored lyrics and queues library re-tagging.'}
@@ -570,7 +573,7 @@
           id="{uid}-instrumental"
           bind:checked={lyricsValues.isInstrumental}
           onCheckedChange={() => markLyricsDirty('isInstrumental')}
-          disabled={savingLyrics}
+          disabled={savingLyrics || lyricsLoad !== 'ready'}
         />
       </div>
 
@@ -596,9 +599,9 @@
               lyricsOverLimit ? 'text-destructive-text' : 'text-muted-foreground'
             )}
           >
-            {#if loadingLyrics}
+            {#if lyricsLoad === 'loading'}
               Loading…
-            {:else}
+            {:else if lyricsLoad === 'ready'}
               {activeLyricsText.length.toLocaleString()} / {MAX_LYRICS_CHARACTERS.toLocaleString()}
             {/if}
           </span>
@@ -609,7 +612,7 @@
             id="{uid}-lyrics-editor"
             bind:value={lyricsValues.syncedLyrics}
             oninput={() => markLyricsDirty('syncedLyrics')}
-            disabled={savingLyrics || lyricsValues.isInstrumental}
+            disabled={savingLyrics || lyricsLoad !== 'ready' || lyricsValues.isInstrumental}
             placeholder="[00:15.00] First line of lyrics&#10;[00:20.50] Second line of lyrics"
             rows={14}
             class="bg-secondary focus-visible:bg-background min-h-[260px] flex-1 resize-y font-mono text-xs leading-relaxed"
@@ -619,13 +622,28 @@
             id="{uid}-lyrics-editor"
             bind:value={lyricsValues.plainLyrics}
             oninput={() => markLyricsDirty('plainLyrics')}
-            disabled={savingLyrics || lyricsValues.isInstrumental}
+            disabled={savingLyrics || lyricsLoad !== 'ready' || lyricsValues.isInstrumental}
             placeholder="Paste or enter track lyrics..."
             rows={14}
             class="bg-secondary focus-visible:bg-background min-h-[260px] flex-1 resize-y font-mono text-xs leading-relaxed"
           />
         {/if}
       </div>
+
+      {#if lyricsLoad === 'failed'}
+        <div class="flex items-center justify-between gap-2" role="alert">
+          <p class="text-destructive-text text-xs">
+            Could not load the stored lyrics, so they cannot be edited yet.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={() => void loadLyrics(effectiveSongId, hydrateSeq)}
+          >
+            Try again
+          </Button>
+        </div>
+      {/if}
 
       {#if lyricsError}
         <p class="text-destructive-text text-xs" role="alert">{lyricsError}</p>
