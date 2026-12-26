@@ -156,6 +156,7 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     expect(home).toContain('<span class="text-nav flex-1 truncate">Home</span>');
 
     for (const [href, label] of [
+      ['/search', 'Search'],
       ['/discover', 'Discover'],
       ['/chats', 'Chats'],
       ['/listening', 'Listening']
@@ -219,6 +220,15 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     expect(add).toContain('min-h-9');
     expect(add).toMatch(/<svg\b[^>]*size-4[^>]*text-primary[^>]*aria-hidden="true"/);
     expect(add).toContain('<span class="text-nav flex-1 truncate">Add &amp; Sources</span>');
+  });
+
+  it('labels the build self-hosted everywhere but on musichoarder.app', () => {
+    expect(render(AppSidebarV2).body).toContain('v1.0.0 · self-hosted');
+
+    mockPage.url = new URL('https://musichoarder.app/overview');
+    const { body } = render(AppSidebarV2);
+    expect(body).toContain('v1.0.0');
+    expect(body).not.toContain('self-hosted');
   });
 
   it('does not read libraryFeedStore while sidebar.isMobile is true', () => {

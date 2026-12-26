@@ -312,7 +312,7 @@ describe('search rules in .svelte markup', () => {
 describe('no-class-opacity in .svelte markup', () => {
   const source = [
     '<div class="text-muted-foreground/50 flex">a</div>',
-    '<div class="text-muted-foreground-dim bg-secondary">b</div>',
+    '<div class="text-muted-foreground bg-secondary">b</div>',
     "<div class={cn('gap-2', 'dark:bg-input/30')}></div>",
     '<button aria-label="Compare text-muted-foreground/50">c</button>',
     '<p class="text-muted-foreground/[.35]">d</p>',
@@ -716,7 +716,7 @@ describe('no-underline-only-focus in .svelte markup', () => {
       '<a href="/track/3" class={cn("text-primary", BAD_LINK)}>Uses bad constant</a>',
       '<button type="button" class="text-primary focus-ring h-8 rounded-xs px-2">Good</button>',
       '<button type="button" class="text-primary focus-ring-inset h-8 px-2 focus-visible:underline focus-visible:outline-hidden">Inset</button>',
-      '<button type="button" class="text-destructive focus-ring-destructive h-8 px-2 focus-visible:underline focus-visible:outline-hidden">Delete</button>',
+      '<button type="button" class="text-destructive-text focus-ring-destructive h-8 px-2 focus-visible:underline focus-visible:outline-hidden">Delete</button>',
       '<a href="/docs" class="mh-target-min focus-visible:outline-2 focus-visible:outline-ring focus-visible:underline">Explicit outline</a>',
       '<a href="/docs" class="mh-target-min focus-visible:underline">Native outline kept</a>',
       '<a href="/track/4" class={cn("text-primary", GOOD_LINK)}>Uses good constant</a>'
@@ -1002,5 +1002,116 @@ describe('no-positive-tabindex in .svelte markup', () => {
       'FocusOrder.svelte:2:6: local(no-positive-tabindex)',
       'FocusOrder.svelte:3:9: local(no-positive-tabindex)'
     ]);
+  });
+});
+
+tester.run('no-text-destructive', rules['no-text-destructive'], {
+  valid: [
+    "const c = 'text-destructive-text hover:text-destructive-text';",
+    "const c = 'bg-destructive text-destructive-foreground';",
+    "const c = 'bg-destructive/10 dark:bg-destructive/12 text-destructive-text';",
+    "const c = 'border-border-destructive focus-ring-destructive';",
+    'const c = `text-destructive-text ${extra}`;'
+  ],
+  invalid: [
+    { code: "const c = 'text-destructive';", errors: 1 },
+    { code: "const c = 'text-muted-foreground hover:text-destructive';", errors: 1 },
+    { code: "const c = 'dark:focus-visible:text-destructive';", errors: 1 },
+    { code: "const c = 'text-destructive!';", errors: 1 },
+    { code: "const c = 'text-destructive/90';", errors: 1 },
+    { code: 'const c = `rounded-lg text-destructive ${extra}`;', errors: 1 }
+  ]
+});
+
+describe('no-text-destructive in .svelte markup', () => {
+  const source = [
+    '<script>',
+    "  const ok = 'text-destructive-text';",
+    '</script>',
+    '',
+    '<p role="alert" class="text-destructive text-xs">text-destructive as prose is fine</p>',
+    '<Button class="text-muted-foreground hover:text-destructive h-9">Remove</Button>',
+    '<Button class="text-destructive-text hover:text-destructive-text h-9">Remove</Button>',
+    '<Button class="bg-destructive text-destructive-foreground h-9">Delete</Button>',
+    "<p class={cn('text-xs', err && 'dark:text-destructive')}>Error</p>",
+    '<button aria-label="Avoid text-destructive"><span aria-hidden="true">?</span></button>',
+    '<p class={`text-xs hover:text-destructive! ${ok}`}>Error</p>'
+  ].join('\n');
+
+  it('reports text-destructive and its state variants in class attributes and cn() calls without false positives', () => {
+    expect(reported('Errors.svelte', source)).toEqual([
+      'Errors.svelte:5:24: local(no-text-destructive)',
+      'Errors.svelte:6:16: local(no-text-destructive)',
+      'Errors.svelte:9:32: local(no-text-destructive)',
+      'Errors.svelte:11:12: local(no-text-destructive)'
+    ]);
+  });
+});
+
+tester.run('no-dim-text-on-fill', rules['no-dim-text-on-fill'], {
+  valid: [
+    "const c = 'text-muted-foreground-dim';",
+    "const c = 'bg-muted text-muted-foreground';",
+    "const c = 'bg-secondary text-foreground';",
+    "const c = 'bg-card text-muted-foreground-dim';",
+    "const c = cn('flex', disabled ? 'text-muted-foreground-dim' : 'text-foreground hover:bg-accent');"
+  ],
+  invalid: [
+    { code: "const c = 'bg-muted text-muted-foreground-dim';", errors: 1 },
+    { code: "const c = 'bg-secondary dark:text-muted-foreground-dim';", errors: 1 },
+    { code: "const c = 'text-muted-foreground-dim hover:bg-accent';", errors: 1 },
+    { code: "const c = 'bg-input text-muted-foreground-dim!';", errors: 1 },
+    {
+      code: "const c = cn('bg-muted text-foreground', disabled && 'text-muted-foreground-dim line-through');",
+      errors: 1
+    },
+    {
+      code: "const c = cn('text-muted-foreground-dim', active && 'bg-secondary');",
+      errors: 1
+    },
+    {
+      code: 'const c = `bg-muted ${disabled ? "text-muted-foreground-dim" : "text-foreground"}`;',
+      errors: 1
+    }
+  ]
+});
+
+describe('no-dim-text-on-fill in .svelte markup', () => {
+  it('flags elements combining text-muted-foreground-dim with bg-muted, bg-secondary, bg-accent, or bg-input', () => {
+    const source = [
+      '<script lang="ts">',
+      "  const DIM = 'text-muted-foreground-dim';",
+      '</script>',
+      '',
+      '<kbd class="bg-muted text-muted-foreground-dim">K</kbd>',
+      '<kbd class={cn("bg-muted text-foreground", disabled && "text-muted-foreground-dim line-through")}>K</kbd>',
+      '<div class="bg-secondary text-muted-foreground-dim">Chip</div>',
+      '<div class="bg-accent text-muted-foreground-dim">Hover</div>',
+      '<input class="bg-input text-muted-foreground-dim" />',
+      '<div class={cn(DIM, "bg-muted")}>Const</div>',
+      "<div class=\"bg-muted {disabled ? 'text-muted-foreground-dim' : 'text-foreground'}\">Interp</div>"
+    ].join('\n');
+
+    expect(reported('Badges.svelte', source)).toEqual([
+      'Badges.svelte:5:1: local(no-dim-text-on-fill)',
+      'Badges.svelte:6:1: local(no-dim-text-on-fill)',
+      'Badges.svelte:7:1: local(no-dim-text-on-fill)',
+      'Badges.svelte:8:1: local(no-dim-text-on-fill)',
+      'Badges.svelte:9:1: local(no-dim-text-on-fill)',
+      'Badges.svelte:10:1: local(no-dim-text-on-fill)',
+      'Badges.svelte:11:1: local(no-dim-text-on-fill)'
+    ]);
+  });
+
+  it('allows text-muted-foreground on fills, dim text on non-fill surfaces, and mutually exclusive ternary branches', () => {
+    const source = [
+      '<kbd class={cn("bg-muted text-foreground", disabled && "text-muted-foreground line-through")}>K</kbd>',
+      '<div class="bg-card text-muted-foreground-dim">Card</div>',
+      '<div class="text-muted-foreground-dim line-through">Row</div>',
+      '<button type="button" class={cn("h-8 px-2", isFirst ? "text-muted-foreground-dim cursor-not-allowed" : "text-foreground hover:bg-accent")}>Move</button>',
+      '<button type="button" class={cn("h-8 px-2", selected && "bg-muted", present ? "text-foreground hover:bg-muted" : "text-muted-foreground-dim")}>A</button>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidBadges.svelte', source)).toEqual([]);
   });
 });

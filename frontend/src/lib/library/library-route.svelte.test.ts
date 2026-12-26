@@ -62,7 +62,8 @@ import {
   clearBrowseFilter,
   createEmptyLibraryController,
   createLibrarySearchQuery,
-  formatLibraryDesktopMeta
+  formatLibraryDesktopMeta,
+  removeBrowseFilterParam
 } from './library-route.svelte.ts';
 
 describe('createEmptyLibraryController', () => {
@@ -239,6 +240,36 @@ describe('clearBrowseFilter', () => {
     mocks.getUrl = () => new URL('http://localhost/library?year=unknown');
 
     clearBrowseFilter();
+
+    expect(mocks.replaceUrl).toHaveBeenCalledTimes(1);
+    expect(mocks.replaceUrl).toHaveBeenCalledWith('/library');
+  });
+});
+
+describe('removeBrowseFilterParam', () => {
+  beforeEach(() => {
+    mocks.replaceUrl.mockReset();
+    mocks.getUrl = () => new URL('http://localhost/tracks');
+  });
+
+  it('removes only the requested browse parameter and arrival q while keeping other filters intact', () => {
+    mocks.getUrl = () =>
+      new URL(
+        'http://localhost/tracks?genre=Electronic&decade=1990s&format=lossless&f=mh-liked&q=discovery'
+      );
+
+    removeBrowseFilterParam('format');
+
+    expect(mocks.replaceUrl).toHaveBeenCalledTimes(1);
+    expect(mocks.replaceUrl).toHaveBeenCalledWith(
+      '/tracks?genre=Electronic&decade=1990s&f=mh-liked'
+    );
+  });
+
+  it('removes the final browse parameter cleanly with no trailing question mark', () => {
+    mocks.getUrl = () => new URL('http://localhost/library?year=1994');
+
+    removeBrowseFilterParam('year');
 
     expect(mocks.replaceUrl).toHaveBeenCalledTimes(1);
     expect(mocks.replaceUrl).toHaveBeenCalledWith('/library');

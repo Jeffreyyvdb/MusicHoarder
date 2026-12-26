@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226170944_AddSubsonicAppTokens")]
-partial class _20261226170944_AddSubsonicAppTokens
+[Migration("20261226210121_AddLibraryFileMoveTime")]
+partial class _20261226210121_AddLibraryFileMoveTime
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1959,6 +1959,9 @@ partial class _20261226170944_AddSubsonicAppTokens
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
 
@@ -2364,6 +2367,9 @@ partial class _20261226170944_AddSubsonicAppTokens
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");
 
@@ -2566,6 +2572,15 @@ partial class _20261226170944_AddSubsonicAppTokens
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RenamedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")
@@ -4055,47 +4070,6 @@ partial class _20261226170944_AddSubsonicAppTokens
                 b.ToTable("YouTubeCookieJars");
             });
 
-        modelBuilder.Entity("MusicHoarder.Api.Subsonic.SubsonicAppToken", b =>
-            {
-                b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("CreatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTime?>("LastUsedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("Token")
-                    .IsRequired()
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<string>("TokenHash")
-                    .IsRequired()
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
-
-                b.Property<string>("TokenPrefix")
-                    .IsRequired()
-                    .HasMaxLength(16)
-                    .HasColumnType("character varying(16)");
-
-                b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
-
-                b.HasKey("Id");
-
-                b.HasIndex("TokenHash")
-                    .IsUnique();
-
-                b.HasIndex("UserId")
-                    .IsUnique();
-
-                b.ToTable("SubsonicAppTokens");
-            });
-
         modelBuilder.Entity("MusicHoarder.Api.Auth.MagicLinkToken", b =>
             {
                 b.HasOne("MusicHoarder.Api.Auth.User", "User")
@@ -4504,17 +4478,6 @@ partial class _20261226170944_AddSubsonicAppTokens
                 b.Navigation("WishlistItem");
 
                 b.Navigation("WishlistSource");
-            });
-
-        modelBuilder.Entity("MusicHoarder.Api.Subsonic.SubsonicAppToken", b =>
-            {
-                b.HasOne("MusicHoarder.Api.Auth.User", "User")
-                    .WithMany()
-                    .HasForeignKey("UserId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.Navigation("User");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.CanonicalAlbum", b =>
