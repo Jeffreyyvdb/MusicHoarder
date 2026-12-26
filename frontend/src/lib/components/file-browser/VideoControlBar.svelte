@@ -19,13 +19,11 @@
   import {
     createScrubPreviewState,
     dismissScrubPreview as dismissScrubPreviewState,
-    resetScrubPreview,
     scrubPreviewDrag,
     scrubPreviewEnterOverlay,
     scrubPreviewEnterRegion,
     scrubPreviewHover,
     scrubPreviewLeaveOverlay,
-    scrubPreviewLeaveRegion,
     type ScrubPosition,
     type ScrubPreviewState
   } from '#lib/video-player/chrome.ts';
@@ -96,7 +94,7 @@
       ) {
         return;
       }
-      applyScrubPreview(resetScrubPreview());
+      applyScrubPreview(createScrubPreviewState());
     });
   }
 
@@ -111,7 +109,7 @@
   function handleScrub(at: ScrubPosition | null, dragging = false) {
     if (at === null) {
       scrubDragging = false;
-      applyScrubPreview(resetScrubPreview());
+      applyScrubPreview(createScrubPreviewState());
       return;
     }
     scrubDragging = dragging;
@@ -171,7 +169,7 @@
       }}
       onpointerleave={(e) => {
         if (e.pointerType === 'mouse' && !scrubDragging && e.buttons === 0) {
-          applyScrubPreview(scrubPreviewLeaveRegion());
+          applyScrubPreview(createScrubPreviewState());
         }
       }}
       onpointerup={() => {

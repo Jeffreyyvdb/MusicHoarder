@@ -25,7 +25,8 @@
     type GraderTrialLabelValue,
     type GraderTrialQueueItem,
     type GraderTrialReport,
-    type GraderTrialStatus
+    type GraderTrialStatus,
+    albumNameHref
   } from '#lib/api-client.ts';
   import { verdictBadge, verdictGlyph } from '#lib/quality-ui.ts';
   import {
@@ -161,8 +162,7 @@
 
   function subjectHref(item: GraderTrialQueueItem): string {
     if (kind === 'song') return `/track/${item.subjectId}`;
-    const albumKey = `${(item.artist ?? '').toLowerCase()}::${(item.album ?? '').toLowerCase()}`;
-    return `/library?album=${encodeURIComponent(albumKey)}`;
+    return albumNameHref(item.artist, item.album);
   }
 
   /** The chat grader's arm: the incumbent model with the most answers (normally the only one). */

@@ -683,6 +683,12 @@ export function albumKeyForSong(song: ApiSong): string {
   return `${artist.toLowerCase()}::${title.toLowerCase()}`;
 }
 
+/** Library link to the album a row names. For rows that carry display names only, no song. */
+export function albumNameHref(artist?: string | null, album?: string | null): string {
+  const key = `${(artist ?? '').toLowerCase()}::${(album ?? '').toLowerCase()}`;
+  return `/library?album=${encodeURIComponent(key)}`;
+}
+
 /** Display label used to group a song by artist — matches {@link buildArtistGroups}. */
 export function artistLabelForSong(song: ApiSong): string {
   return nonEmpty(song.albumArtist) ?? nonEmpty(song.artist) ?? UNKNOWN_ARTIST;
@@ -704,6 +710,44 @@ export function discreteArtistsForSong(song: ApiSong): string[] {
 
 interface GroupAccumulator extends GroupSummary {
   albumKeys: Set<string>;
+}
+
+/**
+ * Adds `song` to the group stored under `mapKey`, creating it first. The cover comes from the
+ * first song that has one, and `coverArtist`/`coverTitle` follow it unless `coverArtist` is given.
+ */
+function addToGroup(
+  map: Map<string, GroupAccumulator>,
+  mapKey: string,
+  song: ApiSong,
+  group: { key: string; label: string; coverArtist?: string }
+): void {
+  let entry = map.get(mapKey);
+  if (!entry) {
+    entry = {
+      key: group.key,
+      label: group.label,
+      albumCount: 0,
+      trackCount: 0,
+      byteSize: 0,
+      durationSeconds: 0,
+      coverArtist: group.coverArtist ?? artistLabelForSong(song),
+      coverTitle: nonEmpty(song.album) ?? group.label,
+      coverUrl: null,
+      albumKeys: new Set()
+    };
+    map.set(mapKey, entry);
+  }
+  entry.trackCount += 1;
+  entry.byteSize += song.fileSizeBytes ?? 0;
+  entry.durationSeconds += song.durationSeconds ?? 0;
+  entry.albumKeys.add(albumKeyForSong(song));
+  if (entry.coverUrl) return;
+  entry.coverUrl = coverUrlForSong(song);
+  if (entry.coverUrl && group.coverArtist === undefined) {
+    entry.coverArtist = artistLabelForSong(song);
+    entry.coverTitle = nonEmpty(song.album) ?? group.label;
+  }
 }
 
 function finalizeGroups(map: Map<string, GroupAccumulator>): GroupSummary[] {
@@ -735,27 +779,7 @@ export function buildArtistGroups(
     for (const label of discreteArtistsForSong(song)) {
       const key = label.toLowerCase();
       if (leadKeys && !leadKeys.has(key)) continue;
-      let entry = map.get(key);
-      if (!entry) {
-        entry = {
-          key: label,
-          label,
-          albumCount: 0,
-          trackCount: 0,
-          byteSize: 0,
-          durationSeconds: 0,
-          coverArtist: label,
-          coverTitle: nonEmpty(song.album) ?? label,
-          coverUrl: null,
-          albumKeys: new Set()
-        };
-        map.set(key, entry);
-      }
-      entry.trackCount += 1;
-      entry.byteSize += song.fileSizeBytes ?? 0;
-      entry.durationSeconds += song.durationSeconds ?? 0;
-      entry.albumKeys.add(albumKeyForSong(song));
-      if (!entry.coverUrl) entry.coverUrl = coverUrlForSong(song);
+      addToGroup(map, key, song, { key: label, label, coverArtist: label });
     }
   }
   return finalizeGroups(map).sort((a, b) => a.label.localeCompare(b.label));
@@ -769,35 +793,7 @@ export function buildGenreGroups(songs: readonly ApiSong[]): GroupSummary[] {
   const map = new Map<string, GroupAccumulator>();
   for (const song of songs) {
     for (const label of genresForSong(song)) {
-      const key = label.toLowerCase();
-      let entry = map.get(key);
-      if (!entry) {
-        entry = {
-          key: label,
-          label,
-          albumCount: 0,
-          trackCount: 0,
-          byteSize: 0,
-          durationSeconds: 0,
-          coverArtist: artistLabelForSong(song),
-          coverTitle: nonEmpty(song.album) ?? label,
-          coverUrl: null,
-          albumKeys: new Set()
-        };
-        map.set(key, entry);
-      }
-      entry.trackCount += 1;
-      entry.byteSize += song.fileSizeBytes ?? 0;
-      entry.durationSeconds += song.durationSeconds ?? 0;
-      entry.albumKeys.add(albumKeyForSong(song));
-      if (!entry.coverUrl) {
-        const url = coverUrlForSong(song);
-        if (url) {
-          entry.coverUrl = url;
-          entry.coverArtist = artistLabelForSong(song);
-          entry.coverTitle = nonEmpty(song.album) ?? label;
-        }
-      }
+      addToGroup(map, label.toLowerCase(), song, { key: label, label });
     }
   }
   return finalizeGroups(map).sort((a, b) => a.label.localeCompare(b.label));
@@ -808,53 +804,14 @@ export function buildGenreGroups(songs: readonly ApiSong[]): GroupSummary[] {
  * year, sorted newest decade first with Unknown last.
  */
 export function buildDecadeGroups(songs: readonly ApiSong[]): GroupSummary[] {
-  const map = new Map<string, GroupAccumulator & { startYear: number | null }>();
+  const map = new Map<string, GroupAccumulator>();
   for (const song of songs) {
     const key = decadeKeyForYear(song.year);
-    const isUnknown = key === 'unknown';
-    const label = isUnknown ? UNKNOWN_GROUP : key;
-    const startYear = isUnknown ? null : Math.floor((song.year as number) / 10) * 10;
-    let entry = map.get(key);
-    if (!entry) {
-      entry = {
-        key,
-        label,
-        startYear,
-        albumCount: 0,
-        trackCount: 0,
-        byteSize: 0,
-        durationSeconds: 0,
-        coverArtist: artistLabelForSong(song),
-        coverTitle: nonEmpty(song.album) ?? label,
-        coverUrl: null,
-        albumKeys: new Set()
-      };
-      map.set(key, entry);
-    }
-    entry.trackCount += 1;
-    entry.byteSize += song.fileSizeBytes ?? 0;
-    entry.durationSeconds += song.durationSeconds ?? 0;
-    entry.albumKeys.add(albumKeyForSong(song));
-    if (!entry.coverUrl) {
-      const url = coverUrlForSong(song);
-      if (url) {
-        entry.coverUrl = url;
-        entry.coverArtist = artistLabelForSong(song);
-        entry.coverTitle = nonEmpty(song.album) ?? label;
-      }
-    }
+    addToGroup(map, key, song, { key, label: key === 'unknown' ? UNKNOWN_GROUP : key });
   }
-  return Array.from(map.values())
-    .sort((a, b) => {
-      if (a.startYear === null && b.startYear === null) return 0;
-      if (a.startYear === null) return 1;
-      if (b.startYear === null) return -1;
-      return b.startYear - a.startYear;
-    })
-    .map(({ albumKeys, startYear: _startYear, ...rest }) => ({
-      ...rest,
-      albumCount: albumKeys.size
-    }));
+  const startYear = (group: GroupSummary) =>
+    group.key === 'unknown' ? -Infinity : Number.parseInt(group.key, 10);
+  return finalizeGroups(map).sort((a, b) => startYear(b) - startYear(a));
 }
 
 // ── One cover per album folder, for track rows ───────────────────────────────

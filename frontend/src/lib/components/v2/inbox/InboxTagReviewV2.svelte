@@ -15,6 +15,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from '#lib/api-client.ts';
+  import { createKeyedAsyncCache } from '#lib/async-resource.svelte.ts';
   import {
     fetchReviewQueue,
     fetchEnrichmentDetail,
@@ -64,12 +65,7 @@
   import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
   import { copySongDossierWithToast } from './track-detail-actions';
-  import {
-    createTagReviewDetailLoader,
-    mergeSeededMetadata,
-    type DirtyFields,
-    type MetadataEdits
-  } from './tag-review-detail-loader.svelte.ts';
+  import { mergeSeededMetadata, type DirtyFields, type MetadataEdits } from './tag-review-edits.ts';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
 
   // Reports its live remaining count up to the Inbox header (for the subtab pill).
@@ -109,8 +105,9 @@
   let pickedKey = $state<Record<number, string>>({});
   let decisions = $state<Record<number, Decision>>({});
 
-  const detailLoader = createTagReviewDetailLoader({
-    fetchEnrichmentDetail,
+  const detailLoader = createKeyedAsyncCache<number, EnrichmentDetail>({
+    fetcher: fetchEnrichmentDetail,
+    fallbackError: "MusicHoarder couldn't load enrichment details for this track.",
     onSuccess(id, detail) {
       const cands = candidatesFromDetail(detail);
       const track = tracks.find((t) => t.id === id);
@@ -208,7 +205,7 @@
   const selectedId = $derived(selection.selectedId);
   const position = $derived(selection.position);
   const selectedTrack = $derived(tracks.find((t) => t.id === selectedId) ?? null);
-  const selectedDetail = $derived(selectedTrack ? detailLoader.detailOf(selectedTrack.id) : null);
+  const selectedDetail = $derived(selectedTrack ? detailLoader.valueOf(selectedTrack.id) : null);
   const selectedDetailError = $derived(
     selectedTrack ? detailLoader.errorOf(selectedTrack.id) : null
   );
@@ -358,7 +355,7 @@
     subtitle: string;
     titleFromFilename: boolean;
   } {
-    const o = originalInfo(track, detailLoader.detailOf(track.id));
+    const o = originalInfo(track, detailLoader.valueOf(track.id));
     const subtitle = o.subtitle || (o.titleFromFilename ? '' : o.fileName);
     return { title: o.title, subtitle, titleFromFilename: o.titleFromFilename };
   }

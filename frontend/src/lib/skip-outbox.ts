@@ -20,20 +20,10 @@ let account: string | null = null;
 let flushing: Promise<void> | null = null;
 let flushAgain = false;
 
-type SkipApiClient = Pick<
-  typeof import('#lib/api-client.ts'),
-  'ApiError' | 'isPermissionError' | 'postListeningSkips'
->;
-let cachedSkipApi: SkipApiClient | null = null;
-let skipApiPromise: Promise<SkipApiClient> | null = null;
+let skipApi: Promise<typeof import('#lib/api-client.ts')> | null = null;
 
-function loadSkipApi(): Promise<SkipApiClient> {
-  if (cachedSkipApi) return Promise.resolve(cachedSkipApi);
-  skipApiPromise ??= import('#lib/api-client.ts').then((mod) => {
-    cachedSkipApi = mod;
-    return mod;
-  });
-  return skipApiPromise;
+function loadSkipApi() {
+  return (skipApi ??= import('#lib/api-client.ts'));
 }
 
 function keyFor(userId: string): string {
@@ -102,7 +92,7 @@ function uuid(): string {
 
 /** False when the batch is worth sending again; a refusal (no permission, a bad batch) is not. */
 async function send(batch: readonly SkipEntry[]): Promise<boolean> {
-  const api = cachedSkipApi ?? (await loadSkipApi());
+  const api = await loadSkipApi();
   try {
     await api.postListeningSkips(batch);
     return true;
@@ -112,7 +102,7 @@ async function send(batch: readonly SkipEntry[]): Promise<boolean> {
 }
 
 async function drain(userId: string): Promise<void> {
-  if (!cachedSkipApi) await loadSkipApi();
+  await loadSkipApi();
   for (;;) {
     if (account !== userId) return;
     const stored = read(userId);

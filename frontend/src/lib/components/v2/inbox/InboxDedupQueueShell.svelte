@@ -43,7 +43,7 @@
     title="Refresh"
     data-queue-fallback=""
     busy={controller.refreshing}
-    onclick={() => void controller.refresh()}
+    onclick={() => void controller.load()}
   >
     <RefreshCw class={cn(controller.refreshing && 'animate-spin')} />
   </Button>
@@ -72,7 +72,7 @@
           <InboxRefreshErrorBanner
             message={controller.refreshError}
             retrying={controller.refreshing}
-            onretry={() => controller.retry()}
+            onretry={() => controller.load()}
             ondismiss={() => controller.dismissRefreshError()}
           />
         </div>
@@ -90,7 +90,7 @@
         <InboxQueueStates
           state="error"
           message={controller.error}
-          onretry={() => controller.retry()}
+          onretry={() => controller.load()}
         />
       {:else if controller.total === 0}
         <InboxQueueStates state="empty" icon={Check} title={emptyTitle}>
@@ -103,7 +103,7 @@
       {#if !controller.loading}
         <InboxDedupHistoryV2
           refresh={controller.historyVersion}
-          onreverted={() => void controller.refresh()}
+          onreverted={() => void controller.load()}
         />
       {/if}
     </div>

@@ -86,6 +86,7 @@ import {
 } from '#lib/api/settings.ts';
 import {
   albumKeyForSong,
+  albumNameHref,
   artistLabelForSong,
   buildArtistGroups,
   currentGrantors,
@@ -124,6 +125,7 @@ import { fetchLatestVersion, getVersion, type LatestVersionInfo } from '#lib/api
 
 export {
   albumKeyForSong,
+  albumNameHref,
   ApiError,
   artistLabelForSong,
   buildArtistGroups,

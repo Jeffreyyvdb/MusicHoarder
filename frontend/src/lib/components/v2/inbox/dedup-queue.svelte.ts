@@ -88,16 +88,8 @@ export class DedupQueueController {
     return this.#opts.total();
   }
 
-  async load(quiet = false): Promise<void> {
-    await (quiet ? this.#loader.refresh() : this.#loader.load());
-  }
-
-  async refresh(): Promise<void> {
-    await this.#loader.refresh();
-  }
-
-  async retry(): Promise<void> {
-    await this.#loader.retry();
+  async load(): Promise<void> {
+    await this.#loader.load();
   }
 
   dismissRefreshError(): void {
@@ -106,7 +98,7 @@ export class DedupQueueController {
 
   async reloadAll(): Promise<void> {
     this.historyVersion += 1;
-    await this.#loader.refresh();
+    await this.#loader.load();
   }
 
   async run(

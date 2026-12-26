@@ -10,7 +10,6 @@ import {
   scrubPreviewEnterRegion,
   scrubPreviewHover,
   scrubPreviewLeaveOverlay,
-  scrubPreviewLeaveRegion,
   type ChromePinState,
   type ResumeChipState
 } from './chrome.ts';
@@ -83,7 +82,7 @@ describe('video player scrub preview lifecycle (WCAG 1.4.13)', () => {
     expect(state).toEqual({ position: initialPos, previewHovered: false, dismissed: false });
 
     // Leave shared scrub region: preview clears
-    state = scrubPreviewLeaveRegion();
+    state = createScrubPreviewState();
     expect(state).toEqual({ position: null, previewHovered: false, dismissed: false });
   });
 
@@ -111,7 +110,7 @@ describe('video player scrub preview lifecycle (WCAG 1.4.13)', () => {
     // Dismiss again, then leave the shared region and re-enter via hover
     const secondDismiss = dismissScrubPreview(dragged);
     expect(secondDismiss.dismissed).toBe(true);
-    const afterLeave = scrubPreviewLeaveRegion();
+    const afterLeave = createScrubPreviewState();
     expect(afterLeave.dismissed).toBe(false);
     const reopened = scrubPreviewHover(afterLeave, { time: 75, ratio: 0.5 });
     expect(reopened.position).toEqual({ time: 75, ratio: 0.5 });

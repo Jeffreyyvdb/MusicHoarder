@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    binShares,
     mapTicks,
     placeMarkers,
     positionOnMap,
@@ -73,7 +72,7 @@
     if (selected === null) return null;
     const bin = panel.bins[selected];
     if (!bin) return null;
-    const songs = binShares(bin).total;
+    const songs = bin.done + bin.waiting + bin.excluded;
     return {
       when: `${formatMonthYear(bin.fromUtc)} to ${formatMonthYear(bin.toUtc)}`,
       songs: formatCount(songs),
