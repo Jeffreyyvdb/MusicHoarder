@@ -10,6 +10,7 @@
   } from '@lucide/svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { toast } from 'svelte-sonner';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -40,6 +41,9 @@
   let fromId = $state<number | null>(null);
   let toId = $state<number | null>(null);
   let compare = $state<SnapshotCompare | null>(null);
+  let compareError = $state(false);
+  /** Only the last pick's answer may land. */
+  let compareSeq = 0;
 
   async function load() {
     loading = true;
@@ -60,14 +64,19 @@
   }
 
   async function loadCompare() {
+    const seq = ++compareSeq;
+    compareError = false;
     if (fromId == null || toId == null || fromId === toId) {
       compare = null;
       return;
     }
     try {
-      compare = await fetchSnapshotCompare(fromId, toId);
+      const result = await fetchSnapshotCompare(fromId, toId);
+      if (seq === compareSeq) compare = result;
     } catch {
+      if (seq !== compareSeq) return;
       compare = null;
+      compareError = true;
     }
   }
 
@@ -99,8 +108,13 @@
   async function capture() {
     capturing = true;
     try {
-      await captureSnapshot();
+      const result = await captureSnapshot();
+      if (!result.captured) toast.info(result.reason ?? 'Nothing changed since the last snapshot.');
       await load();
+    } catch (e) {
+      toast.error('Could not capture a snapshot', {
+        description: e instanceof Error ? e.message : undefined
+      });
     } finally {
       capturing = false;
     }
@@ -402,6 +416,13 @@
             })}
           </GroupedList.Section>
 
+          {#if compareError}
+            <LoadErrorState
+              variant="row"
+              title="Couldn't compare these versions"
+              onRetry={loadCompare}
+            />
+          {/if}
           {#if compare}
             <div class="grid grid-cols-1 items-start gap-7 lg:grid-cols-2 lg:gap-6">
               {@render songList('Regressed', compare.regressed, compare.regressedCount, true)}

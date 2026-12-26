@@ -8,7 +8,13 @@
  * browser. `install.ts` wires the real ones.
  */
 
-import type { AlbumSummary, ApiSong, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
+import {
+  discreteArtistsForSong,
+  type AlbumSummary,
+  type ApiSong,
+  type GroupSummary,
+  type LibraryPlaylist
+} from '#lib/api-client.ts';
 import { isCatalogSong } from '#lib/catalog-song.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 import { indexForSearch, rankBySearch, searchTerms, type SearchEntry } from '#lib/search/match.ts';
@@ -231,7 +237,11 @@ function findAlbum(library: LibraryView, key: string): AlbumSummary | null {
 export function songsByArtist(library: LibraryView, name: string): ApiSong[] {
   const wanted = name.trim().toLowerCase();
   return library.songs
-    .filter((s) => leadArtistOf(s).toLowerCase() === wanted)
+    .filter(
+      (s) =>
+        leadArtistOf(s).toLowerCase() === wanted ||
+        discreteArtistsForSong(s).some((credited) => credited.toLowerCase() === wanted)
+    )
     .sort(
       (a, b) =>
         (a.year ?? 0) - (b.year ?? 0) ||

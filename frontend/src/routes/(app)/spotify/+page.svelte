@@ -268,7 +268,11 @@
   let likedRequest = 0;
 
   /** Replace the list with the page at `offset` (a desktop page turn, a first load, a retry). */
+  /** The page asked for last, which a failed one does not become. */
+  let requestedLikedOffset = 0;
+
   async function loadLikedSongs(offset: number) {
+    requestedLikedOffset = offset;
     const req = ++likedRequest;
     isLoadingLiked = true;
     isLoadingMore = false;
@@ -506,10 +510,14 @@
 
   // The grid unmounts while a playlist is open; put it back where it was on return.
   let gridScrollTop = 0;
+  /** Where each track is among the loaded ones, which a filter does not change. */
+  const likedPosition = $derived(new Map(likedSongs.map((track, i) => [track, i])));
   $effect(() => {
     const el = scroller;
-    if (el && spotifyTab === 'playlists' && gridScrollTop > 0)
-      requestAnimationFrame(() => (el.scrollTop = gridScrollTop));
+    if (!el || spotifyTab !== 'playlists' || gridScrollTop <= 0) return;
+    const top = gridScrollTop;
+    gridScrollTop = 0; // once: a later tab switch starts where the page is
+    requestAnimationFrame(() => (el.scrollTop = top));
   });
   const tabIdPrefix = $props.id();
   let oauthBannerEl = $state<HTMLElement | null>(null);
@@ -837,7 +845,7 @@
               detail={likedError}
               retrying={isLoadingLiked}
               announceChannel="spotify-liked-error"
-              onRetry={() => loadLikedSongs(likedOffset)}
+              onRetry={() => loadLikedSongs(requestedLikedOffset)}
             />
           {:else if isLoadingLiked}
             <TrackListSkeleton />
@@ -861,7 +869,7 @@
               {#each filteredLikedSongs as track, i (`${track.spotifyId}-${i}`)}
                 <SpotifyTrackRow
                   {track}
-                  index={likedOffset + i}
+                  index={likedOffset + (likedPosition.get(track) ?? i)}
                   showDateAdded
                   expanded={expandedLikedMatchIds.has(track.spotifyId)}
                   onToggleExpand={() => toggleExpandedLiked(track.spotifyId)}

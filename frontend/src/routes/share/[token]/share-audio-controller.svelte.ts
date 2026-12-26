@@ -94,6 +94,8 @@ export function createShareAudioController(
   let wantsPlayback = false;
   let lastNonZeroVolume = 1;
   let sourceIsConverted = false;
+  /** The loaded source gave its own metadata; `duration` starts out as the server's figure. */
+  let metadataLoaded = false;
   let loadGeneration = 0;
   let pendingStartTime: { gen: number; seconds: number } | null = null;
   let suspectedFormat: {
@@ -144,7 +146,7 @@ export function createShareAudioController(
     if (!wantsPlayback) return;
     bufferingTimer = setTimeout(() => {
       bufferingTimer = null;
-      if (wantsPlayback && !isPlaying && playbackStatus !== 'failed') {
+      if (wantsPlayback && playbackStatus !== 'failed') {
         playbackStatus = 'buffering';
       }
     }, BUFFERING_DELAY_MS);
@@ -295,7 +297,7 @@ export function createShareAudioController(
     if (code !== MEDIA_ERR_DECODE && code !== MEDIA_ERR_SRC_NOT_SUPPORTED) return false;
 
     suspectedFormat =
-      song.format && !(duration > 0) && typeof fetch === 'function'
+      song.format && !metadataLoaded && typeof fetch === 'function'
         ? {
             songId: song.id,
             format: song.format,
@@ -308,6 +310,7 @@ export function createShareAudioController(
 
     const position = currentTime;
     sourceIsConverted = true;
+    metadataLoaded = false;
     el.src = convertedStreamUrl(song.streamUrl);
     el.load();
     if (position > 0) el.currentTime = position;
@@ -338,6 +341,7 @@ export function createShareAudioController(
     }
 
     addListener(el, 'loadedmetadata', () => {
+      metadataLoaded = true;
       if (Number.isFinite(el.duration) && el.duration > 0) {
         duration = el.duration;
       }
@@ -470,6 +474,7 @@ export function createShareAudioController(
 
     const source = streamSourceFor(song);
     sourceIsConverted = source.converted;
+    metadataLoaded = false;
     pendingStartTime =
       startTimeSeconds != null && startTimeSeconds > 0 ? { gen, seconds: startTimeSeconds } : null;
 

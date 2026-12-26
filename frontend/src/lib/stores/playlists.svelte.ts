@@ -41,6 +41,8 @@ let hasLoaded = $state(false);
 let loadedAt = 0;
 let generation = 0;
 let inFlight: Promise<void> | null = null;
+/** Playlists put in place or taken out here, to tell a list that was read before one. */
+let localChanges = 0;
 
 const byId = $derived(new Map(playlists.map((p) => [p.id, p])));
 
@@ -57,8 +59,14 @@ async function load(opts?: { silent?: boolean }): Promise<void> {
   inFlight = (async () => {
     if (!opts?.silent) isLoading = true;
     try {
-      const response = await fetchPlaylists();
-      if (request !== generation) return;
+      let response;
+      let seen;
+      do {
+        // A change made here meanwhile is newer than the list on its way: read that one again.
+        seen = localChanges;
+        response = await fetchPlaylists();
+        if (request !== generation) return;
+      } while (seen !== localChanges);
       playlists = response.playlists;
       canExport = response.canExport;
       hasLoaded = true;
@@ -85,6 +93,7 @@ function revalidate(): void {
 
 /** Put the server's copy of one playlist in place (or add it). */
 function upsert(playlist: LibraryPlaylist): LibraryPlaylist {
+  localChanges += 1;
   const index = playlists.findIndex((p) => p.id === playlist.id);
   if (index === -1) playlists = [...playlists, playlist].sort(byName);
   else playlists[index] = playlist;
@@ -172,6 +181,7 @@ async function setExport(id: number, exportToLibrary: boolean): Promise<LibraryP
 
 async function remove(id: number): Promise<void> {
   await deletePlaylist(id);
+  localChanges += 1;
   playlists = playlists.filter((p) => p.id !== id);
 }
 

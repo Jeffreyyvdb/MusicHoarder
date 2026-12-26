@@ -42,6 +42,7 @@ function resolveImport(fromFile: string, specifier: string): string | null {
 
   const attempts = [
     candidate,
+    candidate.replace(/\.js$/, '.ts'),
     `${candidate}.ts`,
     `${candidate}.js`,
     `${candidate}.svelte`,

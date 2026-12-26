@@ -14,7 +14,6 @@
 
 <script lang="ts" generics="T extends string">
   import { untrack } from 'svelte';
-  import { cn } from '#lib/utils.js';
   import { glassControlsOn, glassSegments } from '#lib/glass/glass-controls.svelte.ts';
   import {
     findTablistWiringWarning,
@@ -130,10 +129,12 @@
     aria-labelledby={labelledBy}
     aria-disabled={disabled ? 'true' : undefined}
     data-slot="segmented-control"
-    class={cn(
-      'bg-muted relative grid min-h-8 w-full auto-cols-fr grid-flow-col rounded-[9px] p-0.5 select-none forced-colors:border',
+    class={[
+      // Without cn(): it would bring tailwind-merge to the sign-in page. `:where` lets a caller's own
+      // width win instead.
+      'bg-muted relative grid min-h-8 auto-cols-fr grid-flow-col rounded-[9px] p-0.5 select-none forced-colors:border [:where(&)]:w-full',
       className
-    )}
+    ]}
     {@attach glassSegments(() => ({ value: value ?? null }))}
   >
     {#if selectedIndex >= 0}
@@ -161,10 +162,10 @@
         tabindex={selected || (selectedIndex < 0 && i === 0) ? 0 : -1}
         disabled={disabled || item.disabled}
         data-state={selected ? 'active' : 'inactive'}
-        class={cn(
+        class={[
           'focus-ring text-subheadline md:text-nav relative z-10 flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[7px] px-2 font-semibold transition-colors after:absolute after:inset-x-0 after:inset-y-0 focus-visible:z-20 disabled:cursor-not-allowed disabled:opacity-50 md:leading-4 md:font-medium pointer-coarse:after:-inset-y-2',
           selected ? 'text-foreground' : 'text-muted-foreground enabled:hover:text-foreground'
-        )}
+        ]}
         onclick={() => select(i)}
         {onkeydown}
       >
@@ -172,7 +173,7 @@
         {#if item.count != null}
           <!-- Muted on the track; inherits on the thumb, where muted would fall to 2.3:1 on
 					     the dark #636366 thumb. -->
-          <span class={cn('font-normal tabular-nums', !selected && 'text-muted-foreground')}>
+          <span class={['font-normal tabular-nums', !selected && 'text-muted-foreground']}>
             {item.count}
           </span>
         {/if}{#if selected && glassControlsOn()}

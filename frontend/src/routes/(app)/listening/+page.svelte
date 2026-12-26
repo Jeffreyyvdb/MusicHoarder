@@ -131,7 +131,7 @@
   const buckets = $derived(
     stats ? activityBuckets(stats.days, stats.range, todayKey, stats.days[0]?.date) : []
   );
-  const bucketUnit = $derived(stats ? activityBucketUnit(stats.range, buckets.length) : 'day');
+  const bucketUnit = $derived(stats ? activityBucketUnit(stats.range, buckets[0]?.key) : 'day');
   const recentGroups = $derived(stats ? groupRecentByDay(stats.recent, offsetMinutes) : []);
 
   function coverOf(songId: number): string | null {
@@ -204,7 +204,7 @@
     if (f.busiestDay) {
       out.push({
         label: 'Busiest day',
-        value: `${f.busiestDay.streams.toLocaleString()} streams`,
+        value: formatCount(f.busiestDay.streams, 'stream'),
         detail: formatDayKey(f.busiestDay.date)
       });
     }
@@ -216,14 +216,14 @@
         detail: `${r.title}${r.artist ? ` · ${r.artist}` : ''} · ${formatDayKey(r.date)}`
       });
     }
-    if (f.nightOwlShare !== undefined) {
+    if (f.nightOwlShare != null) {
       out.push({
         label: 'Night owl',
         value: `${Math.round(f.nightOwlShare * 100)}%`,
         detail: 'of streams between midnight and 5 am'
       });
     }
-    if (f.peakHour !== undefined) {
+    if (f.peakHour != null) {
       out.push({ label: 'Peak hour', value: formatHour(f.peakHour) });
     }
     return out;
@@ -461,7 +461,7 @@
                       <span
                         class="text-footnote text-muted-foreground md:text-nav-xs block truncate"
                       >
-                        {artist.streams.toLocaleString()} streams
+                        {formatCount(artist.streams, 'stream')}
                       </span>
                     </span>
                   </a>
@@ -554,7 +554,7 @@
           <ListeningClock
             clock={stats.clock}
             weekdays={stats.weekdays}
-            peakHour={stats.facts.peakHour}
+            peakHour={stats.facts.peakHour ?? undefined}
           />
         </section>
 

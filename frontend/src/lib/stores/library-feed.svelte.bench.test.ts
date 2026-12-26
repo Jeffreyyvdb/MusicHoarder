@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AlbumSummaryDto, ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
+import { decadeKeyForYear } from '#lib/api/songs.ts';
 import * as libraryFeedModule from '#lib/library-feed.ts';
 
 const SONG_COUNT = 10_000;
@@ -204,7 +205,8 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
         expectedAlbumId,
         expectedArtistId,
         expectedPlaylistId,
-        expectedSpotifyId
+        expectedSpotifyId,
+        `decade:${decadeKeyForYear(2000 + ((songId % 800) % 26))}`
       ]);
       if (songId % 5 === 0) {
         expectedChanged.add(`artist:Guest ${songId % 250}`);

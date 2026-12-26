@@ -746,11 +746,10 @@ const LOOP_START_WINDOW_S = 0.5;
  * to the start, like Previous restarting the song, is never taken for the end.
  */
 function cameRoundToStart(el: PlayerAudio): boolean {
-  return (
-    sourceHasPlayed &&
-    el.currentTime < LOOP_START_WINDOW_S &&
-    lastPlayedPosition >= LOOP_START_WINDOW_S
-  );
+  // Half the song at most, or one shorter than the window could never have been further in.
+  const start =
+    el.duration > 0 ? Math.min(LOOP_START_WINDOW_S, el.duration / 2) : LOOP_START_WINDOW_S;
+  return sourceHasPlayed && el.currentTime < start && lastPlayedPosition >= start;
 }
 
 /** The song played to its end: what an `ended` event would have meant. */
@@ -1107,7 +1106,9 @@ function fallBackToConverted(): boolean {
           )
         }
       : null;
-  const position = currentTime;
+  // On a hidden page `currentTime` stands still. A source that has not played yet has only that one,
+  // where a start time still waits.
+  const position = sourceHasPlayed ? lastPlayedPosition : currentTime;
   sourceIsConverted = fallback.converted;
   sourceHasPlayed = false;
   lastPlayedPosition = position;
@@ -1719,6 +1720,8 @@ function attachDeckListeners(el: PlayerAudio) {
   });
   el.addEventListener('playing', () => {
     if (el !== audioEl) return;
+    // Where this source starts is no jump, wherever the one before it had got to.
+    if (!sourceHasPlayed) lastPlayedPosition = el.currentTime;
     sourceHasPlayed = true;
     if (isTranscodedStreamUrl(el.src)) {
       transcodeFallbackWarned = false;
@@ -2416,11 +2419,14 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
   const leftovers = remote !== null;
   // Carrying on with the loaded song keeps its queue: re-seeding would reshuffle a shuffled one
   // and drop what Previous goes back to.
-  const carriesOn = options.resumeIfLoaded && !leftovers && currentSong?.id === song.id;
+  // By its stream too: a share link's track is not the library song with the same id (as playSong).
+  const isLoaded =
+    !leftovers && currentSong?.id === song.id && currentSong?.streamUrl === song.streamUrl;
+  const carriesOn = options.resumeIfLoaded && isLoaded;
   if (!carriesOn) seedQueue(song, contextQueue, index, options);
   sync?.playIntent();
 
-  if (!leftovers && currentSong?.id === song.id) {
+  if (isLoaded) {
     // A play intent even when nothing needs to start: after "Hide player", pressing Play on a
     // list that begins with the playing song must bring the bar back. attemptPlay (the other
     // place that clears this) only runs when paused.
@@ -2563,7 +2569,9 @@ function toggleShuffle() {
       while (anchor > 0 && addedByHand.has(list[anchor]) && !saved.includes(list[anchor])) {
         anchor -= 1;
       }
-      const ordered = unshuffle(list, queueIndex, saved, anchor);
+      // A list song dragged among the ones added by hand plays there, not a second time after them.
+      const rest = saved.filter((s) => s === list[anchor] || !added.includes(s));
+      const ordered = unshuffle(list, queueIndex, rest, anchor);
       const edit = enqueue(ordered, queueIndex, NO_QUEUED, added, 'next');
       queue = edit.queue;
       queuedBlock = edit.block;

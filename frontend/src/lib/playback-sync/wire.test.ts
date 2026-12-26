@@ -135,8 +135,12 @@ describe('events', () => {
     expect(parseCommandEvent({ ...base, command: 'pause', positionMs: null })).toEqual({
       ...base,
       command: 'pause',
-      positionMs: null
+      positionMs: null,
+      sessionVersion: null
     });
+    expect(
+      parseCommandEvent({ ...base, command: 'pause', sessionVersion: 7 })?.sessionVersion
+    ).toBe(7);
     expect(parseCommandEvent({ ...base, command: 'seek', positionMs: 12345 })?.positionMs).toBe(
       12345
     );

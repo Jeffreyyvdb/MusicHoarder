@@ -491,6 +491,7 @@ function closeLive(): void {
   if (refreshTimer) {
     clearTimeout(refreshTimer);
     refreshTimer = null;
+    loadedAt = 0; // the change it was for is still owed to the next visit
   }
   if (liveCleanup) {
     liveCleanup();
@@ -529,6 +530,9 @@ function forgetLikes(): void {
   if (likeOverrides.size > 0) likeOverrides = new Map();
 }
 
+/** How often each song's heart was tapped, so only the last tap's answer counts. */
+const likeToggles = new Map<number, number>();
+
 /**
  * Toggle a song's liked state. Updates {@link likeOverrides} optimistically (leaving `songs` and
  * `songsEtag` untouched so full-library deriveds stay cached), reconciles the server timestamp on
@@ -543,10 +547,13 @@ async function toggleLike(id: number): Promise<void> {
   const previousOverride = likeOverrides.get(id) ?? null;
   const previous = likedAtOf(song);
   const liking = !previous;
+  const toggle = (likeToggles.get(id) ?? 0) + 1;
+  likeToggles.set(id, toggle);
   applyLikeOverride(song, liking ? new Date().toISOString() : null);
   try {
     const result = liking ? await likeSong(id) : await unlikeSong(id);
-    if (gen !== resetGen) return;
+    // Toggled again since: that answer, not this one, says how it stands.
+    if (gen !== resetGen || likeToggles.get(id) !== toggle) return;
     const current = findSong(id);
     if (!current) return;
     applyLikeOverride(current, result.likedAtUtc);
@@ -556,7 +563,7 @@ async function toggleLike(id: number): Promise<void> {
     // keeping a second copy here — it is one small request, and only on a real like.
     if (current.acquisitionIntent === 'AlbumFill' || current.isAlbumFill) void refreshAlbums();
   } catch (err) {
-    if (gen === resetGen) {
+    if (gen === resetGen && likeToggles.get(id) === toggle) {
       const current = findSong(id);
       if (current) applyLikeOverride(current, previousOverride, !hadOverride);
     }

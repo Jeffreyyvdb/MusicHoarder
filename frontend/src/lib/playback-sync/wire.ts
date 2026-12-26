@@ -64,6 +64,8 @@ export interface PlaybackCommandEvent {
   positionMs: number | null;
   fromDeviceId: string | null;
   fromDeviceName: string | null;
+  /** The session's version when it was sent. Missing from an older server. */
+  sessionVersion?: number | null;
 }
 
 /** `POST /api/playback/state`: this device's report. */
@@ -214,7 +216,8 @@ export function parseCommandEvent(value: unknown): PlaybackCommandEvent | null {
     command,
     positionMs,
     fromDeviceId: nonEmptyString(value.fromDeviceId),
-    fromDeviceName: nonEmptyString(value.fromDeviceName)
+    fromDeviceName: nonEmptyString(value.fromDeviceName),
+    sessionVersion: isFiniteNumber(value.sessionVersion) ? value.sessionVersion : null
   };
 }
 

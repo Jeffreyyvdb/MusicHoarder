@@ -1171,6 +1171,7 @@ describe('viewer document selection', () => {
         fetchTrackLyrics: vi.fn(async () => ({
           id: 1,
           lyricsStatus: 'Fetched',
+          synced: '[00:01.00] line',
           lyricsSyncOffsetMs: 480
         }))
       }

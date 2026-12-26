@@ -304,6 +304,9 @@ export function createAiLyrics(opts: {
     return undefined;
   });
 
+  // What was fetched, where it was: the library row can be older than the lyrics on screen.
+  const hasSynced = $derived(fetched ? Boolean(fetched.synced) : song.hasSyncedLyrics === true);
+
   // The AI disclosure for whatever the viewer is showing right now. Recomputed locally because the
   // compare toggle switches sources without a refetch, so the server's value would go stale the
   // moment the user flips it.
@@ -311,7 +314,7 @@ export function createAiLyrics(opts: {
     computeLyricsProvenance({
       showingTranscription: showAiInViewer,
       alignedToReference: shown.transcription?.alignedToReference === true,
-      hasSyncedLyrics: song.hasSyncedLyrics === true,
+      hasSyncedLyrics: hasSynced,
       syncOffsetMs: shown.syncOffsetMs
     })
   );
@@ -322,7 +325,7 @@ export function createAiLyrics(opts: {
     computeLyricsProvenance({
       showingTranscription: false,
       alignedToReference: false,
-      hasSyncedLyrics: song.hasSyncedLyrics === true,
+      hasSyncedLyrics: hasSynced,
       syncOffsetMs: shown.syncOffsetMs
     })
   );
@@ -330,7 +333,7 @@ export function createAiLyrics(opts: {
     computeLyricsProvenance({
       showingTranscription: true,
       alignedToReference: shown.transcription?.alignedToReference === true,
-      hasSyncedLyrics: song.hasSyncedLyrics === true,
+      hasSyncedLyrics: hasSynced,
       syncOffsetMs: shown.syncOffsetMs
     })
   );

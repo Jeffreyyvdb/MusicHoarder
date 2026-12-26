@@ -180,11 +180,11 @@ describe('activityBuckets', () => {
 
 describe('activityBucketUnit', () => {
   it('matches the bucket granularity of the loaded range', () => {
-    expect(activityBucketUnit('4w', 28)).toBe('day');
-    expect(activityBucketUnit('6m', 26)).toBe('week');
-    expect(activityBucketUnit('1y', 12)).toBe('month');
-    expect(activityBucketUnit('all', 12)).toBe('month');
-    expect(activityBucketUnit('all', 6)).toBe('year');
+    expect(activityBucketUnit('4w', '2026-03-01')).toBe('day');
+    expect(activityBucketUnit('6m', '2026-03-02')).toBe('week');
+    expect(activityBucketUnit('1y', '2026-03')).toBe('month');
+    expect(activityBucketUnit('all', '2026-03')).toBe('month');
+    expect(activityBucketUnit('all', '2026')).toBe('year');
   });
 });
 

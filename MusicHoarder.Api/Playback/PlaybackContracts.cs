@@ -56,12 +56,14 @@ public sealed record PlaybackSessionEvent(PlaybackSessionDto Session);
 public sealed record PlaybackDevicesEvent(IReadOnlyList<PlaybackDeviceDto> Devices);
 
 /// <summary>The <c>command</c> stream event, delivered only to the target device's own streams.</summary>
+/// <param name="SessionVersion">The session's version when the command was sent, so a device that has claimed the session since can tell the command was for what played before.</param>
 public sealed record PlaybackCommandEvent(
     string CommandId,
     string Command,
     long? PositionMs,
     string FromDeviceId,
-    string? FromDeviceName);
+    string? FromDeviceName,
+    long SessionVersion);
 
 /// <summary>The <c>ping</c> stream event: an empty object every 15 s that clients ignore.</summary>
 public sealed record PlaybackPingEvent;

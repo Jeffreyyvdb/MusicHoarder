@@ -503,6 +503,7 @@ export function createLyricsDoc(opts: {
       const key = keyOf();
       verifyState = 'checking';
       verifyMessage = null;
+      let repairedOnServer = false;
       try {
         const api = await resolveApi();
         const result = await api.verifyLyricsTiming(songId);
@@ -514,6 +515,7 @@ export function createLyricsDoc(opts: {
         verifiedProvenance = result.lyricsProvenance ?? null;
 
         if (result.repaired) {
+          repairedOnServer = true;
           // Every timestamp moved, so the text on screen is stale — pull the repaired LRC.
           const lyrics = await api.fetchTrackLyrics(songId);
           if (syncedForKey !== key) return;
@@ -538,7 +540,9 @@ export function createLyricsDoc(opts: {
         verifyState = 'done';
       } catch {
         if (syncedForKey !== key) return;
-        verifyMessage = 'The timing check could not be completed.';
+        verifyMessage = repairedOnServer
+          ? 'The timing was repaired, but the new lyrics could not be loaded right now.'
+          : 'The timing check could not be completed.';
         verifyState = 'done';
       }
     }

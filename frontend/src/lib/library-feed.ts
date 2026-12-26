@@ -396,6 +396,8 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
   }
   const hasGenres = genres.length > 0;
   const hasDecades = decades.length > 0;
+  const genreIds = new Map(genres.map((g) => [g.key.trim().toLowerCase(), `genre:${g.key}`]));
+  const decadeIds = new Map(decades.map((d) => [d.key.trim().toLowerCase(), `decade:${d.key}`]));
 
   const albumItems: LibraryCollectionItem[] = albums.map((album) => {
     const albumId = `album:${album.key}`;
@@ -427,10 +429,15 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
       if (hasGenres) {
         for (const g of genresForSong(song)) {
           creditBucket(genreMeta, g.toLowerCase(), played, addedAtMs, local);
+          const genreId = genreIds.get(g.toLowerCase());
+          if (genreId) indexSong(song.id, genreId);
         }
       }
       if (hasDecades) {
-        creditBucket(decadeMeta, decadeKeyForYear(song.year), played, addedAtMs, local);
+        const decadeKey = decadeKeyForYear(song.year);
+        creditBucket(decadeMeta, decadeKey, played, addedAtMs, local);
+        const decadeId = decadeIds.get(decadeKey);
+        if (decadeId) indexSong(song.id, decadeId);
       }
     }
     credit(albumArtistKey, lastPlayedAtMs, addedAtMs, hasLocal);

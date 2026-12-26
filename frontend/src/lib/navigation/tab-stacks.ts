@@ -127,9 +127,10 @@ function lastIndexOfUrl(stack: TabEntry[], url: string): number {
 
 function capped(stack: TabEntry[]): TabEntry[] {
   // Keep the root: it is what the tab pops back to.
-  return stack.length > MAX_DEPTH
-    ? [stack[0], ...stack.slice(stack.length - MAX_DEPTH + 1)]
-    : stack;
+  if (stack.length <= MAX_DEPTH) return stack;
+  const kept = stack.slice(stack.length - MAX_DEPTH + 1);
+  // The same page twice in a row would make one Back do nothing.
+  return kept[0].url === stack[0].url ? kept : [stack[0], ...kept];
 }
 
 export type TabNav = {

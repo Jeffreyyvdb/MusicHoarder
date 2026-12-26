@@ -148,6 +148,16 @@ let receivedAt = $state(0);
 let devices = $state<PlaybackDevice[]>([]);
 /** A local play intent's claim is on its way (or failed to go and rides on the next report). */
 let claimPending = $state(false);
+/** Counts the claims, so an answer settles only the claim it is for. */
+let claimCount = 0;
+/** The session's version once this device's last claim was in: an older command is not for it. */
+let claimedVersion: number | null = null;
+/** Commands that came while a claim was on its way: its answer tells whether they are older. */
+let heldCommands: PlaybackCommandEvent[] = [];
+/** When the stream last began to connect: a snapshot can be as old as that. */
+let connectingSince = 0;
+/** The last version learned outside a snapshot, and when. */
+let learned: { version: number; at: number } | null = null;
 /**
  * What a command this tab sent is expected to do (pause, resume, a seek), shown until it lands or
  * fails — the other device's next heartbeat must not flip the button back for a second.
@@ -393,9 +403,18 @@ function announceTransfer(statusLine: string | null): void {
 
 // ── applying what the server says ─────────────────────────────────────────────
 
-function applySession(next: PlaybackSession | null, kind: 'snapshot' | 'session'): void {
+function applySession(
+  next: PlaybackSession | null,
+  kind: 'snapshot' | 'session',
+  askedAt = 0
+): void {
   if (kind === 'session') {
     if (!next || !shouldApplySession(next.version, lastVersion, 'session')) return;
+    learned = { version: next.version, at: monotonic() };
+  } else if (learned && learned.at > askedAt && (next?.version ?? 0) < learned.version) {
+    // Read before a claim whose answer came first. Only against what was learned since it was asked
+    // for: a restarted server may well count from a lower version.
+    return;
   }
   const isInitialSnapshot = kind === 'snapshot' && !hasSnapshot;
   const wasTransferring = transferringTo !== null;
@@ -459,7 +478,7 @@ function yieldCatalogPlayback(s: PlaybackSession): void {
 
 function onOverview(overview: PlaybackOverview): void {
   devices = overview.devices;
-  applySession(overview.session, 'snapshot');
+  applySession(overview.session, 'snapshot', connectingSince);
   if (!hasSnapshot) {
     hasSnapshot = true;
     releaseGate(decideRestore());
@@ -546,11 +565,12 @@ function settleCommands(): void {
 
 /** Catch up after a command went nowhere: the server's answer replaces the guesses. */
 async function resync(): Promise<void> {
+  const askedAt = monotonic();
   try {
     const overview = await fetchPlayback();
     if (!enabled) return;
     devices = overview.devices;
-    applySession(overview.session, 'snapshot');
+    applySession(overview.session, 'snapshot', askedAt);
   } catch (err) {
     if (featureOff(err)) disable();
   }
@@ -605,6 +625,7 @@ async function flushReport(): Promise<void> {
   expireClaim();
   const state = localPlayback.state();
   const claim = request.claim || claimPending;
+  const claimNumber = claimCount;
   let report: PlaybackStateReport;
   // Nothing loaded here: nothing to claim with. A share page's track (still playing after a soft
   // navigation into the app) streams through its share token — it is nobody's session.
@@ -633,8 +654,13 @@ async function flushReport(): Promise<void> {
   reportInFlight = true;
   try {
     const response = await reportPlaybackState(report);
-    // A newer claim queued meanwhile keeps the claim pending until it too has gone.
-    if (claim && !claimQueued()) claimPending = false;
+    // A newer claim made meanwhile stays pending until it too has gone. A report queued by the
+    // heartbeat for this same claim is an ordinary one now.
+    if (claim && claimNumber === claimCount) {
+      claimPending = false;
+      dropQueuedClaim();
+    }
+    if (claim) claimedVersion = response.session?.version ?? claimedVersion;
     handleStateResponse(response, claim);
   } catch (err) {
     if (featureOff(err)) {
@@ -648,6 +674,7 @@ async function flushReport(): Promise<void> {
   } finally {
     reportInFlight = false;
     if (queuedReport && enabled) armReport(REPORT_PROMPT_MS);
+    releaseHeldCommands();
   }
 }
 
@@ -655,9 +682,9 @@ function pauseSessionElsewhere(): void {
   if (mode === 'remote' && view?.isPlaying) command('pause');
 }
 
-/** Read through a function: TypeScript would otherwise keep the pre-`await` narrowing. */
-function claimQueued(): boolean {
-  return queuedReport?.claim ?? false;
+/** In a function: TypeScript would otherwise keep the pre-`await` narrowing. */
+function dropQueuedClaim(): void {
+  if (queuedReport) queuedReport = { ...queuedReport, claim: false };
 }
 
 function buildReport(
@@ -753,6 +780,7 @@ function handleStateResponse(response: PlaybackStateResponse, wasClaim: boolean)
 
 function claim(inResponseTo?: string): void {
   claimPending = true;
+  claimCount += 1;
   claimSince = Date.now();
   optimistic = null;
   rememberedSeekMs = null;
@@ -987,8 +1015,30 @@ function acknowledge(event: PlaybackCommandEvent): void {
   scheduleReport({ inResponseTo: event.commandId });
 }
 
+/** The commands that waited for a claim's answer: the older ones were for what played before it. */
+function releaseHeldCommands(): void {
+  const held = heldCommands;
+  heldCommands = [];
+  for (const event of held) {
+    if (claimPending) acknowledge(event);
+    else execute(event);
+  }
+}
+
 function execute(event: PlaybackCommandEvent): void {
   if (!enabled) return;
+  // Sent before a song was picked here, it was meant for the one that played then. A server that
+  // does not say which version it was sent at gets the command carried out, as before.
+  if (event.command !== 'transfer' && event.sessionVersion != null) {
+    if (claimPending && reportInFlight) {
+      heldCommands.push(event);
+      return;
+    }
+    if (claimPending || (claimedVersion !== null && event.sessionVersion < claimedVersion)) {
+      acknowledge(event);
+      return;
+    }
+  }
   switch (event.command) {
     case 'pause':
       localPlayback.pause();
@@ -1186,9 +1236,11 @@ function start(user: SessionUser | null | undefined): void {
   void tab.ready.then((id) => {
     if (identity !== tab || !enabled) return;
     deviceId = id;
+    connectingSince = monotonic();
     closeStream = openPlaybackStream(
       { deviceId: id, installId, name: deviceName, kind: deviceKind },
       {
+        onConnecting: () => (connectingSince = monotonic()),
         onSnapshot: onOverview,
         onSession: (s) => applySession(s, 'session'),
         onDevices: (list) => (devices = list),
@@ -1234,6 +1286,9 @@ function disable(): void {
   pending.clear();
   queuedReport = null;
   claimPending = false;
+  claimedVersion = null;
+  heldCommands = [];
+  learned = null;
   adopting = null;
   reachedSeq.clear();
   optimistic = null;

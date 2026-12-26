@@ -188,7 +188,8 @@
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey) {
-        const key = e.key.toLowerCase();
+        // With Shift or Alt these are the browser's own (its developer tools, for one).
+        const key = e.shiftKey || e.altKey ? null : e.key.toLowerCase();
         if (key === 'k') {
           e.preventDefault();
           commandPalette.toggle();
@@ -222,9 +223,9 @@
           break;
         case 'seekBackward':
         case 'seekForward': {
-          if (playerStore.currentSong == null) return;
+          const max = playerStore.duration;
+          if (playerStore.currentSong == null || !Number.isFinite(max) || max <= 0) return;
           e.preventDefault();
-          const max = Number.isFinite(playerStore.duration) ? Math.max(0, playerStore.duration) : 0;
           const delta = action === 'seekForward' ? SEEK_STEP_SECONDS : -SEEK_STEP_SECONDS;
           const target = Math.max(0, Math.min(max, playerStore.currentTime + delta));
           playerStore.seek(target);

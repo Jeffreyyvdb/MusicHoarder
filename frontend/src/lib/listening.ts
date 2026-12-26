@@ -172,13 +172,14 @@ export function activityBuckets(
   });
 }
 
+/** `bucketKey` is any bucket's key: lifetime buckets are years (`2024`) or months (`2024-03`). */
 export function activityBucketUnit(
   range: ListeningRange,
-  bucketCount: number
+  bucketKey: string | undefined
 ): 'day' | 'week' | 'month' | 'year' {
   if (range === '4w') return 'day';
   if (range === '6m') return 'week';
-  return range === '1y' || bucketCount > 6 ? 'month' : 'year';
+  return range === '1y' || bucketKey?.length !== 4 ? 'month' : 'year';
 }
 
 export type ClockArc = {
