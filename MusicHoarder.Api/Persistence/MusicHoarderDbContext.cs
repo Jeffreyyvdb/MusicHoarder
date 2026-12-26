@@ -357,6 +357,9 @@ public class MusicHoarderDbContext : DbContext
             entity.Property(e => e.Sha256).HasMaxLength(64);
             entity.HasIndex(e => e.Sha256).IsUnique();
             entity.HasIndex(e => e.StoragePath);
+            // UnmarkUndeletedAsync checks only purged rows whose disk removal has not been confirmed yet.
+            entity.HasIndex(e => e.PurgedAtUtc)
+                .HasFilter("\"PurgedAtUtc\" IS NOT NULL AND \"PurgeConfirmedAtUtc\" IS NULL");
             entity.Property(e => e.Container).HasMaxLength(16);
             entity.Property(e => e.Codec).HasMaxLength(128);
         });
@@ -444,6 +447,9 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasIndex(e => e.SongId).IsUnique();
             entity.HasIndex(e => new { e.FetchedAtUtc, e.Status });
+            // UnusedFiles anti-joins SongMusicVideos by FilePath to find shared video clips.
+            entity.HasIndex(e => e.FilePath)
+                .HasFilter("\"FilePath\" IS NOT NULL");
 
             entity.HasOne(e => e.Song)
                 .WithOne(s => s.MusicVideo)
@@ -758,6 +764,9 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => e.SpotifyTrackId).HasFilter("\"SpotifyTrackId\" IS NOT NULL");
             entity.HasIndex(e => e.DeezerTrackId).HasFilter("\"DeezerTrackId\" IS NOT NULL");
             entity.HasIndex(e => e.DownloadedSourceId).HasFilter("\"DownloadedSourceId\" IS NOT NULL");
+            // UnusedFiles anti-joins WishlistItems by DownloadedVideoFilePath for pending/live downloads.
+            entity.HasIndex(e => e.DownloadedVideoFilePath)
+                .HasFilter("\"DownloadedVideoFilePath\" IS NOT NULL");
             entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAtUtc });
             entity.HasIndex(e => new { e.OwnerUserId, e.UpdatedAtUtc });
 
