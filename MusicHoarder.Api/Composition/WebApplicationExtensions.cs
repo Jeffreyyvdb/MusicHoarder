@@ -45,6 +45,7 @@ public static class WebApplicationExtensions
         app.MapVersionEndpoints();
         app.MapEnrichmentEndpoints();
         app.MapDashboardEndpoints();
+        app.MapLibraryFoldersEndpoints();
         app.MapStorageEndpoints();
         app.MapHistoryEndpoints();
         app.MapBackgroundWorkEndpoints();
