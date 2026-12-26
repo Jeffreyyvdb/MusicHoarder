@@ -46,8 +46,17 @@ ThreadPool.SetMinThreads(minThreads, minThreads);
 builder.AddServiceDefaults();
 
 // The console sender prints live sign-in and invite links. They stay on the console, where the
-// owner of an instance without email delivery reads them, and never reach a telemetry backend.
+// owner of an instance without email delivery reads them, and never reach a telemetry backend or
+// the in-app diagnostics log buffer.
 builder.Logging.AddFilter<OpenTelemetryLoggerProvider>(typeof(ConsoleMagicLinkSender).FullName, LogLevel.None);
+
+var logRedactor = new LogRedactor(builder.Configuration);
+var logBuffer = new InMemoryLogBuffer(logRedactor);
+builder.Services.AddSingleton(logRedactor);
+builder.Services.AddSingleton(logBuffer);
+builder.Logging.AddProvider(new InMemoryLogBufferProvider(logBuffer));
+builder.Logging.AddFilter<InMemoryLogBufferProvider>(typeof(ConsoleMagicLinkSender).FullName, LogLevel.None);
+builder.Logging.AddFilter<InMemoryLogBufferProvider>("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None);
 
 builder.Services.AddMusicHoarderServices();
 
