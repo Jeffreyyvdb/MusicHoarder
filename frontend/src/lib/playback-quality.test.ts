@@ -160,6 +160,41 @@ describe('PlaybackSection SSR', () => {
     expect(body).toMatch(/aria-label="Decrease fallback pre-amp"[^>]*\bdisabled(?:="")?\b/);
     expect(body).toMatch(/aria-label="Increase fallback pre-amp"[^>]*\bdisabled(?:="")?\b/);
   });
+
+  it('renders vertical dB axis rail, 0 dB reference line, touch-none 44px sliders, Custom chip, and Undo button', () => {
+    playbackSettingsStore.setEqualizerEnabled(true);
+    playbackSettingsStore.setEqualizerBand(0, 4);
+    playbackSettingsStore.setEqualizerPreset('vocal');
+
+    const { body } = render(PlaybackSection);
+
+    // Vertical dB axis rail and 0 dB center guide line
+    expect(body).toContain('data-testid="eq-db-axis"');
+    expect(body).toContain('+12 dB');
+    expect(body).toContain('0 dB');
+    expect(body).toContain('-12 dB');
+    expect(body).toContain('data-testid="eq-zero-line"');
+
+    // Every equalizer range input includes touch-none and 44px (w-11) width for touch viewports
+    const rangeInputs = [...body.matchAll(/<input\b[^>]*type="range"[^>]*>/g)].map((m) => m[0]);
+    expect(rangeInputs).toHaveLength(10);
+    for (const input of rangeInputs) {
+      expect(input).toContain('touch-none');
+      expect(input).toContain('w-11');
+      expect(input).toContain('aria-label=');
+      expect(input).toContain('aria-valuetext=');
+    }
+
+    // Custom chip remains visible while Vocal is active because a non-flat custom curve exists
+    expect(body).toContain('>Custom</button>');
+    expect(body).not.toContain('>Undo</button>');
+
+    // Resetting reveals inline Undo action
+    playbackSettingsStore.resetEqualizer();
+    const { body: resetBody } = render(PlaybackSection);
+    expect(resetBody).toContain('>Undo</button>');
+    expect(resetBody).toContain('>Custom</button>');
+  });
 });
 
 describe('StreamingQualitySection SSR', () => {
