@@ -94,6 +94,7 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
                 if (update.LyricsAutoSyncEnabled.HasValue) row.LyricsAutoSyncEnabled = update.LyricsAutoSyncEnabled;
                 if (update.AutoDownloadMusicVideos.HasValue) row.AutoDownloadMusicVideos = update.AutoDownloadMusicVideos;
                 if (update.AutomaticExplicitUpgradesEnabled.HasValue) row.AutomaticExplicitUpgradesEnabled = update.AutomaticExplicitUpgradesEnabled;
+                if (update.TrackFileNameFormat.HasValue) row.TrackFileNameFormat = update.TrackFileNameFormat;
 
                 row.UpdatedAtUtc = DateTime.UtcNow;
             }
@@ -151,6 +152,7 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
             LyricsAutoSyncChosen: autoSync is not null,
             AutoDownloadMusicVideos: row?.AutoDownloadMusicVideos ?? defaults.AutoDownloadMusicVideos,
             AutomaticExplicitUpgradesEnabled: row?.AutomaticExplicitUpgradesEnabled ?? defaults.EnableAutomaticExplicitUpgrades,
+            TrackFileNameFormat: row?.TrackFileNameFormat ?? defaults.TrackFileNameFormat,
             UpdatedAtUtc: row?.UpdatedAtUtc);
     }
 }

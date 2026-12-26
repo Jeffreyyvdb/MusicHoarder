@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Library;
@@ -15,6 +16,20 @@ public interface IDestinationPathResolver
     /// the production resolver overrides this to honour the elected identity.
     /// </summary>
     string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity) => ResolvePath(song);
+
+    /// <summary>
+    /// The song's path with its file named in <paramref name="format"/>. The overloads without a format
+    /// always number the file: whoever writes or lists library files passes the format from
+    /// <see cref="Settings.EffectiveSettings.TrackFileNameFormat"/>.
+    /// </summary>
+    string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity, TrackFileNameFormat format)
+        => Path.Combine(Path.GetDirectoryName(ResolvePath(song, albumIdentity)) ?? string.Empty, ResolveFileName(song, format));
+
+    /// <summary>
+    /// The song's file name in <paramref name="format"/>. Defaults to the
+    /// name in <see cref="ResolvePath(SongMetadata)"/> (a single format) for test doubles.
+    /// </summary>
+    string ResolveFileName(SongMetadata song, TrackFileNameFormat format) => Path.GetFileName(ResolvePath(song));
 
     /// <summary>
     /// Resolves the path the pre-reconciliation builder would have written for this song, used to

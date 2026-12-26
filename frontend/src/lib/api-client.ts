@@ -84,7 +84,8 @@ import {
   fetchSettings,
   type SettingsLyricsTranscriptionView,
   type SettingsProvidersView,
-  type SettingsResponse
+  type SettingsResponse,
+  type TrackFileNameFormat
 } from '#lib/api/settings.ts';
 import {
   albumKeyForSong,
@@ -3302,6 +3303,7 @@ export interface SettingsUpdateRequest {
     automaticExplicitUpgrades?: boolean;
   };
   lyricsTranscription?: { autoSync?: boolean };
+  libraryOutput?: { trackFileNameFormat?: TrackFileNameFormat };
 }
 
 export async function updateSettings(update: SettingsUpdateRequest): Promise<void> {

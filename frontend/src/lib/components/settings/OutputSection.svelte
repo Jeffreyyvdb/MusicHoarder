@@ -12,6 +12,7 @@
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
   import SettingsFailedBanner from '#lib/components/settings/SettingsFailedBanner.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
+  import TrackFileNamesCard from '#lib/components/settings/TrackFileNamesCard.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -208,11 +209,10 @@
   {#snippet outputFooter()}
     <p>
       Where your organized music library is saved after tracks are matched and tagged, arranged by
-      artist, album, and track number.
+      artist and album.
     </p>
     <p class="mt-1">
       This folder is managed by the server administrator and requires a server restart to change.
-      Custom folder and filename layouts are coming.
     </p>
   {/snippet}
 
@@ -225,6 +225,10 @@
       </span>
     </GroupedList.Row>
   </GroupedList.Section>
+
+  {#if settingsState.settings?.libraryOutput}
+    <TrackFileNamesCard {settingsState} saved={settingsState.settings.libraryOutput} />
+  {/if}
 
   <!-- An API too old to report the setting would ignore the switch, so it is not offered there. -->
   {#if offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}

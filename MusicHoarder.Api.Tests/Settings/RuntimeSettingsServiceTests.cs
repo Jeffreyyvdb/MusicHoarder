@@ -114,11 +114,27 @@ public class RuntimeSettingsServiceTests
         Assert.False((await disabledByDefault.GetAsync()).AutomaticExplicitUpgradesEnabled);
     }
 
+    [Fact]
+    public async Task TrackFileNameFormat_FollowsTheConfiguredValueUntilTheRowSaysOtherwise()
+    {
+        var db = NewContext();
+        var service = CreateService(db, qualityEnabledDefault: true, trackFileNameFormatConfigured: TrackFileNameFormat.TitleOnly);
+
+        Assert.Equal(TrackFileNameFormat.TitleOnly, (await service.GetAsync()).TrackFileNameFormat);
+
+        await service.UpdateAsync(new RuntimeSettingsUpdate { TrackFileNameFormat = TrackFileNameFormat.Numbered });
+        // Saving another setting leaves it alone.
+        await service.UpdateAsync(new RuntimeSettingsUpdate { AutoDownloadWishlist = true });
+
+        Assert.Equal(TrackFileNameFormat.Numbered, (await service.GetAsync()).TrackFileNameFormat);
+    }
+
     // --- helpers ---
 
     private static RuntimeSettingsService CreateService(
         MusicHoarderDbContext db, bool qualityEnabledDefault, bool? autoSyncConfigured = null,
-        bool autoDownloadMusicVideosConfigured = false, bool automaticExplicitUpgradesConfigured = true) =>
+        bool autoDownloadMusicVideosConfigured = false, bool automaticExplicitUpgradesConfigured = true,
+        TrackFileNameFormat trackFileNameFormatConfigured = TrackFileNameFormat.Numbered) =>
         new(new FixedScopeFactory(db),
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
@@ -126,6 +142,7 @@ public class RuntimeSettingsServiceTests
                 DestinationDirectory = "/dst",
                 AutoDownloadMusicVideos = autoDownloadMusicVideosConfigured,
                 EnableAutomaticExplicitUpgrades = automaticExplicitUpgradesConfigured,
+                TrackFileNameFormat = trackFileNameFormatConfigured,
             }),
             new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }),
             new ProviderRegistry(new FixedScopeFactory(db),

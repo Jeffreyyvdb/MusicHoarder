@@ -43,6 +43,7 @@ public sealed class LibraryManifestWriter(
     IAlbumIdentityReconciler albumIdentities,
     IOwnerLookupService owner,
     IOptions<MusicEnricherOptions> options,
+    Settings.IRuntimeSettingsService runtimeSettings,
     ILogger<LibraryManifestWriter> logger)
 {
     public const string Header = "# musichoarder library manifest v1: organized-path<TAB>library|content<TAB>source-path";
@@ -51,7 +52,7 @@ public sealed class LibraryManifestWriter(
 
     /// <summary>
     /// Every song column <see cref="BuildAsync"/>, <see cref="IdentityOf"/>, <see cref="EntryFor"/>,
-    /// and <see cref="IDestinationPathResolver.ResolvePath(SongMetadata, AlbumIdentity?)"/> read.
+    /// and <see cref="IDestinationPathResolver.ResolvePath(SongMetadata, AlbumIdentity?, TrackFileNameFormat)"/> read.
     /// Loading only these keeps the hourly hosted-mode manifest pass off TOASTed fingerprints, lyrics,
     /// and metadata JSON.
     /// </summary>
@@ -77,6 +78,7 @@ public sealed class LibraryManifestWriter(
     public async Task<IReadOnlyList<LibraryManifestEntry>> BuildAsync(CancellationToken ct)
     {
         var opts = options.Value;
+        var fileNameFormat = (await runtimeSettings.GetAsync(ct)).TrackFileNameFormat;
         var destination = IndexService.NormalizeRootPrefix(opts.DestinationDirectory);
         var store = string.IsNullOrWhiteSpace(opts.ResolvedContentStoreDirectory)
             ? null
@@ -118,7 +120,7 @@ public sealed class LibraryManifestWriter(
                 && assetPaths.TryGetValue(assetId, out var path)
                 ? path
                 : null;
-            var entry = EntryFor(song, storedAssetPath, destination, store, IdentityOf(song, identities));
+            var entry = EntryFor(song, storedAssetPath, destination, store, IdentityOf(song, identities), fileNameFormat);
             if (entry is null)
                 continue;
             entries.Add(entry with { OrganizedPath = Unique(entry.OrganizedPath, song.Id, taken) });
@@ -152,7 +154,7 @@ public sealed class LibraryManifestWriter(
         return AlbumGroupKey.For(song) is { } key && identities.TryGetValue(key, out var identity) ? identity : null;
     }
 
-    private LibraryManifestEntry? EntryFor(SongMetadata song, string? storedAssetPath, string destination, string? store, AlbumIdentity? identity)
+    private LibraryManifestEntry? EntryFor(SongMetadata song, string? storedAssetPath, string destination, string? store, AlbumIdentity? identity, TrackFileNameFormat fileNameFormat)
     {
         var copy = Normalize(song.DestinationPath);
         if (copy is not null && copy.StartsWith(destination, StringComparison.Ordinal))
@@ -165,7 +167,7 @@ public sealed class LibraryManifestWriter(
         if (store is null || stored is null || !stored.StartsWith(store, StringComparison.Ordinal))
             return null;
 
-        var organized = Normalize(paths.ResolvePath(song, identity))!;
+        var organized = Normalize(paths.ResolvePath(song, identity, fileNameFormat))!;
         if (!organized.StartsWith(destination, StringComparison.Ordinal))
             return null;
         organized = organized[destination.Length..];

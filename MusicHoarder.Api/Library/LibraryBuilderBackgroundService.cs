@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Pipeline;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,9 @@ public class LibraryBuilderBackgroundService(
     // MinValue so the first idle poll after boot heals immediately — that's what picks up albums
     // that were split by builds pre-dating the safeguard.
     private DateTime _lastHealUtc = DateTime.MinValue;
+
+    // The settings the built files were last renamed for. Null until the first check of this process.
+    private (TrackFileNameFormat Format, DateTime? SavedAtUtc)? _renamedFor;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -77,7 +81,7 @@ public class LibraryBuilderBackgroundService(
                 // 2. Auto-poll: check if there is pending work.
                 var pendingCount = await CountPendingAsync(stoppingToken);
 
-                if (pendingCount == 0)
+                if (pendingCount == 0 && !await RenamesDueAsync(stoppingToken))
                 {
                     // Fully built, nothing pending — the run-start heal below would never be
                     // reached, so legacy split albums (all rows Done) would persist forever.
@@ -110,6 +114,12 @@ public class LibraryBuilderBackgroundService(
 
                 logger.LogInformation("Starting library build run {RunId}", jobId);
 
+                // Before any build: until then a build could take the name of a file whose move was cut off,
+                // or a name that a file in the old format is about to give up. A failure ends the run.
+                await RecoverRenamesAsync(ct);
+                if (await RenamesDueAsync(ct))
+                    await RenameFilesAsync(ct);
+
                 // Credit repair first: a repaired album artist moves the song into another logical
                 // album, so the split heal below must see it this pass or the moved row is corrected —
                 // and re-tagged — a second time next run.
@@ -136,6 +146,10 @@ public class LibraryBuilderBackgroundService(
                     for (var i = 0; i < result.Done; i++) progressTracker.IncrementBuilt();
                     for (var i = 0; i < result.Failed; i++) progressTracker.IncrementFailed();
                 }
+
+                // Again, for the files this run rebuilt under their old name and the names it gave up.
+                if (!ct.IsCancellationRequested)
+                    await RenameFilesAsync(ct);
 
                 progressTracker.CompleteRun(jobId);
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
@@ -253,6 +267,67 @@ public class LibraryBuilderBackgroundService(
         {
             logger.LogError(ex, "Split-album self-heal failed; continuing without it");
             return null;
+        }
+    }
+
+    private async Task RecoverRenamesAsync(CancellationToken ct)
+    {
+        using var scope = scopeFactory.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>().RecoverAsync(ct);
+    }
+
+    // Whether the settings changed since the last renames and some file still has the other format's name.
+    // The save time counts too: a format changed and changed back during a batch left files behind.
+    private async Task<bool> RenamesDueAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var settings = await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsService>().GetAsync(ct);
+            var wanted = (settings.TrackFileNameFormat, settings.UpdatedAtUtc);
+            if (_renamedFor == wanted)
+                return false;
+            if (await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>().HasWorkAsync(settings.TrackFileNameFormat, ct))
+                return true;
+
+            _renamedFor = wanted;
+            return false;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not check library files for the configured file name format");
+            return false;
+        }
+    }
+
+    // A failure never stops the build: the old names still work, and the next run tries again.
+    private async Task RenameFilesAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var settings = await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsService>().GetAsync(ct);
+            _renamedFor = (settings.TrackFileNameFormat, settings.UpdatedAtUtc);
+            var renamed = await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>()
+                .RenameAsync(settings.TrackFileNameFormat, ct);
+            if (renamed > 0)
+            {
+                logger.LogInformation(
+                    "Renamed {Count} library files to the {Format} file name format", renamed, settings.TrackFileNameFormat);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _renamedFor = null;
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not rename library files to the configured file name format");
         }
     }
 
