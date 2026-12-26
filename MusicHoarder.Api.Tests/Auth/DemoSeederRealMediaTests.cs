@@ -263,8 +263,8 @@ public class DemoSeederRealMediaTests : IDisposable
             .BuildServiceProvider();
         var svc = new DemoSeederHostedService(
             services.GetRequiredService<IServiceScopeFactory>(),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
-            new TestOptionsMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<DemoSeederHostedService>.Instance);
 
         return (svc, () => new MusicHoarderDbContext(options));
@@ -316,13 +316,6 @@ public class DemoSeederRealMediaTests : IDisposable
     {
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default) =>
             Task.FromResult<LyricsResult?>(null);
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
     // Records what the heal asked the destination cleaner to delete; never touches the disk.

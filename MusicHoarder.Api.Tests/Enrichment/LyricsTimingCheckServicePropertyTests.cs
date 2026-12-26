@@ -124,13 +124,13 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
     private static LyricsTimingCheckService NewService(MusicHoarderDbContext db, ClipRecorder transcriber, LyricsTimingOptions opts)
     {
         opts.EnableAutoSync ??= true;
-        var monitor = new StaticOptionsMonitor<LyricsTimingOptions>(opts);
+        var monitor = new MutableOptionsMonitor<LyricsTimingOptions>(opts);
         var budget = TestBudget.Over(db, opts);
         var probe = new LyricsTimingProbe(transcriber, budget, monitor, NullLogger<LyricsTimingProbe>.Instance);
         var runtimeSettings = new RuntimeSettingsService(
             new FixedScopeFactory(db),
-            new StaticOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst" }),
-            new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst" }),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
             monitor);
         return new LyricsTimingCheckService(
             new FixedScopeFactory(db), probe, transcriber, budget, runtimeSettings, monitor,

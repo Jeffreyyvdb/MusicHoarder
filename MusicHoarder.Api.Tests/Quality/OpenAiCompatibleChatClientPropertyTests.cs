@@ -48,7 +48,7 @@ public class OpenAiCompatibleChatClientPropertyTests
     private static OpenAiCompatibleChatClient Client(string body) =>
         new(
             new HttpClient(new FixedHandler(body)),
-            new FixedOptions(new QualityGradingOptions
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
             {
                 Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1", Model = "m",
             }),
@@ -61,12 +61,5 @@ public class OpenAiCompatibleChatClientPropertyTests
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json"),
             });
-    }
-
-    private sealed class FixedOptions(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
     }
 }

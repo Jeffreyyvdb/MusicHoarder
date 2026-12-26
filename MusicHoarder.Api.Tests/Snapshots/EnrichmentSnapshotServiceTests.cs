@@ -176,8 +176,8 @@ public class EnrichmentSnapshotServiceTests
     internal static EnrichmentSnapshotService CreateService(
         MusicHoarderDbContext db, MusicEnricherOptions? enricherOptions = null) =>
         new(db,
-            new Monitor<MusicEnricherOptions>(enricherOptions ?? new MusicEnricherOptions()),
-            new Monitor<QualityGradingOptions>(new QualityGradingOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricherOptions ?? new MusicEnricherOptions()),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
             NullLogger<EnrichmentSnapshotService>.Instance);
 
     private static int _seq;
@@ -217,12 +217,5 @@ public class EnrichmentSnapshotServiceTests
             Verdict = verdict,
             GradedAtUtc = DateTime.UtcNow,
         });
-    }
-
-    private sealed class Monitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

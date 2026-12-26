@@ -151,8 +151,8 @@ public class NavidromeLikeReconcilerPostgresTests
         var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
         return new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(nav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<NavidromeOptions>(nav),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
     }
 
@@ -195,12 +195,5 @@ public class NavidromeLikeReconcilerPostgresTests
             foreach (var id in songIds) Starred.Remove(id);
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

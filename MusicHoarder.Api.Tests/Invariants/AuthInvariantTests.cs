@@ -417,7 +417,7 @@ public class AuthInvariantTests
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
             new HostEnv(),
-            new Monitor<AuthOptions>(new AuthOptions { SessionLifetimeDays = 30, DemoSessionLimit = demoSessionLimit }),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions { SessionLifetimeDays = 30, DemoSessionLimit = demoSessionLimit }),
             NullLogger<AuthService>.Instance);
         return (auth, () => new MusicHoarderDbContext(options));
     }
@@ -428,12 +428,5 @@ public class AuthInvariantTests
         public string ApplicationName { get; set; } = "tests";
         public string ContentRootPath { get; set; } = "/";
         public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-    }
-
-    private sealed class Monitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

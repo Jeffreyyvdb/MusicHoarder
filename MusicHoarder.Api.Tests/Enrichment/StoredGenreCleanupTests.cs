@@ -18,7 +18,7 @@ public sealed class StoredGenreCleanupTests
     public async Task Removes_the_labels_that_are_no_genre_and_keeps_what_the_user_typed()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
-        var interceptor = new RebuildOnMetadataChangeInterceptor(new FixedOptions(new() { AutoStartPipeline = true }));
+        var interceptor = new RebuildOnMetadataChangeInterceptor(new MutableOptionsMonitor<MusicEnricherOptions>(new() { AutoStartPipeline = true }));
 
         var mixed = Song(1, Junk, answer: Junk);
         // Its answer is gone; the change log still says where the label came from.
@@ -123,11 +123,4 @@ public sealed class StoredGenreCleanupTests
             },
         ],
     };
-
-    private sealed class FixedOptions(MusicEnricherOptions value) : IOptionsMonitor<MusicEnricherOptions>
-    {
-        public MusicEnricherOptions CurrentValue => value;
-        public MusicEnricherOptions Get(string? name) => value;
-        public IDisposable? OnChange(Action<MusicEnricherOptions, string?> listener) => null;
-    }
 }

@@ -399,7 +399,7 @@ public class TrackSyncProcessorTests : IDisposable
         UpdatedAtUtc = DateTime.UtcNow,
     };
 
-    private static SyncOptions PushOptions() => new()
+    internal static SyncOptions PushOptions() => new()
     {
         Mode = SyncMode.Push,
         ApiKey = new string('k', 40),
@@ -429,14 +429,7 @@ public class TrackSyncProcessorTests : IDisposable
     }
 
     private static IOptionsMonitor<SyncOptions> StaticOptions(SyncOptions value) =>
-        new StaticOptionsMonitor<SyncOptions>(value);
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
+        new MutableOptionsMonitor<SyncOptions>(value);
 
     private sealed class FakePushClient : ISyncPushClient
     {

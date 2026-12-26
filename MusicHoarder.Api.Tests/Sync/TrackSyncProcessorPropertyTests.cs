@@ -41,7 +41,7 @@ public class TrackSyncProcessorPropertyTests
                     db.SaveChanges();
 
                     new TrackSyncProcessor(db, new FakeRemote(remote), new OwnerLookupService(),
-                            new StaticOptionsMonitor(), NullLogger<TrackSyncProcessor>.Instance)
+                            new MutableOptionsMonitor<SyncOptions>(TrackSyncProcessorTests.PushOptions()), NullLogger<TrackSyncProcessor>.Instance)
                         .ProcessSongAsync(1, default).GetAwaiter().GetResult();
 
                     using var verify = new MusicHoarderDbContext(options);
@@ -93,20 +93,5 @@ public class TrackSyncProcessorPropertyTests
 
         public Task<SyncLikeResponse?> PushLikeAsync(SyncLikeRequest request, CancellationToken ct)
             => Task.FromResult<SyncLikeResponse?>(new SyncLikeResponse(Matched: true, SongId: 7));
-    }
-
-    private sealed class StaticOptionsMonitor : IOptionsMonitor<SyncOptions>
-    {
-        public SyncOptions CurrentValue { get; } = new()
-        {
-            Mode = SyncMode.Push,
-            ApiKey = new string('k', 40),
-            RemoteBaseUrl = "https://public.example",
-            MaxAttempts = 8,
-            RetryBaseDelaySeconds = 30,
-        };
-
-        public SyncOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<SyncOptions, string?> listener) => null;
     }
 }

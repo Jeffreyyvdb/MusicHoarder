@@ -95,7 +95,7 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
 
     private static LyricsTranscriptionService Wire(HttpMessageHandler provider)
     {
-        var options = new StaticOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
+        var options = new MutableOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
         {
             BaseUrl = "http://stt.test/v1",
             ApiKey = "test-key",
@@ -106,7 +106,7 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
             null!,
             new LlmLyricsAligner(
                 new HttpClient(provider),
-                new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
+                new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
                 options,
                 NullLogger<LlmLyricsAligner>.Instance),
             new LyricsTranscriptionRateLimiter(options, NullLogger<LyricsTranscriptionRateLimiter>.Instance),

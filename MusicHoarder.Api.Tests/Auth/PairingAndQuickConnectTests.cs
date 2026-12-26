@@ -321,7 +321,7 @@ public class PairingAndQuickConnectTests
             sp.GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
             new TestHostEnvironment("Development"),
-            new TestOptionsMonitor<AuthOptions>(authOptions),
+            new MutableOptionsMonitor<AuthOptions>(authOptions),
             NullLogger<AuthService>.Instance);
 
         return (auth, () => new MusicHoarderDbContext(options));
@@ -333,12 +333,5 @@ public class PairingAndQuickConnectTests
         public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
         public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

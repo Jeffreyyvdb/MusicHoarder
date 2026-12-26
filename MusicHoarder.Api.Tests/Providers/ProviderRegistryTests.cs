@@ -152,14 +152,14 @@ public class ProviderRegistryTests
         var registry = CreateRegistry(dbName, descriptors);
         var runtimeSettings = new RuntimeSettingsService(
             new DbNameScopeFactory(dbName),
-            new StaticOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
                 EnableDeezerProvider = true,
             }),
-            new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = true }),
-            new StaticOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions()),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = true }),
+            new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions()),
             registry);
 
         // Registry honors legacy RuntimeSettings overrides immediately.
@@ -864,13 +864,6 @@ public class ProviderRegistryTests
         bool defaultEnabled,
         bool supportsOrdering = true) =>
         new(id, category, name, $"{name} description", () => priority, () => defaultEnabled, supportsOrdering);
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 
     private sealed class DbNameScopeFactory(string dbName) : IServiceScopeFactory
     {

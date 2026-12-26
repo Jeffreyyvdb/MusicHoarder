@@ -555,7 +555,7 @@ public class QualityAggregationPostgresTests
     };
 
     private static IOptionsMonitor<QualityGradingOptions> Opts(string model = CurrentModel, string apiKey = "") =>
-        new TestOptionsMonitor(new QualityGradingOptions
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
         {
             Model = model,
             ApiKey = apiKey,
@@ -566,13 +566,6 @@ public class QualityAggregationPostgresTests
     {
         var value = ((IValueHttpResult)result).Value!;
         return JsonSerializer.SerializeToNode(value, value.GetType(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
-    }
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
     }
 
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider

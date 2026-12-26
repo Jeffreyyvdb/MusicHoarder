@@ -12,13 +12,6 @@ public class SyncApiKeyFilterLockoutTests
 {
     private const string Key = "dummy-sync-key-0123456789-abcdefghijklmnopqrstuvwxyz";
 
-    private sealed class Monitor(SyncOptions o) : IOptionsMonitor<SyncOptions>
-    {
-        public SyncOptions CurrentValue => o;
-        public SyncOptions Get(string? name) => o;
-        public IDisposable? OnChange(Action<SyncOptions, string?> listener) => null;
-    }
-
     private static async Task<int> CallAsync(SyncApiKeyFilter filter, string ip, string key)
     {
         var http = new DefaultHttpContext();
@@ -34,7 +27,7 @@ public class SyncApiKeyFilterLockoutTests
     {
         var opts = new SyncOptions { Mode = SyncMode.Receive, ApiKey = Key, SyncedSourceDirectory = "/dummy/synced" };
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var filter = new SyncApiKeyFilter(new Monitor(opts), cache, NullLogger<SyncApiKeyFilter>.Instance);
+        var filter = new SyncApiKeyFilter(new MutableOptionsMonitor<SyncOptions>(opts), cache, NullLogger<SyncApiKeyFilter>.Instance);
 
         for (var i = 0; i < 12; i++)
             await CallAsync(filter, "10.0.0.2", "wrong-" + i);

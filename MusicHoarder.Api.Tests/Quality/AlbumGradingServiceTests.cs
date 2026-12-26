@@ -205,7 +205,7 @@ public class AlbumGradingServiceTests
         });
         return new AlbumGradingService(
             new SimpleScopeFactory(db), client, new AlbumGradingDossierFactory(), new StubOwnerLookup(),
-            enricher, new TestOptionsMonitor(new QualityGradingOptions { Model = "test/model" }),
+            enricher, new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = "test/model" }),
             NullLogger<AlbumGradingService>.Instance);
     }
 
@@ -597,13 +597,6 @@ public class AlbumGradingServiceTests
     private sealed class StubOwnerLookup : IOwnerLookupService
     {
         public Guid OwnerUserId => WellKnownUsers.OwnerId;
-    }
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
     }
 
     private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory

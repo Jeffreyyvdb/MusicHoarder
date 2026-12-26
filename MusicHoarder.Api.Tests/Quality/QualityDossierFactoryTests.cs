@@ -21,14 +21,7 @@ public class QualityDossierFactoryTests
     }
 
     private static IOptionsMonitor<QualityGradingOptions> Opts(QualityGradingOptions? value = null) =>
-        new TestOptionsMonitor(value ?? new QualityGradingOptions());
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
+        new MutableOptionsMonitor<QualityGradingOptions>(value ?? new QualityGradingOptions());
 
     private static SongMetadata BaseSong() => new()
     {

@@ -15,7 +15,7 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 public class LyricsTranscriptionRateLimiterTests
 {
     private static LyricsTranscriptionRateLimiter New(LyricsTranscriptionOptions opts) =>
-        new(new StaticOptionsMonitor<LyricsTranscriptionOptions>(opts),
+        new(new MutableOptionsMonitor<LyricsTranscriptionOptions>(opts),
             NullLogger<LyricsTranscriptionRateLimiter>.Instance);
 
     [Fact]

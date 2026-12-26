@@ -150,8 +150,8 @@ public class NavidromeLikeReconcilerTests
         var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(bobNav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<NavidromeOptions>(bobNav),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         await reconciler.ReconcileAllAsync(default);
@@ -200,7 +200,7 @@ public class NavidromeLikeReconcilerTests
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
             navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         var summary = await reconciler.ReconcileAllAsync(default);
@@ -247,7 +247,7 @@ public class NavidromeLikeReconcilerTests
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
             navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         var summary = await reconciler.ReconcileAllAsync(default);
@@ -293,7 +293,7 @@ public class NavidromeLikeReconcilerTests
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
             navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         await reconciler.PushSongAsync(1, default);
@@ -336,7 +336,7 @@ public class NavidromeLikeReconcilerTests
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
             navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         await reconciler.PushSongAsync(1, default);
@@ -382,7 +382,7 @@ public class NavidromeLikeReconcilerTests
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
             navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         await reconciler.PushSongAsync(1, default);
@@ -520,8 +520,8 @@ public class NavidromeLikeReconcilerTests
         var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(nav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<NavidromeOptions>(nav),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         var summary = await reconciler.ReconcileAllAsync(default);
@@ -578,7 +578,7 @@ public class NavidromeLikeReconcilerTests
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
             navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         var summary = await reconciler.ReconcileAllAsync(default);
@@ -637,8 +637,8 @@ public class NavidromeLikeReconcilerTests
         var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
         var reconciler = new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(bobNav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<NavidromeOptions>(bobNav),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
 
         await reconciler.ReconcileAllAsync(default);
@@ -699,8 +699,8 @@ public class NavidromeLikeReconcilerTests
         var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
         return new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(nav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<NavidromeOptions>(nav),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
     }
 
@@ -847,12 +847,5 @@ public class NavidromeLikeReconcilerTests
             }
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

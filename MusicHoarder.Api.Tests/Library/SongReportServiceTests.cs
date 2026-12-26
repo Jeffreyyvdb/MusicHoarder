@@ -202,7 +202,7 @@ public class SongReportServiceTests
             fs,
             new LibraryDestinationCleaner(fs),
             options,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()),
             new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
             TestReplacedState.For(db),
             NullLogger<SongReportService>.Instance);
@@ -227,11 +227,4 @@ public class SongReportServiceTests
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options);
-
-    private sealed class StaticOptionsMonitor<T>(T value) : Microsoft.Extensions.Options.IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 }

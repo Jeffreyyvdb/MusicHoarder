@@ -129,9 +129,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         // The two mirrors, switched on, offered the member's built songs as a build and a like offer them.
         var navidrome = new NavidromeLikeSyncChannel();
         var sync = new TrackSyncChannel();
-        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new StaticOptionsMonitor<NavidromeOptions>(
+        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new MutableOptionsMonitor<NavidromeOptions>(
             new NavidromeOptions { Enabled = true, BaseUrl = "https://navidrome.example", Username = "owner", Password = "secret" }));
-        var syncEnqueuer = new TrackSyncEnqueuer(sync, new StaticOptionsMonitor<SyncOptions>(
+        var syncEnqueuer = new TrackSyncEnqueuer(sync, new MutableOptionsMonitor<SyncOptions>(
             new SyncOptions { Mode = SyncMode.Push, RemoteBaseUrl = "https://remote.example", ApiKey = "key" }));
         foreach (var item in items)
         {
@@ -279,9 +279,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Empty(Directory.EnumerateFileSystemEntries(Destination));
         var navidrome = new NavidromeLikeSyncChannel();
         var sync = new TrackSyncChannel();
-        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new StaticOptionsMonitor<NavidromeOptions>(
+        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new MutableOptionsMonitor<NavidromeOptions>(
             new NavidromeOptions { Enabled = true, BaseUrl = "https://navidrome.example", Username = "owner", Password = "secret" }));
-        var syncEnqueuer = new TrackSyncEnqueuer(sync, new StaticOptionsMonitor<SyncOptions>(
+        var syncEnqueuer = new TrackSyncEnqueuer(sync, new MutableOptionsMonitor<SyncOptions>(
             new SyncOptions { Mode = SyncMode.Push, RemoteBaseUrl = "https://remote.example", ApiKey = "key" }));
         foreach (var row in rows)
         {
@@ -1449,13 +1449,13 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         => new(
             db, new JobManager(), new TestOwnerLookupService(), new MusicVideoChannel(),
             new LibraryDestinationCleaner(new FileSystem()),
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
             NullLogger<UpgradeMergeService>.Instance);
 
     internal static SongReportService ReportService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
         => new(
             db, new FileSystem(), new LibraryDestinationCleaner(new FileSystem()), options,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),
             TestReplacedState.For(db), NullLogger<SongReportService>.Instance);
 
     private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, IOptions<MusicEnricherOptions> options)
@@ -1640,12 +1640,5 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default) =>
             Task.FromResult(FpcalcOutcome.Failure("tag-only scans never fingerprint"));
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

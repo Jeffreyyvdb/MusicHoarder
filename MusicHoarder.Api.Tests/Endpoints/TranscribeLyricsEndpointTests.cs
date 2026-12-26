@@ -417,7 +417,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         song.DurationSeconds = 10;
         await db.SaveChangesAsync();
         var verifyResult = await SongsEndpoints.VerifyLyricsTiming(
-            song.Id, db, probe: null!, new StaticOptionsMonitor<MusicHoarder.Api.Options.LyricsTimingOptions>(new MusicHoarder.Api.Options.LyricsTimingOptions { EnableAiProbe = true }), CancellationToken.None);
+            song.Id, db, probe: null!, new MutableOptionsMonitor<MusicHoarder.Api.Options.LyricsTimingOptions>(new MusicHoarder.Api.Options.LyricsTimingOptions { EnableAiProbe = true }), CancellationToken.None);
         Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(verifyResult).StatusCode);
         var verifyBody = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(verifyResult).Value);
         Assert.False(verifyBody.GetProperty("UsedAi").GetBoolean());

@@ -107,8 +107,8 @@ public class OpenRouterDecisionsClientTests
     public void Is_off_without_the_quality_grading_key()
     {
         var client = new OpenRouterDecisionsClient(new HttpClient(),
-            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions()),
-            new TrialTestKit.Monitor<QualityGradingOptions>(new QualityGradingOptions { ApiKey = "" }),
+            new MutableOptionsMonitor<JevGradingOptions>(new JevGradingOptions()),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { ApiKey = "" }),
             NullLogger<OpenRouterDecisionsClient>.Instance);
 
         Assert.False(client.IsConfigured);
@@ -134,7 +134,7 @@ public class OpenRouterDecisionsClientTests
 
     private static OpenRouterDecisionsClient Create(HttpMessageHandler handler) => new(
         new HttpClient(handler),
-        new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { MaxRetries = 2 }),
-        new TrialTestKit.Monitor<QualityGradingOptions>(new QualityGradingOptions { ApiKey = "sk-test" }),
+        new MutableOptionsMonitor<JevGradingOptions>(new JevGradingOptions { MaxRetries = 2 }),
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { ApiKey = "sk-test" }),
         NullLogger<OpenRouterDecisionsClient>.Instance);
 }

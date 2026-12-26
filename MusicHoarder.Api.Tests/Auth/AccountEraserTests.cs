@@ -711,7 +711,7 @@ public sealed class AccountEraserTests : IAsyncLifetime
 
     private static string ErasePath => $"/api/people/{TestUsers.FriendId}/erase";
 
-    private static StaticOptionsMonitor<AuthOptions> Settings { get; } = new(new AuthOptions
+    private static MutableOptionsMonitor<AuthOptions> Settings { get; } = new(new AuthOptions
     {
         OwnerEmail = "owner@test.local", DemoUserEmail = "demo@test.local", SessionLifetimeDays = 30,
     });

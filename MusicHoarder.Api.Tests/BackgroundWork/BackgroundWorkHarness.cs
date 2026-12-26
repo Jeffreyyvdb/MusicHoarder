@@ -46,11 +46,11 @@ internal sealed class BackgroundWorkHarness : IDisposable
         services.AddLogging();
         services.AddSingleton(clock);
         services.AddSingleton(Status);
-        services.AddSingleton<IOptionsMonitor<LyricsTimingOptions>>(new FixedMonitor<LyricsTimingOptions>(Lyrics));
-        services.AddSingleton<IOptionsMonitor<LyricsTranscriptionOptions>>(new FixedMonitor<LyricsTranscriptionOptions>(Transcription));
-        services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(new FixedMonitor<MusicEnricherOptions>(Enricher));
-        services.AddSingleton<IOptionsMonitor<SyncOptions>>(new FixedMonitor<SyncOptions>(Sync));
-        services.AddSingleton<IOptionsMonitor<QualityGradingOptions>>(new FixedMonitor<QualityGradingOptions>(Grading));
+        services.AddSingleton<IOptionsMonitor<LyricsTimingOptions>>(new MutableOptionsMonitor<LyricsTimingOptions>(Lyrics));
+        services.AddSingleton<IOptionsMonitor<LyricsTranscriptionOptions>>(new MutableOptionsMonitor<LyricsTranscriptionOptions>(Transcription));
+        services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(new MutableOptionsMonitor<MusicEnricherOptions>(Enricher));
+        services.AddSingleton<IOptionsMonitor<SyncOptions>>(new MutableOptionsMonitor<SyncOptions>(Sync));
+        services.AddSingleton<IOptionsMonitor<QualityGradingOptions>>(new MutableOptionsMonitor<QualityGradingOptions>(Grading));
         services.AddSingleton<IOptions<MusicEnricherOptions>>(Microsoft.Extensions.Options.Options.Create(Enricher));
         services.AddSingleton<IOptions<SyncOptions>>(Microsoft.Extensions.Options.Options.Create(Sync));
         services.AddSingleton<IRuntimeSettingsService>(Settings);
@@ -142,13 +142,6 @@ internal sealed class BackgroundWorkHarness : IDisposable
 
         public Task<bool> RecheckLyricsForSongAsync(int songId, bool force = false, CancellationToken ct = default)
             => Task.FromResult(false);
-    }
-
-    private sealed class FixedMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
     private sealed class DelegateDbContextFactory(Func<MusicHoarderDbContext> create) : IDbContextFactory<MusicHoarderDbContext>

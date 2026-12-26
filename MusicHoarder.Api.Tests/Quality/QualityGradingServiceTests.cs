@@ -227,7 +227,7 @@ public class QualityGradingServiceTests
 
     private static QualityGradingService CreateService(MusicHoarderDbContext db, FakeChatClient client)
     {
-        var opts = new TestOptionsMonitor(new QualityGradingOptions { Model = "test/model" });
+        var opts = new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = "test/model" });
         var factory = new QualityDossierFactory(new FixedResolver(), opts);
         return new QualityGradingService(
             new SimpleScopeFactory(db), client, factory, opts,
@@ -319,13 +319,6 @@ public class QualityGradingServiceTests
     private sealed class FixedResolver : IDestinationPathResolver
     {
         public string ResolvePath(SongMetadata song) => "/dest/preview.mp3";
-    }
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
     }
 
     private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory

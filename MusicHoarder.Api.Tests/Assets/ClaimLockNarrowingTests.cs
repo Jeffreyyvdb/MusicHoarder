@@ -138,7 +138,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
                 realFs,
                 new LibraryDestinationCleaner(realFs),
                 opts,
-                new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()),
+                new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()),
                 registry,
                 TestReplacedState.For(reportDb),
                 NullLogger<SongReportService>.Instance);
@@ -230,7 +230,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
         var service = new SongReportService(
             db, fs, new LibraryDestinationCleaner(fs), opts,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), registry, TestReplacedState.For(db),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), registry, TestReplacedState.For(db),
             NullLogger<SongReportService>.Instance);
 
         var result = await service.ReportAsync(Owner, song.Id, SongReportReason.WrongSong, "bad", remove: true, CancellationToken.None);
@@ -476,13 +476,6 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             await allowFinish.Task.WaitAsync(ct);
             return false;
         }
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
     private sealed class FailingDeleteFileSystem(MockFileSystem inner, string failPath) : FileSystemBase

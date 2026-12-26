@@ -34,7 +34,7 @@ public class AlbumQualityOverviewScopeTests
         var options = await SeedAsync();
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.DemoUser));
 
-        var result = await AlbumQualityEndpoints.GetOverview(db, new StubOptions(), CancellationToken.None);
+        var result = await AlbumQualityEndpoints.GetOverview(db, new MutableOptionsMonitor<QualityGradingOptions>(new()), CancellationToken.None);
         var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         var body = new MemoryStream();
         http.Response.Body = body;
@@ -59,7 +59,7 @@ public class AlbumQualityOverviewScopeTests
         }
 
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser));
-        var result = await AlbumQualityEndpoints.GetOverview(db, new StubOptions(), CancellationToken.None);
+        var result = await AlbumQualityEndpoints.GetOverview(db, new MutableOptionsMonitor<QualityGradingOptions>(new()), CancellationToken.None);
         var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         var body = new MemoryStream();
         http.Response.Body = body;
@@ -139,11 +139,4 @@ public class AlbumQualityOverviewScopeTests
             IsSynthetic = synthetic,
             DeletedAtUtc = deleted ? DateTime.UtcNow : null,
         };
-
-    private sealed class StubOptions : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = new();
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
 }

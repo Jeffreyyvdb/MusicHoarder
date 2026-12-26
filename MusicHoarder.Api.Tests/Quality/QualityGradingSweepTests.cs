@@ -41,7 +41,7 @@ public class QualityGradingSweepTests
         var sut = new QualityGradingBackgroundService(
             new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
-            new TestOptionsMonitor(new QualityGradingOptions { Model = CurrentModel }),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
             NullLogger<QualityGradingBackgroundService>.Instance);
 
         await sut.EnqueueUngradedAsync(new QualityGradingOptions { Model = CurrentModel }, CancellationToken.None);
@@ -72,7 +72,7 @@ public class QualityGradingSweepTests
         var sut = new QualityGradingBackgroundService(
             new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
-            new TestOptionsMonitor(new QualityGradingOptions { Model = CurrentModel }),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
             NullLogger<QualityGradingBackgroundService>.Instance);
 
         await sut.EnqueueUngradedAsync(new QualityGradingOptions { Model = CurrentModel }, CancellationToken.None);
@@ -178,7 +178,7 @@ public class QualityGradingSweepTests
         new(
             new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
-            new TestOptionsMonitor(new QualityGradingOptions { Model = CurrentModel }),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
             NullLogger<QualityGradingBackgroundService>.Instance);
 
     private static List<int> Drain(QualityGradingChannel channel)
@@ -231,13 +231,6 @@ public class QualityGradingSweepTests
     private static MusicHoarderDbContext NewContext() =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
 
     private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
     {

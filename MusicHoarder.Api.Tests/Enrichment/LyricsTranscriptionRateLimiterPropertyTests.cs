@@ -13,7 +13,7 @@ public class LyricsTranscriptionRateLimiterPropertyTests
         Gen.Select(Gen.Int[1, 25], Gen.Int[0, 60]).SampleAsync(async (allowance, callers) =>
         {
             var limiter = new LyricsTranscriptionRateLimiter(
-                new StaticOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions { RequestsPerMinute = allowance }),
+                new MutableOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions { RequestsPerMinute = allowance }),
                 NullLogger<LyricsTranscriptionRateLimiter>.Instance);
 
             var admitted = await Task.WhenAll(Enumerable.Range(0, callers)

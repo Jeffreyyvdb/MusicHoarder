@@ -481,7 +481,7 @@ public sealed class HostedStorageTests : IDisposable
             var name = Guid.NewGuid().ToString("N");
             DbContextOptions<MusicHoarderDbContext> Context() => new DbContextOptionsBuilder<MusicHoarderDbContext>()
                 .UseInMemoryDatabase(name)
-                .AddInterceptors(new MusicHoarder.Api.Persistence.Interceptors.RebuildOnMetadataChangeInterceptor(new StaticOptionsMonitor<MusicEnricherOptions>(options)))
+                .AddInterceptors(new MusicHoarder.Api.Persistence.Interceptors.RebuildOnMetadataChangeInterceptor(new MutableOptionsMonitor<MusicEnricherOptions>(options)))
                 .Options;
             await using (var db = new MusicHoarderDbContext(Context()))
             {
@@ -907,7 +907,7 @@ public sealed class HostedStorageTests : IDisposable
             new System.IO.Abstractions.FileSystem(),
             new TagLibAudioFileProbe(NullLogger<TagLibAudioFileProbe>.Instance),
             options,
-            new StaticOptionsMonitor<SyncOptions>(new SyncOptions()),
+            new MutableOptionsMonitor<SyncOptions>(new SyncOptions()),
             new StagedSourceReleaseTracker(),
             NullLogger<StagedSourceReleaseService>.Instance);
 
@@ -989,12 +989,5 @@ public sealed class HostedStorageTests : IDisposable
             lock (Written) Written.Add(target);
             return Task.FromResult(DownloadResult.Ok(target));
         }
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

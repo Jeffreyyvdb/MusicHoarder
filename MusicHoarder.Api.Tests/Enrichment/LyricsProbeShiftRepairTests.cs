@@ -816,7 +816,7 @@ public class LyricsProbeShiftRepairTests
             .UseInMemoryDatabase(name ?? Guid.NewGuid().ToString("N"));
         if (folderModeAutoBuild)
         {
-            options.AddInterceptors(new RebuildOnMetadataChangeInterceptor(new StaticOptionsMonitor<MusicEnricherOptions>(
+            options.AddInterceptors(new RebuildOnMetadataChangeInterceptor(new MutableOptionsMonitor<MusicEnricherOptions>(
                 new MusicEnricherOptions
                 {
                     SourceDirectory = "/src",
@@ -834,7 +834,7 @@ public class LyricsProbeShiftRepairTests
         var services = new ServiceCollection();
         services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(name));
         services.AddSingleton<ILrcLibEntryReader>(new FakeLrcLib(_ => Task.FromResult<LyricsResult?>(Entry(Original))));
-        services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(new StaticOptionsMonitor<MusicEnricherOptions>(
+        services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(new MutableOptionsMonitor<MusicEnricherOptions>(
             new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dest", StorageMode = StorageMode.Hosted }));
         return services.BuildServiceProvider();
     }

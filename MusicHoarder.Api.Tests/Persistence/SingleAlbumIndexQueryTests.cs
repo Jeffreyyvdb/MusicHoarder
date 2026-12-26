@@ -634,14 +634,7 @@ public class SingleAlbumIndexQueryTests
         });
 
     private static IOptionsMonitor<QualityGradingOptions> GradeOpts() =>
-        new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions());
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions());
 
     private sealed class OnlineAvailability : IDirectoryAvailability
     {

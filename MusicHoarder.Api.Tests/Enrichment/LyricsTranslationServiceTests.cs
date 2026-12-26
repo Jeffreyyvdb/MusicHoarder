@@ -216,8 +216,8 @@ public class LyricsTranslationServiceTests
         var translation = new LyricsTranslationOptions { Enabled = enabled, Model = model, ChunkSize = 60 };
         return new LyricsTranslationService(
             new HttpClient(handler),
-            new TestOptionsMonitor<QualityGradingOptions>(grading),
-            new TestOptionsMonitor<LyricsTranslationOptions>(translation),
+            new MutableOptionsMonitor<QualityGradingOptions>(grading),
+            new MutableOptionsMonitor<LyricsTranslationOptions>(translation),
             NullLogger<LyricsTranslationService>.Instance);
     }
 
@@ -248,12 +248,5 @@ public class LyricsTranslationServiceTests
             var user = doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString() ?? "";
             return respond(user);
         }
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

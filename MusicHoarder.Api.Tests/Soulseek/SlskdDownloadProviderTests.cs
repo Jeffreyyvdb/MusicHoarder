@@ -286,7 +286,7 @@ public class SlskdDownloadProviderTests : IDisposable
         SlskdOptions options,
         ILogger<SlskdDownloadProvider>? logger = null)
     {
-        var monitor = new StaticMonitor<SlskdOptions>(options);
+        var monitor = new MutableOptionsMonitor<SlskdOptions>(options);
         var fetcher = new SlskdFileFetcher(client, monitor, NullLogger<SlskdFileFetcher>.Instance);
         return new SlskdDownloadProvider(fetcher, monitor, logger ?? NullLogger<SlskdDownloadProvider>.Instance);
     }
@@ -407,12 +407,5 @@ public class SlskdDownloadProviderTests : IDisposable
             Exception? exception,
             Func<TState, Exception?, string> formatter) =>
             Entries.Add((logLevel, formatter(state, exception)));
-    }
-
-    private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

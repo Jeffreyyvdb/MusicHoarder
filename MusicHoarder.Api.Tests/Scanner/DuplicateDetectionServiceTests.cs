@@ -488,7 +488,7 @@ public class DuplicateDetectionServiceTests
             scopeFactory,
             new DuplicateCandidateGenerator(NullLogger<DuplicateCandidateGenerator>.Instance),
             new DuplicatePairConfirmer(gate ?? new FingerprintSimilarityGate()),
-            new TestOptionsMonitor(options ?? new MusicEnricherOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(options ?? new MusicEnricherOptions()),
             NullLogger<DuplicateDetectionService>.Instance);
     }
 
@@ -544,13 +544,6 @@ public class DuplicateDetectionServiceTests
         }
 
         public double Similarity(uint[] a, uint[] b) => similarity;
-    }
-
-    private sealed class TestOptionsMonitor(MusicEnricherOptions value) : IOptionsMonitor<MusicEnricherOptions>
-    {
-        public MusicEnricherOptions CurrentValue => value;
-        public MusicEnricherOptions Get(string? name) => value;
-        public IDisposable? OnChange(Action<MusicEnricherOptions, string?> listener) => null;
     }
 
     private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory

@@ -1585,7 +1585,7 @@ public class EnrichmentOrchestratorTests
     private static MusicHoarderDbContext CreateDbWithRebuildInterceptor()
     {
         var interceptor = new MusicHoarder.Api.Persistence.Interceptors.RebuildOnMetadataChangeInterceptor(
-            new FixedOptionsMonitor(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
@@ -1596,13 +1596,6 @@ public class EnrichmentOrchestratorTests
             .AddInterceptors(interceptor)
             .Options;
         return new MusicHoarderDbContext(options);
-    }
-
-    private sealed class FixedOptionsMonitor(MusicEnricherOptions value) : IOptionsMonitor<MusicEnricherOptions>
-    {
-        public MusicEnricherOptions CurrentValue { get; } = value;
-        public MusicEnricherOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<MusicEnricherOptions, string?> listener) => null;
     }
 
     private static void AddCandidate(

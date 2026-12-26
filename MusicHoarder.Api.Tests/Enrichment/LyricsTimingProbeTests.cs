@@ -104,7 +104,7 @@ public class LyricsTimingProbeTests : IDisposable
 
     private LyricsTimingProbe NewProbe(Func<double, double, List<TimedWord>> words, LyricsTimingOptions? opts = null)
     {
-        var options = new StaticOptionsMonitor<LyricsTimingOptions>(opts ?? Options());
+        var options = new MutableOptionsMonitor<LyricsTimingOptions>(opts ?? Options());
         return new LyricsTimingProbe(
             new FakeTranscriber(words),
             TestBudget.Over(NewDb(), opts ?? Options()),
@@ -788,9 +788,3 @@ public class LyricsTimingProbeTests : IDisposable
 }
 
 /// <summary>Minimal <see cref="IOptionsMonitor{T}"/> over a fixed value, for tests that do not reconfigure.</summary>
-internal sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-{
-    public T CurrentValue { get; } = value;
-    public T Get(string? name) => CurrentValue;
-    public IDisposable? OnChange(Action<T, string?> listener) => null;
-}

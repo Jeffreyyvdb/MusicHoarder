@@ -135,7 +135,7 @@ public class InviteCreatorRightsTests
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
             new TestHostEnvironment("Production"),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions()),
             NullLogger<AuthService>.Instance);
         return (svc, () => new MusicHoarderDbContext(options));
     }
@@ -151,12 +151,5 @@ public class InviteCreatorRightsTests
         public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
         public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : Microsoft.Extensions.Options.IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

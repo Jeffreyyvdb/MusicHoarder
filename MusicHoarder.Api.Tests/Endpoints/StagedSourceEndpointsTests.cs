@@ -87,7 +87,7 @@ public class StagedSourceEndpointsTests
                 DownloadDirectory = "/downloads",
                 EnableWishlistDownloads = true,
             }),
-            new TestOptionsMonitor<SyncOptions>(new SyncOptions()),
+            new MutableOptionsMonitor<SyncOptions>(new SyncOptions()),
             tracker,
             NullLogger<StagedSourceReleaseService>.Instance));
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
@@ -119,12 +119,5 @@ public class StagedSourceEndpointsTests
     {
         public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
             => Task.FromResult<AudioProbeResult?>(new AudioProbeResult(durationMs));
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

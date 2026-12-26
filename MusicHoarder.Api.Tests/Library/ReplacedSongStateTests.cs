@@ -389,7 +389,7 @@ public sealed class ReplacedSongStateTests : IAsyncLifetime
             SourceDirectory = "/source", DestinationDirectory = "/dest", DownloadDirectory = "/downloads",
         });
         return new(db, fs, new LibraryDestinationCleaner(fs), options,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()),
             new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
             TestReplacedState.For(db, _navidrome, _spotify), NullLogger<SongReportService>.Instance);
     }

@@ -67,12 +67,5 @@ internal static class CleanEditSettings
             EnableAutomaticExplicitUpgrades = automatic,
         });
 
-    public static IOptionsMonitor<SlskdOptions> Slskd() => new Fixed();
-
-    private sealed class Fixed : IOptionsMonitor<SlskdOptions>
-    {
-        public SlskdOptions CurrentValue { get; } = new();
-        public SlskdOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<SlskdOptions, string?> listener) => null;
-    }
+    public static IOptionsMonitor<SlskdOptions> Slskd() => new MutableOptionsMonitor<SlskdOptions>(new());
 }

@@ -122,7 +122,7 @@ public sealed class GeminiTranscriptionTests : IDisposable
 
     private static LyricsTranscriptionService Wire(FakeApis api, string geminiKey = "gemini-key", bool geminiEnabled = true)
     {
-        var options = new StaticOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
+        var options = new MutableOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
         {
             BaseUrl = "http://stt.test/v1",
             ApiKey = "whisper-key",
@@ -139,7 +139,7 @@ public sealed class GeminiTranscriptionTests : IDisposable
             null!,
             new LlmLyricsAligner(
                 new HttpClient(api),
-                new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
+                new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
                 options,
                 NullLogger<LlmLyricsAligner>.Instance),
             new LyricsTranscriptionRateLimiter(options, NullLogger<LyricsTranscriptionRateLimiter>.Instance),

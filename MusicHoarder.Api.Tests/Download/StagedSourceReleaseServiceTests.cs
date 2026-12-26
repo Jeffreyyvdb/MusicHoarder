@@ -575,7 +575,7 @@ public class StagedSourceReleaseServiceTests
             fs,
             probe ?? new FakeProbe(_ => new AudioProbeResult(180_000)),
             options ?? Options(),
-            new TestOptionsMonitor<SyncOptions>(sync ?? new SyncOptions()),
+            new MutableOptionsMonitor<SyncOptions>(sync ?? new SyncOptions()),
             tracker,
             NullLogger<StagedSourceReleaseService>.Instance);
         return (service, tracker);
@@ -599,13 +599,6 @@ public class StagedSourceReleaseServiceTests
     private sealed class AsyncFakeProbe(Func<string, CancellationToken, Task<AudioProbeResult?>> probe) : IAudioFileProbe
     {
         public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default) => probe(path, ct);
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
     /// <summary>Delegates everything to the inner mock filesystem except File.Delete, which throws.</summary>

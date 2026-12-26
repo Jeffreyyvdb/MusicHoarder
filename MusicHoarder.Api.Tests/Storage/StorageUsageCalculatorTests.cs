@@ -463,7 +463,7 @@ public class StorageUsageCalculatorTests
         IDirectoryAvailability? availability = null)
     {
         options ??= Options();
-        var sync = new TestOptionsMonitor<SyncOptions>(new SyncOptions { SyncedSourceDirectory = Synced });
+        var sync = new MutableOptionsMonitor<SyncOptions>(new SyncOptions { SyncedSourceDirectory = Synced });
         var stagedRelease = new StagedSourceReleaseService(
             db, fs, new FakeProbe(), options, sync, new StagedSourceReleaseTracker(),
             NullLogger<StagedSourceReleaseService>.Instance);
@@ -523,12 +523,5 @@ public class StorageUsageCalculatorTests
     {
         public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
             => Task.FromResult<AudioProbeResult?>(new(180_000));
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

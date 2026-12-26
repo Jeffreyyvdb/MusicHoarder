@@ -320,14 +320,7 @@ public class AlbumDetailEndpointTests
     });
 
     private static IOptionsMonitor<QualityGradingOptions> GradeOpts(string model = CurrentModel) =>
-        new TestOptionsMonitor(new QualityGradingOptions { Model = model });
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = model });
 
     private static CanonicalAlbumQualityGrade Grade(
         int albumId, SongQualityVerdict verdict, int score, DateTime? at = null,

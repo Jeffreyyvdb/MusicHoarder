@@ -700,7 +700,7 @@ public class SyncIngestServiceTests : IDisposable
 
     private SyncIngestService CreateService(MusicHoarderDbContext db)
     {
-        var options = new StaticOptionsMonitor<SyncOptions>(new SyncOptions
+        var options = new MutableOptionsMonitor<SyncOptions>(new SyncOptions
         {
             Mode = SyncMode.Receive,
             ApiKey = new string('k', 40),
@@ -718,12 +718,5 @@ public class SyncIngestServiceTests : IDisposable
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
         return new MusicHoarderDbContext(options);
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

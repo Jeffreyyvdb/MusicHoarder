@@ -110,7 +110,7 @@ public class AuthServiceTests
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
             new TestHostEnvironment("Development"),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions()),
             NullLogger<AuthService>.Instance);
 
         var sessions = await Task.WhenAll(
@@ -170,7 +170,7 @@ public class AuthServiceTests
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
             new TestHostEnvironment("Development"),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions()),
             NullLogger<AuthService>.Instance);
 
         await svc.RevokeAsync(sessions[13].Id, allForUser: true, default);
@@ -296,7 +296,7 @@ public class AuthServiceTests
             scopeFactory,
             sender,
             new TestHostEnvironment("Development"),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions
             {
                 OwnerEmail = seedOwnerEmail ?? "owner@example.com",
                 DemoUserEmail = "demo@example.com",
@@ -317,12 +317,5 @@ public class AuthServiceTests
         public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
         public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

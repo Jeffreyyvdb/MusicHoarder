@@ -507,7 +507,7 @@ public class AlbumEditEndpointsTests
 
         if (withRebuildInterceptor)
         {
-            var opts = new TestOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 AutoStartPipeline = true,
             });
@@ -559,13 +559,6 @@ public class AlbumEditEndpointsTests
     private sealed class NoopEmbeddedPictureReader : IEmbeddedPictureReader
     {
         public EmbeddedPicture? ReadFront(string audioFilePath) => null;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T currentValue) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => currentValue;
-        public T Get(string? name) => currentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
     private sealed class RecordingCoverResolutionCache : ICoverResolutionCache

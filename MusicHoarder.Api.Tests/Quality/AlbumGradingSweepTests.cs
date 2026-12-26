@@ -112,7 +112,7 @@ public class AlbumGradingSweepTests
         new(
             new SimpleScopeFactory(db), channel, new AlbumGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!,
-            new TestOptionsMonitor(new QualityGradingOptions()),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
             NullLogger<AlbumGradingBackgroundService>.Instance);
 
     private static List<int> Drain(AlbumGradingChannel channel)
@@ -160,13 +160,6 @@ public class AlbumGradingSweepTests
     private static MusicHoarderDbContext NewContext() =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
 
     private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
     {

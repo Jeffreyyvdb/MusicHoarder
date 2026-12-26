@@ -257,7 +257,7 @@ public class WebAuthnServiceTests
         var svc = new WebAuthnService(
             sp.GetRequiredService<IServiceScopeFactory>(),
             fido2,
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions { SessionLifetimeDays = 30 }),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions { SessionLifetimeDays = 30 }),
             new StubMagicLinkSender(isConsoleFallback),
             NullLogger<WebAuthnService>.Instance);
 
@@ -275,12 +275,5 @@ public class WebAuthnServiceTests
 
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default) =>
             throw new NotSupportedException();
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

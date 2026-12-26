@@ -58,7 +58,7 @@ public class ScrobblingTests
     [Fact]
     public async Task LastFmClient_ClassifiesTransientAndPermanentErrors()
     {
-        var opts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions
+        var opts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions
         {
             ApiKey = "k",
             ApiSecret = "s",
@@ -131,7 +131,7 @@ public class ScrobblingTests
         var dbName = Guid.NewGuid().ToString("N");
         var user = MakeUser();
         var protector = new PrefixSecretProtector();
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "ak", ApiSecret = "as" });
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "ak", ApiSecret = "as" });
 
         await using (var db = CreateDb(dbName, user, protector))
         {
@@ -329,7 +329,7 @@ public class ScrobblingTests
     {
         var user = new FixedCurrentUserAccessor(MakeUser(role: role));
         await using var db = CreateDb(Guid.NewGuid().ToString("N"), user.User!);
-        var lastFm = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+        var lastFm = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         var lbClient = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok());
         var tested = await ScrobblingEndpoints.TestListenBrainz(
@@ -349,7 +349,7 @@ public class ScrobblingTests
         var dbName = Guid.NewGuid().ToString("N");
         var user = MakeUser();
         var now = DateTime.UtcNow;
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "k", ApiSecret = "s" });
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "k", ApiSecret = "s" });
 
         await using var db = CreateDb(dbName, user);
         db.UserScrobbleSettings.Add(new UserScrobbleSettings
@@ -393,13 +393,13 @@ public class ScrobblingTests
         var dbName = Guid.NewGuid().ToString("N");
         var user = MakeUser();
         var dp = DataProtectionProvider.Create("MusicHoarder-Test");
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions
         {
             ApiKey = "k",
             ApiSecret = "s",
             AuthBaseUrl = "https://www.last.fm/api/auth/",
         });
-        var frontendOpts = new StaticOptionsMonitor<FrontendOptions>(new FrontendOptions
+        var frontendOpts = new MutableOptionsMonitor<FrontendOptions>(new FrontendOptions
         {
             PublicBaseUrl = "https://music.example.com",
         });
@@ -481,7 +481,7 @@ public class ScrobblingTests
     [Fact]
     public async Task LastFmClient_ScrobbleBatch_EncodesIndexedFormFieldsAndEnforcesMaxBatchSize()
     {
-        var opts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions
+        var opts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions
         {
             ApiKey = "key123",
             ApiSecret = "secret456",
@@ -913,7 +913,7 @@ public class ScrobblingTests
         var user = MakeUser();
         var otherUser = MakeUser();
         var t0 = DateTime.UtcNow.AddHours(-2);
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "k", ApiSecret = "s" });
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "k", ApiSecret = "s" });
         var signal = new ScrobbleWakeSignal();
 
         await using (var db = CreateDb(dbName, user))
@@ -1029,7 +1029,7 @@ public class ScrobblingTests
         var user = MakeUser();
         var otherUser = MakeUser();
         var now = DateTime.UtcNow;
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, user);
         db.ScrobbleOutboxItems.AddRange(
@@ -1075,7 +1075,7 @@ public class ScrobblingTests
         var dbName = Guid.NewGuid().ToString("N");
         var user = MakeUser();
         var now = DateTime.UtcNow;
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, user);
         db.UserScrobbleSettings.Add(new UserScrobbleSettings
@@ -1113,7 +1113,7 @@ public class ScrobblingTests
     {
         var dbName = Guid.NewGuid().ToString("N");
         var user = MakeUser();
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, user);
         var validClient = new StubListenBrainzClient(
@@ -1148,7 +1148,7 @@ public class ScrobblingTests
         var dbName = Guid.NewGuid().ToString("N");
         var admin = MakeUser(role: UserRole.Admin);
         var accessor = new FixedCurrentUserAccessor(admin);
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, admin);
         db.UserScrobbleSettings.Add(new UserScrobbleSettings
@@ -1189,7 +1189,7 @@ public class ScrobblingTests
         var dbName = Guid.NewGuid().ToString("N");
         var admin = MakeUser(role: UserRole.Admin);
         var accessor = new FixedCurrentUserAccessor(admin);
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, admin);
         db.UserScrobbleSettings.Add(new UserScrobbleSettings
@@ -1236,7 +1236,7 @@ public class ScrobblingTests
         var dbName = Guid.NewGuid().ToString("N");
         var admin = MakeUser(role: UserRole.Admin);
         var accessor = new FixedCurrentUserAccessor(admin);
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+        var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, admin);
 
@@ -1320,7 +1320,7 @@ public class ScrobblingTests
         var dbName = Guid.NewGuid().ToString("N");
         var user = MakeUser();
         var dp = DataProtectionProvider.Create("MusicHoarder-Test");
-        var frontendOpts = new StaticOptionsMonitor<FrontendOptions>(new FrontendOptions
+        var frontendOpts = new MutableOptionsMonitor<FrontendOptions>(new FrontendOptions
         {
             PublicBaseUrl = "https://music.example.com",
         });
@@ -1362,13 +1362,6 @@ public class ScrobblingTests
     {
         public CurrentUser? User => user;
         public Guid UserId => user?.Id ?? Guid.Empty;
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
     private sealed class PrefixSecretProtector : ISecretColumnProtector

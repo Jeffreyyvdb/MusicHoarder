@@ -409,7 +409,7 @@ public sealed class M3uTrackMatcherTests
     {
         var dbName = $"m3u-backfill-{Guid.NewGuid():N}";
         var interceptor = new RebuildOnMetadataChangeInterceptor(
-            new StaticOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dest",
@@ -604,13 +604,6 @@ public sealed class M3uTrackMatcherTests
             foreach (var child in children.EnumerateArray())
                 CollectNodeTypes(child, types);
         }
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
     private sealed record CapturedSql(string Sql, List<(string Name, object? Value)> Parameters);

@@ -207,7 +207,7 @@ internal static class TestBudget
     public static TranscriptionAudioBudget Over(MusicHoarderDbContext db, LyricsTimingOptions? options = null)
         => new(
             new FixedScopeFactory(db),
-            new StaticOptionsMonitor<LyricsTimingOptions>(options ?? new LyricsTimingOptions()),
+            new MutableOptionsMonitor<LyricsTimingOptions>(options ?? new LyricsTimingOptions()),
             NullLogger<TranscriptionAudioBudget>.Instance);
 }
 

@@ -1588,17 +1588,17 @@ public class LyricsTimingCheckServiceTests : IDisposable
         StorageMode storageMode = StorageMode.Folders)
     {
         opts.EnableAutoSync ??= true;
-        var monitor = new StaticOptionsMonitor<LyricsTimingOptions>(opts);
+        var monitor = new MutableOptionsMonitor<LyricsTimingOptions>(opts);
         var budget = TestBudget.Over(db, opts);
         var probe = new LyricsTimingProbe(transcriber, budget, monitor, NullLogger<LyricsTimingProbe>.Instance);
         var runtimeSettings = new RuntimeSettingsService(
             new FixedScopeFactory(db),
-            new StaticOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
             }),
-            new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
             monitor);
         return new LyricsTimingCheckService(
             new FixedScopeFactory(db),

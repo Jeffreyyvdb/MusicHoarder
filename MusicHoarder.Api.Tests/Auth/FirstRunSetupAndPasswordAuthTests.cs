@@ -314,8 +314,8 @@ public class FirstRunSetupAndPasswordAuthTests
         };
         var seeder = new DemoSeederHostedService(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            new StaticOptionsMonitor<AuthOptions>(authOpts),
-            new StaticOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
+            new MutableOptionsMonitor<AuthOptions>(authOpts),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
             NullLogger<DemoSeederHostedService>.Instance);
 
         await using (var scope = sp.CreateAsyncScope())
@@ -542,7 +542,7 @@ public class FirstRunSetupAndPasswordAuthTests
             sp.GetRequiredService<IServiceScopeFactory>(),
             new NullMagicLinkSender(isConsoleFallback),
             new FakeHostEnv(),
-            new StaticOptionsMonitor<AuthOptions>(options),
+            new MutableOptionsMonitor<AuthOptions>(options),
             NullLogger<AuthService>.Instance);
 
         return (svc, () => sp.CreateScope().ServiceProvider.GetRequiredService<MusicHoarderDbContext>());
@@ -567,12 +567,5 @@ public class FirstRunSetupAndPasswordAuthTests
         public string ContentRootPath { get; set; } = "/tmp";
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
             new Microsoft.Extensions.FileProviders.NullFileProvider();
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

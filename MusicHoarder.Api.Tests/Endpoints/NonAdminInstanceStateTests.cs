@@ -140,7 +140,7 @@ public class NonAdminInstanceStateTests
         builder.Services.AddSingleton(grading);
         builder.Services.AddSingleton<IDirectoryAvailability>(new FixedAvailability());
         builder.Services.AddSingleton<IRuntimeSettingsService>(new StubRuntimeSettings());
-        builder.Services.AddSingleton<IOptionsMonitor<QualityGradingOptions>>(new StubQualityOptions());
+        builder.Services.AddSingleton<IOptionsMonitor<QualityGradingOptions>>(new MutableOptionsMonitor<QualityGradingOptions>(new()));
         var app = builder.Build();
         // The route tables hold many handlers with unrelated dependencies; only the requested route runs.
         var routes = new TestRouteBuilder(app.Services);
@@ -181,13 +181,6 @@ public class NonAdminInstanceStateTests
 
         public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Settings);
         public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(Settings);
-    }
-
-    private sealed class StubQualityOptions : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = new();
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
     }
 
     private sealed class TestRouteBuilder(IServiceProvider inner) : IEndpointRouteBuilder

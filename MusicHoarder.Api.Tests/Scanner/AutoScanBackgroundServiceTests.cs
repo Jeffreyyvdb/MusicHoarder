@@ -19,7 +19,7 @@ public class AutoScanBackgroundServiceTests
         int intervalMinutes = 15) =>
         new(jobManager,
             new StubAvailability(sourceAvailable),
-            new StubOptionsMonitor(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
@@ -96,12 +96,5 @@ public class AutoScanBackgroundServiceTests
 
         public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(Current);
-    }
-
-    private sealed class StubOptionsMonitor(MusicEnricherOptions value) : IOptionsMonitor<MusicEnricherOptions>
-    {
-        public MusicEnricherOptions CurrentValue { get; } = value;
-        public MusicEnricherOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<MusicEnricherOptions, string?> listener) => null;
     }
 }

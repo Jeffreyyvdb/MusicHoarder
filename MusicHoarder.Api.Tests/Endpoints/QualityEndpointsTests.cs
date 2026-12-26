@@ -25,14 +25,7 @@ public class QualityEndpointsTests
     private const string CurrentModel = "openai/gpt-4o-mini";
 
     private static IOptionsMonitor<QualityGradingOptions> Opts(string model = CurrentModel) =>
-        new TestOptionsMonitor(new QualityGradingOptions { Model = model });
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = model });
 
     private static SongMetadata AddSong(
         MusicHoarderDbContext db, int n, EnrichmentStatus status, string directory = "/root/music")
@@ -1028,7 +1021,7 @@ public class QualityEndpointsTests
     }
 
     private static IOptionsMonitor<QualityGradingOptions> ConfiguredOpts() =>
-        new TestOptionsMonitor(new QualityGradingOptions
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
         {
             Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
         });

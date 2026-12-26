@@ -123,22 +123,15 @@ public class RuntimeSettingsServiceTests
         MusicHoarderDbContext db, bool qualityEnabledDefault, bool? autoSyncConfigured = null,
         bool autoDownloadMusicVideosConfigured = false, bool automaticExplicitUpgradesConfigured = true) =>
         new(new SimpleScopeFactory(db),
-            new TestOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
                 AutoDownloadMusicVideos = autoDownloadMusicVideosConfigured,
                 EnableAutomaticExplicitUpgrades = automaticExplicitUpgradesConfigured,
             }),
-            new TestOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = qualityEnabledDefault }),
-            new TestOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }));
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = qualityEnabledDefault }),
+            new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }));
 
     private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
     {

@@ -25,7 +25,7 @@ public class LibraryOwnerMirrorTests
     public void A_like_reaches_Navidrome_only_for_the_library_owners_song(Guid owner, bool queued)
     {
         var channel = new NavidromeLikeSyncChannel();
-        var enqueuer = new NavidromeLikeEnqueuer(channel, new StaticOptionsMonitor<NavidromeOptions>(new NavidromeOptions
+        var enqueuer = new NavidromeLikeEnqueuer(channel, new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
         {
             Enabled = true,
             BaseUrl = "https://navidrome.example",
@@ -43,7 +43,7 @@ public class LibraryOwnerMirrorTests
     public void A_build_is_pushed_only_for_the_library_owners_song(Guid owner, bool queued)
     {
         var channel = new TrackSyncChannel();
-        var enqueuer = new TrackSyncEnqueuer(channel, new StaticOptionsMonitor<SyncOptions>(new SyncOptions
+        var enqueuer = new TrackSyncEnqueuer(channel, new MutableOptionsMonitor<SyncOptions>(new SyncOptions
         {
             Mode = SyncMode.Push,
             RemoteBaseUrl = "https://remote.example",

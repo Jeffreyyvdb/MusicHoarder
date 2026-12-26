@@ -206,14 +206,14 @@ public class GradingFailureBackoffTests
         new(
             new SimpleScopeFactory(db), channel, tracker, grader,
             new StubRuntimeSettings(), new OwnerLookupService(),
-            new TestOptionsMonitor(opts), NullLogger<QualityGradingBackgroundService>.Instance);
+            new MutableOptionsMonitor<QualityGradingOptions>(opts), NullLogger<QualityGradingBackgroundService>.Instance);
 
     private static AlbumGradingBackgroundService NewAlbumService(
         MusicHoarderDbContext db, AlbumGradingChannel channel, AlbumGradingProgressTracker tracker,
         IAlbumGradingService grader, QualityGradingOptions opts) =>
         new(
             new SimpleScopeFactory(db), channel, tracker, grader,
-            new StubRuntimeSettings(), new TestOptionsMonitor(opts),
+            new StubRuntimeSettings(), new MutableOptionsMonitor<QualityGradingOptions>(opts),
             NullLogger<AlbumGradingBackgroundService>.Instance);
 
     /// <summary>Waits for the worker to drain the current grading cycle (the channel completes it on the last item).</summary>
@@ -346,13 +346,6 @@ public class GradingFailureBackoffTests
     {
         public Task<EnrichmentSnapshot?> CaptureAsync(Guid ownerId, SnapshotTrigger trigger, string? triggerLabel, CancellationToken ct = default)
             => Task.FromResult<EnrichmentSnapshot?>(null);
-    }
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
     }
 
     private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory

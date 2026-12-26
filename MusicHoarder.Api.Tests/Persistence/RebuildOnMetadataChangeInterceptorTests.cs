@@ -127,7 +127,7 @@ public class RebuildOnMetadataChangeInterceptorTests
     private static MusicHoarderDbContext NewContext(bool autoStartPipeline)
     {
         var interceptor = new RebuildOnMetadataChangeInterceptor(
-            new TestOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dest",
@@ -140,12 +140,5 @@ public class RebuildOnMetadataChangeInterceptorTests
             .Options;
 
         return new MusicHoarderDbContext(options);
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

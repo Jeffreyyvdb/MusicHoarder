@@ -136,7 +136,7 @@ public class VerifyLyricsTimingEndpointTests : IDisposable
     private static async Task<JsonElement> VerifyAsync(
         MusicHoarderDbContext db, SongMetadata song, bool probeOn, ILyricsTranscriptionService? transcriber = null)
     {
-        var options = new StaticOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAiProbe = probeOn });
+        var options = new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAiProbe = probeOn });
         var probe = new LyricsTimingProbe(
             transcriber ?? new SilentTranscriber(), TestBudget.Over(db), options, NullLogger<LyricsTimingProbe>.Instance);
         var result = await SongsEndpoints.VerifyLyricsTiming(song.Id, db, probe, options, CancellationToken.None);

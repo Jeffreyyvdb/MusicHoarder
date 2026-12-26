@@ -614,7 +614,7 @@ public class UpgradeMergeServiceTests : IDisposable
 
     private UpgradeMergeService CreateService(MusicHoarderDbContext db)
     {
-        var slskd = new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions
+        var slskd = new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions
         {
             BaseUrl = "http://slskd:5030",
             ApiKey = "key",
@@ -641,12 +641,5 @@ public class UpgradeMergeServiceTests : IDisposable
     {
         public CurrentUser? User => null;
         public Guid UserId => Guid.Empty;
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

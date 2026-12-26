@@ -76,7 +76,7 @@ public class SyncIngestServicePropertyTests
 
     private static SyncIngestService Service(MusicHoarderDbContext db) => new(
         db, new OwnerLookupService(), new JobManager(),
-        new StaticOptionsMonitor<SyncOptions>(new SyncOptions
+        new MutableOptionsMonitor<SyncOptions>(new SyncOptions
         {
             Mode = SyncMode.Receive,
             ApiKey = new string('k', 40),
@@ -89,13 +89,6 @@ public class SyncIngestServicePropertyTests
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options);
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 
     private const string SyncedDir = "/synced";
 
@@ -113,7 +106,7 @@ public class SyncIngestServicePropertyTests
             await db.SaveChangesAsync();
             var service = new SyncIngestService(
                 db, new OwnerLookupService(), new JobManager(),
-                new StaticOptionsMonitor<SyncOptions>(new SyncOptions
+                new MutableOptionsMonitor<SyncOptions>(new SyncOptions
                 {
                     Mode = SyncMode.Receive,
                     ApiKey = new string('k', 40),
@@ -175,7 +168,7 @@ public class SyncIngestServicePropertyTests
                     await using var db = CreateDb();
                     var service = new SyncIngestService(
                         db, new OwnerLookupService(), new JobManager(),
-                        new StaticOptionsMonitor<SyncOptions>(new SyncOptions
+                        new MutableOptionsMonitor<SyncOptions>(new SyncOptions
                         {
                             Mode = SyncMode.Receive,
                             ApiKey = new string('k', 40),
