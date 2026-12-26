@@ -14,6 +14,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import Scrubber from './Scrubber.svelte';
+  import SongTransportSleepTimerPill from './SongTransportSleepTimerPill.svelte';
   import SongTransportSpeedMenu from './SongTransportSpeedMenu.svelte';
   import { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -128,6 +129,7 @@
       {#if showSpeed}
         <SongTransportSpeedMenu {media} />
       {/if}
+      <SongTransportSleepTimerPill {media} expandHitArea />
     </span>
     <span class="min-w-0 shrink-0 text-right">
       <span aria-hidden="true">−{formatElapsed(remaining)}</span>

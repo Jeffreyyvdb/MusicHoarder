@@ -536,7 +536,7 @@ describe('sleep timer', () => {
     expect(player.sleepTimerEndsAt).toBeNull();
   });
 
-  it('adjusts remaining minutes with plus/minus steps and clears when adjusted to zero or below', async () => {
+  it('adjusts remaining minutes with plus/minus steps and ignores negative deltas that would cross zero', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     const player = await freshStore();
@@ -552,16 +552,16 @@ describe('sleep timer', () => {
     player.adjustSleepTimer(-10);
     expect(player.sleepTimerRemainingSeconds).toBe(300);
 
-    // Subtracting to zero or below clears the timer without pausing playback.
+    // Subtracting 5 minutes with 5 minutes or less left leaves the active timer intact.
     player.adjustSleepTimer(-5);
-    expect(player.sleepTimerMode).toBe('off');
-    expect(player.sleepTimerEndsAt).toBeNull();
-    expect(player.sleepTimerRemainingSeconds).toBe(0);
+    expect(player.sleepTimerMode).toBe('duration');
+    expect(player.sleepTimerRemainingSeconds).toBe(300);
     expect(audio.paused).toBe(false);
 
-    // Advancing past the old deadline does not pause.
-    await vi.advanceTimersByTimeAsync(20 * 60_000);
-    expect(audio.paused).toBe(false);
+    // The remaining 5 minutes still fire and pause playback as scheduled.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(audio.paused).toBe(true);
+    expect(player.sleepTimerMode).toBe('off');
   });
 
   it('cancels an active timer without pausing playback', async () => {
