@@ -338,10 +338,8 @@ public class MusicVideoProbe(
             if (root.ValueKind != JsonValueKind.Object)
                 return null;
 
-            var title = StringOrEmpty(root, "title");
-            var channel = root.TryGetProperty("channel", out var ch) && ch.ValueKind == JsonValueKind.String
-                ? ch.GetString() ?? ""
-                : StringOrEmpty(root, "uploader");
+            var title = root.StringOrNull("title") ?? "";
+            var channel = root.StringOrNull("channel") ?? root.StringOrNull("uploader") ?? "";
             int? duration = root.TryGetProperty("duration", out var dur) && dur.ValueKind == JsonValueKind.Number
                 ? (int)Math.Round(dur.GetDouble())
                 : null;
@@ -362,11 +360,6 @@ public class MusicVideoProbe(
         }
     }
 
-    private static string StringOrEmpty(JsonElement element, string property) =>
-        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString() ?? ""
-            : "";
-
     private static string? ThumbnailUrl(JsonElement root)
     {
         if (root.TryGetProperty("thumbnail", out var single) && single.ValueKind == JsonValueKind.String)
@@ -380,8 +373,7 @@ public class MusicVideoProbe(
         foreach (var format in formats.EnumerateArray())
         {
             if (format.ValueKind != JsonValueKind.Object) continue;
-            var id = format.TryGetProperty("format_id", out var idEl) && idEl.ValueKind == JsonValueKind.String
-                ? idEl.GetString() ?? "" : "";
+            var id = format.StringOrNull("format_id") ?? "";
             if (!id.StartsWith("sb", StringComparison.Ordinal)) continue;
 
             var rows = IntOrZero(format, "rows");
@@ -425,9 +417,9 @@ public class MusicVideoProbe(
         foreach (var format in formats.EnumerateArray())
         {
             if (format.ValueKind != JsonValueKind.Object) continue;
-            var vcodec = StringOrEmpty(format, "vcodec");
-            var acodec = StringOrEmpty(format, "acodec");
-            var ext = StringOrEmpty(format, "ext");
+            var vcodec = format.StringOrNull("vcodec") ?? "";
+            var acodec = format.StringOrNull("acodec") ?? "";
+            var ext = format.StringOrNull("ext") ?? "";
             var hasVideo = vcodec.Length > 0 && vcodec != "none";
             var hasAudio = acodec.Length > 0 && acodec != "none";
 

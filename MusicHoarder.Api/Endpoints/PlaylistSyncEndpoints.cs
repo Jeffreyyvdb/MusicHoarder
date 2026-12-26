@@ -175,18 +175,7 @@ public static class PlaylistSyncEndpoints
         => rows
             .OrderBy(r => r.Kind)
             .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(r => new PlaylistCollectionDto(
-                r.Id,
-                r.Kind.ToString(),
-                r.SpotifyPlaylistId,
-                r.Name,
-                null,
-                null,
-                r.SpotifyTrackTotal,
-                true,
-                r.MatchedTrackCount,
-                string.IsNullOrWhiteSpace(r.FilePath) ? null : r.FilePath,
-                r.LastGeneratedAtUtc))
+            .Select(r => ToDto(r.Kind, r.SpotifyPlaylistId, r.Name, null, null, r.SpotifyTrackTotal, r))
             .ToList();
 
     /// <summary>

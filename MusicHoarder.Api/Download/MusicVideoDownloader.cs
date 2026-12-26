@@ -472,11 +472,7 @@ public class MusicVideoDownloader(
                 var id = entry.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
                 if (string.IsNullOrWhiteSpace(id)) continue;
                 var title = entry.TryGetProperty("title", out var titleEl) ? titleEl.GetString() ?? "" : "";
-                var channel = entry.TryGetProperty("channel", out var chEl) && chEl.ValueKind == JsonValueKind.String
-                    ? chEl.GetString() ?? ""
-                    : entry.TryGetProperty("uploader", out var upEl) && upEl.ValueKind == JsonValueKind.String
-                        ? upEl.GetString() ?? ""
-                        : "";
+                var channel = entry.StringOrNull("channel") ?? entry.StringOrNull("uploader") ?? "";
                 double? duration = entry.TryGetProperty("duration", out var durEl) && durEl.ValueKind == JsonValueKind.Number
                     ? durEl.GetDouble()
                     : null;

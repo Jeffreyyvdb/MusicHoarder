@@ -213,10 +213,9 @@ public sealed class DemoSeederHostedService : IHostedService
                 meta.Title = Path.GetFileNameWithoutExtension(path);
             if (string.IsNullOrWhiteSpace(meta.Artist) || string.IsNullOrWhiteSpace(meta.Album))
             {
-                var (folderArtist, folderAlbum) = DeriveArtistAlbumFromPath(mediaDir, path);
-                meta.Artist ??= folderArtist;
+                meta.Artist ??= relParts.Length >= 3 ? relParts[0] : "Demo Artist";
                 meta.AlbumArtist ??= meta.Artist;
-                meta.Album ??= folderAlbum;
+                meta.Album ??= relParts.Length >= 2 ? relParts[^2] : "Demo Album";
             }
 
             // Terminal, playable state — inert to every background sweep.
@@ -349,17 +348,6 @@ public sealed class DemoSeederHostedService : IHostedService
         _logger.LogWarning(
             "Healed polluted demo library: wiped {Rows} demo songs, deleted {Deleted} stray destination files ({Skipped} skipped as owner-claimed); re-seeding from demo media.",
             demoRows.Count, deleted, skipped);
-    }
-
-    private static (string Artist, string Album) DeriveArtistAlbumFromPath(string root, string path)
-    {
-        var rel = Path.GetRelativePath(root, path);
-        var parts = rel.Split(
-            new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
-            StringSplitOptions.RemoveEmptyEntries);
-        var artist = parts.Length >= 3 ? parts[0] : "Demo Artist";
-        var album = parts.Length >= 2 ? parts[^2] : "Demo Album";
-        return (artist, album);
     }
 
     private async Task SeedDemoSongsIfEmptyAsync(MusicHoarderDbContext db, CancellationToken ct)

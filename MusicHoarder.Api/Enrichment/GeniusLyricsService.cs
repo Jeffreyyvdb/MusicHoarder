@@ -5,17 +5,10 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.RateLimiting;
 
 namespace MusicHoarder.Api.Enrichment;
-
-public interface IGeniusLyricsService
-{
-    /// <summary>
-    /// Plain lyrics for the song, or null when Genius has no confident match or could not be reached.
-    /// </summary>
-    Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default);
-}
 
 /// <summary>
 /// Reads lyrics from Genius's public pages. The official API needs a token and never returns lyrics, so
@@ -28,8 +21,11 @@ public sealed class GeniusLyricsService(
     HttpClient httpClient,
     IOptions<MusicEnricherOptions> options,
     ILogger<GeniusLyricsService> logger,
-    TimeProvider time) : IGeniusLyricsService
+    TimeProvider time) : ILyricsProvider
 {
+    public string ModuleId => ProviderModuleIds.LyricsGenius;
+    public bool SupportsSyncedLyrics => false;
+
     private const int SearchHitLimit = 5;
 
     private readonly ReconfigurableRateLimiter _rateLimiter = new();
@@ -39,6 +35,9 @@ public sealed class GeniusLyricsService(
         maxCooldown: TimeSpan.FromHours(24),
         resetCounterOnTrip: false);
 
+    /// <summary>
+    /// Plain lyrics for the song, or null when Genius has no confident match or could not be reached.
+    /// </summary>
     public async Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(song.Title) || string.IsNullOrWhiteSpace(song.Artist)

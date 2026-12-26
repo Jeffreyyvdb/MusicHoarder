@@ -20,8 +20,8 @@ public static class ProviderModuleServiceCollectionExtensions
     {
         // Lyrics provider modules + orchestrator
         services.AddSingleton<ILyricsProvider, LrcLibLyricsProvider>();
-        services.AddSingleton<ILyricsProvider, AppleMusicLyricsProvider>();
-        services.AddSingleton<ILyricsProvider, GeniusLyricsProvider>();
+        services.AddSingleton<ILyricsProvider>(sp => sp.GetRequiredService<AppleMusicLyricsService>());
+        services.AddSingleton<ILyricsProvider>(sp => sp.GetRequiredService<GeniusLyricsService>());
         services.AddSingleton<ILyricsFetcher, LyricsFetcher>();
 
         // Album cover provider modules + shared image downloader

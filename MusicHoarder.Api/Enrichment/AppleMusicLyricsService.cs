@@ -9,18 +9,10 @@ using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.RateLimiting;
 
 namespace MusicHoarder.Api.Enrichment;
-
-public interface IAppleMusicLyricsService
-{
-    /// <summary>
-    /// Apple Music's lyrics for the song, or null when Apple has no confident match, no lyrics, or the proxy
-    /// could not be reached. Never an instrumental verdict: Apple gives no such signal.
-    /// </summary>
-    Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default);
-}
 
 /// <summary>
 /// Apple Music's official lyrics through the third-party Paxsenix proxy (<c>/apple-music/lyrics?id=</c>),
@@ -36,8 +28,11 @@ public sealed partial class AppleMusicLyricsService(
     IOptions<MusicEnricherOptions> options,
     ILogger<AppleMusicLyricsService> logger,
     TimeProvider time,
-    AppleMusicAlbumIndex? albumIndex = null) : IAppleMusicLyricsService
+    AppleMusicAlbumIndex? albumIndex = null) : ILyricsProvider
 {
+    public string ModuleId => ProviderModuleIds.LyricsAppleMusic;
+    public bool SupportsSyncedLyrics => true;
+
     private readonly ReconfigurableRateLimiter _rateLimiter = new();
     private readonly ExponentialCooldownGate _backoff = new(
         failuresToTrip: 5,
@@ -45,6 +40,10 @@ public sealed partial class AppleMusicLyricsService(
         maxCooldown: TimeSpan.FromHours(6),
         resetCounterOnTrip: true);
 
+    /// <summary>
+    /// Apple Music's lyrics for the song, or null when Apple has no confident match, no lyrics, or the proxy
+    /// could not be reached. Never an instrumental verdict: Apple gives no such signal.
+    /// </summary>
     public async Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(song.Title) || string.IsNullOrWhiteSpace(song.Artist)

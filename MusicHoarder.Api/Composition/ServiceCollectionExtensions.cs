@@ -632,7 +632,7 @@ public static class ServiceCollectionExtensions
         });
         services.AddSingleton<ILrcLibEntryReader>(sp => (LrcLibService)sp.GetRequiredService<ILrcLibService>());
 
-        services.AddSingleton<IGeniusLyricsService>(sp =>
+        services.AddSingleton(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 timeout: TimeSpan.FromSeconds(15),
@@ -646,7 +646,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<TimeProvider>());
         });
 
-        services.AddSingleton<IAppleMusicLyricsService>(sp =>
+        services.AddSingleton(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 timeout: TimeSpan.FromSeconds(20),
