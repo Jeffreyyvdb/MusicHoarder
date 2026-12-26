@@ -105,7 +105,9 @@ public sealed class DeezerCatalogService(
         if (string.IsNullOrWhiteSpace(album)) return null;
         var query = $"{artist} {album}".Trim();
         var json = await GetAsync($"{BaseUrl}/search/album?q={Uri.EscapeDataString(query)}&limit=5", ct);
-        return json is null ? null : DeezerCatalogJson.ParseAlbumCandidates(json).FirstOrDefault()?.Id;
+        if (json is null) return null;
+        var candidates = DeezerCatalogJson.ParseAlbumCandidates(json);
+        return candidates.Count > 0 ? candidates[0].Id : null;
     }
 
     public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default) =>
