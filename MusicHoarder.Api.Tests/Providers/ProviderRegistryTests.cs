@@ -356,32 +356,37 @@ public class ProviderRegistryTests
         Assert.Equal(ProviderCategory.AlbumCover, notified);
     }
 
-    [Fact]
-    public async Task AddProviderModules_RegistersEveryCategoryAndExpectedModuleId()
+    private static ServiceProvider BuildServices(params (string Key, string? Value)[] extra)
     {
-        var services = new ServiceCollection();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
-                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
-                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
-            })
-            .Build();
+        var settings = new Dictionary<string, string?>
+        {
+            ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
+            ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
+        };
+        foreach (var (key, value) in extra)
+            settings[key] = value;
 
-        services.AddSingleton<IConfiguration>(config);
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
         services.AddLogging();
         services.AddMusicHoarderServices();
 
         // Swap out Postgres DbContext for in-memory so GetAllAsync can execute cleanly.
-        var dbDescriptors = services
+        foreach (var d in services
             .Where(d => d.ServiceType == typeof(DbContextOptions<MusicHoarderDbContext>) || d.ServiceType == typeof(MusicHoarderDbContext))
-            .ToList();
-        foreach (var d in dbDescriptors) services.Remove(d);
+            .ToList())
+        {
+            services.Remove(d);
+        }
         var dbName = Guid.NewGuid().ToString("N");
         services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+        return services.BuildServiceProvider();
+    }
 
-        await using var sp = services.BuildServiceProvider();
+    [Fact]
+    public async Task AddProviderModules_RegistersEveryCategoryAndExpectedModuleId()
+    {
+        await using var sp = BuildServices();
         var registry = sp.GetRequiredService<IProviderRegistry>();
         var states = await registry.GetAllAsync();
         Assert.IsType<ExternalCoverArtFetcher>(sp.GetRequiredService<IExternalCoverArtFetcher>());
@@ -408,30 +413,7 @@ public class ProviderRegistryTests
     [InlineData("true", true)]
     public async Task AddProviderModules_GeniusLyricsAreOffUnlessConfigured(string? configured, bool expected)
     {
-        var services = new ServiceCollection();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
-                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
-                ["MusicEnricher:EnableGeniusLyrics"] = configured,
-                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
-            })
-            .Build();
-
-        services.AddSingleton<IConfiguration>(config);
-        services.AddLogging();
-        services.AddMusicHoarderServices();
-        foreach (var d in services
-            .Where(d => d.ServiceType == typeof(DbContextOptions<MusicHoarderDbContext>) || d.ServiceType == typeof(MusicHoarderDbContext))
-            .ToList())
-        {
-            services.Remove(d);
-        }
-        var dbName = Guid.NewGuid().ToString("N");
-        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
-
-        await using var sp = services.BuildServiceProvider();
+        await using var sp = BuildServices(("MusicEnricher:EnableGeniusLyrics", configured));
         var registry = sp.GetRequiredService<IProviderRegistry>();
 
         Assert.Equal(expected, await registry.IsEnabledAsync(ProviderModuleIds.LyricsGenius));
@@ -509,20 +491,7 @@ public class ProviderRegistryTests
     public async Task Gemini_transcription_is_ready_only_with_the_whisper_credentials_it_runs_behind(
         string geminiKey, string whisperKey, string? missing)
     {
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
-                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
-                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
-                ["LyricsTranscription:ApiKey"] = whisperKey,
-                ["LyricsTranscription:GeminiApiKey"] = geminiKey,
-            })
-            .Build());
-        services.AddLogging();
-        services.AddMusicHoarderServices();
-        await using var sp = services.BuildServiceProvider();
+        await using var sp = BuildServices(("LyricsTranscription:ApiKey", whisperKey), ("LyricsTranscription:GeminiApiKey", geminiKey));
 
         var readiness = await sp.GetServices<IProviderDescriptor>()
             .Single(d => d.Id == ProviderModuleIds.LyricsGeminiTranscription)
@@ -536,30 +505,8 @@ public class ProviderRegistryTests
     [Fact]
     public async Task SettingsEndpoints_GetProviders_MapsReadinessSettingsTargetsAndPlainLanguageCopy()
     {
-        var services = new ServiceCollection();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
-                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
-                ["MusicEnricher:EnableWishlistDownloads"] = "false",
-                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
-            })
-            .Build();
-
-        services.AddSingleton<IConfiguration>(config);
-        services.AddLogging();
-        services.AddMusicHoarderServices();
-        foreach (var d in services
-            .Where(d => d.ServiceType == typeof(DbContextOptions<MusicHoarderDbContext>) || d.ServiceType == typeof(MusicHoarderDbContext))
-            .ToList())
-        {
-            services.Remove(d);
-        }
-        var dbName = Guid.NewGuid().ToString("N");
-        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
-
-        await using var sp = services.BuildServiceProvider();
+        await using var sp = BuildServices(("MusicEnricher:EnableWishlistDownloads", "false"));
+        var config = (IConfigurationRoot)sp.GetRequiredService<IConfiguration>();
         var registry = sp.GetRequiredService<IProviderRegistry>();
 
         var result = Assert.IsType<Ok<ProviderCatalogResponse>>(
@@ -650,30 +597,18 @@ public class ProviderRegistryTests
     [Fact]
     public async Task AddProviderModules_DownloadAndUpgradePairs_StayAlignedAcrossOptionChanges()
     {
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
-                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
-                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
-                ["MusicEnricher:DownloadProviders:0"] = "spotiflac",
-                ["MusicEnricher:DownloadProviders:1"] = "slskd",
-                ["MusicEnricher:DownloadProviders:2"] = "yt-dlp",
-                ["MusicEnricher:EnableWishlistDownloads"] = "false",
-                ["StreamingFlac:Enabled"] = "false",
-                ["StreamingFlac:SidecarUrl"] = "",
-                ["Slskd:Enabled"] = "false",
-                ["Slskd:BaseUrl"] = "",
-                ["Slskd:ApiKey"] = "",
-                ["Slskd:DownloadsDirectory"] = "",
-            })
-            .Build();
-
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(config);
-        services.AddLogging();
-        services.AddMusicHoarderServices();
-        await using var sp = services.BuildServiceProvider();
+        await using var sp = BuildServices(
+            ("MusicEnricher:DownloadProviders:0", "spotiflac"),
+            ("MusicEnricher:DownloadProviders:1", "slskd"),
+            ("MusicEnricher:DownloadProviders:2", "yt-dlp"),
+            ("MusicEnricher:EnableWishlistDownloads", "false"),
+            ("StreamingFlac:Enabled", "false"),
+            ("StreamingFlac:SidecarUrl", ""),
+            ("Slskd:Enabled", "false"),
+            ("Slskd:BaseUrl", ""),
+            ("Slskd:ApiKey", ""),
+            ("Slskd:DownloadsDirectory", ""));
+        var config = (IConfigurationRoot)sp.GetRequiredService<IConfiguration>();
 
         var descriptors = sp.GetServices<IProviderDescriptor>()
             .ToDictionary(d => d.Id, StringComparer.Ordinal);

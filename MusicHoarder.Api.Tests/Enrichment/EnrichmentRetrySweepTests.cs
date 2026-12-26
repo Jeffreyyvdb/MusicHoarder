@@ -20,13 +20,7 @@ public class EnrichmentRetrySweepTests
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -48,20 +42,8 @@ public class EnrichmentRetrySweepTests
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.SpotifyAPI,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
+        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -85,13 +67,7 @@ public class EnrichmentRetrySweepTests
         await using var db = database.NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.IsManuallyApproved = true;
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -273,13 +249,7 @@ public class EnrichmentRetrySweepTests
         song.OriginalArtist = "Original Artist";
         song.Title = "Edited Title";
         song.Artist = "Edited Artist";
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -328,13 +298,7 @@ public class EnrichmentRetrySweepTests
     {
         await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.SpotifyAPI,
-            Status = ProviderAttemptStatus.Matched,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -356,20 +320,8 @@ public class EnrichmentRetrySweepTests
     {
         await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.SpotifyAPI,
-            Status = ProviderAttemptStatus.Matched,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.YeTracker,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
+        AddAttempt(song, EnrichmentProvider.YeTracker, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -388,13 +340,7 @@ public class EnrichmentRetrySweepTests
         await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.IsManuallyApproved = true;
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.SpotifyAPI,
-            Status = ProviderAttemptStatus.Matched,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -436,13 +382,7 @@ public class EnrichmentRetrySweepTests
         await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -649,6 +589,15 @@ public class EnrichmentRetrySweepTests
 
         Assert.Empty(orchestrator.RecheckedSongIds);
     }
+
+    private static void AddAttempt(SongMetadata song, EnrichmentProvider provider, ProviderAttemptStatus status) =>
+        song.ProviderAttempts.Add(new SongProviderAttempt
+        {
+            SongId = song.Id,
+            Provider = provider,
+            Status = status,
+            AttemptedAtUtc = DateTime.UtcNow,
+        });
 
     private static SongMetadata AddSong(MusicHoarderDbContext db, EnrichmentStatus status, Guid? owner = null)
     {
