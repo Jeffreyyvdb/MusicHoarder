@@ -121,6 +121,29 @@ public sealed class BrowserUploadTests : IDisposable
     }
 
     [Fact]
+    public async Task StageAndTriggerScanAsync_RespectsPausedScanStep()
+    {
+        var uploadDir = Path.Combine(_tempRoot, "uploads");
+        var opts = new MusicEnricherOptions { UploadDirectory = uploadDir };
+        var jobManager = new JobManager();
+        jobManager.PauseStep(JobType.Scan);
+        var service = new BrowserUploadService(
+            new StaticOptionsMonitor<MusicEnricherOptions>(opts),
+            jobManager,
+            NullLogger<BrowserUploadService>.Instance);
+
+        await using var stream = new MemoryStream("paused-scan-audio"u8.ToArray());
+
+        var result = await service.StageAndTriggerScanAsync("paused.flac", stream, CancellationToken.None);
+
+        Assert.True(File.Exists(result.StoredPath));
+        Assert.False(result.ScanTriggered);
+        Assert.Null(result.ScanJobId);
+        Assert.True(jobManager.IsStepPaused(JobType.Scan));
+        Assert.False(jobManager.ScanTriggers.TryRead(out _));
+    }
+
+    [Fact]
     public async Task StageAndTriggerScanAsync_GeneratesCollisionSafePathsForDuplicateFilenames()
     {
         var uploadDir = Path.Combine(_tempRoot, "uploads");

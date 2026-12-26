@@ -185,18 +185,13 @@ public sealed class BrowserUploadService(
 
     private (bool Triggered, Guid? JobId) TriggerScan()
     {
-        if (jobManager.TryStartJob(JobType.Scan, out var scanJobId, out _))
+        // Use TryStartJobUnlessPaused so browser uploads respect a paused Scan step. When Scan is
+        // already running and not paused, TryStartJobUnlessPaused sets RunAgain so a follow-up pass
+        // picks up this upload as soon as the current run finishes.
+        if (jobManager.TryStartJobUnlessPaused(JobType.Scan, out var scanJobId))
         {
             jobManager.MarkForcePipelineCascade(scanJobId);
             return (true, scanJobId);
-        }
-
-        // A scan is already running — queue one follow-up pass so this upload is picked up as soon
-        // as the current run finishes instead of waiting for AutoScanBackgroundService.
-        if (jobManager.TryStartJobUnlessPaused(JobType.Scan, out var followUpJobId))
-        {
-            jobManager.MarkForcePipelineCascade(followUpJobId);
-            return (true, followUpJobId);
         }
 
         return (false, null);
