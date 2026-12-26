@@ -57,8 +57,8 @@ jobs:
           fi
           ./scripts/dokploy-preview.sh reap
 
-      # Best-effort: prune orphaned :pr-<n> GHCR image versions (e.g. from manually dispatched fork
-      # PR previews whose close-event teardown was skipped, or failed teardowns). Runs even when
+      # Best-effort: prune the :pr-<n> GHCR image versions of closed PRs. This is the only place that
+      # does it, so an image can outlive its PR by up to six hours. Runs even when
       # Dokploy reap finds zero stacks or partially fails, and never fails the cleanup job.
       - name: Prune orphaned pr-<n> GHCR image versions
         if: ${{ !cancelled() }}
