@@ -222,7 +222,7 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         await using var db = NewContext();
         await AddSongAsync(db, "clean", CleanEditVerdict.CleanMaster);
 
-        Assert.Equal(0, await SweepAsync(automatic: true, runtimeSettings: new FixedRuntimeSettings(false)));
+        Assert.Equal(0, await SweepAsync(automatic: true, runtimeSettings: new FakeRuntimeSettings { AutomaticExplicitUpgradesEnabled = false }));
         Assert.Empty(await db.UpgradeRequests.AsNoTracking().ToListAsync());
     }
 
@@ -256,15 +256,5 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         public bool CanUpgrade(UpgradeFloor floor) => !lossyOnly || floor.Tier < AudioCodecTier.Lossless;
         public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
             Task.FromResult(DownloadResult.Missing("test"));
-    }
-
-    private sealed class FixedRuntimeSettings(bool automaticExplicitUpgrades) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective = new(
-            true, true, true, true, true, true, false, false, false, false, null,
-            AutomaticExplicitUpgradesEnabled: automaticExplicitUpgrades);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_effective);
     }
 }

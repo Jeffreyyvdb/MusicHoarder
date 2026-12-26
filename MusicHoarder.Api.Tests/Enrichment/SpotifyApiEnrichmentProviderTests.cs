@@ -86,9 +86,7 @@ public class SpotifyApiEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_StrongMatch_ReturnsMatchedWithSpotifyIdAndAlbum()
     {
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         var track = new SpotifyCatalogTrack(
             "spotifyTrackId",
@@ -101,17 +99,7 @@ public class SpotifyApiEnrichmentProviderTests
             "USUM71807840");
 
         var catalog = new StubCatalogSearchService(_ => Task.FromResult<IReadOnlyList<SpotifyCatalogTrack>>([track]));
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/s",
-            DestinationDirectory = "/d",
-            SpotifyApiMinConfidence = 0.7,
-            SpotifyApiMatchedThreshold = 0.85,
-            SpotifyApiIsrcConfidenceBoost = 0.12,
-            SpotifyApiDurationMismatchPenalty = 0.7,
-            SpotifyApiDurationDeltaThresholdSeconds = 20,
-        });
-        var provider = CreateProvider(db, catalog, opts);
+        var provider = CreateProvider(db, catalog);
 
         var song = new SongMetadata
         {
@@ -142,9 +130,7 @@ public class SpotifyApiEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_DurationMismatch_BlocksMatched_GoesNeedsReview()
     {
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         var track = new SpotifyCatalogTrack(
             "id1",
@@ -183,9 +169,7 @@ public class SpotifyApiEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_IsrcMismatch_ReturnsNoMatch_WhenScoreBelowMin()
     {
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         var track = new SpotifyCatalogTrack(
             "id1",
@@ -223,9 +207,7 @@ public class SpotifyApiEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_RateLimited_ReturnsProviderRateLimited()
     {
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         var catalog = new StubCatalogSearchService(_ =>
             throw new ProviderRateLimitedException(TimeSpan.FromSeconds(30)));
@@ -254,9 +236,7 @@ public class SpotifyApiEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_BelowMinConfidence_ReturnsNoMatchWithBestCandidate()
     {
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         // Candidate has wildly different artist/title — score will fall well below MinConfidence.
         var track = new SpotifyCatalogTrack(
@@ -276,7 +256,7 @@ public class SpotifyApiEnrichmentProviderTests
             SpotifyApiMinConfidence = 0.7,
             SpotifyApiMatchedThreshold = 0.85,
         });
-        var provider = CreateProvider(db, catalog, opts);
+        var provider = CreateProvider(db, catalog);
 
         var song = new SongMetadata
         {
@@ -308,9 +288,7 @@ public class SpotifyApiEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_NoCandidatesAtAll_ReturnsBareNoMatch()
     {
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         var catalog = new StubCatalogSearchService(_ => Task.FromResult<IReadOnlyList<SpotifyCatalogTrack>>([]));
         var provider = CreateProvider(db, catalog);
@@ -340,9 +318,7 @@ public class SpotifyApiEnrichmentProviderTests
     {
         // Regression: "¥$" normalizes to empty, which used to score the artist as a free 100%
         // and let an unrelated same-title candidate sail through. Now the raw fallback catches it.
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         var track = new SpotifyCatalogTrack(
             "wrong-id", "FIELD TRIP", "RAREKID", "FIELD TRIP", 2024, 1, 318_000, "GXBDS2665817");
@@ -380,9 +356,7 @@ public class SpotifyApiEnrichmentProviderTests
     public async Task TryEnrichAsync_UntaggedFile_DerivesQueryFromPath_Matches()
     {
         // Untagged loose download: no embedded artist/title, but the path carries both.
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         var track = new SpotifyCatalogTrack(
             "spotifyTrackId", "Lucid Dreams", "Juice WRLD", "Goodbye & Good Riddance", 2018, 5, 239_000, null);
@@ -418,9 +392,7 @@ public class SpotifyApiEnrichmentProviderTests
     {
         // Spotify's display credit is its artists[] joined with ", ". Re-parsing it for a file with no
         // album-artist cut "Tyler, The Creator" to "Tyler"; the provider hands the discrete list over.
-        await using var db = NewContext();
-        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
-        await db.SaveChangesAsync();
+        await using var db = await CreateDbWithCredentialsAsync();
 
         var track = new SpotifyCatalogTrack(
             "spotifyTrackId", "EARFQUAKE", "Tyler, The Creator", "IGOR", 2019, 2, 190_000, null,
@@ -496,6 +468,33 @@ public class SpotifyApiEnrichmentProviderTests
         Assert.Same(call, finished);
         Assert.IsType<ProviderMatched>(await call);
         Assert.Contains(handler.Requests, r => r.Url.EndsWith("/v1/albums/alb1"));
+    }
+
+    private static SongMetadata Song(
+        string? artist, string? title, int? durationSec = null, string? isrc = null, string? album = null,
+        string sourcePath = "/a.mp3") => new()
+    {
+        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+        SourcePath = sourcePath,
+        FileName = Path.GetFileName(sourcePath),
+        Extension = ".mp3",
+        FileSizeBytes = 1,
+        LastModifiedUtc = DateTime.UtcNow,
+        IndexedAtUtc = DateTime.UtcNow,
+        Artist = artist,
+        Title = title,
+        DurationSeconds = durationSec,
+        Isrc = isrc,
+        Album = album,
+        EnrichmentStatus = EnrichmentStatus.Pending,
+    };
+
+    private static async Task<MusicHoarderDbContext> CreateDbWithCredentialsAsync()
+    {
+        var db = NewContext();
+        db.SpotifySettings.Add(new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ClientId = "id", ClientSecret = "secret" });
+        await db.SaveChangesAsync();
+        return db;
     }
 
     private static SpotifyApiEnrichmentProvider CreateProvider(

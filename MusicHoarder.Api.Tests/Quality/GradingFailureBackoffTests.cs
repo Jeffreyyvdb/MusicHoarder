@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -205,7 +206,7 @@ public class GradingFailureBackoffTests
         IQualityGradingService grader, QualityGradingOptions opts) =>
         new(
             new FixedScopeFactory(db), channel, tracker, grader,
-            new StubRuntimeSettings(), new OwnerLookupService(),
+            new FakeRuntimeSettings { QualityGradingEnabled = true }, new OwnerLookupService(),
             new MutableOptionsMonitor<QualityGradingOptions>(opts), NullLogger<QualityGradingBackgroundService>.Instance);
 
     private static AlbumGradingBackgroundService NewAlbumService(
@@ -213,7 +214,7 @@ public class GradingFailureBackoffTests
         IAlbumGradingService grader, QualityGradingOptions opts) =>
         new(
             new FixedScopeFactory(db), channel, tracker, grader,
-            new StubRuntimeSettings(), new MutableOptionsMonitor<QualityGradingOptions>(opts),
+            new FakeRuntimeSettings { QualityGradingEnabled = true }, new MutableOptionsMonitor<QualityGradingOptions>(opts),
             NullLogger<AlbumGradingBackgroundService>.Instance);
 
     /// <summary>Waits for the worker to drain the current grading cycle (the channel completes it on the last item).</summary>
@@ -324,17 +325,6 @@ public class GradingFailureBackoffTests
 
         public Task<AlbumGradingDossier?> BuildDossierAsync(int canonicalAlbumId, CancellationToken ct = default)
             => Task.FromResult<AlbumGradingDossier?>(null);
-    }
-
-    private sealed class StubRuntimeSettings : IRuntimeSettingsService
-    {
-        private static readonly EffectiveSettings Settings = new(
-            true, true, true, true, true, true,
-            QualityGradingEnabled: true, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(Settings);
     }
 
     /// <summary>The song worker captures a timeline snapshot when a run drains; nothing to persist here.</summary>

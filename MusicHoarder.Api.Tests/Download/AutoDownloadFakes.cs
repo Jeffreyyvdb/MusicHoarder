@@ -20,6 +20,10 @@ public sealed class FakeFreeDiskSpace(long? availableBytes = 500L * 1024 * 1024 
 public sealed class FakeRuntimeSettings : IRuntimeSettingsService
 {
     public bool AutoDownloadMusicVideos { get; set; }
+    public bool QualityGradingEnabled { get; set; }
+    public bool AutoDownloadWishlist { get; set; }
+    public bool AlbumCompletionEnabled { get; set; }
+    public bool AutomaticExplicitUpgradesEnabled { get; set; } = true;
 
     public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Build());
 
@@ -29,7 +33,9 @@ public sealed class FakeRuntimeSettings : IRuntimeSettingsService
     private EffectiveSettings Build() => new(
         EnableAcoustIdProvider: false, EnableMusicBrainzWebProvider: false, EnableSpotifyApiProvider: false,
         EnableTrackerProvider: false, EnableDeezerProvider: false, EnableAppleMusicProvider: false,
-        QualityGradingEnabled: false, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
+        QualityGradingEnabled: QualityGradingEnabled, AutoDownloadWishlist: AutoDownloadWishlist,
+        AlbumCompletionEnabled: AlbumCompletionEnabled,
         ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null,
-        AutoDownloadMusicVideos: AutoDownloadMusicVideos);
+        AutoDownloadMusicVideos: AutoDownloadMusicVideos,
+        AutomaticExplicitUpgradesEnabled: AutomaticExplicitUpgradesEnabled);
 }

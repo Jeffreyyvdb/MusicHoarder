@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -489,7 +490,7 @@ public class WishlistSyncBackgroundServiceTests
             jobManager,
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             Microsoft.Extensions.Options.Options.Create(enricherOptions),
-            new StubRuntimeSettings(autoDownload),
+            new FakeRuntimeSettings { AutoDownloadWishlist = autoDownload, QualityGradingEnabled = true },
             NullLogger<WishlistSyncBackgroundService>.Instance);
 
         return (svc, new MusicHoarderDbContext(dbOptions));
@@ -497,27 +498,6 @@ public class WishlistSyncBackgroundServiceTests
 
     private static SpotifyTrackItem Track(string id, string title) =>
         new(id, title, "Artist", "Album", null, 200_000, DateTime.UtcNow, null);
-
-    private sealed class StubRuntimeSettings(bool autoDownload) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective = new(
-            EnableAcoustIdProvider: true,
-            EnableMusicBrainzWebProvider: true,
-            EnableSpotifyApiProvider: true,
-            EnableTrackerProvider: true,
-            EnableDeezerProvider: true,
-            EnableAppleMusicProvider: true,
-            QualityGradingEnabled: true,
-            AutoDownloadWishlist: autoDownload,
-            AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false,
-            UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) =>
-            Task.FromResult(_effective);
-    }
 
     private sealed class FakeSpotifyApi : ISpotifyApiService
     {

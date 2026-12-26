@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -167,7 +168,7 @@ public class CleanEditEndpointsTests
 
         var list = await ListAsync(
             providers: [new FakeProvider(lossyOnly: false)],
-            runtimeSettings: new FakeRuntimeSettings(automaticExplicitUpgrades: false));
+            runtimeSettings: new FakeRuntimeSettings { AutomaticExplicitUpgradesEnabled = false });
 
         Assert.False(list.AutomaticReplacementEnabled);
         Assert.Null(list.Items[0].ExplicitVersion);
@@ -300,15 +301,5 @@ public class CleanEditEndpointsTests
         public bool CanUpgrade(UpgradeFloor floor) => !lossyOnly || floor.Tier < AudioCodecTier.Lossless;
         public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
             Task.FromResult(DownloadResult.Missing("test"));
-    }
-
-    private sealed class FakeRuntimeSettings(bool automaticExplicitUpgrades) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective = new(
-            true, true, true, true, true, true, false, false, false, false, null,
-            AutomaticExplicitUpgradesEnabled: automaticExplicitUpgrades);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_effective);
     }
 }

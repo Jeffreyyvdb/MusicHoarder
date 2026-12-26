@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -294,7 +295,7 @@ public class QualityEndpointsTests
         AddGrade(db, owners.Id, SongQualityVerdict.Good, 80, "Matched", model: "old/model");
         AddGrade(db, others.Id, SongQualityVerdict.Good, 80, "Matched", model: "old/model");
         var opts = ConfiguredOpts();
-        var settings = new GradingOnSettings();
+        var settings = new FakeRuntimeSettings { QualityGradingEnabled = true };
 
         foreach (var enqueue in new Func<QualityGradingChannel, Task<IResult>>[]
                  {
@@ -324,7 +325,7 @@ public class QualityEndpointsTests
         db.SaveChanges();
 
         var result = await QualityEndpoints.GradeSong(
-            song.Id, db, new NeverGrades(), ConfiguredOpts(), new GradingOnSettings(), CancellationToken.None);
+            song.Id, db, new NeverGrades(), ConfiguredOpts(), new FakeRuntimeSettings { QualityGradingEnabled = true }, CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
     }
@@ -805,7 +806,7 @@ public class QualityEndpointsTests
         tracker.RecordError("rate_limit", "429 Too Many Requests");
 
         var result = await QualityEndpoints.GetProgress(
-            tracker, ConfiguredOpts(), new GradingSettings(enabled: false), CancellationToken.None);
+            tracker, ConfiguredOpts(), new FakeRuntimeSettings { QualityGradingEnabled = false }, CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
         Assert.False(Read<bool>(result, "active"));
@@ -1025,19 +1026,6 @@ public class QualityEndpointsTests
         {
             Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
         });
-
-    private sealed class GradingOnSettings() : GradingSettings(enabled: true);
-
-    private class GradingSettings(bool enabled) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _settings = new(
-            true, true, true, true, true, true,
-            QualityGradingEnabled: enabled, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_settings);
-    }
 
     private sealed class NeverGrades : IQualityGradingService
     {

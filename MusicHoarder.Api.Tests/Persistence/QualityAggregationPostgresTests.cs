@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -166,7 +167,7 @@ public class QualityAggregationPostgresTests
             await SeedInsightParityAsync(seedMem);
 
         var opts = Opts(apiKey: "test-key");
-        var settings = new FakeRuntimeSettings(enabled: true);
+        var settings = new FakeRuntimeSettings { QualityGradingEnabled = true, AutoDownloadWishlist = true };
         var fakeTime = new FixedTimeProvider(Now);
 
         async Task<BackgroundJobSummaryDto> AssertParityAsync(CurrentUser? user, IOptionsMonitor<QualityGradingOptions>? customOpts = null)
@@ -260,7 +261,7 @@ public class QualityAggregationPostgresTests
         }
 
         var opts = Opts(apiKey: "test-key");
-        var settings = new FakeRuntimeSettings(enabled: true);
+        var settings = new FakeRuntimeSettings { QualityGradingEnabled = true, AutoDownloadWishlist = true };
         var fakeTime = new FixedTimeProvider(Now);
 
         // 1. GetOverview must transfer bounded rows (1 count + 1 aggregate + 50 worst + 5 dirs = 57 << 150).
@@ -571,17 +572,6 @@ public class QualityAggregationPostgresTests
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(utcNow, TimeSpan.Zero);
-    }
-
-    private sealed class FakeRuntimeSettings(bool enabled) : IRuntimeSettingsService
-    {
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) =>
-            Task.FromResult(new EffectiveSettings(
-                true, true, true, true, true, true, enabled, true, false, false, null,
-                LyricsAutoSyncEnabled: false, LyricsAutoSyncChosen: true, AutoDownloadMusicVideos: false));
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) =>
-            throw new NotSupportedException();
     }
 
     private sealed class RowCountingCommandInterceptor : DbCommandInterceptor

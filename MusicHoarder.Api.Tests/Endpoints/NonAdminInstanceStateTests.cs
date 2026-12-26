@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -139,7 +140,7 @@ public class NonAdminInstanceStateTests
         builder.Services.AddSingleton(purge);
         builder.Services.AddSingleton(grading);
         builder.Services.AddSingleton<IDirectoryAvailability>(new FixedAvailability());
-        builder.Services.AddSingleton<IRuntimeSettingsService>(new StubRuntimeSettings());
+        builder.Services.AddSingleton<IRuntimeSettingsService>(new FakeRuntimeSettings { QualityGradingEnabled = true });
         builder.Services.AddSingleton<IOptionsMonitor<QualityGradingOptions>>(new MutableOptionsMonitor<QualityGradingOptions>(new()));
         var app = builder.Build();
         // The route tables hold many handlers with unrelated dependencies; only the requested route runs.
@@ -170,17 +171,6 @@ public class NonAdminInstanceStateTests
         {
         }
         return (http.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
-    }
-
-    private sealed class StubRuntimeSettings : IRuntimeSettingsService
-    {
-        private static readonly EffectiveSettings Settings = new(
-            true, true, true, true, true, true,
-            QualityGradingEnabled: true, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(Settings);
     }
 
     private sealed class TestRouteBuilder(IServiceProvider inner) : IEndpointRouteBuilder

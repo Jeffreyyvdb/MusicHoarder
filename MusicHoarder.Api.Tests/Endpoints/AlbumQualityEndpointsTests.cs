@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using System.Collections;
 using System.Reflection;
 using Microsoft.AspNetCore.Http;
@@ -130,7 +131,7 @@ public class AlbumQualityEndpointsTests
         tracker.RecordError("rate_limit", "429 Too Many Requests");
 
         var result = await AlbumQualityEndpoints.GetProgress(
-            tracker, ConfiguredOpts(), new GradingSettings(enabled: true), CancellationToken.None);
+            tracker, ConfiguredOpts(), new FakeRuntimeSettings { QualityGradingEnabled = true }, CancellationToken.None);
 
         var value = Value(result);
         Assert.True(GetProperty<bool>(value, "active"));
@@ -152,7 +153,7 @@ public class AlbumQualityEndpointsTests
         tracker.RecordError("rate_limit", "429 Too Many Requests");
 
         var result = await AlbumQualityEndpoints.GetProgress(
-            tracker, ConfiguredOpts(), new GradingSettings(enabled: false), CancellationToken.None);
+            tracker, ConfiguredOpts(), new FakeRuntimeSettings { QualityGradingEnabled = false }, CancellationToken.None);
 
         var value = Value(result);
         Assert.False(GetProperty<bool>(value, "active"));
@@ -166,17 +167,6 @@ public class AlbumQualityEndpointsTests
         {
             Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
         });
-
-    private sealed class GradingSettings(bool enabled) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _settings = new(
-            true, true, true, true, true, true,
-            QualityGradingEnabled: enabled, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_settings);
-    }
 
     private static object Value(IResult result) => result.GetType().GetProperty("Value")!.GetValue(result)!;
 

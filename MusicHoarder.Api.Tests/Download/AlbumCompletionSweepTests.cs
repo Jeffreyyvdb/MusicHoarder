@@ -685,7 +685,7 @@ public class AlbumCompletionSweepTests
         return new AlbumCompletionSweep(
             db,
             new TestOwnerLookupService(),
-            new StubRuntimeSettings(runtimeEnabled && opts.EnableAlbumCompletion),
+            new FakeRuntimeSettings { AlbumCompletionEnabled = runtimeEnabled && opts.EnableAlbumCompletion, AutoDownloadWishlist = true },
             identityResolver ?? new StubIdentityResolver(),
             Microsoft.Extensions.Options.Options.Create(opts),
             Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
@@ -705,26 +705,5 @@ public class AlbumCompletionSweepTests
                 .ToDictionary(t => t.Id, t => byTitle[t.Title!]);
             return Task.FromResult<IReadOnlyDictionary<int, string>>(resolved);
         }
-    }
-
-    private sealed class StubRuntimeSettings(bool albumCompletionEnabled) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective = new(
-            EnableAcoustIdProvider: true,
-            EnableMusicBrainzWebProvider: true,
-            EnableSpotifyApiProvider: true,
-            EnableTrackerProvider: true,
-            EnableDeezerProvider: true,
-            EnableAppleMusicProvider: true,
-            QualityGradingEnabled: true,
-            AutoDownloadWishlist: true,
-            AlbumCompletionEnabled: albumCompletionEnabled,
-            ReleaseStagedSourcesEnabled: false,
-            UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) =>
-            Task.FromResult(_effective);
     }
 }
