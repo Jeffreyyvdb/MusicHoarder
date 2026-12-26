@@ -74,14 +74,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
         var videos = new FakeMusicVideoDownloader();
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.AddRange(
-                YouTubeItem(Member, "first", "silence.opus"),
-                YouTubeItem(Member, "second", "silence.flac"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database,
+            YouTubeItem(Member, "first", "silence.opus"),
+            YouTubeItem(Member, "second", "silence.flac"));
 
         await using (var db = database.NewContext())
         {
@@ -358,14 +353,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.AddRange(
-                YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-1"),
-                YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-2"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database,
+            YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-1"),
+            YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-2"));
 
         await using (var db = database.NewContext(null, new FailingSavesAfterSongCreation()))
             await Record.ExceptionAsync(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
@@ -516,12 +506,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "lost", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "lost", "silence.opus"));
 
         await using (var db = database.NewContext(null, new OnStoringSave(() => throw new DbUpdateException("the save failed"))))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
@@ -539,12 +524,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "vanished", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "vanished", "silence.opus"));
 
         await using (var db = database.NewContext(null, new LosesParkedFilesAfterStoring(Downloads)))
             await Processor(options).ProcessRoundAsync(db, [Member], 0, default);
@@ -560,12 +540,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "committed", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "committed", "silence.opus"));
 
         await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
@@ -597,12 +572,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "vanished-after-ack", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "vanished-after-ack", "silence.opus"));
 
         await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
@@ -865,12 +835,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "published-mid-crash", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "published-mid-crash", "silence.opus"));
 
         // Crash right after PublishParked before Save #2 writes the member's SongMetadata row.
         await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
@@ -962,12 +927,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "reported-mid-recovery", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "reported-mid-recovery", "silence.opus"));
         await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
 
@@ -1053,12 +1013,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "kept", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "kept", "silence.opus"));
 
         using var cancel = new CancellationTokenSource();
         await using (var db = database.NewContext(null, new OnStoringSave(cancel.Cancel)))
@@ -1184,15 +1139,10 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Folders, batchSize: 2);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.AddRange(
-                YouTubeItem(Member, "theirs", "silence.opus"),
-                YouTubeItem(LibraryOwnerId, "mine-1", "silence.opus"),
-                YouTubeItem(LibraryOwnerId, "mine-2", "silence.flac"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database,
+            YouTubeItem(Member, "theirs", "silence.opus"),
+            YouTubeItem(LibraryOwnerId, "mine-1", "silence.opus"),
+            YouTubeItem(LibraryOwnerId, "mine-2", "silence.flac"));
 
         string? requestedDirectory = null;
         await using (var db = database.NewContext())
@@ -1215,14 +1165,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.AddRange(
-                YouTubeItem(LibraryOwnerId, "mine", "silence.opus"),
-                YouTubeItem(Member, "theirs", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database,
+            YouTubeItem(LibraryOwnerId, "mine", "silence.opus"),
+            YouTubeItem(Member, "theirs", "silence.opus"));
 
         var requested = new List<string>();
         await using (var db = database.NewContext())
@@ -1418,6 +1363,14 @@ public sealed class OwnerAwareDownloadTests : IDisposable
 
     private static AudioAssetRegistry Registry(IOptions<MusicEnricherOptions> options)
         => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+
+    private static async Task SeedMemberAsync(PostgresTestDatabase database, params WishlistItem[] items)
+    {
+        await using var db = database.NewContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        db.WishlistItems.AddRange(items);
+        await db.SaveChangesAsync();
+    }
 
     private static WishlistDownloadProcessor Processor(
         IOptions<MusicEnricherOptions> options, FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null,
