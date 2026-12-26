@@ -106,8 +106,6 @@ _TRACK_NOT_AVAILABLE_PREFIX_RE = re.compile(r"^\s*track\s+not\s+available\s*:\s*
 # Mornye's core/http.py converts EVERY HTTP 404 (including a dead relay or mirror URL) into
 # TrackNotFoundError(provider, str(resp.url)), formatted as "Track not found for: https://...".
 # Treat raw URL 404s as upstream/relay failures, never as confirmed catalog misses.
-_URL_404_RE = re.compile(r"\btrack\s+not\s+found\s+for\s*:\s*https?://", re.IGNORECASE)
-
 # Any of these patterns in a provider failure means an upstream outage, auth/session failure, network
 # fault, rate limit, or broken configuration — NEVER a confirmed absence of the track.
 # Patterns are anchored to transport/protocol terms so song titles like "500 Miles" don't false-match.
@@ -853,7 +851,7 @@ def _is_upstream_or_infra_error(message: str) -> bool:
     cleaned = _TRACK_NOT_AVAILABLE_PREFIX_RE.sub("", (message or "").strip())
     if _is_wrong_track(cleaned):
         return False
-    return bool(_URL_404_RE.search(cleaned) or _UPSTREAM_OR_INFRA_RE.search(cleaned))
+    return bool(_UPSTREAM_OR_INFRA_RE.search(cleaned))
 
 
 def _is_confirmed_not_found(message: str) -> bool:
@@ -863,7 +861,7 @@ def _is_confirmed_not_found(message: str) -> bool:
         return False
     if _is_wrong_track(cleaned):
         return True
-    if _URL_404_RE.search(cleaned) or _UPSTREAM_OR_INFRA_RE.search(cleaned):
+    if _UPSTREAM_OR_INFRA_RE.search(cleaned):
         return False
     return bool(_CONFIRMED_NOT_FOUND_RE.search(cleaned))
 
