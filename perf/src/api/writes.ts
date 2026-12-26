@@ -11,7 +11,7 @@
 
 import type { StackConfig, Target } from '../config.ts';
 import { psql } from '../stack.ts';
-import { percentile } from '../stats.ts';
+import { median } from '../stats.ts';
 import { mainRows, timed } from './bench.ts';
 
 const LISTS = [
@@ -66,8 +66,6 @@ export interface WritesReport {
   /** Bookkeeping writes that cost a download or a recompute. Not a failure of correctness. */
   missed: string[];
 }
-
-const median = (values: number[]) => percentile(values, 50);
 
 function dbRowsSince(cfg: StackConfig): number {
   const [[rows] = []] = psql(

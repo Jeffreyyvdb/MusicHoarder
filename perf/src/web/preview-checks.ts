@@ -182,6 +182,26 @@ for (const scheme of ['light', 'dark'] as const) {
     colorScheme: scheme,
     viewport: { width: 1280, height: 900 }
   });
+  await context.addInitScript(() => {
+    if (document.body) {
+      document.documentElement.dataset.firstDark = document.documentElement.classList.contains(
+        'dark'
+      )
+        ? '1'
+        : '0';
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!document.body) return;
+      document.documentElement.dataset.firstDark = document.documentElement.classList.contains(
+        'dark'
+      )
+        ? '1'
+        : '0';
+      observer.disconnect();
+    });
+    observer.observe(document.documentElement, { childList: true });
+  });
   const { page, violations, errors } = await watched(context);
   const heroFiles = new Set<string>();
   page.on('request', (r) => {
@@ -194,7 +214,7 @@ for (const scheme of ['light', 'dark'] as const) {
       ...document.querySelectorAll<HTMLImageElement>('img[src*="/screenshots/hero"]')
     ].find((img) => img.offsetParent !== null);
     return {
-      dark: document.documentElement.classList.contains('dark'),
+      dark: document.documentElement.dataset.firstDark === '1',
       heroFile: hero?.currentSrc.split('/').pop() ?? null,
       fetchpriority: hero?.getAttribute('fetchpriority') ?? null,
       loading: hero?.getAttribute('loading') ?? null
@@ -263,7 +283,7 @@ for (const forcedColors of ['none', 'active'] as const) {
   );
   check(
     `focused button outline, forced colors ${forcedColors}`,
-    focusedSubmit && (forcedColors === 'none' || style !== 'none'),
+    focusedSubmit && style !== 'none',
     `focusedSubmit=${focusedSubmit}, outline-style: ${style}`
   );
   await context.close();

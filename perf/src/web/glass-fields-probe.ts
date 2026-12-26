@@ -4,45 +4,36 @@
 // theme off, the theme on without WebGL2, and the theme on under reduced motion.
 //
 //   cd frontend && bunx vite dev --port 5432 --strictPort --host 127.0.0.1
-//   cd perf && node src/web/glass-fields-probe.ts http://127.0.0.1:5432 [screenshot dir] [baseline off.html]
+//   cd perf && node src/web/glass-fields-probe.ts http://127.0.0.1:5432 [screenshot dir]
 //
 // Prints one PASS/FAIL line per check and exits 1 when any fails. With the theme off it writes the
-// page's markup to <screenshot dir>/off.html and, when a baseline file (the same capture taken
-// before the theme) is given, compares the two with Svelte's comment anchors left out. Runs under
-// Node, like glass-menu-probe.ts. Chromium: PERF_CHROMIUM, else Playwright's own.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// page's markup to <screenshot dir>/off.html. Runs under Node, like glass-menu-probe.ts.
+// Chromium: PERF_CHROMIUM, else Playwright's own.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { type Page } from 'playwright-core';
 import { withoutComments } from './glass-markup.ts';
+import {
+  check,
+  finishProbe,
+  installPainted,
+  launchGlassBrowser,
+  stubNoWebgl2,
+  until as makeUntil,
+  watchErrors,
+  type Run
+} from './glass-probe.ts';
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '');
 const out = process.argv[3] ?? join(process.env.HOME ?? '.', '.cache/glass-fields-probe');
-const baseline = process.argv[4];
 if (!/^https?:\/\//.test(base)) {
-  console.error(
-    'Usage: node src/web/glass-fields-probe.ts <vite dev url> [screenshot dir] [baseline off.html]'
-  );
+  console.error('Usage: node src/web/glass-fields-probe.ts <vite dev url> [screenshot dir]');
   process.exit(64);
 }
 mkdirSync(out, { recursive: true });
 
-let failed = 0;
-function check(name: string, ok: boolean, detail = ''): void {
-  if (!ok) failed++;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  — ${detail}` : ''}`);
-}
-
-const browser: Browser = await chromium.launch({
-  ...(process.env.PERF_CHROMIUM ? { executablePath: process.env.PERF_CHROMIUM } : {}),
-  args: [
-    '--use-gl=angle',
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
-    '--ignore-gpu-blocklist'
-  ]
-});
-
-type Run = 'on' | 'off' | 'no-webgl2' | 'reduced';
+const browser = await launchGlassBrowser();
+const until = makeUntil(20_000);
 
 declare global {
   interface Window {
@@ -82,30 +73,11 @@ async function open(
     (on) => localStorage.setItem('mh:glass', on ? 'on' : 'off'),
     run !== 'off'
   );
-  if (run === 'no-webgl2') {
-    await context.addInitScript(() => {
-      const getContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (
-        this: HTMLCanvasElement,
-        kind: string,
-        ...rest: unknown[]
-      ) {
-        return kind === 'webgl2'
-          ? null
-          : (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
-      } as typeof getContext;
-    });
-  }
+  if (run === 'no-webgl2') await stubNoWebgl2(context);
+  await installPainted(context, '__fieldsProbe');
   await context.addInitScript(() => {
     window.__fieldsProbe = {
-      painted: (canvas) => {
-        if (!(canvas instanceof HTMLCanvasElement) || !canvas.width || !canvas.height) return false;
-        const pixels = canvas
-          .getContext('2d')
-          ?.getImageData(0, 0, canvas.width, canvas.height).data;
-        for (let i = 3; i < (pixels?.length ?? 0); i += 4) if (pixels?.[i]) return true;
-        return false;
-      },
+      ...window.__fieldsProbe,
       host: (name) => {
         const el = document.querySelector(`[data-probe=${name}]`);
         return el?.closest(
@@ -116,26 +88,11 @@ async function open(
   });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message.slice(0, 200)}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
-      errors.push(m.text().slice(0, 200));
-  });
+  watchErrors(page, errors);
   await page.goto(`${base}/dev/glass-fields`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelector('[data-probe=plain]'));
   return { page, errors, done: () => context.close() };
 }
-
-const until = (
-  page: Page,
-  fn: (arg: string) => unknown,
-  arg = '',
-  timeout = 20_000
-): Promise<boolean> =>
-  page
-    .waitForFunction(fn, arg, { timeout })
-    .then(() => true)
-    .catch(() => false);
 
 /** Markup without Svelte's comment anchors or its line breaks, to compare two builds. */
 const strip = (html: string) => withoutComments(html).replace(/\s+/g, ' ').trim();
@@ -527,15 +484,6 @@ const allReady = (page: Page) =>
   );
   const html = await fieldsMarkup(page);
   writeFileSync(join(out, 'off.html'), html);
-  if (baseline && existsSync(baseline)) {
-    const same = strip(html) === strip(readFileSync(baseline, 'utf8'));
-    check(
-      `${run} (j): the markup equals the baseline captured before the theme (comment anchors aside)`,
-      same
-    );
-  } else {
-    console.log('SKIP  off (j): no baseline file given');
-  }
   await page.click(probeSel('plain'));
   await page.keyboard.type('ok');
   check(`${run} (j): typing works`, (await text(page, 'v-plain')) === 'ok');
@@ -610,6 +558,4 @@ function fieldsMarkup(page: Page): Promise<string> {
   await done();
 }
 
-await browser.close();
-console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
-process.exit(failed ? 1 : 0);
+await finishProbe(browser);

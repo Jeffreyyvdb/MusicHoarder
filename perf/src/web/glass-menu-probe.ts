@@ -6,12 +6,21 @@
 //   cd frontend && bunx vite dev --port 5417
 //   cd perf && node src/web/glass-menu-probe.ts http://127.0.0.1:5417 [screenshot dir]
 //
-// Prints one PASS/FAIL line per check and exits 1 when any fails. With the theme off it also writes
-// each open menu's markup to the screenshot dir, to compare with a build before the theme. Runs under
-// Node, like preview-checks.ts. Chromium: PERF_CHROMIUM, else Playwright's own.
-import { mkdirSync, writeFileSync } from 'node:fs';
+// Prints one PASS/FAIL line per check and exits 1 when any fails. Runs under Node, like
+// preview-checks.ts. Chromium: PERF_CHROMIUM, else Playwright's own.
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { type Page } from 'playwright-core';
+import {
+  check,
+  finishProbe,
+  installPainted,
+  launchGlassBrowser,
+  stubNoWebgl2,
+  until as makeUntil,
+  watchErrors,
+  type Run
+} from './glass-probe.ts';
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '');
 const out = process.argv[3] ?? join(process.env.HOME ?? '.', '.cache/glass-menu-probe');
@@ -21,23 +30,8 @@ if (!/^https?:\/\//.test(base)) {
 }
 mkdirSync(out, { recursive: true });
 
-let failed = 0;
-function check(name: string, ok: boolean, detail = ''): void {
-  if (!ok) failed++;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  — ${detail}` : ''}`);
-}
-
-const browser: Browser = await chromium.launch({
-  ...(process.env.PERF_CHROMIUM ? { executablePath: process.env.PERF_CHROMIUM } : {}),
-  args: [
-    '--use-gl=angle',
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
-    '--ignore-gpu-blocklist'
-  ]
-});
-
-type Run = 'on' | 'off' | 'no-webgl2' | 'reduced';
+const browser = await launchGlassBrowser();
+const until = makeUntil(15_000);
 
 /** What the page keeps for the checks, put in place before any script of the app runs. */
 type Probe = {
@@ -62,56 +56,22 @@ async function open(
     (on) => localStorage.setItem('mh:glass', on ? 'on' : 'off'),
     run !== 'off'
   );
-  if (run === 'no-webgl2') {
-    await context.addInitScript(() => {
-      const getContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (
-        this: HTMLCanvasElement,
-        kind: string,
-        ...rest: unknown[]
-      ) {
-        return kind === 'webgl2'
-          ? null
-          : (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
-      } as typeof getContext;
-    });
-  }
+  if (run === 'no-webgl2') await stubNoWebgl2(context);
+  await installPainted(context, '__probe');
   await context.addInitScript(() => {
     window.__probe = {
-      painted: (canvas) => {
-        if (!(canvas instanceof HTMLCanvasElement) || !canvas.width || !canvas.height) return false;
-        const pixels = canvas
-          .getContext('2d')
-          ?.getImageData(0, 0, canvas.width, canvas.height).data;
-        for (let i = 3; i < (pixels?.length ?? 0); i += 4) if (pixels?.[i]) return true;
-        return false;
-      },
+      ...window.__probe,
       shown: (el) => !!el && parseFloat(getComputedStyle(el).opacity) > 0.98,
       close: []
     };
   });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message.slice(0, 200)}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
-      errors.push(m.text().slice(0, 200));
-  });
+  watchErrors(page, errors);
   await page.goto(`${base}/dev/glass-menu`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelector('[data-probe=trigger-a]'));
   return { page, errors, done: () => context.close() };
 }
-
-const until = (
-  page: Page,
-  fn: (arg: string) => unknown,
-  arg: string,
-  timeout = 15_000
-): Promise<boolean> =>
-  page
-    .waitForFunction(fn, arg, { timeout })
-    .then(() => true)
-    .catch(() => false);
 
 const content = (name: string) => `[data-probe=content-${name}]`;
 const trigger = (name: string) => `[data-probe=trigger-${name}]`;
@@ -575,15 +535,6 @@ async function detached(page: Page, run: Run): Promise<void> {
     await isOpen(page, content(name));
     await page.waitForTimeout(300);
     const found = [...(await marks(trigger(name))), ...(await marks(content(name)))];
-    const html = await page.evaluate(
-      ([t, c]) =>
-        [
-          document.querySelector(t!)!.outerHTML,
-          document.querySelector(c!)!.outerHTML.replaceAll('><', '>\n<')
-        ].join('\n'),
-      [trigger(name), content(name)]
-    );
-    writeFileSync(join(out, `off-${name}.html`), `${html}\n`);
     check(
       `${run} (f): menu ${name} carries no glass (no canvas, no data-glass marks)`,
       found.length === 0,
@@ -669,6 +620,4 @@ async function detached(page: Page, run: Run): Promise<void> {
   await done();
 }
 
-await browser.close();
-console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
-process.exit(failed ? 1 : 0);
+await finishProbe(browser);

@@ -102,6 +102,7 @@ declare global {
       playCalledAt: number | null;
       playingAt: number | null;
       audio: Record<string, number>;
+      scroller: (selector: string) => Element;
     };
   }
 }
@@ -132,6 +133,18 @@ const INIT_SCRIPT = `(() => {
   }
   perf.watch = (source) => { perf.seenAt = null; predicate = new Function('return (' + source + ')()'); check() }
   new MutationObserver(check).observe(document, { childList: true, subtree: true, attributes: true })
+  perf.scroller = (selector) => {
+    let scroller = document.querySelector(selector)
+    while (
+      scroller &&
+      !(
+        scroller.scrollHeight > scroller.clientHeight + 200 &&
+        /auto|scroll/.test(getComputedStyle(scroller).overflowY)
+      )
+    )
+      scroller = scroller.parentElement
+    return scroller ?? document.scrollingElement
+  }
 
   const play = HTMLMediaElement.prototype.play
   HTMLMediaElement.prototype.play = function () {
@@ -503,16 +516,7 @@ async function measureInteractions(
     ) => {
       const res = (await page.evaluate(
         async ({ anchor, cover, offset, seededPortraits }) => {
-          let scroller: Element | null = document.querySelector(anchor);
-          while (
-            scroller &&
-            !(
-              scroller.scrollHeight > scroller.clientHeight + 200 &&
-              /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-            )
-          )
-            scroller = scroller.parentElement;
-          const element = scroller ?? document.scrollingElement!;
+          const element = window.__perf.scroller(anchor);
           const scrollEndedAt = performance.getEntriesByName('image-scroll-end').at(-1)!.startTime;
           const box =
             element === document.scrollingElement
@@ -575,23 +579,17 @@ async function measureInteractions(
             check();
           });
 
-          const entries = (
-            performance.getEntriesByType('resource') as PerformanceResourceTiming[]
-          ).slice(offset);
-          let requests = 0;
-          let transferBytes = 0;
-          for (const r of entries) {
-            const url = new URL(r.name);
-            const path = url.pathname + url.search;
-            const isImg =
-              /\/cover(\?|$)/.test(path) ||
-              /\/api\/artists\/image(\?|$)/.test(path) ||
-              (r.initiatorType === 'img' && !url.pathname.startsWith('/_app/'));
-            if (!isImg) continue;
-            requests++;
-            transferBytes += r.transferSize;
-          }
-          return { readyMs, ...state, requests, transferBytes };
+          const entries = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+            .slice(offset)
+            .map((r) => {
+              const url = new URL(r.name);
+              return {
+                path: url.pathname + url.search,
+                type: r.initiatorType,
+                transferBytes: r.transferSize
+              };
+            });
+          return { readyMs, visible: state.visible, entries };
         },
         {
           anchor: anchorSelector,
@@ -602,19 +600,14 @@ async function measureInteractions(
       )) as {
         readyMs: number;
         visible: number;
-        loaded: number;
-        failed: number;
-        pending: number;
-        requests: number;
-        transferBytes: number;
+        entries: { path: string; type: string; transferBytes: number }[];
       };
 
+      const covers = res.entries.filter((r) => isCover(r));
       const metrics: Record<string, number | null> = {
         'Visible images': res.visible,
-        'Images loaded': res.loaded,
-        'Images failed': res.failed,
-        'Image requests': res.requests,
-        'Transferred, images': res.transferBytes
+        'Image requests': covers.length,
+        'Transferred, images': sumTransferBytes(covers)
       };
       if (frames && frames.length) metrics['Scroll p95 frame'] = percentile(frames, 95);
       return { value: res.readyMs, metrics };
@@ -632,16 +625,7 @@ async function measureInteractions(
       )) as number;
       const frames = (await page.evaluate(
         async ({ anchor, screensCount, duration }) => {
-          let scroller: Element | null = document.querySelector(anchor);
-          while (
-            scroller &&
-            !(
-              scroller.scrollHeight > scroller.clientHeight + 200 &&
-              /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-            )
-          )
-            scroller = scroller.parentElement;
-          const element = scroller ?? document.scrollingElement!;
+          const element = window.__perf.scroller(anchor);
           const startTop = element.scrollTop;
           const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight);
           const targetTop = Math.min(
@@ -671,16 +655,7 @@ async function measureInteractions(
       const result = await waitVisibleImages(anchorSelector, coverSelector, resourceOffset, frames);
       if (reset) {
         await page.evaluate((anchor) => {
-          let scroller: Element | null = document.querySelector(anchor);
-          while (
-            scroller &&
-            !(
-              scroller.scrollHeight > scroller.clientHeight + 200 &&
-              /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-            )
-          )
-            scroller = scroller.parentElement;
-          (scroller ?? document.scrollingElement!).scrollTop = 0;
+          window.__perf.scroller(anchor).scrollTop = 0;
         }, anchorSelector);
         await page.waitForTimeout(150);
       }
@@ -736,16 +711,7 @@ async function measureInteractions(
     )) as number;
     const frames = (await page.evaluate(async (rowSelector) => {
       // The list's own scroller: the nearest scrollable ancestor of a row.
-      let scroller: Element | null = document.querySelector(rowSelector);
-      while (
-        scroller &&
-        !(
-          scroller.scrollHeight > scroller.clientHeight + 200 &&
-          /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-        )
-      )
-        scroller = scroller.parentElement;
-      const element = scroller ?? document.scrollingElement!;
+      const element = window.__perf.scroller(rowSelector);
       const deltas: number[] = [];
       let last = performance.now();
       const started = last;
@@ -780,16 +746,7 @@ async function measureInteractions(
     );
     await endProfile('scroll-tracks-covers');
     await page.evaluate((rowSelector) => {
-      let scroller: Element | null = document.querySelector(rowSelector);
-      while (
-        scroller &&
-        !(
-          scroller.scrollHeight > scroller.clientHeight + 200 &&
-          /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-        )
-      )
-        scroller = scroller.parentElement;
-      (scroller ?? document.scrollingElement!).scrollTop = 0;
+      window.__perf.scroller(rowSelector).scrollTop = 0;
     }, TRACK_ROW);
     await page.waitForTimeout(400);
 

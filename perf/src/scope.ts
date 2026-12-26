@@ -32,16 +32,9 @@ export function systemdScopeAvailable(): boolean {
   return available;
 }
 
-export function scopeRequested(
-  flag: boolean,
-  env: Record<string, string | undefined> = process.env
-): boolean {
-  return flag || /^(1|true|yes|on)$/i.test(env.PERF_SYSTEMD_SCOPE ?? '');
-}
-
 /** Whether to use scopes for this run; says once why not when asked for and unavailable. */
 export function useScopes(flag: boolean): boolean {
-  if (!scopeRequested(flag)) return false;
+  if (!(flag || /^(1|true|yes|on)$/i.test(process.env.PERF_SYSTEMD_SCOPE ?? ''))) return false;
   if (systemdScopeAvailable()) return true;
   if (!noticed)
     console.log(
@@ -50,9 +43,6 @@ export function useScopes(flag: boolean): boolean {
   noticed = true;
   return false;
 }
-
-export const slice = (env: Record<string, string | undefined> = process.env) =>
-  env.PERF_SYSTEMD_SLICE || 'app-mhperf.slice';
 
 /** Unit names may not hold every character; keep them readable and unique per start. */
 export function unitName(parts: string[]): string {
@@ -79,7 +69,7 @@ export function scoped(command: string, args: string[], request: ScopeRequest): 
       '--scope',
       '--quiet',
       '--collect',
-      `--slice=${slice()}`,
+      `--slice=${process.env.PERF_SYSTEMD_SLICE || 'app-mhperf.slice'}`,
       `--unit=${request.name}`,
       '-p',
       `MemoryHigh=${limits.highMb}M`,
