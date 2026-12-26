@@ -10,6 +10,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Persistence;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Reflection;
@@ -1208,24 +1209,9 @@ public class LibraryBuilderServiceTests
             Assert.DoesNotContain(wideCol, pathSelectClause, StringComparison.Ordinal);
 
         // Verify EXPLAIN plans use IX_Songs_DestinationPath without a Seq Scan.
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        var conn = explainDb.Database.GetDbConnection();
-
         foreach (var captured in new[] { positionQuery, pathQuery })
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "EXPLAIN (FORMAT JSON) " + captured.Sql;
-            foreach (var (name, value) in captured.Parameters)
-            {
-                var p = cmd.CreateParameter();
-                p.ParameterName = name;
-                p.Value = value ?? DBNull.Value;
-                cmd.Parameters.Add(p);
-            }
-
-            var json = (string)(await cmd.ExecuteScalarAsync())!;
-            var (nodeTypes, indexNames) = CollectPlanDetails(json);
+            var (nodeTypes, indexNames, _, _) = await ExplainAsync(pg, captured, analyze: false);
 
             Assert.DoesNotContain("Seq Scan", nodeTypes);
             Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
@@ -2010,55 +1996,11 @@ public class LibraryBuilderServiceTests
         }
     }
 
-    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<CapturedQuery> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            var parameters = new List<(string, object?)>();
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedQuery(command.CommandText, parameters));
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
-
     private static string ExtractSelectClause(string sql)
     {
         var fromIndex = sql.IndexOf("FROM ", StringComparison.OrdinalIgnoreCase);
         Assert.True(fromIndex > 0, $"Expected FROM clause in SQL: {sql}");
         return sql[..fromIndex];
-    }
-
-    private static (List<string> NodeTypes, List<string> IndexNames) CollectPlanDetails(string explainJson)
-    {
-        var nodeTypes = new List<string>();
-        var indexNames = new List<string>();
-        using var doc = JsonDocument.Parse(explainJson);
-        foreach (var root in doc.RootElement.EnumerateArray())
-        {
-            if (root.TryGetProperty("Plan", out var plan))
-                Walk(plan, nodeTypes, indexNames);
-        }
-        return (nodeTypes, indexNames);
-
-        static void Walk(JsonElement node, List<string> types, List<string> indexes)
-        {
-            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
-                types.Add(t);
-            if (node.TryGetProperty("Index Name", out var indexProp) && indexProp.GetString() is { } idx)
-                indexes.Add(idx);
-            if (node.TryGetProperty("Plans", out var children))
-            {
-                foreach (var child in children.EnumerateArray())
-                    Walk(child, types, indexes);
-            }
-        }
     }
 
     internal static LibraryBuilderService CreateService(

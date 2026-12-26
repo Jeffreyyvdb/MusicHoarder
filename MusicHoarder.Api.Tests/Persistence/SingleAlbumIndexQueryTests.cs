@@ -1,8 +1,6 @@
-using System.Data.Common;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -15,6 +13,7 @@ using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Tests.Auth;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -512,7 +511,7 @@ public class SingleAlbumIndexQueryTests
     private static async Task AssertUsesNormalizedKeyIndexAsync(
         PostgresTestDatabase pg, CapturedQuery query, long expectedRows)
     {
-        var (nodeTypes, indexNames, actualRows) = await ExplainAsync(pg, query);
+        var (nodeTypes, indexNames, actualRows, _) = await ExplainAsync(pg, query);
         Assert.DoesNotContain("Seq Scan", nodeTypes);
         Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
         Assert.Contains(indexNames, name => name is ReorderedIndexName or NormalizedArtistIndexName);
@@ -522,7 +521,7 @@ public class SingleAlbumIndexQueryTests
     private static async Task AssertUsesReorderedIndexAsync(
         PostgresTestDatabase pg, CapturedQuery query, long expectedRows)
     {
-        var (nodeTypes, indexNames, actualRows) = await ExplainAsync(pg, query);
+        var (nodeTypes, indexNames, actualRows, _) = await ExplainAsync(pg, query);
         Assert.DoesNotContain("Seq Scan", nodeTypes);
         Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
         Assert.Contains(ReorderedIndexName, indexNames);
@@ -532,62 +531,10 @@ public class SingleAlbumIndexQueryTests
     private static async Task AssertNoSeqScanAsync(
         PostgresTestDatabase pg, CapturedQuery query, long expectedRows)
     {
-        var (nodeTypes, _, actualRows) = await ExplainAsync(pg, query);
+        var (nodeTypes, _, actualRows, _) = await ExplainAsync(pg, query);
         Assert.DoesNotContain("Seq Scan", nodeTypes);
         Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
         Assert.Equal(expectedRows, actualRows);
-    }
-
-    private static async Task<(List<string> NodeTypes, List<string> IndexNames, long ActualRows)> ExplainAsync(
-        PostgresTestDatabase pg, CapturedQuery query)
-    {
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        await using var cmd = explainDb.Database.GetDbConnection().CreateCommand();
-        cmd.CommandText = "EXPLAIN (ANALYZE, FORMAT JSON) " + query.Sql;
-        foreach (var (name, value) in query.Parameters)
-        {
-            var p = cmd.CreateParameter();
-            p.ParameterName = name;
-            p.Value = value ?? DBNull.Value;
-            cmd.Parameters.Add(p);
-        }
-
-        var json = (string)(await cmd.ExecuteScalarAsync())!;
-        return ParseExplainPlan(json);
-    }
-
-    private static (List<string> NodeTypes, List<string> IndexNames, long ActualRows) ParseExplainPlan(string explainJson)
-    {
-        var nodeTypes = new List<string>();
-        var indexNames = new List<string>();
-        long actualRows = 0;
-
-        using var doc = JsonDocument.Parse(explainJson);
-        foreach (var root in doc.RootElement.EnumerateArray())
-        {
-            if (root.TryGetProperty("Plan", out var plan))
-            {
-                if (plan.TryGetProperty("Actual Rows", out var rows))
-                    actualRows = rows.GetInt64();
-                Walk(plan, nodeTypes, indexNames);
-            }
-        }
-
-        return (nodeTypes, indexNames, actualRows);
-
-        static void Walk(JsonElement node, List<string> types, List<string> indexes)
-        {
-            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
-                types.Add(t);
-            if (node.TryGetProperty("Index Name", out var idxProp) && idxProp.GetString() is { } idx)
-                indexes.Add(idx);
-            if (node.TryGetProperty("Plans", out var children))
-            {
-                foreach (var child in children.EnumerateArray())
-                    Walk(child, types, indexes);
-            }
-        }
     }
 
     private static bool IsSongsSelect(string sql) =>
@@ -635,22 +582,4 @@ public class SingleAlbumIndexQueryTests
 
     private static IOptionsMonitor<QualityGradingOptions> GradeOpts() =>
         new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions());
-
-    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<CapturedQuery> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            var parameters = new List<(string, object?)>();
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedQuery(command.CommandText, parameters));
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
 }

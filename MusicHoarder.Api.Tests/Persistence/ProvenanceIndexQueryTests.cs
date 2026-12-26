@@ -1,12 +1,10 @@
-using System.Data.Common;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -341,90 +339,16 @@ public class ProvenanceIndexQueryTests
             AcquisitionIntent = intent,
         };
 
-    private static bool IsSelectFrom(string sql, string tableName) =>
-        sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
-        && sql.Contains($"\nFROM \"{tableName}\" AS", StringComparison.Ordinal);
-
     private static async Task AssertUsesIndexAsync(
         PostgresTestDatabase pg,
         CapturedQuery query,
         string[] allowedIndexes,
         long maxRows)
     {
-        var (nodeTypes, indexNames, actualRows) = await ExplainAsync(pg, query);
+        var (nodeTypes, indexNames, actualRows, _) = await ExplainAsync(pg, query);
         Assert.DoesNotContain("Seq Scan", nodeTypes);
         Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
         Assert.Contains(indexNames, name => allowedIndexes.Contains(name, StringComparer.Ordinal));
         Assert.True(actualRows <= maxRows, $"Expected <= {maxRows} rows, got {actualRows} for SQL:\n{query.Sql}");
-    }
-
-    private static async Task<(List<string> NodeTypes, List<string> IndexNames, long ActualRows)> ExplainAsync(
-        PostgresTestDatabase pg, CapturedQuery query)
-    {
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        await using var cmd = explainDb.Database.GetDbConnection().CreateCommand();
-        cmd.CommandText = "EXPLAIN (ANALYZE, FORMAT JSON) " + query.Sql;
-        foreach (var (name, value) in query.Parameters)
-        {
-            var p = cmd.CreateParameter();
-            p.ParameterName = name;
-            p.Value = value ?? DBNull.Value;
-            cmd.Parameters.Add(p);
-        }
-
-        var json = (string)(await cmd.ExecuteScalarAsync())!;
-        return ParseExplainPlan(json);
-    }
-
-    private static (List<string> NodeTypes, List<string> IndexNames, long ActualRows) ParseExplainPlan(string explainJson)
-    {
-        var nodeTypes = new List<string>();
-        var indexNames = new List<string>();
-        long actualRows = 0;
-
-        using var doc = JsonDocument.Parse(explainJson);
-        foreach (var root in doc.RootElement.EnumerateArray())
-        {
-            if (root.TryGetProperty("Plan", out var plan))
-            {
-                if (plan.TryGetProperty("Actual Rows", out var rows))
-                    actualRows = rows.GetInt64();
-                Walk(plan, nodeTypes, indexNames);
-            }
-        }
-
-        return (nodeTypes, indexNames, actualRows);
-
-        static void Walk(JsonElement node, List<string> types, List<string> indexes)
-        {
-            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
-                types.Add(t);
-            if (node.TryGetProperty("Index Name", out var idxProp) && idxProp.GetString() is { } idx)
-                indexes.Add(idx);
-            if (node.TryGetProperty("Plans", out var children))
-            {
-                foreach (var child in children.EnumerateArray())
-                    Walk(child, types, indexes);
-            }
-        }
-    }
-
-    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<CapturedQuery> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            var parameters = new List<(string, object?)>();
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedQuery(command.CommandText, parameters));
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
     }
 }

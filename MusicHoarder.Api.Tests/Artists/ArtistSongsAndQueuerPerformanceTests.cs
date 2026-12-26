@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using MusicHoarder.Api.Artists;
@@ -12,6 +11,7 @@ using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using MusicHoarder.Api.Tests.Persistence;
 using static MusicHoarder.Api.Tests.Artists.ArtistTestKit;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 
 namespace MusicHoarder.Api.Tests.Artists;
 
@@ -271,20 +271,7 @@ public class ArtistSongsAndQueuerPerformanceTests
         Assert.Contains("\"NormalizedArtistKey\"", songsQuery.Sql, StringComparison.Ordinal);
         Assert.Contains("\"NormalizedArtistCredits\"", songsQuery.Sql, StringComparison.Ordinal);
 
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        await using var cmd = explainDb.Database.GetDbConnection().CreateCommand();
-        cmd.CommandText = "EXPLAIN (ANALYZE, FORMAT JSON) " + songsQuery.Sql;
-        foreach (var (name, value) in songsQuery.Parameters)
-        {
-            var p = cmd.CreateParameter();
-            p.ParameterName = name;
-            p.Value = value ?? DBNull.Value;
-            cmd.Parameters.Add(p);
-        }
-
-        var json = (string)(await cmd.ExecuteScalarAsync())!;
-        var (nodeTypes, actualRows) = ParseExplainPlan(json);
+        var (nodeTypes, _, actualRows, _) = await ExplainAsync(pg, songsQuery);
 
         Assert.DoesNotContain("Seq Scan", nodeTypes);
         Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
@@ -427,55 +414,14 @@ public class ArtistSongsAndQueuerPerformanceTests
         }
     }
 
-    private sealed record CapturedCommand(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    private sealed class SqlCaptureInterceptor : MusicHoarder.Api.Tests.Persistence.SqlCaptureInterceptor
     {
-        public List<CapturedCommand> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            Capture(command);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
         public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
             CancellationToken cancellationToken = default)
         {
             Capture(command);
             return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        private void Capture(DbCommand command)
-        {
-            var parameters = new List<(string, object?)>(command.Parameters.Count);
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedCommand(command.CommandText, parameters));
-        }
-    }
-
-    private static (List<string> NodeTypes, long ActualRows) ParseExplainPlan(string explainJson)
-    {
-        using var doc = JsonDocument.Parse(explainJson);
-        var rootPlan = doc.RootElement[0].GetProperty("Plan");
-        var nodes = new List<string>();
-        CollectNodeTypes(rootPlan, nodes);
-        var rows = rootPlan.GetProperty("Actual Rows").GetInt64();
-        return (nodes, rows);
-    }
-
-    private static void CollectNodeTypes(JsonElement node, List<string> target)
-    {
-        if (node.TryGetProperty("Node Type", out var type))
-            target.Add(type.GetString()!);
-        if (node.TryGetProperty("Plans", out var children))
-        {
-            foreach (var child in children.EnumerateArray())
-                CollectNodeTypes(child, target);
         }
     }
 
