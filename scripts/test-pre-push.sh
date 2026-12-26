@@ -202,8 +202,12 @@ run_hook_case "route-dockerfile-pinning-script" \
   "scripts/check-dockerfile-pinning.sh,scripts/test-check-dockerfile-pinning.sh"
 
 run_hook_case "route-workflow-check-scripts" \
-  "scripts/check-workflow-permissions.sh,scripts/check-workflow-concurrency.sh,scripts/check-workflow-cache-isolation.sh" \
-  "scripts/check-workflow-permissions.sh,scripts/check-workflow-concurrency.sh,scripts/check-workflow-cache-isolation.sh,scripts/test-check-workflow-permissions.sh,scripts/test-check-workflow-concurrency.sh,scripts/test-check-workflow-cache-isolation.sh"
+  "scripts/check-workflow-permissions.sh,scripts/check-workflow-concurrency.sh,scripts/check-workflow-cache-isolation.sh,scripts/check-xcresult-uploads.sh" \
+  "scripts/check-workflow-permissions.sh,scripts/check-workflow-concurrency.sh,scripts/check-workflow-cache-isolation.sh,scripts/check-xcresult-uploads.sh,scripts/test-check-workflow-permissions.sh,scripts/test-check-workflow-concurrency.sh,scripts/test-check-workflow-cache-isolation.sh,scripts/test-check-xcresult-uploads.sh"
+
+run_hook_case "route-ios-testflight-yml" \
+  ".github/workflows/ios-testflight.yml" \
+  "scripts/check-xcresult-uploads.sh"
 
 run_hook_case "route-lint-shell-and-workflows" \
   "scripts/lint-shell-and-workflows.sh" \

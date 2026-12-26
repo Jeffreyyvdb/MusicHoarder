@@ -43,6 +43,7 @@ check_workflow_permissions=0
 check_workflow_timeouts=0
 check_workflow_concurrency=0
 check_workflow_cache_isolation=0
+check_xcresult_uploads=0
 check_looping_verify_parity=0
 check_perf=0
 check_mobile=0
@@ -173,6 +174,7 @@ for file in "${changed[@]}"; do
       check_workflow_timeouts=1
       check_workflow_concurrency=1
       check_workflow_cache_isolation=1
+      check_xcresult_uploads=1
       case "$file" in
         .github/workflows/ci.yml)
           check_looping_verify_parity=1
@@ -196,6 +198,7 @@ for file in "${changed[@]}"; do
       ;;
     scripts/lib/test-cases.sh)
       add_script_test "scripts/test-check-workflow-cache-isolation.sh"
+      add_script_test "scripts/test-check-xcresult-uploads.sh"
       add_script_test "scripts/test-check-workflow-concurrency.sh"
       add_script_test "scripts/test-check-workflow-permissions.sh"
       add_script_test "scripts/test-check-dockerfile-pinning.sh"
@@ -205,8 +208,10 @@ for file in "${changed[@]}"; do
     scripts/lib/yaml-text.sh)
       check_workflow_permissions=1
       check_workflow_cache_isolation=1
+      check_xcresult_uploads=1
       add_script_test "scripts/test-check-workflow-permissions.sh"
       add_script_test "scripts/test-check-workflow-cache-isolation.sh"
+      add_script_test "scripts/test-check-xcresult-uploads.sh"
       ;;
     scripts/check-workflow-permissions.sh)
       check_workflow_permissions=1
@@ -231,6 +236,13 @@ for file in "${changed[@]}"; do
       ;;
     scripts/test-check-workflow-cache-isolation.sh)
       add_script_test "scripts/test-check-workflow-cache-isolation.sh"
+      ;;
+    scripts/check-xcresult-uploads.sh)
+      check_xcresult_uploads=1
+      add_script_test "scripts/test-check-xcresult-uploads.sh"
+      ;;
+    scripts/test-check-xcresult-uploads.sh)
+      add_script_test "scripts/test-check-xcresult-uploads.sh"
       ;;
     scripts/dependabot-wait-for-ci.sh)
       add_script_test "scripts/test-dependabot-auto-merge.sh"
@@ -481,6 +493,10 @@ fi
 
 if ((check_workflow_cache_isolation)); then
   step workflow-cache-isolation bash "$root/scripts/check-workflow-cache-isolation.sh" || true
+fi
+
+if ((check_xcresult_uploads)); then
+  step xcresult-uploads bash "$root/scripts/check-xcresult-uploads.sh" || true
 fi
 
 if ((check_looping_verify_parity)); then
