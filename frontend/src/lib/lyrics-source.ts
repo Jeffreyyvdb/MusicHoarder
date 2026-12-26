@@ -1,17 +1,19 @@
 import { lrclibWebUrl } from '#lib/lrclib-url.ts';
 
-export type LyricsOrigin = 'lrclib' | 'genius' | 'apple-music';
+export type LyricsOrigin = 'lrclib' | 'genius' | 'apple-music' | 'manual';
 
 const GENIUS_ORIGIN = 'https://genius.com';
 const APPLE_MUSIC_ORIGIN = 'https://music.apple.com';
 
-/** The API sends the enum name ("Lrclib" | "Genius" | "AppleMusic"); anything else, or nothing, reads as LRCLIB. */
+/** The API sends the enum name ("Lrclib" | "Genius" | "AppleMusic" | "Manual"); anything else, or nothing, reads as LRCLIB. */
 export function parseLyricsOrigin(raw: string | null | undefined): LyricsOrigin {
   switch (raw?.toLowerCase()) {
     case 'genius':
       return 'genius';
     case 'applemusic':
       return 'apple-music';
+    case 'manual':
+      return 'manual';
     default:
       return 'lrclib';
   }
@@ -23,6 +25,8 @@ export function lyricsSourceLabel(origin: LyricsOrigin): string {
       return 'Genius';
     case 'apple-music':
       return 'Apple Music';
+    case 'manual':
+      return 'Added by hand';
     default:
       return 'LRCLIB';
   }

@@ -6,6 +6,7 @@ describe('lyrics source', () => {
     expect(parseLyricsOrigin('Genius')).toBe('genius');
     expect(parseLyricsOrigin('Lrclib')).toBe('lrclib');
     expect(parseLyricsOrigin('AppleMusic')).toBe('apple-music');
+    expect(parseLyricsOrigin('Manual')).toBe('manual');
     expect(parseLyricsOrigin(undefined)).toBe('lrclib');
     expect(parseLyricsOrigin('something else')).toBe('lrclib');
   });

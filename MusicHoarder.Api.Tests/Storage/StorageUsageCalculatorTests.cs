@@ -441,7 +441,7 @@ public class StorageUsageCalculatorTests
         return fs;
     }
 
-    private static IOptions<MusicEnricherOptions> Options(Action<MusicEnricherOptions>? mutate = null)
+    private static IOptionsMonitor<MusicEnricherOptions> Options(Action<MusicEnricherOptions>? mutate = null)
     {
         var o = new MusicEnricherOptions
         {
@@ -451,13 +451,13 @@ public class StorageUsageCalculatorTests
             EnableWishlistDownloads = true,
         };
         mutate?.Invoke(o);
-        return Microsoft.Extensions.Options.Options.Create(o);
+        return new MutableOptionsMonitor<MusicEnricherOptions>(o);
     }
 
     internal static StorageUsageCalculator Create(
         MusicHoarderDbContext db,
         IFileSystem fs,
-        IOptions<MusicEnricherOptions>? options = null,
+        IOptionsMonitor<MusicEnricherOptions>? options = null,
         IStorageVolumeProbe? volumes = null,
         IDirectoryAvailability? availability = null)
     {

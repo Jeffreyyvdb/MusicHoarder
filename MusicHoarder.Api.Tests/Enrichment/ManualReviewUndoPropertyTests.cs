@@ -51,7 +51,7 @@ public class ManualReviewUndoPropertyTests
                 Title: reviewed.Title,
                 Year: reviewed.Year,
                 TrackNumber: reviewed.Track), db,
-                Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
+                new MutableOptionsMonitor<MusicHoarder.Api.Options.MusicEnricherOptions>(new MusicHoarder.Api.Options.MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
             song.ResetEnrichment(restoreOriginal: true, force: true);
 
             Assert.Equal(original, new Tags(song.Artist!, song.AlbumArtist, song.Album!, song.Title!, song.Year, song.TrackNumber));

@@ -14,6 +14,7 @@ const fetchSongs = vi.fn(async (): Promise<unknown[]> => []);
 const fetchSongsIfChanged = vi.fn();
 const fetchAlbumsIfChanged = vi.fn();
 const likeSong = vi.fn();
+const rateSong = vi.fn();
 const closeStream = vi.fn();
 const openProgressStream = vi.fn((_onSnapshot?: unknown, _onClose?: () => void) => closeStream);
 // The network calls are stubbed; the pure helpers (the filters and grouping behind the store's
@@ -26,7 +27,8 @@ vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
   fetchSongsIfChanged: (...args: unknown[]) => fetchSongsIfChanged(...args),
   hydrateAlbums: (dtos: unknown[]) => dtos,
   likeSong: (id: number) => likeSong(id),
-  unlikeSong: vi.fn()
+  unlikeSong: vi.fn(),
+  rateSong: (id: number, rating: number | null) => rateSong(id, rating)
 }));
 vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
@@ -52,6 +54,7 @@ beforeEach(() => {
     etag: null
   }));
   likeSong.mockReset();
+  rateSong.mockReset();
   openProgressStream.mockClear();
   closeStream.mockClear();
 });
@@ -682,6 +685,48 @@ describe('like overrides sidecar', () => {
     expect(store.trackListSongs).toBe(beforeTrackListSongs);
     expect(store.leadArtistGroups).toBe(beforeLeadArtistGroups);
     expect(store.enrichmentStatusCounts).toBe(beforeEnrichmentStatusCounts);
+    release();
+  });
+});
+
+describe('rating overrides sidecar', () => {
+  it('applies optimistic ratings without replacing songs array and reverts on server error', async () => {
+    fetchSongsIfChanged.mockResolvedValueOnce(
+      rows(
+        [song(1, { originKind: 'Scanned', rating: 3 }), song(2, { originKind: 'Scanned' })],
+        's1'
+      )
+    );
+    fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));
+    const store = await freshStore();
+    const release = store.retainViews();
+    await store.loadSongs();
+    await flush();
+
+    const beforeSongs = store.songs;
+    expect(store.ratingOf(store.songs[0])).toBe(3);
+    expect(store.ratingOf(store.songs[1])).toBeNull();
+
+    rateSong.mockResolvedValueOnce({ id: 1, rating: 5 });
+    await store.setRating(1, 5);
+    await flush();
+
+    expect(rateSong).toHaveBeenCalledWith(1, 5);
+    expect(store.ratingOf(store.songs[0])).toBe(5);
+    expect(store.songs).toBe(beforeSongs);
+
+    // Clearing rating to null works
+    rateSong.mockResolvedValueOnce({ id: 1, rating: null });
+    await store.setRating(1, null);
+    await flush();
+    expect(store.ratingOf(store.songs[0])).toBeNull();
+
+    // Server error reverts optimistic update back to previous value
+    rateSong.mockRejectedValueOnce(new Error('Read-only demo account'));
+    await expect(store.setRating(1, 4)).rejects.toThrow('Read-only demo account');
+    await flush();
+    expect(store.ratingOf(store.songs[0])).toBeNull();
+
     release();
   });
 });

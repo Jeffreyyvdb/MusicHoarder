@@ -31,7 +31,7 @@ namespace MusicHoarder.Api.Download;
 /// fpcalc-absent handling.
 /// </summary>
 public class YtDlpDownloadProvider(
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IYtDlpCookieJar cookieJar,
     ILogger<YtDlpDownloadProvider> logger) : IDownloadProvider, IUpgradeProvider
 {
@@ -57,7 +57,7 @@ public class YtDlpDownloadProvider(
 
     public async Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
 
         await using var cookies = req.IsLibraryOwner ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
@@ -96,7 +96,7 @@ public class YtDlpDownloadProvider(
     public bool OnlyReplacesCleanEdits => true;
 
     public bool CanUpgrade(UpgradeFloor floor) =>
-        options.Value.EnableWishlistDownloads && floor.RejectClean is not null && floor.Tier < AudioCodecTier.Lossless;
+        options.CurrentValue.EnableWishlistDownloads && floor.RejectClean is not null && floor.Tier < AudioCodecTier.Lossless;
 
     /// <summary>
     /// Downloads the uploads that can be the explicit original, one at a time, until one passes the check.
@@ -108,7 +108,7 @@ public class YtDlpDownloadProvider(
         if (!CanUpgrade(floor) || floor.RejectClean is not { } rejectClean)
             return DownloadResult.Missing("YouTube only replaces lossy clean edits");
 
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         await using var cookies = req.IsLibraryOwner ? await cookieJar.AcquireAsync(ct) : null;
         try
         {

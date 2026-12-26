@@ -83,6 +83,34 @@ public class Playlist
     public DateTime UpdatedAtUtc { get; set; }
 
     public List<PlaylistEntry> Entries { get; set; } = [];
+
+    public List<PlaylistCollaborator> Collaborators { get; set; } = [];
+}
+
+/// <summary>Role granted to a collaborator on a shared <see cref="Playlist"/>.</summary>
+public enum PlaylistCollaboratorRole
+{
+    Viewer = 0,
+    Editor = 1,
+}
+
+/// <summary>
+/// A server account invited to view or co-edit a <see cref="Playlist"/>.
+/// </summary>
+public class PlaylistCollaborator
+{
+    public int Id { get; set; }
+
+    public int PlaylistId { get; set; }
+    public Playlist Playlist { get; set; } = null!;
+
+    public Guid UserId { get; set; }
+
+    public PlaylistCollaboratorRole Role { get; set; }
+
+    public Guid InvitedByUserId { get; set; }
+
+    public DateTime AddedAtUtc { get; set; }
 }
 
 /// <summary>
@@ -104,6 +132,9 @@ public class PlaylistEntry
 
     /// <summary>Order within the playlist's MusicHoarder additions (ascending).</summary>
     public int Position { get; set; }
+
+    /// <summary>The account that added this track to the playlist, if recorded.</summary>
+    public Guid? AddedByUserId { get; set; }
 
     public DateTime AddedAtUtc { get; set; }
 }

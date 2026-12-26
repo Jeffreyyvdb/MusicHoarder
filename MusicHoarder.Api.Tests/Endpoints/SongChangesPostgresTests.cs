@@ -479,7 +479,7 @@ public class SongChangesPostgresTests
         var list = await SongsEndpoints.ListSongs(
             services.GetRequiredService<MusicHoarderDbContext>(),
             services.GetRequiredService<ILibraryScopeResolver>(),
-            services.GetRequiredService<IOptions<MusicEnricherOptions>>(),
+            services.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>(),
             services.GetRequiredService<IOptions<SyncOptions>>(),
             default);
         await list.ExecuteAsync(http);

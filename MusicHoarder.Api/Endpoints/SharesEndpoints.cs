@@ -94,10 +94,10 @@ public static class SharesEndpoints
             if (body.PlaylistId is not { } playlistId)
                 return Results.BadRequest(new { message = "PlaylistId is required for playlist shares." });
 
-            // Query filter scopes playlists to the current user, so this doubles as the ownership check.
+            // The query filter also lets collaborators read a playlist, but only its owner may publish it.
             var playlist = await db.Playlists.AsNoTracking()
                 .Include(p => p.WishlistSource)
-                .FirstOrDefaultAsync(p => p.Id == playlistId, ct);
+                .FirstOrDefaultAsync(p => p.Id == playlistId && p.OwnerUserId == currentUser.UserId, ct);
             if (playlist is null)
                 return Results.NotFound(new { message = $"Playlist with id {playlistId} not found." });
             // A smart playlist is worked out from the whole library on every read, which every anonymous

@@ -28,7 +28,7 @@ public class DirectoryFilesIndexPostgresTests
         await using var pg = await PostgresTestDatabase.CreateAsync();
         await SeedNestedLibraryAsync(pg);
 
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/music",
         });
@@ -98,7 +98,7 @@ public class DirectoryFilesIndexPostgresTests
 
         // 4. Empty-prefix root query (SourceDirectory = "", path = ""): returns only bare filenames with no '/'.
         {
-            var emptyOpts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            var emptyOpts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "",
             });
@@ -152,7 +152,7 @@ public class DirectoryFilesIndexPostgresTests
         await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser);
         var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles(
             "🎵🎶", db,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/music" }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/music" }),
             new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)));
 
         Assert.Equal(["direct.flac"], payload["Files"]!.AsArray().Select(f => f!["FileName"]!.GetValue<string>()));

@@ -6,16 +6,17 @@ using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Library;
 
-public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : IDestinationPathResolver
+public class DestinationPathResolver(IOptionsMonitor<MusicEnricherOptions> options) : IDestinationPathResolver
 {
     private const int MaxSegmentLength = 60;
     private static readonly char[] ForbiddenPathChars = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
     private static readonly SearchValues<char> ForbiddenPathSearchValues = SearchValues.Create(ForbiddenPathChars);
 
-    private readonly string _destinationRoot = options.Value.DestinationDirectory;
-    private readonly string _compilationFolder = string.IsNullOrWhiteSpace(options.Value.CompilationFolderName)
+    // Read on every call: this is a singleton, and an admin can change the folders while it runs.
+    private string DestinationRoot => options.CurrentValue.DestinationDirectory;
+    private string CompilationFolder => string.IsNullOrWhiteSpace(options.CurrentValue.CompilationFolderName)
         ? "Various Artists"
-        : options.Value.CompilationFolderName;
+        : options.CurrentValue.CompilationFolderName;
 
     public string ResolvePath(SongMetadata song) => ResolvePath(song, null);
 
@@ -27,7 +28,7 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
 
     /// <inheritdoc/>
     public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity, LibraryPathTemplate template)
-        => Path.Combine([_destinationRoot, .. template.Render(field => ValueOf(field, song, albumIdentity))])
+        => Path.Combine([DestinationRoot, .. template.Render(field => ValueOf(field, song, albumIdentity))])
             + NormalizeExtension(song.Extension);
 
     // An unreleased track is filed under its artist's "Unreleased" album, which has no year and no order.
@@ -41,7 +42,7 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
         var year = albumIdentity is not null ? albumIdentity.Year : song.Year;
 
         var topFolder = IsVariousArtists(isCompilation, albumArtist)
-            ? NormalizeSegment(_compilationFolder, "Various Artists")
+            ? NormalizeSegment(CompilationFolder, "Various Artists")
             : ResolveAlbumArtistSegment(albumArtist, song.Artist);
 
         return field switch
@@ -78,7 +79,7 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
         if (song.IsUnreleased)
         {
             return Path.Combine(
-                _destinationRoot,
+                DestinationRoot,
                 artist,
                 "Unreleased",
                 $"{title}{extension}");
@@ -93,7 +94,7 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
             : string.Empty;
 
         return Path.Combine(
-            _destinationRoot,
+            DestinationRoot,
             artist,
             albumFolder,
             $"{trackPrefix}{title}{extension}");

@@ -14,7 +14,7 @@ namespace MusicHoarder.Api.BackgroundWork.Insights;
 /// </summary>
 public sealed class AudioAssetsInsight(
     MusicHoarderDbContext db,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     BackgroundWorkStatus status,
     TimeProvider time) : IBackgroundJobInsight
 {
@@ -25,7 +25,7 @@ public sealed class AudioAssetsInsight(
     private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
-        var waiting = await context.Songs.AsNoTracking().WhereAdoptable(options.Value, context.UpgradeRequests).CountAsync(ct);
+        var waiting = await context.Songs.AsNoTracking().WhereAdoptable(options.CurrentValue, context.UpgradeRequests).CountAsync(ct);
         var since = TimeBuckets.Starts(now, hourly: false, TimeBuckets.TrendDays)[0];
         var perDay = (await context.AudioAssets.AsNoTracking()
                 .Where(a => a.CreatedAtUtc >= since)
@@ -44,7 +44,7 @@ public sealed class AudioAssetsInsight(
     private BackgroundJobSummaryDto Summarize(Data d)
         => BackgroundJobSummaries.Build(
             BackgroundJobDefinitions.AudioAssets,
-            options.Value.EnableAudioAssetAdoption || options.Value.StorageMode == StorageMode.Hosted
+            options.CurrentValue.EnableAudioAssetAdoption || options.CurrentValue.StorageMode == StorageMode.Hosted
                 ? null
                 : "Off: neither adoption nor hosted storage is on.",
             status.Get(Id),
@@ -64,7 +64,7 @@ public sealed class AudioAssetsInsight(
         var assetCount = await assets.CountAsync(a => a.PurgedAtUtc == null, ct);
         var bytes = await assets.Where(a => a.PurgedAtUtc == null).SumAsync(a => (long?)a.SizeBytes, ct) ?? 0;
         var purged = await assets.CountAsync(a => a.PurgedAtUtc != null, ct);
-        var store = options.Value.ResolvedContentStoreDirectory;
+        var store = options.CurrentValue.ResolvedContentStoreDirectory;
         var stored = string.IsNullOrWhiteSpace(store)
             ? 0
             : await assets.CountAsync(a => a.PurgedAtUtc == null && a.StoragePath.StartsWith(IndexService.NormalizeRootPrefix(store)), ct);
@@ -77,7 +77,7 @@ public sealed class AudioAssetsInsight(
                 new BackgroundPanels.Segment("waiting", "Waiting to be read", d.Waiting, BackgroundTone.Pending),
                 new BackgroundPanels.Segment(
                     "other", "Not adopted", Math.Max(0, total - linked - d.Waiting), BackgroundTone.Muted,
-                    options.Value.StorageMode == StorageMode.Hosted
+                    options.CurrentValue.StorageMode == StorageMode.Hosted
                         ? "Files outside the source, download and library folders"
                         : "Released downloads and files outside the source and download folders"),
             ]),

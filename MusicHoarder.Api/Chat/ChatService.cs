@@ -64,7 +64,13 @@ public sealed class ChatService(
     }
 
     /// <summary>The accounts <paramref name="me"/> may start a conversation with.</summary>
-    internal async Task<HashSet<Guid>> ContactIdsAsync(CurrentUser me, CancellationToken ct)
+    internal Task<HashSet<Guid>> ContactIdsAsync(CurrentUser me, CancellationToken ct) => ContactIdsAsync(db, me, ct);
+
+    /// <summary>
+    /// The people <paramref name="me"/> may know about. Playlist collaborators use it too: an account
+    /// outside this set must look the same as one that does not exist.
+    /// </summary>
+    internal static async Task<HashSet<Guid>> ContactIdsAsync(MusicHoarderDbContext db, CurrentUser me, CancellationToken ct)
     {
         var reachable = db.Users.AsNoTracking()
             .Where(u => !u.IsDisabled && u.Role != UserRole.Demo && u.Id != me.Id);
@@ -80,7 +86,7 @@ public sealed class ChatService(
 
         // Anyone in a conversation where the caller can see at least one message. A conversation
         // that holds only a share-link open the other side cannot see does not count for them.
-        var visibleConversations = VisibleMessages(me.Id).Select(m => m.ConversationId).Distinct();
+        var visibleConversations = VisibleMessages(db, me.Id).Select(m => m.ConversationId).Distinct();
         var talkedTo = await db.ChatParticipants.AsNoTracking()
             .Where(p => visibleConversations.Contains(p.ConversationId) && p.UserId != me.Id)
             .Select(p => p.UserId)
@@ -637,7 +643,9 @@ public sealed class ChatService(
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>Messages <paramref name="userId"/> may see: in their conversations, and addressed to everyone or to them.</summary>
-    private IQueryable<ChatMessage> VisibleMessages(Guid userId) =>
+    private IQueryable<ChatMessage> VisibleMessages(Guid userId) => VisibleMessages(db, userId);
+
+    private static IQueryable<ChatMessage> VisibleMessages(MusicHoarderDbContext db, Guid userId) =>
         db.ChatMessages.IgnoreQueryFilters().AsNoTracking()
             .Where(m => (m.VisibleToUserId == null || m.VisibleToUserId == userId)
                 && db.ChatParticipants.Any(p => p.ConversationId == m.ConversationId && p.UserId == userId));

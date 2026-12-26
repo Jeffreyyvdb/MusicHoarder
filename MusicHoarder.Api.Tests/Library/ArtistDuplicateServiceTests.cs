@@ -1112,9 +1112,8 @@ public class ArtistDuplicateServiceTests
     private static IAlbumSplitHealer Healer(MusicHoarderDbContext db) => new AlbumSplitHealer(
         db,
         new AlbumIdentityReconciler(),
-        new DestinationPathResolver(Microsoft.Extensions.Options.Options.Create(
-            new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" })),
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        new DestinationPathResolver(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" })),
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
@@ -1137,7 +1136,7 @@ public class ArtistDuplicateServiceTests
 
     private static ArtistDuplicateService Service(MusicHoarderDbContext db) => new(
         db,
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()),
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
         NullLogger<ArtistDuplicateService>.Instance);
 
     private static SongMetadata Song(

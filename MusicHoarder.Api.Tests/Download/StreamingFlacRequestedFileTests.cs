@@ -112,7 +112,7 @@ public sealed class StreamingFlacRequestedFileTests : IDisposable
 
     private async Task<WishlistItem> DownloadAsync(StorageMode storage, Func<string, string> reply)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = Path.Combine(root, "source"),
             DestinationDirectory = Library, // writable for the API, never mounted in the sidecar

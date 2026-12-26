@@ -9,7 +9,7 @@ public class ScannerBackgroundService(
     IServiceScopeFactory scopeFactory,
     JobManager jobManager,
     IDirectoryAvailability directoryAvailability,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IOptions<SyncOptions> syncOptions,
     ILogger<ScannerBackgroundService> logger) : BackgroundService
 {
@@ -30,20 +30,7 @@ public class ScannerBackgroundService(
             // (downloads normally fast-ingest directly, so this is the crash-recovery path), and
             // sweeping them takes seconds — putting the potentially huge, network-mounted source
             // library last means a recovered download isn't stuck behind a minutes-long sweep.
-            var roots = new List<string>();
-            var downloadDir = options.Value.DownloadDirectory;
-            if (!string.IsNullOrWhiteSpace(downloadDir) && Directory.Exists(downloadDir))
-                roots.Add(downloadDir);
-            // Sync-receive managed dir: rows are created directly by the ingest, so scanning it is
-            // the crash-recovery safety net (a file orphaned between move and row-insert gets a
-            // normal re-enriching ingest). In-flight uploads live in .incoming/, which the indexer
-            // skips as a hidden directory.
-            var syncedDir = syncOptions.Value.SyncedSourceDirectory;
-            if (syncOptions.Value.Mode == SyncMode.Receive
-                && !string.IsNullOrWhiteSpace(syncedDir) && Directory.Exists(syncedDir))
-                roots.Add(syncedDir);
-            if (directoryAvailability.Current.SourceAvailable)
-                roots.Add(options.Value.SourceDirectory);
+            var roots = ResolveScanRoots(options.CurrentValue, syncOptions.Value, directoryAvailability.Current.SourceAvailable);
 
             if (roots.Count == 0)
             {
@@ -78,13 +65,13 @@ public class ScannerBackgroundService(
                 // download/import-initiated scan cascades to fingerprint regardless of AutoStartPipeline
                 // so the explicitly-acquired track flows to the library instead of stalling in manual mode.
                 var forceCascade = jobManager.ConsumeForcePipelineCascade(jobId);
-                if ((options.Value.AutoStartPipeline || forceCascade)
+                if ((options.CurrentValue.AutoStartPipeline || forceCascade)
                     && newOrChanged > 0
                     && jobManager.TryStartJobUnlessPaused(JobType.Fingerprint, out var fpJobId))
                 {
                     logger.LogInformation(
                         "Auto-triggered fingerprint job {FpJobId} after scan {ScanJobId}{Forced}",
-                        fpJobId, jobId, forceCascade && !options.Value.AutoStartPipeline ? " (acquisition-forced)" : "");
+                        fpJobId, jobId, forceCascade && !options.CurrentValue.AutoStartPipeline ? " (acquisition-forced)" : "");
                 }
             }
             catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
@@ -103,7 +90,7 @@ public class ScannerBackgroundService(
                 // failure, and re-probe so the availability snapshot / UI banner update promptly.
                 logger.LogWarning(
                     "Scan {JobId} aborted — source directory {SourceDirectory} became unreachable: {Message}",
-                    jobId, options.Value.SourceDirectory, ex.Message);
+                    jobId, options.CurrentValue.SourceDirectory, ex.Message);
                 jobManager.SignalComplete(JobType.Scan, jobId, cancelled: true);
                 _ = directoryAvailability.ProbeNowAsync(stoppingToken);
             }
@@ -113,5 +100,49 @@ public class ScannerBackgroundService(
                 jobManager.SignalFailed(JobType.Scan, jobId);
             }
         }
+    }
+
+    /// <summary>
+    /// Orders the scan roots: small app-managed directories (browser uploads, wishlist downloads,
+    /// sync-receive staging) first, and the potentially huge read-only <c>SourceDirectory</c> last.
+    /// Deduplicates by canonical path so an explicit <see cref="MusicEnricherOptions.UploadDirectory"/>
+    /// pointing at <see cref="MusicEnricherOptions.DownloadDirectory"/> is not scanned twice.
+    /// </summary>
+    internal static List<string> ResolveScanRoots(
+        MusicEnricherOptions enricherOptions,
+        SyncOptions syncOptions,
+        bool sourceAvailable)
+    {
+        var roots = new List<string>();
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+        void TryAdd(string? dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+                return;
+            var canonical = Path.GetFullPath(dir).TrimEnd('/', '\\');
+            if (seen.Add(canonical))
+                roots.Add(dir);
+        }
+
+        // Browser-uploaded audio files live in UploadDirectory (defaulting to <DownloadDirectory>/uploads).
+        // Scanning this small managed root first ensures newly uploaded tracks enter the pipeline
+        // immediately without waiting behind a large network-mounted source library. In-flight uploads
+        // stream into .incoming/, which IndexService skips as a hidden directory.
+        TryAdd(enricherOptions.ResolvedUploadDirectory);
+
+        TryAdd(enricherOptions.DownloadDirectory);
+
+        // Sync-receive managed dir: rows are created directly by the ingest, so scanning it is
+        // the crash-recovery safety net (a file orphaned between move and row-insert gets a
+        // normal re-enriching ingest). In-flight uploads live in .incoming/, which the indexer
+        // skips as a hidden directory.
+        if (syncOptions.Mode == SyncMode.Receive)
+            TryAdd(syncOptions.SyncedSourceDirectory);
+
+        if (sourceAvailable)
+            TryAdd(enricherOptions.SourceDirectory);
+
+        return roots;
     }
 }

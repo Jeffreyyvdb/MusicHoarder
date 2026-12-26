@@ -4,6 +4,7 @@ using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
 using MusicHoarder.Api.Playlists;
+using MusicHoarder.Api.Subsonic;
 
 namespace MusicHoarder.Api.Auth;
 
@@ -61,6 +62,7 @@ public sealed class AccountEraser(
         Delete<PairingToken>(u => x => x.UserId == u.Id),
         Delete<QuickConnectRequest>(u => x => x.ApprovedByUserId == u.Id),
         Delete<WebAuthnCredential>(u => x => x.UserId == u.Id),
+        Delete<SubsonicAppToken>(u => x => x.UserId == u.Id),
         Delete<Invite>(u => x =>
             x.EmailNormalized == u.EmailNormalized || x.ConsumedByUserId == u.Id || x.CreatedByUserId == u.Id),
         Delete<WebPushSubscription>(u => x => x.UserId == u.Id),
@@ -77,6 +79,7 @@ public sealed class AccountEraser(
         Delete<UserSongState>(u => x => x.UserId == u.Id),
         Delete<PlaybackSession>(u => x => x.OwnerUserId == u.Id),
         // Collecting.
+        Delete<PlaylistCollaborator>(u => x => x.UserId == u.Id || x.InvitedByUserId == u.Id),
         Delete<Playlist>(u => x => x.OwnerUserId == u.Id),
         Delete<ExportedPlaylist>(u => x => x.OwnerUserId == u.Id),
         Delete<WishlistItem>(u => x => x.OwnerUserId == u.Id),
@@ -117,6 +120,8 @@ public sealed class AccountEraser(
             "That a stored file is wrong, with the note and what they had asked for cleared. Without it the file could be given to somebody else.",
         [typeof(ChatParticipant)] =
             "Only where the other person's own messages remain, so that they can still read them. When this account last read is cleared.",
+        [typeof(PlaylistEntry)] =
+            "Tracks a collaborator added stay on the owner's playlist, with AddedByUserId cleared.",
     };
 
     /// <param name="requested">The page showed that the person had asked for it. Refused when they no longer do.</param>
@@ -171,6 +176,8 @@ public sealed class AccountEraser(
                 db.ChatMessages.IgnoreQueryFilters().Where(m => m.ConversationId == c.Id).Max(m => m.CreatedAtUtc)), ct);
         await db.ChatParticipants.Where(p => p.UserId == userId)
             .ExecuteUpdateAsync(set => set.SetProperty(p => p.LastReadAtUtc, (DateTime?)null), ct);
+        await db.PlaylistEntries.IgnoreQueryFilters().Where(e => e.AddedByUserId == userId)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.AddedByUserId, (Guid?)null), ct);
         await db.SongReports.IgnoreQueryFilters().Where(r => r.OwnerUserId == userId)
             .ExecuteUpdateAsync(set => set.SetProperty(r => r.Note, (string?)null)
                 .SetProperty(r => r.WishlistItemId, (int?)null)
@@ -187,6 +194,7 @@ public sealed class AccountEraser(
             .ExecuteUpdateAsync(set => set
                 .SetProperty(s => s.DeletedAtUtc, s => s.DeletedAtUtc ?? now)
                 .SetProperty(s => s.LikedAtUtc, (DateTime?)null)
+                .SetProperty(s => s.Rating, (int?)null)
                 .SetProperty(s => s.PlayCount, 0)
                 .SetProperty(s => s.LastPlayedAtUtc, (DateTime?)null)
                 .SetProperty(s => s.LikeLastSyncedValue, (bool?)null)

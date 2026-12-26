@@ -38,6 +38,7 @@ export interface ApiSong {
   year?: number | null;
   trackNumber?: number | null;
   discNumber?: number | null;
+  totalDiscs?: number | null;
   durationSeconds?: number | null;
   /**
    * Whether the file has been fingerprinted. The list does not carry the Chromaprint string itself
@@ -115,6 +116,8 @@ export interface ApiSong {
   coverVersion?: string | null;
   /** When the user liked this song; null/undefined = not liked. Also the "recently liked" sort key. */
   likedAtUtc?: string | null;
+  /** Caller's 1–5 star rating for this track; null/undefined = unrated. */
+  rating?: number | null;
   /** Times playback of this track was started (client-reported). */
   playCount?: number | null;
   lastPlayedAtUtc?: string | null;
@@ -1033,4 +1036,17 @@ export async function likeSong(songId: number): Promise<{ id: number; likedAtUtc
 export async function unlikeSong(songId: number): Promise<{ id: number; likedAtUtc: null }> {
   const path = `/songs/${songId}/like`;
   return requestJson<{ id: number; likedAtUtc: null }>(path, { method: 'DELETE' });
+}
+
+// ── Ratings ──────────────────────────────────────────────────────────────────
+
+/** Set or clear (null) the caller's 1–5 star rating for a song. */
+export async function rateSong(
+  songId: number,
+  rating: number | null
+): Promise<{ id: number; rating: number | null }> {
+  return requestJson<{ id: number; rating: number | null }>(`/api/songs/${songId}/rating`, {
+    method: 'PUT',
+    body: JSON.stringify({ rating })
+  });
 }

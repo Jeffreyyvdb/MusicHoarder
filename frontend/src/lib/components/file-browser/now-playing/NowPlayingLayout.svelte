@@ -59,6 +59,8 @@
     /** Compact condensed top bar trailing item before `headerRight` (e.g. Heart in-app). */
     condensedRight?: Snippet;
     titleBlock: Snippet<[withHeart?: boolean]>;
+    /** Optional 1–5 star rating control rendered under the title block. */
+    ratingControl?: Snippet;
     /** Extra controls inside MH-1's `data-mh-console-like` slot before Volume (e.g. Heart + Like). */
     consoleLike?: Snippet;
     transport: Snippet<[layout?: Snippet<[Snippet, Snippet, Snippet]>]>;
@@ -86,6 +88,7 @@
     headerRight,
     condensedRight,
     titleBlock,
+    ratingControl,
     consoleLike,
     transport,
     bottomRow,
@@ -187,6 +190,7 @@
       <div data-mh-np="readout">
         {#if metaLine}<p data-mh-console-meta>{metaLine}</p>{/if}
         {@render titleBlock(false)}
+        {@render ratingControl?.()}
         <span data-mh-console-clock aria-hidden="true">{elapsed}</span>
       </div>
       <div data-mh-console-rocker>{@render buttons()}</div>
@@ -347,6 +351,7 @@
               </div>
               <div class="mt-6" data-mh-np="readout">
                 {@render titleBlock()}
+                {@render ratingControl?.()}
                 {#if metaLine}
                   <p class="text-footnote text-muted-foreground mt-1.5 tabular-nums">{metaLine}</p>
                 {/if}
@@ -397,6 +402,7 @@
             {#if stage === null}
               <div class="mb-3" data-mh-np="readout" bind:this={readoutEl}>
                 {@render titleBlock()}
+                {@render ratingControl?.()}
               </div>
             {/if}
             <div data-mh-np="keys">{@render transport()}</div>
@@ -437,6 +443,7 @@
                 </div>
                 <div class="np-compact-readout mt-7" data-mh-np="readout" bind:this={readoutEl}>
                   {@render titleBlock()}
+                  {@render ratingControl?.()}
                 </div>
               </div>
             </div>

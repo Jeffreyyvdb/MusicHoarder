@@ -27,8 +27,8 @@ public class TranscribeLyricsEndpointTests : IDisposable
         catch { /* best-effort */ }
     }
 
-    private static IOptions<MusicEnricherOptions> Storage(StorageMode mode) =>
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private static IOptionsMonitor<MusicEnricherOptions> Storage(StorageMode mode) =>
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",

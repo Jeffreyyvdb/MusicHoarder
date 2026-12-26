@@ -1,3 +1,5 @@
+using System.Data.Common;
+using System.Diagnostics;
 using System.IO.Abstractions;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +18,7 @@ using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Download;
 using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
+using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Assets;
 
@@ -23,7 +26,7 @@ namespace MusicHoarder.Api.Tests.Assets;
 /// The Unused files listing and deletion. The listing is SQL and the deletion races every linker, so all of
 /// it runs on Postgres and real files.
 /// </summary>
-public sealed class UnusedFilesTests : IAsyncLifetime
+public sealed class UnusedFilesTests(ITestOutputHelper output) : IAsyncLifetime
 {
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
     private static readonly DateTime Long = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -482,6 +485,338 @@ public sealed class UnusedFilesTests : IAsyncLifetime
         Assert.False(Assert.Single(library.Songs).Columns.HasMusicVideo);
     }
 
+    [PostgresFact]
+    public async Task Listing_with_thousands_of_confirmed_purged_assets_does_no_disk_checks_and_runs_one_listing_query()
+    {
+        var earlier = DateTime.UtcNow - UnusedFiles.StoppedDeletionAge - TimeSpan.FromHours(1);
+        var store = Options().Value.ResolvedContentStoreDirectory!;
+        await using (var seed = _database.NewContext())
+        {
+            var purged = new List<AudioAsset>(2000);
+            for (var i = 0; i < 2000; i++)
+            {
+                var sha = $"{i:x64}";
+                purged.Add(new AudioAsset
+                {
+                    Sha256 = sha,
+                    StoragePath = $"{IndexService.NormalizeRootPrefix(store)}{sha[..2]}/{sha[2..4]}/{sha}.flac",
+                    SizeBytes = 1000 + i,
+                    Container = "flac",
+                    CreatedAtUtc = Long,
+                    LastReferencedAtUtc = Long,
+                    PurgedAtUtc = earlier,
+                    PurgeConfirmedAtUtc = earlier,
+                });
+            }
+            seed.AudioAssets.AddRange(purged);
+            Asset(seed, Stored("active-a", length: 30));
+            Asset(seed, Stored("active-b", length: 20));
+            await seed.SaveChangesAsync();
+        }
+
+        var fs = new CountingFileSystem(new FileSystem());
+        var sql = new SqlCountingInterceptor();
+        await using var db = _database.NewContext(null, sql);
+
+        var page = await Unused(db, fs).ListAsync(UnusedFileSort.Size, descending: true, 0, 10, default);
+
+        Assert.Equal(2, page.Files.Count);
+        Assert.Equal(2, page.Total);
+        Assert.Equal(50, page.TotalBytes);
+        Assert.Equal(0, fs.FileInfoCount);
+        Assert.Equal(1, sql.UnusedCteQueryCount);
+    }
+
+    [PostgresFact]
+    public async Task An_unconfirmed_purged_row_whose_file_is_gone_is_confirmed_once_and_skipped_afterward()
+    {
+        var earlier = DateTime.UtcNow - UnusedFiles.StoppedDeletionAge - TimeSpan.FromMinutes(5);
+        int assetId;
+        await using (var seed = _database.NewContext())
+        {
+            var legacy = Asset(seed, Stored("legacy-gone"));
+            legacy.PurgedAtUtc = earlier;
+            legacy.PurgeConfirmedAtUtc = null;
+            File.Delete(legacy.StoragePath);
+            await seed.SaveChangesAsync();
+            assetId = legacy.Id;
+        }
+
+        var fs = new CountingFileSystem(new FileSystem());
+        await using var db = _database.NewContext();
+
+        var first = await Unused(db, fs).ListAsync(UnusedFileSort.Size, descending: true, 0, 10, default);
+        Assert.Empty(first.Files);
+        Assert.True(fs.FileInfoCount > 0);
+
+        var confirmed = await db.AudioAssets.AsNoTracking().SingleAsync(a => a.Id == assetId);
+        Assert.NotNull(confirmed.PurgedAtUtc);
+        Assert.NotNull(confirmed.PurgeConfirmedAtUtc);
+
+        fs.Reset();
+        var second = await Unused(db, fs).ListAsync(UnusedFileSort.Size, descending: true, 0, 10, default);
+        Assert.Empty(second.Files);
+        Assert.Equal(0, fs.FileInfoCount);
+    }
+
+    [PostgresFact]
+    public async Task Empty_results_and_skip_past_total_return_exact_totals_in_one_query()
+    {
+        var sql = new SqlCountingInterceptor();
+        await using var db = _database.NewContext(null, sql);
+
+        var empty = await Unused(db).ListAsync(UnusedFileSort.Size, descending: true, 0, 10, default);
+        Assert.Empty(empty.Files);
+        Assert.Equal(0, empty.Total);
+        Assert.Equal(0, empty.TotalBytes);
+        Assert.Equal(1, sql.UnusedCteQueryCount);
+
+        Asset(db, Stored("one", length: 30));
+        Asset(db, Stored("two", length: 20));
+        await db.SaveChangesAsync();
+
+        sql.Reset();
+        var exactEnd = await Unused(db).ListAsync(UnusedFileSort.Size, descending: true, skip: 2, take: 10, default);
+        Assert.Empty(exactEnd.Files);
+        Assert.Equal(2, exactEnd.Total);
+        Assert.Equal(50, exactEnd.TotalBytes);
+        Assert.Equal(1, sql.UnusedCteQueryCount);
+
+        sql.Reset();
+        var pastEnd = await Unused(db).ListAsync(UnusedFileSort.Size, descending: true, skip: 10, take: 10, default);
+        Assert.Empty(pastEnd.Files);
+        Assert.Equal(2, pastEnd.Total);
+        Assert.Equal(50, pastEnd.TotalBytes);
+        Assert.Equal(1, sql.UnusedCteQueryCount);
+    }
+
+    [PostgresFact]
+    public async Task Deleting_confirms_purge_and_reviving_clears_both_purge_timestamps()
+    {
+        await using var db = _database.NewContext();
+        var asset = Asset(db, Stored("revivable"));
+        await db.SaveChangesAsync();
+        var bytes = await File.ReadAllBytesAsync(asset.StoragePath);
+
+        var deletion = await Unused(db).DeleteAsync([Audio(asset)], default);
+        Assert.Equal(1, deletion.Deleted);
+
+        var purged = await db.AudioAssets.AsNoTracking().SingleAsync(a => a.Id == asset.Id);
+        Assert.NotNull(purged.PurgedAtUtc);
+        Assert.NotNull(purged.PurgeConfirmedAtUtc);
+
+        var staged = Path.Combine(Downloads, "revived.flac");
+        await File.WriteAllBytesAsync(staged, bytes);
+        var registry = Registry();
+        var (stored, revived, _) = await registry.StoreDownloadAsync(db, (await registry.ReadAsync(staged, default))!, default);
+        await db.SaveChangesAsync();
+        DownloadPublication.Publish(stored);
+
+        Assert.Equal(asset.Id, revived.Id);
+        var afterRevive = await db.AudioAssets.AsNoTracking().SingleAsync(a => a.Id == asset.Id);
+        Assert.Null(afterRevive.PurgedAtUtc);
+        Assert.Null(afterRevive.PurgeConfirmedAtUtc);
+    }
+
+    [PostgresFact]
+    public async Task DeleteAsync_releases_claim_before_unlinking_files()
+    {
+        await using var seed = _database.NewContext();
+        var asset = Asset(seed, Stored("slow-delete"));
+        await seed.SaveChangesAsync();
+        var path = asset.StoragePath;
+
+        var enteredDelete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowDelete = new ManualResetEventSlim(false);
+        var fs = new InterceptingDeleteFileSystem(_ =>
+        {
+            enteredDelete.TrySetResult();
+            allowDelete.Wait(TimeSpan.FromSeconds(10));
+        });
+
+        await using var db = _database.NewContext();
+        var deleteTask = Task.Run(() => Unused(db, fs).DeleteAsync([Audio(asset)], default));
+        try
+        {
+            await enteredDelete.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            // TryDelete is actively paused: the path must be delete-reserved, and another writer must
+            // acquire AudioAssetRegistry.ClaimAsync without waiting for the delayed delete to return.
+            Assert.True(AudioAssetRegistry.IsDeleteReserved(path));
+            using (var claimCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            using (await AudioAssetRegistry.ClaimAsync(claimCts.Token))
+            {
+                Assert.False(deleteTask.IsCompleted);
+            }
+        }
+        finally
+        {
+            allowDelete.Set();
+        }
+
+        var result = await deleteTask.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, result.Deleted);
+        Assert.Equal(0, result.InUse);
+        Assert.Equal(0, result.Failed);
+        Assert.False(File.Exists(path));
+        Assert.False(AudioAssetRegistry.IsDeleteReserved(path));
+        Assert.NotNull((await seed.AudioAssets.AsNoTracking().SingleAsync()).PurgedAtUtc);
+    }
+
+    [PostgresFact]
+    public async Task A_concurrent_download_for_a_reserved_path_waits_for_unlink_and_keeps_its_file()
+    {
+        await using var seed = _database.NewContext();
+        var asset = Asset(seed, Stored("revive-race", length: 24));
+        await seed.SaveChangesAsync();
+        var path = asset.StoragePath;
+        var bytes = await File.ReadAllBytesAsync(path);
+
+        var enteredDelete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowDelete = new ManualResetEventSlim(false);
+        var fs = new InterceptingDeleteFileSystem(_ =>
+        {
+            enteredDelete.TrySetResult();
+            allowDelete.Wait(TimeSpan.FromSeconds(10));
+        });
+
+        await using var deleteDb = _database.NewContext();
+        var deleteTask = Task.Run(() => Unused(deleteDb, fs).DeleteAsync([Audio(asset)], default));
+        Task<(string Stored, int AssetId)> downloadTask;
+        try
+        {
+            await enteredDelete.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(AudioAssetRegistry.IsDeleteReserved(path));
+
+            // Start a concurrent download with the exact same SHA-256 bytes targeting the reserved path.
+            var staged = Path.Combine(Downloads, "concurrent-revive.flac");
+            await File.WriteAllBytesAsync(staged, bytes);
+            downloadTask = Task.Run(async () =>
+            {
+                await using var downloadDb = _database.NewContext();
+                var registry = Registry();
+                var facts = (await registry.ReadAsync(staged, default))!;
+                var (stored, revived, parked) = await registry.StoreDownloadAsync(downloadDb, facts, default);
+                await downloadDb.SaveChangesAsync();
+                if (parked)
+                    DownloadPublication.Publish(stored);
+                return (stored, revived.Id);
+            });
+
+            // The download must defer until the deletion reservation clears rather than deleting staged
+            // or publishing before TryDelete unlinks the old file.
+            await Task.Delay(150);
+            Assert.False(downloadTask.IsCompleted);
+            Assert.True(File.Exists(staged));
+        }
+        finally
+        {
+            allowDelete.Set();
+        }
+
+        var deleteResult = await deleteTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var (storedPath, revivedId) = await downloadTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(new UnusedFileDeletion(1, bytes.Length, 0, 0), deleteResult);
+        Assert.Equal(path, storedPath);
+        Assert.Equal(asset.Id, revivedId);
+        Assert.False(AudioAssetRegistry.IsDeleteReserved(path));
+        Assert.True(File.Exists(storedPath));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(storedPath));
+        var row = await seed.AudioAssets.AsNoTracking().SingleAsync();
+        Assert.Null(row.PurgedAtUtc);
+        Assert.Equal(storedPath, row.StoragePath);
+    }
+
+    [PostgresFact]
+    public async Task Benchmark_50_file_batch_with_20ms_unlink_latency()
+    {
+        const int batchSize = UnusedFiles.DeleteBatchSize;
+        const int unlinkDelayMs = 20;
+
+        await using var seed = _database.NewContext();
+        var refs = new List<UnusedFileRef>(batchSize);
+        for (var i = 0; i < batchSize; i++)
+        {
+            var asset = Asset(seed, Stored($"bench-{i:D3}", length: 16));
+            refs.Add(new UnusedFileRef(UnusedFileKind.Audio, 0, Path.GetFileName(asset.StoragePath)));
+        }
+        await seed.SaveChangesAsync();
+        var assets = await seed.AudioAssets.AsNoTracking().OrderBy(a => a.Id).ToListAsync();
+        refs = [.. assets.Select(Audio)];
+
+        var firstDeleteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fs = new InterceptingDeleteFileSystem(_ =>
+        {
+            firstDeleteStarted.TrySetResult();
+            Thread.Sleep(unlinkDelayMs);
+        });
+
+        await using var db = _database.NewContext();
+        var totalSw = Stopwatch.StartNew();
+        var deleteTask = Task.Run(() => Unused(db, fs).DeleteAsync(refs, default));
+
+        await firstDeleteStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Measure concurrent ClaimAsync waiter latency while the 50-file batch is unlinking.
+        var waiterLatenciesMs = new List<double>();
+        var acquiredWhileDeleting = 0;
+        for (var probe = 0; probe < 5; probe++)
+        {
+            var sw = Stopwatch.StartNew();
+            using (await AudioAssetRegistry.ClaimAsync(default))
+            {
+                sw.Stop();
+                waiterLatenciesMs.Add(sw.Elapsed.TotalMilliseconds);
+                if (!deleteTask.IsCompleted)
+                    acquiredWhileDeleting++;
+            }
+            if (deleteTask.IsCompleted)
+                break;
+            await Task.Delay(50);
+        }
+
+        var result = await deleteTask;
+        totalSw.Stop();
+
+        var maxWaitMs = waiterLatenciesMs.Max();
+        var avgWaitMs = waiterLatenciesMs.Average();
+        output.WriteLine(
+            $"50-file x {unlinkDelayMs}ms unlink benchmark: Total={totalSw.Elapsed.TotalMilliseconds:F1}ms, " +
+            $"Probes={waiterLatenciesMs.Count}, AcquiredWhileDeleting={acquiredWhileDeleting}, " +
+            $"MaxClaimWait={maxWaitMs:F1}ms, AvgClaimWait={avgWaitMs:F1}ms, " +
+            $"Samples=[{string.Join(", ", waiterLatenciesMs.Select(m => $"{m:F1}ms"))}]");
+
+        Assert.Equal(batchSize, result.Deleted);
+        Assert.Equal(0, result.InUse);
+        Assert.Equal(0, result.Failed);
+    }
+
+    private sealed class InterceptingDeleteFileSystem(Action<string> onBeforeDelete) : FileSystem
+    {
+        public override IFileInfoFactory FileInfo => new Factory(this, onBeforeDelete);
+
+        private sealed class Factory(IFileSystem fs, Action<string> onBeforeDelete) : IFileInfoFactory
+        {
+            public IFileSystem FileSystem => fs;
+
+            public IFileInfo New(string fileName) => new Info(fs, new FileInfo(fileName), onBeforeDelete);
+
+            [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(fileInfo))]
+            public IFileInfo? Wrap(FileInfo? fileInfo)
+                => fileInfo is null ? null : new Info(fs, fileInfo, onBeforeDelete);
+        }
+
+        private sealed class Info(IFileSystem fs, FileInfo instance, Action<string> onBeforeDelete) : FileInfoWrapper(fs, instance)
+        {
+            public override void Delete()
+            {
+                onBeforeDelete(FullName);
+                base.Delete();
+            }
+        }
+    }
+
     private WishlistDownloadProcessor Processor() => TestWishlistDownloadProcessor.Create(Options(), []);
 
     private static async Task<Guid> MemberAsync(MusicHoarderDbContext db)
@@ -551,20 +886,66 @@ public sealed class UnusedFilesTests : IAsyncLifetime
 
     private static UnusedFileRef Clip(SongMusicVideo video) => new(UnusedFileKind.Video, video.Id, Path.GetFileName(video.FilePath!));
 
-    private IOptions<MusicEnricherOptions> Options() => Microsoft.Extensions.Options.Options.Create(
-        new MusicEnricherOptions
-        {
-            SourceDirectory = Source,
-            DestinationDirectory = Destination,
-            DownloadDirectory = Downloads,
-            StorageMode = StorageMode.Hosted,
-        });
+    private MutableOptionsMonitor<MusicEnricherOptions> Options() => new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+    {
+        SourceDirectory = Source,
+        DestinationDirectory = Destination,
+        DownloadDirectory = Downloads,
+        StorageMode = StorageMode.Hosted,
+    });
 
     private AudioAssetRegistry Registry() => new(Options(), TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
 
-    private UnusedFiles Unused(MusicHoarderDbContext db) => new(
-        db, Registry(), new FileSystem(), Options(), new MutableOptionsMonitor<SyncOptions>(new SyncOptions()),
+    private UnusedFiles Unused(MusicHoarderDbContext db, IFileSystem? fileSystem = null) => new(
+        db, Registry(), fileSystem ?? new FileSystem(), Options(), new MutableOptionsMonitor<SyncOptions>(new SyncOptions()),
         TimeProvider.System, NullLogger<UnusedFiles>.Instance);
+
+    private sealed class CountingFileSystem(IFileSystem inner) : IFileSystem
+    {
+        private readonly CountingFileInfoFactory _fileInfo = new(inner.FileInfo);
+        public int FileInfoCount => _fileInfo.Count;
+        public void Reset() => _fileInfo.Reset();
+
+        public IFileInfoFactory FileInfo => _fileInfo;
+        public IFile File => inner.File;
+        public IDirectory Directory => inner.Directory;
+        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
+        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
+        public IFileStreamFactory FileStream => inner.FileStream;
+        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
+        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
+        public IPath Path => inner.Path;
+        public IRandomAccess RandomAccess => inner.RandomAccess;
+
+        private sealed class CountingFileInfoFactory(IFileInfoFactory inner) : IFileInfoFactory
+        {
+            private int _count;
+            public int Count => _count;
+            public void Reset() => Interlocked.Exchange(ref _count, 0);
+            public IFileSystem FileSystem => inner.FileSystem;
+            public IFileInfo New(string fileName)
+            {
+                Interlocked.Increment(ref _count);
+                return inner.New(fileName);
+            }
+            public IFileInfo? Wrap(FileInfo? fileInfo) => inner.Wrap(fileInfo);
+        }
+    }
+
+    private sealed class SqlCountingInterceptor : DbCommandInterceptor
+    {
+        private int _unusedCteQueryCount;
+        public int UnusedCteQueryCount => _unusedCteQueryCount;
+        public void Reset() => Interlocked.Exchange(ref _unusedCteQueryCount, 0);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("unused_audio", StringComparison.Ordinal))
+                Interlocked.Increment(ref _unusedCteQueryCount);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     private string Stored(string name, int length = 10)
     {

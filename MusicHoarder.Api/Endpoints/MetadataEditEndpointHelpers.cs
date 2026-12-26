@@ -32,7 +32,16 @@ internal static class MetadataEditEndpointHelpers
         int? trackNumber = null,
         bool clearTrackNumber = false,
         int? discNumber = null,
-        bool clearDiscNumber = false)
+        bool clearDiscNumber = false,
+        int? totalDiscs = null,
+        bool clearTotalDiscs = false,
+        string? composer = null,
+        string? label = null,
+        string? catalogNumber = null,
+        string? releaseDate = null,
+        string? artistSort = null,
+        string? albumArtistSort = null,
+        bool? isCompilation = null)
     {
         song.CaptureOriginalMetadata();
 
@@ -56,8 +65,26 @@ internal static class MetadataEditEndpointHelpers
             song.DiscNumber = null;
         else if (discNumber.HasValue)
             song.DiscNumber = discNumber.Value;
+        if (clearTotalDiscs)
+            song.TotalDiscs = null;
+        else if (totalDiscs.HasValue)
+            song.TotalDiscs = totalDiscs.Value;
         if (genre is not null)
             song.Genre = genre.TrimToNull();
+        if (composer is not null)
+            song.Composer = composer.TrimToNull();
+        if (label is not null)
+            song.Label = label.TrimToNull();
+        if (catalogNumber is not null)
+            song.CatalogNumber = catalogNumber.TrimToNull();
+        if (releaseDate is not null)
+            song.ReleaseDate = releaseDate.TrimToNull();
+        if (artistSort is not null)
+            song.ArtistSort = artistSort.TrimToNull();
+        if (albumArtistSort is not null)
+            song.AlbumArtistSort = albumArtistSort.TrimToNull();
+        if (isCompilation.HasValue)
+            song.IsCompilation = isCompilation.Value;
 
         // The lock below keeps enrichment away, and only matched tracks are built: a track nobody had
         // matched yet would otherwise never reach the library.

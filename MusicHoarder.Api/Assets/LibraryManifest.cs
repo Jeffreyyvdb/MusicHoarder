@@ -42,7 +42,7 @@ public sealed class LibraryManifestWriter(
     IDestinationPathResolver paths,
     IAlbumIdentityReconciler albumIdentities,
     IOwnerLookupService owner,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     Settings.IRuntimeSettingsService runtimeSettings,
     ILogger<LibraryManifestWriter> logger)
 {
@@ -77,7 +77,7 @@ public sealed class LibraryManifestWriter(
 
     public async Task<IReadOnlyList<LibraryManifestEntry>> BuildAsync(CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var template = (await runtimeSettings.GetAsync(ct)).LibraryPath;
         var destination = IndexService.NormalizeRootPrefix(opts.DestinationDirectory);
         var store = string.IsNullOrWhiteSpace(opts.ResolvedContentStoreDirectory)
@@ -189,7 +189,7 @@ public sealed class LibraryManifestWriter(
     /// <summary>Writes the manifest into the content store, through a temporary name. False when nothing changed.</summary>
     public async Task<bool> WriteAsync(CancellationToken ct)
     {
-        var store = options.Value.ResolvedContentStoreDirectory;
+        var store = options.CurrentValue.ResolvedContentStoreDirectory;
         if (string.IsNullOrWhiteSpace(store))
             return false;
 
@@ -224,7 +224,7 @@ public sealed class LibraryManifestWriter(
 /// </summary>
 public sealed class LibraryManifestBackgroundService(
     IServiceScopeFactory scopeFactory,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     BackgroundWorkStatus status,
     ILogger<LibraryManifestBackgroundService> logger) : BackgroundService
 {
@@ -233,7 +233,7 @@ public sealed class LibraryManifestBackgroundService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (options.Value.StorageMode != StorageMode.Hosted)
+        if (options.CurrentValue.StorageMode != StorageMode.Hosted)
             return;
 
         var delay = InitialDelay;
@@ -243,7 +243,7 @@ public sealed class LibraryManifestBackgroundService(
             if (!await BackgroundDelay.DelayAsync(delay, stoppingToken))
                 return;
 
-            delay = TimeSpan.FromMinutes(options.Value.LibraryManifestIntervalMinutes);
+            delay = TimeSpan.FromMinutes(options.CurrentValue.LibraryManifestIntervalMinutes);
             status.Working(BackgroundJobIds.AudioAssets, Source);
             try
             {

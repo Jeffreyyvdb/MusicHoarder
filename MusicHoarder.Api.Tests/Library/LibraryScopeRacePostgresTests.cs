@@ -104,8 +104,7 @@ public class LibraryScopeRacePostgresTests
         string? ifNoneMatch = null, Func<Task>? onceScopeIsResolved = null)
     {
         await using var db = database.NewContextFor(Friend);
-        var enricher = Microsoft.Extensions.Options.Options.Create(
-            new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
+        var enricher = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
         var sync = Microsoft.Extensions.Options.Options.Create(new SyncOptions());
         var caller = new TestCurrentUserAccessor(Friend);
         var scopes = new PausingScopeResolver(TestLibraryScope.For(Friend), onceScopeIsResolved);

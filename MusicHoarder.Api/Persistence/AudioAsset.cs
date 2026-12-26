@@ -65,4 +65,7 @@ public class AudioAsset
 
     /// <summary>When the file was deleted on purpose. The row stays.</summary>
     public DateTime? PurgedAtUtc { get; set; }
+
+    /// <summary>When the purged file's absence on disk was confirmed, so steady-state listings skip it.</summary>
+    public DateTime? PurgeConfirmedAtUtc { get; set; }
 }
