@@ -280,6 +280,190 @@ const noPxLineHeight = classStringRule(
   pxLineHeightMessage
 );
 
+// `--destructive` (#cc272e) is a solid button fill for white labels and fails WCAG 2.2 SC 1.4.3
+// (4.5:1) as foreground text on dark surfaces (1.98:1–3.90:1). Foreground red text must use
+// `text-destructive-text` (`--destructive-text`, #ff7a73 dark / #b71824 light).
+export const textDestructiveMessage =
+  'Do not use `text-destructive` for foreground text (WCAG 2.2 SC 1.4.3): `--destructive` (#cc272e) is a button fill for white labels and fails 4.5:1 on dark surfaces. Use `text-destructive-text` (`--destructive-text`, #ff7a73 dark / #b71824 light) instead.';
+
+const TEXT_DESTRUCTIVE = /^text-destructive(?:\/[\w[\].%-]+)?!?$/;
+
+/** Whether a class string uses `text-destructive` (including variant prefixes or `!`). */
+export function hasTextDestructive(text) {
+  return someUtility(text, (base) => TEXT_DESTRUCTIVE.test(base));
+}
+
+const noTextDestructive = classStringRule(
+  'Disallow text-destructive foreground utility (use text-destructive-text instead).',
+  hasTextDestructive,
+  textDestructiveMessage
+);
+
+// `app.css` reserves `--muted-foreground-dim` for bare surfaces only; placing it over a
+// translucent fill (`bg-muted`, `bg-secondary`, `bg-accent`, `bg-input`) drops dark-mode contrast
+// below 4.5:1 (WCAG 2.2 SC 1.4.3). Use `text-muted-foreground` on filled elements instead.
+export const dimTextOnFillMessage =
+  'Do not combine `text-muted-foreground-dim` with a translucent fill (`bg-muted`, `bg-secondary`, `bg-accent`, or `bg-input`) on the same element (WCAG 2.2 SC 1.4.3): dim text drops below 4.5:1 on fills in dark mode. Use `text-muted-foreground` instead.';
+
+const DIM_TEXT = /^text-muted-foreground-dim!?$/;
+const FILL_BG = /^bg-(?:muted|secondary|accent|input)(?:\/[\w[\].%-]+)?!?$/;
+
+/** Whether a class string contains `text-muted-foreground-dim` (with any variant prefix). */
+export function hasDimTextToken(text) {
+  return someUtility(text, (base) => DIM_TEXT.test(base));
+}
+
+/** Whether a class string contains a translucent fill background (`bg-muted`, `bg-secondary`, `bg-accent`, `bg-input`). */
+export function hasFillBgToken(text) {
+  return someUtility(text, (base) => FILL_BG.test(base));
+}
+
+/** Whether a single class string combines `text-muted-foreground-dim` with a fill token. */
+export function hasDimTextOnFill(text) {
+  return hasDimTextToken(text) && hasFillBgToken(text);
+}
+
+const EMPTY_DIM_FILL = {
+  unconditionalDim: false,
+  unconditionalFill: false,
+  anyDim: false,
+  anyFill: false,
+  conflict: false
+};
+
+function combineDimAndFill(parts) {
+  let unconditionalDim = false;
+  let unconditionalFill = false;
+  let anyDim = false;
+  let anyFill = false;
+  let conflict = false;
+  for (const part of parts) {
+    if (part.conflict) conflict = true;
+    if (part.unconditionalDim) unconditionalDim = true;
+    if (part.unconditionalFill) unconditionalFill = true;
+    if (part.anyDim) anyDim = true;
+    if (part.anyFill) anyFill = true;
+  }
+  if ((unconditionalDim && anyFill) || (unconditionalFill && anyDim)) conflict = true;
+  return { unconditionalDim, unconditionalFill, anyDim, anyFill, conflict };
+}
+
+function analyzeDimAndFillString(text) {
+  const dim = hasDimTextToken(text);
+  const fill = hasFillBgToken(text);
+  return {
+    unconditionalDim: dim,
+    unconditionalFill: fill,
+    anyDim: dim,
+    anyFill: fill,
+    conflict: dim && fill
+  };
+}
+
+/**
+ * Branch-aware check for whether a class expression (Svelte attribute value, `cn(...)`,
+ * template literal, or string expression) combines `text-muted-foreground-dim` with a fill
+ * token (`bg-muted`, `bg-secondary`, `bg-accent`, `bg-input`) on the same element.
+ * Mutually exclusive ternary branches are not combined against each other.
+ */
+export function analyzeDimAndFillExpr(node, constants) {
+  if (Array.isArray(node)) {
+    return combineDimAndFill(node.map((child) => analyzeDimAndFillExpr(child, constants)));
+  }
+  if (!node || typeof node !== 'object') return EMPTY_DIM_FILL;
+  if (node.type === 'Text') return analyzeDimAndFillString(node.data ?? '');
+  if (node.type === 'ExpressionTag') return analyzeDimAndFillExpr(node.expression, constants);
+  if (node.type === 'Literal' && typeof node.value === 'string') {
+    return analyzeDimAndFillString(node.value);
+  }
+  if (node.type === 'TemplateLiteral') {
+    const parts = [
+      ...(node.quasis ?? []).map((q) => analyzeDimAndFillString(q.value.cooked ?? q.value.raw)),
+      ...(node.expressions ?? []).map((expr) => analyzeDimAndFillExpr(expr, constants))
+    ];
+    return combineDimAndFill(parts);
+  }
+  if (node.type === 'Identifier' && constants) {
+    const entry = constants.get(node.name);
+    return entry ? analyzeDimAndFillString(entry.text) : EMPTY_DIM_FILL;
+  }
+  if (node.type === 'ConditionalExpression') {
+    const consequent = analyzeDimAndFillExpr(node.consequent, constants);
+    const alternate = analyzeDimAndFillExpr(node.alternate, constants);
+    return {
+      unconditionalDim: consequent.unconditionalDim && alternate.unconditionalDim,
+      unconditionalFill: consequent.unconditionalFill && alternate.unconditionalFill,
+      anyDim: consequent.anyDim || alternate.anyDim,
+      anyFill: consequent.anyFill || alternate.anyFill,
+      conflict: consequent.conflict || alternate.conflict
+    };
+  }
+  if (node.type === 'LogicalExpression') {
+    const right = analyzeDimAndFillExpr(node.right, constants);
+    return {
+      unconditionalDim: false,
+      unconditionalFill: false,
+      anyDim: right.anyDim,
+      anyFill: right.anyFill,
+      conflict: right.conflict
+    };
+  }
+  if (node.type === 'BinaryExpression' && node.operator === '+') {
+    return combineDimAndFill([
+      analyzeDimAndFillExpr(node.left, constants),
+      analyzeDimAndFillExpr(node.right, constants)
+    ]);
+  }
+  if (node.type === 'ArrayExpression') {
+    return combineDimAndFill(
+      (node.elements ?? []).map((el) => analyzeDimAndFillExpr(el, constants))
+    );
+  }
+  if (node.type === 'CallExpression' && node.callee?.name === 'cn') {
+    return combineDimAndFill(
+      (node.arguments ?? []).map((arg) => analyzeDimAndFillExpr(arg, constants))
+    );
+  }
+  return EMPTY_DIM_FILL;
+}
+
+function isInsideCnOrTemplate(node) {
+  let cur = node.parent;
+  while (cur) {
+    if (cur.type === 'TemplateLiteral') return true;
+    if (cur.type === 'CallExpression' && cur.callee?.name === 'cn') return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+const noDimTextOnFill = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Disallow combining text-muted-foreground-dim with fill background tokens.'
+    },
+    schema: []
+  },
+  create(context) {
+    const check = (node) => {
+      if (isInsideCnOrTemplate(node)) return;
+      if (analyzeDimAndFillExpr(node).conflict) {
+        context.report({ node, message: dimTextOnFillMessage });
+      }
+    };
+    return {
+      Literal(node) {
+        if (typeof node.value === 'string') check(node);
+      },
+      TemplateLiteral: check,
+      CallExpression(node) {
+        if (node.callee?.name === 'cn') check(node);
+      }
+    };
+  }
+};
+
 // The app shell's web view shares the app's audio session, and WebKit manages it for the page as
 // soon as a page claims it: declaring `playback` took the session from the native player (Play
 // played nothing), and leaving it on `auto` let WebKit set it to ambient, so music stopped when the
@@ -521,6 +705,8 @@ const local = {
     'no-class-opacity': noClassOpacity,
     'no-px-font-size': noPxFontSize,
     'no-px-line-height': noPxLineHeight,
+    'no-text-destructive': noTextDestructive,
+    'no-dim-text-on-fill': noDimTextOnFill,
     'no-tailwind-v3-utilities': noTailwindV3Utilities,
     'no-audio-session': noAudioSession,
     'no-silent-fetch-catch': noSilentFetchCatch,
