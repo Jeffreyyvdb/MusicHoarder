@@ -60,22 +60,23 @@ public sealed class YtDlpAudioLocator(
         await using var cookies = await cookieJar.AcquireAsync(ct);
         var cookiesPath = cookies?.Path;
         var watchUrl = ImportUrlParser.YouTubeWatchUrl(video.Id);
-        var (exitCode, stdout, stderr) = await ExtractAsync(opts, watchUrl, cookiesPath, ct);
+        var (exitCode, stdout, stderr) = await ExtractAsync(opts, watchUrl, cookiesPath, anonymous: false, ct);
 
         // Same recovery as the downloader: cookies can cost every usable format, so try anonymously once.
         if (exitCode != 0 && cookiesPath is not null && YtDlpErrors.LooksLikeNoUsableFormats(stderr))
         {
             logger.LogInformation("yt-dlp had no usable formats for {VideoId} with cookies; retrying anonymously", video.Id);
-            var anonymous = await ExtractAsync(opts, watchUrl, null, ct);
+            var anonymous = await ExtractAsync(opts, watchUrl, null, anonymous: true, ct);
             if (anonymous.ExitCode == 0)
                 (exitCode, stdout, stderr) = anonymous;
         }
 
-        // Whoever asked may not be the cookies' owner: what only the cookies can see must fail for them.
-        else if (exitCode == 0 && cookiesPath is not null && !IsOpenToEverybody(stdout))
+        // Whoever asked may not be the account's owner: what only that account can see must fail for them. Asked
+        // without a cookie file too, because yt-dlp's own arguments or config file can sign in as well.
+        else if (exitCode == 0 && !IsOpenToEverybody(stdout))
         {
             logger.LogInformation("{VideoId} is not known to be public; opening it anonymously", video.Id);
-            (exitCode, stdout, stderr) = await ExtractAsync(opts, watchUrl, null, ct);
+            (exitCode, stdout, stderr) = await ExtractAsync(opts, watchUrl, null, anonymous: true, ct);
         }
 
         if (exitCode != 0)
@@ -108,9 +109,9 @@ public sealed class YtDlpAudioLocator(
     }
 
     private static Task<(int ExitCode, string Stdout, string Stderr)> ExtractAsync(
-        MusicEnricherOptions opts, string watchUrl, string? cookiesPath, CancellationToken ct)
+        MusicEnricherOptions opts, string watchUrl, string? cookiesPath, bool anonymous, CancellationToken ct)
     {
-        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false);
+        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false, anonymous);
         psi.ArgumentList.Add("-f");
         psi.ArgumentList.Add(AudioFormat);
         psi.ArgumentList.Add("--print");

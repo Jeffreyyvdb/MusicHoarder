@@ -14,12 +14,12 @@ public sealed class YtDlpAudioLocatorTests : IDisposable
     public void Dispose() => Directory.Delete(dir, recursive: true);
 
     /// <summary>yt-dlp as a script: <paramref name="withCookies"/> runs when it got cookies, else <paramref name="anonymous"/>.</summary>
-    private YtDlpAudioLocator Locator(string withCookies, string anonymous)
+    private YtDlpAudioLocator Locator(string withCookies, string anonymous, string? extraArgs = null, bool jar = true)
     {
         var script = Path.Combine(dir, "yt-dlp");
         File.WriteAllText(script, $"""
             #!/bin/sh
-            for arg in "$@"; do [ "$arg" = "--cookies" ] && signed_in=1; done
+            for arg in "$@"; do case "$arg" in --cookies|--cookies-from-browser) signed_in=1;; esac; done
             if [ -n "$signed_in" ]; then
               {withCookies}
             else
@@ -35,8 +35,9 @@ public sealed class YtDlpAudioLocatorTests : IDisposable
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
                 YtDlpPath = script,
+                YtDlpExtraArgs = extraArgs ?? "",
             }),
-            new OwnersCookies(Path.Combine(dir, "cookies.txt")), new NoSongs(), NullLogger<YtDlpAudioLocator>.Instance);
+            new OwnersCookies(jar ? Path.Combine(dir, "cookies.txt") : null), new NoSongs(), NullLogger<YtDlpAudioLocator>.Instance);
     }
 
     private static string Prints(string host, string availability) =>
@@ -70,6 +71,19 @@ public sealed class YtDlpAudioLocatorTests : IDisposable
         Assert.Equal(CatalogResolveFailure.VideoGone, ex.Kind);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALoginInTheExtraArguments_OpensNoPrivateVideoEither(bool jar)
+    {
+        var locator = Locator(Prints("signedin", "private"), "echo 'ERROR: [youtube] x: Private video. Sign in' >&2; exit 1",
+            extraArgs: "--cookies-from-browser firefox", jar: jar);
+
+        var ex = await Assert.ThrowsAsync<CatalogResolveException>(() => locator.OpenAsync(Video, default));
+
+        Assert.Equal(CatalogResolveFailure.VideoGone, ex.Kind);
+    }
+
     [Fact]
     public async Task AVideoWhoseVisibilityIsUnknown_PlaysWhenItOpensAnonymously()
     {
@@ -78,10 +92,11 @@ public sealed class YtDlpAudioLocatorTests : IDisposable
         Assert.StartsWith("https://anonymous.", audio.StreamUrl);
     }
 
-    private sealed class OwnersCookies(string path) : IYtDlpCookieJar
+    private sealed class OwnersCookies(string? path) : IYtDlpCookieJar
     {
         public Task<YtDlpCookieLease?> AcquireAsync(CancellationToken ct)
         {
+            if (path is null) return Task.FromResult<YtDlpCookieLease?>(null);
             File.WriteAllText(path, "# Netscape HTTP Cookie File\n");
             return Task.FromResult<YtDlpCookieLease?>(new YtDlpCookieLease(path, _ => Task.CompletedTask));
         }
