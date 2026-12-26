@@ -10,6 +10,7 @@ public sealed class RequireAuthMiddleware
     private static readonly string[] AllowlistedPrefixes =
     [
         "/api/auth/",
+        "/api/cast/", // signed short-lived Google Cast stream & cover URLs — token-scoped (15m, single song + user)
         "/api/share/", // anonymous shared-song links — token-scoped, does NOT cover the owner-only /api/shares
         "/api/invite/", // anonymous friend-invite peek/accept — token-scoped, does NOT cover the owner-only /api/people/invites
         "/openapi/",

@@ -27,7 +27,7 @@ export default defineConfig({
         mode: 'nonce',
         reportOnly: {
           'default-src': ['self'],
-          'script-src': ['self'],
+          'script-src': ['self', 'https://www.gstatic.com'],
           'style-src': ['self', 'unsafe-inline'],
           'img-src': ['self', 'data:', 'blob:', 'https:'],
           'media-src': ['self', 'blob:'],
