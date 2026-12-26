@@ -443,6 +443,46 @@ assert_policy "spotiflac-docker-grouped-digest-prose" "true" "eligible" "Eligibl
 Bumps \`uv\` from 1111111 to 2222222." \
   PR_DRAFT="false"
 
+# Real dependabot/fetch-metadata@v3.1.0 output for digest-pinned Docker PRs (PR #1535):
+# empty update-type, empty previous-version, base tag in new-version, bare-name body prose.
+assert_policy "frontend-docker-digest-pr1535-body-fallback" "true" "eligible" "Eligible docker update in /frontend (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="" \
+  DEPENDABOT_NEW_VERSION="1-alpine" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun" \
+  PR_TITLE="chore(deps): bump oven/bun from da81667 to 7e14789 in /frontend" \
+  PR_BODY="Bumps oven/bun from \`da81667\` to \`7e14789\`.
+
+Dependabot will resolve any conflicts with this PR as long as you don't alter it yourself." \
+  PR_DRAFT="false"
+
+assert_policy "root-docker-digest-equal-tag-metadata-body-fallback" "true" "eligible" "Eligible docker update in / (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="10.0-alpine" \
+  DEPENDABOT_NEW_VERSION="10.0-alpine" \
+  DEPENDABOT_DEPENDENCY_NAMES="mcr.microsoft.com/dotnet/aspnet" \
+  PR_TITLE="chore(deps): bump mcr.microsoft.com/dotnet/aspnet in /" \
+  PR_BODY="Bumps mcr.microsoft.com/dotnet/aspnet from \`sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\` to \`sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\`." \
+  PR_DRAFT="false"
+
+assert_policy "frontend-docker-grouped-digest-bare-prose" "true" "eligible" "Eligible docker update in /frontend (digest-update)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun, mcr.microsoft.com/dotnet/aspnet" \
+  PR_TITLE="chore(deps): bump the docker-frontend-images group in /frontend with 2 updates" \
+  PR_BODY="Bumps oven/bun from \`da81667\` to \`7e14789\`.
+Bumps mcr.microsoft.com/dotnet/aspnet from \`0123456\` to \`fedcba9\`." \
+  PR_DRAFT="false"
+
 assert_policy "docker-empty-update-type-non-digest-tags-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
   DEPENDABOT_ECOSYSTEM="docker" \
   DEPENDABOT_DIRECTORY="/frontend" \
@@ -506,6 +546,66 @@ assert_policy "docker-grouped-non-digest-tag-blocked" "false" "breaking" "does n
 | --- | --- | --- |
 | oven/bun | \`da81667\` | \`7e14789\` |
 | nginx | alpine | bookworm |"
+
+assert_policy "docker-empty-update-type-conflicting-tags-with-body-digests-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="1-alpine" \
+  DEPENDABOT_NEW_VERSION="2-alpine" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun" \
+  PR_BODY="Bumps oven/bun from \`da81667\` to \`7e14789\`."
+
+assert_policy "docker-empty-update-type-base-tag-empty-body-blocked" "false" "breaking" "PR body does not show differing hex digests for oven/bun" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="" \
+  DEPENDABOT_NEW_VERSION="1-alpine" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun" \
+  PR_BODY=""
+
+assert_policy "docker-empty-update-type-base-tag-equal-body-digests-blocked" "false" "breaking" "PR body does not show differing hex digests for oven/bun" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="" \
+  DEPENDABOT_NEW_VERSION="1-alpine" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun" \
+  PR_BODY="Bumps oven/bun from \`da81667\` to \`DA81667\`."
+
+assert_policy "docker-empty-update-type-base-tag-wrong-pkg-in-body-blocked" "false" "breaking" "PR body does not show differing hex digests for oven/bun" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="" \
+  DEPENDABOT_NEW_VERSION="1-alpine" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun" \
+  PR_BODY="Bumps nginx from \`da81667\` to \`7e14789\`."
+
+assert_policy "docker-empty-update-type-base-tag-empty-names-blocked" "false" "breaking" "no dependency names provided" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="" \
+  DEPENDABOT_NEW_VERSION="1-alpine" \
+  DEPENDABOT_DEPENDENCY_NAMES="" \
+  PR_BODY="Bumps oven/bun from \`da81667\` to \`7e14789\`."
+
+assert_policy "docker-grouped-digest-with-semver-entry-blocked" "false" "breaking" "does not show which versions nginx moves between (expected differing hex digests)" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="docker-frontend-images" \
+  DEPENDABOT_DEPENDENCY_NAMES="oven/bun, nginx" \
+  PR_BODY="Bumps oven/bun from \`da81667\` to \`7e14789\`.
+Bumps nginx from 1.25.0 to 1.25.1."
 
 assert_policy "docker-major-tag-bump-blocked" "false" "breaking" "Major version update" \
   DEPENDABOT_ECOSYSTEM="docker" \

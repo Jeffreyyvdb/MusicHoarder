@@ -14,8 +14,8 @@
 #   - Draft pull requests are never eligible.
 #   - Only `version-update:semver-patch`, `version-update:semver-minor`, and verified Docker
 #     digest-only updates (empty `update-type` for `docker` where versions are differing 7-char or
-#     64-char hex digests) are allowed. Major updates (`version-update:semver-major`) and
-#     unknown/unverified update types are blocked.
+#     64-char hex digests in metadata or the PR body) are allowed. Major updates
+#     (`version-update:semver-major`) and unknown/unverified update types are blocked.
 #   - Pre-1.0 (`0.x`) minor bumps (e.g. `0.85.0` -> `0.86.0`) are treated as potentially breaking
 #     per SemVer 2.0.0 and blocked, both for single-package updates (`previous-version`/`new-version`)
 #     and for grouped PRs (by inspecting the versions listed in the PR body). A grouped PR whose body
@@ -154,12 +154,12 @@ check_version_pair_breaking() {
 # `<kind>` is `update` or `pinned` (with `<from>` set to `-` for pinned entries so `IFS=$'\t' read`
 # never collapses empty fields). Dependabot writes them as a table (`| [pkg](url) | 0.85.0 | 0.86.0 |`),
 # as present/past-tense update sentences (`Updates `pkg` from 0.85.0 to 0.86.0`,
-# `Updated [pkg](url) from 1.21.0 to 1.22.0.`), or as transitive pin sentences
-# (`Pinned [pkg](url) at 17.0.2.`).
+# `Updated [pkg](url) from 1.21.0 to 1.22.0.`, `Bumps oven/bun from `da81667` to `7e14789`.`),
+# or as transitive pin sentences (`Pinned [pkg](url) at 17.0.2.`).
 list_body_updates() {
   local body="$1"
   # shellcheck disable=SC2016 # the backticks are Markdown, not a command
-  local prose_re='^(Updates|Updated|Bumps|Bumped) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
+  local prose_re='^(Updates|Updated|Bumps|Bumped) (`([^`]+)`|\[([^]]+)\]\([^)]*\)|([^[:space:]`[][^[:space:]]*)) from ([^[:space:]]+) to ([^[:space:]]+)$'
   # shellcheck disable=SC2016 # the backticks are Markdown, not a command
   local pinned_re='^(Pinned|Pins) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) at ([^[:space:]]+)$'
   local line kind pkg_name from to
@@ -183,9 +183,9 @@ list_body_updates() {
       pkg_name="${pkg_name%\`}"
     elif [[ "$line" =~ $prose_re ]]; then
       kind="update"
-      pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
-      from="${BASH_REMATCH[5]}"
-      to="${BASH_REMATCH[6]%.}"
+      pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}${BASH_REMATCH[5]}"
+      from="${BASH_REMATCH[6]}"
+      to="${BASH_REMATCH[7]%.}"
     elif [[ "$line" =~ $pinned_re ]]; then
       kind="pinned"
       pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
@@ -242,6 +242,7 @@ if printf '%s\n' "$pr_body" | grep -Eq '^[[:space:]]*BREAKING[ -]CHANGE:[[:space
 fi
 
 effective_update_type="$update_type"
+require_body_digest_verification="false"
 
 case "$update_type" in
   version-update:semver-major)
@@ -256,11 +257,18 @@ case "$update_type" in
       exit 0
     fi
     if [ -z "$dependency_group" ]; then
-      if ! is_hex_digest "$previous_version" \
-        || ! is_hex_digest "$new_version" \
-        || [ "$(normalize_hex_digest "$previous_version")" = "$(normalize_hex_digest "$new_version")" ]; then
+      prev_trimmed="$(trim "$previous_version")"
+      new_trimmed="$(trim "$new_version")"
+      if is_hex_digest "$previous_version" && is_hex_digest "$new_version"; then
+        if [ "$(normalize_hex_digest "$previous_version")" = "$(normalize_hex_digest "$new_version")" ]; then
+          emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>' for docker (expected differing hex digests, got '${previous_version:-<empty>}' -> '${new_version:-<empty>}'); manual review is required."
+          exit 0
+        fi
+      elif [ -n "$prev_trimmed" ] && [ "$prev_trimmed" != "$new_trimmed" ]; then
         emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>' for docker (expected differing hex digests, got '${previous_version:-<empty>}' -> '${new_version:-<empty>}'); manual review is required."
         exit 0
+      else
+        require_body_digest_verification="true"
       fi
     fi
     effective_update_type="digest-update"
@@ -293,6 +301,7 @@ fi
 
 # Check every update the PR body lists.
 declare -A verified_updates=()
+declare -A verified_digest_updates=()
 while IFS=$'\t' read -r kind pkg_name from to; do
   [ -n "$pkg_name" ] || continue
   if [ "$kind" = "pinned" ]; then
@@ -317,6 +326,7 @@ while IFS=$'\t' read -r kind pkg_name from to; do
     && is_hex_digest "$to" \
     && [ "$(normalize_hex_digest "$from")" != "$(normalize_hex_digest "$to")" ]; then
     verified_updates["$pkg_name"]=1
+    verified_digest_updates["$pkg_name"]=1
   fi
 done <<< "$(list_body_updates "$pr_body")"
 
@@ -328,13 +338,45 @@ if [ -n "$dependency_group" ]; then
     exit 0
   fi
   IFS=',' read -ra grouped_names <<< "$dependency_names"
+  has_grouped_name="false"
   for pkg_name in "${grouped_names[@]}"; do
     pkg_name="$(trim "$pkg_name")"
-    if [ -n "$pkg_name" ] && [ -z "${verified_updates["$pkg_name"]:-}" ]; then
+    [ -n "$pkg_name" ] || continue
+    has_grouped_name="true"
+    if [ "$effective_update_type" = "digest-update" ]; then
+      if [ -z "${verified_digest_updates["$pkg_name"]:-}" ]; then
+        emit_result "false" "breaking" "The PR body does not show which versions ${pkg_name} moves between (expected differing hex digests); manual review is required."
+        exit 0
+      fi
+    elif [ -z "${verified_updates["$pkg_name"]:-}" ]; then
       emit_result "false" "breaking" "The PR body does not show which versions ${pkg_name} moves between; manual review is required."
       exit 0
     fi
   done
+  if [ "$has_grouped_name" != "true" ]; then
+    emit_result "false" "breaking" "The grouped update names no packages, so their versions cannot be checked; manual review is required."
+    exit 0
+  fi
+elif [ "$require_body_digest_verification" = "true" ]; then
+  if [ -z "$(trim "$dependency_names")" ]; then
+    emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>' for docker: no dependency names provided to verify hex digests in PR body; manual review is required."
+    exit 0
+  fi
+  IFS=',' read -ra digest_names <<< "$dependency_names"
+  has_digest_name="false"
+  for pkg_name in "${digest_names[@]}"; do
+    pkg_name="$(trim "$pkg_name")"
+    [ -n "$pkg_name" ] || continue
+    has_digest_name="true"
+    if [ -z "${verified_digest_updates["$pkg_name"]:-}" ]; then
+      emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>' for docker: PR body does not show differing hex digests for ${pkg_name}; manual review is required."
+      exit 0
+    fi
+  done
+  if [ "$has_digest_name" != "true" ]; then
+    emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>' for docker: no dependency names provided to verify hex digests in PR body; manual review is required."
+    exit 0
+  fi
 fi
 
 emit_result "true" "eligible" "Eligible ${ecosystem} update in ${directory} (${effective_update_type}) targeting main."
