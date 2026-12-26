@@ -29,7 +29,7 @@ public static partial class MetadataQualityHeuristics
         if (PlaceholderPattern().IsMatch(trimmed))
             return true;
 
-        // Bare track designators / pure numbers: "Track 03", "03", "Track03".
+        // Bare track designators: "Track 03", "03", "Track03". A plain "7" or "1989" can be a real name.
         if (TrackNumberPattern().IsMatch(trimmed))
             return true;
 
@@ -44,7 +44,7 @@ public static partial class MetadataQualityHeuristics
         RegexOptions.IgnoreCase)]
     private static partial Regex PlaceholderPattern();
 
-    [GeneratedRegex(@"^(track\s*)?\d{1,3}$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(track\s*\d{1,3}|0\d{1,2})$", RegexOptions.IgnoreCase)]
     private static partial Regex TrackNumberPattern();
 
     [GeneratedRegex(@"(https?://|www\.)", RegexOptions.IgnoreCase)]

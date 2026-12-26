@@ -376,7 +376,8 @@ public static partial class MusicVideoEndpoints
         long StaticBytes,
         long TotalBytes,
         bool More,
-        List<VideoAuditRowDto> Rows);
+        List<VideoAuditRowDto> Rows,
+        int? LastSongId = null);
 
     /// <summary>
     /// Measures the videos already downloaded, so covers acquired before anything checked them can
@@ -387,18 +388,20 @@ public static partial class MusicVideoEndpoints
         MusicHoarderDbContext db,
         IMusicVideoFileAnalyzer analyzer,
         int? limit,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? afterSongId = null)
     {
         // Each row costs an ffmpeg keyframe decode. Kept modest for the same reason the candidate
         // search no longer probes: this is a synchronous request behind a reverse proxy, and the
-        // caller pages through with `more` rather than waiting on the whole library at once.
+        // caller pages through with `more` and `afterSongId` rather than waiting on the whole library.
         var take = Math.Clamp(limit ?? 50, 1, 200);
 
         // IgnoreQueryFilters is NOT used here: the audit is an owner tool over the caller's own
         // library, so the ambient tenant filter is exactly the scope wanted.
         var videos = await db.SongMusicVideos.AsNoTracking()
             .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.PurgedAtUtc == null
-                && v.Song.DeletedAtUtc == null)
+                && v.Song.DeletedAtUtc == null
+                && (afterSongId == null || v.SongId > afterSongId))
             .OrderBy(v => v.SongId)
             .Select(v => new
             {
@@ -451,7 +454,8 @@ public static partial class MusicVideoEndpoints
             StaticBytes: ordered.Where(r => r.Motion == nameof(MusicVideoMotion.Static)).Sum(r => r.FileBytes),
             TotalBytes: ordered.Sum(r => r.FileBytes),
             More: more,
-            Rows: ordered));
+            Rows: ordered,
+            LastSongId: videos.Count > 0 ? videos[^1].SongId : null));
     }
 
     public record FetchVideoRequest(string? Url);

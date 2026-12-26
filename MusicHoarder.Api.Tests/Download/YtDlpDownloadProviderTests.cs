@@ -78,7 +78,7 @@ public class YtDlpDownloadProviderTests
     }
 
     [Theory]
-    [InlineData("ERROR: Unable to download webpage", true)]
+    [InlineData("ERROR: Unable to download webpage", false)]
     [InlineData("no results found", true)]
     [InlineData("ERROR: unable to download video data: HTTP Error 403: Forbidden", false)]
     public void LooksLikeNoResults_ClassifiesTransientFailuresVsEmpty(string stderr, bool expected)

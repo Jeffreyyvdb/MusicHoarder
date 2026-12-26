@@ -53,6 +53,9 @@ public static class SlskdCandidateSelector
                     && Math.Abs(length - wanted) > options.DurationToleranceSeconds)
                     continue;
 
+                // A title of only symbols ("???") leaves no tokens, and no tokens would match any file.
+                if (titleTokens.Length == 0 && !file.Filename.Contains(title.Trim(), StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (!ContainsAllTokens(file.Filename, titleTokens))
                     continue;
 

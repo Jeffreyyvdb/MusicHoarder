@@ -151,9 +151,10 @@ public class SpotifyPeriodicBackgroundServiceTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WhenWorkThrowsOperationCanceledException_ExitsImmediatelyWithoutPostTickDelay()
+    public async Task ExecuteAsync_WhenTheAppStopsDuringWork_ExitsWithoutPostTickDelay()
     {
         await using var sp = BuildServices(seedConnected: true);
+        using var cts = new CancellationTokenSource();
         var logs = new ListLoggerProvider();
         var delays = new List<TimeSpan>();
 
@@ -163,12 +164,42 @@ public class SpotifyPeriodicBackgroundServiceTests
             period: TimeSpan.FromMinutes(15),
             startupDelay: TimeSpan.FromSeconds(5),
             onDelay: (d, _) => { delays.Add(d); return Task.CompletedTask; },
-            onWork: (_, _) => throw new OperationCanceledException());
+            onWork: (_, _) =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
 
-        await service.RunAsync(CancellationToken.None);
+        await service.RunAsync(cts.Token);
 
         Assert.Equal([TimeSpan.FromSeconds(5)], delays);
         Assert.Empty(logs.Lines);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenAnHttpCallTimesOut_LogsAndTriesAgain()
+    {
+        await using var sp = BuildServices(seedConnected: true);
+        using var cts = new CancellationTokenSource();
+        var logs = new ListLoggerProvider();
+        var attempts = 0;
+        var service = new TestPeriodicService(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            logs.CreateLogger("test"),
+            period: TimeSpan.FromMinutes(15),
+            startupDelay: TimeSpan.FromSeconds(5),
+            onDelay: (_, _) => Task.CompletedTask,
+            onWork: (_, _) =>
+            {
+                if (++attempts == 1) throw new TaskCanceledException("timeout", new TimeoutException());
+                cts.Cancel();
+                return Task.CompletedTask;
+            });
+
+        await service.RunAsync(cts.Token);
+
+        Assert.Equal(2, attempts);
+        Assert.Single(logs.Lines);
     }
 
     [Fact]

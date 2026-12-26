@@ -205,7 +205,7 @@ public class UpgradeMergeService(
 
         await DeleteOldSourceFileAsync(oldSourcePath, target.Id, ct);
 
-        if (jobManager.TryStartJob(JobType.Build, out var jobId, out _))
+        if (jobManager.TryStartJobUnlessPaused(JobType.Build, out var jobId))
             logger.LogInformation("Upgrade merge triggered build {JobId}", jobId);
         logger.LogInformation(
             "Upgrade complete for song {SongId} '{Artist} - {Title}': {OldExt} score {OldScore} → {NewExt} score {NewScore}",

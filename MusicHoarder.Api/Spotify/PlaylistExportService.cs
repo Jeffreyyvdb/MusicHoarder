@@ -420,11 +420,11 @@ public sealed class PlaylistExportService(
         // descending" order, so no re-sort is needed.
         if (kind == ExportedPlaylistKind.LikedSongs)
             return await PageAllAsync(
-                (offset, ct2) => spotifyApi.GetLikedSongsAsync(offset, 50, ct2), r => (r.Items, r.Total), ct);
+                (offset, ct2) => spotifyApi.GetLikedSongsAsync(offset, 50, ct2), r => (r.Items, r.Entries, r.Total), ct);
 
         return await PageAllAsync(
             (offset, ct2) => spotifyApi.GetPlaylistTracksAsync(spotifyPlaylistId!, offset, 50, ct2),
-            r => (r.Items, r.Total), ct);
+            r => (r.Items, r.Entries, r.Total), ct);
     }
 
     private sealed record PreparedCollection(
@@ -454,7 +454,7 @@ public sealed class PlaylistExportService(
 
     private static async Task<List<SpotifyTrackItem>> PageAllAsync<TResponse>(
         Func<int, CancellationToken, Task<TResponse>> fetchPage,
-        Func<TResponse, (IReadOnlyList<SpotifyTrackItem> Items, int Total)> select,
+        Func<TResponse, (IReadOnlyList<SpotifyTrackItem> Items, int Entries, int Total)> select,
         CancellationToken ct)
     {
         var all = new List<SpotifyTrackItem>();
@@ -462,11 +462,12 @@ public sealed class PlaylistExportService(
         while (true)
         {
             var page = await fetchPage(offset, ct);
-            var (items, total) = select(page);
-            if (items.Count == 0)
+            // By entries: Items leaves out the ones that are no track (a podcast, a removed song).
+            var (items, entries, total) = select(page);
+            if (entries == 0)
                 break;
             all.AddRange(items);
-            offset += items.Count;
+            offset += entries;
             if (offset >= total)
                 break;
         }

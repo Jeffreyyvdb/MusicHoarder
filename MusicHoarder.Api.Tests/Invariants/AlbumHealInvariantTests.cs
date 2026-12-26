@@ -153,7 +153,7 @@ public class AlbumHealInvariantTests
         return song;
     }
 
-    [Fact(Skip = "counterexample: SongMetadata.ApplyEnrichmentMatch (WinningCandidateApplier, bulk approve) overwrites healed album fields; see Bulk_approve_overwrites_a_healed_album")]
+    [Fact]
     public void Every_writer_of_a_match_leaves_healed_album_fields_alone()
     {
         var song = HealedReviewRow();
@@ -164,7 +164,7 @@ public class AlbumHealInvariantTests
     }
 
     [Fact]
-    public async Task Bulk_approve_overwrites_a_healed_album()
+    public async Task Bulk_approve_keeps_a_healed_album()
     {
         var song = HealedReviewRow();
         Assert.Equal("Healed Album", song.Album);
@@ -183,10 +183,10 @@ public class AlbumHealInvariantTests
         var after = await db.Songs.AsNoTracking().SingleAsync();
         Assert.Equal(EnrichmentStatus.Matched, after.EnrichmentStatus);
         Assert.NotNull(after.AlbumIdentityHealedAtUtc);
-        Assert.Equal("Provider Album", after.Album);
-        Assert.Equal("Provider Artist", after.AlbumArtist);
-        Assert.Equal(2024, after.Year);
-        Assert.Equal("rel-provider", after.MusicBrainzReleaseId);
+        Assert.Equal("Healed Album", after.Album);
+        Assert.Equal("Healed Artist", after.AlbumArtist);
+        Assert.Equal(1999, after.Year);
+        Assert.Equal("rel-healed", after.MusicBrainzReleaseId);
         Assert.Equal(LibraryBuildStatus.Pending, after.LibraryBuildStatus);
     }
 }

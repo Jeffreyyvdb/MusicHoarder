@@ -624,8 +624,12 @@ public static class AlbumsEndpoints
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
+        if (!options.Value.EnableWishlistDownloads)
+            return Results.Conflict(new { message = "Downloads are disabled on this server." });
+
         var track = await db.CanonicalAlbumTracks
             .Include(t => t.CanonicalAlbum)
             .FirstOrDefaultAsync(t => t.Id == canonicalTrackId, ct);

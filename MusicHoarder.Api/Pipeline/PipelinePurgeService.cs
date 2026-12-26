@@ -39,7 +39,7 @@ public class PipelinePurgeService(
     public async Task<PurgeResult> ResetPostFingerprintAsync(Guid jobId, Guid ownerUserId, CancellationToken ct = default)
     {
         tracker.Start("post-fingerprint", jobId);
-        PausePipelineSteps();
+        var pausedHere = PausePipelineSteps();
         // A staged-source release verifies destination files right before deleting their sources;
         // it must not be mid-row while this deletes those destinations.
         await releaseTracker.CancelAndWaitAsync(ct);
@@ -84,14 +84,14 @@ public class PipelinePurgeService(
         }
         finally
         {
-            ResumePipelineSteps();
+            foreach (var step in pausedHere) jobManager.ResumeStep(step);
         }
     }
 
     public async Task<PurgeResult> PurgeAllAsync(Guid jobId, Guid ownerUserId, CancellationToken ct = default)
     {
         tracker.Start("all", jobId);
-        PausePipelineSteps();
+        var pausedHere = PausePipelineSteps();
         await releaseTracker.CancelAndWaitAsync(ct);
         try
         {
@@ -130,18 +130,16 @@ public class PipelinePurgeService(
         }
         finally
         {
-            ResumePipelineSteps();
+            foreach (var step in pausedHere) jobManager.ResumeStep(step);
         }
     }
 
-    private void PausePipelineSteps()
+    /// <summary>Pauses the steps that run, and returns them: one the admin had paused stays paused.</summary>
+    private List<JobType> PausePipelineSteps()
     {
-        foreach (var step in PipelineSteps) jobManager.PauseStep(step);
-    }
-
-    private void ResumePipelineSteps()
-    {
-        foreach (var step in PipelineSteps) jobManager.ResumeStep(step);
+        var running = PipelineSteps.Where(step => !jobManager.IsStepPaused(step)).ToList();
+        foreach (var step in running) jobManager.PauseStep(step);
+        return running;
     }
 
     /// <summary>

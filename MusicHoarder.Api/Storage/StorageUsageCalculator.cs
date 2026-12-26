@@ -55,6 +55,7 @@ public sealed class StorageUsageCalculator(
     {
         IgnoreInaccessible = true,
         RecurseSubdirectories = true,
+        AttributesToSkip = 0, // the default skips dot-folders on Linux, where unfinished downloads live
     };
 
     /// <summary>A live song row's claim on a path, plus what the breakdown wants to know about it.</summary>

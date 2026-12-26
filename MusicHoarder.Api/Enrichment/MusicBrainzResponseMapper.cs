@@ -27,7 +27,6 @@ internal static class MusicBrainzResponseMapper
             ? MultiValue.Join(secondaryTypes)
             : MultiValue.Join(new[] { primaryType }.Concat(secondaryTypes));
 
-        var totalDiscs = release?.Media is { Count: > 0 } media ? media.Count : (int?)null;
         var totalTracks = release?.Media is { Count: > 0 } m
             ? m.Sum(x => x.TrackCount ?? 0) is var sum && sum > 0 ? sum : (int?)null
             : null;
@@ -62,7 +61,8 @@ internal static class MusicBrainzResponseMapper
             ReleaseTypePrimary: primaryType,
             ReleaseTypes: releaseTypes,
             IsCompilation: secondaryTypes.Contains("compilation"),
-            TotalDiscs: totalDiscs,
+            // Not known here: a recording's release lists only the disc the recording is on.
+            TotalDiscs: null,
             TotalTracks: totalTracks,
             Genre: genre,
             ReleaseDate: ReleaseDateParser.Normalize(release?.Date),

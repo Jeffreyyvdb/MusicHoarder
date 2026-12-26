@@ -275,7 +275,7 @@ public class DownloadBackgroundService(
             await RunInScopeAsync((db, processor) =>
                 processor.LinkDownloadedItemsAsync(db, ownerLookup.OwnerUserId, ct));
 
-            if (jobManager.TryStartJob(JobType.Fingerprint, out var fpJobId, out _))
+            if (jobManager.TryStartJobUnlessPaused(JobType.Fingerprint, out var fpJobId))
                 logger.LogInformation("Auto-triggered fingerprint {FpJobId} after download run {RunId}", fpJobId, downloadRunId);
         }
         catch (OperationCanceledException)
@@ -285,7 +285,7 @@ public class DownloadBackgroundService(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Fast ingest after download run {RunId} failed — falling back to a scan job", downloadRunId);
-            if (jobManager.TryStartJob(JobType.Scan, out var scanJobId, out _))
+            if (jobManager.TryStartJobUnlessPaused(JobType.Scan, out var scanJobId))
             {
                 jobManager.MarkForcePipelineCascade(scanJobId);
                 logger.LogInformation("Auto-triggered scan {ScanJobId} after download run {RunId}", scanJobId, downloadRunId);

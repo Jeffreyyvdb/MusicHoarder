@@ -1,3 +1,5 @@
+using MusicHoarder.Api.Metadata;
+using MusicHoarder.Api.Matching;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Persistence;
 
@@ -193,11 +195,19 @@ public sealed class DedupActionHistoryService(
                 .Where(v => !string.IsNullOrWhiteSpace(v))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
-            var aliases = await db.ArtistAliases
-                .IgnoreQueryFilters()
-                .Where(a => a.OwnerUserId == ownerUserId
-                    && (a.CreatedAtUtc == stamp || canonicals.Contains(a.CanonicalName)))
-                .ToListAsync(ct);
+            // Other merges may point at the same name; only the names this one replaced lose theirs.
+            var replacedKeys = changes
+                .SelectMany(c => MultiValue.Split(c.OldValue).Append(c.OldValue))
+                .Select(TitleNormalizer.NormalizeArtistKey)
+                .Where(k => k.Length > 0)
+                .ToHashSet(StringComparer.Ordinal);
+            var aliases = (await db.ArtistAliases
+                    .IgnoreQueryFilters()
+                    .Where(a => a.OwnerUserId == ownerUserId
+                        && (a.CreatedAtUtc == stamp || canonicals.Contains(a.CanonicalName)))
+                    .ToListAsync(ct))
+                .Where(a => a.CreatedAtUtc == stamp || replacedKeys.Contains(a.AliasKey))
+                .ToList();
             db.ArtistAliases.RemoveRange(aliases);
             aliasesRemoved = aliases.Count;
         }

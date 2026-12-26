@@ -47,6 +47,8 @@ public class AlbumGradingBackgroundService(
     protected override Task<List<SweepCandidate>> FetchRecentCandidatesAsync(
         MusicHoarderDbContext db, int batchSize, CancellationToken ct) =>
         GradeableAlbums(db)
+            .Where(a => !db.CanonicalAlbumQualityGrades.IgnoreQueryFilters().Any(g => g.CanonicalAlbumId == a.Id
+                && (a.FetchedAtUtc == null || g.GradedAtUtc >= a.FetchedAtUtc)))
             .OrderByDescending(a => a.FetchedAtUtc)
             .Take(batchSize)
             .Select(a => new SweepCandidate(a.Id, a.FetchedAtUtc))

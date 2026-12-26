@@ -61,7 +61,8 @@ public sealed class ArtistImageService : IArtistImageService
         string? UrlLarge,
         string? Source,
         bool HigherPriorityRateLimited = false,
-        bool Skipped = false);
+        bool Skipped = false,
+        bool ProviderFailed = false);
 
     public ArtistImageService(
         MusicHoarderDbContext db,
@@ -225,6 +226,10 @@ public sealed class ArtistImageService : IArtistImageService
         if (result.Skipped)
             return;
 
+        // Nothing found while a provider was down is not an answer: the next look asks again.
+        if (result.Url is null && result.ProviderFailed)
+            return;
+
         if (result.HigherPriorityRateLimited)
         {
             if (cached?.ImageUrl is not null)
@@ -303,6 +308,7 @@ public sealed class ArtistImageService : IArtistImageService
             return new FetchResult(null, null, null, Skipped: true);
 
         var higherPriorityRateLimited = false;
+        var providerFailed = false;
         foreach (var provider in enabled)
         {
             try
@@ -311,7 +317,7 @@ public sealed class ArtistImageService : IArtistImageService
                 if (hit is not null)
                     return new FetchResult(hit.Url, hit.UrlLarge, hit.Source, higherPriorityRateLimited);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
@@ -324,11 +330,12 @@ public sealed class ArtistImageService : IArtistImageService
             }
             catch (Exception ex)
             {
+                providerFailed = true;
                 _logger.LogWarning(ex, "{Source} artist image lookup failed for {Artist}", provider.Source, name);
             }
         }
 
-        return new FetchResult(null, null, null, higherPriorityRateLimited);
+        return new FetchResult(null, null, null, higherPriorityRateLimited, ProviderFailed: providerFailed);
     }
 
     // Concurrent first-time fetches for the same artist race on the unique NormalizedName index;

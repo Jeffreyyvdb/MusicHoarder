@@ -53,6 +53,24 @@ public static class WinningCandidateApplier
         // Likewise one stored before the mapping checked its tags can name a chart as a genre.
         candidate = candidate with { Genre = KnownGenres.Filter(candidate.Genre) };
 
+        // The healer elected these for the whole album; a match only fills the empty ones (as in MetadataMerger).
+        if (song.AlbumIdentityHealedAtUtc is not null)
+        {
+            static string? IfEmpty(string? current, string? incoming) => string.IsNullOrWhiteSpace(current) ? incoming : null;
+            candidate = candidate with
+            {
+                Album = IfEmpty(song.Album, candidate.Album),
+                AlbumArtist = IfEmpty(song.AlbumArtist, candidate.AlbumArtist),
+                Year = song.Year is null ? candidate.Year : null,
+                TotalDiscs = song.TotalDiscs is null ? candidate.TotalDiscs : null,
+                ReleaseTypePrimary = IfEmpty(song.ReleaseTypePrimary, candidate.ReleaseTypePrimary),
+                ReleaseTypes = IfEmpty(song.ReleaseTypes, candidate.ReleaseTypes),
+                MusicBrainzReleaseId = IfEmpty(song.MusicBrainzReleaseId, candidate.MusicBrainzReleaseId),
+                MusicBrainzReleaseGroupId = IfEmpty(song.MusicBrainzReleaseGroupId, candidate.MusicBrainzReleaseGroupId),
+                AlbumArtistMusicBrainzId = IfEmpty(song.AlbumArtistMusicBrainzId, candidate.AlbumArtistMusicBrainzId),
+            };
+        }
+
         song.ApplyEnrichmentMatch(candidate.ToMatchData(EnrichmentStatus.Matched));
         return true;
     }

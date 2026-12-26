@@ -84,20 +84,18 @@ public class QualityUpgradeBackgroundService(
         {
             try
             {
-                while (!ct.IsCancellationRequested)
+                var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.QualityUpgrade);
+                using (var scope = scopeFactory.CreateScope())
                 {
-                    var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.QualityUpgrade);
-                    using (var scope = scopeFactory.CreateScope())
-                    {
-                        var service = scope.ServiceProvider.GetRequiredService<QualityUpgradeService>();
-                        if (await service.ProcessRequestAsync(requestId, ct))
-                            break;
-                    }
-
-                    if (providerRegistry is null || !await providerRegistry.WaitForChangeOrDelayAsync(
-                        ProviderCategory.QualityUpgrade, MergeSweepInterval, ct, observedChange))
-                        break;
+                    var service = scope.ServiceProvider.GetRequiredService<QualityUpgradeService>();
+                    if (await service.ProcessRequestAsync(requestId, ct))
+                        continue;
                 }
+
+                // No provider can take it now. It goes to the back, so the requests behind it get a turn.
+                if (providerRegistry is not null && await providerRegistry.WaitForChangeOrDelayAsync(
+                    ProviderCategory.QualityUpgrade, MergeSweepInterval, ct, observedChange))
+                    channel.Enqueue(requestId);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

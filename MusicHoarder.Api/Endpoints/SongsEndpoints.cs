@@ -2046,12 +2046,14 @@ public static class SongsEndpoints
             // already captured the file's originals.
             song.CaptureOriginalMetadata();
 
-            if (request.Artist is not null) song.Artist = request.Artist;
-            if (request.Album is not null) song.Album = request.Album;
-            if (request.Title is not null) song.Title = request.Title;
-            if (request.Year.HasValue) song.Year = request.Year.Value;
-            if (request.AlbumArtist is not null) song.AlbumArtist = request.AlbumArtist;
-            if (request.TrackNumber.HasValue) song.TrackNumber = request.TrackNumber.Value;
+            if (request.Artist is not null) song.Artist = request.Artist.TrimToNull();
+            if (request.Album is not null) song.Album = request.Album.TrimToNull();
+            if (request.Title is not null) song.Title = request.Title.TrimToNull();
+            if (request.ClearYear) song.Year = null;
+            else if (request.Year.HasValue) song.Year = request.Year.Value;
+            if (request.AlbumArtist is not null) song.AlbumArtist = request.AlbumArtist.TrimToNull();
+            if (request.ClearTrackNumber) song.TrackNumber = null;
+            else if (request.TrackNumber.HasValue) song.TrackNumber = request.TrackNumber.Value;
 
             song.EnrichmentStatus = EnrichmentStatus.Matched;
             song.EnrichmentError = null;

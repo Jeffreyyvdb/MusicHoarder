@@ -38,7 +38,7 @@ public sealed class SlskdClient(
             searchTimeout = Math.Clamp(opts.SearchTimeoutSeconds, 5, 120) * 1000,
         }, JsonOpts);
 
-        var json = await SendAsync(HttpMethod.Post, "/api/v0/searches", body, ct);
+        var json = await SendAsync(HttpMethod.Post, "/api/v0/searches", body, ct, throwOnFailure: true);
         return json is null ? null : ParseSearchState(json);
     }
 
@@ -50,7 +50,7 @@ public sealed class SlskdClient(
 
     public async Task<IReadOnlyList<SlskdSearchResponse>> GetSearchResponsesAsync(Guid searchId, CancellationToken ct)
     {
-        var json = await SendAsync(HttpMethod.Get, $"/api/v0/searches/{searchId}/responses", null, ct);
+        var json = await SendAsync(HttpMethod.Get, $"/api/v0/searches/{searchId}/responses", null, ct, throwOnFailure: true);
         if (json is null)
             return [];
 
@@ -166,9 +166,12 @@ public sealed class SlskdClient(
     /// One request against the configured base URL. Returns the response body, or null when the
     /// integration is unconfigured, the request failed, or slskd answered non-2xx.
     /// <paramref name="treatBodyAsOptional"/> makes an empty 2xx body count as success ("").
+    /// <paramref name="throwOnFailure"/> throws instead of returning null, for a search: "slskd is down"
+    /// must not read as "nobody shares this song".
     /// </summary>
     private async Task<string?> SendAsync(
-        HttpMethod method, string path, string? jsonBody, CancellationToken ct, bool treatBodyAsOptional = false)
+        HttpMethod method, string path, string? jsonBody, CancellationToken ct, bool treatBodyAsOptional = false,
+        bool throwOnFailure = false)
     {
         var opts = options.CurrentValue;
         if (!opts.HasConnection)
@@ -188,15 +191,17 @@ public sealed class SlskdClient(
             {
                 logger.LogWarning("slskd {Method} {Path} returned {Status}: {Body}",
                     method, path, (int)response.StatusCode, LogSanitizer.ForLog(Truncate(body)));
+                if (throwOnFailure)
+                    throw new HttpRequestException($"slskd answered HTTP {(int)response.StatusCode}", null, response.StatusCode);
                 return null;
             }
             return string.IsNullOrEmpty(body) && treatBodyAsOptional ? "" : body;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!throwOnFailure)
         {
             logger.LogWarning(ex, "slskd {Method} {Path} failed", method, path);
             return null;

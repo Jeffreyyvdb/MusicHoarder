@@ -28,6 +28,9 @@ public class FingerprintBackgroundService(
     private readonly HashSet<int> _missing = [];
     private DateTime _missingSinceUtc;
 
+    // "Stop all" ends the run but pauses nothing. The next one waits for a trigger: a person, a scan or a download.
+    private bool _stopped;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
@@ -51,6 +54,7 @@ public class FingerprintBackgroundService(
                 jobId = manualJobId;
                 jobToken = jobManager.GetCancellationToken(JobType.Fingerprint);
                 _missing.Clear();
+                _stopped = false;
                 if (!sourceAvailable)
                 {
                     logger.LogWarning("Fingerprint {JobId} skipped — source directory is offline", jobId);
@@ -68,7 +72,7 @@ public class FingerprintBackgroundService(
                 }
 
                 // Manual mode: don't auto-discover pending work — wait for an explicit trigger.
-                if (!opts.AutoStartPipeline)
+                if (!opts.AutoStartPipeline || _stopped)
                 {
                     var manualTrigger = jobManager.FingerprintTriggers.WaitToReadAsync(stoppingToken).AsTask();
                     var manualDelay = Task.Delay(TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
@@ -129,6 +133,7 @@ public class FingerprintBackgroundService(
                     }
                 }
 
+                _stopped = wasCancelled && !jobManager.IsStepPaused(JobType.Fingerprint);
                 jobManager.SignalComplete(JobType.Fingerprint, jobId, wasCancelled);
 
                 if (wasCancelled)
@@ -141,6 +146,7 @@ public class FingerprintBackgroundService(
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
+                _stopped = !jobManager.IsStepPaused(JobType.Fingerprint);
                 jobManager.SignalComplete(JobType.Fingerprint, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
                     logger.LogInformation("Fingerprint run {RunId} stopped with application", jobId);

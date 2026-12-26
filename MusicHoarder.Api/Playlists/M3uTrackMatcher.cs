@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Spotify;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
@@ -153,8 +154,8 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
             var titleSongs = await LoadScopedSongsByTitleKeysAsync(db, scope, [.. targetTitleKeys], ct);
             if (titleSongs.Count > 0)
             {
-                var byArtistTitle = new Dictionary<(string Artist, string Title), ScopedSongCandidate>();
-                var byAlbumArtistTitle = new Dictionary<(string Artist, string Title), ScopedSongCandidate>();
+                var byArtistTitle = new Dictionary<(string Artist, string Title), List<ScopedSongCandidate>>();
+                var byAlbumArtistTitle = new Dictionary<(string Artist, string Title), List<ScopedSongCandidate>>();
 
                 foreach (var song in titleSongs)
                 {
@@ -164,18 +165,21 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
 
                     var normArtist = TitleNormalizer.NormalizeForSearch(song.Artist);
                     if (normArtist.Length > 0)
-                        byArtistTitle.TryAdd((normArtist, normTitle), song);
+                        AddToBucket(byArtistTitle, (normArtist, normTitle), song);
 
                     var normAlbumArtist = TitleNormalizer.NormalizeForSearch(song.AlbumArtist);
                     if (normAlbumArtist.Length > 0)
-                        byAlbumArtistTitle.TryAdd((normAlbumArtist, normTitle), song);
+                        AddToBucket(byAlbumArtistTitle, (normAlbumArtist, normTitle), song);
                 }
 
                 foreach (var (entryIndex, normArtist, normTitle) in metadataCandidates)
                 {
-                    if (byArtistTitle.TryGetValue((normArtist, normTitle), out var byArtist))
+                    // The normalized title drops brackets, so a live or remix line would get the studio song.
+                    var version = SpotifyTrackLibraryMatcher.VersionedTitle(entries[entryIndex].ExtInfTitle);
+                    bool SameVersion(ScopedSongCandidate song) => SpotifyTrackLibraryMatcher.VersionedTitle(song.Title) == version;
+                    if (byArtistTitle.GetValueOrDefault((normArtist, normTitle))?.FirstOrDefault(SameVersion) is { } byArtist)
                         resolved[entryIndex] = (byArtist, M3uMatchReasons.Metadata);
-                    else if (byAlbumArtistTitle.TryGetValue((normArtist, normTitle), out var byAlbumArtist))
+                    else if (byAlbumArtistTitle.GetValueOrDefault((normArtist, normTitle))?.FirstOrDefault(SameVersion) is { } byAlbumArtist)
                         resolved[entryIndex] = (byAlbumArtist, M3uMatchReasons.Metadata);
                 }
             }
@@ -304,7 +308,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         return depth;
     }
 
-    private static void AddToBucket(Dictionary<string, List<IndexedSong>> map, string key, IndexedSong item)
+    private static void AddToBucket<TKey, TItem>(Dictionary<TKey, List<TItem>> map, TKey key, TItem item) where TKey : notnull
     {
         if (!map.TryGetValue(key, out var list))
             map[key] = list = [];

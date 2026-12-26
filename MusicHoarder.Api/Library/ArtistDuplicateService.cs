@@ -514,6 +514,17 @@ public sealed class ArtistDuplicateService(
             }
         }
 
+        // Aliases of earlier merges into a name that is merged away now follow it to the new name.
+        var otherAliases = await db.ArtistAliases
+            .IgnoreQueryFilters()
+            .Where(a => a.OwnerUserId == ownerUserId && !matchKeys.Contains(a.AliasKey) && a.CanonicalName != canonical)
+            .ToListAsync(ct);
+        foreach (var alias in otherAliases.Where(a => matchKeys.Contains(TitleNormalizer.NormalizeArtistKey(a.CanonicalName))))
+        {
+            alias.CanonicalName = canonical;
+            aliasesStored++;
+        }
+
         await db.SaveChangesAsync(ct);
 
         logger.LogInformation(

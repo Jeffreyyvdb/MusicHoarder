@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
@@ -105,7 +106,7 @@ public class DirectoryAvailabilityMonitor(
         // the downstream processing (fingerprint → enrich → build) is gated by that flag.
         if (sourceAvailable && (!previous.SourceAvailable || firstProbe))
         {
-            if (jobManager.TryStartJob(JobType.Scan, out _, out _))
+            if (jobManager.TryStartJobUnlessPaused(JobType.Scan, out _))
                 logger.LogInformation(
                     "Auto-triggered scan of {SourceDirectory} ({Reason})",
                     opts.SourceDirectory, firstProbe ? "startup" : "source reconnected");
@@ -114,15 +115,22 @@ public class DirectoryAvailabilityMonitor(
         return next;
     }
 
-    private static async Task<bool> ProbePathAsync(string path, TimeSpan timeout, CancellationToken cancellationToken)
+    private readonly ConcurrentDictionary<string, Task<bool>> _probes = new(StringComparer.Ordinal);
+
+    private async Task<bool> ProbePathAsync(string path, TimeSpan timeout, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(path))
             return false;
 
         try
         {
-            // Directory.Exists can block on an unreachable network mount, so cap it with a timeout.
-            return await Task.Run(() => Directory.Exists(path), cancellationToken).WaitAsync(timeout, cancellationToken);
+            // Directory.Exists can block on an unreachable network mount, so cap it with a timeout. A probe
+            // that is still blocked is waited on again: a new one each time would use up the thread pool.
+            var probe = _probes.AddOrUpdate(
+                path,
+                p => Task.Run(() => Directory.Exists(p), CancellationToken.None),
+                (p, running) => running.IsCompleted ? Task.Run(() => Directory.Exists(p), CancellationToken.None) : running);
+            return await probe.WaitAsync(timeout, cancellationToken);
         }
         catch (TimeoutException)
         {

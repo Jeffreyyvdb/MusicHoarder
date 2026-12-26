@@ -51,9 +51,31 @@ public sealed class ArtistCatalogResolver(
         if (waiting && link!.Status == ArtistCatalogLinkStatus.NotFound)
             return new ArtistCatalogResolution(link, []);
 
-        var candidates = await CandidatesAsync(artistName, ct);
+        IReadOnlyList<DeezerArtistCandidate> candidates;
+        try
+        {
+            candidates = await CandidatesAsync(artistName, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            // No answer is not "not found": nothing is stored, so the next visit asks again.
+            logger.LogWarning(ex, "Deezer could not be searched for artist {Artist}", artistName);
+            return new ArtistCatalogResolution(
+                link ?? new ArtistCatalogLink { ArtistKey = key, Status = ArtistCatalogLinkStatus.NotFound }, []);
+        }
         if (waiting)
             return new ArtistCatalogResolution(link!, candidates);
+
+        DeezerArtistCandidate? proven = null;
+        var listingFailed = false;
+        foreach (var candidate in candidates.Take(MaxCandidatesToProve))
+        {
+            var releases = await deezer.GetArtistReleasesAsync(candidate.Id!, ct);
+            listingFailed |= releases is null;
+            if (releases is null || !ArtistDiscography.ProvesIdentity(releases, ownedByArtist)) continue;
+            proven = candidate;
+            break;
+        }
 
         link ??= db.ArtistCatalogLinks.Add(new ArtistCatalogLink { ArtistKey = key }).Entity;
         link.CheckedAtUtc = now;
@@ -66,15 +88,12 @@ public sealed class ArtistCatalogResolver(
             return new ArtistCatalogResolution(link, candidates);
         }
 
-        foreach (var candidate in candidates.Take(MaxCandidatesToProve))
+        if (proven is not null)
         {
-            var releases = await deezer.GetArtistReleasesAsync(candidate.Id!, ct);
-            if (releases is null || !ArtistDiscography.ProvesIdentity(releases, ownedByArtist)) continue;
-
-            Apply(link, candidate, ArtistCatalogLinkStatus.Linked, now);
+            Apply(link, proven, ArtistCatalogLinkStatus.Linked, now);
             await db.SaveChangesAsync(ct);
             logger.LogInformation("Linked artist {Artist} to Deezer artist {DeezerId} ({Name})",
-                artistName, candidate.Id, candidate.Name);
+                artistName, proven.Id, proven.Name);
             return new ArtistCatalogResolution(link, []);
         }
 
@@ -84,7 +103,8 @@ public sealed class ArtistCatalogResolver(
         link.Name = candidates[0].Name;
         link.PictureUrl = candidates[0].PictureUrlLarge ?? candidates[0].PictureUrl;
         link.Fans = candidates[0].Fans;
-        link.NextCheckAfterUtc = now + UnprovenRetry;
+        // A candidate whose releases could not be read was not ruled out, so it is tried again next time.
+        link.NextCheckAfterUtc = listingFailed ? null : now + UnprovenRetry;
         await db.SaveChangesAsync(ct);
         return new ArtistCatalogResolution(link, candidates);
     }
@@ -97,7 +117,16 @@ public sealed class ArtistCatalogResolver(
     public async Task<ArtistCatalogResolution> CandidatesOnlyAsync(string artistName, CancellationToken ct)
     {
         var key = TitleNormalizer.NormalizeForSearch(artistName);
-        var candidates = await CandidatesAsync(artistName, ct);
+        IReadOnlyList<DeezerArtistCandidate> candidates;
+        try
+        {
+            candidates = await CandidatesAsync(artistName, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogWarning(ex, "Deezer could not be searched for artist {Artist}", artistName);
+            candidates = [];
+        }
         var likeliest = candidates.Count > 0 ? candidates[0] : null;
         return new ArtistCatalogResolution(
             new ArtistCatalogLink

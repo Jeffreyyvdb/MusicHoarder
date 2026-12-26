@@ -127,7 +127,7 @@ public sealed class StreamingFlacDownloadProvider(
                     return DownloadResult.Failed(result.Error ?? "sidecar error");
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }

@@ -73,7 +73,7 @@ public class ReleaseUpdateMonitor(
                 await RefreshAsync(stoppingToken);
                 await Task.Delay(interval, stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
@@ -106,7 +106,7 @@ public class ReleaseUpdateMonitor(
         {
             response = await client.SendAsync(request, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Network blip / DNS failure / timeout: keep the last good snapshot, try again next cycle.
             logger.LogWarning(ex, "Could not reach GitHub to check for a newer release of {Repo}", repo);
@@ -170,7 +170,7 @@ public class ReleaseUpdateMonitor(
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             status = doc.RootElement.TryGetProperty("status", out var statusEl) ? statusEl.GetString() : null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not compare {Tag} with running commit {Commit}", snapshot.LatestTag, commit);
             return;

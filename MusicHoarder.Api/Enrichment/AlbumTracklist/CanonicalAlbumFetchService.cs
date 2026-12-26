@@ -210,12 +210,18 @@ public sealed class CanonicalAlbumFetchService(
             var row = existingByKey.GetValueOrDefault(key);
 
             var ownedTitles = OwnedTitles(members);
-            var candidates = (await GatherCandidatesAsync(enabledProviders, query, ct))
+            var (answers, providerFailed) = await GatherCandidatesAsync(enabledProviders, query, ct);
+            var candidates = answers
                 .Where(c => IsThisAlbum(query, ownedTitles, c))
                 .ToList();
             var reconciled = AlbumTracklistReconciler.Reconcile(candidates);
 
-            if (reconciled is null)
+            if (reconciled is null && providerFailed)
+            {
+                // Someone who might know this album could not be asked: try again soon, not in a month.
+                UpsertFailure(db, ref row, key, CanonicalAlbumStatus.Failed, now + ProviderFailureRetry, now);
+            }
+            else if (reconciled is null)
             {
                 UpsertFailure(db, ref row, key, CanonicalAlbumStatus.NotFound,
                     opts.CanonicalAlbumNotFoundRetryDays > 0 ? now.AddDays(opts.CanonicalAlbumNotFoundRetryDays) : null, now);
@@ -423,9 +429,12 @@ public sealed class CanonicalAlbumFetchService(
             await db.SaveChangesAsync(ct);
     }
 
-    private async Task<IReadOnlyList<AlbumTracklistCandidate>> GatherCandidatesAsync(
+    private static readonly TimeSpan ProviderFailureRetry = TimeSpan.FromHours(1);
+
+    private async Task<(IReadOnlyList<AlbumTracklistCandidate> Answers, bool ProviderFailed)> GatherCandidatesAsync(
         IReadOnlyList<IAlbumTracklistProvider> enabledProviders, AlbumQuery query, CancellationToken ct)
     {
+        var failed = false;
         var tasks = enabledProviders.Select(async p =>
         {
             try
@@ -441,12 +450,13 @@ public sealed class CanonicalAlbumFetchService(
                 // A provider being down/rate-limited shouldn't sink the whole album — just one fewer source.
                 logger.LogDebug(ex, "Album tracklist provider {Provider} failed for {Artist} - {Album}",
                     p.Source, query.AlbumArtist, query.Album);
+                Volatile.Write(ref failed, true);
                 return null;
             }
         });
 
         var results = await Task.WhenAll(tasks);
-        return results.Where(c => c is not null).Select(c => c!).ToList();
+        return (results.Where(c => c is not null).Select(c => c!).ToList(), Volatile.Read(ref failed));
     }
 
     // What a candidate's tracklist is checked against. Album-fill downloads are left out: they exist

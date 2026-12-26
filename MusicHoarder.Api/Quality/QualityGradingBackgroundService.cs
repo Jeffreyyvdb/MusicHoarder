@@ -53,6 +53,9 @@ public class QualityGradingBackgroundService(
     protected override Task<List<SweepCandidate>> FetchRecentCandidatesAsync(
         MusicHoarderDbContext db, int batchSize, CancellationToken ct) =>
         GradeableSongs(db)
+            // In the query, so a page of graded songs cannot hide the ungraded ones behind it.
+            .Where(s => !db.SongQualityGrades.IgnoreQueryFilters().Any(g => g.SongId == s.Id
+                && (s.EnrichedAtUtc == null || g.GradedAtUtc >= s.EnrichedAtUtc)))
             .OrderByDescending(s => s.EnrichedAtUtc)
             .Take(batchSize)
             .Select(s => new SweepCandidate(s.Id, s.EnrichedAtUtc))

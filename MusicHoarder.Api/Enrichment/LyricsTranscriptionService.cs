@@ -518,6 +518,13 @@ public sealed class LyricsTranscriptionService(
                         $"Transcription API is rate-limiting us: {Truncate(body, 300)}", retryAfter);
                 }
 
+                // Not about this song: a wrong key or a provider that is down fails every song alike.
+                if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.PaymentRequired or HttpStatusCode.Forbidden
+                    || (int)resp.StatusCode >= 500)
+                {
+                    throw new TranscriptionRateLimitedException(
+                        $"Transcription API returned {(int)resp.StatusCode}: {Truncate(body, 300)}", TimeSpan.FromHours(1));
+                }
                 throw new HttpRequestException(
                     $"Transcription API returned {(int)resp.StatusCode}: {Truncate(body, 300)}", null, resp.StatusCode);
             }

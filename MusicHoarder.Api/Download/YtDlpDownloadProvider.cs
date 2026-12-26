@@ -326,7 +326,6 @@ public class YtDlpDownloadProvider(
 
     internal static bool LooksLikeNoResults(string stderr) =>
         stderr.Contains("no results", StringComparison.OrdinalIgnoreCase)
-        || stderr.Contains("Unable to download webpage", StringComparison.OrdinalIgnoreCase)
         || stderr.Contains("no video", StringComparison.OrdinalIgnoreCase);
 
 }

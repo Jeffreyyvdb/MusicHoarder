@@ -66,6 +66,31 @@ public class MusicVideoEndpointsTests
         Assert.Equal(shown ? failed.LastError : null, ok.Value!.LastError);
     }
 
+    private sealed class MovingVideos : IMusicVideoFileAnalyzer
+    {
+        public Task<MusicVideoFileMotion?> AnalyzeAsync(string filePath, CancellationToken ct) => Task.FromResult<MusicVideoFileMotion?>(null);
+        public Task<MusicVideoMatte?> MeasureMatteAsync(string filePath, CancellationToken ct) => Task.FromResult<MusicVideoMatte?>(null);
+    }
+
+    [Fact]
+    public async Task AuditStoredVideos_ContinuesAfterTheLastSongOfThePreviousPage()
+    {
+        await using var db = NewContext();
+        db.Songs.AddRange(Song(1), Song(2), Song(3));
+        db.SongMusicVideos.AddRange(ReadyVideo(1), ReadyVideo(2), ReadyVideo(3));
+        await db.SaveChangesAsync();
+
+        async Task<MusicVideoEndpoints.VideoAuditDto> Page(int? after) =>
+            Assert.IsType<Ok<MusicVideoEndpoints.VideoAuditDto>>(
+                await MusicVideoEndpoints.AuditStoredVideos(db, new MovingVideos(), 2, default, after)).Value!;
+
+        var first = await Page(null);
+        Assert.Equal((true, 2), (first.More, first.LastSongId));
+        var second = await Page(first.LastSongId);
+        Assert.Equal([3], second.Rows.Select(r => r.SongId));
+        Assert.False(second.More);
+    }
+
     [Fact]
     public async Task GetVideoInfo_ReadyRowWithMissingFile_FlagsFileMissing()
     {

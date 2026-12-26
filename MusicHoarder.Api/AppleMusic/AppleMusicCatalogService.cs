@@ -164,7 +164,7 @@ public sealed class AppleMusicCatalogService(
         if (string.IsNullOrWhiteSpace(collectionId)) return null;
         var opts = options.Value;
         var country = string.IsNullOrWhiteSpace(opts.AppleMusicCountry) ? "US" : opts.AppleMusicCountry.Trim();
-        var url = $"{LookupUrl}?id={Uri.EscapeDataString(collectionId)}&entity=song&country={Uri.EscapeDataString(country)}";
+        var url = $"{LookupUrl}?id={Uri.EscapeDataString(collectionId)}&entity=song&limit=200&country={Uri.EscapeDataString(country)}";
         var json = await FetchJsonAsync(url, ct);
         return json is null ? null : ParseAlbum(json);
     }

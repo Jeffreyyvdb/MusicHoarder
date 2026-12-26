@@ -31,6 +31,7 @@ public interface IDeezerCatalogService
     Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default);
 
     /// <summary>Artist search hits with portrait URLs (<c>GET /search/artist</c>).</summary>
+    /// <remarks>Throws <see cref="HttpRequestException"/> when the request failed, so callers can tell that from no hits.</remarks>
     Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default);
 
     /// <summary>Album search for a free-text query with the caller's own limit (1-50): hits carry

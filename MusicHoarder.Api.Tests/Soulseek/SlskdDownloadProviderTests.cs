@@ -212,13 +212,13 @@ public class SlskdDownloadProviderTests : IDisposable
         var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192), 200_000);
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => provider.DownloadAsync(Request(), CancellationToken.None));
+            () => provider.DownloadAsync(Request(), new CancellationToken(canceled: true)));
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => provider.DownloadBetterAsync(Request(), floor, CancellationToken.None));
+            () => provider.DownloadBetterAsync(Request(), floor, new CancellationToken(canceled: true)));
     }
 
     [Fact]
-    public async Task DownloadAsync_And_DownloadBetterAsync_MapExceptionsToFailedResult()
+    public async Task DownloadAsync_And_DownloadBetterAsync_ReportAnUnreachableSlskdAsUnavailable()
     {
         var client = new FakeSlskdClient
         {
@@ -233,12 +233,12 @@ public class SlskdDownloadProviderTests : IDisposable
 
         Assert.False(downloadResult.Success);
         Assert.False(downloadResult.NotFound);
-        Assert.False(downloadResult.Unavailable);
+        Assert.True(downloadResult.Unavailable);
         Assert.Equal("slskd unreachable", downloadResult.Error);
 
         Assert.False(upgradeResult.Success);
         Assert.False(upgradeResult.NotFound);
-        Assert.False(upgradeResult.Unavailable);
+        Assert.True(upgradeResult.Unavailable);
         Assert.Equal("slskd unreachable", upgradeResult.Error);
 
         Assert.Contains(logger.Entries, e =>

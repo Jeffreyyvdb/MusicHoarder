@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Persistence;
@@ -148,7 +149,10 @@ public static class MetadataMerger
         if (string.Equals(existing, incoming, StringComparison.Ordinal))
             return;
 
-        if (string.IsNullOrWhiteSpace(existing) || MetadataQualityHeuristics.IsLowQuality(existing, song.FileName))
+        // "Various Artists" is a placeholder for a song's artist but the right album artist of a compilation.
+        var lowQuality = MetadataQualityHeuristics.IsLowQuality(existing, song.FileName)
+            && !(field == "AlbumArtist" && DestinationPathResolver.IsVariousArtists(isCompilation: true, existing));
+        if (string.IsNullOrWhiteSpace(existing) || lowQuality)
         {
             set(incoming);
             changes.Add(new FieldChange(field, existing, incoming, Applied: true));

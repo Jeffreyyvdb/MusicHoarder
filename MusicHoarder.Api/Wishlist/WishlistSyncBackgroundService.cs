@@ -254,7 +254,7 @@ public class WishlistSyncBackgroundService(
         if (!enricherOptions.Value.EnableWishlistDownloads) return;
         if (!(await runtimeSettings.GetAsync(ct)).AutoDownloadWishlist) return;
 
-        if (jobManager.TryStartJob(JobType.Download, out var jobId, out _))
+        if (jobManager.TryStartJobUnlessPaused(JobType.Download, out var jobId))
             logger.LogInformation("Wishlist sync added {Added} item(s); kicked download {JobId}", added, jobId);
     }
 }

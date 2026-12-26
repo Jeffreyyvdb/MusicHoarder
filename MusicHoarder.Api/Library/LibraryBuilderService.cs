@@ -871,7 +871,7 @@ public class LibraryBuilderService(
             var occupants = await db.Songs
                 .IgnoreQueryFilters()
                 .AsNoTracking()
-                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic
+                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate
                     && s.LibraryBuildStatus == LibraryBuildStatus.Done
                     && s.DestinationPath != null
                     && s.TrackNumber != null)

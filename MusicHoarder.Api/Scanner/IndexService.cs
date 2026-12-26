@@ -741,6 +741,9 @@ public class IndexService(
             {
                 if (existing.DeletedAtUtc is not null)
                     revived.Add(existing);
+                // The captured originals are the old file's tags. Dropped, so the next match captures the new ones.
+                existing.RestoreOriginalMetadata();
+                existing.OriginalMetadataCaptured = false;
                 existing.FileSizeBytes = metadata.FileSizeBytes;
                 existing.LastModifiedUtc = metadata.LastModifiedUtc;
                 existing.Artist = metadata.Artist;

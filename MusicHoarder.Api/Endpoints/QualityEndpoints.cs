@@ -238,9 +238,17 @@ public static class QualityEndpoints
             _ => grades, // "all" / unknown
         };
 
+    // The issues are stored as compact JSON text, so a code is found by the property it is written as.
+    private static IQueryable<SongQualityGrade> FilterByIssue(IQueryable<SongQualityGrade> grades, string? issue)
+    {
+        if (string.IsNullOrWhiteSpace(issue)) return grades;
+        var needle = $"\"code\":{System.Text.Json.JsonSerializer.Serialize(issue.Trim())}".ToLowerInvariant();
+        return grades.Where(g => g.IssuesJson != null && g.IssuesJson.ToLower().Contains(needle));
+    }
+
     private static IQueryable<GradedSongJoin> BuildFilteredSongsQuery(
-        MusicHoarderDbContext db, string normalizedCategory) =>
-        FilterByCategory(db.SongQualityGrades.AsNoTracking().LatestPerSong(), normalizedCategory)
+        MusicHoarderDbContext db, string normalizedCategory, string? issue) =>
+        FilterByIssue(FilterByCategory(db.SongQualityGrades.AsNoTracking().LatestPerSong(), normalizedCategory), issue)
             .Join(
                 db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null),
                 g => g.SongId,
@@ -250,10 +258,10 @@ public static class QualityEndpoints
     // Worst first: Wrong → Questionable → Good → Excellent → Ungradeable (mirrors VerdictSeverity.WorstFirstRank),
     // then lowest score, most recently graded, and grade Id ascending for deterministic multi-page walks.
     internal static IQueryable<GradeRowDto> BuildSongsPageQuery(
-        MusicHoarderDbContext db, string? category = null, int skip = 0, int take = 100)
+        MusicHoarderDbContext db, string? category = null, int skip = 0, int take = 100, string? issue = null)
     {
         var (cat, offset, pageSize) = NormalizeSongsPaging(category, skip, take);
-        return BuildFilteredSongsQuery(db, cat)
+        return BuildFilteredSongsQuery(db, cat, issue)
             .OrderBy(x =>
                 x.Grade.Verdict == SongQualityVerdict.Wrong ? 0 :
                 x.Grade.Verdict == SongQualityVerdict.Questionable ? 1 :
@@ -841,16 +849,17 @@ public static class QualityEndpoints
         CancellationToken ct,
         string? category = null,
         int skip = 0,
-        int take = 100)
+        int take = 100,
+        string? issue = null)
     {
         var (cat, offset, pageSize) = NormalizeSongsPaging(category, skip, take);
         var currentModel = options.CurrentValue.Model;
 
-        var total = await BuildFilteredSongsQuery(db, cat).CountAsync(ct);
+        var total = await BuildFilteredSongsQuery(db, cat, issue).CountAsync(ct);
         if (total == 0 || offset >= total)
             return Results.Ok(new { total, skip = offset, take = pageSize, items = new List<object>() });
 
-        var pageRows = await BuildSongsPageQuery(db, cat, offset, pageSize).ToListAsync(ct);
+        var pageRows = await BuildSongsPageQuery(db, cat, offset, pageSize, issue).ToListAsync(ct);
         var items = pageRows.Select(r => ToSongRow(r, currentModel)).ToList();
 
         return Results.Ok(new { total, skip = offset, take = pageSize, items });

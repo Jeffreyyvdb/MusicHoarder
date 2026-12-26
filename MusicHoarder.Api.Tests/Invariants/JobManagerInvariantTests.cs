@@ -191,34 +191,17 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         return sites.OrderBy(s => s.Item1, StringComparer.Ordinal).ToList();
     }
 
-    [Fact(Skip = "counterexample: eight auto-triggers call TryStartJob without checking IsStepPaused, so they silently un-pause a paused step; see Unguarded_auto_triggers_are_exactly_these and the source-reconnect replay")]
+    [Fact]
     public void Every_auto_trigger_checks_the_pause_before_TryStartJob()
     {
+        // Proof that the scan of the source still finds a call.
+        Assert.Contains(AutoTriggerSites(), s => s.Site.StartsWith("Scanner/AutoScanBackgroundService.cs", StringComparison.Ordinal) && s.Guarded);
         var unguarded = AutoTriggerSites().Where(s => !s.Guarded).ToList();
         Assert.True(unguarded.Count == 0, "auto-triggers that would clear a pause:\n" + string.Join("\n", unguarded.Select(s => $"{s.Site} ({s.Step})")));
     }
 
     [Fact]
-    public void Unguarded_auto_triggers_are_exactly_these()
-    {
-        var sites = AutoTriggerSites();
-        Assert.Contains(sites, s => s.Site.StartsWith("Scanner/AutoScanBackgroundService.cs", StringComparison.Ordinal) && s.Guarded);
-        var unguarded = sites.Where(s => !s.Guarded).Select(s => $"{s.Site.Split(':')[0]} {s.Step}").ToList();
-        Assert.Equal(
-        [
-            "Download/DownloadBackgroundService.cs Fingerprint",
-            "Download/DownloadBackgroundService.cs Scan",
-            "Download/QualityUpgradeService.cs Scan",
-            "Pipeline/DirectoryAvailability.cs Scan",
-            "Scanner/ScannerBackgroundService.cs Fingerprint",
-            "Soulseek/UpgradeMergeService.cs Build",
-            "Sync/SyncIngestService.cs Build",
-            "Wishlist/WishlistSyncBackgroundService.cs Download",
-        ], unguarded);
-    }
-
-    [Fact]
-    public async Task A_source_reconnect_unpauses_a_paused_scan_step()
+    public async Task A_source_reconnect_leaves_a_paused_scan_step_paused()
     {
         var source = Directory.CreateTempSubdirectory("mh-inv-src-").FullName;
         var dest = Directory.CreateTempSubdirectory("mh-inv-dst-").FullName;
@@ -236,8 +219,8 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
 
             await monitor.ProbeNowAsync();
 
-            Assert.False(jobs.IsStepPaused(JobType.Scan));
-            Assert.Equal("Running", jobs.GetStepSnapshot(JobType.Scan).Status);
+            Assert.True(jobs.IsStepPaused(JobType.Scan));
+            Assert.Equal("Paused", jobs.GetStepSnapshot(JobType.Scan).Status);
         }
         finally
         {

@@ -170,7 +170,15 @@ public static class ArtistDiscographyEndpoints
 
         if (string.IsNullOrWhiteSpace(q))
             return Results.Ok(new { artists = Array.Empty<ArtistCandidateDto>() });
-        var found = await deezer.SearchArtistCandidatesAsync(q.Trim(), ct);
+        IReadOnlyList<DeezerArtistCandidate> found;
+        try
+        {
+            found = await deezer.SearchArtistCandidatesAsync(q.Trim(), ct);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Json(new { message = "Deezer could not be reached. Try again." }, statusCode: StatusCodes.Status502BadGateway);
+        }
         return Results.Ok(new
         {
             artists = found

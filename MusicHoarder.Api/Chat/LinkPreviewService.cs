@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Enrichment;
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -123,7 +124,15 @@ public sealed partial class LinkPreviewService(
         var (clientId, clientSecret) = SpotifyAppCredentialsResolver.Resolve(settings, spotifyOptions.Value);
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret)) return null;
 
-        var track = await spotifyCatalog.GetTrackAsync(clientId, clientSecret, trackId, ct);
+        SpotifyCatalogTrack? track;
+        try
+        {
+            track = await spotifyCatalog.GetTrackAsync(clientId, clientSecret, trackId, ct);
+        }
+        catch (ProviderRateLimitedException)
+        {
+            return null; // oEmbed needs no app and still answers
+        }
         if (track is null) return null;
         var artist = string.IsNullOrWhiteSpace(track.Artists) ? track.Artist : track.Artists;
         return new LinkPreview(track.Title, artist, track.AlbumArtUrl);
