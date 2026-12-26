@@ -1,15 +1,7 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import { Dialog as DialogPrimitive } from 'bits-ui';
-  import { Loader2, Upload, X } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import { holdAppInert } from '#lib/actions/inert-app.ts';
-  import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Label } from '#lib/components/ui/label/index.ts';
-  import { keepOpenForToasts } from '#lib/components/ui/sonner/index.ts';
-  import Cover from '#lib/components/file-browser/Cover.svelte';
   import {
     coverUrlForSong,
     getSongCoverUrl,
@@ -19,7 +11,9 @@
     type UpdateAlbumMetadataRequest
   } from '#lib/api-client.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
-  import { cn } from '#lib/utils.ts';
+  import CoverUploadField from './CoverUploadField.svelte';
+  import MetadataEditDrawer from './MetadataEditDrawer.svelte';
+  import { toSongMetadataPatch } from './metadata-edit-helpers.ts';
   import {
     AlbumNumericTagError,
     buildUpdateAlbumMetadataPayload,
@@ -31,15 +25,6 @@
     type AlbumMixedFlags,
     type AlbumTagValues
   } from './edit-album-sheet-state.ts';
-
-  const MAX_COVER_BYTES = 10 * 1024 * 1024;
-  const ACCEPTED_MIME_TYPES = new Set([
-    'image/jpeg',
-    'image/png',
-    'image/webp',
-    'image/gif',
-    'image/bmp'
-  ]);
 
   type Props = {
     open?: boolean;
@@ -67,22 +52,21 @@
 
   let saving = $state(false);
   let uploadingCover = $state(false);
-  let dragActive = $state(false);
   let coverError = $state<string | null>(null);
   let formError = $state<FormError | null>(null);
   let uploadedCoverVersion = $state<string | null>(null);
-  let fileInputEl = $state<HTMLInputElement | null>(null);
   let yearInputEl = $state<HTMLInputElement | null>(null);
-  let formEl = $state<HTMLFormElement | null>(null);
-  let confirmDiscardOpen = $state(false);
-  let discardingChanges = false;
-  let lastFocusedFormEl: HTMLElement | null = null;
-  let wasOpen = false;
-
-  $effect(() => (open ? holdAppInert() : undefined));
 
   const hasUnsavedChanges = $derived(hasUnsavedAlbumChanges(values, baseline));
   const albumSubtitle = $derived(formatAlbumSubtitle(snapshotTitle, snapshotArtist, trackCount));
+  const footerNote = $derived(
+    `Only modified fields are updated across all ${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}. Saving locks manual approval and queues re-tagging.`
+  );
+  const discardDescription = $derived(
+    snapshotTitle
+      ? `You have unsaved album tag edits for ${snapshotTitle}. Closing now will lose those changes.`
+      : 'You have unsaved album tag edits. Closing now will lose those changes.'
+  );
 
   const coverUrl = $derived.by(() => {
     if (uploadedCoverVersion != null && coverSongId != null) {
@@ -96,20 +80,9 @@
     return album.coverUrl ?? null;
   });
 
-  $effect(() => {
-    if (!open) {
-      wasOpen = false;
-      confirmDiscardOpen = false;
-      discardingChanges = false;
-      return;
-    }
-    if (wasOpen) return;
-    wasOpen = true;
-
-    const snapshot = untrack(() => {
-      const liveTracks = album.songs.map((s) => songsStore.songsById.get(s.id) ?? s);
-      return seedAlbumSnapshot(liveTracks, album.title, album.artist);
-    });
+  function resetSheet() {
+    const liveTracks = album.songs.map((s) => songsStore.songsById.get(s.id) ?? s);
+    const snapshot = seedAlbumSnapshot(liveTracks, album.title, album.artist);
 
     songIds = snapshot.songIds;
     coverSongId = snapshot.coverSongId;
@@ -123,78 +96,12 @@
     coverError = null;
     formError = null;
     uploadedCoverVersion = null;
-    dragActive = false;
-    confirmDiscardOpen = false;
-    discardingChanges = false;
-    lastFocusedFormEl = null;
-  });
+  }
 
   function clearYearError() {
     if (formError?.field === 'year') {
       formError = null;
     }
-  }
-
-  function requestClose() {
-    if (saving) return;
-    if (hasUnsavedChanges) {
-      confirmDiscardOpen = true;
-      return;
-    }
-    open = false;
-  }
-
-  function handleDialogOpenChange(nextOpen: boolean) {
-    if (nextOpen) {
-      open = true;
-      return;
-    }
-    requestClose();
-  }
-
-  function handleInteractOutside(event: PointerEvent) {
-    if (confirmDiscardOpen) {
-      event.preventDefault();
-      return;
-    }
-    keepOpenForToasts(event);
-    if (!event.defaultPrevented && (saving || hasUnsavedChanges)) {
-      event.preventDefault();
-      requestClose();
-    }
-  }
-
-  function handleEscapeKeydown(event: KeyboardEvent) {
-    if (confirmDiscardOpen) {
-      event.preventDefault();
-      return;
-    }
-    if (saving || hasUnsavedChanges) {
-      event.preventDefault();
-      requestClose();
-    }
-  }
-
-  function handleConfirmDiscard() {
-    discardingChanges = true;
-    confirmDiscardOpen = false;
-    open = false;
-  }
-
-  function handleFormFocusIn(event: FocusEvent) {
-    if (event.target instanceof HTMLElement) {
-      lastFocusedFormEl = event.target;
-    }
-  }
-
-  function handleDiscardAlertCloseAutoFocus(event: Event) {
-    if (discardingChanges) return;
-    event.preventDefault();
-    const target =
-      lastFocusedFormEl && formEl?.contains(lastFocusedFormEl)
-        ? lastFocusedFormEl
-        : (formEl?.querySelector<HTMLElement>('input:not(:disabled)') ?? null);
-    target?.focus();
   }
 
   async function handleSave(event: SubmitEvent) {
@@ -219,19 +126,7 @@
     try {
       const res = await updateAlbumMetadata(payload);
       for (const updated of res.songs) {
-        songsStore.applySongPatch(updated.id, {
-          title: updated.title,
-          artist: updated.artist,
-          albumArtist: updated.albumArtist,
-          album: updated.album,
-          year: updated.year ?? null,
-          trackNumber: updated.trackNumber ?? null,
-          discNumber: updated.discNumber ?? null,
-          genre: updated.genre,
-          libraryBuildStatus: updated.libraryBuildStatus,
-          hasCoverArt: updated.hasCoverArt,
-          coverVersion: updated.coverVersion
-        });
+        songsStore.applySongPatch(updated.id, toSongMetadataPatch(updated));
       }
       void songsStore.loadSongs({ silent: true });
       toast.success('Album tags saved', {
@@ -247,20 +142,8 @@
     }
   }
 
-  async function handleCoverFile(file: File | null | undefined) {
-    if (!file || uploadingCover || songIds.length === 0) return;
-    coverError = null;
-
-    if (file.size > MAX_COVER_BYTES) {
-      coverError = 'Cover image must be 10 MB or smaller.';
-      return;
-    }
-    if (file.type && !ACCEPTED_MIME_TYPES.has(file.type.toLowerCase())) {
-      coverError = 'Upload a JPG, PNG, WebP, GIF, or BMP image.';
-      return;
-    }
-
-    uploadingCover = true;
+  async function handleCoverUpload(file: File) {
+    if (songIds.length === 0) return;
     try {
       const res = await uploadAlbumCover(songIds, file);
       const previewMatch =
@@ -276,33 +159,9 @@
       toast.success('Album cover updated');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not upload cover image.';
-      coverError = msg;
       toast.error('Could not update album cover', { description: msg });
-    } finally {
-      uploadingCover = false;
-      if (fileInputEl) fileInputEl.value = '';
+      throw err;
     }
-  }
-
-  function onFileInputChange(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    void handleCoverFile(input.files?.[0]);
-  }
-
-  function onDrop(event: DragEvent) {
-    event.preventDefault();
-    dragActive = false;
-    if (!hasDestination || uploadingCover) return;
-    void handleCoverFile(event.dataTransfer?.files?.[0]);
-  }
-
-  function onDragOver(event: DragEvent) {
-    event.preventDefault();
-    if (hasDestination && !uploadingCover) dragActive = true;
-  }
-
-  function onDragLeave() {
-    dragActive = false;
   }
 </script>
 
@@ -332,212 +191,67 @@
   </div>
 {/snippet}
 
-<DialogPrimitive.Root {open} onOpenChange={handleDialogOpenChange}>
-  <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay
-      class="data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 z-50 bg-black/25 backdrop-blur-[1px] duration-150"
-    />
-    <DialogPrimitive.Content
-      data-slot="edit-album-drawer"
-      data-elevated=""
-      onInteractOutside={handleInteractOutside}
-      onEscapeKeydown={handleEscapeKeydown}
-      class="bg-popover text-popover-foreground border-separator data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-x-0 bottom-0 z-50 flex max-h-[92svh] w-full flex-col rounded-t-2xl border-t shadow-[0_8px_24px_rgb(0_0_0/0.14)] duration-150 focus-visible:outline-hidden md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:w-[420px] md:rounded-none md:border-t-0 md:border-l"
-    >
-      <div
-        class="border-separator flex shrink-0 items-start justify-between gap-3 border-b px-6 py-4"
-      >
-        <div class="min-w-0">
-          <DialogPrimitive.Title class="text-headline text-foreground font-semibold">
-            Edit album
-          </DialogPrimitive.Title>
-          {#if albumSubtitle}
-            <p
-              class="text-muted-foreground mt-0.5 truncate text-xs"
-              data-slot="edit-album-subtitle"
-            >
-              {albumSubtitle}
-            </p>
+<MetadataEditDrawer
+  bind:open
+  title="Edit album"
+  subtitle={albumSubtitle}
+  dataSlot="edit-album-drawer"
+  subtitleDataSlot="edit-album-subtitle"
+  {saving}
+  {hasUnsavedChanges}
+  saveBusy={saving}
+  saveDisabled={uploadingCover || !hasUnsavedChanges}
+  {footerNote}
+  {discardDescription}
+  onsubmit={handleSave}
+  onreset={resetSheet}
+>
+  <CoverUploadField
+    artist={values.albumArtist || values.artist || snapshotArtist || 'Unknown'}
+    title={values.album || snapshotTitle || 'Album'}
+    {coverUrl}
+    disabled={!hasDestination}
+    disabledMessage="Available after this album is built into the library"
+    bind:uploading={uploadingCover}
+    bind:error={coverError}
+    onupload={handleCoverUpload}
+  />
+
+  <!-- Shared album tag inputs (per-track fields like Title, Track #, Disc # are excluded) -->
+  <div class="space-y-3.5">
+    {@render textField('album', 'album', 'Album')}
+    {@render textField('albumArtist', 'album-artist', 'Album artist')}
+    {@render textField('artist', 'artist', 'Artist')}
+
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <div class="mb-1 flex items-center justify-between gap-2">
+          <Label for="{uid}-year" class="text-muted-foreground text-xs font-medium">Year</Label>
+          {#if mixed.year && values.year === ''}
+            <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
           {/if}
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Close drawer"
-          disabled={saving}
-          onclick={requestClose}
-          class="text-muted-foreground hover:text-foreground -mr-1.5 size-8 shrink-0 rounded-lg"
-        >
-          <X class="size-4" />
-        </Button>
+        <Input
+          bind:ref={yearInputEl}
+          id="{uid}-year"
+          type="text"
+          inputmode="numeric"
+          placeholder={mixed.year ? 'Multiple values' : 'None'}
+          bind:value={values.year}
+          oninput={clearYearError}
+          busy={saving}
+          aria-invalid={formError?.field === 'year' || undefined}
+          aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
+          class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
+        />
       </div>
+      {@render textField('genre', 'genre', 'Genre', 'Mixed')}
+    </div>
+  </div>
 
-      <form
-        bind:this={formEl}
-        id="{uid}-form"
-        onsubmit={handleSave}
-        onfocusin={handleFormFocusIn}
-        class="flex min-h-0 flex-1 flex-col"
-      >
-        <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-          <!-- Cover art preview + upload dropzone -->
-          <div class="flex items-start gap-4">
-            <Cover
-              artist={values.albumArtist || values.artist || snapshotArtist || 'Unknown'}
-              title={values.album || snapshotTitle || 'Album'}
-              {coverUrl}
-              size={80}
-              corner={8}
-              dprCap={2}
-              class="border-separator shrink-0 border"
-            />
-            <div class="min-w-0 flex-1 space-y-2.5">
-              <input
-                bind:this={fileInputEl}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
-                class="sr-only"
-                tabindex={-1}
-                aria-hidden="true"
-                onchange={onFileInputChange}
-                disabled={uploadingCover || !hasDestination}
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                busy={uploadingCover}
-                disabled={!hasDestination}
-                onclick={() => fileInputEl?.click()}
-                class="h-8 gap-1.5 rounded-lg px-3 text-xs font-medium"
-              >
-                {#if uploadingCover}
-                  <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
-                  Uploading…
-                {:else}
-                  <Upload class="size-3.5" aria-hidden="true" />
-                  Replace cover
-                {/if}
-              </Button>
-              <div
-                role="region"
-                aria-label="Cover image dropzone"
-                ondragover={onDragOver}
-                ondragleave={onDragLeave}
-                ondrop={onDrop}
-                class={cn(
-                  'rounded-lg border border-dashed px-3 py-2.5 text-center transition-colors',
-                  dragActive ? 'border-primary bg-primary/8' : 'border-control-border bg-muted'
-                )}
-              >
-                <p class="text-muted-foreground text-nav-xs leading-snug">
-                  {#if !hasDestination}
-                    Available after this album is built into the library
-                  {:else}
-                    Drop JPG, PNG, or WebP · max 10 MB
-                  {/if}
-                </p>
-              </div>
-              {#if coverError}
-                <p class="text-destructive-text text-xs" role="alert">{coverError}</p>
-              {/if}
-            </div>
-          </div>
-
-          <!-- Shared album tag inputs (per-track fields like Title, Track #, Disc # are excluded) -->
-          <div class="space-y-3.5">
-            {@render textField('album', 'album', 'Album')}
-            {@render textField('albumArtist', 'album-artist', 'Album artist')}
-            {@render textField('artist', 'artist', 'Artist')}
-
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <div class="mb-1 flex items-center justify-between gap-2">
-                  <Label for="{uid}-year" class="text-muted-foreground text-xs font-medium">
-                    Year
-                  </Label>
-                  {#if mixed.year && values.year === ''}
-                    <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
-                  {/if}
-                </div>
-                <Input
-                  bind:ref={yearInputEl}
-                  id="{uid}-year"
-                  type="text"
-                  inputmode="numeric"
-                  placeholder={mixed.year ? 'Multiple values' : 'None'}
-                  bind:value={values.year}
-                  oninput={clearYearError}
-                  busy={saving}
-                  aria-invalid={formError?.field === 'year' || undefined}
-                  aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-                />
-              </div>
-              {@render textField('genre', 'genre', 'Genre', 'Mixed')}
-            </div>
-          </div>
-
-          {#if formError}
-            <p id="{uid}-form-error" class="text-destructive-text text-xs" role="alert">
-              {formError.message}
-            </p>
-          {/if}
-
-          <p class="text-muted-foreground pt-1 text-xs">
-            Only modified fields are updated across all {trackCount}
-            {trackCount === 1 ? 'track' : 'tracks'}. Saving locks manual approval and queues
-            re-tagging.
-          </p>
-        </div>
-
-        <div
-          class="border-separator bg-popover flex shrink-0 items-center justify-end gap-3 border-t px-6 py-4"
-        >
-          <Button
-            type="button"
-            variant="secondary"
-            onclick={requestClose}
-            disabled={saving}
-            class="rounded-lg px-4"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            busy={saving}
-            disabled={uploadingCover || !hasUnsavedChanges}
-            class="gap-1.5 rounded-full px-5"
-          >
-            {#if saving}
-              <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
-            {/if}
-            Save changes
-          </Button>
-        </div>
-      </form>
-    </DialogPrimitive.Content>
-  </DialogPrimitive.Portal>
-</DialogPrimitive.Root>
-
-<AlertDialog.Root bind:open={confirmDiscardOpen}>
-  <AlertDialog.Content onCloseAutoFocus={handleDiscardAlertCloseAutoFocus}>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Discard unsaved changes?</AlertDialog.Title>
-      <AlertDialog.Description>
-        {#if snapshotTitle}
-          You have unsaved album tag edits for {snapshotTitle}. Closing now will lose those changes.
-        {:else}
-          You have unsaved album tag edits. Closing now will lose those changes.
-        {/if}
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={handleConfirmDiscard}>
-        Discard changes
-      </AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+  {#if formError}
+    <p id="{uid}-form-error" class="text-destructive-text text-xs" role="alert">
+      {formError.message}
+    </p>
+  {/if}
+</MetadataEditDrawer>

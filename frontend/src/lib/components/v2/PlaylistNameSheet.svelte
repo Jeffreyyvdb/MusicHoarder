@@ -6,8 +6,8 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { COVER_ACCEPT_ATTR, MAX_COVER_BYTES } from './metadata-edit-helpers.ts';
 
-  const MAX_COVER_BYTES = 10 * 1024 * 1024;
   const MAX_DESCRIPTION_LENGTH = 500;
 
   // Name a playlist ("New Playlist") or edit its details ("Edit Playlist"). iOS sheet conventions,
@@ -174,7 +174,7 @@
               <input
                 bind:this={fileInput}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
+                accept={COVER_ACCEPT_ATTR}
                 class="sr-only"
                 tabindex="-1"
                 aria-label="Choose playlist cover image"
