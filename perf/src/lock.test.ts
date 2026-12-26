@@ -122,6 +122,7 @@ describe('stack lock', () => {
   test('released when the holder exits normally or on an error', async () => {
     for (const then of ['', 'throw new Error("boom")']) {
       const other = child(then);
+      await untilTaken(other);
       await other.exited;
       expect(existsSync(path)).toBe(false);
     }

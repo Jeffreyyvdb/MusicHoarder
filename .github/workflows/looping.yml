@@ -66,7 +66,6 @@ jobs:
           import json
           import os
           import sys
-          import urllib.error
           import urllib.request
 
           base_url = os.environ["LOOPING_URL"].rstrip("/")
@@ -144,11 +143,7 @@ jobs:
                   "clientInfo": {"name": "musichoarder-looping-fetch", "version": "1.0.0"},
               },
           )
-          try:
-              mcp_request("notifications/initialized", is_notification=True)
-          except urllib.error.HTTPError as exc:
-              if exc.code not in (200, 202, 204):
-                  raise
+          mcp_request("notifications/initialized", is_notification=True)
 
           # Mark report as triaging before fetching.
           call_tool("update_report", {"id": report_id, "status": "triaging"})
@@ -708,7 +703,6 @@ jobs:
           python3 - <<'PY'
           import json
           import os
-          import urllib.error
           import urllib.request
 
           base_url = os.environ["LOOPING_URL"].rstrip("/")
@@ -781,11 +775,7 @@ jobs:
                   "clientInfo": {"name": "musichoarder-looping-publish", "version": "1.0.0"},
               },
           )
-          try:
-              mcp_request("notifications/initialized", is_notification=True)
-          except urllib.error.HTTPError as exc:
-              if exc.code not in (200, 202, 204):
-                  raise
+          mcp_request("notifications/initialized", is_notification=True)
 
           args: dict = {
               "id": report_id,
@@ -825,7 +815,6 @@ jobs:
           python3 - <<'PY'
           import json
           import os
-          import urllib.error
           import urllib.request
 
           base_url = os.environ["LOOPING_URL"].rstrip("/")
@@ -891,11 +880,7 @@ jobs:
                   "clientInfo": {"name": "musichoarder-looping-reopen", "version": "1.0.0"},
               },
           )
-          try:
-              mcp_request("notifications/initialized", is_notification=True)
-          except urllib.error.HTTPError as exc:
-              if exc.code not in (200, 202, 204):
-                  raise
+          mcp_request("notifications/initialized", is_notification=True)
 
           args = {"id": os.environ["REPORT_ID"], "status": "new"}
           res = mcp_request("tools/call", {"name": "update_report", "arguments": args})
