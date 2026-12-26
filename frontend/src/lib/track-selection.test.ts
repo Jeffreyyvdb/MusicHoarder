@@ -135,7 +135,8 @@ describe('createTrackSelection', () => {
     expect(selection.handleKeydown(cmdA)).toBe(true);
     expect(cmdA.preventDefault).toHaveBeenCalled();
     expect(selection.count).toBe(MAX_TRACK_SELECTION);
-    expect(selection.allSelected).toBe(true);
+    expect(selection.atLimit).toBe(true);
+    expect(selection.allSelected).toBe(false);
     expect(announceSpy).toHaveBeenLastCalledWith(
       '1,000 tracks selected (maximum batch size).',
       expect.objectContaining({ channel: 'track-selection' })
@@ -146,6 +147,61 @@ describe('createTrackSelection', () => {
     expect(onBeforeEscapeClear).toHaveBeenCalledTimes(1);
     expect(selection.active).toBe(false);
     expect(selection.count).toBe(0);
+    expect(selection.atLimit).toBe(false);
+    expect(selection.allSelected).toBe(false);
+  });
+
+  it('distinguishes full list selection from capped selection at MAX_TRACK_SELECTION', () => {
+    vi.spyOn(liveAnnouncer, 'announce').mockImplementation(() => true);
+
+    // List smaller than MAX_TRACK_SELECTION: selectAll() sets allSelected=true, atLimit=false.
+    const smallSongs = Array.from({ length: 3 }, (_, i) => makeSong(i + 1));
+    const smallSelection = createTrackSelection({ tracks: () => smallSongs });
+    expect(smallSelection.allSelected).toBe(false);
+    expect(smallSelection.atLimit).toBe(false);
+
+    smallSelection.selectAll();
+    expect(smallSelection.count).toBe(3);
+    expect(smallSelection.allSelected).toBe(true);
+    expect(smallSelection.atLimit).toBe(false);
+
+    // List equal to MAX_TRACK_SELECTION: selectAll() sets both allSelected=true and atLimit=true.
+    const exactSongs = Array.from({ length: MAX_TRACK_SELECTION }, (_, i) => makeSong(i + 1));
+    const exactSelection = createTrackSelection({ tracks: () => exactSongs });
+    exactSelection.selectAll();
+    expect(exactSelection.count).toBe(MAX_TRACK_SELECTION);
+    expect(exactSelection.allSelected).toBe(true);
+    expect(exactSelection.atLimit).toBe(true);
+
+    // List above MAX_TRACK_SELECTION (1,500 tracks): selectAll() caps at 1,000 with allSelected=false, atLimit=true.
+    const largeSongs = Array.from({ length: 1500 }, (_, i) => makeSong(i + 1));
+    const largeSelection = createTrackSelection({ tracks: () => largeSongs });
+    largeSelection.selectAll();
+    expect(largeSelection.count).toBe(MAX_TRACK_SELECTION);
+    expect(largeSelection.atLimit).toBe(true);
+    expect(largeSelection.allSelected).toBe(false);
+    expect(largeSelection.isSelected(1000)).toBe(true);
+    expect(largeSelection.isSelected(1001)).toBe(false);
+
+    // Toggling an unselected track beyond the cap is ignored and keeps atLimit=true.
+    largeSelection.toggle(1001, 1000);
+    expect(largeSelection.count).toBe(MAX_TRACK_SELECTION);
+    expect(largeSelection.isSelected(1001)).toBe(false);
+    expect(largeSelection.atLimit).toBe(true);
+    expect(largeSelection.allSelected).toBe(false);
+
+    // Deselecting one track drops below the cap.
+    largeSelection.toggle(1, 0);
+    expect(largeSelection.count).toBe(MAX_TRACK_SELECTION - 1);
+    expect(largeSelection.atLimit).toBe(false);
+    expect(largeSelection.allSelected).toBe(false);
+
+    // Clearing resets both flags.
+    largeSelection.clear();
+    expect(largeSelection.active).toBe(false);
+    expect(largeSelection.count).toBe(0);
+    expect(largeSelection.atLimit).toBe(false);
+    expect(largeSelection.allSelected).toBe(false);
   });
 
   it('ignores Cmd+A and Escape when focus is inside a text input', () => {

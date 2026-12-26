@@ -22,9 +22,11 @@
     label: string;
     /** Opened from inside Now Playing: stacks above it (z-70) in its dark media appearance. */
     nested?: boolean;
+    /** Optional hook invoked after adding to an existing or newly created playlist succeeds. */
+    onComplete?: () => void;
   };
 
-  let { open = $bindable(false), songIds, label, nested = false }: Props = $props();
+  let { open = $bindable(false), songIds, label, nested = false, onComplete }: Props = $props();
 
   let mode = $state<'pick' | 'create'>('pick');
   let busyId = $state<number | 'new' | null>(null);
@@ -65,6 +67,7 @@
         });
       else toast.success(`Added to ${target}`);
       open = false;
+      onComplete?.();
     } catch (err) {
       toast.error('Could not add to the playlist', {
         description: err instanceof Error ? err.message : undefined
@@ -82,6 +85,7 @@
       const playlist = await playlistsStore.create(trimmed, songIds);
       toast.success(`Added to ${playlist.name}`);
       open = false;
+      onComplete?.();
     } catch (err) {
       toast.error('Could not make the playlist', {
         description: err instanceof Error ? err.message : undefined

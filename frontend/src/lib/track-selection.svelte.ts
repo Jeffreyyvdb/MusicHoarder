@@ -55,8 +55,10 @@ export interface TrackSelection {
   readonly count: number;
   /** True when explicitly in selection mode (e.g. mobile "Select" button) OR at least one track is selected. */
   readonly active: boolean;
-  /** True when the current selection contains all selectable tracks (up to `maxSelection`). */
+  /** True when every track in the current list is selected. */
   readonly allSelected: boolean;
+  /** True when the selection has reached `maxSelection`. */
+  readonly atLimit: boolean;
   /** Selected tracks in the current `tracks()` order. */
   readonly selectedSongs: readonly ApiSong[];
   /** Selected song IDs in the current `tracks()` order. */
@@ -95,11 +97,11 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
   const count = $derived(selectedSongs.length);
   const active = $derived(modeActive || count > 0);
 
+  const atLimit = $derived(count >= maxSelection);
+
   const allSelected = $derived.by(() => {
     const list = options.tracks();
-    const targetCount = Math.min(list.length, maxSelection);
-    if (targetCount === 0) return false;
-    return count >= targetCount;
+    return list.length > 0 && count >= list.length;
   });
 
   // Every change below starts from `selectedSongIds`, not `selectedIds`: a track the current search
@@ -260,6 +262,9 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     },
     get allSelected() {
       return allSelected;
+    },
+    get atLimit() {
+      return atLimit;
     },
     get selectedSongs() {
       return selectedSongs;
