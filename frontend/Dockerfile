@@ -42,8 +42,9 @@ ENV HOST=0.0.0.0
 # The /api/mh proxy holds one fetch open per audio stream, for as long as the listener takes to read
 # it. Bun's default of 256 at once is process-wide: past it every API call waits, then times out.
 ENV BUN_CONFIG_MAX_HTTP_REQUESTS=2048
-# adapter-node refuses bodies over 512K by default. A cover upload may be 10 MB, plus its form fields.
-ENV BODY_SIZE_LIMIT=11M
+# adapter-node refuses bodies over 512K by default. An uploaded song may be 300 MB
+# (MusicEnricher:MaxBrowserUploadBytes); the /api/mh proxy holds every other route to 11 MB.
+ENV BODY_SIZE_LIMIT=301M
 
 RUN apk add --no-cache curl \
     && addgroup --system --gid 1001 svelte \
