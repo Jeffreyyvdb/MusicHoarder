@@ -6,6 +6,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Artwork;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -208,35 +209,16 @@ public class AuthEndpointsTests
             Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
     }
 
-    private sealed class StubPasswordAuthService : IAuthService
+    private sealed class StubPasswordAuthService : NoOpAuthService
     {
         public UpdatePasswordResult SetResult { get; set; } = new(UpdatePasswordStatus.Succeeded);
         public RemovePasswordResult RemoveResult { get; set; } = new(RemovePasswordStatus.Succeeded);
 
-        public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
+        public override Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
             => Task.FromResult(SetResult);
-        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
-            => Task.FromResult(RemoveResult);
 
-        public Task<RequestLinkResult?> RequestLinkAsync(string email, string frontendBaseUrl, string? client, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Session?> ConsumeLinkAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Session?> StartDemoSessionAsync(string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
-        public void InvalidateSession(Guid sessionId) { }
-        public void InvalidateUser(Guid userId) { }
-        public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
-        public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => throw new NotSupportedException();
-        public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct) => throw new NotSupportedException();
-        public Task<InvitePeekResult?> PeekInviteAsync(string rawToken, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct) => throw new NotSupportedException();
-        public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<PairingExchangeResult> ExchangePairingTokenAsync(string rawToken, string? expectedOrigin, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
-        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, CancellationToken ct) => throw new NotSupportedException();
-        public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
+        public override Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
+            => Task.FromResult(RemoveResult);
     }
 
     private static DbContextOptions<MusicHoarderDbContext> Setup()

@@ -20,7 +20,7 @@ internal sealed class StubCoverThumbnailService : ICoverThumbnailService
 /// touches auth beyond the invalidation calls, which it records so a test can assert that a change
 /// to an account drops its cached session resolution.
 /// </summary>
-internal sealed class NoOpAuthService : IAuthService
+internal class NoOpAuthService : IAuthService
 {
     public Task<RequestLinkResult?> RequestLinkAsync(string email, string frontendBaseUrl, string? client, string? ip, string? userAgent, CancellationToken ct)
         => Task.FromResult<RequestLinkResult?>(null);
@@ -31,10 +31,10 @@ internal sealed class NoOpAuthService : IAuthService
     public Task<Session?> StartDemoSessionAsync(string? ip, string? userAgent, CancellationToken ct)
         => Task.FromResult<Session?>(null);
 
-    public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct)
+    public virtual Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct)
         => Task.FromResult<(Session, User)?>(null);
 
-    public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
+    public virtual Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<(Session, User)>>([]);
 
     public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => Task.CompletedTask;
@@ -47,7 +47,7 @@ internal sealed class NoOpAuthService : IAuthService
 
     public void InvalidateUser(Guid userId) => InvalidatedUsers.Add(userId);
 
-    public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
+    public virtual Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
         => Task.FromResult<InviteMintResult?>(null);
 
     public Task<InvitePeekResult?> PeekInviteAsync(string rawToken, CancellationToken ct)
@@ -65,10 +65,10 @@ internal sealed class NoOpAuthService : IAuthService
     public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
         => Task.FromResult(new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials));
 
-    public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
+    public virtual Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
         => Task.FromResult(new UpdatePasswordResult(UpdatePasswordStatus.UserUnavailable));
 
-    public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
+    public virtual Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
         => Task.FromResult(new RemovePasswordResult(RemovePasswordStatus.UserUnavailable));
 
     public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct)
