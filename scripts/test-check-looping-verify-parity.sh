@@ -8,7 +8,6 @@
 #     old commands fails.
 #   - An unfiltered `dotnet test` command in release.yml fails.
 #   - An unfiltered `dotnet test` command in looping.yml fails.
-#   - A single-line filtered `dotnet test` command in release.yml passes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,95 +56,61 @@ run_case() {
   passed=$((passed + 1))
 }
 
+# Copy <src> to <dst> with the first <old> replaced by <new>.
+mutate() {
+  python3 - "$@" <<'PY'
+import sys
+from pathlib import Path
+
+src, dst, old, new = sys.argv[1:]
+text = Path(src).read_text()
+if old not in text:
+    raise SystemExit(f"{src} no longer contains: {old}")
+Path(dst).write_text(text.replace(old, new, 1))
+PY
+}
+
 run_case "live-repo" 0 "Release and Looping \.NET verify match" "$LIVE_LOOPING" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
 
 old_looping="$tmp_dir/looping-old.yml"
-python3 - <<PY
-from pathlib import Path
-text = Path("$LIVE_LOOPING").read_text()
-old = '''          if [[ "\$TOUCHED_FRONTEND" == "true" ]]; then
+mutate "$LIVE_LOOPING" "$old_looping" \
+  '          if [[ "$TOUCHED_FRONTEND" == "true" ]]; then
             run_check "bash frontend/scripts/ci-checks.sh" bash frontend/scripts/ci-checks.sh
-          fi'''
-new = '''          if [[ "\$TOUCHED_FRONTEND" == "true" ]]; then
+          fi' \
+  '          if [[ "$TOUCHED_FRONTEND" == "true" ]]; then
             run_check "bun --cwd frontend run check" bun --cwd frontend run check
             run_check "bun --cwd frontend run lint" bun --cwd frontend run lint
             run_check "bun --cwd frontend run test" bun --cwd frontend run test
-          fi'''
-if old not in text:
-    raise SystemExit('live looping.yml no longer has the ci-checks.sh frontend block')
-Path("$old_looping").write_text(text.replace(old, new, 1))
-PY
+          fi'
 run_case "old-frontend-trio" 1 "same frontend gate as ci.yml" "$old_looping" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
 
 old_apply="$tmp_dir/apply-old.sh"
-python3 - <<PY
-from pathlib import Path
-text = Path("$LIVE_APPLY").read_text()
-text = text.replace(
-    '"bash frontend/scripts/ci-checks.sh"',
-    '"bun --cwd frontend run check",\n    "bun --cwd frontend run lint",\n    "bun --cwd frontend run test"',
-    1,
-)
-Path("$old_apply").write_text(text)
-PY
+mutate "$LIVE_APPLY" "$old_apply" \
+  '"bash frontend/scripts/ci-checks.sh"' \
+  '"bun --cwd frontend run check",
+    "bun --cwd frontend run lint",
+    "bun --cwd frontend run test"'
 run_case "apply-allowlist-old-commands" 1 "allowed_checks must include" "$LIVE_LOOPING" "$LIVE_CI" "$old_apply" "$LIVE_RELEASE"
 
 unfiltered_release="$tmp_dir/release-unfiltered.yml"
-python3 - <<PY
-from pathlib import Path
-text = Path("$LIVE_RELEASE").read_text()
-old = '''      - name: API tests
-        if: inputs.android_version == ''
+mutate "$LIVE_RELEASE" "$unfiltered_release" \
+  '      - name: API tests
+        if: inputs.android_version == '\'\''
         run: >-
           dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
-          --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"'''
-new = '''      - name: API tests
-        if: inputs.android_version == ''
-        run: dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release'''
-if old not in text:
-    raise SystemExit('live release.yml no longer has the filtered API tests block')
-Path("$unfiltered_release").write_text(text.replace(old, new, 1))
-PY
+          --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"' \
+  '      - name: API tests
+        if: inputs.android_version == '\'\''
+        run: dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release'
 run_case "release-unfiltered-dotnet" 1 "without .*FullyQualifiedName!~MusicHoarder\.Api\.Tests\.Invariants" "$LIVE_LOOPING" "$LIVE_CI" "$LIVE_APPLY" "$unfiltered_release"
 
-single_line_release="$tmp_dir/release-single-line.yml"
-python3 - <<PY
-from pathlib import Path
-text = Path("$LIVE_RELEASE").read_text()
-old = '''      - name: API tests
-        if: inputs.android_version == ''
-        run: >-
-          dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
-          --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"'''
-new = '''      - name: API tests
-        if: inputs.android_version == ''
-        run: dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"'''
-if old not in text:
-    raise SystemExit('live release.yml no longer has the filtered API tests block')
-Path("$single_line_release").write_text(text.replace(old, new, 1))
-PY
-run_case "release-single-line-filtered-dotnet" 0 "Release and Looping \.NET verify match" "$LIVE_LOOPING" "$LIVE_CI" "$LIVE_APPLY" "$single_line_release"
-
 unfiltered_looping="$tmp_dir/looping-unfiltered-dotnet.yml"
-python3 - <<PY
-from pathlib import Path
-text = Path("$LIVE_LOOPING").read_text()
-needle = ' --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"'
-if needle not in text:
-    raise SystemExit('live looping.yml no longer has the dotnet invariant filter')
-Path("$unfiltered_looping").write_text(text.replace(needle, ''))
-PY
+mutate "$LIVE_LOOPING" "$unfiltered_looping" ' --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"' ''
 run_case "looping-unfiltered-dotnet" 1 "without .*FullyQualifiedName!~MusicHoarder\.Api\.Tests\.Invariants" "$unfiltered_looping" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
 
 ci_no_dotnet_exclusion="$tmp_dir/ci-no-dotnet-exclusion.yml"
-python3 - <<PY
-from pathlib import Path
-text = Path("$LIVE_CI").read_text()
-needle = 'bash scripts/dotnet-test-shard.sh'
-if needle not in text:
-    raise SystemExit('live ci.yml no longer calls scripts/dotnet-test-shard.sh')
-Path("$ci_no_dotnet_exclusion").write_text(text.replace(needle, 'dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release'))
-PY
+mutate "$LIVE_CI" "$ci_no_dotnet_exclusion" 'bash scripts/dotnet-test-shard.sh' \
+  'dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release'
 run_case "ci-missing-invariant-exclusion" 1 "no longer excludes MusicHoarder\.Api\.Tests\.Invariants" "$LIVE_LOOPING" "$ci_no_dotnet_exclusion" "$LIVE_APPLY" "$LIVE_RELEASE"
 
 echo

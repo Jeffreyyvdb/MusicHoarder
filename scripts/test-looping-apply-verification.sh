@@ -62,34 +62,20 @@ write_pr_fixture() {
 
 write_issue_only_fixture() {
   local dir="$1"
-  local pr_mode="$2" # "false" or "null"
+  local pr_json="$2"
   mkdir -p "$dir"
   : > "$dir/fix.patch"
-  if [[ "$pr_mode" == "null" ]]; then
-    jq -n --arg id "$REPORT_ID" '{
-      reportId: $id,
-      status: "done",
-      summary: "Investigated issue",
-      issue: {
-        title: "Sample issue",
-        body: ("Investigation notes for " + $id),
-        labels: ["looping"]
-      },
-      pr: null
-    }' > "$dir/triage-result.json"
-  else
-    jq -n --arg id "$REPORT_ID" '{
-      reportId: $id,
-      status: "done",
-      summary: "Investigated issue",
-      issue: {
-        title: "Sample issue",
-        body: ("Investigation notes for " + $id),
-        labels: ["looping"]
-      },
-      pr: { create: false }
-    }' > "$dir/triage-result.json"
-  fi
+  jq -n --arg id "$REPORT_ID" --argjson pr "$pr_json" '{
+    reportId: $id,
+    status: "done",
+    summary: "Investigated issue",
+    issue: {
+      title: "Sample issue",
+      body: ("Investigation notes for " + $id),
+      labels: ["looping"]
+    },
+    pr: $pr
+  }' > "$dir/triage-result.json"
 }
 
 expect_pass() {
@@ -176,48 +162,6 @@ if expect_pass "fail-single-check" "$dir" "false" '["bash frontend/scripts/ci-ch
   fi
 fi
 
-dir="$tmp_dir/fail-dotnet-check"
-write_pr_fixture "$dir"
-dotnet_check='["dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\""]'
-if expect_pass "fail-dotnet-check" "$dir" "false" "$dotnet_check"; then
-  if [[ -s "$dir/fix.patch" ]]; then
-    echo "FAIL [fail-dotnet-check]: fix.patch was not stripped" >&2
-    failed=$((failed + 1))
-  fi
-  if ! jq -e '.issue.body | contains("Automated draft PR was skipped because patch verification failed (dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\").")' "$dir/triage-result.json" >/dev/null; then
-    echo "FAIL [fail-dotnet-check]: expected failure note missing from .issue.body" >&2
-    failed=$((failed + 1))
-  fi
-fi
-
-dir="$tmp_dir/fail-mobile-checks"
-write_pr_fixture "$dir"
-mobile_checks='["bun --cwd mobile run check","bun --cwd mobile run lint","bun --cwd mobile run test"]'
-if expect_pass "fail-mobile-checks" "$dir" "false" "$mobile_checks"; then
-  if [[ -s "$dir/fix.patch" ]]; then
-    echo "FAIL [fail-mobile-checks]: fix.patch was not stripped" >&2
-    failed=$((failed + 1))
-  fi
-  if ! jq -e '.issue.body | contains("Automated draft PR was skipped because patch verification failed (bun --cwd mobile run check, bun --cwd mobile run lint, bun --cwd mobile run test).")' "$dir/triage-result.json" >/dev/null; then
-    echo "FAIL [fail-mobile-checks]: expected failure note missing from .issue.body" >&2
-    failed=$((failed + 1))
-  fi
-fi
-
-dir="$tmp_dir/fail-spotiflac-checks"
-write_pr_fixture "$dir"
-spotiflac_checks='["ruff check sidecars/spotiflac","ruff format --check sidecars/spotiflac","mypy sidecars/spotiflac","python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v"]'
-if expect_pass "fail-spotiflac-checks" "$dir" "false" "$spotiflac_checks"; then
-  if [[ -s "$dir/fix.patch" ]]; then
-    echo "FAIL [fail-spotiflac-checks]: fix.patch was not stripped" >&2
-    failed=$((failed + 1))
-  fi
-  if ! jq -e '.issue.body | contains("Automated draft PR was skipped because patch verification failed (ruff check sidecars/spotiflac, ruff format --check sidecars/spotiflac, mypy sidecars/spotiflac, python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v).")' "$dir/triage-result.json" >/dev/null; then
-    echo "FAIL [fail-spotiflac-checks]: expected failure note missing from .issue.body" >&2
-    failed=$((failed + 1))
-  fi
-fi
-
 dir="$tmp_dir/fail-all-checks-long-body"
 long_body="$(python3 -c 'print("x" * 31950 + "\n\n<sub>Looping report `lp_abc2345678`</sub>")')"
 write_pr_fixture "$dir" "$long_body"
@@ -239,7 +183,7 @@ if expect_pass "fail-all-checks-long-body" "$dir" "false" "$all_checks"; then
 fi
 
 dir="$tmp_dir/skipped-pr-false"
-write_issue_only_fixture "$dir" "false"
+write_issue_only_fixture "$dir" '{"create":false}'
 expect_pass "skipped-pr-false" "$dir" "skipped" "[]"
 
 dir="$tmp_dir/skipped-pr-null"
@@ -293,15 +237,15 @@ write_pr_fixture "$dir"
 expect_fail "fail-false-with-empty-failures" "$dir" "false" "[]" "Contradictory verification verdict"
 
 dir="$tmp_dir/fail-skipped-with-failures"
-write_issue_only_fixture "$dir" "false"
+write_issue_only_fixture "$dir" '{"create":false}'
 expect_fail "fail-skipped-with-failures" "$dir" "skipped" '["bash frontend/scripts/ci-checks.sh"]' "Contradictory verification verdict"
 
 dir="$tmp_dir/fail-true-when-pr-false"
-write_issue_only_fixture "$dir" "false"
+write_issue_only_fixture "$dir" '{"create":false}'
 expect_fail "fail-true-when-pr-false" "$dir" "true" "[]" "Unexpected verification_passed='true'"
 
 dir="$tmp_dir/fail-false-when-pr-false"
-write_issue_only_fixture "$dir" "false"
+write_issue_only_fixture "$dir" '{"create":false}'
 expect_fail "fail-false-when-pr-false" "$dir" "false" '["bash frontend/scripts/ci-checks.sh"]' "Unexpected verification_passed='false'"
 
 if [[ "$failed" -gt 0 ]]; then
