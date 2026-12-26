@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -459,12 +458,8 @@ public class StagedSourceReleaseServiceTests
         var releaseTask = service.ReleaseAsync(WellKnownUsers.OwnerId, cts.Token);
         await probeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        var sw = Stopwatch.StartNew();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => releaseTask);
-        sw.Stop();
-
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"Expected prompt cancellation, took {sw.Elapsed}");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => releaseTask.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.True(fs.File.Exists("/downloads/a.flac"));
         Assert.True(fs.File.Exists("/downloads/b.flac"));
     }

@@ -32,8 +32,6 @@ public class QualityDossierFactoryPropertyTests
         {
             var factory = new QualityDossierFactory(new FixedResolver(), new FixedOptions(limits));
             var song = Song();
-            if (QualityGradingPrompt.SerializeDossier(factory.Build(song, [])).Length > limits.MaxDossierChars)
-                return;
 
             var changes = log.Select((c, i) => new SongMetadataChange
             {

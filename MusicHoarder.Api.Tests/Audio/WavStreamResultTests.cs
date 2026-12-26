@@ -317,6 +317,12 @@ public sealed class FfmpegFactAttribute : FactAttribute
             : "ffmpeg is not on PATH";
 }
 
+/// <summary>A test that needs Linux, reported as skipped elsewhere.</summary>
+public sealed class LinuxFactAttribute : FactAttribute
+{
+    public LinuxFactAttribute() => Skip = OperatingSystem.IsLinux() ? null : "needs Linux";
+}
+
 /// <summary><see cref="FfmpegFactAttribute"/> for a test with cases.</summary>
 public sealed class FfmpegTheoryAttribute : TheoryAttribute
 {

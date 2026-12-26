@@ -20,7 +20,7 @@ public sealed class CleanEditPostgresTests : IDisposable
     public async Task The_sweep_and_the_list_run_on_postgres()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
-        int downloaded, local;
+        int local;
         await using (var seed = database.NewContext())
         {
             var songs = new[] { Song("Stronger"), Song("Wandered To LA") };
@@ -38,7 +38,7 @@ public sealed class CleanEditPostgresTests : IDisposable
                 UpdatedAtUtc = DateTime.UtcNow,
             });
             await seed.SaveChangesAsync();
-            (downloaded, local) = (songs[0].Id, songs[1].Id);
+            local = songs[1].Id;
         }
 
         var references = new ScriptedReferences();
@@ -78,7 +78,6 @@ public sealed class CleanEditPostgresTests : IDisposable
         Assert.Equal(1, list.Counts["noReference"]);
         Assert.Equal(2, list.Eligible);
         Assert.Equal(local, Assert.Single(list.Items).SongId);
-        Assert.NotEqual(downloaded, list.Items[0].SongId);
     }
 
     private SongMetadata Song(string title)

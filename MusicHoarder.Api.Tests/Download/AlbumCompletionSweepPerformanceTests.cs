@@ -222,9 +222,7 @@ public class AlbumCompletionSweepPerformanceTests
         Assert.Equal(WishlistSourceType.LikedSongs, scoped.LinkFor(movedSong.Id)?.SourceType);
         Assert.Equal(full.LinkFor(playlistOnlySong.Id), scoped.LinkFor(playlistOnlySong.Id));
         Assert.Equal(WishlistSourceType.Playlist, scoped.LinkFor(playlistOnlySong.Id)?.SourceType);
-        Assert.Equal(
-            full.SaveDateFor(movedSong.Id, movedSong.SpotifyId, linkAdded: null),
-            scoped.SaveDateFor(movedSong.Id, movedSong.SpotifyId, linkAdded: null));
+        Assert.Equal(likedAt, scoped.SaveDateFor(movedSong.Id, "sp-moved-item", linkAdded: null));
         // Unrelated songs outside the scoped set should not be loaded.
         Assert.Null(scoped.LinkFor(unrelatedSong.Id));
     }

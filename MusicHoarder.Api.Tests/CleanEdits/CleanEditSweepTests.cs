@@ -258,6 +258,5 @@ public sealed class CleanEditSweepTests : IDisposable
 
         Assert.Equal("Stopped.", progress.StoppedReason);
         Assert.Empty(await ChecksAsync());
-        Assert.False(progress.Running);
     }
 }

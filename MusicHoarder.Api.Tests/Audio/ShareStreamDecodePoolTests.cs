@@ -74,11 +74,9 @@ public sealed class ShareStreamDecodePoolTests : IDisposable
         public override void SetLength(long value) => throw new NotSupportedException();
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task Slow_share_streams_cannot_take_the_decode_slots_of_the_owners_wav_playback()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
         // Every shared song is a file of its own: listeners of one song share its decode.

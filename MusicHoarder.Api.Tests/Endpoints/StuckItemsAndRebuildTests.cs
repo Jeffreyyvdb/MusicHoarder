@@ -84,14 +84,13 @@ public class StuckItemsAndRebuildTests
         var jobs1 = new JobManager();
         await using (var db = CreateDb(dbName))
         {
-            var result = await EnrichmentEndpoints.RebuildQuarantined(
+            await EnrichmentEndpoints.RebuildQuarantined(
                 new RebuildQuarantinedRequest([q1Id]),
                 db,
                 availability,
                 jobs1,
                 opts,
                 CancellationToken.None);
-            Assert.NotNull(result);
         }
 
         await using (var verify = CreateDb(dbName))
@@ -112,14 +111,13 @@ public class StuckItemsAndRebuildTests
         var jobs2 = new JobManager();
         await using (var db = CreateDb(dbName))
         {
-            var result = await EnrichmentEndpoints.RebuildQuarantined(
+            await EnrichmentEndpoints.RebuildQuarantined(
                 request: null,
                 db,
                 availability,
                 jobs2,
                 opts,
                 CancellationToken.None);
-            Assert.NotNull(result);
         }
 
         await using (var verify = CreateDb(dbName))

@@ -42,7 +42,6 @@ public sealed class ListeningStatsInvariantTests
     [Fact]
     public void Every_play_lands_in_exactly_its_local_day_hour_and_weekday_for_every_whole_minute_offset_within_14_hours()
     {
-        var offsets = 0;
         for (var minutes = -14 * 60; minutes <= 14 * 60; minutes++)
         {
             var offset = TimeSpan.FromMinutes(minutes);
@@ -70,16 +69,13 @@ public sealed class ListeningStatsInvariantTests
             Assert.True(stats.Totals.Streams == plays.Count && stats.Clock.Sum() == plays.Count
                 && stats.Weekdays.Sum() == plays.Count && stats.Days.Sum(d => d.Streams) == plays.Count,
                 $"{what}: totals disagree");
-            offsets++;
         }
-        Assert.Equal(1681, offsets);
     }
 
     [Fact]
     public void The_facts_agree_with_the_buckets_for_every_subset_of_eight_days_and_every_quarter_hour_offset()
     {
         var anchors = Enumerable.Range(0, 8).Select(i => Now.Date.AddDays(-9 + i).AddHours(23).AddMinutes(30)).ToArray();
-        var checkedSets = 0;
         for (var offsetQuarter = -56; offsetQuarter <= 56; offsetQuarter += 7)
         {
             var offset = TimeSpan.FromMinutes(offsetQuarter * 15);
@@ -103,7 +99,6 @@ public sealed class ListeningStatsInvariantTests
                         && f.NightOwlShare is null && f.PeakHour is null && stats.Totals == new ListeningTotals(0, 0, 0, 0, 0)
                         && stats.Clock.All(c => c == 0) && stats.Weekdays.All(c => c == 0) && stats.Days.Count == 0,
                         $"{what}: empty input is not all zeros");
-                    checkedSets++;
                     continue;
                 }
 
@@ -117,10 +112,8 @@ public sealed class ListeningStatsInvariantTests
                 Assert.True(f.CurrentStreakDays == CurrentRun(stats.Days.Select(d => Day(d.Date)).ToHashSet(), localToday),
                     $"{what}: current streak {f.CurrentStreakDays}");
                 Assert.True(stats.TopTracks.Sum(t => t.Streams) == plays.Count, $"{what}: top tracks lose streams with two songs");
-                checkedSets++;
             }
         }
-        Assert.Equal(17 * 256, checkedSets);
     }
 
     private static DateTime Day(string key) => DateTime.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture);

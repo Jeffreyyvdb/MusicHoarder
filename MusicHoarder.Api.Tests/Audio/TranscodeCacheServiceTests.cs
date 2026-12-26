@@ -141,12 +141,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.Contains("mp3", mp3Args);
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task Transcode_caches_result_and_repeat_request_spawns_zero_ffmpeg_processes()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var source = Path.Combine(_root.FullName, "track.flac");
         await File.WriteAllBytesAsync(source, new byte[1024]);
 
@@ -174,12 +171,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.Single(lines);
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task StreamSongFileAsync_serves_200_and_206_range_headers_for_aac_transcode()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var source = Path.Combine(_root.FullName, "album-track.flac");
         await File.WriteAllBytesAsync(source, new byte[2048]);
 
@@ -214,12 +208,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.Equal("ABCDEFGHIJ"u8.ToArray(), body);
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task StreamSongFileAsync_skips_transcoding_when_lossy_source_is_at_or_below_requested_bitrate()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var source = Path.Combine(_root.FullName, "small.mp3");
         var originalBytes = "ORIGINAL-MP3-BYTES"u8.ToArray();
         await File.WriteAllBytesAsync(source, originalBytes);
@@ -242,12 +233,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.False(File.Exists(countFile));
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task A_transcode_slower_than_the_wait_answers_busy_and_is_there_for_the_next_request()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var source = Path.Combine(_root.FullName, "long.flac");
         await File.WriteAllBytesAsync(source, [1, 2, 3]);
         var releaseFile = Path.Combine(_root.FullName, "release-long");
@@ -268,12 +256,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.Equal(TranscodeOutcome.Ok, next.Outcome);
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task Saturated_transcode_pool_returns_503_with_RetryAfter()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var source1 = Path.Combine(_root.FullName, "slow1.flac");
         var source2 = Path.Combine(_root.FullName, "slow2.flac");
         await File.WriteAllBytesAsync(source1, [1, 2, 3]);
@@ -314,12 +299,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         }
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task Lru_eviction_removes_least_recently_used_entries_when_over_budget()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var s1 = Path.Combine(_root.FullName, "t1.flac");
         var s2 = Path.Combine(_root.FullName, "t2.flac");
         var s3 = Path.Combine(_root.FullName, "t3.flac");
@@ -349,12 +331,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.False(File.Exists(r2.FilePath));
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task GetOrTranscodeAsync_releases_slot_and_returns_before_slow_eviction_completes()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var s1 = Path.Combine(_root.FullName, "slot-1.flac");
         var s2 = Path.Combine(_root.FullName, "slot-2.flac");
         await File.WriteAllBytesAsync(s1, [1]);
@@ -397,12 +376,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         await service.WaitForEvictionAsync().WaitAsync(TimeSpan.FromSeconds(5));
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task Writes_during_active_eviction_coalesce_into_one_follow_up_pass_within_budget()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var s1 = Path.Combine(_root.FullName, "coalesce-1.flac");
         var s2 = Path.Combine(_root.FullName, "coalesce-2.flac");
         var s3 = Path.Combine(_root.FullName, "coalesce-3.flac");
@@ -457,12 +433,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.True(totalBytes <= 220, $"Expected cache bytes <= 220, got {totalBytes}");
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task Cache_hits_within_throttle_window_do_not_repeatedly_mutate_LastWriteTimeUtc()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var source = Path.Combine(_root.FullName, "seek-track.flac");
         await File.WriteAllBytesAsync(source, [1, 2, 3, 4]);
 
@@ -515,12 +488,9 @@ public sealed class TranscodeCacheServiceTests : IDisposable
             Assert.Empty(Directory.EnumerateFiles(_cacheDir, "*", SearchOption.AllDirectories));
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task StreamSharedSong_accepts_format_and_bitrate_and_uses_share_pool()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var audio = Path.Combine(_root.FullName, "shared.flac");
         await File.WriteAllBytesAsync(audio, [1, 2, 3, 4]);
 

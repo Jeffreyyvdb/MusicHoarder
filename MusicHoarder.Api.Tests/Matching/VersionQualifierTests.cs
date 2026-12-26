@@ -15,9 +15,7 @@ public class VersionQualifierTests
     [InlineData("Plain Studio Song", VersionQualifiers.None)]
     public void Detect_Title_FindsQualifier(string title, VersionQualifiers expected)
     {
-        Assert.Equal(expected, VersionQualifier.Detect(title) & expected);
-        if (expected == VersionQualifiers.None)
-            Assert.Equal(VersionQualifiers.None, VersionQualifier.Detect(title) & VersionQualifier.StrongMask);
+        Assert.Equal(expected, VersionQualifier.Detect(title));
     }
 
     [Fact]

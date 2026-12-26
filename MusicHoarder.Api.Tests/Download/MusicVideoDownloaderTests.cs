@@ -52,11 +52,7 @@ public class MusicVideoDownloaderTests
     {
         // Regression: yt-dlp's `ytsearch:` prefix sends YouTube's "Type → Video" filter, whose
         // ranking dropped GBNGA "2026" out of the top 20 while the results page had it at rank 1.
-        var url = MusicVideoDownloader.BuildSearchUrl(terms);
-
-        Assert.Equal(expected, url);
-        Assert.DoesNotContain("ytsearch", url);
-        Assert.DoesNotContain("official", url); // no "official video" suffix baked into the query
+        Assert.Equal(expected, MusicVideoDownloader.BuildSearchUrl(terms));
     }
 
     [Fact]
