@@ -797,11 +797,12 @@ describe('surviving a reload', () => {
       frames.draw(ms);
       vi.advanceTimersByTime(100);
     }
-    // The queue with the first write, then the position every five seconds, by itself.
+    // The queue with the first write (windowed to MAX_PERSISTED_QUEUE), then the position every five seconds, by itself.
     expect(writes).toEqual([QUEUE_ENTRY, ...Array(6).fill(SMALL_ENTRY)]);
-    expect(stored.get(QUEUE_ENTRY)!.length).toBeGreaterThan(500_000);
+    expect(stored.get(QUEUE_ENTRY)!.length).toBeGreaterThan(50_000);
+    expect(stored.get(QUEUE_ENTRY)!.length).toBeLessThan(200_000);
     expect(stored.get(SMALL_ENTRY)!.length).toBeLessThan(400);
-    expect(smallEntry()).toMatchObject({ queueIndex: 4, position: 30 });
+    expect(smallEntry()).toMatchObject({ queueIndex: 4, queueLength: 1_000, position: 30 });
   });
 
   it('does not write on the first frame of a track: only once it has played for five seconds', async () => {
@@ -907,7 +908,7 @@ describe('surviving a reload', () => {
     expect(writes).toEqual([]);
   });
 
-  it('brings back exactly what was playing: a library-sized queue in its order, the song, the second, the station', async () => {
+  it('brings back what was playing: a windowed slice of a library-sized queue in its order, the song, the second, the station', async () => {
     // Shuffled, as a queue is: the order is the queue's own, not the library's.
     const queue = Array.from({ length: 10_000 }, (_, i) => song(((i * 7919) % 10_000) + 1, 'opus'));
     const first = await boot();
@@ -916,10 +917,11 @@ describe('surviving a reload', () => {
     first.audio.currentTime = 83.5;
 
     const { playerStore, localPlayback, audio } = await reload();
+    const expectedWindow = queue.slice(1234 - 50, 1234 - 50 + 1_000);
     expect(localPlayback.state()).toMatchObject({
       song: queue[1234],
-      queue: queue.map((s) => s.id),
-      queueIndex: 1234,
+      queue: expectedWindow.map((s) => s.id),
+      queueIndex: 50,
       radioSeedId: queue[1234].id
     });
     expect(playerStore.currentSong).toEqual(queue[1234]);
@@ -1430,5 +1432,42 @@ describe('the queue', () => {
     expect(playerStore.restoreRemovedFromQueue(removedQueued!)).toBe(true);
     expect(upNextIds(playerStore)).toEqual([11, 4, 5]);
     expect(playerStore.upNextAdded).toBe(1);
+  });
+
+  it('bounded upNextSlice/repeatLoopSlice and localPlayback.state() match full queue semantics on large queues', async () => {
+    const { playerStore, localPlayback } = await import('./player.svelte');
+    const big = Array.from({ length: 2_000 }, (_, i) => song(i + 1));
+
+    await playerStore.startQueue(big, 600);
+    playerStore.cycleRepeat();
+    expect(playerStore.repeat).toBe('all');
+
+    expect(playerStore.upNextLength).toBe(1_399);
+    expect(playerStore.upNextSlice(5).map((s) => s.id)).toEqual([602, 603, 604, 605, 606]);
+    expect(playerStore.upNextSlice(0)).toEqual([]);
+    expect(playerStore.repeatLoopLength).toBe(600);
+    expect(playerStore.repeatLoopSlice(3).map((s) => s.id)).toEqual([1, 2, 3]);
+    expect(playerStore.repeatLoopSlice(0)).toEqual([]);
+
+    const state = localPlayback.state()!;
+    expect(state.queue).toHaveLength(1_000);
+    expect(state.queueIndex).toBe(50);
+    expect(state.queue[state.queueIndex]).toBe(601);
+    expect(state.queue[0]).toBe(551);
+
+    // A failed pre-flight far ahead of currentSong still windows around currentSong rather than
+    // collapsing the Connect queue to [currentSong.id].
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 404 }))
+    );
+    playerStore.skipToInQueue(200);
+    await vi.waitFor(() => expect(localPlayback.loading()).toBeNull());
+    const afterFailedPick = localPlayback.state()!;
+    expect(afterFailedPick.song.id).toBe(601);
+    expect(afterFailedPick.queue).toHaveLength(1_000);
+    expect(afterFailedPick.queueIndex).toBe(50);
+    expect(afterFailedPick.queue[afterFailedPick.queueIndex]).toBe(601);
+    expect(afterFailedPick.queue[0]).toBe(551);
   });
 });

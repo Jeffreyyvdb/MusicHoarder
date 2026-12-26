@@ -111,6 +111,104 @@ internal static class MusicBrainzResponseMapper
             Tracks: tracks);
     }
 
+    /// <summary>
+    /// Flattens every recording on a release detail response into full <see cref="MusicBrainzRecording"/>
+    /// candidates carrying release-group, label, ISRC, genre, and artist-credit metadata so sibling tracks
+    /// on the same album can match locally without a per-track MusicBrainz recording search.
+    /// </summary>
+    internal static IReadOnlyList<MusicBrainzRecording> MapReleaseRecordings(MusicBrainzReleaseDetailDto r)
+    {
+        var media = r.Media ?? [];
+        if (media.Count == 0)
+            return [];
+
+        var releaseGroup = r.ReleaseGroup;
+        var primaryType = string.IsNullOrWhiteSpace(releaseGroup?.PrimaryType)
+            ? null
+            : releaseGroup!.PrimaryType!.ToLowerInvariant();
+        var secondaryTypes = releaseGroup?.SecondaryTypes?
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t!.ToLowerInvariant())
+            .ToList() ?? [];
+        var releaseTypes = primaryType is null
+            ? MultiValue.Join(secondaryTypes)
+            : MultiValue.Join(new[] { primaryType }.Concat(secondaryTypes));
+
+        var totalDiscs = media.Count;
+        var totalTracks = media.Sum(m => m.TrackCount ?? (m.Tracks?.Count ?? 0)) is var sum && sum > 0
+            ? sum
+            : (int?)null;
+
+        var year = ReleaseDateParser.ParseYear(r.Date);
+        var releaseDate = ReleaseDateParser.Normalize(r.Date);
+        var originalReleaseDate = ReleaseDateParser.Normalize(releaseGroup?.FirstReleaseDate);
+        var labelInfo = r.LabelInfo?.FirstOrDefault(li => !string.IsNullOrWhiteSpace(li.Label?.Name));
+        var catalogNumber = r.LabelInfo?
+            .Select(li => li.CatalogNumber)
+            .FirstOrDefault(c => !string.IsNullOrWhiteSpace(c));
+        var releaseGroupGenre = BuildGenre(releaseGroup?.Genres)
+            ?? BuildGenre(releaseGroup?.Tags?.Where(t => t.Name is not null && KnownGenres.Contains(t.Name)).ToList());
+        var releaseGenre = releaseGroupGenre
+            ?? BuildGenre(r.Genres)
+            ?? BuildGenre(r.Tags?.Where(t => t.Name is not null && KnownGenres.Contains(t.Name)).ToList());
+        var releaseId = string.IsNullOrWhiteSpace(r.Id) ? null : r.Id;
+        var barcode = string.IsNullOrWhiteSpace(r.Barcode) ? null : r.Barcode;
+        var isCompilation = secondaryTypes.Contains("compilation");
+
+        var recordings = new List<MusicBrainzRecording>();
+        foreach (var medium in media)
+        {
+            if (medium.Tracks is null)
+                continue;
+            foreach (var track in medium.Tracks)
+            {
+                var rec = track.Recording;
+                if (rec is null || string.IsNullOrWhiteSpace(rec.Id))
+                    continue;
+
+                var credit = rec.ArtistCredit is { Count: > 0 } ? rec.ArtistCredit
+                    : track.ArtistCredit is { Count: > 0 } ? track.ArtistCredit
+                    : r.ArtistCredit;
+
+                var genre = BuildGenre(rec.Genres)
+                    ?? BuildGenre(rec.Tags?.Where(t => t.Name is not null && KnownGenres.Contains(t.Name)).ToList())
+                    ?? releaseGenre;
+
+                recordings.Add(new MusicBrainzRecording(
+                    Id: rec.Id!,
+                    Title: rec.Title ?? track.Title ?? string.Empty,
+                    Artist: BuildArtistCredit(credit),
+                    AlbumArtist: BuildLeadArtist(credit),
+                    ReleaseId: releaseId,
+                    ReleaseTitle: r.Title,
+                    Year: year,
+                    Isrc: rec.Isrcs is { Count: > 0 } ? rec.Isrcs[0] : null,
+                    LengthMs: rec.Length ?? track.Length,
+                    Score: 100,
+                    CandidateCount: 1,
+                    Artists: BuildDiscreteArtists(credit),
+                    ArtistMusicBrainzIds: BuildArtistIds(credit),
+                    AlbumArtistMusicBrainzId: credit is { Count: > 0 } ? credit[0].Artist?.Id : null,
+                    ReleaseGroupId: releaseGroup?.Id,
+                    ReleaseTypePrimary: primaryType,
+                    ReleaseTypes: releaseTypes,
+                    IsCompilation: isCompilation,
+                    TotalDiscs: totalDiscs,
+                    TotalTracks: totalTracks,
+                    Genre: genre,
+                    ReleaseDate: releaseDate,
+                    OriginalReleaseDate: originalReleaseDate,
+                    Label: labelInfo?.Label?.Name,
+                    CatalogNumber: string.IsNullOrWhiteSpace(catalogNumber) ? null : catalogNumber,
+                    Barcode: barcode,
+                    ArtistSort: BuildArtistSortCredit(credit),
+                    AlbumArtistSort: credit is { Count: > 0 } ? credit[0].Artist?.SortName.TrimToNull() : null));
+            }
+        }
+
+        return recordings;
+    }
+
     internal static IReadOnlyList<MusicBrainzReleaseSearchResult> MapReleaseSearchResults(
         List<MusicBrainzReleaseSearchItemDto>? releases)
     {

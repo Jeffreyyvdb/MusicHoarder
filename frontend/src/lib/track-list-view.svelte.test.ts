@@ -715,4 +715,51 @@ describe('text and null-last sorting', () => {
     });
     cleanup();
   });
+
+  it('preserves exact sort order across search queries and chip toggles without re-sorting filtered rows', () => {
+    const cleanup = $effect.root(() => {
+      const rows = [
+        song(1, { title: 'Charlie', artist: 'B', extension: '.flac', originKind: 'Scanned' }),
+        song(2, { title: 'Alpha', artist: 'A', extension: '.mp3', originKind: 'Scanned' }),
+        song(3, { title: 'Bravo', artist: 'A', extension: '.flac', originKind: 'Downloaded' }),
+        song(4, { title: 'Alpha', artist: 'C', extension: '.flac', originKind: 'Scanned' })
+      ];
+      let query = $state('');
+      let chips = $state<ChipKey[]>([]);
+      const v = createTrackListView({
+        songs: () => rows,
+        searchQuery: () => query,
+        chips: () => chips,
+        onChipsChange: (next) => {
+          chips = next;
+        },
+        initialSortKey: 'title'
+      });
+
+      // Default desc by title -> Charlie (1), Bravo (3), Alpha (2), Alpha (4) (stable tie order)
+      expect(v.sorted.map((s) => s.id)).toEqual([1, 3, 2, 4]);
+
+      // Toggle to asc -> Alpha (2), Alpha (4), Bravo (3), Charlie (1)
+      v.toggleSort('title');
+      flushSync();
+      expect(v.sorted.map((s) => s.id)).toEqual([2, 4, 3, 1]);
+
+      // Apply lossless chip -> keeps exact sorted subsequence [4, 3, 1]
+      v.toggleChip('lossless');
+      flushSync();
+      expect(v.sorted.map((s) => s.id)).toEqual([4, 3, 1]);
+
+      // Narrow with search query -> keeps exact sorted subsequence [4]
+      query = 'alpha';
+      flushSync();
+      expect(v.sorted.map((s) => s.id)).toEqual([4]);
+
+      // Clear chip and search -> returns full sorted order [2, 4, 3, 1]
+      v.toggleChip('lossless');
+      query = '';
+      flushSync();
+      expect(v.sorted.map((s) => s.id)).toEqual([2, 4, 3, 1]);
+    });
+    cleanup();
+  });
 });

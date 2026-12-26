@@ -41,16 +41,18 @@
   });
   const stage = $derived<Stage>(showQueue && queueAvailable ? 'queue' : null);
 
-  const queuePreview = $derived(
-    buildQueuePreview({
-      enabled: isLoaded && queueAvailable,
+  const queuePreview = $derived.by(() => {
+    const enabled = isLoaded && queueAvailable;
+    const previewLimit = wide.current ? 5 : 3;
+    return buildQueuePreview({
+      enabled,
       wide: wide.current,
-      upNext: playerStore.upNext,
-      repeatLoop: playerStore.repeatLoop,
+      upNext: enabled ? playerStore.upNextSlice(previewLimit) : [],
+      repeatLoop: enabled ? playerStore.repeatLoopSlice(previewLimit) : [],
       onSelect: (index) => playerStore.skipToInQueue(index),
       onSelectRepeatLoop: (index) => playerStore.skipToRepeatLoop(index)
-    })
-  );
+    });
+  });
 
   const track = $derived(catalogAdds.track(song.catalogId));
   const addLabel = $derived(track ? catalogAdds.labelOf(track) : null);

@@ -355,7 +355,7 @@ public class FingerprintBackgroundService(
     internal static IQueryable<SongMetadata> WherePending(IQueryable<SongMetadata> songs) =>
         songs
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
-            .Where(s => s.Fingerprint == null || s.Fingerprint == string.Empty)
+            .Where(s => !s.HasFingerprint)
             .Where(s => s.FingerprintError == null
                 || s.FingerprintFailedFileSizeBytes != s.FileSizeBytes
                 || s.FingerprintFailedLastModifiedUtc != s.LastModifiedUtc);

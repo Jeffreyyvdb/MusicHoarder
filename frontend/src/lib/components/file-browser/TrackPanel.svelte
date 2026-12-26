@@ -529,17 +529,19 @@
     return null;
   });
 
-  const queuePreview = $derived(
-    buildQueuePreview({
-      enabled: isCurrentlyLoaded && queueAvailable,
+  const queuePreview = $derived.by(() => {
+    const enabled = isCurrentlyLoaded && queueAvailable;
+    const previewLimit = wide.current ? 5 : 3;
+    return buildQueuePreview({
+      enabled,
       wide: wide.current,
-      upNext: playerStore.upNext,
-      repeatLoop: playerStore.repeatLoop,
+      upNext: enabled ? playerStore.upNextSlice(previewLimit) : [],
+      repeatLoop: enabled ? playerStore.repeatLoopSlice(previewLimit) : [],
       durationOf: (id) => songsStore.songsById.get(id)?.durationSeconds,
       onSelect: (index) => playerStore.skipToInQueue(index),
       onSelectRepeatLoop: (index) => playerStore.skipToRepeatLoop(index)
-    })
-  );
+    });
+  });
 </script>
 
 <!-- `relative z-10` on the top bar's controls: the grabber's 44pt hit strip reaches down into the
