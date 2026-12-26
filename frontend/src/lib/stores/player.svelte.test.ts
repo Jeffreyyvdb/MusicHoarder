@@ -1419,5 +1419,20 @@ describe('the queue', () => {
     expect(state.queueIndex).toBe(50);
     expect(state.queue[state.queueIndex]).toBe(601);
     expect(state.queue[0]).toBe(551);
+
+    // A failed pre-flight far ahead of currentSong still windows around currentSong rather than
+    // collapsing the Connect queue to [currentSong.id].
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 404 }))
+    );
+    playerStore.skipToInQueue(200);
+    await vi.waitFor(() => expect(localPlayback.loading()).toBeNull());
+    const afterFailedPick = localPlayback.state()!;
+    expect(afterFailedPick.song.id).toBe(601);
+    expect(afterFailedPick.queue).toHaveLength(1_000);
+    expect(afterFailedPick.queueIndex).toBe(50);
+    expect(afterFailedPick.queue[afterFailedPick.queueIndex]).toBe(601);
+    expect(afterFailedPick.queue[0]).toBe(551);
   });
 });

@@ -2087,8 +2087,7 @@ function dropPendingLoad() {
       cuePaused(el, pick);
       return;
     }
-    const ids = queue.map((s) => s.id);
-    const at = currentSong ? indexNear(ids, currentSong.id, queueIndex) : -1;
+    const at = currentSong ? songIndexNear(queue, currentSong.id, queueIndex) : -1;
     if (at >= 0 && at !== queueIndex) {
       queueIndex = at;
       refreshActionHandlers();
@@ -3633,15 +3632,18 @@ function localState(): LocalPlaybackState | null {
     const loading = pendingPick() !== null;
     const song = loading || !currentSong ? item : currentSong;
     if (!song) return null;
-    const windowed = localLibraryQueueIds(queue, queueIndex);
-    let ids = windowed.ids;
-    let index = windowed.index;
+    let ids: number[];
+    let index: number;
     if (song.id !== item?.id) {
-      index = indexNear(ids, song.id, index);
-      if (index < 0) {
+      const actualAt = isCatalogSong(song) ? -1 : songIndexNear(queue, song.id, queueIndex, true);
+      if (actualAt >= 0) {
+        ({ ids, index } = localLibraryQueueIds(queue, actualAt));
+      } else {
         ids = librarySongIds([song]);
         index = 0;
       }
+    } else {
+      ({ ids, index } = localLibraryQueueIds(queue, queueIndex));
     }
     // Until the new track is on the element, its position is 0 and its length unknown.
     const loaded = !loading && currentSong?.id === song.id;
@@ -3700,10 +3702,20 @@ function localLibraryQueueIds(
   return { ids, index };
 }
 
-/** Where `id` sits in `ids`: the nearest occurrence at or before `from`, else the first after it. */
-function indexNear(ids: readonly number[], id: number, from: number): number {
-  for (let i = Math.min(from, ids.length - 1); i >= 0; i--) if (ids[i] === id) return i;
-  return ids.indexOf(id);
+/** Where song `id` sits in `songs`: the nearest occurrence at or before `from`, else the first after it. */
+function songIndexNear(
+  songs: readonly PlayerSong[],
+  id: number,
+  from: number,
+  libraryOnly = false
+): number {
+  for (let i = Math.min(from, songs.length - 1); i >= 0; i--) {
+    if ((!libraryOnly || !isCatalogSong(songs[i])) && songs[i].id === id) return i;
+  }
+  for (let i = Math.max(0, from + 1); i < songs.length; i++) {
+    if ((!libraryOnly || !isCatalogSong(songs[i])) && songs[i].id === id) return i;
+  }
+  return -1;
 }
 
 /**
