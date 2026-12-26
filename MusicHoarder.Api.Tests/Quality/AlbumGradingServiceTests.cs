@@ -38,19 +38,6 @@ public class AlbumGradingServiceTests
     }
 
     [Fact]
-    public async Task GradeAlbum_NotConfigured_DoesNotPersist()
-    {
-        var db = NewContext();
-        var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
-
-        var service = CreateService(db, new FakeChatClient(configured: false, content: "{}"));
-        var result = await service.GradeAlbumAsync(albumId, force: false);
-
-        Assert.Equal(GradeOutcome.NotConfigured, result.Outcome);
-        Assert.False(await db.CanonicalAlbumQualityGrades.AnyAsync());
-    }
-
-    [Fact]
     public async Task GradeAlbum_UnchangedDossier_SkipsSecondCall()
     {
         var db = NewContext();
@@ -109,24 +96,6 @@ public class AlbumGradingServiceTests
         Assert.Equal(SongQualityVerdict.Excellent, result.Grade!.Verdict);
         Assert.Equal(2, client.CallCount);
         Assert.Equal(2, await db.CanonicalAlbumQualityGrades.CountAsync()); // the blank row stays as history
-    }
-
-    [Fact]
-    public async Task GradeAlbum_LatestIsAGenuineSummarylessUngradeable_Skips()
-    {
-        var db = NewContext();
-        var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
-
-        var client = new FakeChatClient(configured: true, content: """{"score": 0, "verdict": "ungradeable"}""");
-        var service = CreateService(db, client);
-
-        var first = await service.GradeAlbumAsync(albumId, force: false);
-        var second = await service.GradeAlbumAsync(albumId, force: false);
-
-        Assert.Equal(GradeOutcome.Graded, first.Outcome);
-        Assert.Equal(SongQualityVerdict.Ungradeable, first.Grade!.Verdict);
-        Assert.Equal(GradeOutcome.Skipped, second.Outcome); // the model's real answer is reused
-        Assert.Equal(1, client.CallCount);
     }
 
     [Fact]

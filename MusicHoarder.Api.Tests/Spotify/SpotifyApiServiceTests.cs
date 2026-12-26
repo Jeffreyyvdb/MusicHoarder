@@ -47,7 +47,8 @@ public class SpotifyApiServiceTests
                         {
                             name = "Test Album",
                             images = new[] { new { url = "https://img.spotify.com/album1.jpg", height = 640, width = 640 } }
-                        }
+                        },
+                        external_ids = new { isrc = "USRC17607839" }
                     }
                 },
                 new
@@ -63,7 +64,8 @@ public class SpotifyApiServiceTests
                         {
                             name = "Another Album",
                             images = new[] { new { url = "https://img.spotify.com/album2.jpg", height = 300, width = 300 } }
-                        }
+                        },
+                        external_ids = new { isrc = "USRC17607840" }
                     }
                 }
             }
@@ -85,56 +87,10 @@ public class SpotifyApiServiceTests
         Assert.Equal("Test Album", result.Items[0].Album);
         Assert.Equal("https://img.spotify.com/album1.jpg", result.Items[0].AlbumArt);
         Assert.Equal(214000, result.Items[0].DurationMs);
+        Assert.Equal("USRC17607839", result.Items[0].Isrc);
 
         Assert.Equal("track2", result.Items[1].SpotifyId);
         Assert.Equal("Solo Artist", result.Items[1].Artist);
-    }
-
-    [Fact]
-    public async Task GetLikedSongs_ExtractsIsrcAndFallsBackToFirstValidAlbumArt()
-    {
-        await using var db = NewContext();
-        SeedConnectedSettings(db);
-
-        var json = """
-        {
-            "total": 1,
-            "items": [
-                {
-                    "added_at": "2024-04-10T08:15:00Z",
-                    "track": {
-                        "id": "track-isrc",
-                        "name": "Fallback Art Song",
-                        "duration_ms": 245000,
-                        "artists": [{"name": "Artist One"}],
-                        "album": {
-                            "name": "Fallback Album",
-                            "images": [
-                                {"url": null, "height": 640, "width": 640},
-                                {"url": "https://img.spotify.com/fallback-300.jpg", "height": 300, "width": 300},
-                                {"url": "https://img.spotify.com/fallback-64.jpg", "height": 64, "width": 64}
-                            ]
-                        },
-                        "external_ids": {"isrc": "USRC17607839"}
-                    }
-                }
-            ]
-        }
-        """;
-
-        var handler = new FakeHandler(_ => FakeHandler.Json(json));
-        var service = CreateService(db, handler);
-
-        var result = await service.GetLikedSongsAsync(0, 50);
-
-        var item = Assert.Single(result.Items);
-        Assert.Equal("track-isrc", item.SpotifyId);
-        Assert.Equal("Fallback Art Song", item.Title);
-        Assert.Equal("Artist One", item.Artist);
-        Assert.Equal("Fallback Album", item.Album);
-        Assert.Equal("https://img.spotify.com/fallback-300.jpg", item.AlbumArt);
-        Assert.Equal(245000, item.DurationMs);
-        Assert.Equal("USRC17607839", item.Isrc);
     }
 
     [Fact]

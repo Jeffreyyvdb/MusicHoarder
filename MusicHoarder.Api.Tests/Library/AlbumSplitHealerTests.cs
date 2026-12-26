@@ -387,42 +387,6 @@ public class AlbumSplitHealerTests
         Assert.Equal(2, await db.Songs.CountAsync(s => s.AlbumArtist == "Lauryn Hill"));
     }
 
-    [Fact]
-    public async Task HealAsync_ContendedAlbumArtist_FreezesToOrdinalLowestInsteadOfFlipping()
-    {
-        await using var db = NewContext();
-        // A canonical row would push these tracks' album-artist to the longer "…, The Alchemist"
-        // spelling. But the heal log already records BOTH spellings (a prior flip), so that axis is
-        // contended: the anti-oscillation guard must freeze it to the ordinal-lowest spelling
-        // ("Domo Genesis") and leave the already-frozen rows untouched instead of flipping them again.
-        var albumKey = TitleNormalizer.NormalizeForSearch("No Idols");
-        db.CanonicalAlbums.Add(new CanonicalAlbum
-        {
-            ArtistKey = AlbumGroupKey.ComputeArtistKey("Domo Genesis"),
-            AlbumKey = albumKey,
-            DisplayTitle = "No Idols",
-            DisplayArtist = "Domo Genesis, The Alchemist",
-            Year = 2023,
-            Status = CanonicalAlbumStatus.Fetched,
-        });
-        var s1 = NoIdolsSong("/n1.opus", "Fuck Everybody Else", 1, "Domo Genesis");
-        var s2 = NoIdolsSong("/n2.opus", "All Alone", 2, "Domo Genesis");
-        db.Songs.AddRange(s1, s2);
-        await db.SaveChangesAsync();
-        // Prior heal history: this album-artist has already been written both ways.
-        foreach (var id in new[] { s1.Id, s2.Id })
-        {
-            SeedHealChange(db, id, "Domo Genesis, The Alchemist", "Domo Genesis");
-            SeedHealChange(db, id, "Domo Genesis", "Domo Genesis, The Alchemist");
-        }
-        await db.SaveChangesAsync();
-
-        var result = await Healer(db).HealAsync();
-
-        Assert.Equal(new AlbumSplitHealResult(0, 0, 0), result);
-        Assert.All(await db.Songs.ToListAsync(), s => Assert.Equal("Domo Genesis", s.AlbumArtist));
-    }
-
     [Theory]
     [InlineData("Juice WRLD")]
     [InlineData("Halsey")]
@@ -711,7 +675,7 @@ public class AlbumSplitHealerTests
     [Fact]
     public async Task HealAsync_OscillationFreeze_IgnoresNamesOfAnotherArtist()
     {
-        // The contended-spelling setup, plus a stranger's name in the log from a wrong row. It sorts first
+        // Both spellings are already in the heal log, plus a stranger's name from a wrong row. It sorts first
         // ("2" < "D"), and letting it compete would freeze the album onto it.
         await using var db = NewContext();
         AddCanonical(db, "Domo Genesis", "No Idols", "No Idols", "Domo Genesis, The Alchemist");
@@ -727,7 +691,7 @@ public class AlbumSplitHealerTests
         }
         await db.SaveChangesAsync();
 
-        await Healer(db).HealAsync();
+        Assert.Equal(new AlbumSplitHealResult(0, 0, 0), await Healer(db).HealAsync());
 
         Assert.All(await db.Songs.ToListAsync(), s => Assert.Equal("Domo Genesis", s.AlbumArtist));
     }

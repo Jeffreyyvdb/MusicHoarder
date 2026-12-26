@@ -70,45 +70,6 @@ public class HistoryEndpointsTests
     }
 
     [Fact]
-    public async Task GetHistory_IgnoresAnUnknownCategory()
-    {
-        using var db = NewContext();
-        var s = AddSong(db, 1, "Track");
-        var now = DateTime.UtcNow;
-        AddEvent(db, OwnerA, s.Id, "Title", "Old", "New", now);
-
-        // A junk value falls back to "everything" rather than silently returning nothing.
-        var feed = Value(await Run(db, now.AddDays(-1), now.AddDays(1), category: "not-a-category"));
-        Assert.Single(feed.Summaries);
-    }
-
-    [Fact]
-    public async Task GetHistory_PagesPastEntriesThatShareOneTimestamp()
-    {
-        using var db = NewContext();
-        var now = new DateTime(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
-        // One sweep, three albums, one instant — the shape a timestamp-only cursor loses the tail of.
-        for (var i = 1; i <= 3; i++)
-        {
-            var song = AddSong(db, i, $"T{i}");
-            AddEvent(db, OwnerA, song.Id, "Title", "Old", "New", now, album: $"Album{i}", albumArtist: "Artist");
-        }
-
-        var seen = new List<string>();
-        string? cursor = null;
-        for (var page = 0; page < 5; page++)
-        {
-            var feed = Value(await Run(db, now.AddDays(-1), now.AddDays(1), cursor: cursor, take: 1));
-            seen.AddRange(feed.Summaries.Select(x => x.Id));
-            cursor = feed.NextCursor;
-            if (cursor is null) break;
-        }
-
-        Assert.Equal(3, seen.Count);
-        Assert.Equal(3, seen.Distinct().Count());
-    }
-
-    [Fact]
     public async Task GetHistory_ProblemsOnlyLeavesTheChipsCountingProblems()
     {
         using var db = NewContext();

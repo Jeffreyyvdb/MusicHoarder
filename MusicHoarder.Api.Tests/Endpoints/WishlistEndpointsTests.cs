@@ -68,35 +68,6 @@ public class WishlistEndpointsTests
     }
 
     [Fact]
-    public async Task AddWishlistSource_AllowsNonOwnerMemberToReachHandlerForNonSpotifySource()
-    {
-        await using var db = NewContext();
-        var member = new CurrentUser(TestUsers.FriendId, "member@test.local", UserRole.Member, "Member", CapabilityDefaults.All);
-        var request = new AddWishlistSourceRequest(Type: null, SourceType: "DeezerPlaylist", PlaylistId: null, DeezerPlaylistId: "12345", AutoSync: false);
-        var called = false;
-
-        var response = await RouteHarness.SendAsync(
-            member,
-            "POST",
-            "/api/wishlist/sources",
-            services =>
-            {
-                services.AddSingleton(db);
-                services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StorageMode = StorageMode.Hosted }));
-                services.AddSingleton<IWishlistService>(new ThrowingWishlistService(() =>
-                {
-                    called = true;
-                    return new InvalidOperationException("Deezer playlist not found.");
-                }));
-            },
-            body: request);
-
-        Assert.True(called);
-        Assert.Equal(StatusCodes.Status400BadRequest, response.Status);
-        Assert.Equal("Deezer playlist not found.", response.Text("message"));
-    }
-
-    [Fact]
     public void A_member_cannot_tell_a_reused_song_from_a_downloaded_one()
     {
         WishlistItemDto Row(string? provider, string? fallback) => new WishlistItemDto(

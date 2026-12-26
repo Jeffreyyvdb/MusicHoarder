@@ -48,6 +48,7 @@ public class WishlistDownloadProcessorPropertyTests
                         Title = title,
                         Artist = artist,
                         Album = album,
+                        Isrc = "USUG12400001",
                         DurationMs = 200_000,
                         Status = WishlistItemStatus.Pending,
                         CreatedAtUtc = DateTime.UtcNow,
@@ -61,6 +62,8 @@ public class WishlistDownloadProcessorPropertyTests
                     Assert.Equal([artist], file.Tag.Performers);
                     Assert.Equal(title, file.Tag.Title);
                     Assert.Equal(album ?? title, file.Tag.Album);
+                    if (fixture.EndsWith(".mp3", StringComparison.Ordinal))
+                        Assert.Equal("USUG12400001", file.Tag.ISRC);
                     Assert.Equal([ArtistCreditNormalizer.GetPrimaryArtist(artist)!], file.Tag.AlbumArtists);
                 }
                 finally
