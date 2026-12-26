@@ -9,13 +9,19 @@ namespace MusicHoarder.Api.Playlists;
 /// <param name="SongId">The song, or null for a synced track that is not in the library yet.</param>
 /// <param name="FromSource">True for a track of the remote playlist, false for one added in MusicHoarder.</param>
 /// <param name="WishlistItemId">The wishlist item behind a track of the source.</param>
-public readonly record struct PlaylistTrackRef(int? SongId, bool FromSource, int? WishlistItemId = null);
+/// <param name="AddedByUserId">The account that added this track in MusicHoarder, if recorded.</param>
+public readonly record struct PlaylistTrackRef(int? SongId, bool FromSource, int? WishlistItemId = null, Guid? AddedByUserId = null);
 
 /// <summary>What a playlist plays, in order, once its tracks are checked against a library.</summary>
 /// <param name="SongIds">Every playable song: the synced tracks, then the MusicHoarder additions.</param>
 /// <param name="AddedSongIds">The subset added in MusicHoarder (the only ones that can be removed here).</param>
 /// <param name="MissingCount">Synced tracks that are not in the library yet.</param>
-public sealed record ResolvedPlaylistTracks(IReadOnlyList<int> SongIds, IReadOnlyList<int> AddedSongIds, int MissingCount);
+/// <param name="TrackAddedBy">Maps each resolved playable song id to the account that added it, when recorded.</param>
+public sealed record ResolvedPlaylistTracks(
+    IReadOnlyList<int> SongIds,
+    IReadOnlyList<int> AddedSongIds,
+    int MissingCount,
+    IReadOnlyDictionary<int, Guid>? TrackAddedBy = null);
 
 /// <summary>
 /// Reads what a playlist contains. Synced tracks come from the source's <see cref="WishlistSourceTrack"/>
@@ -52,7 +58,7 @@ public static class PlaylistTracks
             refs.AddRange(playlist.Entries
                 .OrderBy(e => e.Position)
                 .ThenBy(e => e.Id)
-                .Select(e => new PlaylistTrackRef(e.SongId, FromSource: false)));
+                .Select(e => new PlaylistTrackRef(e.SongId, FromSource: false, AddedByUserId: e.AddedByUserId)));
             result[playlist.Id] = refs;
         }
         return result;
@@ -115,6 +121,7 @@ public static class PlaylistTracks
         var songIds = new List<int>(refs.Count);
         var added = new List<int>();
         var seen = new HashSet<int>();
+        Dictionary<int, Guid>? addedBy = null;
         var missing = 0;
         foreach (var track in refs)
         {
@@ -126,9 +133,17 @@ public static class PlaylistTracks
             if (!playable.TryGetValue(raw, out var id) || !seen.Add(id))
                 continue;
             songIds.Add(id);
-            if (!track.FromSource) added.Add(id);
+            if (!track.FromSource)
+            {
+                added.Add(id);
+                if (track.AddedByUserId is { } contributorId && contributorId != Guid.Empty)
+                {
+                    addedBy ??= new Dictionary<int, Guid>();
+                    addedBy[id] = contributorId;
+                }
+            }
         }
-        return new ResolvedPlaylistTracks(songIds, added, missing);
+        return new ResolvedPlaylistTracks(songIds, added, missing, addedBy);
     }
 
     /// <summary>

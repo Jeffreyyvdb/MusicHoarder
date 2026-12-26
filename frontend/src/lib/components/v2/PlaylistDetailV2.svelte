@@ -15,13 +15,15 @@
     FolderDown,
     ListVideo,
     Loader2,
+    LogOut,
     Menu,
     Pencil,
     Plus,
     Search,
     Share,
     SlidersHorizontal,
-    Trash2
+    Trash2,
+    Users
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -38,6 +40,7 @@
   import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import PlaylistCollaboratorsSheet from '#lib/components/v2/PlaylistCollaboratorsSheet.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import SmartPlaylistBuilderSheet from '#lib/components/v2/SmartPlaylistBuilderSheet.svelte';
@@ -70,6 +73,10 @@
     type PlaylistSortKey
   } from '#lib/playlist-sort-prefs.ts';
   import {
+    canCollaborate,
+    canEditTracks,
+    isCollaborative,
+    isPlaylistOwner,
     isSmart,
     missingLabel,
     playlistKindLabel,
@@ -236,7 +243,30 @@
     untrack(() => selection.clear({ silent: true }));
   });
 
-  const canReorder = $derived(online && trackView.canReorder && !selection.active);
+  const owner = $derived(playlist ? isPlaylistOwner(playlist) : false);
+  const canEdit = $derived(playlist ? canEditTracks(playlist) : false);
+  const collaborative = $derived(playlist ? isCollaborative(playlist) : false);
+  const supportsCollaboration = $derived(playlist ? canCollaborate(playlist) : false);
+  const heroAvatars = $derived.by(() => {
+    if (!playlist || !supportsCollaboration) return [];
+    const list: { key: string; label: string; isOwner: boolean }[] = [];
+    const ownerName = playlist.ownerDisplayName ?? page.data.user?.displayName ?? 'Owner';
+    list.push({
+      key: 'owner',
+      label: ownerName.trim() ? ownerName.trim()[0].toUpperCase() : 'O',
+      isOwner: true
+    });
+    for (const collab of (playlist.collaborators ?? []).slice(0, 2)) {
+      list.push({
+        key: collab.userId,
+        label: collab.displayName.trim() ? collab.displayName.trim()[0].toUpperCase() : '?',
+        isOwner: false
+      });
+    }
+    return list;
+  });
+
+  const canReorder = $derived(online && canEdit && trackView.canReorder && !selection.active);
 
   useSearchStatusAnnouncer({
     channel: 'playlist-detail-search',
@@ -293,7 +323,9 @@
   const reorderBounds = $derived(
     playlistReorderBounds(playlist, displayedSongs, visible.length, canReorder)
   );
-  const baseCanReorder = $derived(playlistReorderBounds(playlist, songs, songs.length) !== null);
+  const baseCanReorder = $derived(
+    canEdit && playlistReorderBounds(playlist, songs, songs.length) !== null
+  );
 
   // ── Reorder (drag & keyboard handle) ───────────────────────────────────────
   const reorderQueue = createPlaylistReorderQueue(
@@ -390,6 +422,8 @@
   let editRulesOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
+  let collaboratorsOpen = $state(false);
+  let leaveOpen = $state(false);
   const smartPlaylist = $derived(playlist ? isSmart(playlist) : false);
   let heroTitleEl = $state<HTMLElement | null>(null);
   let tracksListEl = $state<HTMLUListElement | null>(null);
@@ -411,7 +445,7 @@
   }
 
   const removableSelectedSongs = $derived.by(() => {
-    if (!playlist || isSmart(playlist) || selection.count === 0) return [];
+    if (!playlist || !canEdit || selection.count === 0) return [];
     const synced = isSynced(playlist);
     return selection.selectedSongs.filter((song) => !synced || added.has(song.id));
   });
@@ -440,7 +474,7 @@
   }
 
   function removeSelectedSongs() {
-    if (!playlist || !online || isSmart(playlist)) return;
+    if (!playlist || !online || !canEdit) return;
     const targets = removableSelectedSongs.filter(
       (s) => !pendingRemoval.has(removalKey(playlist.id, s.id))
     );
@@ -514,7 +548,9 @@
     });
   }
 
-  const canSharePlaylist = $derived(isAdmin(page.data.user) && songs.length > 0 && !smartPlaylist);
+  const canSharePlaylist = $derived(
+    owner && isAdmin(page.data.user) && songs.length > 0 && !smartPlaylist
+  );
 
   function openShare() {
     if (!playlist) return;
@@ -585,6 +621,22 @@
       });
     }
   }
+  async function leaveIt() {
+    if (!playlist) return;
+    const name = playlist.name;
+    try {
+      await playlistsStore.leave(playlist.id);
+      toast.success(`Left ${name}`);
+      void tabMemory.goBack(
+        tabMemory.backTarget(page.url, page.data.user) ?? { label: 'Playlists', href: '/playlists' }
+      );
+    } catch (err) {
+      toast.error('Could not leave the playlist', {
+        description: err instanceof Error ? err.message : undefined
+      });
+    }
+  }
+
   const browserDownloadsEnabled = $derived(canBrowserDownload(page.data.user, online));
 
   function downloadPlaylistZip() {
@@ -635,16 +687,21 @@
         <Share /> Share…
       </DropdownMenu.Item>
     {/if}
-    {#if smartPlaylist}
+    {#if supportsCollaboration}
+      <DropdownMenu.Item onSelect={() => (collaboratorsOpen = true)}>
+        <Users /> Collaborators…
+      </DropdownMenu.Item>
+    {/if}
+    {#if smartPlaylist && owner}
       <DropdownMenu.Item onSelect={() => (editRulesOpen = true)}>
         <SlidersHorizontal /> Edit rules…
       </DropdownMenu.Item>
-    {:else}
+    {:else if canEdit}
       <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
         <Plus /> Add tracks…
       </DropdownMenu.Item>
     {/if}
-    {#if !isSynced(playlist)}
+    {#if owner && !isSynced(playlist)}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
         <Pencil /> Edit details…
       </DropdownMenu.Item>
@@ -668,7 +725,7 @@
         <FileSpreadsheet /> Export CSV
       </DropdownMenu.Item>
     {/if}
-    {#if playlistsStore.canExport}
+    {#if owner && playlistsStore.canExport}
       <DropdownMenu.CheckboxItem
         checked={playlist.exportToLibrary}
         onCheckedChange={(on) => void setExport(on)}
@@ -676,10 +733,15 @@
         <FolderDown /> Export to library
       </DropdownMenu.CheckboxItem>
     {/if}
-    {#if !isSynced(playlist)}
+    {#if owner && !isSynced(playlist)}
       <DropdownMenu.Separator />
       <DropdownMenu.Item variant="destructive" onSelect={() => (deleteOpen = true)}>
         <Trash2 /> Delete playlist…
+      </DropdownMenu.Item>
+    {:else if !owner}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item variant="destructive" onSelect={() => (leaveOpen = true)}>
+        <LogOut /> Leave playlist…
       </DropdownMenu.Item>
     {/if}
   {/if}
@@ -801,6 +863,14 @@
         opensPlayer={isLoaded && compact && !selecting}
         secondary={`${artistOf(song)}${song.album ? ` · ${song.album}` : ''}`}
       />
+      {#if collaborative && playlist?.trackContributors?.[song.id]}
+        <span
+          data-track-contributor=""
+          class="text-muted-foreground hidden shrink-0 text-xs sm:inline"
+        >
+          Added by {playlist.trackContributors[song.id].displayName}
+        </span>
+      {/if}
       <span class="text-muted-foreground hidden text-xs tabular-nums md:inline">
         {formatDuration(song.durationSeconds)}
       </span>
@@ -811,10 +881,7 @@
         {song}
         onplay={() => playQueue(displayedSongs, index)}
         onselect={() => selection.enterMode(song.id, index)}
-        onremove={online &&
-        playlist &&
-        !smartPlaylist &&
-        (added.has(song.id) || !isSynced(playlist))
+        onremove={online && playlist && canEdit && (added.has(song.id) || !isSynced(playlist))
           ? () => void removeSong(song)
           : undefined}
         triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
@@ -888,7 +955,7 @@
         {#if displayedSongs.length > 0}
           <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
         {/if}
-        {#if smartPlaylist}
+        {#if smartPlaylist && owner}
           <Button
             variant="ghost"
             size="icon"
@@ -899,7 +966,7 @@
           >
             <SlidersHorizontal />
           </Button>
-        {:else}
+        {:else if canEdit}
           <Button
             variant="ghost"
             size="icon"
@@ -962,6 +1029,39 @@
         {#if missing}
           <p class="text-footnote text-muted-foreground">{missing}</p>
         {/if}
+        {#if supportsCollaboration && (online || collaborative)}
+          <div
+            data-playlist-collaborators-cluster=""
+            class="mt-3 flex flex-wrap items-center justify-center gap-2.5 md:justify-start"
+          >
+            {#if collaborative && heroAvatars.length > 0}
+              <div class="flex -space-x-1.5" aria-hidden="true">
+                {#each heroAvatars as avatar (avatar.key)}
+                  <span
+                    class={cn(
+                      'ring-background grid size-6 place-items-center rounded-full text-xs font-semibold ring-2',
+                      avatar.isOwner
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-muted text-foreground'
+                    )}
+                  >
+                    {avatar.label}
+                  </span>
+                {/each}
+              </div>
+            {/if}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              class="h-8 gap-1.5 rounded-full px-3 text-xs font-medium"
+              onclick={() => (collaboratorsOpen = true)}
+            >
+              <Users class="size-3.5" aria-hidden="true" />
+              Collaborators
+            </Button>
+          </div>
+        {/if}
         {#if songs.length > 0}
           <div class="mt-4 w-full md:w-auto">
             <PlaybackActionBar
@@ -1002,42 +1102,50 @@
                 ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
                 : 'None of its tracks are in your library yet. You can add tracks from your library now.'
               : 'Add tracks from your library to play them here.'}
-            action={{
-              label: 'Add tracks',
-              icon: Plus,
-              disabled: !online,
-              title: online ? undefined : 'Requires connection',
-              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
-              onclick: () => (addTracksOpen = true)
-            }}
+            action={canEdit
+              ? {
+                  label: 'Add tracks',
+                  icon: Plus,
+                  disabled: !online,
+                  title: online ? undefined : 'Requires connection',
+                  ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+                  onclick: () => (addTracksOpen = true)
+                }
+              : undefined}
           />
         {:else if smartPlaylist}
           <EmptyState
             icon={ListVideo}
             title="No matching tracks"
             hint="None of the tracks in your library match these rules yet. Edit the rules or add more music."
-            action={{
-              label: 'Edit rules',
-              icon: SlidersHorizontal,
-              disabled: !online,
-              title: online ? undefined : 'Requires connection',
-              ariaLabel: online ? undefined : 'Edit rules — Requires connection',
-              onclick: () => (editRulesOpen = true)
-            }}
+            action={owner
+              ? {
+                  label: 'Edit rules',
+                  icon: SlidersHorizontal,
+                  disabled: !online,
+                  title: online ? undefined : 'Requires connection',
+                  ariaLabel: online ? undefined : 'Edit rules — Requires connection',
+                  onclick: () => (editRulesOpen = true)
+                }
+              : undefined}
           />
         {:else}
           <EmptyState
             icon={ListVideo}
             title="This playlist is empty"
-            hint="Add tracks from your library to start building this playlist."
-            action={{
-              label: 'Add tracks',
-              icon: Plus,
-              disabled: !online,
-              title: online ? undefined : 'Requires connection',
-              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
-              onclick: () => (addTracksOpen = true)
-            }}
+            hint={canEdit
+              ? 'Add tracks from your library to start building this playlist.'
+              : 'This playlist has no tracks yet.'}
+            action={canEdit
+              ? {
+                  label: 'Add tracks',
+                  icon: Plus,
+                  disabled: !online,
+                  title: online ? undefined : 'Requires connection',
+                  ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+                  onclick: () => (addTracksOpen = true)
+                }
+              : undefined}
           />
         {/if}
       {:else}
@@ -1172,11 +1280,29 @@
     {selection}
     totalCount={displayedSongs.length}
     removableCount={removableSelectedSongs.length}
-    onRemove={smartPlaylist ? undefined : removeSelectedSongs}
+    onRemove={canEdit ? removeSelectedSongs : undefined}
     fallbackFocus={() => heroTitleEl}
   />
 
-  <AddTracksSheet bind:open={addTracksOpen} {playlist} />
+  {#if canEdit}
+    <AddTracksSheet bind:open={addTracksOpen} {playlist} />
+  {/if}
+
+  {#if supportsCollaboration}
+    <PlaylistCollaboratorsSheet
+      bind:open={collaboratorsOpen}
+      {playlist}
+      {online}
+      onleft={() => {
+        void tabMemory.goBack(
+          tabMemory.backTarget(page.url, page.data.user) ?? {
+            label: 'Playlists',
+            href: '/playlists'
+          }
+        );
+      }}
+    />
+  {/if}
 
   {#if smartPlaylist}
     <SmartPlaylistBuilderSheet
@@ -1215,6 +1341,24 @@
         <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
         <AlertDialog.Action variant="destructive" onclick={() => void deleteIt()}>
           Delete playlist
+        </AlertDialog.Action>
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
+
+  <AlertDialog.Root bind:open={leaveOpen}>
+    <AlertDialog.Content>
+      <AlertDialog.Header>
+        <AlertDialog.Title>Leave “{playlist.name}”?</AlertDialog.Title>
+        <AlertDialog.Description>
+          You will lose access to this playlist. Any tracks you added will stay on the playlist for
+          its owner and other collaborators.
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+        <AlertDialog.Action variant="destructive" onclick={() => void leaveIt()}>
+          Leave playlist
         </AlertDialog.Action>
       </AlertDialog.Footer>
     </AlertDialog.Content>
