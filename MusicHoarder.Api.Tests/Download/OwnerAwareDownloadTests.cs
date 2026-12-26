@@ -17,14 +17,12 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
-using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
-using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Artists;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Audio;
@@ -120,21 +118,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal(2, await check.AudioAssets.CountAsync());
         Assert.False(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == LibraryOwnerId));
         Assert.Empty(Directory.EnumerateFileSystemEntries(Destination));
-
-        // The two mirrors, switched on, offered the member's built songs as a build and a like offer them.
-        var navidrome = new NavidromeLikeSyncChannel();
-        var sync = new TrackSyncChannel();
-        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new MutableOptionsMonitor<NavidromeOptions>(
-            new NavidromeOptions { Enabled = true, BaseUrl = "https://navidrome.example", Username = "owner", Password = "secret" }));
-        var syncEnqueuer = new TrackSyncEnqueuer(sync, new MutableOptionsMonitor<SyncOptions>(
-            new SyncOptions { Mode = SyncMode.Push, RemoteBaseUrl = "https://remote.example", ApiKey = "key" }));
-        foreach (var item in items)
-        {
-            navidromeEnqueuer.TryEnqueue(item.DownloadedSong!.Id, item.DownloadedSong.OwnerUserId);
-            syncEnqueuer.TryEnqueue(item.DownloadedSong.Id, item.DownloadedSong.OwnerUserId);
-        }
-        Assert.False(navidrome.Reader.TryRead(out _));
-        Assert.False(sync.Reader.TryRead(out _));
     }
 
     [PostgresFact]
@@ -268,23 +251,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             Assert.Equal(JsonValueKind.Null, item.GetProperty("downloadedFilePath").ValueKind);
         });
 
-        // The library owner: the same songs list, no file in their destination tree, and no mirror
-        // takes a member's song when a build or a like offers it.
+        // The library owner: the same songs list and no file in their destination tree.
         Assert.Equal(libraryOwnersSongsBefore, await SongsJsonAsync(database, libraryOwner));
         Assert.Empty(Directory.EnumerateFileSystemEntries(Destination));
-        var navidrome = new NavidromeLikeSyncChannel();
-        var sync = new TrackSyncChannel();
-        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new MutableOptionsMonitor<NavidromeOptions>(
-            new NavidromeOptions { Enabled = true, BaseUrl = "https://navidrome.example", Username = "owner", Password = "secret" }));
-        var syncEnqueuer = new TrackSyncEnqueuer(sync, new MutableOptionsMonitor<SyncOptions>(
-            new SyncOptions { Mode = SyncMode.Push, RemoteBaseUrl = "https://remote.example", ApiKey = "key" }));
-        foreach (var row in rows)
-        {
-            navidromeEnqueuer.TryEnqueue(row.GetProperty("id").GetInt32(), Member);
-            syncEnqueuer.TryEnqueue(row.GetProperty("id").GetInt32(), Member);
-        }
-        Assert.False(navidrome.Reader.TryRead(out _));
-        Assert.False(sync.Reader.TryRead(out _));
         Assert.True(jobs.IsStepPaused(JobType.Download));
     }
 

@@ -6,49 +6,12 @@ namespace MusicHoarder.Api.Tests.Auth;
 
 public class RequireAuthMiddlewareTests
 {
-    // The machine-to-machine sync endpoints have no cookie session, so they must bypass this
-    // middleware and let SyncApiKeyFilter be the gate. /like was missing from the allowlist once —
-    // it 401'd before the sync-key filter ran, silently breaking cross-instance like propagation.
-    [Theory]
-    [InlineData("/api/sync/check")]
-    [InlineData("/api/sync/upload")]
-    [InlineData("/api/sync/like")]
-    public async Task AllowlistedSyncPaths_PassThrough_WithoutASession(string path)
-    {
-        var (ctx, nextCalled) = await RunAsync(path, user: null);
-
-        Assert.True(nextCalled);
-        Assert.NotEqual(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
-    }
-
-    [Fact]
-    public async Task SyncStatus_IsNotAllowlisted_Requires401_WhenAnonymous()
-    {
-        // /api/sync/status is a normal cookie-authed owner read — deliberately NOT in the allowlist.
-        var (ctx, nextCalled) = await RunAsync("/api/sync/status", user: null);
-
-        Assert.False(nextCalled);
-        Assert.Equal(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
-    }
-
-    // The anonymous invite surface (peek + accept) must work with no session at all; the
-    // owner-only management routes live under /api/people and stay behind the cookie gate.
-    [Theory]
-    [InlineData("/api/invite/some-token")]
-    [InlineData("/api/invite/accept")]
-    public async Task InvitePaths_PassThrough_WithoutASession(string path)
-    {
-        var (ctx, nextCalled) = await RunAsync(path, user: null);
-
-        Assert.True(nextCalled);
-        Assert.NotEqual(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
-    }
-
     [Theory]
     [InlineData("/api/people")]
     [InlineData("/api/people/invites")]
     [InlineData("/songs")]
-    public async Task FriendManagementAndSharedReads_Require401_WhenAnonymous(string path)
+    [InlineData("/api/sync/status")] // cookie-authed owner read, deliberately not allowlisted
+    public async Task CookieGatedPaths_Require401_WhenAnonymous(string path)
     {
         var (ctx, nextCalled) = await RunAsync(path, user: null);
 
@@ -68,6 +31,14 @@ public class RequireAuthMiddlewareTests
     [InlineData("/scalar/v1")]
     [InlineData("/scalar")]
     [InlineData("/api/sync/like/")]
+    // Machine-to-machine sync has no cookie session; SyncApiKeyFilter is the gate.
+    // /like was missing from the allowlist once and 401'd before that filter ran.
+    [InlineData("/api/sync/check")]
+    [InlineData("/api/sync/upload")]
+    [InlineData("/api/sync/like")]
+    // Anonymous invite peek and accept; owner-only management stays under /api/people.
+    [InlineData("/api/invite/some-token")]
+    [InlineData("/api/invite/accept")]
     public async Task AllowlistedPathsAndTheirChildren_PassThrough_WithoutASession(string path)
     {
         var (_, nextCalled) = await RunAsync(path, user: null);

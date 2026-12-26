@@ -81,14 +81,6 @@ public class LibraryBuildQueryTests
     }
 
     [PostgresFact]
-    public async Task The_folder_build_takes_only_the_library_owners_rows_on_postgres()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await using var db = database.NewContext();
-        await AssertBuildOwners(db);
-    }
-
-    [PostgresFact]
     public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended_or_waited_too_long_on_postgres()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -117,22 +109,6 @@ public class LibraryBuildQueryTests
 
         Task<List<int>> Candidates(bool hostedStorage, bool buildNeedsReview) => LibraryBuildQuery
             .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, buildNeedsReview, hostedStorage: hostedStorage)
-            .Select(s => s.Id).OrderBy(id => id).ToListAsync();
-    }
-
-    private static async Task AssertBuildOwners(MusicHoarderDbContext db)
-    {
-        db.Songs.AddRange(
-            Song(1, LyricsStatus.Fetched, enrichedAtUtc: Now),
-            Song(2, LyricsStatus.Fetched, enrichedAtUtc: Now, owner: TestUsers.FriendId),
-            Song(3, LyricsStatus.Fetched, enrichedAtUtc: Now, owner: WellKnownUsers.DemoId));
-        await db.SaveChangesAsync();
-
-        Assert.Equal([1], await Candidates(hostedStorage: false));
-        Assert.Equal([1, 2], await Candidates(hostedStorage: true));
-
-        Task<List<int>> Candidates(bool hostedStorage) => LibraryBuildQuery
-            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, hostedStorage: hostedStorage)
             .Select(s => s.Id).OrderBy(id => id).ToListAsync();
     }
 

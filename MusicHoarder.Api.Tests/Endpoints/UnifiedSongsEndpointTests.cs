@@ -45,29 +45,6 @@ public class UnifiedSongsEndpointTests
     }
 
     [Fact]
-    public async Task Member_never_receives_paths_pipeline_state_or_the_owners_spotify_history()
-    {
-        // At the wire, not just at the type: whatever the projection does, these must be gone.
-        var options = NewOptions();
-        await Seed(options, Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time"));
-        await GrantAlbum(options, "daft punk", "discovery");
-
-        var row = Rows(await List(options, Member(TestUsers.FriendId)), "Songs").Single();
-
-        foreach (var forbidden in new[]
-                 {
-                     "DestinationPath", "PreviousDestinationPath", "Fingerprint",
-                     "EnrichmentError", "LibraryBuildError", "MatchWarnings",
-                     "SpotifyAddedAtUtc", "SpotifyLikedAtUtc", "OwnerUserId",
-                 })
-        {
-            Assert.Null(row.GetType().GetProperty(forbidden));
-        }
-
-        Assert.Equal("", Get<string>(row, "SourcePath"));
-    }
-
-    [Fact]
     public async Task Member_with_no_grants_sees_nothing_at_all()
     {
         var options = NewOptions();

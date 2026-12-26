@@ -46,6 +46,8 @@ public class LibraryBuilderServiceTests
         Assert.Equal(LibraryBuildStatus.Done, song.LibraryBuildStatus);
         Assert.Null(song.LibraryBuildError);
         Assert.Empty(tagWriter.Paths);
+        Assert.Empty(await db.LibraryWriteEvents.ToListAsync());
+        Assert.Null(song.LastWrittenTagsJson);
     }
 
     [Fact]
@@ -776,30 +778,6 @@ public class LibraryBuilderServiceTests
         var reloaded = await db.Songs.SingleAsync();
         Assert.False(string.IsNullOrEmpty(reloaded.LastWrittenTagsJson));
         Assert.NotNull(reloaded.LastWrittenAtUtc);
-    }
-
-    [Fact]
-    public async Task ProcessNextBatchAsync_RecordsNoWriteEvents_OnSameSizeSkip()
-    {
-        var sourcePath = "/source/track.mp3";
-        var destinationPath = "/dest/Artist/2026 - Album/01 - Track.mp3";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("12345"),
-            [destinationPath] = new("12345")
-        });
-
-        await using var db = NewContext();
-        db.Songs.Add(CreateMatchedSong(sourcePath, 5));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, fileSystem, new RecordingTagWriter());
-
-        await service.ProcessNextBatchAsync(Guid.NewGuid());
-
-        Assert.Empty(await db.LibraryWriteEvents.ToListAsync());
-        var song = await db.Songs.SingleAsync();
-        Assert.Null(song.LastWrittenTagsJson); // untouched — nothing was rewritten
     }
 
     [Fact]

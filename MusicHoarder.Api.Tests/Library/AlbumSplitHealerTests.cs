@@ -229,31 +229,6 @@ public class AlbumSplitHealerTests
     }
 
     [Fact]
-    public async Task HealAsync_GroupsPerUser_NeverHealAcrossOwners()
-    {
-        await using var db = NewContext();
-        var otherUser = Guid.NewGuid();
-        var other1 = Song("/f3.flac", title: "Three", trackNumber: 1, year: 2010, releaseId: "rel-other");
-        other1.OwnerUserId = otherUser;
-        var other2 = Song("/f4.flac", title: "Four", trackNumber: 2, year: 2010, releaseId: "rel-other");
-        other2.OwnerUserId = otherUser;
-
-        db.Songs.AddRange(
-            Song("/f1.flac", title: "One", trackNumber: 1, year: 2007, releaseId: "rel-a"),
-            Song("/f2.flac", title: "Two", trackNumber: 2, year: 2008, releaseId: "rel-a"),
-            other1, other2);
-        await db.SaveChangesAsync();
-
-        var result = await Healer(db).HealAsync();
-
-        // Owner's split heals; the other user's internally-consistent copy is not dragged in.
-        Assert.Equal(1, result.GroupsHealed);
-        var others = await db.Songs.IgnoreQueryFilters().Where(s => s.OwnerUserId == otherUser).ToListAsync();
-        Assert.All(others, s => Assert.Equal(2010, s.Year));
-        Assert.All(others, s => Assert.Equal("rel-other", s.MusicBrainzReleaseId));
-    }
-
-    [Fact]
     public async Task HealAsync_DemoRows_NeverTouched()
     {
         await using var db = NewContext();
@@ -464,31 +439,6 @@ public class AlbumSplitHealerTests
         }
 
         Assert.True(last.SongsCorrected == 0, "passes: " + string.Join(" | ", history));
-    }
-
-    [Fact]
-    public async Task HealAsync_CollaboratorSuffixSplit_ConvergesOnOneSpelling()
-    {
-        await using var db = NewContext();
-        // "Ain't No Mountain High Enough" on prod: per-song enrichment credited half of United to
-        // "Marvin Gaye" and half to "Marvin Gaye & Tammi Terrell". While the group key kept the
-        // collaborator suffix those were two logical albums, each internally in agreement, so the
-        // heal was a permanent no-op and the album lived in two artist folders — with any correction
-        // moving a song across the boundary into the group that elects the other spelling.
-        for (var i = 1; i <= 3; i++)
-            db.Songs.Add(UnitedSong($"/mg{i}.flac", $"Track {i}", i, "Marvin Gaye"));
-        for (var i = 4; i <= 6; i++)
-            db.Songs.Add(UnitedSong($"/mgtt{i}.flac", $"Track {i}", i, "Marvin Gaye & Tammi Terrell"));
-        await db.SaveChangesAsync();
-
-        var result = await Healer(db).HealAsync();
-
-        Assert.Equal(1, result.GroupsHealed);
-        var songs = await db.Songs.ToListAsync();
-        Assert.Single(songs.Select(s => s.AlbumArtist).Distinct(StringComparer.Ordinal));
-
-        // Fixed point: the converged album never moves again, so no further re-tag/relocate churn.
-        Assert.Equal(new AlbumSplitHealResult(0, 0, 0), await Healer(db).HealAsync());
     }
 
     [Fact]

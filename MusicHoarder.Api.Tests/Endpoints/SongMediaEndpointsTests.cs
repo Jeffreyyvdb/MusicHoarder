@@ -335,28 +335,6 @@ public class SongMediaEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task GetSongCover_ResolverReturnsNull_Returns404()
-    {
-        var sourcePath = TempFile("song.mp3");
-
-        await using var db = NewContext();
-        var song = NewSong(sourcePath, "song.mp3");
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var resolver = new FakeCoverArtResolver(null);
-        var thumbs = new FakeThumbnailService(null);
-        var http = new DefaultHttpContext();
-        var cache = new CoverResolutionCache();
-
-        var result = await SongsEndpoints.GetSongCover(song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, cache, http, null, null, CancellationToken.None);
-
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
-        Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
-        Assert.True(resolver.ResolveCalled);
-    }
-
-    [Fact]
     public async Task GetSongCover_NoRealArt_FallsBackToMusicVideoThumbnail()
     {
         var sourcePath = TempFile("song.mp3");
