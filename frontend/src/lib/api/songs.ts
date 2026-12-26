@@ -1,3 +1,4 @@
+import { formatOf } from '#lib/audio-formats.ts';
 import { ApiError, requestJson, requestJsonIfChanged, type Revalidated } from '#lib/api/core.ts';
 import { LIBRARY_ALBUMS_PATH, LIBRARY_SONGS_PATH } from '#lib/library-requests.ts';
 import {
@@ -424,21 +425,16 @@ export type AudioFormatFilter = 'lossless' | 'lossy';
 
 const LOSSLESS_EXTENSIONS = new Set(['flac', 'alac', 'wav', 'aiff', 'aif', 'ape', 'wv']);
 
-function normalizedExtension(song: Pick<ApiSong, 'extension'>): string {
-  const raw = (song.extension ?? '').trim().toLowerCase();
-  return raw.startsWith('.') ? raw.slice(1) : raw;
-}
-
 /** True when the track's file extension is a lossless codec (mirrors backend `LibraryAttributes.IsLossless`). */
 export function isLosslessSong(song: Pick<ApiSong, 'extension'>): boolean {
-  const ext = normalizedExtension(song);
-  return ext.length > 0 && LOSSLESS_EXTENSIONS.has(ext);
+  const ext = formatOf(song.extension);
+  return ext !== null && LOSSLESS_EXTENSIONS.has(ext);
 }
 
 /** True when the track has a non-empty lossy file extension (mirrors backend `LibraryAttributes.IsLossy`). */
 export function isLossySong(song: Pick<ApiSong, 'extension'>): boolean {
-  const ext = normalizedExtension(song);
-  return ext.length > 0 && !LOSSLESS_EXTENSIONS.has(ext);
+  const ext = formatOf(song.extension);
+  return ext !== null && !LOSSLESS_EXTENSIONS.has(ext);
 }
 
 /**

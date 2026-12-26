@@ -26,7 +26,6 @@
   import { cn } from '#lib/utils.ts';
   import {
     areAllImportTracksSelected,
-    clearImportExclusions,
     countSelectedImportTracks,
     createPlaylistImportPreviewController,
     excludeAllImportTracks,
@@ -161,15 +160,11 @@
     }
   }
 
-  async function processFile(picked: File): Promise<void> {
-    await previewController.processFile(picked);
-  }
-
   function handleFileChange(event: Event): void {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (file) {
-      void processFile(file);
+      void previewController.processFile(file);
     }
   }
 
@@ -179,7 +174,7 @@
     if (importing) return;
     const file = event.dataTransfer?.files?.[0];
     if (file) {
-      void processFile(file);
+      void previewController.processFile(file);
     }
   }
 
@@ -192,7 +187,7 @@
     if (importing || !preview || preview.matched.length === 0) return;
     const nextExcluded = allMatchedSelected
       ? excludeAllImportTracks(preview.matched)
-      : clearImportExclusions();
+      : new Set<number>();
     excluded = nextExcluded;
     liveAnnouncer.announce(
       playlistImportBulkSelectionAnnouncement(

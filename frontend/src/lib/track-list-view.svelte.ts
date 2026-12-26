@@ -16,7 +16,9 @@ import { isBuiltSong } from '#lib/album-sections.ts';
 import {
   filterBySearch,
   normalizeFields,
+  scheduleIdle,
   searchTerms,
+  WARM_SLICE,
   type SearchEntry
 } from '#lib/search/match.ts';
 import { isAnyUnreleasedSong } from '#lib/release-status.ts';
@@ -352,13 +354,7 @@ function cachedLikedDateKey(
   return value;
 }
 
-const WARM_SLICE = 300;
 let warming = false;
-
-function scheduleIdle(fn: () => void): void {
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: 200 });
-  else setTimeout(fn, 16);
-}
 
 /**
  * Pre-fold a row set into {@link foldedFieldsCache} before typing starts, a few hundred rows per

@@ -321,10 +321,6 @@
       pendingOn = rest;
     }
   }
-
-  function subtitleOf(c: PlaylistCollection): string {
-    return collectionSubtitle(c, spotifyConnected);
-  }
 </script>
 
 {#snippet toolbarActions()}
@@ -505,7 +501,7 @@
                   <div
                     class="text-subheadline text-muted-foreground truncate tabular-nums md:text-xs"
                   >
-                    {subtitleOf(c)}
+                    {collectionSubtitle(c, spotifyConnected)}
                   </div>
                   {#if c.subscribed && c.lastGeneratedAtUtc}
                     <LinearProgress

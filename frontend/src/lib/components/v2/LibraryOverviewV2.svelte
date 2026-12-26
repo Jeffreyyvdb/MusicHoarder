@@ -32,14 +32,13 @@
     isLocalFile,
     rowCoverFallbackForSong,
     rowCoverUrlForSong,
-    type ApiSong,
-    type GroupSummary
+    type ApiSong
   } from '#lib/api/songs.ts';
   import { toPlayerSong } from '#lib/media-urls.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { albumHref } from '#lib/library/last-played.ts';
-  import { createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
+  import { artistHref, createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
   import {
     overviewFilterEmptyState,
     overviewFilterHref,
@@ -343,10 +342,6 @@
 
   type RowMenu = { openAt: (point: LongPressPoint) => void };
   const menus: Record<number, RowMenu | undefined> = {};
-
-  function artistHref(g: GroupSummary): string {
-    return `/library?artist=${encodeURIComponent(g.key)}`;
-  }
 
   const greeting = $derived.by(() => {
     const h = new Date().getHours();

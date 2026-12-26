@@ -18,7 +18,7 @@
     visibleSections,
     type SectionId
   } from '#lib/components/settings/sections.ts';
-  import { createSettingsState } from '#lib/components/settings/settings-state.svelte.ts';
+  import { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -43,7 +43,7 @@
     Users
   } from '@lucide/svelte';
 
-  const settingsState = createSettingsState();
+  const settingsState = new SettingsState();
 
   // ── sections ─────────────────────────────────────────────────────────────────
   // Which section shows is a pure function of the URL (sections.ts): on a phone a section is a
@@ -198,11 +198,6 @@
     pendingLeaveHref = `${toUrl.pathname}${toUrl.search}${toUrl.hash}`;
     leaveDialogOpen = true;
   });
-
-  function cancelLeave() {
-    leaveDialogOpen = false;
-    pendingLeaveHref = null;
-  }
 
   function confirmLeave() {
     const target = pendingLeaveHref;
@@ -648,7 +643,7 @@
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel onclick={cancelLeave}>Keep editing</AlertDialog.Cancel>
+      <AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>
       <AlertDialog.Action variant="destructive" onclick={confirmLeave}>
         Discard changes
       </AlertDialog.Action>

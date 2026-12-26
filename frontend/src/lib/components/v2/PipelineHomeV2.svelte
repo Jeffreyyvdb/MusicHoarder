@@ -847,9 +847,6 @@
               label="Add from link"
               sublabel="Paste a Spotify or YouTube link to download a track"
             />
-          {/if}
-
-          {#if offersMusicSources()}
             <GroupedList.Row
               href="/spotify"
               icon={Music2}

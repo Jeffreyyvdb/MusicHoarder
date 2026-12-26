@@ -384,3 +384,16 @@ export function rankRowsBySearchWithCount<T>(
   }
   return rankEntries(rows.length, (i) => searchEntryFor(rows[i], fieldsOf, cache), terms, cap);
 }
+
+/** Rows an idle warm of the search caches folds per slice. */
+export const WARM_SLICE = 300;
+
+/** Runs `fn` when the browser is idle; the returned function cancels it. */
+export function scheduleIdle(fn: () => void): () => void {
+  if (typeof requestIdleCallback === 'function') {
+    const id = requestIdleCallback(fn, { timeout: 200 });
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(fn, 16);
+  return () => clearTimeout(id);
+}

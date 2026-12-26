@@ -1,6 +1,4 @@
-function plural(n: number, word: string): string {
-  return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
-}
+import { formatCount } from '#lib/formatters.ts';
 
 /**
  * The wishlist subtitle's count: how many rows the view holds, named for what they are. Unfiltered
@@ -8,7 +6,7 @@ function plural(n: number, word: string): string {
  */
 export function wishlistCountLabel(total: number, statusLabel: string | null): string {
   return statusLabel === null
-    ? plural(total, 'track')
+    ? formatCount(total, 'track')
     : `${total.toLocaleString()} ${statusLabel.toLowerCase()}`;
 }
 
@@ -20,14 +18,14 @@ export function retryFailedSummary(
   result: { reset: number; leftOut?: number },
   admin: boolean
 ): string {
-  const requeued = `Requeued ${plural(result.reset, 'item')}`;
+  const requeued = `Requeued ${formatCount(result.reset, 'item')}`;
   if (admin) return `${requeued} — use “Download now” to retry.`;
   const parts = [
     result.reset > 0 ? `${requeued}. They download on the server’s next run.` : 'Nothing to retry.'
   ];
   if (result.leftOut)
     parts.push(
-      `${plural(result.leftOut, 'other')} stayed failed: you have as many requests waiting as this server allows.`
+      `${formatCount(result.leftOut, 'other')} stayed failed: you have as many requests waiting as this server allows.`
     );
   return parts.join(' ');
 }

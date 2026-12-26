@@ -315,10 +315,6 @@
     dirtyFields = { ...dirtyFields, [id]: { ...dirtyFields[id], [key]: true } };
   }
 
-  function copyEmbedded(key: EditableFieldKey, embedded: string) {
-    setField(key, embedded);
-  }
-
   const finalValues = $derived<Record<string, string>>(
     selectedTrack ? { ...(editedMetadata[selectedTrack.id] ?? {}) } : {}
   );
@@ -821,7 +817,7 @@
         {destinationPath}
         destFormat={destFormat(selectedTrack)}
         onset={setField}
-        oncopy={copyEmbedded}
+        oncopy={setField}
         showsFile={!isMember}
       />
     {/if}
@@ -985,7 +981,7 @@
             {destinationPath}
             destFormat={destFormat(selectedTrack)}
             onset={setField}
-            oncopy={copyEmbedded}
+            oncopy={setField}
             cellClass="bg-muted"
             showsFile={!isMember}
           />

@@ -15,7 +15,12 @@
     volumeLabel,
     volumeUsage
   } from '#lib/storage-usage-meta.ts';
-  import { formatBytesShort, formatFileSize, formatRelativeTime } from '#lib/formatters.ts';
+  import {
+    formatBytesShort,
+    formatCount,
+    formatFileSize,
+    formatRelativeTime
+  } from '#lib/formatters.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // A bottom sheet on a phone (grabber, drag to dismiss) and a centred dialog on a desktop — the
@@ -95,9 +100,6 @@
     if (p >= 10) return `${p.toFixed(0)}%`;
     if (p >= 1) return `${p.toFixed(1)}%`;
     return '<1%';
-  }
-  function plural(n: number, one: string, many: string): string {
-    return `${n.toLocaleString()} ${n === 1 ? one : many}`;
   }
   function fmtDuration(ms: number): string {
     if (ms < 1000) return `${ms} ms`;
@@ -243,7 +245,7 @@
                   {formatFileSize(c.bytes)}
                 </span>
                 <span class="text-footnote text-muted-foreground tabular-nums md:text-xs">
-                  {plural(c.files, 'file', 'files')} · {pctLabel(c.bytes, snap.managedBytes)}
+                  {formatCount(c.files, 'file')} · {pctLabel(c.bytes, snap.managedBytes)}
                 </span>
               </span>
             {/snippet}
@@ -282,7 +284,7 @@
                     {formatFileSize(o.bytes)}
                   </span>
                   <span class="text-footnote text-muted-foreground tabular-nums md:text-xs">
-                    {plural(o.files, 'track', 'tracks')}
+                    {formatCount(o.files, 'track')}
                   </span>
                 </span>
               {/snippet}
@@ -302,8 +304,8 @@
               <span class="text-foreground tabular-nums">
                 {formatFileSize(snap.duplicates.bytes)}
               </span>
-              across {plural(snap.duplicates.tracks, 'track', 'tracks')} flagged as duplicates, counting
-              every copy on disk.
+              across {formatCount(snap.duplicates.tracks, 'track')} flagged as duplicates, counting every
+              copy on disk.
             </p>
           </GroupedList.Row>
         {/if}
@@ -326,8 +328,8 @@
               <span class="text-foreground tabular-nums">
                 {formatFileSize(r.untrackedAudioBytes)}
               </span>
-              of audio in {rootLabel(r.key)} ({plural(r.untrackedAudioFiles, 'file', 'files')}) is
-              not tracked by any library track.
+              of audio in {rootLabel(r.key)} ({formatCount(r.untrackedAudioFiles, 'file')}) is not
+              tracked by any library track.
             </p>
           </GroupedList.Row>
         {/each}
@@ -345,10 +347,9 @@
           <p>
             Lyrics live in the database and are embedded in the audio tags — there are no lyric
             files{#if snap.lyrics.tracksWithLyrics > 0}
-              (about {formatFileSize(snap.lyrics.approxTextBytes)} of text over {plural(
+              (about {formatFileSize(snap.lyrics.approxTextBytes)} of text over {formatCount(
                 snap.lyrics.tracksWithLyrics,
-                'track',
-                'tracks'
+                'track'
               )}){/if}.
           </p>
         </GroupedList.Row>

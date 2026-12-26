@@ -8,7 +8,7 @@ vi.mock('$app/state', () => ({
 }));
 
 import ScrobblingCard from '#lib/components/settings/ScrobblingCard.svelte';
-import { createSettingsState } from '#lib/components/settings/settings-state.svelte.ts';
+import { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
 import type { ScrobblingStatusResponse } from '#lib/api-client.ts';
 
 function makeStatus(overrides: Partial<ScrobblingStatusResponse> = {}): ScrobblingStatusResponse {
@@ -44,7 +44,7 @@ function renderCard({
   admin: boolean;
   feedback?: { tone: 'success' | 'error'; message: string };
 }) {
-  const settingsState = createSettingsState();
+  const settingsState = new SettingsState();
   settingsState.account.scrobblingLoaded = true;
   settingsState.account.scrobblingStatus = status;
   return render(ScrobblingCard, {

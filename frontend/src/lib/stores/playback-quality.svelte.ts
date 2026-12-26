@@ -62,24 +62,19 @@ function startNetworkDetection() {
 
   const networkPlugin = nativePlugin('Network');
   if (networkPlugin) {
-    void networkPlugin
-      .call('getStatus')
-      .then((status) => {
-        if (status && typeof status === 'object') {
-          setNetworkKind(
-            classifyCapacitorConnection((status as { connectionType?: unknown }).connectionType)
-          );
-        }
-      })
-      .catch(() => {});
-
-    networkPlugin.listen('networkStatusChange', (status) => {
+    const onStatus = (status: unknown) => {
       if (status && typeof status === 'object') {
         setNetworkKind(
           classifyCapacitorConnection((status as { connectionType?: unknown }).connectionType)
         );
       }
-    });
+    };
+    void networkPlugin
+      .call('getStatus')
+      .then(onStatus)
+      .catch(() => {});
+
+    networkPlugin.listen('networkStatusChange', onStatus);
     return;
   }
 

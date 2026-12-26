@@ -151,9 +151,6 @@
   function count(v: number): string {
     return String(Math.round(v));
   }
-  function score(v: number): string {
-    return Math.round(v).toString();
-  }
 
   // `higherIsBetter` is each chart's polarity: a rise in Match rate is good news, a rise in Failed
   // is bad news, and the delta line says which in words as well as colour.
@@ -171,7 +168,7 @@
       title: 'Avg AI score',
       series: avgAiSeries,
       color: 'var(--chart-3)',
-      format: score,
+      format: count,
       yMin: 0,
       yMax: 100,
       higherIsBetter: true

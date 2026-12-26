@@ -183,19 +183,14 @@
       await clearUnavailableSongs(goneSongIds, downloadsStore.removeSong);
       await downloadsStore.keep(collection, songs, quality);
       const waitingForWifi = downloadsStore.library.waitsForWifi;
-      if (retrying) {
-        toast(waitingForWifi ? `Queued ${collection.title}` : `Retrying ${collection.title}`, {
-          description: waitingForWifi
-            ? 'Waiting for Wi-Fi to download.'
-            : 'Downloads run over Wi-Fi only.'
-        });
-      } else {
-        toast(waitingForWifi ? `Queued ${collection.title}` : `Downloading ${collection.title}`, {
-          description: waitingForWifi
-            ? 'Waiting for Wi-Fi to download.'
+      const verb = waitingForWifi ? 'Queued' : retrying ? 'Retrying' : 'Downloading';
+      toast(`${verb} ${collection.title}`, {
+        description: waitingForWifi
+          ? 'Waiting for Wi-Fi to download.'
+          : retrying
+            ? 'Downloads run over Wi-Fi only.'
             : `${formatBytesShort(bytes)}, over Wi-Fi only.`
-        });
-      }
+      });
     } catch {
       toast.error('Couldn’t change your downloads');
     } finally {
