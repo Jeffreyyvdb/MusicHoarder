@@ -1174,7 +1174,8 @@ public static class SongsEndpoints
         CancellationToken ct,
         int? bitrate = null,
         bool? skipSmaller = null,
-        ITranscodeCacheService? transcodeCache = null)
+        ITranscodeCacheService? transcodeCache = null,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -1210,9 +1211,45 @@ public static class SongsEndpoints
 
                 var transcodedFileName = DownloadFilename.ForSong(
                     song.TrackNumber, artist, song.Title, song.FileName, StreamFormats.FileExtensionFor(streamFormat));
+                if (preflight)
+                {
+                    return Results.Ok(new
+                    {
+                        fileName = transcodedFileName,
+                        trackCount = 1,
+                        byteSize = (long?)null,
+                    });
+                }
                 return await ServeTranscodedAsync(
                     transcodeCache, resolvedPath, streamFormat, resolvedBitrate, DecodePool.Library, transcodedFileName, ct);
             }
+        }
+
+        var fileExt = Path.GetExtension(resolvedPath);
+        if (string.IsNullOrWhiteSpace(fileExt))
+            fileExt = sourceExt;
+
+        var downloadName = DownloadFilename.ForSong(
+            song.TrackNumber, artist, song.Title, song.FileName, fileExt);
+
+        if (preflight)
+        {
+            var fileLength = await RunMediaIoAsync(
+                () =>
+                {
+                    var info = new FileInfo(resolvedPath);
+                    return info.Exists ? (long?)info.Length : null;
+                },
+                ct);
+            if (fileLength is null)
+                return AudioFileNotFound(null, null, includePaths: false);
+
+            return Results.Ok(new
+            {
+                fileName = downloadName,
+                trackCount = 1,
+                byteSize = fileLength.Value,
+            });
         }
 
         var stream = await RunMediaIoAsync(
@@ -1222,12 +1259,6 @@ public static class SongsEndpoints
         if (stream is null)
             return AudioFileNotFound(null, null, includePaths: false);
 
-        var fileExt = Path.GetExtension(resolvedPath);
-        if (string.IsNullOrWhiteSpace(fileExt))
-            fileExt = sourceExt;
-
-        var downloadName = DownloadFilename.ForSong(
-            song.TrackNumber, artist, song.Title, song.FileName, fileExt);
         var mimeType = DownloadFilename.MimeTypeForExtension(fileExt);
 
         return Results.File(

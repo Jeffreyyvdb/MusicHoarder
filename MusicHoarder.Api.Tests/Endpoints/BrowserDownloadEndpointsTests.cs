@@ -492,4 +492,152 @@ public class BrowserDownloadEndpointsTests : IDisposable
             99999, "m3u8", db, TestLibraryScope.For(TestUsers.OwnerId), opts, CancellationToken.None);
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)missing).StatusCode);
     }
+
+    // ── Pre-flight validation ────────────────────────────────────────────────
+
+    [Fact]
+    public async Task DownloadAlbum_Preflight_ReturnsMetadataOrValidationErrorsWithoutStreaming()
+    {
+        var t1Path = WriteTempFile("Radiohead/In Rainbows/01 - 15 Step.flac", new byte[1200]);
+        var t2Path = WriteTempFile("Radiohead/In Rainbows/02 - Bodysnatchers.flac", new byte[800]);
+
+        await using var db = NewContext();
+        db.Songs.Add(NewSong(TestUsers.OwnerId, t1Path, t1Path, "01 - 15 Step.flac", "15 Step", "Radiohead", "In Rainbows", trackNumber: 1));
+        db.Songs.Add(NewSong(TestUsers.OwnerId, t2Path, t2Path, "02 - Bodysnatchers.flac", "Bodysnatchers", "Radiohead", "In Rainbows", trackNumber: 2));
+        await db.SaveChangesAsync();
+
+        var scope = TestLibraryScope.For(TestUsers.OwnerId);
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+
+        // 1. Valid preflight returns 200 JSON with filename, trackCount, and byteSize.
+        var okResult = await AlbumsEndpoints.DownloadAlbum(
+            key: "radiohead::in rainbows",
+            db: db,
+            scopeResolver: scope,
+            options: OptionsOf(),
+            ct: CancellationToken.None,
+            zipGate: gate,
+            preflight: true);
+
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)okResult).StatusCode);
+        var okBody = await ReadJsonBodyAsync(okResult);
+        Assert.Contains("\"fileName\":\"Radiohead - In Rainbows.zip\"", okBody);
+        Assert.Contains("\"trackCount\":2", okBody);
+        Assert.Contains("\"byteSize\":2000", okBody);
+
+        // 2. Track limit exceeded returns 413 JSON payload.
+        var tooManyResult = await AlbumsEndpoints.DownloadAlbum(
+            key: "radiohead::in rainbows",
+            db: db,
+            scopeResolver: scope,
+            options: OptionsOf(o => o.DownloadZipMaxTracks = 1),
+            ct: CancellationToken.None,
+            zipGate: gate,
+            preflight: true);
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, ((IStatusCodeHttpResult)tooManyResult).StatusCode);
+        var tooManyBody = await ReadJsonBodyAsync(tooManyResult);
+        Assert.Contains("zip_track_limit_exceeded", tooManyBody);
+
+        // 3. Concurrency gate saturated returns 503 with Retry-After header.
+        using (var held = await gate.TryAcquireAsync(TimeSpan.FromSeconds(1), CancellationToken.None))
+        {
+            Assert.NotNull(held);
+            var busyResult = await AlbumsEndpoints.DownloadAlbum(
+                key: "radiohead::in rainbows",
+                db: db,
+                scopeResolver: scope,
+                options: OptionsOf(),
+                ct: CancellationToken.None,
+                zipGate: gate,
+                preflight: true);
+
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, ((IStatusCodeHttpResult)busyResult).StatusCode);
+            using var ms = new MemoryStream();
+            var ctx = CreateHttpContext(ms);
+            await busyResult.ExecuteAsync(ctx);
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, ctx.Response.StatusCode);
+            Assert.Equal("5", ctx.Response.Headers.RetryAfter.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task PlaylistDownloadAndExport_Preflight_ReturnsMetadataAndErrors()
+    {
+        var s1Path = WriteTempFile("Library/01.flac", new byte[512]);
+        var s2Path = WriteTempFile("Library/02.flac", new byte[1024]);
+
+        await using var db = NewContext();
+        var s1 = NewSong(TestUsers.OwnerId, s1Path, s1Path, "01.flac", "One", "Artist", "Album", trackNumber: 1);
+        var s2 = NewSong(TestUsers.OwnerId, s2Path, s2Path, "02.flac", "Two", "Artist", "Album", trackNumber: 2);
+        db.Songs.AddRange(s1, s2);
+        await db.SaveChangesAsync();
+
+        var playlist = new Playlist
+        {
+            OwnerUserId = TestUsers.OwnerId,
+            Name = "Late Night",
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+            Entries =
+            [
+                new PlaylistEntry { SongId = s1.Id, Position = 0, AddedAtUtc = DateTime.UtcNow },
+                new PlaylistEntry { SongId = s2.Id, Position = 1, AddedAtUtc = DateTime.UtcNow },
+            ],
+        };
+        db.Playlists.Add(playlist);
+        await db.SaveChangesAsync();
+
+        var scope = TestLibraryScope.For(TestUsers.OwnerId);
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+
+        var zipPreflight = await PlaylistsEndpoints.DownloadPlaylistZip(
+            playlist.Id, db, scope, OptionsOf(), CancellationToken.None, zipGate: gate, preflight: true);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)zipPreflight).StatusCode);
+        var zipBody = await ReadJsonBodyAsync(zipPreflight);
+        Assert.Contains("\"fileName\":\"Late Night.zip\"", zipBody);
+        Assert.Contains("\"trackCount\":2", zipBody);
+        Assert.Contains("\"byteSize\":1536", zipBody);
+
+        var m3uPreflight = await PlaylistsEndpoints.ExportPlaylistFile(
+            playlist.Id, "m3u8", db, scope, OptionsOf(), CancellationToken.None, preflight: true);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)m3uPreflight).StatusCode);
+        var m3uBody = await ReadJsonBodyAsync(m3uPreflight);
+        Assert.Contains("\"fileName\":\"Late Night.m3u8\"", m3uBody);
+        Assert.Contains("\"trackCount\":2", m3uBody);
+
+        var csvPreflight = await PlaylistsEndpoints.ExportPlaylistFile(
+            playlist.Id, "csv", db, scope, OptionsOf(), CancellationToken.None, preflight: true);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)csvPreflight).StatusCode);
+        var csvBody = await ReadJsonBodyAsync(csvPreflight);
+        Assert.Contains("\"fileName\":\"Late Night.csv\"", csvBody);
+        Assert.Contains("\"trackCount\":2", csvBody);
+
+        var disabled = await PlaylistsEndpoints.DownloadPlaylistZip(
+            playlist.Id, db, scope, OptionsOf(o => o.EnableDownloads = false), CancellationToken.None, zipGate: gate, preflight: true);
+        Assert.Equal(StatusCodes.Status403Forbidden, ((IStatusCodeHttpResult)disabled).StatusCode);
+    }
+
+    [Fact]
+    public async Task DownloadSong_Preflight_ReturnsMetadataOr404()
+    {
+        var dest = WriteTempFile("dest/built.flac", new byte[2048]);
+
+        await using var db = NewContext();
+        var song = NewSong(TestUsers.OwnerId, dest, dest, "raw.flac", "Reckoner", "Radiohead", "In Rainbows", trackNumber: 7);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var scope = TestLibraryScope.For(TestUsers.OwnerId);
+        var okResult = await SongsEndpoints.DownloadSong(
+            song.Id, null, db, scope, OptionsOf(), CancellationToken.None, preflight: true);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)okResult).StatusCode);
+        var okBody = await ReadJsonBodyAsync(okResult);
+        Assert.Contains("\"fileName\":\"07 - Radiohead - Reckoner.flac\"", okBody);
+        Assert.Contains("\"trackCount\":1", okBody);
+        Assert.Contains("\"byteSize\":2048", okBody);
+
+        var missingResult = await SongsEndpoints.DownloadSong(
+            99999, null, db, scope, OptionsOf(), CancellationToken.None, preflight: true);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)missingResult).StatusCode);
+    }
 }

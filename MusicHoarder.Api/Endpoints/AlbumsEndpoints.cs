@@ -172,7 +172,8 @@ public static class AlbumsEndpoints
         ZipDownloadConcurrencyGate? zipGate = null,
         string? genre = null,
         string? decade = null,
-        string? format = null)
+        string? format = null,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -223,7 +224,7 @@ public static class AlbumsEndpoints
             DownloadFilename.ForAlbumArchive(album.Artist, album.Title),
             album.TrackIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
                 s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, s.TrackNumber)),
-            includeArtist: false, "album", options.Value, zipGate);
+            includeArtist: false, "album", options.Value, zipGate, preflight);
     }
 
     private sealed record AlbumDownloadSong(

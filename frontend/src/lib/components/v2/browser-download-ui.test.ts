@@ -1,6 +1,7 @@
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSong } from '#lib/api-client.ts';
+import type { BrowserDownloadOptions, BrowserDownloadResult } from '#lib/browser-download.ts';
 import type { RowAction } from '#lib/components/ui/row-action-menu/index.ts';
 
 let mockNativeAvailable = false;
@@ -8,8 +9,17 @@ let mockOnline = true;
 let mockDownloadsEnabled: boolean | undefined = true;
 let capturedGroups: RowAction[][] = [];
 
-const { triggerDownloadMock } = vi.hoisted(() => ({
-  triggerDownloadMock: vi.fn<(url: string) => void>()
+const { downloadWithPreflightMock } = vi.hoisted(() => ({
+  downloadWithPreflightMock: vi.fn<
+    (url: string, options?: BrowserDownloadOptions) => Promise<BrowserDownloadResult>
+  >(async () => ({
+    ok: true,
+    metadata: {
+      fileName: '04 - Radiohead - Weird Fishes.flac',
+      trackCount: 1,
+      byteSize: 12_000_000
+    }
+  }))
 }));
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -40,6 +50,7 @@ vi.mock('@lucide/svelte', () => {
     ListMinus: Icon,
     ListPlus: Icon,
     ListStart: Icon,
+    Loader2: Icon,
     Mic2: Icon,
     Play: Icon,
     Share: Icon,
@@ -50,7 +61,7 @@ vi.mock('#lib/browser-download.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#lib/browser-download.ts')>();
   return {
     ...actual,
-    triggerBrowserDownload: triggerDownloadMock
+    downloadWithPreflight: downloadWithPreflightMock
   };
 });
 vi.mock('#lib/components/LazyOverlay.svelte', () => ({ default: () => {} }));
@@ -112,18 +123,24 @@ beforeEach(() => {
   mockOnline = true;
   mockDownloadsEnabled = true;
   capturedGroups = [];
-  triggerDownloadMock.mockReset();
+  downloadWithPreflightMock.mockClear();
 });
 
 describe('TrackRowMenu browser file download action', () => {
-  it('shows Download file when online in a browser with downloadsEnabled and triggers the song download URL', () => {
+  it('shows Download file when online in a browser with downloadsEnabled and runs pre-flight download', () => {
     void render(TrackRowMenu, { props: { song, onplay: vi.fn() } }).body;
 
     const action = capturedGroups.flat().find((item) => item.label === 'Download file');
     expect(action).toBeDefined();
 
     action?.run();
-    expect(triggerDownloadMock).toHaveBeenCalledExactlyOnceWith('/api/mh/songs/42/download');
+    expect(downloadWithPreflightMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/mh/songs/42/download',
+      expect.objectContaining({
+        kind: 'song',
+        label: 'Weird Fishes/Arpeggi'
+      })
+    );
   });
 
   it('hides Download file when server disables downloads', () => {

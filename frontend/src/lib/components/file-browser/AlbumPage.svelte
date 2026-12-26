@@ -161,7 +161,7 @@
   import { createTrackSelection } from '#lib/track-selection.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
-  import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
+  import { canBrowserDownload, downloadWithPreflight } from '#lib/browser-download.ts';
   import { getAlbumDownloadUrl } from '#lib/media-urls.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
@@ -722,9 +722,28 @@
   const browserDownloadsEnabled = $derived(
     canBrowserDownload(page.data.user, offlineStore.canMutate)
   );
-  function downloadAlbumZip() {
-    if (!album) return;
-    triggerBrowserDownload(getAlbumDownloadUrl(album.key));
+  let zipBusy = $state(false);
+  let zipErrorAlbumKey = $state<string | null>(null);
+  const zipError = $derived(album !== null && zipErrorAlbumKey === album.key);
+
+  async function downloadAlbumZip() {
+    if (!album || zipBusy) return;
+    const targetKey = album.key;
+    const targetTitle = album.title;
+    zipBusy = true;
+    if (zipErrorAlbumKey === targetKey) zipErrorAlbumKey = null;
+    try {
+      const result = await downloadWithPreflight(getAlbumDownloadUrl(targetKey), {
+        kind: 'album-zip',
+        label: targetTitle,
+        onRetry: () => void downloadAlbumZip()
+      });
+      if (!result.ok) {
+        zipErrorAlbumKey = targetKey;
+      }
+    } finally {
+      zipBusy = false;
+    }
   }
   /** A track's own artist, only where it differs from the album's (features, compilations). */
   function trackArtist(s: ApiSong): string | null {
@@ -760,12 +779,21 @@
       <Button
         variant="gray"
         size="icon-lg"
-        class="size-11 shrink-0 rounded-full"
+        class={cn('size-11 shrink-0 rounded-full', zipError && 'ring-destructive/80 ring-2')}
         aria-label="Download {album.title} as ZIP"
-        title="Download ZIP"
-        onclick={downloadAlbumZip}
+        busy={zipBusy}
+        title={zipBusy
+          ? 'Checking ZIP…'
+          : zipError
+            ? 'Download ZIP (limit or server error)'
+            : 'Download ZIP'}
+        onclick={() => void downloadAlbumZip()}
       >
-        <Download class="size-5" aria-hidden="true" />
+        {#if zipBusy}
+          <Loader2 class="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        {:else}
+          <Download class="size-5" aria-hidden="true" />
+        {/if}
       </Button>
     {/if}
   {/if}
@@ -789,8 +817,13 @@
             <ListPlus /> Add to playlist…
           </DropdownMenu.Item>
           {#if browserDownloadsEnabled && tracks.length > 0}
-            <DropdownMenu.Item onSelect={downloadAlbumZip}>
-              <Download /> Download ZIP
+            <DropdownMenu.Item onSelect={() => void downloadAlbumZip()} disabled={zipBusy}>
+              {#if zipBusy}
+                <Loader2 class="animate-spin motion-reduce:animate-none" />
+              {:else}
+                <Download />
+              {/if}
+              {zipBusy ? 'Checking ZIP…' : 'Download ZIP'}
             </DropdownMenu.Item>
           {/if}
         </DropdownMenu.Group>

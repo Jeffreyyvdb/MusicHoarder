@@ -274,7 +274,8 @@ public static class PlaylistsEndpoints
         ILibraryScopeResolver scopeResolver,
         IOptions<MusicEnricherOptions> options,
         CancellationToken ct,
-        ZipDownloadConcurrencyGate? zipGate = null)
+        ZipDownloadConcurrencyGate? zipGate = null,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -288,7 +289,7 @@ public static class PlaylistsEndpoints
             DownloadFilename.ForPlaylistExport(playlistName, ".zip"),
             songIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
                 s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, TrackNumber: null)),
-            includeArtist: true, "playlist", options.Value, zipGate);
+            includeArtist: true, "playlist", options.Value, zipGate, preflight);
     }
 
     internal static async Task<IResult> ExportPlaylistFile(
@@ -297,7 +298,8 @@ public static class PlaylistsEndpoints
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
         IOptions<MusicEnricherOptions> options,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
             return DownloadFilename.DownloadsDisabled();
@@ -353,6 +355,15 @@ public static class PlaylistsEndpoints
             var content = M3uPlaylistWriter.BuildContentWithLocations(m3uEntries);
             var bytes = Utf8NoBom.GetBytes(content);
             var fileName = DownloadFilename.ForPlaylistExport(playlistName, ".m3u8");
+            if (preflight)
+            {
+                return Results.Ok(new
+                {
+                    fileName,
+                    trackCount = m3uEntries.Count,
+                    byteSize = (long)bytes.Length,
+                });
+            }
             return Results.File(bytes, contentType: "audio/x-mpegurl; charset=utf-8", fileDownloadName: fileName);
         }
 
@@ -388,6 +399,15 @@ public static class PlaylistsEndpoints
         var csvContent = PlaylistCsvWriter.BuildContent(csvRows);
         var csvBytes = Utf8NoBom.GetBytes(csvContent);
         var csvFileName = DownloadFilename.ForPlaylistExport(playlistName, ".csv");
+        if (preflight)
+        {
+            return Results.Ok(new
+            {
+                fileName = csvFileName,
+                trackCount = csvRows.Count,
+                byteSize = (long)csvBytes.Length,
+            });
+        }
         return Results.File(csvBytes, contentType: "text/csv; charset=utf-8", fileDownloadName: csvFileName);
     }
 
