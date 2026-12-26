@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226155332_DropGraderTrial";
+    public override string LastMigrationId => "20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -663,6 +663,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.PrimitiveCollection<List<string>>("OwnerLeftPaths")
                     .HasColumnType("text[]");
 
+                b.Property<DateTime?>("PurgeConfirmedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<DateTime?>("PurgedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -682,6 +685,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.HasKey("Id");
+
+                b.HasIndex("PurgedAtUtc")
+                    .HasFilter("\"PurgedAtUtc\" IS NOT NULL AND \"PurgeConfirmedAtUtc\" IS NULL");
 
                 b.HasIndex("Sha256")
                     .IsUnique();
@@ -2889,6 +2895,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("FilePath")
+                    .HasFilter("\"FilePath\" IS NOT NULL");
+
                 b.HasIndex("SongId")
                     .IsUnique();
 
@@ -3891,6 +3900,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("DownloadedSourceId")
                     .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
+
+                b.HasIndex("DownloadedVideoFilePath")
+                    .HasFilter("\"DownloadedVideoFilePath\" IS NOT NULL");
 
                 b.HasIndex("SpotifyTrackId")
                     .HasFilter("\"SpotifyTrackId\" IS NOT NULL");

@@ -295,6 +295,7 @@ public sealed class AudioAssetRegistry(
         if (asset.PurgedAtUtc is not null || !storageKnownPresent)
         {
             asset.PurgedAtUtc = null;
+            asset.PurgeConfirmedAtUtc = null;
             asset.StoragePath = NormalizePath(filePath);
         }
         UnmarkLeft(asset, NormalizePath(filePath));
@@ -368,6 +369,7 @@ public sealed class AudioAssetRegistry(
         {
             existing.StoragePath = storedPath;
             existing.PurgedAtUtc = null;
+            existing.PurgeConfirmedAtUtc = null;
             TouchReferenced(existing);
             return existing;
         }
@@ -411,6 +413,7 @@ public sealed class AudioAssetRegistry(
             // Its file was purged or lost: the same bytes are back, now in the store.
             existing.StoragePath = storedPath;
             existing.PurgedAtUtc = null;
+            existing.PurgeConfirmedAtUtc = null;
             TouchReferenced(existing);
             return (storedPath, existing, parked);
         }

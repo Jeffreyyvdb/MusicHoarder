@@ -180,12 +180,18 @@ public sealed class UnusedFiles(
             LEFT JOIN "UserSongStates" p ON p."SongId" = v.song_id
             GROUP BY l.id, l.path, l.size
         ),
+        totals AS (
+            SELECT COUNT(*)::int AS total_count, COALESCE(SUM(size), 0)::bigint AS total_bytes
+            FROM (SELECT size FROM unused_audio UNION ALL SELECT size FROM listed_video) sizes
+        ),
         page AS (
             SELECT * FROM files ORDER BY {order} LIMIT @take OFFSET @skip
         )
-        SELECT page.kind AS "Kind", page.id AS "Id", page.path AS "Path", page.size AS "SizeBytes",
+        SELECT totals.total_count AS "Total", totals.total_bytes AS "TotalBytes",
+            page.kind AS "Kind", page.id AS "Id", page.path AS "Path", page.size AS "SizeBytes",
             page.last_used AS "LastUsedAtUtc", last."Title", last."Artist", last."Owner" AS "LastOwner"
-        FROM page
+        FROM totals
+        LEFT JOIN page ON TRUE
         LEFT JOIN LATERAL (
             SELECT s."Title", s."Artist", COALESCE(u."DisplayName", u."Email") AS "Owner"
             FROM (
@@ -196,14 +202,8 @@ public sealed class UnusedFiles(
             LEFT JOIN "Users" u ON u."Id" = s."OwnerUserId"
             ORDER BY s."DeletedAtUtc" DESC NULLS LAST, s."Id" DESC
             LIMIT 1
-        ) last ON TRUE
+        ) last ON page.id IS NOT NULL
         ORDER BY {order}
-        """;
-
-    private const string TotalsSql = UnusedSql + """
-
-        SELECT COUNT(*)::int AS "Count", COALESCE(SUM(size), 0)::bigint AS "Bytes"
-        FROM (SELECT size FROM unused_audio UNION ALL SELECT size FROM listed_video) sizes
         """;
 
     private const string StillUnusedSql = UnusedSql + """
@@ -220,20 +220,16 @@ public sealed class UnusedFiles(
 
     private sealed class PageRow
     {
-        public int Kind { get; set; }
-        public int Id { get; set; }
-        public string Path { get; set; } = "";
-        public long SizeBytes { get; set; }
-        public DateTime LastUsedAtUtc { get; set; }
+        public int Total { get; set; }
+        public long TotalBytes { get; set; }
+        public int? Kind { get; set; }
+        public int? Id { get; set; }
+        public string? Path { get; set; }
+        public long? SizeBytes { get; set; }
+        public DateTime? LastUsedAtUtc { get; set; }
         public string? Title { get; set; }
         public string? Artist { get; set; }
         public string? LastOwner { get; set; }
-    }
-
-    private sealed class TotalsRow
-    {
-        public int Count { get; set; }
-        public long Bytes { get; set; }
     }
 
     public async Task<UnusedFilesPage> ListAsync(
@@ -248,14 +244,17 @@ public sealed class UnusedFiles(
         var rows = await db.Database
             .SqlQueryRaw<PageRow>(sql, [.. Parameters(), new NpgsqlParameter("skip", skip), new NpgsqlParameter("take", take)])
             .ToListAsync(ct);
-        var totals = (await db.Database.SqlQueryRaw<TotalsRow>(TotalsSql, Parameters()).ToListAsync(ct))[0];
 
+        var total = rows.Count > 0 ? rows[0].Total : 0;
+        var totalBytes = rows.Count > 0 ? rows[0].TotalBytes : 0L;
         return new UnusedFilesPage(
-            [.. rows.Select(r => new UnusedFile(
-                (UnusedFileKind)r.Kind, r.Id, r.Title, r.Artist, Path.GetFileName(r.Path),
-                r.SizeBytes, r.LastUsedAtUtc, r.LastOwner))],
-            totals.Count,
-            totals.Bytes);
+            [.. rows
+                .Where(r => r.Id.HasValue)
+                .Select(r => new UnusedFile(
+                    (UnusedFileKind)r.Kind!.Value, r.Id!.Value, r.Title, r.Artist, Path.GetFileName(r.Path!),
+                    r.SizeBytes!.Value, r.LastUsedAtUtc!.Value, r.LastOwner))],
+            total,
+            totalBytes);
     }
 
     private object[] Parameters(params int[] checking)
@@ -312,18 +311,46 @@ public sealed class UnusedFiles(
         // have marked its files and not deleted them yet.
         var before = time.GetUtcNow().UtcDateTime - StoppedDeletionAge;
         var roots = DeletableRoots.From(options.Value, syncOptions.CurrentValue);
-        var left = (await db.AudioAssets.AsNoTracking().Where(a => a.PurgedAtUtc < before).ToListAsync(ct))
-            .Where(a => roots.Allows(a.StoragePath) && IsOnDisk(a))
-            .Select(a => a.Id)
-            .ToList();
-        if (left.Count == 0)
+        var unconfirmed = await db.AudioAssets
+            .AsNoTracking()
+            .Where(a => a.PurgedAtUtc != null && a.PurgedAtUtc < before && a.PurgeConfirmedAtUtc == null)
+            .ToListAsync(ct);
+        var allowed = unconfirmed.Where(a => roots.Allows(a.StoragePath)).ToList();
+        if (allowed.Count == 0)
             return;
+
+        var leftIds = new HashSet<int>();
+        var goneIds = new HashSet<int>();
+        foreach (var asset in allowed)
+        {
+            if (IsOnDisk(asset))
+                leftIds.Add(asset.Id);
+            else
+                goneIds.Add(asset.Id);
+        }
 
         // A deletion holds the claim from its marks to its deletes: what is still marked and there now stayed.
         using var claim = await AudioAssetRegistry.ClaimAsync(ct);
-        var assets = await db.AudioAssets.Where(a => left.Contains(a.Id) && a.PurgedAtUtc < before).ToListAsync(ct);
-        foreach (var asset in assets.Where(IsOnDisk))
-            asset.PurgedAtUtc = null;
+        var ids = leftIds.Concat(goneIds).ToList();
+        var assets = await db.AudioAssets
+            .Where(a => ids.Contains(a.Id) && a.PurgedAtUtc != null && a.PurgedAtUtc < before && a.PurgeConfirmedAtUtc == null)
+            .ToListAsync(ct);
+        if (assets.Count == 0)
+            return;
+
+        var now = time.GetUtcNow().UtcDateTime;
+        foreach (var asset in assets)
+        {
+            if (leftIds.Contains(asset.Id) && IsOnDisk(asset))
+            {
+                asset.PurgedAtUtc = null;
+                asset.PurgeConfirmedAtUtc = null;
+            }
+            else
+            {
+                asset.PurgeConfirmedAtUtc = now;
+            }
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -355,7 +382,10 @@ public sealed class UnusedFiles(
         public void Mark(DateTime? purgedAtUtc)
         {
             foreach (var asset in Assets)
+            {
                 asset.PurgedAtUtc = purgedAtUtc;
+                asset.PurgeConfirmedAtUtc = null;
+            }
             foreach (var video in Videos)
                 video.PurgedAtUtc = purgedAtUtc;
         }
@@ -409,7 +439,10 @@ public sealed class UnusedFiles(
                 else
                 {
                     foreach (var asset in candidate.Assets)
+                    {
+                        asset.PurgeConfirmedAtUtc = now;
                         AudioAssetRegistry.UnmarkLeft(asset, asset.StoragePath);
+                    }
                     foreach (var video in candidate.Videos)
                         video.MarkPurged(now);
                     tally.Deleted++;
