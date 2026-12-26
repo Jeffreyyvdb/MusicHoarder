@@ -34,6 +34,7 @@ export type LibraryFilter =
   | 'playlists'
   | 'albums'
   | 'artists'
+  | 'folders'
   | 'genres'
   | 'decades'
   | 'downloaded'
@@ -46,6 +47,7 @@ export const LIBRARY_FILTER_LABELS: Record<LibraryFilter, string> = {
   playlists: 'Playlists',
   albums: 'Albums',
   artists: 'Artists',
+  folders: 'Folders',
   genres: 'Genres',
   decades: 'Decades',
   downloaded: 'Downloaded',
@@ -706,7 +708,7 @@ export function availableLibraryFilters(opts: {
   hasSynced: boolean;
   hasDownloaded?: boolean;
 }): LibraryFilter[] {
-  const pills: LibraryFilter[] = ['playlists', 'albums', 'artists', 'genres', 'decades'];
+  const pills: LibraryFilter[] = ['playlists', 'albums', 'artists', 'folders', 'genres', 'decades'];
   if (opts.hasDownloaded) pills.push('downloaded');
   if (opts.isAdmin) pills.push('local');
   if (opts.hasSynced) pills.push('synced');
@@ -753,6 +755,8 @@ function itemMatchesFilter(
       return item.kind === 'album';
     case 'artists':
       return item.kind === 'artist';
+    case 'folders':
+      return false;
     case 'genres':
       return item.kind === 'genre';
     case 'decades':

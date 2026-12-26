@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226215200_AddSubsonicAppTokens")]
-partial class _20261226215200_AddSubsonicAppTokens
+[Migration("20261226223648_AddSubsonicAppTokens")]
+partial class _20261226223648_AddSubsonicAppTokens
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -976,6 +976,8 @@ partial class _20261226215200_AddSubsonicAppTokens
                 b.HasIndex("ReplyToMessageId");
 
                 b.HasIndex("ConversationId", "CreatedAtUtc");
+
+                b.HasIndex("SenderUserId", "Id");
 
                 b.HasIndex("ShareId", "VisibleToUserId");
 
@@ -3935,6 +3937,9 @@ partial class _20261226215200_AddSubsonicAppTokens
                     .HasFilter("\"YouTubeVideoId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Status", "Origin");
+
+                b.HasIndex(new[] { "OwnerUserId", "WishlistSourceId", "SpotifyAddedAtUtc", "Id" }, "IX_WishlistItems_Owner_Source_SpotifyAddedAt_Id")
+                    .HasFilter("\"WishlistSourceId\" IS NOT NULL");
 
                 b.ToTable("WishlistItems");
             });

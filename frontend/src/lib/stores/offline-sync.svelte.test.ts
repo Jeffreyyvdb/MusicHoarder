@@ -460,3 +460,354 @@ describe('watchOfflineLibrary', () => {
     }
   });
 });
+
+describe('automatic playlist and favourites sync', () => {
+  function setupAutoSyncHarness(opts?: {
+    collections?: { id: string; title: string; subtitle: string; songIds: number[] }[];
+    songs?: HarnessDeviceSong[];
+    allowCellular?: boolean;
+    metered?: boolean;
+    autoSync?: boolean;
+  }) {
+    const storage = new Map<string, string>();
+    if (opts?.autoSync === false) storage.set(`mh:offline:${TEST_USER.id}:autoSync`, '0');
+
+    const songsById = new Map<number, HarnessDeviceSong>(
+      (opts?.songs ?? []).map((s) => [s.id, { ...s }])
+    );
+    let collections = (opts?.collections ?? []).map((c) => ({ ...c, songIds: [...c.songIds] }));
+    let policy = {
+      allowCellular: opts?.allowCellular ?? false,
+      storageCapBytes: null as number | null
+    };
+    let metered = opts?.metered ?? false;
+    let version = 1;
+    const keepCalls: {
+      collection: { id: string; title: string };
+      songs: { id: number }[];
+    }[] = [];
+
+    vi.stubGlobal('location', new URL('https://music.example.com/overview'));
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.stubGlobal('history', { state: null, replaceState: vi.fn() });
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k)
+    });
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {}
+    });
+    vi.stubGlobal('document', {
+      hidden: false,
+      visibilityState: 'visible',
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    });
+    vi.stubGlobal('window', {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      Capacitor: {
+        isNativePlatform: () => true,
+        getPlatform: () => 'ios',
+        PluginHeaders: [
+          {
+            name: 'Downloads',
+            methods: [
+              { name: 'offlineLibrary' },
+              { name: 'saveOfflineLibrary' },
+              { name: 'syncOfflineMedia' },
+              { name: 'openOffline' },
+              { name: 'clearOfflineLibrary' },
+              { name: 'policy' },
+              { name: 'setPolicy' }
+            ]
+          },
+          { name: 'NativeAudio', methods: [] },
+          { name: 'ShellServer', methods: [{ name: 'checkServer' }] }
+        ],
+        addListener: (plugin: string, _: string, handler: (data: unknown) => void) => {
+          if (plugin === 'Downloads') registeredChangedHandler = handler;
+        },
+        nativePromise: (plugin: string, method: string, options: Record<string, unknown>) => {
+          if (plugin !== 'Downloads') return Promise.resolve(null);
+          if (method === 'storage') return Promise.resolve({ compressed: true, freeBytes: 10_000 });
+          if (method === 'policy') return Promise.resolve({ ...policy });
+          if (method === 'setPolicy') {
+            policy = {
+              allowCellular: Boolean(options.allowCellular),
+              storageCapBytes:
+                typeof options.storageCapBytes === 'number' ? options.storageCapBytes : null
+            };
+            return Promise.resolve({ ...policy });
+          }
+          if (method === 'saveOfflineLibrary' || method === 'syncOfflineMedia') {
+            return Promise.resolve({});
+          }
+          if (method === 'keep') {
+            const col = options.collection as { id: string; title: string; subtitle?: string };
+            const incoming = options.songs as { id: number }[];
+            keepCalls.push({ collection: col, songs: incoming });
+            for (const s of incoming) {
+              if (!songsById.has(s.id)) {
+                songsById.set(s.id, {
+                  id: s.id,
+                  state: 'waiting',
+                  failure: null,
+                  bytes: 0,
+                  title: `Track ${s.id}`,
+                  artist: 'Artist',
+                  album: 'Album'
+                });
+              }
+            }
+            collections = [
+              ...collections.filter((c) => c.id !== col.id),
+              {
+                id: col.id,
+                title: col.title,
+                subtitle: col.subtitle ?? '',
+                songIds: incoming.map((s) => s.id)
+              }
+            ];
+            version += 1;
+          }
+          if (method === 'removeAll') {
+            songsById.clear();
+            collections = [];
+            version += 1;
+          }
+          return Promise.resolve({
+            songs: [...songsById.values()].map((s) => ({ ...s })),
+            collections: collections.map((c) => ({ ...c, songIds: [...c.songIds] })),
+            bytes: [...songsById.values()].reduce(
+              (sum, s) => sum + (s.state === 'ready' ? s.bytes : 0),
+              0
+            ),
+            waitsForWifi: !policy.allowCellular && metered,
+            metered,
+            version
+          });
+        }
+      }
+    });
+
+    const emitEviction = (evictedSongId: number) => {
+      const baseVersion = version;
+      version += 1;
+      songsById.delete(evictedSongId);
+      collections = collections
+        .map((c) => ({ ...c, songIds: c.songIds.filter((id) => id !== evictedSongId) }))
+        .filter((c) => c.songIds.length > 0);
+      registeredChangedHandler({
+        version,
+        baseVersion,
+        fullSync: false,
+        bytes: [...songsById.values()].reduce(
+          (sum, s) => sum + (s.state === 'ready' ? s.bytes : 0),
+          0
+        ),
+        waitsForWifi: !policy.allowCellular && metered,
+        metered,
+        songs: [],
+        removedSongIds: [evictedSongId],
+        collections: collections.map((c) => ({ ...c, songIds: [...c.songIds] }))
+      });
+    };
+
+    const setMetered = (next: boolean) => {
+      const baseVersion = version;
+      version += 1;
+      metered = next;
+      registeredChangedHandler({
+        version,
+        baseVersion,
+        fullSync: false,
+        bytes: 0,
+        waitsForWifi: !policy.allowCellular && metered,
+        metered,
+        songs: [],
+        removedSongIds: []
+      });
+    };
+
+    return { keepCalls, emitEviction, setMetered };
+  }
+
+  it('auto-syncs downloaded playlists and favourites within 2s and avoids thrashing after LRU eviction', async () => {
+    apiMocks.songs = [
+      makeSong(1, { likedAtUtc: '2026-10-01T10:00:00Z' }),
+      makeSong(2),
+      makeSong(3)
+    ];
+    playlistsStore.reset([
+      {
+        id: 10,
+        name: 'Roadtrip',
+        description: null,
+        coverUrl: null,
+        source: null,
+        songIds: [1, 2],
+        addedSongIds: [1, 2],
+        missingCount: 0,
+        exportToLibrary: false,
+        createdAtUtc: '2026-10-01T00:00:00Z',
+        updatedAtUtc: '2026-10-01T00:00:00Z'
+      }
+    ]);
+
+    const harness = setupAutoSyncHarness({
+      songs: [
+        {
+          id: 1,
+          state: 'ready',
+          failure: null,
+          bytes: 1_000_000,
+          title: 'S1',
+          artist: 'A',
+          album: 'Al'
+        },
+        {
+          id: 2,
+          state: 'ready',
+          failure: null,
+          bytes: 1_000_000,
+          title: 'S2',
+          artist: 'A',
+          album: 'Al'
+        }
+      ],
+      collections: [
+        { id: 'playlist:10', title: 'Roadtrip', subtitle: '', songIds: [1, 2] },
+        { id: 'favourites', title: 'Favourites', subtitle: '', songIds: [1] }
+      ]
+    });
+
+    let stopWatch: (() => void) | undefined;
+    const stopRoot = $effect.root(() => {
+      stopWatch = watchOfflineLibrary(TEST_USER);
+    });
+
+    try {
+      await flushMicrotasks();
+      flushSync();
+      await vi.advanceTimersByTimeAsync(1_000);
+      // Already in sync -> no redundant keep calls.
+      expect(harness.keepCalls).toHaveLength(0);
+
+      // Add track 3 to playlist 10 -> keep fires within 500ms (< 2s).
+      playlistsStore.reset([
+        {
+          id: 10,
+          name: 'Roadtrip',
+          description: null,
+          coverUrl: null,
+          source: null,
+          songIds: [1, 2, 3],
+          addedSongIds: [1, 2, 3],
+          missingCount: 0,
+          exportToLibrary: false,
+          createdAtUtc: '2026-10-01T00:00:00Z',
+          updatedAtUtc: '2026-10-02T00:00:00Z'
+        }
+      ]);
+      flushSync();
+      await vi.advanceTimersByTimeAsync(600);
+      await flushMicrotasks();
+
+      expect(harness.keepCalls).toHaveLength(1);
+      expect(harness.keepCalls[0].collection.id).toBe('playlist:10');
+      expect(harness.keepCalls[0].songs.map((s) => s.id)).toEqual([1, 2, 3]);
+
+      // LRU evicts song 2 from the device without the playlist catalog changing -> must NOT re-download.
+      harness.keepCalls.length = 0;
+      harness.emitEviction(2);
+      flushSync();
+      await vi.advanceTimersByTimeAsync(1_500);
+      await flushMicrotasks();
+      expect(harness.keepCalls).toHaveLength(0);
+
+      // Liking song 2 updates Favourites -> keep fires for favourites.
+      await songsStore.toggleLike(2);
+      flushSync();
+      await vi.advanceTimersByTimeAsync(600);
+      await flushMicrotasks();
+      expect(harness.keepCalls).toHaveLength(1);
+      expect(harness.keepCalls[0].collection.id).toBe('favourites');
+      expect(harness.keepCalls[0].songs.map((s) => s.id)).toEqual([2, 1]);
+    } finally {
+      stopWatch?.();
+      stopRoot();
+    }
+  });
+
+  it('pauses auto-sync when disabled or on metered network without allowCellular, and resumes when allowed', async () => {
+    apiMocks.songs = [makeSong(1), makeSong(2)];
+    playlistsStore.reset([
+      {
+        id: 10,
+        name: 'Roadtrip',
+        description: null,
+        coverUrl: null,
+        source: null,
+        songIds: [1, 2],
+        addedSongIds: [1, 2],
+        missingCount: 0,
+        exportToLibrary: false,
+        createdAtUtc: '2026-10-01T00:00:00Z',
+        updatedAtUtc: '2026-10-01T00:00:00Z'
+      }
+    ]);
+
+    const harness = setupAutoSyncHarness({
+      songs: [
+        {
+          id: 1,
+          state: 'ready',
+          failure: null,
+          bytes: 1_000_000,
+          title: 'S1',
+          artist: 'A',
+          album: 'Al'
+        }
+      ],
+      collections: [{ id: 'playlist:10', title: 'Roadtrip', subtitle: '', songIds: [1] }],
+      allowCellular: false,
+      metered: true
+    });
+
+    let stopWatch: (() => void) | undefined;
+    const stopRoot = $effect.root(() => {
+      stopWatch = watchOfflineLibrary(TEST_USER);
+    });
+
+    try {
+      await flushMicrotasks();
+      flushSync();
+      await vi.advanceTimersByTimeAsync(1_000);
+      // Metered + allowCellular=false -> paused.
+      expect(harness.keepCalls).toHaveLength(0);
+
+      // Disabling autoSync while switching off metered still keeps it paused.
+      offlineSync.setAutoSync(false);
+      harness.setMetered(false);
+      flushSync();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(harness.keepCalls).toHaveLength(0);
+
+      // Re-enabling autoSync on unmetered network triggers sync.
+      offlineSync.setAutoSync(true);
+      flushSync();
+      await vi.advanceTimersByTimeAsync(600);
+      await flushMicrotasks();
+      expect(harness.keepCalls).toHaveLength(1);
+      expect(harness.keepCalls[0].songs.map((s) => s.id)).toEqual([1, 2]);
+    } finally {
+      offlineSync.setAutoSync(true);
+      stopWatch?.();
+      stopRoot();
+    }
+  });
+});
