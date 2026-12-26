@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.AppleMusic;
 using MusicHoarder.Api.Enrichment;
@@ -422,5 +423,119 @@ public class AppleMusicLyricsServiceTests
 
         activeCts = null;
         Assert.NotNull(await service.FetchLyricsAsync(Song()));
+    }
+
+    [Fact]
+    public async Task AlbumIndex_ReusesCachedAlbumTracklistWithoutCallingPerTrackSearch()
+    {
+        var handler = new Handler(_ => Json(SyncedBody));
+        var albumCatalog = new AlbumStubCatalog(
+            candidates: [new AppleAlbumCandidate("col-1", "Invented Album", "Invented Artist")],
+            detail: new AppleAlbumDetail("col-1", "Invented Album", "Invented Artist", 2020, null,
+            [
+                new AppleAlbumTrackItem(1, 1, "Invented Song", 200_000, "101", "Invented Artist"),
+                new AppleAlbumTrackItem(1, 2, "Second Song", 180_000, "102", "Invented Artist & Guest"),
+            ]));
+        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            AppleMusicLyricsRequestsPerSecond = 1000,
+        });
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var albumIndex = new AppleMusicAlbumIndex(albumCatalog, cache, opts, NullLogger<AppleMusicAlbumIndex>.Instance);
+        var service = new AppleMusicLyricsService(
+            new HttpClient(handler) { BaseAddress = new Uri("https://lyrics.example.test/") },
+            albumCatalog,
+            opts,
+            NullLogger<AppleMusicLyricsService>.Instance,
+            new ManualTimeProvider(Start),
+            albumIndex);
+
+        var track1 = Song(200);
+        track1.Album = "Invented Album";
+        track1.AlbumArtist = "Invented Artist";
+
+        var track2 = Song(180);
+        track2.Title = "Second Song";
+        track2.Artist = "Invented Artist feat. Guest";
+        track2.Album = "Invented Album";
+        track2.AlbumArtist = "Invented Artist";
+
+        var r1 = await service.FetchLyricsAsync(track1);
+        var r2 = await service.FetchLyricsAsync(track2);
+
+        Assert.NotNull(r1);
+        Assert.NotNull(r2);
+        Assert.Empty(albumCatalog.TrackSearchQueries);
+        Assert.Equal(1, albumCatalog.AlbumSearchCalls);
+        Assert.Equal(1, albumCatalog.AlbumLookupCalls);
+        Assert.Equal(["/apple-music/lyrics?id=101", "/apple-music/lyrics?id=102"], handler.Requests);
+    }
+
+    [Fact]
+    public async Task AlbumIndex_BonusTrackMissingFromAlbum_FallsBackToTrackSearch()
+    {
+        var handler = new Handler(_ => Json(SyncedBody));
+        var albumCatalog = new AlbumStubCatalog(
+            candidates: [new AppleAlbumCandidate("col-1", "Invented Album", "Invented Artist")],
+            detail: new AppleAlbumDetail("col-1", "Invented Album", "Invented Artist", 2020, null,
+            [
+                new AppleAlbumTrackItem(1, 1, "Other Track", 200_000, "101", "Invented Artist"),
+            ]),
+            trackSearch: _ => [Hit(id: "999", title: "Bonus Track", artist: "Invented Artist", durationMs: 210_000)]);
+        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            AppleMusicLyricsRequestsPerSecond = 1000,
+        });
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var albumIndex = new AppleMusicAlbumIndex(albumCatalog, cache, opts, NullLogger<AppleMusicAlbumIndex>.Instance);
+        var service = new AppleMusicLyricsService(
+            new HttpClient(handler) { BaseAddress = new Uri("https://lyrics.example.test/") },
+            albumCatalog,
+            opts,
+            NullLogger<AppleMusicLyricsService>.Instance,
+            new ManualTimeProvider(Start),
+            albumIndex);
+
+        var bonus = Song(210);
+        bonus.Title = "Bonus Track";
+        bonus.Album = "Invented Album";
+        bonus.AlbumArtist = "Invented Artist";
+
+        var result = await service.FetchLyricsAsync(bonus);
+
+        Assert.NotNull(result);
+        Assert.Single(albumCatalog.TrackSearchQueries);
+        Assert.Equal(["/apple-music/lyrics?id=999"], handler.Requests);
+    }
+
+    private sealed class AlbumStubCatalog(
+        IReadOnlyList<AppleAlbumCandidate> candidates,
+        AppleAlbumDetail? detail,
+        Func<string, IReadOnlyList<AppleMusicCatalogTrack>>? trackSearch = null) : IAppleMusicCatalogService
+    {
+        public List<string> TrackSearchQueries { get; } = [];
+        public int AlbumSearchCalls { get; private set; }
+        public int AlbumLookupCalls { get; private set; }
+
+        public Task<IReadOnlyList<AppleMusicCatalogTrack>> SearchTracksAsync(string query, CancellationToken ct = default)
+        {
+            TrackSearchQueries.Add(query);
+            return Task.FromResult(trackSearch?.Invoke(query) ?? []);
+        }
+
+        public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<AppleAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default)
+        {
+            AlbumSearchCalls++;
+            return Task.FromResult(candidates);
+        }
+
+        public Task<AppleAlbumDetail?> GetAlbumAsync(string collectionId, CancellationToken ct = default)
+        {
+            AlbumLookupCalls++;
+            return Task.FromResult(detail);
+        }
     }
 }

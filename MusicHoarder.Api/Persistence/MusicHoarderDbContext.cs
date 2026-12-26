@@ -329,6 +329,14 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.EnrichedAtUtc }, "IX_Songs_Activity_MatchedUnbuilt")
                 .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 1 AND \"DestinationPath\" IS NULL AND \"PreviousDestinationPath\" IS NULL AND \"EnrichedAtUtc\" IS NOT NULL");
 
+            // Idle background-sweep partial indexes: FingerprintBackgroundService polls every 10s
+            // and LibraryBuilderBackgroundService polls every 20s; when idle these partial indexes
+            // stay empty so each tick reads ~2 index buffers instead of scanning the whole Songs heap.
+            entity.HasIndex(e => e.Id, "IX_Songs_PendingFingerprint")
+                .HasFilter("\"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\" AND NOT \"HasFingerprint\"");
+            entity.HasIndex(e => e.Id, "IX_Songs_PendingBuild")
+                .HasFilter($"\"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\" AND NOT \"IsDuplicate\" AND (\"LibraryBuildStatus\" <> {(int)LibraryBuildStatus.Done} OR \"PreviousDestinationPath\" IS NOT NULL OR (\"DestinationPath\" IS NULL AND \"AudioAssetId\" IS NULL))");
+
             entity.HasOne(e => e.DuplicateOf)
                 .WithMany()
                 .HasForeignKey(e => e.DuplicateOfId)

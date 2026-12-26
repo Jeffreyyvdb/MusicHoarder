@@ -39,19 +39,32 @@ public sealed class ArtistCreditHealer(
     MusicHoarderDbContext db,
     ILogger<ArtistCreditHealer> logger) : IArtistCreditHealer
 {
+    private sealed record CandidateAttempt(
+        EnrichmentProvider Provider,
+        DateTime AttemptedAtUtc,
+        string MatchedDataJson);
+
+    private sealed record EligibleCandidate(
+        int Id,
+        string? Artist,
+        string? Title,
+        string? MusicBrainzId,
+        string? SpotifyId,
+        List<CandidateAttempt> Attempts);
+
     public async Task<IReadOnlyList<ArtistCreditGap>> DetectAsync(CancellationToken ct = default)
     {
-        var songs = await QueryEligible().AsNoTracking().ToListAsync(ct);
+        var candidates = await QueryEligibleCandidatesAsync(ct);
 
         var report = new List<ArtistCreditGap>();
-        foreach (var song in songs)
+        foreach (var candidate in candidates)
         {
-            var donor = PickDonor(song);
+            var donor = PickDonor(candidate);
             if (donor is null)
                 continue;
 
             report.Add(new ArtistCreditGap(
-                song.Id, song.Artist, song.Title,
+                candidate.Id, candidate.Artist, candidate.Title,
                 donor.Value.Provider, donor.Value.Artists, donor.Value.ArtistMusicBrainzIds));
         }
 
@@ -60,7 +73,29 @@ public sealed class ArtistCreditHealer(
 
     public async Task<ArtistCreditHealResult> HealAsync(CancellationToken ct = default)
     {
-        var songs = await QueryEligible().ToListAsync(ct);
+        // Decide on projected columns first so no-op builds (every remaining un-split song has no
+        // matching donor) load zero full SongMetadata rows and leave the change tracker empty.
+        var candidates = await QueryEligibleCandidatesAsync(ct);
+        var donorsBySongId = new Dictionary<int, (EnrichmentProvider Provider, string Artists, string? ArtistMusicBrainzIds)>();
+        foreach (var candidate in candidates)
+        {
+            if (PickDonor(candidate) is { } donor)
+                donorsBySongId[candidate.Id] = donor;
+        }
+
+        if (donorsBySongId.Count == 0)
+            return new ArtistCreditHealResult(0, 0);
+
+        var songIds = donorsBySongId.Keys.ToList();
+        var songs = await db.Songs
+            .IgnoreQueryFilters()
+            .Where(s => songIds.Contains(s.Id))
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
+            .ExcludingDemoTenant()
+            .Where(s => !s.IsDuplicate)
+            .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched)
+            .Where(s => s.Artists == null || s.Artists == "")
+            .ToListAsync(ct);
 
         var now = DateTime.UtcNow;
         var healed = 0;
@@ -68,24 +103,23 @@ public sealed class ArtistCreditHealer(
 
         foreach (var song in songs)
         {
-            var donor = PickDonor(song);
-            if (donor is null)
+            if (!donorsBySongId.TryGetValue(song.Id, out var donor))
                 continue;
 
             song.CaptureOriginalMetadata();
 
             SongChangeAudit.Record(
                 db, SongChangeAudit.ArtistCreditHeal, now,
-                song.Id, nameof(SongMetadata.Artists), song.Artists, donor.Value.Artists);
-            song.Artists = donor.Value.Artists;
+                song.Id, nameof(SongMetadata.Artists), song.Artists, donor.Artists);
+            song.Artists = donor.Artists;
 
-            if (donor.Value.ArtistMusicBrainzIds is not null && string.IsNullOrWhiteSpace(song.ArtistMusicBrainzIds))
+            if (donor.ArtistMusicBrainzIds is not null && string.IsNullOrWhiteSpace(song.ArtistMusicBrainzIds))
             {
                 SongChangeAudit.Record(
                     db, SongChangeAudit.ArtistCreditHeal, now,
                     song.Id, nameof(SongMetadata.ArtistMusicBrainzIds), song.ArtistMusicBrainzIds,
-                    donor.Value.ArtistMusicBrainzIds);
-                song.ArtistMusicBrainzIds = donor.Value.ArtistMusicBrainzIds;
+                    donor.ArtistMusicBrainzIds);
+                song.ArtistMusicBrainzIds = donor.ArtistMusicBrainzIds;
             }
 
             healed++;
@@ -119,8 +153,9 @@ public sealed class ArtistCreditHealer(
     // from. Demo rows are excluded for the same reason as AlbumSplitHealer: the read-only demo
     // library is seeded terminal with DestinationPath == SourcePath, and a re-queue would point the
     // builder's delete at the source mount. Healed rows fail the Artists predicate → idempotent.
-    private IQueryable<SongMetadata> QueryEligible() => db.Songs
+    private Task<List<EligibleCandidate>> QueryEligibleCandidatesAsync(CancellationToken ct) => db.Songs
         .IgnoreQueryFilters()
+        .AsNoTracking()
         .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
         .ExcludingDemoTenant()
         .Where(s => !s.IsDuplicate)
@@ -130,7 +165,19 @@ public sealed class ArtistCreditHealer(
             (a.Provider == EnrichmentProvider.MusicBrainzWeb || a.Provider == EnrichmentProvider.SpotifyAPI)
             && a.Status == ProviderAttemptStatus.Matched
             && a.MatchedDataJson != null))
-        .Include(s => s.ProviderAttempts);
+        .Select(s => new EligibleCandidate(
+            s.Id,
+            s.Artist,
+            s.Title,
+            s.MusicBrainzId,
+            s.SpotifyId,
+            s.ProviderAttempts
+                .Where(a => (a.Provider == EnrichmentProvider.MusicBrainzWeb || a.Provider == EnrichmentProvider.SpotifyAPI)
+                    && a.Status == ProviderAttemptStatus.Matched
+                    && a.MatchedDataJson != null)
+                .Select(a => new CandidateAttempt(a.Provider, a.AttemptedAtUtc, a.MatchedDataJson!))
+                .ToList()))
+        .ToListAsync(ct);
 
     /// <summary>
     /// The stored attempt to heal from: MusicBrainz preferred over Spotify (it carries aligned
@@ -138,21 +185,19 @@ public sealed class ArtistCreditHealer(
     /// a stale attempt for a different match must never donate its credit.
     /// </summary>
     private static (EnrichmentProvider Provider, string Artists, string? ArtistMusicBrainzIds)? PickDonor(
-        SongMetadata song)
+        EligibleCandidate song)
     {
         foreach (var provider in (ReadOnlySpan<EnrichmentProvider>)
                  [EnrichmentProvider.MusicBrainzWeb, EnrichmentProvider.SpotifyAPI])
         {
-            var attempt = song.ProviderAttempts
-                .Where(a => a.Provider == provider
-                    && a.Status == ProviderAttemptStatus.Matched
-                    && a.MatchedDataJson is not null)
+            var attempt = song.Attempts
+                .Where(a => a.Provider == provider)
                 .OrderByDescending(a => a.AttemptedAtUtc)
                 .FirstOrDefault();
             if (attempt is null)
                 continue;
 
-            var candidate = ConsensusEvaluator.TryDeserialize(attempt.MatchedDataJson!);
+            var candidate = ConsensusEvaluator.TryDeserialize(attempt.MatchedDataJson);
             if (candidate is null || string.IsNullOrWhiteSpace(candidate.Artists))
                 continue;
 

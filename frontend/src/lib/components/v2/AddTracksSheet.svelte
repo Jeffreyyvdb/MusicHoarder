@@ -80,7 +80,7 @@
   });
 
   const builtSongs = $derived(open ? (songsStore.builtSongs ?? []) : []);
-  const matchedSongs = $derived(matchLibrarySongs(builtSongs, query));
+  const matchedSongs = $derived(matchLibrarySongs(builtSongs, query, shownCount));
   const visibleSongs = $derived(matchedSongs.matches.slice(0, shownCount));
 
   const existingSongIds = $derived(new Set(playlist.songIds));

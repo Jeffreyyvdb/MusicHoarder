@@ -35,7 +35,19 @@ export function startShuffled<T>(list: readonly T[], index?: number, rng: Rng = 
   if (list.length === 0) return [];
   const drawn = index ?? Math.floor(rng() * list.length);
   const at = drawn >= 0 && drawn < list.length ? drawn : 0;
-  return [list[at], ...shuffled([...list.slice(0, at), ...list.slice(at + 1)], rng)];
+  const out = list.slice();
+  if (at !== 0) {
+    const picked = out[at];
+    out[at] = out[0];
+    out[0] = picked;
+  }
+  for (let i = out.length - 1; i > 1; i--) {
+    const j = 1 + Math.floor(rng() * i);
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
 }
 
 /**

@@ -70,6 +70,16 @@ const SNAPSHOT_VERSION = 2;
 const WHOLE_SNAPSHOT_VERSION = 1;
 
 /**
+ * Maximum songs kept in `sessionStorage`. A 30,000-track library serialises to ~7.8M characters
+ * (~15 MB UTF-16), which exceeds the ~5 MB browser tab quota, throws `QuotaExceededError` on every
+ * tap/hide, and loses reload restoration altogether. Keeping a window around `queueIndex` stays
+ * well under quota (~250 KB) and serialises in ~1 ms.
+ */
+export const MAX_PERSISTED_QUEUE = 1_000;
+/** Already-played tracks kept behind `queueIndex` when a larger queue is windowed for storage. */
+export const PERSIST_KEEP_BEHIND = 50;
+
+/**
  * How stale a "was playing" snapshot may be and still start playback on its own. A reload
  * writes and reads within a second or two; anything older is a tab the browser restored after
  * a restart or a crash, where music starting unasked would be a surprise — that case comes back
@@ -83,10 +93,11 @@ export interface PlaybackSnapshotStore {
   /** The snapshot a reload left behind, or null when there is none worth trusting. */
   read(): PlaybackSnapshot | null;
   /**
-   * Whether writing a snapshot of `queue` would write the queue itself — the expensive part, which
-   * a caller may want to keep away from a tap. False once that very array is the one stored.
+   * Whether writing a snapshot of `queue` (at `queueIndex`, if given) would write the queue itself
+   * — the expensive part, which a caller may want to keep away from a tap. False once that very
+   * array (and its current window when the queue exceeds {@link MAX_PERSISTED_QUEUE}) is stored.
    */
-  needsQueueWrite(queue: PlayerSong[]): boolean;
+  needsQueueWrite(queue: PlayerSong[], queueIndex?: number): boolean;
   /**
    * Write the snapshot, or remove it when there is nothing to come back to. The queue is written
    * only when it is not the array already stored: a queue is replaced, never edited in place, so
@@ -96,13 +107,27 @@ export interface PlaybackSnapshotStore {
 }
 
 export function createPlaybackSnapshotStore(storage: StorageLike | null): PlaybackSnapshotStore {
-  /** The array the queue entry holds, and the id it is stored under. */
-  let stored: { queue: PlayerSong[]; length: number; id: string } | null = null;
+  /** The array the queue entry holds, the window of it that was stored, and its storage id. */
+  let stored: {
+    queue: PlayerSong[];
+    length: number;
+    id: string;
+    windowStart: number;
+    windowLength: number;
+  } | null = null;
   /** A queue the storage would not take (too large for its quota): not worth serialising again. */
   let refused: PlayerSong[] | null = null;
 
-  const holds = (queue: PlayerSong[]) =>
-    stored !== null && stored.queue === queue && stored.length === queue.length;
+  const holds = (queue: PlayerSong[], queueIndex?: number) => {
+    if (stored === null || stored.queue !== queue || stored.length !== queue.length) return false;
+    if (stored.windowLength === stored.length || queueIndex === undefined) return true;
+    const windowEnd = stored.windowStart + stored.windowLength;
+    const hasAhead = windowEnd < stored.length;
+    const upper = hasAhead
+      ? Math.max(stored.windowStart + 1, windowEnd - PERSIST_KEEP_BEHIND)
+      : windowEnd;
+    return queueIndex >= stored.windowStart && queueIndex < upper;
+  };
 
   function clear() {
     stored = null;
@@ -132,15 +157,21 @@ export function createPlaybackSnapshotStore(storage: StorageLike | null): Playba
         if (state.snapshot.queued && state.snapshot.queued.end > queue.songs.length) {
           delete state.snapshot.queued;
         }
-        stored = { queue: queue.songs, length: queue.songs.length, id: queue.id };
+        stored = {
+          queue: queue.songs,
+          length: queue.songs.length,
+          id: queue.id,
+          windowStart: 0,
+          windowLength: queue.songs.length
+        };
         return { ...state.snapshot, queue: queue.songs };
       } catch {
         return null; // storage disabled / private mode
       }
     },
 
-    needsQueueWrite(queue) {
-      return storage !== null && !holds(queue) && queue !== refused;
+    needsQueueWrite(queue, queueIndex) {
+      return storage !== null && !holds(queue, queueIndex) && queue !== refused;
     },
 
     write(snapshot) {
@@ -153,24 +184,40 @@ export function createPlaybackSnapshotStore(storage: StorageLike | null): Playba
       const { queue, ...state } = snapshot;
       if (queue === refused) return;
       try {
-        let entry = holds(queue) ? stored : null;
+        let entry = holds(queue, state.queueIndex) ? stored : null;
         if (!entry) {
           stored = null;
           // The small entry is removed before the queue is replaced: the two never disagree, and
           // a whole snapshot from the version before does not have to fit beside its successor.
           storage.removeItem(PLAYBACK_SNAPSHOT_KEY);
-          entry = { queue, length: queue.length, id: newQueueId() };
-          storage.setItem(PLAYBACK_QUEUE_KEY, JSON.stringify({ id: entry.id, songs: queue }));
+          const windowed = queueWindowForStorage(queue, state.queueIndex);
+          entry = {
+            queue,
+            length: queue.length,
+            id: newQueueId(),
+            windowStart: windowed.start,
+            windowLength: windowed.songs.length
+          };
+          storage.setItem(
+            PLAYBACK_QUEUE_KEY,
+            JSON.stringify({ id: entry.id, songs: windowed.songs })
+          );
           stored = entry;
           refused = null;
         }
+        const persistedState = rebaseSnapshotState(
+          state,
+          entry.windowStart,
+          entry.windowLength,
+          queue.length
+        );
         storage.setItem(
           PLAYBACK_SNAPSHOT_KEY,
           JSON.stringify({
             v: SNAPSHOT_VERSION,
             queueId: entry.id,
-            queueLength: entry.length,
-            ...state
+            queueLength: entry.windowLength,
+            ...persistedState
           })
         );
       } catch {
@@ -182,6 +229,41 @@ export function createPlaybackSnapshotStore(storage: StorageLike | null): Playba
       }
     }
   };
+}
+
+function queueWindowForStorage(
+  queue: PlayerSong[],
+  queueIndex: number
+): { start: number; songs: PlayerSong[] } {
+  if (queue.length <= MAX_PERSISTED_QUEUE) return { start: 0, songs: queue };
+  const clampedIndex = Math.max(0, Math.min(queueIndex, queue.length - 1));
+  const start = Math.max(
+    0,
+    Math.min(clampedIndex - PERSIST_KEEP_BEHIND, queue.length - MAX_PERSISTED_QUEUE)
+  );
+  return { start, songs: queue.slice(start, start + MAX_PERSISTED_QUEUE) };
+}
+
+function rebaseSnapshotState(
+  state: Omit<PlaybackSnapshot, 'queue'>,
+  windowStart: number,
+  windowLength: number,
+  fullLength: number
+): Omit<PlaybackSnapshot, 'queue'> {
+  if (windowStart === 0 && windowLength === fullLength) return state;
+  const clampedIndex = Math.max(0, Math.min(state.queueIndex, fullLength - 1));
+  const nextIndex = Math.max(0, Math.min(clampedIndex - windowStart, windowLength - 1));
+  const nextState: Omit<PlaybackSnapshot, 'queue'> = { ...state, queueIndex: nextIndex };
+  if (state.queued) {
+    const from = Math.max(0, state.queued.from - windowStart);
+    const end = Math.min(windowLength, state.queued.end - windowStart);
+    if (end > from) {
+      nextState.queued = { from, end };
+    } else {
+      delete nextState.queued;
+    }
+  }
+  return nextState;
 }
 
 /** An id no earlier write in this tab can have used: the entries outlive the document. */

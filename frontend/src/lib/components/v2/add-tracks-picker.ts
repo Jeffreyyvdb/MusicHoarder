@@ -1,6 +1,6 @@
 import type { ApiSong, PlaylistSongsResult } from '#lib/api-client.ts';
 import { trackCountLabel } from '#lib/playlists.ts';
-import { rankRowsBySearch, searchTerms, type SearchEntry } from '#lib/search/match.ts';
+import { rankRowsBySearchWithCount, searchTerms, type SearchEntry } from '#lib/search/match.ts';
 import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
 
 /** Matches `PlaylistsEndpoints.MaxSongsPerRequest` in `MusicHoarder.Api/Endpoints/PlaylistsEndpoints.cs`. */
@@ -39,11 +39,13 @@ function songSearchFields(song: ApiSong): (string | null | undefined)[] {
  * has no searchable terms.
  *
  * When `query` has no terms, `matches` is `songs` itself so callers can paginate via `.slice()`
- * without allocating a full-library copy.
+ * without allocating a full-library copy. Pass `limit` to bound ranking to the top-k visible rows
+ * while still returning the exact `totalMatches`.
  */
 export function matchLibrarySongs(
   songs: readonly ApiSong[],
-  query: string
+  query: string,
+  limit = Infinity
 ): LibrarySongMatchResult {
   const terms = searchTerms(query);
   if (terms.length === 0) {
@@ -53,10 +55,16 @@ export function matchLibrarySongs(
     };
   }
 
-  const matches = rankRowsBySearch(songs, terms, songSearchFields, Infinity, songSearchCache);
+  const { items, totalMatches } = rankRowsBySearchWithCount(
+    songs,
+    terms,
+    songSearchFields,
+    limit,
+    songSearchCache
+  );
   return {
-    matches,
-    totalMatches: matches.length
+    matches: items,
+    totalMatches
   };
 }
 

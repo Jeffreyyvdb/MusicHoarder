@@ -2913,6 +2913,12 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlIndexBuilderExtensions.HasOperators(index2, new[] { null, "text_pattern_ops" });
 
+                b.HasIndex(new[] { "Id" }, "IX_Songs_PendingBuild")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\" AND NOT \"IsDuplicate\" AND (\"LibraryBuildStatus\" <> 3 OR \"PreviousDestinationPath\" IS NOT NULL OR (\"DestinationPath\" IS NULL AND \"AudioAssetId\" IS NULL))");
+
+                b.HasIndex(new[] { "Id" }, "IX_Songs_PendingFingerprint")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\" AND NOT \"HasFingerprint\"");
+
                 b.ToTable("Songs");
             });
 

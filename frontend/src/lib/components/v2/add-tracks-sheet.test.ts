@@ -90,6 +90,14 @@ describe('add-tracks-picker helpers', () => {
     const filtered = matchLibrarySongs(songs, 'synthwave');
     expect(filtered.totalMatches).toBe(120);
     expect(filtered.matches).toHaveLength(120);
+
+    // Bounded top-k returns the exact prefix while preserving totalMatches.
+    const bounded = matchLibrarySongs(songs, 'synthwave', 50);
+    expect(bounded.totalMatches).toBe(120);
+    expect(bounded.matches).toHaveLength(50);
+    expect(bounded.matches.map((s) => s.id)).toEqual(
+      filtered.matches.slice(0, 50).map((s) => s.id)
+    );
   });
 
   it('preserves multi-select, blocks existing playlist tracks, and enforces the 1000-track cap', () => {

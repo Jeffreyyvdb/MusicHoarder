@@ -241,6 +241,11 @@ export function filterRowsBySearch<T>(
   return out;
 }
 
+export type RankedSearchResult<T> = {
+  items: T[];
+  totalMatches: number;
+};
+
 function clampLimit(limit: number, maxCount: number): number {
   if (!(limit > 0)) return 0;
   return Number.isFinite(limit) ? Math.floor(limit) : maxCount;
@@ -251,7 +256,20 @@ function rankEntries<T>(
   entryAt: (index: number) => SearchEntry<T>,
   terms: readonly string[],
   cap: number
-): T[] {
+): RankedSearchResult<T> {
+  if (terms.length === 0) return { items: [], totalMatches: 0 };
+
+  if (cap === 0) {
+    let totalMatches = 0;
+    for (let i = 0; i < count; i++) {
+      const entry = entryAt(i);
+      // Cheap reject first: the joined haystack rules out most of a library per term.
+      if (!matchesHaystack(entry.haystack, terms)) continue;
+      if (scoreFields(entry.fields, terms) > 0) totalMatches++;
+    }
+    return { items: [], totalMatches };
+  }
+
   if (cap >= count) {
     const scored: { value: T; score: number; length: number; order: number }[] = [];
     for (let i = 0; i < count; i++) {
@@ -263,12 +281,16 @@ function rankEntries<T>(
       scored.push({ value: entry.value, score, length: entry.haystack.length, order: i });
     }
     scored.sort((a, b) => b.score - a.score || a.length - b.length || a.order - b.order);
-    return scored.map((s) => s.value);
+    return {
+      items: scored.map((s) => s.value),
+      totalMatches: scored.length
+    };
   }
 
   // Bounded top-k buffer ordered by (score desc, length asc, order asc). Because `i` increases
   // monotonically, a new candidate beats an existing entry iff its score is higher or its score
   // ties with a strictly shorter haystack; ties on both always rank after earlier entries.
+  let totalMatches = 0;
   const top: { value: T; score: number; length: number }[] = [];
   for (let i = 0; i < count; i++) {
     const entry = entryAt(i);
@@ -276,6 +298,7 @@ function rankEntries<T>(
     if (!matchesHaystack(entry.haystack, terms)) continue;
     const score = scoreFields(entry.fields, terms);
     if (score === 0) continue;
+    totalMatches++;
     const length = entry.haystack.length;
     if (top.length === cap) {
       const worst = top[cap - 1];
@@ -294,7 +317,7 @@ function rankEntries<T>(
     for (let j = top.length - 1; j > lo; j--) top[j] = top[j - 1];
     top[lo] = candidate;
   }
-  return top.map((s) => s.value);
+  return { items: top.map((s) => s.value), totalMatches };
 }
 
 /**
@@ -310,7 +333,7 @@ export function rankBySearch<T>(
 ): T[] {
   const cap = clampLimit(limit, index.length);
   if (terms.length === 0 || cap === 0) return [];
-  return rankEntries(index.length, (i) => index[i], terms, cap);
+  return rankEntries(index.length, (i) => index[i], terms, cap).items;
 }
 
 /**
@@ -330,5 +353,34 @@ export function rankRowsBySearch<T>(
   if (cap === 0) return [];
   const terms = typeof query === 'string' ? searchTerms(query) : query;
   if (terms.length === 0) return rows.slice(0, cap);
+  return rankEntries(rows.length, (i) => searchEntryFor(rows[i], fieldsOf, cache), terms, cap)
+    .items;
+}
+
+/**
+ * Return up to `limit` matching rows ranked by relevance along with the total match count in a
+ * single pass. When `query` has no terms, returns `rows.slice(0, limit)` and `rows.length` without
+ * calling `fieldsOf` or normalizing any row.
+ *
+ * When `limit` clamps to `0` on a non-empty query, `items` is empty while `totalMatches` still
+ * reports the exact number of matching rows.
+ *
+ * When `cache` is provided, unchanged row objects reuse their cached {@link SearchEntry}.
+ */
+export function rankRowsBySearchWithCount<T>(
+  rows: readonly T[],
+  query: string | readonly string[],
+  fieldsOf: (row: T) => (string | null | undefined)[],
+  limit: number,
+  cache?: WeakMap<T & object, SearchEntry<T>>
+): RankedSearchResult<T> {
+  const cap = clampLimit(limit, rows.length);
+  const terms = typeof query === 'string' ? searchTerms(query) : query;
+  if (terms.length === 0) {
+    return {
+      items: cap === 0 ? [] : rows.slice(0, cap),
+      totalMatches: rows.length
+    };
+  }
   return rankEntries(rows.length, (i) => searchEntryFor(rows[i], fieldsOf, cache), terms, cap);
 }
