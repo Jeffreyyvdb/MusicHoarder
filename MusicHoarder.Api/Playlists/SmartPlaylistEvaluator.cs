@@ -27,6 +27,7 @@ public sealed record SmartTrackRow(
 public sealed record SmartPlaylistEvaluationResult(
     IReadOnlyList<int> SongIds,
     int TotalMatchCount,
+    int IncludedCount,
     IReadOnlyList<SmartTrackRow> SampleTracks);
 
 /// <summary>
@@ -161,7 +162,7 @@ public static class SmartPlaylistEvaluator
         var songIds = limited.Select(t => t.Id).ToList();
         var samples = sampleLimit > 0 ? limited.Take(sampleLimit).ToList() : [];
 
-        return new SmartPlaylistEvaluationResult(songIds, limited.Count, samples);
+        return new SmartPlaylistEvaluationResult(songIds, matched.Count, limited.Count, samples);
     }
 
     private static bool MatchesGroup(

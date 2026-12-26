@@ -15,6 +15,7 @@
     Link,
     ListPlus,
     MessageCircle,
+    Search,
     Music2,
     Pin,
     Plus,
@@ -53,6 +54,7 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary } from '#lib/storage-usage-meta.ts';
+  import { isHostedService } from '#lib/hosted-service.ts';
   import { disclosureProps } from '#lib/disclosure.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -69,6 +71,12 @@
   const navGroups = $derived(navGroupsFor(user));
   const version = $derived(
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
+  );
+  // The non-breaking space keeps the line's height while the version is still loading.
+  const buildLine = $derived(
+    [version && `v${version}`, !isHostedService(page.url) && 'self-hosted']
+      .filter(Boolean)
+      .join(' · ') || '\u00A0'
   );
 
   const canDiscover = $derived(navGroups.some((g) => g.id === 'add'));
@@ -131,6 +139,7 @@
   // ── Top nav & route matching ───────────────────────────────────────────────
   const match = $derived(resolveNav(page.url));
   const homeActive = $derived(match?.item?.id === 'overview');
+  const searchActive = $derived(match?.item?.id === 'search');
   const discoverActive = $derived(match?.item?.id === 'discover');
   const chatsActive = $derived(match?.group.id === 'chats');
   const listeningActive = $derived(match?.item?.id === 'listening');
@@ -279,7 +288,7 @@
                 <div data-mh-brand="" class="grid min-w-0 flex-1 text-left leading-tight">
                   <span class="truncate text-sm font-semibold">MusicHoarder</span>
                   <span class="text-muted-foreground text-nav-xs truncate">
-                    {version ? `v${version} · ` : ''}self-hosted
+                    {buildLine}
                   </span>
                 </div>
               </a>
@@ -288,13 +297,21 @@
         </Sidebar.MenuItem>
       </Sidebar.Menu>
 
-      <!-- Top navigation: Home, Discover, Chats, Listening -->
+      <!-- Top navigation: Home, Search, Discover, Chats, Listening -->
       <nav aria-label="Primary" class="flex flex-col gap-0.5">
         {@render navLink({
           href: APP_HOME,
           active: homeActive,
           Icon: House,
           label: 'Home',
+          density: 'primary'
+        })}
+
+        {@render navLink({
+          href: '/search',
+          active: searchActive,
+          Icon: Search,
+          label: 'Search',
           density: 'primary'
         })}
 

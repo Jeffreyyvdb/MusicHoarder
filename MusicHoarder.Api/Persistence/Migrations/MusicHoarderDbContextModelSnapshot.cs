@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226155332_DropGraderTrial";
+    public override string LastMigrationId => "20261226215241_AddDataExportIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -978,6 +978,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ReplyToMessageId");
 
                 b.HasIndex("ConversationId", "CreatedAtUtc");
+
+                b.HasIndex("SenderUserId", "Id");
 
                 b.HasIndex("ShareId", "VisibleToUserId");
 
@@ -1961,6 +1963,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
 
@@ -2366,6 +2371,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");
 
@@ -2568,6 +2576,15 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RenamedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")
@@ -3922,6 +3939,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("\"YouTubeVideoId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Status", "Origin");
+
+                b.HasIndex(new[] { "OwnerUserId", "WishlistSourceId", "SpotifyAddedAtUtc", "Id" }, "IX_WishlistItems_Owner_Source_SpotifyAddedAt_Id")
+                    .HasFilter("\"WishlistSourceId\" IS NOT NULL");
 
                 b.ToTable("WishlistItems");
             });

@@ -1,7 +1,13 @@
 name: Setup .NET (cached)
 # Installs the .NET SDK pinned in global.json and restores the shared ~/.nuget/packages cache.
-# Only push runs on refs/heads/main save new entries; all other runs restore read-only.
+# Only push runs on refs/heads/main (with read-only-cache != 'true') save new entries; all other
+# runs restore read-only.
 description: Set up .NET from global.json and restore the shared NuGet package cache.
+inputs:
+  read-only-cache:
+    description: When 'true', restore existing NuGet cache without saving new entries post-job (non-main runs are always read-only).
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -11,7 +17,7 @@ runs:
         global-json-file: global.json
 
     - name: Cache NuGet packages
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: inputs.read-only-cache != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.nuget/packages
@@ -19,7 +25,7 @@ runs:
         restore-keys: nuget-${{ runner.os }}-
 
     - name: Restore NuGet packages (read-only)
-      if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+      if: inputs.read-only-cache == 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.nuget/packages

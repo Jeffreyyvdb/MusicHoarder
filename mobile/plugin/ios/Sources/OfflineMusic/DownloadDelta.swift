@@ -10,6 +10,7 @@ public struct DownloadDelta: Equatable, Sendable {
     public let collections: [DownloadCollection]?
     public let bytes: Int64
     public let waitsForWifi: Bool
+    public let metered: Bool
     /// True when at least one cover artwork file arrived during this coalesced window.
     public let coverArrived: Bool
 
@@ -22,7 +23,8 @@ public struct DownloadDelta: Equatable, Sendable {
         collections: [DownloadCollection]?,
         bytes: Int64,
         waitsForWifi: Bool,
-        coverArrived: Bool = false
+        coverArrived: Bool = false,
+        metered: Bool = false
     ) {
         self.version = version
         self.baseVersion = baseVersion
@@ -32,6 +34,7 @@ public struct DownloadDelta: Equatable, Sendable {
         self.collections = collections
         self.bytes = bytes
         self.waitsForWifi = waitsForWifi
+        self.metered = metered
         self.coverArrived = coverArrived
     }
 }
@@ -128,7 +131,7 @@ public final class DownloadDeltaAccumulator {
 
     /// Drains accumulated changes into an O(K) `DownloadDelta` without allocating a full snapshot.
     /// Returns `nil` when no mutations occurred since the last drain or `markSynced()`.
-    public func drain(from store: DownloadStore?, waitsForWifi: Bool) -> DownloadDelta? {
+    public func drain(from store: DownloadStore?, waitsForWifi: Bool, metered: Bool = false) -> DownloadDelta? {
         guard hasPendingChanges else { return nil }
         let delta: DownloadDelta
         if !fullSync, let store {
@@ -144,7 +147,8 @@ public final class DownloadDeltaAccumulator {
                 collections: collections,
                 bytes: store.readyBytes,
                 waitsForWifi: waitsForWifi,
-                coverArrived: coverArrived
+                coverArrived: coverArrived,
+                metered: metered
             )
         } else {
             delta = DownloadDelta(
@@ -156,7 +160,8 @@ public final class DownloadDeltaAccumulator {
                 collections: nil,
                 bytes: store?.readyBytes ?? 0,
                 waitsForWifi: waitsForWifi,
-                coverArrived: false
+                coverArrived: false,
+                metered: metered
             )
         }
         markSynced()

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { Disc3, ListMusic, X } from '@lucide/svelte';
+  import { Disc3, ListMusic } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
@@ -11,6 +11,7 @@
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import ActiveBrowseFiltersV2 from '#lib/components/v2/ActiveBrowseFiltersV2.svelte';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import LibraryAlbumsMenuV2 from '#lib/components/v2/LibraryAlbumsMenuV2.svelte';
   import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
@@ -124,11 +125,18 @@
       : ''
   );
 
-  function setBrowseParam(key: 'genre' | 'decade' | 'format', value: string | null) {
+  let sortFilterTriggerEl = $state<HTMLElement | null>(null);
+
+  function setBrowseParam(key: 'format' | 'genre' | 'decade', value: string | null) {
     const url = new URL(page.url.href);
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
     void replaceUrl(url.pathname + url.search);
+  }
+
+  function clearAlbumFilters() {
+    if (unreleased.only) unreleased.only = false;
+    if (browse) void clearBrowseFilter();
   }
 
   const matchingTracksHref = $derived.by(() => {
@@ -290,9 +298,10 @@
   {:else if search.value.trim()}
     <LibrarySearchEmptyStateV2
       query={search.value}
-      filtersActive={unreleased.active}
-      onClearFilters={() => (unreleased.only = false)}
+      filtersActive={isAlbumFilterActive}
+      onClearFilters={clearAlbumFilters}
       onClearSearch={() => search.clear()}
+      showSecondaryClearSearch
     />
   {:else if unreleased.active}
     <EmptyState
@@ -438,12 +447,19 @@
     >
       {#snippet actions()}
         {#if browse}
-          <Button variant="ghost" size="sm" href={matchingTracksHref} class="gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            href={matchingTracksHref}
+            title="Tracks"
+            class="gap-1.5"
+          >
             <ListMusic class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">Tracks</span>
+            <span class="max-sm:sr-only">Tracks</span>
           </Button>
         {/if}
         <LibraryAlbumsMenuV2
+          bind:triggerRef={sortFilterTriggerEl}
           {albumSort}
           onAlbumSortChange={(v) => (albumSort = v)}
           canFilterUnreleased={unreleased.canFilter}
@@ -464,48 +480,11 @@
     </PageToolbarV2>
 
     {#if browse}
-      <div
-        role="group"
-        aria-label="Active browse filters"
-        class="flex flex-wrap items-center gap-2 px-4 pt-2 md:px-7"
-      >
-        {#if albumFilter.genre}
-          <button
-            type="button"
-            onclick={() => setBrowseParam('genre', null)}
-            aria-label="Remove genre filter {albumFilter.genre}"
-            class="bg-primary/12 text-primary text-subheadline focus-visible:ring-ring inline-flex h-7 items-center gap-1 rounded-full pr-2 pl-3 font-medium focus-visible:ring-2 focus-visible:outline-hidden"
-          >
-            {albumFilter.genre}
-            <X class="size-3.5" aria-hidden="true" />
-          </button>
-        {/if}
-        {#if albumFilter.decade}
-          <button
-            type="button"
-            onclick={() => setBrowseParam('decade', null)}
-            aria-label="Remove decade filter {albumFilter.decade}"
-            class="bg-primary/12 text-primary text-subheadline focus-visible:ring-ring inline-flex h-7 items-center gap-1 rounded-full pr-2 pl-3 font-medium focus-visible:ring-2 focus-visible:outline-hidden"
-          >
-            {albumFilter.decade === 'unknown' ? 'Unknown' : albumFilter.decade}
-            <X class="size-3.5" aria-hidden="true" />
-          </button>
-        {/if}
-        {#if albumFilter.format}
-          <button
-            type="button"
-            onclick={() => setBrowseParam('format', null)}
-            aria-label="Remove format filter {albumFilter.format}"
-            class="bg-primary/12 text-primary text-subheadline focus-visible:ring-ring inline-flex h-7 items-center gap-1 rounded-full pr-2 pl-3 font-medium focus-visible:ring-2 focus-visible:outline-hidden"
-          >
-            {albumFilter.format === 'lossless' ? 'Lossless' : 'Lossy'}
-            <X class="size-3.5" aria-hidden="true" />
-          </button>
-        {/if}
-        <Button variant="ghost" size="sm" class="text-primary h-7 px-2" onclick={clearBrowseFilter}>
-          Clear
-        </Button>
-      </div>
+      <ActiveBrowseFiltersV2
+        {browse}
+        focusFallbacks={[() => sortFilterTriggerEl]}
+        class="px-4 pt-2 md:px-7"
+      />
     {/if}
 
     <!-- px-3 / md:px-6: each tile carries a 4px focus-ring inset, so the art lands on the same

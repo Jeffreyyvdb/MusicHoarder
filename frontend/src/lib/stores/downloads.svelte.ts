@@ -11,16 +11,21 @@ import { formatOf, transcodedStreamUrl } from '#lib/audio-formats.ts';
 import { DOWNLOAD_QUALITY_STORAGE_KEY, readDownloadQuality } from '#lib/download-quality.ts';
 import {
   canRetryFailedDownloads,
+  canSetDownloadPolicy,
+  DEFAULT_DOWNLOAD_POLICY,
   deviceStorage,
   downloadsPlugin,
   EMPTY_DOWNLOADS,
+  getDownloadPolicy,
   parseDownloadDelta,
   parseDownloads,
   PICKED_COLLECTION_ID,
+  setDownloadPolicy,
   type DownloadCollection,
   type DownloadDelta,
   type DownloadLibrary,
   type DownloadLibrarySong,
+  type DownloadPolicy,
   type DownloadRequest,
   type DownloadState
 } from '#lib/native/downloads.ts';
@@ -97,6 +102,9 @@ let downloadedSongIds = $state.raw<ReadonlySet<number>>(EMPTY_SONG_IDS);
 let readyPickedSongIds = $state.raw<readonly number[]>(EMPTY_READY_PICKED);
 let hasReady = $state(false);
 let waitsForWifi = $state(false);
+let metered = $state(false);
+let policy = $state.raw<DownloadPolicy>({ ...DEFAULT_DOWNLOAD_POLICY });
+let policySaving = $state(false);
 let readyRevision = $state(0);
 const songStateSlots = new Map<number, SongStateSlot>();
 
@@ -182,6 +190,8 @@ function applyLibrary(next: DownloadLibrary): void {
   if (updatedReadyPicked !== null) readyPickedSongIds = updatedReadyPicked;
 
   if (waitsForWifi !== next.waitsForWifi) waitsForWifi = next.waitsForWifi;
+  const nextMetered = next.metered ?? next.waitsForWifi;
+  if (metered !== nextMetered) metered = nextMetered;
 
   let readyCount = 0;
   let readySetChanged = false;
@@ -285,6 +295,7 @@ function applyDelta(delta: DownloadDelta): void {
     collections: nextCollections,
     bytes: delta.bytes,
     waitsForWifi: delta.waitsForWifi,
+    ...(delta.metered !== undefined ? { metered: delta.metered } : {}),
     version: delta.version
   };
   library = nextLibrary;
@@ -304,6 +315,8 @@ function applyDelta(delta: DownloadDelta): void {
   if (hasReady !== nextHasReady) hasReady = nextHasReady;
 
   if (waitsForWifi !== delta.waitsForWifi) waitsForWifi = delta.waitsForWifi;
+  const nextMetered = delta.metered ?? delta.waitsForWifi;
+  if (metered !== nextMetered) metered = nextMetered;
   if (readySongCount !== readyBefore) playerStore.downloadsChanged();
 }
 
@@ -315,6 +328,7 @@ async function ask(method: string, options?: Record<string, unknown>): Promise<v
 
 function closeAccount(): void {
   librarySyncInFlight = null;
+  policy = { ...DEFAULT_DOWNLOAD_POLICY };
   applyLibrary(EMPTY_DOWNLOADS);
   account = null;
 }
@@ -421,6 +435,36 @@ export const downloadsStore = {
   get waitsForWifi(): boolean {
     return waitsForWifi;
   },
+  get metered(): boolean {
+    return metered;
+  },
+  get policy(): DownloadPolicy {
+    return policy;
+  },
+  get policySaving(): boolean {
+    return policySaving;
+  },
+  get canSetPolicy(): boolean {
+    return canSetDownloadPolicy();
+  },
+
+  async loadPolicy(): Promise<DownloadPolicy> {
+    const next = await getDownloadPolicy();
+    policy = next;
+    return next;
+  },
+
+  async setPolicy(patch: Partial<DownloadPolicy>): Promise<DownloadPolicy | null> {
+    if (!canSetDownloadPolicy()) return null;
+    policySaving = true;
+    try {
+      const next = await setDownloadPolicy(patch);
+      if (next) policy = next;
+      return next;
+    } finally {
+      policySaving = false;
+    }
+  },
 
   /**
    * This account is signed in: show its downloads, and go on with the unfinished ones.
@@ -438,7 +482,7 @@ export const downloadsStore = {
     }
     try {
       await ask('open', { owner: `${location.origin}|${userId}` });
-      await this.freeBytes();
+      await Promise.all([this.freeBytes(), this.loadPolicy()]);
     } catch (err) {
       account = null;
       if (options?.force) throw err;

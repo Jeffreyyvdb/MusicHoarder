@@ -161,12 +161,26 @@ jobs:
         timeout-minutes: 15
         uses: ./.github/actions/run-ios-plugin-tests
 
+      - name: Compress iOS plugin test result bundle on failure
+        if: failure() && steps.preflight.outputs.ok == 'true'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          BUNDLE="$RUNNER_TEMP/plugin-tests.xcresult"
+          ARCHIVE="$RUNNER_TEMP/plugin-tests.xcresult.tar.gz"
+          rm -f "$ARCHIVE"
+          if [ -d "$BUNDLE" ]; then
+            tar -czf "$ARCHIVE" -C "$RUNNER_TEMP" plugin-tests.xcresult
+          fi
+
       - name: Upload iOS plugin test result bundle on failure
         if: failure() && steps.preflight.outputs.ok == 'true'
+        timeout-minutes: 3
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-testflight-plugin-xcresult-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/plugin-tests.xcresult
+          path: ${{ runner.temp }}/plugin-tests.xcresult.tar.gz
           if-no-files-found: ignore
           retention-days: 14
 
