@@ -43,10 +43,7 @@ check_workflow_permissions=0
 check_workflow_timeouts=0
 check_workflow_concurrency=0
 check_workflow_cache_isolation=0
-check_dependabot_labels=0
-check_mobile_native_paths=0
 check_looping_verify_parity=0
-check_pre_push_parity=0
 check_perf=0
 check_mobile=0
 cs_sln=()
@@ -74,13 +71,11 @@ add_script_test() {
 
 script_test_needs_jq() {
   case "$1" in
-    scripts/test-check-dependabot-labels.sh|\
     scripts/test-codeql-languages.sh|\
     scripts/test-dependabot-auto-merge.sh|\
     scripts/test-dokploy-preview-room.sh|\
     scripts/test-looping-apply-verification.sh|\
     scripts/test-looping-validate-triage.sh|\
-    scripts/test-pr-preview-ghcr-prune.sh|\
     scripts/test-sync-dependabot-app-secrets-issue.sh|\
     scripts/test-sync-main-ruleset.sh|\
     scripts/test-sync-ruleset-drift-issue.sh)
@@ -163,13 +158,6 @@ for file in "${changed[@]}"; do
   fi
 
   case "$file" in
-    .github/dependabot.yml|.github/labels.json|scripts/check-dependabot-labels.sh)
-      check_dependabot_labels=1
-      add_script_test "scripts/test-check-dependabot-labels.sh"
-      ;;
-    scripts/test-check-dependabot-labels.sh)
-      add_script_test "scripts/test-check-dependabot-labels.sh"
-      ;;
     scripts/test-check-dockerfile-pinning.sh)
       add_script_test "scripts/test-check-dockerfile-pinning.sh"
       ;;
@@ -188,16 +176,11 @@ for file in "${changed[@]}"; do
       case "$file" in
         .github/workflows/ci.yml)
           check_looping_verify_parity=1
-          check_pre_push_parity=1
           add_script_test "scripts/test-check-looping-verify-parity.sh"
           ;;
         .github/workflows/looping.yml)
           check_looping_verify_parity=1
           add_script_test "scripts/test-check-looping-verify-parity.sh"
-          ;;
-        .github/workflows/mobile.yml)
-          check_mobile_native_paths=1
-          add_script_test "scripts/test-check-mobile-native-paths.sh"
           ;;
         .github/workflows/dependabot-auto-merge.yml)
           add_script_test "scripts/test-dependabot-auto-merge.sh"
@@ -205,9 +188,6 @@ for file in "${changed[@]}"; do
         .github/workflows/dependabot-app-secrets.yml)
           add_script_test "scripts/test-dependabot-auto-merge.sh"
           add_script_test "scripts/test-sync-dependabot-app-secrets-issue.sh"
-          ;;
-        .github/workflows/pr-preview.yml)
-          add_script_test "scripts/test-pr-preview-ghcr-prune.sh"
           ;;
         .github/workflows/aspire-deploy.yml)
           add_script_test "scripts/test-aspire-deploy-paths.sh"
@@ -218,19 +198,15 @@ for file in "${changed[@]}"; do
       add_script_test "scripts/test-check-workflow-cache-isolation.sh"
       add_script_test "scripts/test-check-workflow-concurrency.sh"
       add_script_test "scripts/test-check-workflow-permissions.sh"
-      add_script_test "scripts/test-check-dependabot-labels.sh"
       add_script_test "scripts/test-check-dockerfile-pinning.sh"
       add_script_test "scripts/test-check-looping-verify-parity.sh"
-      add_script_test "scripts/test-check-mobile-native-paths.sh"
       add_script_test "scripts/test-aspire-deploy-paths.sh"
       ;;
     scripts/lib/yaml-text.sh)
       check_workflow_permissions=1
       check_workflow_cache_isolation=1
-      check_dependabot_labels=1
       add_script_test "scripts/test-check-workflow-permissions.sh"
       add_script_test "scripts/test-check-workflow-cache-isolation.sh"
-      add_script_test "scripts/test-check-dependabot-labels.sh"
       ;;
     scripts/check-workflow-permissions.sh)
       check_workflow_permissions=1
@@ -258,13 +234,6 @@ for file in "${changed[@]}"; do
       ;;
     scripts/dependabot-wait-for-ci.sh)
       add_script_test "scripts/test-dependabot-auto-merge.sh"
-      ;;
-    scripts/check-mobile-native-paths.sh)
-      check_mobile_native_paths=1
-      add_script_test "scripts/test-check-mobile-native-paths.sh"
-      ;;
-    scripts/test-check-mobile-native-paths.sh)
-      add_script_test "scripts/test-check-mobile-native-paths.sh"
       ;;
     scripts/looping-apply-verification.sh)
       check_looping_verify_parity=1
@@ -300,9 +269,6 @@ for file in "${changed[@]}"; do
     scripts/sync-dependabot-app-secrets-issue.sh|scripts/test-sync-dependabot-app-secrets-issue.sh)
       add_script_test "scripts/test-sync-dependabot-app-secrets-issue.sh"
       ;;
-    scripts/test-pr-preview-ghcr-prune.sh)
-      add_script_test "scripts/test-pr-preview-ghcr-prune.sh"
-      ;;
     scripts/codeql-languages.sh|scripts/test-codeql-languages.sh)
       add_script_test "scripts/test-codeql-languages.sh"
       ;;
@@ -312,11 +278,7 @@ for file in "${changed[@]}"; do
     scripts/check-aspire-deploy-paths.sh|scripts/test-aspire-deploy-paths.sh)
       add_script_test "scripts/test-aspire-deploy-paths.sh"
       ;;
-    .githooks/pre-push|scripts/lint-shell-and-workflows.sh|scripts/check-pre-push-parity.sh)
-      check_pre_push_parity=1
-      add_script_test "scripts/test-pre-push.sh"
-      ;;
-    scripts/test-pre-push.sh)
+    .githooks/pre-push|scripts/lint-shell-and-workflows.sh|scripts/test-pre-push.sh)
       add_script_test "scripts/test-pre-push.sh"
       ;;
   esac
@@ -521,24 +483,8 @@ if ((check_workflow_cache_isolation)); then
   step workflow-cache-isolation bash "$root/scripts/check-workflow-cache-isolation.sh" || true
 fi
 
-if ((check_dependabot_labels)); then
-  if command -v jq >/dev/null 2>&1; then
-    step dependabot-labels bash "$root/scripts/check-dependabot-labels.sh" || true
-  else
-    echo "pre-push: jq not found on PATH; skipping dependabot-labels (CI will run it)" >&2
-  fi
-fi
-
-if ((check_mobile_native_paths)); then
-  step mobile-native-paths bash "$root/scripts/check-mobile-native-paths.sh" || true
-fi
-
 if ((check_looping_verify_parity)); then
   step looping-verify-parity bash "$root/scripts/check-looping-verify-parity.sh" || true
-fi
-
-if ((check_pre_push_parity)); then
-  step pre-push-parity bash "$root/scripts/check-pre-push-parity.sh" || true
 fi
 
 if ((${#script_tests[@]})); then

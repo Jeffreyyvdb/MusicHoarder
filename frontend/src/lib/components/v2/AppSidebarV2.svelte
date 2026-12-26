@@ -20,6 +20,7 @@
     Plus,
     Server,
     SlidersHorizontal,
+    UsersRound,
     Workflow,
     type LucideIcon,
     FileUp
@@ -33,6 +34,7 @@
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { isLibraryRoot, navGroupsFor, resolveNav } from '#lib/nav.ts';
+  import { SHARED_WITH_ME_PATH } from '#lib/shared-with-me.ts';
   import { APP_HOME } from '#lib/app-home.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import {
@@ -142,6 +144,8 @@
   const isLibraryRootActive = $derived(isLibraryRoot(page.url));
 
   function isHrefActive(href: string): boolean {
+    // One person's shared tracks live on /tracks, under this row.
+    if (href === SHARED_WITH_ME_PATH) return match?.item?.id === 'shared';
     if (href.includes('?')) return currentUrlKey === href;
     return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
   }
@@ -441,6 +445,13 @@
                 class="grid size-10 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white"
               >
                 <Heart class="size-4" fill="currentColor" />
+              </span>
+            {:else if item.kind === 'pinned-shared'}
+              <span
+                aria-hidden="true"
+                class="grid size-10 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-sky-400 via-sky-600 to-sky-950 text-white"
+              >
+                <UsersRound class="size-4" />
               </span>
             {:else}
               <span

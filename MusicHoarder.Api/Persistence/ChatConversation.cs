@@ -26,7 +26,7 @@ public class ChatConversation
 
     public DateTime CreatedAtUtc { get; set; }
 
-    /// <summary>When the newest message was written; what the conversation list sorts by.</summary>
+    /// <summary>When the newest message was written. The conversation list sorts by the messages, not by this.</summary>
     public DateTime LastMessageAtUtc { get; set; }
 
     public List<ChatParticipant> Participants { get; set; } = [];

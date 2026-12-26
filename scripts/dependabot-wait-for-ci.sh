@@ -203,13 +203,15 @@ evaluate_once() {
     return 2
   fi
 
+  # The API responses go in through files, not --argjson: one argument holds at most 128 KiB on the
+  # CI runners, and the check runs of a normal PR are larger than that.
   eval_json="$(jq -n \
     --argjson required "$REQUIRED_CHECKS_JSON" \
     --argjson ignored "$IGNORED_CHECK_NAMES_JSON" \
-    --argjson checks "$checks_json" \
-    --argjson statuses "$statuses_json" '
+    --slurpfile checks <(printf '%s' "$checks_json") \
+    --slurpfile statuses <(printf '%s' "$statuses_json") '
     # Keep the latest check run (highest id) for each check name.
-    (($checks.check_runs // [])
+    (($checks[0].check_runs // [])
       | sort_by(.id // 0)
       | reduce .[] as $cr ({}; .[$cr.name] = $cr)) as $latest |
 
@@ -243,7 +245,7 @@ evaluate_once() {
       | map("\(.name) (\(.conclusion))")) as $other_failed |
 
     # Check commit statuses for failures/errors.
-    (($statuses.statuses // [])
+    (($statuses[0].statuses // [])
       | map(select((.state // "") | IN("failure", "error")))
       | map("\(.context // "status") (\(.state))")) as $status_failed |
 

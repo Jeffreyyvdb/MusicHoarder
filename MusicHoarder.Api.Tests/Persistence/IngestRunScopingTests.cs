@@ -21,7 +21,7 @@ public class IngestRunScopingTests
             await seed.SaveChangesAsync();
         }
 
-        // The /runs endpoint runs as the owner and relies on this filter — owner sees only theirs.
+        // A request reads runs through this filter — the owner sees only theirs.
         await using (var asOwner = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
         {
             var visible = await asOwner.IngestRuns.Select(r => r.SourcePath).ToListAsync();

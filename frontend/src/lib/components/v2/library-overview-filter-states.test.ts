@@ -10,6 +10,7 @@ const mockSongsState = {
   albums: [] as unknown[],
   leadArtistGroups: [] as unknown[],
   trackListSongs: [] as unknown[],
+  grantors: [] as unknown[],
   playsShown: new Map<number, number>(),
   likeOverrides: new Map<number, boolean>(),
   isLoading: false,

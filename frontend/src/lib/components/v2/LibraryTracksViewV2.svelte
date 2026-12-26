@@ -2,6 +2,8 @@
   import { page } from '$app/state';
   import { afterNavigate } from '$app/navigation';
   import { isFavouritesView } from '#lib/nav.ts';
+  import { param } from '#lib/nav-surface.ts';
+  import { SHARED_WITH_ME_PATH } from '#lib/shared-with-me.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import {
     ArrowDownToLine,
@@ -16,6 +18,7 @@
     ListMusic,
     Music2,
     Sparkles,
+    UsersRound,
     Video,
     X
   } from '@lucide/svelte';
@@ -93,8 +96,14 @@
     downloadsStore.available ? rawChips : rawChips.filter((key) => key !== 'downloaded')
   );
   const favouritesView = $derived(isFavouritesView(page.url));
-  const localFilesView = $derived(chips.length === 1 && chips[0] === 'local');
-  const downloadedView = $derived(chips.length === 1 && chips[0] === 'downloaded');
+  /** `?from=`: everything one person shares, instead of My tracks. */
+  const sharedFrom = $derived(param(page.url, 'from'));
+  const sharedName = $derived(
+    songsStore.grantors.find((g) => g.userId === sharedFrom)?.displayName?.trim() ||
+      'Shared with me'
+  );
+  const localFilesView = $derived(!sharedFrom && chips.length === 1 && chips[0] === 'local');
+  const downloadedView = $derived(!sharedFrom && chips.length === 1 && chips[0] === 'downloaded');
   const offlinePlaylist = $derived(downloadedView && page.url.searchParams.get('offline') === '1');
   // The title already names the one filter these views are, so no token repeats it.
   const titledByFilter = $derived(favouritesView || downloadedView || localFilesView);
@@ -107,7 +116,9 @@
           : CHIP_LABELS.downloaded
         : localFilesView
           ? 'Local Files'
-          : 'My tracks'
+          : sharedFrom
+            ? sharedName
+            : 'My tracks'
   );
   const localNeedsReviewCount = $derived(
     !isFriend && chips.includes('local')
@@ -147,12 +158,16 @@
       if ((offlinePlaylist || offlineStore.active) && downloadsStore.stateOf(id) !== 'ready')
         continue;
       const song = songsStore.songsById.get(id);
-      if (song) list.push(song);
+      if (song && (!sharedFrom || song.sharedByUserId === sharedFrom)) list.push(song);
     }
     return list;
   });
   const trackListBase = $derived(
-    chips.includes('downloaded') ? downloadedSongs : songsStore.trackListSongs
+    chips.includes('downloaded')
+      ? downloadedSongs
+      : sharedFrom
+        ? songsStore.builtSongs.filter((song) => song.sharedByUserId === sharedFrom)
+        : songsStore.trackListSongs
   );
   const tracksScoped = $derived(applyBrowseFilter(trackListBase, browse));
   const unreleased = createUnreleasedFilter();
@@ -194,7 +209,9 @@
       ? 'Offline Songs'
       : chips.length === 1
         ? CHIP_LABELS[chips[0]]
-        : 'My tracks';
+        : sharedFrom
+          ? sharedName
+          : 'My tracks';
     return { label, href: url.pathname + url.search, shuffleScope: shuffleScopes.library };
   });
 
@@ -293,7 +310,11 @@
     return listView.countFor(key);
   }
   const visibleSortKeys = $derived(isFriend ? SORT_KEYS.filter((k) => k !== 'spotify') : SORT_KEYS);
-  const sharedBySuffix = $derived(formatSharedBySuffix(songsStore.grantors));
+  /** Only who is in this list: My tracks can hold songs of one person and none of another. */
+  const sharedBySuffix = $derived.by(() => {
+    const ids = new Set(trackListBase.map((song) => song.sharedByUserId));
+    return formatSharedBySuffix(songsStore.grantors.filter((g) => ids.has(g.userId)));
+  });
 
   const listDetail = $derived.by(() => {
     const { sorted, stats, sortKey, sortDir } = listView;
@@ -598,6 +619,20 @@
       filtersActive={filtersOn}
       onClearFilters={() => listView.clearFilters()}
       onClearSearch={() => search.clear()}
+    />
+  {:else if sharedFrom && trackListBase.length === 0 && !listView.hasFilters}
+    <EmptyState
+      icon={UsersRound}
+      title="Nothing shared here"
+      hint="This person shares no music with you at the moment."
+      action={{ label: 'Open Shared with me', href: SHARED_WITH_ME_PATH }}
+    />
+  {:else if !sharedFrom && !downloadedView && songsStore.trackListSongs.length === 0 && songsStore.grantors.length > 0}
+    <EmptyState
+      icon={Heart}
+      title={favouritesView ? 'No favourites yet' : 'No tracks yet'}
+      hint="Heart a song to add it here. Everything people share with you is in Shared with me."
+      action={{ label: 'Open Shared with me', href: SHARED_WITH_ME_PATH }}
     />
   {:else if favouritesView}
     <EmptyState

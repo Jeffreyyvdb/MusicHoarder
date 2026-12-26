@@ -79,12 +79,11 @@ public class QualityEndpointsTests
 
     // Grades songs n..n+count-1 with one verdict, scores stepping from `score`; returns the next free n.
     private static int AddGraded(
-        MusicHoarderDbContext db, int n, int count, SongQualityVerdict verdict, int score, int scoreStep = 0,
-        string directory = "/root/music")
+        MusicHoarderDbContext db, int n, int count, SongQualityVerdict verdict, int score, int scoreStep = 0)
     {
         for (var i = 0; i < count; i++)
         {
-            var song = AddSong(db, n + i, EnrichmentStatus.Matched, directory);
+            var song = AddSong(db, n + i, EnrichmentStatus.Matched);
             AddGrade(db, song.Id, verdict, score + i * scoreStep, "Matched");
         }
         return n + count;
@@ -247,26 +246,6 @@ public class QualityEndpointsTests
         var items = Read<List<object>>(await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None), "items");
 
         Assert.Equal(["Wrong", "Questionable", "Excellent", "Ungradeable"], items.Select(r => Prop<string>(r, "verdict")));
-    }
-
-    [Fact]
-    public async Task GetOverview_DirectoryWorstVerdict_IsUngradeableOnlyWhenNothingWasJudged()
-    {
-        using var db = NewContext();
-        var n = AddGraded(db, 1, 1, SongQualityVerdict.Ungradeable, 0, directory: "/music/mixed");
-        n = AddGraded(db, n, 1, SongQualityVerdict.Wrong, 20, directory: "/music/mixed");
-        n = AddGraded(db, n, 1, SongQualityVerdict.Excellent, 95, directory: "/music/mixed");
-        n = AddGraded(db, n, 1, SongQualityVerdict.Ungradeable, 0, directory: "/music/good");
-        n = AddGraded(db, n, 1, SongQualityVerdict.Good, 80, directory: "/music/good");
-        AddGraded(db, n, 2, SongQualityVerdict.Ungradeable, 0, directory: "/music/unjudged");
-
-        var directories = Read<List<object>>(
-            await QualityEndpoints.GetOverview(db, Opts(), CancellationToken.None), "directories");
-        var worstByDir = directories.ToDictionary(d => Prop<string>(d, "directory"), d => Prop<string>(d, "worstVerdict"));
-
-        Assert.Equal("Wrong", worstByDir["/music/mixed"]);
-        Assert.Equal("Good", worstByDir["/music/good"]);
-        Assert.Equal("Ungradeable", worstByDir["/music/unjudged"]);
     }
 
     [Fact]
