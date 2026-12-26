@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226183956_AddTrackFileNameFormatSetting";
+    public override string LastMigrationId => "20261226193607_AddLibraryFileMoveRecord";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2571,6 +2571,12 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")

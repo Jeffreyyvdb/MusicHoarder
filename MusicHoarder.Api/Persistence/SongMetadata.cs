@@ -514,6 +514,16 @@ public class SongMetadata
     public string? PreviousDestinationPath { get; set; }
 
     /// <summary>
+    /// The last move of the library file to another name (<see cref="Library.TrackFileRenamer"/>), saved before
+    /// the file moves and kept until the next build. If the move is never saved, or a request that read the
+    /// song before it writes the old path back, this still says where the file went.
+    /// </summary>
+    public string? RenamedFromPath { get; private set; }
+
+    /// <inheritdoc cref="RenamedFromPath"/>
+    public string? RenamedToPath { get; private set; }
+
+    /// <summary>
     /// When the staged copy under <c>MusicEnricher:DownloadDirectory</c> was deleted after the
     /// destination copy had been verified (see <c>Download.StagedSourceReleaseService</c>). From then
     /// on <see cref="DestinationPath"/> — or <see cref="PreviousDestinationPath"/> while a rebuild is
@@ -1333,6 +1343,7 @@ public class SongMetadata
         LibraryBuildAttempts = 0;
         DestinationPath = destinationPath;
         PreviousDestinationPath = null;
+        ForgetLibraryFileMove();
     }
 
     /// <summary>
@@ -1429,8 +1440,30 @@ public class SongMetadata
         PreviousDestinationPath = DestinationPath;
     }
 
-    /// <summary>Records that a built song's library file was moved. Nothing in the file changed, so it stays built.</summary>
-    public void MarkLibraryFileMoved(string destinationPath) => DestinationPath = destinationPath;
+    /// <summary>Saved before the library file moves; <see cref="MarkLibraryFileMoved"/> follows once it has.</summary>
+    public void PlanLibraryFileMove(string destinationPath)
+    {
+        RenamedFromPath = DestinationPath;
+        RenamedToPath = destinationPath;
+    }
+
+    /// <summary>
+    /// Follows the library file to <see cref="RenamedToPath"/>. Nothing in the file changed, so a built song
+    /// stays built and one waiting for a rebuild keeps waiting.
+    /// </summary>
+    public void MarkLibraryFileMoved()
+    {
+        if (DestinationPath == RenamedFromPath)
+            DestinationPath = RenamedToPath;
+        if (PreviousDestinationPath == RenamedFromPath)
+            PreviousDestinationPath = RenamedToPath;
+    }
+
+    public void ForgetLibraryFileMove()
+    {
+        RenamedFromPath = null;
+        RenamedToPath = null;
+    }
 
     /// <summary>
     /// <see cref="RequeueForRetag"/> for a built song whose lyrics changed, so its file carries the new

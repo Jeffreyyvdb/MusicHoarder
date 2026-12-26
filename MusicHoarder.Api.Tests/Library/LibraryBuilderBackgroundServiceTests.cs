@@ -75,6 +75,21 @@ public sealed class LibraryBuilderBackgroundServiceTests
         await run.WaitForPathsAsync("01 - Intro.mp3");
     }
 
+    [Fact]
+    public async Task A_run_settles_the_file_names_before_it_builds_anything()
+    {
+        var cutOff = Built("Intro", 1, "01 - Intro.mp3");
+        cutOff.PlanLibraryFileMove($"{Album}/Intro.mp3");
+        await using var run = await StartIdleWorkerAsync(autoStart: false, cutOff, Built("Song", 2, "02 - Song.mp3"));
+        run.Files.File.Move($"{Album}/01 - Intro.mp3", $"{Album}/Intro.mp3");
+        run.Settings.TrackFileNameFormat = TrackFileNameFormat.TitleOnly;
+
+        await run.BuildAsync();
+
+        Assert.Equal([$"{Album}/Intro.mp3", $"{Album}/Song.mp3"], run.Builder.PathsAtFirstBatch);
+        await run.WaitForPathsAsync("Intro.mp3", "Song.mp3");
+    }
+
     private const string Album = "/dest/Artist/2026 - Album";
 
     private static SongMetadata Built(string title, int? track, string file)
@@ -94,9 +109,10 @@ public sealed class LibraryBuilderBackgroundServiceTests
         options.Value.LibraryBuilderIdleDelaySeconds = 1;
         var files = new MockFileSystem();
         var database = Guid.NewGuid().ToString("N");
+        var builder = new EmptyBuilder();
         var services = new ServiceCollection()
             .AddLogging()
-            .AddSingleton<ILibraryBuilderService>(new EmptyBuilder())
+            .AddSingleton<ILibraryBuilderService>(builder)
             .AddSingleton<IRuntimeSettingsService>(settings)
             .AddSingleton(options)
             .AddSingleton<IFileSystem>(files)
@@ -112,18 +128,19 @@ public sealed class LibraryBuilderBackgroundServiceTests
         }
         foreach (var song in built)
             files.AddFile(song.DestinationPath!, new MockFileData(song.Title!));
+        builder.Services = services;
 
         var jobs = new JobManager();
         var worker = new LibraryBuilderBackgroundService(
             services.GetRequiredService<IServiceScopeFactory>(), jobs, new LibraryBuilderProgressTracker(),
             new FakeDirectoryAvailability("/source", "/dest"), options, NullLogger<LibraryBuilderBackgroundService>.Instance);
         await worker.StartAsync(default);
-        return new IdleWorker(jobs, worker, services, settings, files);
+        return new IdleWorker(jobs, worker, services, settings, files, builder);
     }
 
     private sealed record IdleWorker(
         JobManager Jobs, LibraryBuilderBackgroundService Worker, ServiceProvider Services,
-        Download.FakeRuntimeSettings Settings, MockFileSystem Files) : IAsyncDisposable
+        Download.FakeRuntimeSettings Settings, MockFileSystem Files, EmptyBuilder Builder) : IAsyncDisposable
     {
         public async Task BuildAsync()
         {
@@ -180,7 +197,14 @@ public sealed class LibraryBuilderBackgroundServiceTests
 
         var builder = new BlockingBuilder();
         var services = new ServiceCollection()
+            .AddLogging()
             .AddSingleton<ILibraryBuilderService>(builder)
+            .AddSingleton<IRuntimeSettingsService>(new Download.FakeRuntimeSettings())
+            .AddSingleton(Options())
+            .AddSingleton<IFileSystem>(new MockFileSystem())
+            .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
+            .AddScoped<TrackFileRenamer>()
+            .AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")))
             .BuildServiceProvider();
         var worker = new LibraryBuilderBackgroundService(
             services.GetRequiredService<IServiceScopeFactory>(),
@@ -218,8 +242,18 @@ public sealed class LibraryBuilderBackgroundServiceTests
 
     private sealed class EmptyBuilder : ILibraryBuilderService
     {
-        public Task<LibraryBuildBatchResult> ProcessNextBatchAsync(Guid runId, CancellationToken ct = default) =>
-            Task.FromResult(new LibraryBuildBatchResult(0, 0, 0, TimeSpan.Zero));
+        public IServiceProvider? Services { get; set; }
+
+        /// <summary>The songs' paths when the first batch started.</summary>
+        public List<string?>? PathsAtFirstBatch { get; private set; }
+
+        public async Task<LibraryBuildBatchResult> ProcessNextBatchAsync(Guid runId, CancellationToken ct = default)
+        {
+            using var scope = Services!.CreateScope();
+            PathsAtFirstBatch ??= await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().Songs.IgnoreQueryFilters()
+                .Select(s => s.DestinationPath).Order().ToListAsync(ct);
+            return new LibraryBuildBatchResult(0, 0, 0, TimeSpan.Zero);
+        }
     }
 
     private sealed record BuildRun(

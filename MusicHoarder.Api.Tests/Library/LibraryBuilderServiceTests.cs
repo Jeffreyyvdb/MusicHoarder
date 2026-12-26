@@ -1170,16 +1170,16 @@ public class LibraryBuilderServiceTests
         foreach (var wideCol in new[] { "\"Fingerprint\"", "\"PlainLyrics\"", "\"SyncedLyrics\"", "\"LastWrittenTagsJson\"", "\"LyricsLineTimingJson\"" })
             Assert.DoesNotContain(wideCol, positionSelectClause, StringComparison.Ordinal);
 
-        // Verify narrow 7-column projection on cross-batch path guard.
+        // Verify narrow 9-column projection on cross-batch path guard.
         var pathGuardQueries = interceptor.Captured
             .Where(q => q.Sql.Contains("FROM \"Songs\" ", StringComparison.Ordinal)
                 && q.Sql.Contains("\"DestinationPath\" = ANY (", StringComparison.Ordinal))
             .ToList();
         var pathQuery = Assert.Single(pathGuardQueries);
         var pathSelectClause = ExtractSelectClause(pathQuery.Sql);
-        foreach (var col in new[] { "\"Id\"", "\"OwnerUserId\"", "\"DestinationPath\"", "\"Title\"", "\"FileSizeBytes\"", "\"Extension\"", "\"Bitrate\"" })
+        foreach (var col in new[] { "\"Id\"", "\"OwnerUserId\"", "\"DestinationPath\"", "\"Title\"", "\"FileSizeBytes\"", "\"Extension\"", "\"Bitrate\"", "\"IsUnreleased\"", "\"TrackNumber\"" })
             Assert.Contains(col, pathSelectClause, StringComparison.Ordinal);
-        foreach (var wideCol in new[] { "\"Fingerprint\"", "\"PlainLyrics\"", "\"SyncedLyrics\"", "\"LastWrittenTagsJson\"", "\"LyricsLineTimingJson\"", "\"DiscNumber\"", "\"TrackNumber\"" })
+        foreach (var wideCol in new[] { "\"Fingerprint\"", "\"PlainLyrics\"", "\"SyncedLyrics\"", "\"LastWrittenTagsJson\"", "\"LyricsLineTimingJson\"", "\"DiscNumber\"" })
             Assert.DoesNotContain(wideCol, pathSelectClause, StringComparison.Ordinal);
 
         // Verify EXPLAIN plans use IX_Songs_DestinationPath without a Seq Scan.

@@ -11,8 +11,9 @@ namespace MusicHoarder.Api.Library;
 /// <summary>
 /// Gives built files named in the other <see cref="TrackFileNameFormat"/> their new name. The file is moved
 /// inside its folder, never rebuilt, so what is in it stays as it is, and never onto a name that another
-/// song or any file on disk has: such a file keeps its old name until the new one is free. Runs only
-/// inside a library build run, so no build writes these files meanwhile.
+/// song or any file on disk has: such a file keeps its old name until the new one is free. Every move is
+/// saved on the song before it happens, and <see cref="RecoverAsync"/> finishes one that was cut off. Runs
+/// only inside a library build run, so no build writes these files meanwhile.
 /// </summary>
 public sealed partial class TrackFileRenamer(
     MusicHoarderDbContext db,
@@ -80,6 +81,56 @@ public sealed partial class TrackFileRenamer(
         }
     }
 
+    /// <summary>
+    /// Points songs at their file again when it moved but the song still has the old path: the process
+    /// stopped before the move was saved, or a request that read the song earlier wrote the old path back.
+    /// Must run before anything is built, or a build could take the name such a file has.
+    /// </summary>
+    public async Task RecoverAsync(CancellationToken ct)
+    {
+        var ids = await db.Songs.IgnoreQueryFilters()
+            .Where(s => s.RenamedToPath != null
+                && (s.DestinationPath == s.RenamedFromPath || s.PreviousDestinationPath == s.RenamedFromPath))
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+        foreach (var id in ids)
+        {
+            using var claim = await AudioAssetRegistry.ClaimAsync(ct);
+            var song = await db.Songs.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == id, ct);
+            if (song is not { RenamedFromPath: { } from, RenamedToPath: { } to }
+                || (song.DestinationPath != from && song.PreviousDestinationPath != from))
+            {
+                continue;
+            }
+
+            if (fileSystem.File.Exists(from)
+                && !await db.Songs.IgnoreQueryFilters().AnyAsync(s => s.Id != id && s.DeletedAtUtc == null && s.DestinationPath == from, ct))
+            {
+                // The file never moved.
+                song.ForgetLibraryFileMove();
+            }
+            else if (fileSystem.File.Exists(to)
+                && !await db.Songs.IgnoreQueryFilters().AnyAsync(s => s.Id != id && s.DeletedAtUtc == null
+                    && (s.DestinationPath == to || s.PreviousDestinationPath == to), ct))
+            {
+                logger.LogInformation("Song {SongId} follows its library file from {From} to {To}", id, from, to);
+                await MoveStoredFileRecordAsync(from, to, ct);
+                song.MarkLibraryFileMoved();
+            }
+
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    // An instance that ran in hosted storage registered library copies as stored files.
+    private async Task MoveStoredFileRecordAsync(string from, string to, CancellationToken ct)
+    {
+        var stored = AudioAssetRegistry.NormalizePath(from);
+        foreach (var asset in await db.AudioAssets.Where(a => a.PurgedAtUtc == null && a.StoragePath == stored).ToListAsync(ct))
+            asset.StoragePath = AudioAssetRegistry.NormalizePath(to);
+    }
+
     private async Task<List<Rename>> FindAsync(TrackFileNameFormat wanted, CancellationToken ct)
     {
         if (options.Value.StorageMode == StorageMode.Hosted)
@@ -118,7 +169,7 @@ public sealed partial class TrackFileRenamer(
             var target = resolver.ResolveFileName(song, wanted);
             var otherName = resolver.ResolveFileName(song, other);
             var withoutCounter = Counter.Replace(current, string.Empty);
-            if (current == target || (current != otherName && withoutCounter != otherName && withoutCounter != target))
+            if (current == target || !(IsName(current, otherName) || IsName(withoutCounter, otherName) || IsName(withoutCounter, target)))
                 continue;
 
             var to = Path.Combine(Path.GetDirectoryName(from)!, target);
@@ -126,19 +177,32 @@ public sealed partial class TrackFileRenamer(
                 renames.Add(new Rename(song.Id, from, to));
         }
 
-        return renames;
+        if (renames.Count == 0)
+            return renames;
+
+        // A song in another library can play one of these files as its source, and may spell the path in
+        // another case on a share that ignores it.
+        var root = options.Value.DestinationDirectory;
+        var lowerRoot = root.ToLowerInvariant();
+        var playedElsewhere = (await db.Songs.IgnoreQueryFilters()
+                .Where(s => s.DeletedAtUtc == null && (s.SourcePath.StartsWith(root) || s.SourcePath.ToLower().StartsWith(lowerRoot)))
+                .Select(s => new { s.Id, s.SourcePath })
+                .ToListAsync(ct))
+            .ToLookup(s => s.SourcePath, s => s.Id, StringComparer.OrdinalIgnoreCase);
+        return renames.Where(r => playedElsewhere[r.From].All(id => id == r.SongId)).ToList();
+
+        // A copy of a track whose title differs only in case was built under the first copy's spelling.
+        static bool IsName(string name, string expected) => string.Equals(name, expected, StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<bool> TryRenameAsync(Rename rename, CancellationToken ct)
     {
         var (songId, from, to) = rename;
-        var fromExists = fileSystem.File.Exists(from);
-        // Without the old file, the one under the new name is this song's: a rename that stopped before it
-        // was saved. With it, the new name belongs to a file MusicHoarder does not know, which must stay.
-        if (fromExists == fileSystem.File.Exists(to))
+        if (!fileSystem.File.Exists(from))
+            return false;
+        if (fileSystem.File.Exists(to))
         {
-            if (fromExists)
-                logger.LogWarning("Keeping {From}: {To} is already a file in the library folder", from, to);
+            logger.LogWarning("Keeping {From}: {To} is already a file in the library folder", from, to);
             return false;
         }
 
@@ -163,19 +227,19 @@ public sealed partial class TrackFileRenamer(
             return false;
         }
 
-        // An instance that ran in hosted storage registered library copies as stored files.
-        foreach (var asset in await db.AudioAssets.Where(a => a.PurgedAtUtc == null && a.StoragePath == stored).ToListAsync(ct))
-            asset.StoragePath = AudioAssetRegistry.NormalizePath(to);
-        song.MarkLibraryFileMoved(to);
+        song.PlanLibraryFileMove(to);
+        await db.SaveChangesAsync(ct);
+
+        await MoveStoredFileRecordAsync(from, to, ct);
+        song.MarkLibraryFileMoved();
 
         // From here on not cancellable: the file and the row change together.
-        if (fromExists)
-            fileSystem.File.Move(from, to);
+        fileSystem.File.Move(from, to);
         try
         {
             await db.SaveChangesAsync(CancellationToken.None);
         }
-        catch when (fromExists)
+        catch
         {
             fileSystem.File.Move(to, from);
             throw;

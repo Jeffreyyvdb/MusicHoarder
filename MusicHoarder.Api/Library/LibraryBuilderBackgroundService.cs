@@ -114,6 +114,12 @@ public class LibraryBuilderBackgroundService(
 
                 logger.LogInformation("Starting library build run {RunId}", jobId);
 
+                // Before any build: until then a build could take the name of a file whose move was cut off,
+                // or a name that a file in the old format is about to give up. A failure ends the run.
+                await RecoverRenamesAsync(ct);
+                if (await RenamesDueAsync(ct))
+                    await RenameFilesAsync(ct);
+
                 // Credit repair first: a repaired album artist moves the song into another logical
                 // album, so the split heal below must see it this pass or the moved row is corrected —
                 // and re-tagged — a second time next run.
@@ -141,7 +147,7 @@ public class LibraryBuilderBackgroundService(
                     for (var i = 0; i < result.Failed; i++) progressTracker.IncrementFailed();
                 }
 
-                // Last, so a name a build of this run gave up is free by now.
+                // Again, for the files this run rebuilt under their old name and the names it gave up.
                 if (!ct.IsCancellationRequested)
                     await RenameFilesAsync(ct);
 
@@ -262,6 +268,12 @@ public class LibraryBuilderBackgroundService(
             logger.LogError(ex, "Split-album self-heal failed; continuing without it");
             return null;
         }
+    }
+
+    private async Task RecoverRenamesAsync(CancellationToken ct)
+    {
+        using var scope = scopeFactory.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>().RecoverAsync(ct);
     }
 
     // Whether the settings changed since the last renames and some file still has the other format's name.

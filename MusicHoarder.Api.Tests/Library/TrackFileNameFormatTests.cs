@@ -232,18 +232,271 @@ public class TrackFileNameFormatTests
     }
 
     [Fact]
-    public async Task ChangingTheFormat_FinishesARenameThatStoppedBeforeItWasSaved()
+    public async Task ARenameThatStoppedBeforeItWasSaved_IsFinishedBeforeABuildCanTakeTheName()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = AddReleasedBuilt(db, files, Song("released", "Intro", track: 1), $"{Album}/1-01 - Intro.mp3");
+        song.PlanLibraryFileMove($"{Album}/Intro.mp3");
+        files.File.Move($"{Album}/1-01 - Intro.mp3", $"{Album}/Intro.mp3");
+        var other = Add(db, files, Song("other", "Intro", track: 2));
+        await db.SaveChangesAsync();
+
+        await Renamer(db, files).RecoverAsync(CancellationToken.None);
+        await BuildAsync(db, files);
+
+        await AssertLibraryAsync(db, files, (song, "Intro.mp3", "released"), (other, "1-02 - Intro.mp3", "other"));
+    }
+
+    [Fact]
+    public async Task ABuild_NeverTakesTheNameAReleasedFileWasMovedTo()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = AddReleasedBuilt(db, files, Song("released", "Intro", track: 1), $"{Album}/1-01 - Intro.mp3");
+        song.PlanLibraryFileMove($"{Album}/Intro.mp3");
+        files.File.Move($"{Album}/1-01 - Intro.mp3", $"{Album}/Intro.mp3");
+        Add(db, files, Song("other", "Intro", track: 2));
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, (await BuildAsync(db, files)).Failed);
+
+        Assert.Equal("released", files.File.ReadAllText($"{Album}/Intro.mp3"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARenameThatNeverMovedTheFile_IsForgotten(bool nameTaken)
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = AddReleasedBuilt(db, files, Song("released", "Intro", track: 1), $"{Album}/1-01 - Intro.mp3");
+        song.PlanLibraryFileMove($"{Album}/Intro.mp3");
+        if (nameTaken)
+            files.AddFile($"{Album}/Intro.mp3", new MockFileData("unknown"));
+        await db.SaveChangesAsync();
+
+        await Renamer(db, files).RecoverAsync(CancellationToken.None);
+
+        var row = await Reload(db, song);
+        Assert.Equal(($"{Album}/1-01 - Intro.mp3", null), (row.DestinationPath, row.RenamedToPath));
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARequestThatWritesTheOldPathBack_DoesNotLoseTheOnlyCopy(bool reset)
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await using var db = pg.NewContext();
+        var files = new MockFileSystem();
+        var song = AddReleasedBuilt(db, files, Song("released", "Intro", track: 1), $"{Album}/1-01 - Intro.mp3");
+        await db.SaveChangesAsync();
+        await using var request = pg.NewContext();
+        var read = await request.Songs.IgnoreQueryFilters().SingleAsync();
+        db.ChangeTracker.Clear();
+        Assert.Equal(1, await RenameAsync(db, files, TrackFileNameFormat.TitleOnly));
+        if (reset)
+            read.ResetLibraryBuild();
+        else
+            read.RequeueForRetag();
+        await request.SaveChangesAsync();
+        Assert.Equal($"{Album}/1-01 - Intro.mp3", (await Reload(db, song)).PreviousDestinationPath);
+
+        await Renamer(db, files).RecoverAsync(CancellationToken.None);
+        await BuildAsync(db, files);
+
+        await AssertLibraryAsync(db, files, (song, "Intro.mp3", "released"));
+    }
+
+    [Fact]
+    public async Task ChangingTheFormat_DoesNotTakeAFileItDoesNotKnow_WhenItsOwnIsGone()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = Add(db, files, Song("song", "Song", track: 1));
+        song.MarkBuildDone($"{Album}/1-01 - Song.mp3");
+        files.AddFile($"{Album}/Song.mp3", new MockFileData("unknown"));
+        await db.SaveChangesAsync();
+
+        Assert.Equal(0, await RenameAsync(db, files, TrackFileNameFormat.TitleOnly));
+
+        Assert.Equal($"{Album}/1-01 - Song.mp3", (await Reload(db, song)).DestinationPath);
+    }
+
+    [Fact]
+    public async Task ARebuild_KeepsTheFormatOfTheFile_SoAnUnknownFileUnderTheNewNameStays()
     {
         await using var db = NewContext();
         var files = new MockFileSystem();
         var song = Add(db, files, Song("song", "Song", track: 1));
         await db.SaveChangesAsync();
         await BuildAsync(db, files, TrackFileNameFormat.Numbered);
-        files.File.Move($"{Album}/1-01 - Song.mp3", $"{Album}/Song.mp3");
+        files.AddFile($"{Album}/Song.mp3", new MockFileData("unknown"));
+        song.RequeueForRetag();
+        await db.SaveChangesAsync();
 
-        Assert.Equal(1, await RenameAsync(db, files, TrackFileNameFormat.TitleOnly));
+        await BuildAsync(db, files);
+
+        AssertBuilt(files, await Reload(db, song), $"{Album}/1-01 - Song.mp3");
+        Assert.Equal("unknown", files.File.ReadAllText($"{Album}/Song.mp3"));
+    }
+
+    [Fact]
+    public async Task ARebuild_AfterARetitle_KeepsTheFormatOfTheFile()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var numbered = Add(db, files, Song("numbered", "Old", track: 1));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files, TrackFileNameFormat.Numbered);
+        var plain = Add(db, files, Song("plain", "Older", track: 2));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files);
+        numbered.Title = "New";
+        plain.Title = "Newer";
+        numbered.RequeueForRetag();
+        plain.RequeueForRetag();
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files);
+
+        await AssertLibraryAsync(db, files, (numbered, "1-01 - New.mp3", "numbered"), (plain, "Newer.mp3", "plain"));
+    }
+
+    [Fact]
+    public async Task TitleOnly_DoesNotDeleteAnUnknownNumberedFile_BesideANewOne()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = Add(db, files, Song("song", "Song", track: 1));
+        files.AddFile($"{Album}/01 - Song.mp3", new MockFileData("unknown"));
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files);
 
         AssertBuilt(files, await Reload(db, song), $"{Album}/Song.mp3");
+        Assert.Equal("unknown", files.File.ReadAllText($"{Album}/01 - Song.mp3"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Numbered_KeepsATrackWhoseTitleReadsLikeAnotherTracksNumberedName(bool otherIsNew)
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var other = Song("much-larger", "Intro", track: 1);
+        if (!otherIsNew)
+            Add(db, files, other);
+        var literal = Add(db, files, Song("small", "1-01 - Intro", track: 2));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files);
+        files.File.Delete(literal.SourcePath);
+        literal.MarkSourceReleased();
+        if (otherIsNew)
+            Add(db, files, other);
+        else
+            other.RequeueForRetag();
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files, TrackFileNameFormat.Numbered);
+
+        AssertBuilt(files, await Reload(db, literal), $"{Album}/1-01 - Intro.mp3");
+    }
+
+    [Theory]
+    [InlineData(TrackFileNameFormat.TitleOnly)]
+    [InlineData(TrackFileNameFormat.Numbered)]
+    public async Task ATitleThatChangesOnlyInCase_KeepsItsFile_OnAShareThatIgnoresCase(TrackFileNameFormat format)
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = Add(db, files, Song("song", "INTRO", track: 1));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files, format);
+        var old = song.DestinationPath!;
+        song.Title = "Intro";
+        song.RequeueForRetag();
+        await db.SaveChangesAsync();
+
+        await LibraryBuilderServiceTests
+            .CreateService(db, new IgnoringCase(files, old), new LibraryBuilderServiceTests.RecordingTagWriter(), fileNameFormat: format)
+            .ProcessNextBatchAsync(Guid.NewGuid());
+
+        Assert.Equal(old.Replace("INTRO", "Intro"), (await Reload(db, song)).DestinationPath);
+        Assert.Equal("song", files.File.ReadAllText(old));
+    }
+
+    [Fact]
+    public async Task ATitleThatChangesOnlyInCase_LeavesOneFile_WhereCaseCounts()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = Add(db, files, Song("song", "INTRO", track: 1));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files);
+        song.Title = "Intro";
+        song.RequeueForRetag();
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files);
+
+        await AssertLibraryAsync(db, files, (song, "Intro.mp3", "song"));
+    }
+
+    [Fact]
+    public async Task TitleOnly_KeepsATrackWhoseTitleReadsLikeATempFile()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = Add(db, files, Song("song", "Intro", track: 1));
+        await db.SaveChangesAsync();
+        var odd = Add(db, files, Song("odd", $"Intro.tmp.{song.Id}.77", track: 2));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files);
+        song.RequeueForRetag();
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files);
+
+        AssertBuilt(files, await Reload(db, odd), $"{Album}/Intro.tmp.{song.Id}.77.mp3");
+    }
+
+    [Fact]
+    public async Task ChangingTheFormat_LeavesAFileAnotherLibraryPlays_UnderAnotherSpelling()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = Add(db, files, Song("song", "Intro", track: 1));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files, TrackFileNameFormat.Numbered);
+        var player = Song("player", "Other", track: 2);
+        player.OwnerUserId = Guid.NewGuid();
+        player.SourcePath = song.DestinationPath!.Replace("Artist", "ARTIST");
+        db.Songs.Add(player);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(0, await RenameAsync(db, files, TrackFileNameFormat.TitleOnly));
+    }
+
+    [Fact]
+    public async Task ChangingTheFormat_RenamesACopyBuiltUnderAnotherSpellingOfItsTitle()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        Add(db, files, Song("small", "INTRO", track: 1));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files);
+        var larger = Add(db, files, Song("much-larger", "Intro", track: 1));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files);
+        AssertBuilt(files, await Reload(db, larger), $"{Album}/INTRO.mp3");
+
+        Assert.Equal(1, await RenameAsync(db, files, TrackFileNameFormat.Numbered));
+
+        await AssertLibraryAsync(db, files, (larger, "1-01 - Intro.mp3", "much-larger"));
     }
 
     [Fact]
@@ -380,6 +633,28 @@ public class TrackFileNameFormatTests
         return song;
     }
 
+    // Built, and its source deleted since: the library file is the only copy of its audio.
+    private static SongMetadata AddReleasedBuilt(MusicHoarderDbContext db, MockFileSystem files, SongMetadata song, string path)
+    {
+        song.MarkBuildDone(path);
+        song.MarkSourceReleased();
+        files.AddFile(path, new MockFileData(Path.GetFileNameWithoutExtension(song.SourcePath)));
+        db.Songs.Add(song);
+        return song;
+    }
+
+    // Every spelling of one path is one file, as on a share that ignores case.
+    private sealed class IgnoringCase(MockFileSystem files, string path) : DelegatingFileSystem(files, new OneFile(files, path));
+
+    private sealed class OneFile(MockFileSystem files, string path) : MockFile(files)
+    {
+        public override bool Exists(string? asked) => base.Exists(Real(asked!));
+
+        public override void Move(string from, string to, bool overwrite) => base.Move(from, Real(to), overwrite);
+
+        private string Real(string asked) => string.Equals(asked, path, StringComparison.OrdinalIgnoreCase) ? path : asked;
+    }
+
     private static Task<LibraryBuildBatchResult> BuildAsync(
         MusicHoarderDbContext db, MockFileSystem files, TrackFileNameFormat format = TrackFileNameFormat.TitleOnly, int batchSize = 100)
         => LibraryBuilderServiceTests
@@ -388,9 +663,10 @@ public class TrackFileNameFormatTests
 
     private static Task<int> RenameAsync(
         MusicHoarderDbContext db, MockFileSystem files, TrackFileNameFormat format, IDestinationPathResolver? resolver = null)
-        => new TrackFileRenamer(
-                db, resolver ?? new DestinationPathResolver(Options()), files, Options(), NullLogger<TrackFileRenamer>.Instance)
-            .RenameAsync(format, CancellationToken.None);
+        => Renamer(db, files, resolver).RenameAsync(format, CancellationToken.None);
+
+    private static TrackFileRenamer Renamer(MusicHoarderDbContext db, MockFileSystem files, IDestinationPathResolver? resolver = null)
+        => new(db, resolver ?? new DestinationPathResolver(Options()), files, Options(), NullLogger<TrackFileRenamer>.Instance);
 
     private static async Task AssertLibraryAsync(
         MusicHoarderDbContext db, MockFileSystem files, params (SongMetadata Song, string Name, string Content)[] expected)
