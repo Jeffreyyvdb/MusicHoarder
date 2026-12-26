@@ -84,8 +84,7 @@ public class TrackerEnrichmentProviderTests
 
     private static TrackerEnrichmentProvider Create(ITrackerCatalogService svc) =>
         new(svc,
-            Microsoft.Extensions.Options.Options.Create(
-                new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }),
             NullLogger<TrackerEnrichmentProvider>.Instance);
 
     private static SongMetadata Song(string? artist = null, string? title = null, int? durationSec = null) => new()

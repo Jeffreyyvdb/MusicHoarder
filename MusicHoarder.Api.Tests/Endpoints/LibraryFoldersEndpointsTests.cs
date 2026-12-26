@@ -93,7 +93,7 @@ public class LibraryFoldersEndpointsTests
         await GrantAlbum(dbOptions, TestUsers.OwnerId, TestUsers.FriendId, "four tet", "2024 sets");
 
         var member = new CurrentUser(TestUsers.FriendId, "friend@example.com", UserRole.Member, "Friend");
-        var enricherOptions = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var enricherOptions = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/host/raw-source",
             DestinationDirectory = DestRoot,
@@ -154,7 +154,7 @@ public class LibraryFoldersEndpointsTests
 
         var outcome = await RouteHarness.SendAsync(member, "GET", "/api/library/folders", services =>
         {
-            services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            services.AddSingleton<Microsoft.Extensions.Options.IOptionsMonitor<MusicEnricherOptions>>(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/host/raw-source",
                 DestinationDirectory = DestRoot,
@@ -173,7 +173,7 @@ public class LibraryFoldersEndpointsTests
     {
         var dbOptions = NewDbOptions();
         var member = new CurrentUser(TestUsers.FriendId, "friend@example.com", UserRole.Member, "Friend");
-        var enricherOptions = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { DestinationDirectory = DestRoot });
+        var enricherOptions = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { DestinationDirectory = DestRoot });
 
         await using var db = new MusicHoarderDbContext(dbOptions, new TestCurrentUserAccessor(member));
         var scopeResolver = new LibraryScopeResolver(new TestCurrentUserAccessor(member), new SharedLibraryGrantResolver());

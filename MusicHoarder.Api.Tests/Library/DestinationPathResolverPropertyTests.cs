@@ -21,7 +21,7 @@ public class DestinationPathResolverPropertyTests
     [Trait("Regression", "#143")]
     public void A_compilation_flagged_track_with_a_named_album_artist_files_under_that_artist()
     {
-        var resolver = new DestinationPathResolver(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var resolver = new DestinationPathResolver(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = DestinationRoot,
@@ -52,8 +52,7 @@ public class DestinationPathResolverPropertyTests
             });
     }
 
-    private static readonly DestinationPathResolver Resolver = new(Microsoft.Extensions.Options.Options.Create(
-        new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
+    private static readonly DestinationPathResolver Resolver = new(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
 
 
     [Fact]

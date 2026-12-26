@@ -149,6 +149,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddMusicHoarderOptions();
         services.AddInstanceSettingsServices();
+        services.AddSingleton<LibraryPathBrowser>();
 
         services.AddHttpContextAccessor();
         services.AddScoped<HttpContextCurrentUserAccessor>();

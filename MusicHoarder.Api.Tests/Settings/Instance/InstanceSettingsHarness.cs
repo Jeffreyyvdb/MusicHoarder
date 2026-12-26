@@ -21,7 +21,7 @@ internal sealed class InstanceSettingsHarness : IDisposable
     private static readonly Dictionary<string, string?> RequiredEnvironment = new()
     {
         ["MusicEnricher:SourceDirectory"] = "/music/source",
-        ["MusicEnricher:DestinationDirectory"] = "/music/library",
+        ["MusicEnricher:DestinationDirectory"] = "/music/destination",
     };
 
     private readonly ServiceProvider _services;
@@ -131,6 +131,7 @@ internal sealed class InstanceSettingsHarness : IDisposable
         SettingKind.Url => $"https://{tag}.example.test/{def.PropertyName.ToLowerInvariant()}",
         SettingKind.Email => $"{tag}@example.test",
         SettingKind.Secret => $"secret-{tag}-{def.PropertyName}",
+        SettingKind.Path => $"/{tag}/{def.PropertyName.ToLowerInvariant()}",
         _ => $"value-{tag}-{def.PropertyName}",
     };
 

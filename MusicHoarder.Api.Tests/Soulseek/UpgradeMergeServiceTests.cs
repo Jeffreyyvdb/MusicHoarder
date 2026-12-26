@@ -602,7 +602,7 @@ public class UpgradeMergeServiceTests : IDisposable
             ApiKey = "key",
             DownloadsDirectory = "/slskd-staging",
         });
-        var enricher = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var enricher = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = destinationDir, // the cleaner only ever deletes under this root

@@ -30,7 +30,7 @@ public class ScanTagNulCharacterTests : IDisposable
         var index = new IndexService(
             Scanner(), db, new ScanProgressTracker(), new TestOwnerLookupService(),
             new CoverArtResolver(new FileSystem(), new FixedEmbeddedPictureReader()),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source", DestinationDirectory = "/dest", ScanSettleSeconds = 0,
             }),

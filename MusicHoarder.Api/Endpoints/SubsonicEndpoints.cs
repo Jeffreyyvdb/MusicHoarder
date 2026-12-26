@@ -122,7 +122,7 @@ public static class SubsonicEndpoints
         ILibraryScopeResolver scopeResolver,
         SubsonicLibraryService libraryService,
         IOwnerLookupService ownerLookup,
-        IOptions<MusicEnricherOptions> enricherOptions,
+        IOptionsMonitor<MusicEnricherOptions> enricherOptions,
         IPcmDecoder pcmDecoder,
         ITranscodeCacheService transcodeCache,
         ICoverArtResolver coverArtResolver,
@@ -145,7 +145,7 @@ public static class SubsonicEndpoints
             // System
             "ping" => HandlePing(req),
             "getlicense" => HandleGetLicense(req, currentUser),
-            "getuser" => HandleGetUser(req, currentUser, enricherOptions.Value),
+            "getuser" => HandleGetUser(req, currentUser, enricherOptions.CurrentValue),
             "getopensubsonicextensions" => HandleGetOpenSubsonicExtensions(req),
 
             // Library browsing & search
@@ -694,7 +694,7 @@ public static class SubsonicEndpoints
         SubsonicRequest req,
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
-        IOptions<MusicEnricherOptions> enricherOptions,
+        IOptionsMonitor<MusicEnricherOptions> enricherOptions,
         ITranscodeCacheService transcodeCache,
         CancellationToken ct)
     {

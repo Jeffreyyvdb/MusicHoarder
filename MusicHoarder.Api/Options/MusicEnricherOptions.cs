@@ -7,10 +7,17 @@ public class MusicEnricherOptions
     public const string SectionName = "MusicEnricher";
 
     [Required(ErrorMessage = "MusicEnricher:SourceDirectory is required.")]
-    public string SourceDirectory { get; set; } = string.Empty;
+    public string SourceDirectory { get; set; } = "/music/source";
 
     [Required(ErrorMessage = "MusicEnricher:DestinationDirectory is required.")]
-    public string DestinationDirectory { get; set; } = string.Empty;
+    public string DestinationDirectory { get; set; } = "/music/destination";
+
+    /// <summary>
+    /// Optional allowlist of root directories that the admin folder browser and runtime path edits are
+    /// restricted to (resolving symlinks so escapes outside these roots are rejected). Empty allows
+    /// any rooted directory on the host/container filesystem.
+    /// </summary>
+    public string[] AllowedPathRoots { get; set; } = [];
 
     /// <summary>
     /// Optional directory of real audio files used to seed the public demo account with playable

@@ -39,7 +39,7 @@ public class YeTrackerAllowlistPropertyTests
 
     private static YeTrackerEnrichmentProvider Create()
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/s",
             DestinationDirectory = "/d",

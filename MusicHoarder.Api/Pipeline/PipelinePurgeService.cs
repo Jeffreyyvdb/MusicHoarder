@@ -16,7 +16,7 @@ public record PurgeResult(
 
 public class PipelinePurgeService(
     MusicHoarderDbContext db,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILibraryDestinationCleaner destinationCleaner,
     JobManager jobManager,
     PurgeStatusTracker tracker,
@@ -39,7 +39,7 @@ public class PipelinePurgeService(
             // A staged-source release verifies destination files right before deleting their sources;
             // it must not be mid-row while this deletes those destinations.
             await releaseTracker.CancelAndWaitAsync(ct);
-            var destinationRoot = options.Value.DestinationDirectory;
+            var destinationRoot = options.CurrentValue.DestinationDirectory;
 
             // Runs in a background scope with no HttpContext, so the per-user query filter would
             // resolve to Guid.Empty and match nothing. Scope explicitly to the requesting owner.
@@ -89,7 +89,7 @@ public class PipelinePurgeService(
         try
         {
             await releaseTracker.CancelAndWaitAsync(ct);
-            var destinationRoot = options.Value.DestinationDirectory;
+            var destinationRoot = options.CurrentValue.DestinationDirectory;
 
             // Runs in a background scope with no HttpContext, so the per-user query filter would
             // resolve to Guid.Empty and match nothing. Scope explicitly to the requesting owner.

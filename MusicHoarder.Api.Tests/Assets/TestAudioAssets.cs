@@ -8,5 +8,5 @@ namespace MusicHoarder.Api.Tests.Assets;
 internal static class TestAudioAssets
 {
     public static AudioAssetRegistry Registry(IOptions<MusicEnricherOptions> options)
-        => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        => new(new MutableOptionsMonitor<MusicEnricherOptions>(options.Value), TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
 }

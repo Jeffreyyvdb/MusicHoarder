@@ -86,7 +86,7 @@ public static class SongReportsEndpoints
         SongReportService reports,
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         if (!Enum.TryParse<SongReportReason>(body.Reason, ignoreCase: true, out var reason)
@@ -104,9 +104,9 @@ public static class SongReportsEndpoints
                 return Results.Json(
                     new { error = "capability_required", capability = nameof(Capability.DownloadMusic) },
                     statusCode: StatusCodes.Status403Forbidden);
-            if (!MemberRequests.CanBeStored(options.Value.StorageMode, currentUser.UserId))
+            if (!MemberRequests.CanBeStored(options.CurrentValue.StorageMode, currentUser.UserId))
                 return MemberRequests.StorageRefusal();
-            if (!options.Value.EnableWishlistDownloads || string.IsNullOrWhiteSpace(options.Value.DownloadDirectory))
+            if (!options.CurrentValue.EnableWishlistDownloads || string.IsNullOrWhiteSpace(options.CurrentValue.DownloadDirectory))
                 return Results.Conflict(new { error = "downloads_disabled", message = "Downloads are disabled on this server." });
         }
 

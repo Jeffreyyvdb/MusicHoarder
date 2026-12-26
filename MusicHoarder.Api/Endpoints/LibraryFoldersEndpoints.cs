@@ -30,12 +30,12 @@ public static class LibraryFoldersEndpoints
     internal static async Task<IResult> GetLibraryFolders(
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         ICurrentUserAccessor currentUser,
         CancellationToken ct)
     {
         var scope = await scopeResolver.ResolveAsync(db, ct);
-        var roots = DestinationRootsFor(currentUser.User, options.Value);
+        var roots = DestinationRootsFor(currentUser.User, options.CurrentValue);
         var rows = new List<FolderTreeSongRow>();
 
         foreach (var slice in scope.Slices)
@@ -59,7 +59,7 @@ public static class LibraryFoldersEndpoints
         bool? recursive,
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         ICurrentUserAccessor currentUser,
         CancellationToken ct)
     {
@@ -74,7 +74,7 @@ public static class LibraryFoldersEndpoints
 
         var includeSubfolders = recursive ?? false;
         var scope = await scopeResolver.ResolveAsync(db, ct);
-        var roots = DestinationRootsFor(currentUser.User, options.Value);
+        var roots = DestinationRootsFor(currentUser.User, options.CurrentValue);
         var matched = new List<(string RelativeDirectory, FolderTrackRow Row)>();
 
         foreach (var slice in scope.Slices)

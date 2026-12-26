@@ -1,4 +1,7 @@
+using System.Text.Json.Serialization;
 using MusicHoarder.Api.Auth.EndpointFilters;
+using MusicHoarder.Api.Jobs;
+using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Settings.Instance;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -14,7 +17,11 @@ public static class InstanceSettingsEndpoints
             .WithName("GetInstanceSettings")
             .WithSummary("The settings an admin can set from the app, which of them the environment pins, and where each value comes from. Never returns a secret's value.");
 
-        group.MapPut("", async (InstanceSettingsSaveRequest? body, InstanceSettingsStore store, CancellationToken ct) =>
+        group.MapPut("", async (
+                InstanceSettingsSaveRequest? body,
+                InstanceSettingsStore store,
+                HttpContext httpContext,
+                CancellationToken ct) =>
             {
                 if (body?.Values is null)
                     return Results.BadRequest(new InstanceSettingsRejection("Request body required.", []));
@@ -22,12 +29,39 @@ public static class InstanceSettingsEndpoints
                 if (!SettingsEdit.TryParse(body.Values, out var edit, out var errors))
                     return Results.BadRequest(new InstanceSettingsRejection("Some values are not valid.", errors));
 
-                return await store.SaveAsync(edit, ct) switch
+                var touchesPaths = edit.Edits.Keys.Any(d => d.Group == SettingGroup.Paths);
+                if (touchesPaths)
                 {
-                    SaveResult.Saved saved => Results.Ok(InstanceSettingsResponse.From(saved.Settings)),
-                    SaveResult.Rejected rejected => Results.BadRequest(new InstanceSettingsRejection("Not saved.", rejected.Errors)),
-                    _ => throw new InvalidOperationException("Unknown save result."),
-                };
+                    var jobManager = httpContext.RequestServices.GetService<JobManager>();
+                    if (jobManager is not null
+                        && (jobManager.GetRunStatus(JobType.Scan) == JobRunStatus.Running
+                            || jobManager.GetRunStatus(JobType.Build) == JobRunStatus.Running))
+                    {
+                        const string conflictMessage =
+                            "Cannot change library paths while a scan or library build job is running. Pause or stop active jobs first.";
+                        return Results.Conflict(new InstanceSettingsRejection(
+                            conflictMessage,
+                            [new SettingError(null, conflictMessage)]));
+                    }
+                }
+
+                var result = await store.SaveAsync(edit, ct);
+                if (result is SaveResult.Rejected rejected)
+                    return Results.BadRequest(new InstanceSettingsRejection("Not saved.", rejected.Errors));
+
+                if (result is SaveResult.Saved saved)
+                {
+                    DirectoryAvailabilitySnapshot? pathHealth = null;
+                    if (touchesPaths)
+                    {
+                        var availability = httpContext.RequestServices.GetService<IDirectoryAvailability>();
+                        if (availability is not null)
+                            pathHealth = await availability.ProbeNowAsync(ct);
+                    }
+                    return Results.Ok(InstanceSettingsResponse.From(saved.Settings, pathHealth));
+                }
+
+                throw new InvalidOperationException("Unknown save result.");
             })
             .WithName("UpdateInstanceSettings")
             .WithSummary("Saves instance settings all together or not at all. An absent key is untouched, null or blank clears it, and a key the environment pins is refused.");
@@ -42,8 +76,8 @@ public static class InstanceSettingsEndpoints
 public sealed record InstanceSettingsSaveRequest(Dictionary<string, string?>? Values);
 
 /// <param name="Key">For example <c>QualityGrading:Model</c>.</param>
-/// <param name="Group"><c>acoustid | email | ai-grading | lyrics | navidrome | lastfm</c></param>
-/// <param name="Kind"><c>text | url | email | secret</c></param>
+/// <param name="Group"><c>paths | acoustid | email | ai-grading | lyrics | navidrome | lastfm</c></param>
+/// <param name="Kind"><c>text | url | email | secret | path</c></param>
 /// <param name="Source"><c>environment | saved | default</c></param>
 /// <param name="HasValue">Whether the effective value is non-blank.</param>
 /// <param name="HasSavedValue">A usable saved value exists, even when the environment hides it.</param>
@@ -60,11 +94,13 @@ public sealed record PinView(string Variable, string ConfigVariable);
 
 public sealed record InstanceSettingsResponse(
     IReadOnlyList<InstanceSettingView> Settings,
-    IReadOnlyList<SettingsProblem> Problems)
+    IReadOnlyList<SettingsProblem> Problems,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    DirectoryAvailabilitySnapshot? PathHealth = null)
 {
     /// <summary>The one mapper to the wire, and the only reader of a setting's value outside the
     /// configuration overlay. A secret's value never leaves it.</summary>
-    public static InstanceSettingsResponse From(ResolvedSettings settings) => new(
+    public static InstanceSettingsResponse From(ResolvedSettings settings, DirectoryAvailabilitySnapshot? pathHealth = null) => new(
         [.. settings.Settings.Select(s => new InstanceSettingView(
             s.Definition.Key,
             Group(s.Definition.Group),
@@ -75,10 +111,12 @@ public sealed record InstanceSettingsResponse(
             s.Definition.IsSecret ? null : s.Value,
             s.Definition.IsSecret ? null : s.DefaultValue,
             s.PinnedByDefinition is { } pin ? new PinView(pin.ComposeVariable, pin.ConfigVariable) : null))],
-        settings.Problems);
+        settings.Problems,
+        pathHealth);
 
     private static string Group(SettingGroup group) => group switch
     {
+        SettingGroup.Paths => "paths",
         SettingGroup.AcoustId => "acoustid",
         SettingGroup.Email => "email",
         SettingGroup.AiGrading => "ai-grading",
@@ -94,6 +132,7 @@ public sealed record InstanceSettingsResponse(
         SettingKind.Url => "url",
         SettingKind.Email => "email",
         SettingKind.Secret => "secret",
+        SettingKind.Path => "path",
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 

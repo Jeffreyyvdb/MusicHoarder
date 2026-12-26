@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MusicHoarder.Api.Library;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -18,7 +19,7 @@ public static class SettingsEndpoints
 
         group.MapGet("", async (
                 IRuntimeSettingsService runtimeSettings,
-                IOptions<MusicEnricherOptions> options,
+                IOptionsMonitor<MusicEnricherOptions> options,
                 IOptions<SpotifyOptions> spotifyOptions,
                 IOptionsMonitor<QualityGradingOptions> qualityOptions,
                 ILyricsTranscriptionService lyricsTranscriber,
@@ -28,7 +29,7 @@ public static class SettingsEndpoints
                 CancellationToken ct) =>
             {
                 var effective = await runtimeSettings.GetAsync(ct);
-                var opts = options.Value;
+                var opts = options.CurrentValue;
                 // Configured paths are host-level (not tenant-scoped). On a public instance a demo
                 // user must not learn the owner's filesystem layout, so blank them for non-owners.
                 // Provider toggles are harmless to surface.
@@ -44,7 +45,8 @@ public static class SettingsEndpoints
                         ? new PathsView(
                             SourceDirectory: opts.SourceDirectory,
                             DestinationDirectory: opts.DestinationDirectory,
-                            FpcalcPath: opts.FpcalcPath)
+                            FpcalcPath: opts.FpcalcPath,
+                            DownloadDirectory: string.IsNullOrWhiteSpace(opts.DownloadDirectory) ? null : opts.DownloadDirectory)
                         : new PathsView(string.Empty, string.Empty, string.Empty),
                     Providers: new ProvidersView(
                         AcoustId: effective.EnableAcoustIdProvider,
@@ -88,7 +90,8 @@ public static class SettingsEndpoints
                     LibraryOutput: opts.StorageMode == StorageMode.Hosted
                         ? null
                         : new LibraryOutputView(effective.LibraryPath.Source, LibraryPathTemplate.Default.Source),
-                    UpdatedAtUtc: effective.UpdatedAtUtc));
+                    UpdatedAtUtc: effective.UpdatedAtUtc,
+                    SetupWizardCompleted: effective.SetupWizardCompleted));
             })
             .WithName("GetSettings")
             .WithSummary("Returns the effective runtime settings (paths, provider toggles, Spotify metadata).");
@@ -117,6 +120,7 @@ public static class SettingsEndpoints
                     AutoDownloadMusicVideos = request.Downloads?.AutoDownloadMusicVideos,
                     AutomaticExplicitUpgradesEnabled = request.Downloads?.AutomaticExplicitUpgrades,
                     LyricsAutoSyncEnabled = request.LyricsTranscription?.AutoSync,
+                    SetupWizardCompleted = request.SetupWizardCompleted,
                     LibraryPath = libraryPath,
                 };
 
@@ -144,6 +148,7 @@ public static class SettingsEndpoints
                         autoSync = effective.LyricsAutoSyncEnabled,
                         autoSyncChosen = effective.LyricsAutoSyncChosen,
                     },
+                    setupWizardCompleted = effective.SetupWizardCompleted,
                     libraryOutput = new LibraryOutputView(effective.LibraryPath.Source, LibraryPathTemplate.Default.Source),
                     updatedAtUtc = effective.UpdatedAtUtc,
                 });
@@ -152,9 +157,9 @@ public static class SettingsEndpoints
             .WithSummary("Updates the persisted runtime settings overlay (provider toggles, quality grading, downloads, lyrics auto-sync and library paths). Takes effect on the next enrichment cycle.")
             .RequireAdmin();
 
-        group.MapPost("/library-path/example", (LibraryPathRequest request, IDestinationPathResolver paths, IOptions<MusicEnricherOptions> enricher) =>
+        group.MapPost("/library-path/example", (LibraryPathRequest request, IDestinationPathResolver paths, IOptionsMonitor<MusicEnricherOptions> enricher) =>
                 LibraryPathTemplate.TryParse(request.PathTemplate, out var template, out var problem)
-                    ? new LibraryPathExample(null, LibraryPathSamples.Render(template, paths, enricher.Value.DestinationDirectory))
+                    ? new LibraryPathExample(null, LibraryPathSamples.Render(template, paths, enricher.CurrentValue.DestinationDirectory))
                     : new LibraryPathExample(problem, []))
             .WithName("ExampleLibraryPath")
             .WithSummary("Checks a library path template and shows it on a few made-up tracks.")
@@ -285,9 +290,16 @@ public sealed record SettingsResponse(
     LyricsTranslationView LyricsTranslation,
     DownloadsView Downloads,
     LibraryOutputView? LibraryOutput,
-    DateTime? UpdatedAtUtc);
+    DateTime? UpdatedAtUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool SetupWizardCompleted = false);
 
-public sealed record PathsView(string SourceDirectory, string DestinationDirectory, string FpcalcPath);
+public sealed record PathsView(
+    string SourceDirectory,
+    string DestinationDirectory,
+    string FpcalcPath,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? DownloadDirectory = null);
 public sealed record ProvidersView(bool AcoustId, bool MusicBrainzWeb, bool SpotifyApi, bool Tracker, bool Deezer, bool AppleMusic);
 public sealed record SpotifyView(string OAuthRedirectBaseUrl, IReadOnlyList<string> Scopes, string RedirectUri);
 public sealed record QualityGradingView(bool Enabled, bool Configured);
@@ -310,6 +322,7 @@ public sealed record SettingsUpdateRequest(
     QualityGradingUpdate? QualityGrading,
     DownloadsUpdate? Downloads,
     LyricsTranscriptionUpdate? LyricsTranscription = null,
+    bool? SetupWizardCompleted = null,
     LibraryOutputUpdate? LibraryOutput = null);
 public sealed record LibraryOutputUpdate(string? PathTemplate);
 public sealed record LyricsTranscriptionUpdate(bool? AutoSync);

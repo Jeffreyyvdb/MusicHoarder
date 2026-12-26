@@ -34,7 +34,7 @@ public sealed record AudioFileFacts(
 /// keep the database work on one context.
 /// </summary>
 public sealed class AudioAssetRegistry(
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     TimeProvider time,
     ILogger<AudioAssetRegistry> logger)
 {
@@ -301,7 +301,7 @@ public sealed class AudioAssetRegistry(
     /// </summary>
     public string? ContentStoreSha(string path)
     {
-        var store = options.Value.ResolvedContentStoreDirectory;
+        var store = options.CurrentValue.ResolvedContentStoreDirectory;
         if (string.IsNullOrWhiteSpace(store))
             return null;
         var normalized = NormalizePath(path);
@@ -658,7 +658,7 @@ public sealed class AudioAssetRegistry(
     /// <summary>Where the content store keeps a file with this hash.</summary>
     public string ContentPath(string sha256, string container)
     {
-        var store = options.Value.ResolvedContentStoreDirectory;
+        var store = options.CurrentValue.ResolvedContentStoreDirectory;
         if (string.IsNullOrWhiteSpace(store))
             throw new InvalidOperationException("No content store is configured (MusicEnricher:ContentStoreDirectory or DownloadDirectory).");
         var name = string.IsNullOrEmpty(container) ? sha256 : $"{sha256}.{container}";

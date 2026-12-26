@@ -552,7 +552,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         MusicVideoChannel? videoChannel = null,
         FakeDownloadArtworkEmbedder? artworkEmbedder = null)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",

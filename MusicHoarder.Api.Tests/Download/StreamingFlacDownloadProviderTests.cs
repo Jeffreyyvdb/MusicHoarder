@@ -325,7 +325,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
             catalog ?? new FakeCatalog(null),
             new FakeSpotifyCredentials(spotifyClientId, spotifyClientSecret),
             options,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { DownloadDirectory = _stagingDir }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { DownloadDirectory = _stagingDir }),
             NullLogger<StreamingFlacDownloadProvider>.Instance);
     }
 

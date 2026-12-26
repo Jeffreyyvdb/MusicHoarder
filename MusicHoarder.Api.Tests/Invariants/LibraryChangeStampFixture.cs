@@ -39,8 +39,8 @@ internal static class LibraryChangeStampFixture
 
     private static readonly DateTime T = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    internal static readonly IOptions<MusicEnricherOptions> Enricher =
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst", DownloadDirectory = "/dl" });
+    internal static readonly IOptionsMonitor<MusicEnricherOptions> Enricher =
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst", DownloadDirectory = "/dl" });
     internal static readonly IOptions<SyncOptions> Sync =
         Microsoft.Extensions.Options.Options.Create(new SyncOptions { SyncedSourceDirectory = "/synced" });
 

@@ -256,7 +256,7 @@ public class TrackEditEndpointsTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             StorageMode = StorageMode.Folders,
         });
@@ -308,7 +308,7 @@ public class TrackEditEndpointsTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             StorageMode = StorageMode.Folders,
         });
@@ -343,7 +343,7 @@ public class TrackEditEndpointsTests
         db.Songs.AddRange(active, deleted);
         await db.SaveChangesAsync();
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions());
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions());
         var tooLong = new string('a', SongMetadata.MaxLyricsCharacters + 1);
 
         var badPlain = await SongsEndpoints.UpdateSongLyrics(
@@ -674,7 +674,7 @@ public class TrackEditEndpointsTests
             new StubExternalCoverArtFetcher(),
             cache ?? new RecordingCoverResolutionCache(),
             thumbs ?? new RecordingCoverThumbnailService(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
             NullLogger<AlbumCoverWriter>.Instance);
     }
 

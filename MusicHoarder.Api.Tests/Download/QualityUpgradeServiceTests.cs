@@ -289,7 +289,7 @@ public class QualityUpgradeServiceTests : IDisposable
     private QualityUpgradeService CreateService(
         MusicHoarderDbContext db, string[] chain, params IUpgradeProvider[] providers)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",

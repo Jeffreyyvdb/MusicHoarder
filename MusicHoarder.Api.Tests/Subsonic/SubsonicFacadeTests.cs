@@ -99,8 +99,8 @@ public sealed class SubsonicFacadeTests : IAsyncLifetime
         builder.Services.AddScoped<ISubsonicTokenService, SubsonicTokenService>();
         builder.Services.AddScoped<SubsonicLibraryService>();
         builder.Services.AddSingleton<IOwnerLookupService>(new FixedOwnerLookup(WellKnownUsers.OwnerId));
-        builder.Services.AddSingleton<IOptions<MusicEnricherOptions>>(
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        builder.Services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 DestinationDirectory = _tempDir,
                 EnablePlaylistExport = false,

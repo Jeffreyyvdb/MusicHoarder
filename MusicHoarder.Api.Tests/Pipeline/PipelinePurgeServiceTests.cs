@@ -532,7 +532,7 @@ public class PipelinePurgeServiceTests
         JobManager? jobManager = null,
         string destinationRoot = "/dest")
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = destinationRoot,

@@ -17,8 +17,8 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 /// </summary>
 public class ResetEnrichmentEndpointTests
 {
-    private static readonly Microsoft.Extensions.Options.IOptions<MusicHoarder.Api.Options.MusicEnricherOptions> FolderMode =
-        Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
+    private static readonly MutableOptionsMonitor<MusicHoarder.Api.Options.MusicEnricherOptions> FolderMode =
+        new MutableOptionsMonitor<MusicHoarder.Api.Options.MusicEnricherOptions>(new MusicHoarder.Api.Options.MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
 
     [Fact]
     public async Task ResetSong_clears_provider_attempts_and_enqueues()

@@ -175,7 +175,7 @@ public class AlbumHealInvariantTests
 
         var bulkApprove = typeof(SongsEndpoints).GetMethod("BulkApprove", BindingFlags.NonPublic | BindingFlags.Static)!;
         await (Task<Microsoft.AspNetCore.Http.IResult>)bulkApprove.Invoke(
-            null, [new BulkApproveRequest(), db, Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions())])!;
+            null, [new BulkApproveRequest(), db, new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions())])!;
 
         var after = await db.Songs.AsNoTracking().SingleAsync();
         Assert.Equal(EnrichmentStatus.Matched, after.EnrichmentStatus);
