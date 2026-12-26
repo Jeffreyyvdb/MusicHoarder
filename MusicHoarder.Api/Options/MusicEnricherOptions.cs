@@ -807,6 +807,14 @@ public class MusicEnricherOptions
     /// </summary>
     public string CompilationFolderName { get; set; } = "Various Artists";
 
+    /// <summary>
+    /// How track files are named inside their album folder. With
+    /// <see cref="Options.TrackFileNameFormat.TitleOnly"/> a track keeps its number in the name only when
+    /// another track of the folder already has the plain one (two interludes with one title). Files built
+    /// under the other format are renamed after the next start. Folder names and tags do not change.
+    /// </summary>
+    public TrackFileNameFormat TrackFileNameFormat { get; set; } = TrackFileNameFormat.Numbered;
+
     // --- Playlist export (Spotify Liked Songs + playlists → on-disk M3U) ---
 
     /// <summary>

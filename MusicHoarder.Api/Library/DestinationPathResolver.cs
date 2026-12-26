@@ -16,6 +16,7 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
     private readonly string _compilationFolder = string.IsNullOrWhiteSpace(options.Value.CompilationFolderName)
         ? "Various Artists"
         : options.Value.CompilationFolderName;
+    private readonly TrackFileNameFormat _fileNameFormat = options.Value.TrackFileNameFormat;
 
     public string ResolvePath(SongMetadata song) => ResolvePath(song, null);
 
@@ -23,11 +24,14 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
 
     /// <inheritdoc/>
     public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity)
+        => Path.Combine(ResolveDirectory(song, albumIdentity), ResolveFileName(song, _fileNameFormat));
+
+    /// <inheritdoc/>
+    public string ResolveFileName(SongMetadata song, TrackFileNameFormat format)
     {
         var title = NormalizeSegment(song.Title, TitleFallback(song));
-        var trackPrefix = song.IsUnreleased ? "" : BuildTrackPrefix(song);
-        return Path.Combine(
-            ResolveDirectory(song, albumIdentity), $"{trackPrefix}{title}{NormalizeExtension(song.Extension)}");
+        var trackPrefix = song.IsUnreleased || format == TrackFileNameFormat.TitleOnly ? "" : BuildTrackPrefix(song);
+        return $"{trackPrefix}{title}{NormalizeExtension(song.Extension)}";
     }
 
     private string ResolveDirectory(SongMetadata song, AlbumIdentity? albumIdentity)

@@ -1970,7 +1970,8 @@ public class LibraryBuilderServiceTests
         IExternalCoverArtFetcher? externalFetcher = null,
         bool enableBuildNeedsReview = false,
         IServiceScopeFactory? scopeFactoryOverride = null,
-        Func<IDestinationPathResolver, IDestinationPathResolver>? wrapPathResolver = null)
+        Func<IDestinationPathResolver, IDestinationPathResolver>? wrapPathResolver = null,
+        TrackFileNameFormat fileNameFormat = TrackFileNameFormat.Numbered)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -1979,7 +1980,8 @@ public class LibraryBuilderServiceTests
             LibraryBuilderBatchSize = batchSize,
             LibraryBuilderWorkerConcurrency = 1,
             EnableAlbumIdentityReconciliation = enableAlbumIdentityReconciliation,
-            EnableBuildNeedsReview = enableBuildNeedsReview
+            EnableBuildNeedsReview = enableBuildNeedsReview,
+            TrackFileNameFormat = fileNameFormat
         });
 
         IDestinationPathResolver pathResolver = new DestinationPathResolver(options);

@@ -21,6 +21,8 @@ public class LibraryBuilderBackgroundService(
     // that were split by builds pre-dating the safeguard.
     private DateTime _lastHealUtc = DateTime.MinValue;
 
+    private bool _renamesQueued;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
@@ -79,6 +81,9 @@ public class LibraryBuilderBackgroundService(
 
                 if (pendingCount == 0)
                 {
+                    if (await QueueRenamesAsync(stoppingToken) > 0)
+                        continue;
+
                     // Fully built, nothing pending — the run-start heal below would never be
                     // reached, so legacy split albums (all rows Done) would persist forever.
                     // Sweep for them here, at most once per interval; any re-queued rows make the
@@ -109,6 +114,8 @@ public class LibraryBuilderBackgroundService(
                 progressTracker.StartRun(jobId);
 
                 logger.LogInformation("Starting library build run {RunId}", jobId);
+
+                await QueueRenamesAsync(ct);
 
                 // Credit repair first: a repaired album artist moves the song into another logical
                 // album, so the split heal below must see it this pass or the moved row is corrected —
@@ -253,6 +260,39 @@ public class LibraryBuilderBackgroundService(
         {
             logger.LogError(ex, "Split-album self-heal failed; continuing without it");
             return null;
+        }
+    }
+
+    // Once per process: only a restart can change the file name format. A failure leaves the old names,
+    // which still work, so it is not tried again until the next start.
+    private async Task<int> QueueRenamesAsync(CancellationToken ct)
+    {
+        if (_renamesQueued)
+            return 0;
+
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var queued = await scope.ServiceProvider.GetRequiredService<TrackFileRenameSweep>().QueueAsync(ct);
+            _renamesQueued = true;
+            if (queued > 0)
+            {
+                logger.LogInformation(
+                    "Queued {Count} library files to be renamed to the {Format} file name format",
+                    queued, options.Value.TrackFileNameFormat);
+            }
+
+            return queued;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _renamesQueued = true;
+            logger.LogError(ex, "Could not queue library files for the configured file name format");
+            return 0;
         }
     }
 

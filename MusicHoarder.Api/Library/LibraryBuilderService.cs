@@ -513,9 +513,11 @@ public class LibraryBuilderService(
             var pathDeduped = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
             var pathCollisionDuplicates = new Dictionary<int, int>();
             var collisionTitleThreshold = opts.IdentityTitleThreshold;
-            foreach (var byPath in rawCandidates
+            var resolved = rawCandidates
                 .Select(s => (Song: s, Identity: ResolveElectedIdentity(s, identityByLogicalAlbum)))
                 .Select(x => (x.Song, x.Identity, DestinationPath: destinationPathResolver.ResolvePath(x.Song, x.Identity)))
+                .ToList();
+            foreach (var byPath in (await NumberTracksSharingANameAsync(db, resolved, ct))
                 .GroupBy(x => x.DestinationPath, StringComparer.Ordinal))
             {
                 // Best copy for this exact destination path wins the file; rank as the position guard does.
@@ -671,6 +673,63 @@ public class LibraryBuilderService(
         metrics.RecordTerminal("build_failed", failed);
 
         return new LibraryBuildBatchResult(candidates.Count, done, failed, duration);
+    }
+
+    // Without track numbers in the file names, two tracks of one album with the same title (an "Intro" on
+    // each disc) resolve to one path, and the guards below would retire one as a copy of the other. The
+    // track that already has the plain name keeps it, else the first by position; the others are numbered.
+    // A path a requeued row still has its file at counts as taken, so no build overwrites that file. Names
+    // are compared without case, because the library often sits on a share that ignores it.
+    private async Task<List<(SongMetadata Song, AlbumIdentity? Identity, string DestinationPath)>> NumberTracksSharingANameAsync(
+        MusicHoarderDbContext db,
+        List<(SongMetadata Song, AlbumIdentity? Identity, string DestinationPath)> resolved,
+        CancellationToken ct)
+    {
+        var numberedPaths = new Dictionary<int, string>();
+        foreach (var (song, _, path) in resolved)
+        {
+            var numberedName = destinationPathResolver.ResolveFileName(song, TrackFileNameFormat.Numbered);
+            if (numberedName != Path.GetFileName(path))
+                numberedPaths[song.Id] = Path.Combine(Path.GetDirectoryName(path)!, numberedName);
+        }
+
+        if (numberedPaths.Count == 0)
+            return resolved;
+
+        var paths = resolved.Where(x => numberedPaths.ContainsKey(x.Song.Id)).Select(x => x.DestinationPath).ToList();
+        // The exact spelling is asked for too: the database may not lower-case every letter .NET does.
+        var spellings = paths.Concat(paths.Select(p => p.ToLowerInvariant())).Distinct(StringComparer.Ordinal).ToList();
+        var holders = await db.Songs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
+            .Where(s => spellings.Contains(s.DestinationPath!) || spellings.Contains(s.DestinationPath!.ToLower())
+                || spellings.Contains(s.PreviousDestinationPath!) || spellings.Contains(s.PreviousDestinationPath!.ToLower()))
+            .OrderBy(s => s.Id)
+            .Select(s => new { s.DestinationPath, s.PreviousDestinationPath, s.DiscNumber, s.TrackNumber })
+            .ToListAsync(ct);
+        var positionByTakenPath = new Dictionary<string, (int Disc, int Track)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var holder in holders)
+        {
+            foreach (var path in new[] { holder.DestinationPath, holder.PreviousDestinationPath }.OfType<string>())
+                positionByTakenPath.TryAdd(path, Position(holder.DiscNumber, holder.TrackNumber));
+        }
+
+        return resolved
+            .GroupBy(x => x.DestinationPath, StringComparer.OrdinalIgnoreCase)
+            .SelectMany(sharing =>
+            {
+                var keeps = positionByTakenPath.TryGetValue(sharing.Key, out var holder)
+                    ? holder
+                    : sharing.Min(x => Position(x.Song.DiscNumber, x.Song.TrackNumber));
+                return sharing.Select(x =>
+                    Position(x.Song.DiscNumber, x.Song.TrackNumber) != keeps && numberedPaths.TryGetValue(x.Song.Id, out var numbered)
+                        ? x with { DestinationPath = numbered }
+                        : x);
+            })
+            .ToList();
+
+        static (int Disc, int Track) Position(int? disc, int? track) => (disc ?? 1, Math.Max(track ?? 0, 0));
     }
 
     // The in-batch path grouping above can only see THIS batch: a candidate can equally resolve to a

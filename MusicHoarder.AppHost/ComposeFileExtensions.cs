@@ -495,6 +495,8 @@ internal static class ComposeFileExtensions
         // approves. Default off (strict-Matched builds only); set ENABLE_BUILD_NEEDS_REVIEW=true to opt in.
         // Built provisional tracks are flagged GROUPING="Needs Review" in-file and get a "REVIEW" badge.
         api.Environment["MusicEnricher__EnableBuildNeedsReview"] = "${ENABLE_BUILD_NEEDS_REVIEW:-false}";
+        // Numbered ("01 - Title.flac") or TitleOnly ("Title.flac"). Existing files are renamed after a restart.
+        api.Environment["MusicEnricher__TrackFileNameFormat"] = "${TRACK_FILENAME_FORMAT:-Numbered}";
         // Periodic re-scan of the source library, so files copied onto the share are ingested without a
         // manual Scan (otherwise a scan only fires on startup, on a source reconnect, or after a
         // download). 0 disables. SCAN_SETTLE_SECONDS is how long a file must sit untouched before it's

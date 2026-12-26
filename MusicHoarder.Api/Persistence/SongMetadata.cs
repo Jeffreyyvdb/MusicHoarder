@@ -1430,6 +1430,13 @@ public class SongMetadata
     }
 
     /// <summary>
+    /// Queues a built song for a rebuild that gives its file another name. Unlike
+    /// <see cref="RequeueForRetag"/> it stays <see cref="LibraryBuildStatus.Done"/>: this is queued for a
+    /// whole library at once, and its songs must stay in the library until their turn.
+    /// </summary>
+    public void QueueRename() => PreviousDestinationPath = DestinationPath;
+
+    /// <summary>
     /// <see cref="RequeueForRetag"/> for a built song whose lyrics changed, so its file carries the new
     /// ones. Does nothing in <see cref="StorageMode.Hosted"/>: no file carries lyrics there, and the
     /// requeue would only take the song out of the library until the next build.
