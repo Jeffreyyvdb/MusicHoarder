@@ -16,7 +16,6 @@
     type SmartRuleSortDirection
   } from '#lib/api/playlists.ts';
   import { formatDuration } from '#lib/formatters.ts';
-  import { trackCountLabel } from '#lib/playlists.ts';
   import {
     addConditionToGroup,
     addSubgroupToGroup,
@@ -26,8 +25,10 @@
     createDefaultSmartRules,
     fieldDefinition,
     MAX_SMART_CONDITIONS,
+    MAX_SMART_RELATIVE_DAYS,
     MAX_SMART_RESULT_LIMIT,
     MAX_SMART_RULE_DEPTH,
+    MAX_SMART_STRING_LENGTH,
     normalizeDraftForApi,
     operatorDefinition,
     operatorsForField,
@@ -100,6 +101,19 @@
   const totalConditions = $derived(countConditions(rules.root));
   const draftValidationError = $derived(validateDraftRules(currentRules));
   const canSave = $derived(!saving && name.trim().length > 0 && draftValidationError === null);
+  const previewTotalMatchCount = $derived(
+    preview ? (preview.totalMatchCount ?? preview.matchCount) : 0
+  );
+  const previewIncludedCount = $derived(
+    preview ? (preview.includedCount ?? preview.matchCount) : 0
+  );
+  const isPreviewCapped = $derived(
+    preview != null && previewTotalMatchCount > previewIncludedCount
+  );
+
+  function matchCountLabel(count: number): string {
+    return `${count.toLocaleString()} ${count === 1 ? 'match' : 'matches'}`;
+  }
 
   // Live debounced preview whenever the draft rules change while the sheet is open.
   $effect(() => {
@@ -316,6 +330,8 @@
                     ? 'number'
                     : 'text'}
                 min={mode === 'days' ? 1 : mode === 'number' ? 0 : undefined}
+                max={mode === 'days' ? MAX_SMART_RELATIVE_DAYS : undefined}
+                maxlength={mode === 'text' ? MAX_SMART_STRING_LENGTH : undefined}
                 value={node.value ?? ''}
                 placeholder={mode === 'days' ? '30' : (fieldDef.placeholder ?? 'Value')}
                 aria-label={`Value for ${fieldDef.label} rule ${idx + 1}`}
@@ -474,7 +490,11 @@
           {:else if previewLoading}
             Checking library…
           {:else if preview}
-            {trackCountLabel(preview.matchCount)} matched
+            {#if isPreviewCapped}
+              {matchCountLabel(previewTotalMatchCount)} · capped at {previewIncludedCount.toLocaleString()}
+            {:else}
+              {matchCountLabel(previewTotalMatchCount)}
+            {/if}
           {/if}
         </div>
       </div>
@@ -484,6 +504,7 @@
       {:else if previewError}
         <p role="alert" class="text-destructive text-xs">{previewError}</p>
       {:else if preview && preview.sampleTracks.length > 0}
+        {@const shownCount = Math.min(preview.sampleTracks.length, 6)}
         <ul class="divide-border/60 divide-y" aria-label="Sample matching tracks">
           {#each preview.sampleTracks.slice(0, 6) as track (track.songId)}
             <li class="flex items-center justify-between gap-3 py-1.5 text-xs">
@@ -503,10 +524,31 @@
             </li>
           {/each}
         </ul>
-        {#if preview.matchCount > 6}
-          <p class="text-footnote text-muted-foreground">
-            Showing 6 of {preview.matchCount.toLocaleString()} matching tracks.
-          </p>
+        {#if isPreviewCapped || previewTotalMatchCount > shownCount}
+          <div class="border-border/60 flex items-center justify-between gap-2 border-t pt-2">
+            <p class="text-footnote text-muted-foreground">
+              {#if isPreviewCapped}
+                Showing {shownCount.toLocaleString()} of {previewIncludedCount.toLocaleString()} included
+                ({previewTotalMatchCount.toLocaleString()} total {previewTotalMatchCount === 1
+                  ? 'match'
+                  : 'matches'})
+              {:else}
+                Showing {shownCount.toLocaleString()} of {previewTotalMatchCount.toLocaleString()} total
+                {previewTotalMatchCount === 1 ? 'match' : 'matches'}
+              {/if}
+            </p>
+            {#if isPreviewCapped && limitEnabled}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onclick={() => (limitEnabled = false)}
+                class="text-primary hover:text-primary h-7 shrink-0 px-2 text-xs font-medium"
+              >
+                Remove limit
+              </Button>
+            {/if}
+          </div>
         {/if}
       {:else if preview && !previewLoading}
         <p class="text-footnote text-muted-foreground">

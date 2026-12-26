@@ -132,6 +132,8 @@ public static class PlaylistsEndpoints
 
     public sealed record SmartPlaylistPreviewResponse(
         int MatchCount,
+        int TotalMatchCount,
+        int IncludedCount,
         IReadOnlyList<SmartPlaylistPreviewTrackDto> SampleTracks);
 
     public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary, string? Description = null);
@@ -613,7 +615,11 @@ public static class PlaylistsEndpoints
                 t.DurationSeconds))
             .ToList();
 
-        return Results.Ok(new SmartPlaylistPreviewResponse(evaluated.TotalMatchCount, samples));
+        return Results.Ok(new SmartPlaylistPreviewResponse(
+            MatchCount: evaluated.TotalMatchCount,
+            TotalMatchCount: evaluated.TotalMatchCount,
+            IncludedCount: evaluated.IncludedCount,
+            SampleTracks: samples));
     }
 
     internal const int MaxPreviewRows = 500;
