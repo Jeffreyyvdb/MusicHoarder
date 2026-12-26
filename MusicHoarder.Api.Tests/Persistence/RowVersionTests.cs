@@ -283,7 +283,7 @@ public class RowVersionTests
             var scope = TestLibraryScope.For(Owner);
             return await Written(await SongsEndpoints.ListSongs(
                     db, scope,
-                    Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
+                    new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
                     Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
                     CancellationToken.None, http: http, ownLibraries: held))
                 + await Written(await AlbumsEndpoints.ListAlbums(db, scope, CancellationToken.None, builtOnly: false, http: http, ownLibraries: held));
@@ -338,8 +338,7 @@ public class RowVersionTests
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         await Seed(db);
-        var options = Microsoft.Extensions.Options.Options.Create(
-            new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
         var detector = new InboxNameDetector(
             db,
             new ArtistDuplicateService(db, options, NullLogger<ArtistDuplicateService>.Instance),
@@ -485,7 +484,7 @@ public class RowVersionTests
         reader,
         new TestCurrentUserAccessor(Owner),
         TestLibraryScope.For(Owner),
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
         Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
         NullLogger<LibraryChangeStamp>.Instance).ComputeAsync(CancellationToken.None);
 

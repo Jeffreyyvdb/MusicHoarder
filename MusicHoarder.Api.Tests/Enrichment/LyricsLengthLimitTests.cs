@@ -88,7 +88,7 @@ public sealed class LyricsLengthLimitTests
         var orchestrator = new EnrichmentOrchestrator(
             services.GetRequiredService<IServiceScopeFactory>(),
             [],
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
             TestPipelineMetrics.Create(),
             NullLogger<EnrichmentOrchestrator>.Instance,
             registry,

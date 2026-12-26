@@ -13,6 +13,9 @@ public partial class InstanceSettingsCatalogTests
     /// <summary>What the compose files inject when the operator set nothing: the current value, then those of earlier releases.</summary>
     private static readonly Dictionary<string, string[]> ComposeInjected = new()
     {
+        ["MusicEnricher:SourceDirectory"] = ["/music/source"],
+        ["MusicEnricher:DestinationDirectory"] = ["/music/destination"],
+        ["MusicEnricher:DownloadDirectory"] = ["/data/downloads"],
         ["Resend:FromAddress"] = ["noreply@musichoarder.local"],
         ["QualityGrading:BaseUrl"] = ["https://openrouter.ai/api/v1"],
         ["QualityGrading:Model"] = ["qwen/qwen4-35b-a3b", "deepseek/deepseek-v4-flash"],

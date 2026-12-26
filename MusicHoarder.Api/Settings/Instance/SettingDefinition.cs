@@ -4,11 +4,11 @@ namespace MusicHoarder.Api.Settings.Instance;
 
 /// <summary>How a value is entered and checked. <see cref="Secret"/> also decides the storage column
 /// and whether a value may leave the process.</summary>
-public enum SettingKind { Text, Url, Email, Secret }
+public enum SettingKind { Text, Url, Email, Secret, Path }
 
 /// <summary>Presentation grouping. Not the validation unit: that is the options type, so a group may
 /// span two (Lyrics is LyricsTranscription and LyricsTranslation).</summary>
-public enum SettingGroup { AcoustId, Email, AiGrading, Lyrics, Navidrome, LastFm }
+public enum SettingGroup { Paths, AcoustId, Email, AiGrading, Lyrics, Navidrome, LastFm }
 
 public enum SettingSource
 {

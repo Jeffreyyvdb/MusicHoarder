@@ -19,6 +19,28 @@ public sealed class MusicEnricherOptionsValidator : IValidateOptions<MusicEnrich
         if (o.DownloadMaxSleepSeconds > 0 && o.DownloadMaxSleepSeconds < o.DownloadSleepSeconds)
             errors.Add("MusicEnricher:DownloadMaxSleepSeconds must be >= DownloadSleepSeconds (it's the upper bound of the randomized pre-download wait).");
 
+        if (!string.IsNullOrWhiteSpace(o.SourceDirectory)
+            && !string.IsNullOrWhiteSpace(o.DestinationDirectory)
+            && Settings.LibraryPathValidator.PathsOverlap(o.SourceDirectory, o.DestinationDirectory))
+        {
+            errors.Add("MusicEnricher:SourceDirectory and MusicEnricher:DestinationDirectory must not be the same folder or nested inside each other.");
+        }
+
+        if (o.AllowedPathRoots is { Length: > 0 })
+        {
+            if (!string.IsNullOrWhiteSpace(o.SourceDirectory)
+                && !Settings.LibraryPathValidator.IsWithinAllowedRoots(o.SourceDirectory, o.AllowedPathRoots))
+                errors.Add("MusicEnricher:SourceDirectory must lie inside the configured AllowedPathRoots.");
+
+            if (!string.IsNullOrWhiteSpace(o.DestinationDirectory)
+                && !Settings.LibraryPathValidator.IsWithinAllowedRoots(o.DestinationDirectory, o.AllowedPathRoots))
+                errors.Add("MusicEnricher:DestinationDirectory must lie inside the configured AllowedPathRoots.");
+
+            if (!string.IsNullOrWhiteSpace(o.DownloadDirectory)
+                && !Settings.LibraryPathValidator.IsWithinAllowedRoots(o.DownloadDirectory, o.AllowedPathRoots))
+                errors.Add("MusicEnricher:DownloadDirectory must lie inside the configured AllowedPathRoots.");
+        }
+
         if (o.StorageMode == StorageMode.Hosted)
             errors.AddRange(HostedStorageErrors(o));
 

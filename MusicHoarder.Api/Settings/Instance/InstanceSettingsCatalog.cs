@@ -10,11 +10,18 @@ namespace MusicHoarder.Api.Settings.Instance;
 /// </summary>
 public static class InstanceSettingsCatalog
 {
-    private const SettingKind Text = SettingKind.Text, Url = SettingKind.Url, Email = SettingKind.Email, Secret = SettingKind.Secret;
+    private const SettingKind Text = SettingKind.Text, Url = SettingKind.Url, Email = SettingKind.Email, Secret = SettingKind.Secret, PathKind = SettingKind.Path;
 
     /// <summary>Order is display order within a group.</summary>
     public static readonly IReadOnlyList<SettingDefinition> All =
     [
+        Def<MusicEnricherOptions>(MusicEnricherOptions.SectionName, o => o.SourceDirectory, PathKind, SettingGroup.Paths, "SOURCE_DIRECTORY",
+            "/music/source"),
+        Def<MusicEnricherOptions>(MusicEnricherOptions.SectionName, o => o.DestinationDirectory, PathKind, SettingGroup.Paths, "DESTINATION_DIRECTORY",
+            "/music/destination"),
+        Def<MusicEnricherOptions>(MusicEnricherOptions.SectionName, o => o.DownloadDirectory, PathKind, SettingGroup.Paths, "DOWNLOAD_DIRECTORY",
+            "/data/downloads"),
+
         Def<MusicEnricherOptions>(MusicEnricherOptions.SectionName, o => o.AcoustIdApiKey, Secret, SettingGroup.AcoustId, "ACOUSTID_API_KEY"),
 
         Def<ResendOptions>(ResendOptions.SectionName, o => o.ApiKey, Secret, SettingGroup.Email, "RESEND_API_KEY"),

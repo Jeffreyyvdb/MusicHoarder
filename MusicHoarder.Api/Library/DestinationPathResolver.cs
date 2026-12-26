@@ -6,16 +6,16 @@ using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Library;
 
-public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : IDestinationPathResolver
+public class DestinationPathResolver(IOptionsMonitor<MusicEnricherOptions> options) : IDestinationPathResolver
 {
     private const int MaxSegmentLength = 60;
     private static readonly char[] ForbiddenPathChars = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
     private static readonly SearchValues<char> ForbiddenPathSearchValues = SearchValues.Create(ForbiddenPathChars);
 
-    private readonly string _destinationRoot = options.Value.DestinationDirectory;
-    private readonly string _compilationFolder = string.IsNullOrWhiteSpace(options.Value.CompilationFolderName)
+    private readonly string _destinationRoot = options.CurrentValue.DestinationDirectory;
+    private readonly string _compilationFolder = string.IsNullOrWhiteSpace(options.CurrentValue.CompilationFolderName)
         ? "Various Artists"
-        : options.Value.CompilationFolderName;
+        : options.CurrentValue.CompilationFolderName;
 
     public string ResolvePath(SongMetadata song) => ResolvePath(song, null);
 

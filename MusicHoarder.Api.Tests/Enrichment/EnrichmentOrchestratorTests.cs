@@ -143,7 +143,7 @@ public class EnrichmentOrchestratorTests
         })),
     ];
 
-    private static Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> StorageOptions(StorageMode mode)
+    private static MutableOptionsMonitor<MusicEnricherOptions> StorageOptions(StorageMode mode)
     {
         var options = CreateOptions();
         options.Value.StorageMode = mode;
@@ -1270,7 +1270,7 @@ public class EnrichmentOrchestratorTests
         new("Tracker", 50, canHandle: _ => false,
             enrich: _ => throw new InvalidOperationException("the tracker cannot handle this song"));
 
-    private static IOptions<MusicEnricherOptions> TrackerEnabled()
+    private static MutableOptionsMonitor<MusicEnricherOptions> TrackerEnabled()
     {
         var opts = CreateOptions();
         opts.Value.EnableTrackerProvider = true;
@@ -1581,9 +1581,9 @@ public class EnrichmentOrchestratorTests
         return song;
     }
 
-    internal static IOptions<MusicEnricherOptions> CreateOptions()
+    internal static MutableOptionsMonitor<MusicEnricherOptions> CreateOptions()
     {
-        return Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        return new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
@@ -2004,7 +2004,7 @@ public class EnrichmentOrchestratorTests
     internal static EnrichmentOrchestrator CreateOrchestratorWithProviders(
         MusicHoarderDbContext db,
         IEnrichmentProvider[] providerList,
-        IOptions<MusicEnricherOptions>? opts = null,
+        MutableOptionsMonitor<MusicEnricherOptions>? opts = null,
         ILrcLibService? lrcLibService = null,
         ILyricsProvider? geniusService = null,
         ILyricsProvider? appleService = null)

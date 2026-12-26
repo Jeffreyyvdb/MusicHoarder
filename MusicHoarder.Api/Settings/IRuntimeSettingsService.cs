@@ -29,7 +29,8 @@ public sealed record EffectiveSettings(
     bool LyricsAutoSyncEnabled = false,
     bool LyricsAutoSyncChosen = false,
     bool AutoDownloadMusicVideos = false,
-    bool AutomaticExplicitUpgradesEnabled = true);
+    bool AutomaticExplicitUpgradesEnabled = true,
+    bool SetupWizardCompleted = false);
 
 /// <summary>
 /// All fields optional; null means "leave the existing override in place". Callers that need to
@@ -50,4 +51,5 @@ public sealed record RuntimeSettingsUpdate
     public bool? LyricsAutoSyncEnabled { get; init; }
     public bool? AutoDownloadMusicVideos { get; init; }
     public bool? AutomaticExplicitUpgradesEnabled { get; init; }
+    public bool? SetupWizardCompleted { get; init; }
 }

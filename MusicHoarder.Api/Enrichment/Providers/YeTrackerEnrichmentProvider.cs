@@ -13,7 +13,7 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 /// </summary>
 public sealed class YeTrackerEnrichmentProvider(
     YeTrackerCatalogService catalog,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<YeTrackerEnrichmentProvider> logger)
     : CommunityTrackerEnrichmentProvider(catalog, options, logger)
 {

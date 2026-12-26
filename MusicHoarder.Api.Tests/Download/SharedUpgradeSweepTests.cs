@@ -523,7 +523,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
     private Task ScanAsync(MusicHoarderDbContext db) =>
         OwnerAwareDownloadTests.Index(db, Options()).IndexAsync(Guid.NewGuid(), Downloads);
 
-    private IOptions<MusicEnricherOptions> Options(Action<MusicEnricherOptions>? configure = null)
+    private MutableOptionsMonitor<MusicEnricherOptions> Options(Action<MusicEnricherOptions>? configure = null)
     {
         var options = new MusicEnricherOptions
         {
@@ -533,7 +533,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
             StorageMode = StorageMode.Hosted,
         };
         configure?.Invoke(options);
-        return Microsoft.Extensions.Options.Options.Create(options);
+        return new MutableOptionsMonitor<MusicEnricherOptions>(options);
     }
 
     private static void AddMembers(MusicHoarderDbContext db) => db.Users.AddRange(

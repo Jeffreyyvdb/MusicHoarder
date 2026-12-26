@@ -146,11 +146,11 @@ public static class ImportEndpoints
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
         IDeezerCatalogService deezer,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct,
         IYouTubeMetadataResolver? youTubeProbe = null)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var showsHostDetails = HostDetails.VisibleTo(currentUser.User);
         if (!opts.EnableWishlistDownloads)
             return Results.Conflict(new

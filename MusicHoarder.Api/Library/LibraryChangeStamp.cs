@@ -90,7 +90,7 @@ public sealed class LibraryChangeStamp(
     MusicHoarderDbContext db,
     ICurrentUserAccessor currentUser,
     ILibraryScopeResolver scopeResolver,
-    IOptions<MusicEnricherOptions> enricherOptions,
+    IOptionsMonitor<MusicEnricherOptions> enricherOptions,
     IOptions<SyncOptions> syncOptions,
     ILogger<LibraryChangeStamp> logger) : ILibraryChangeStamp
 {
@@ -135,7 +135,7 @@ public sealed class LibraryChangeStamp(
                 scope.Slices[0].ShowsHostDetails,
                 scope.GrantedSlices,
                 scope.Grants,
-                enricherOptions.Value.DownloadDirectory,
+                enricherOptions.CurrentValue.DownloadDirectory,
                 syncOptions.Value.SyncedSourceDirectory,
                 rowVersions);
         }

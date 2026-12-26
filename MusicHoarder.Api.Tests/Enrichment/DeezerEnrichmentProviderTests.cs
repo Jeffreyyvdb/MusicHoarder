@@ -219,7 +219,7 @@ public class DeezerEnrichmentProviderTests
 
     private static DeezerEnrichmentProvider CreateProvider(IDeezerCatalogService catalog)
     {
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
         return new DeezerEnrichmentProvider(catalog, opts, NullLogger<DeezerEnrichmentProvider>.Instance);
     }
 

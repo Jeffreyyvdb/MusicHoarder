@@ -37,7 +37,7 @@ public sealed class StreamingFlacDownloadProvider(
     ISpotifyCatalogSearchService catalogSearch,
     ISpotifyAppCredentialsProvider spotifyCredentials,
     IOptionsMonitor<StreamingFlacOptions> options,
-    IOptions<MusicEnricherOptions> enricherOptions,
+    IOptionsMonitor<MusicEnricherOptions> enricherOptions,
     ILogger<StreamingFlacDownloadProvider> logger,
     IProviderRegistry? providerRegistry = null) : IDownloadProvider, IUpgradeProvider
 {
@@ -215,7 +215,7 @@ public sealed class StreamingFlacDownloadProvider(
         if (!file.Exists || file.LinkTarget is not null)
             return false;
 
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(enricherOptions.Value.DownloadDirectory));
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(enricherOptions.CurrentValue.DownloadDirectory));
         for (var directory = file.Directory; directory is not null; directory = directory.Parent)
         {
             if (string.Equals(directory.FullName, root, StringComparison.Ordinal))

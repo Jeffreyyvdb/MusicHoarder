@@ -72,7 +72,7 @@ public class AlbumCompletionSweep(
     IOwnerLookupService ownerLookup,
     IRuntimeSettingsService runtimeSettings,
     IAlbumCompletionIdentityResolver identityResolver,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IOptions<SyncOptions> syncOptions,
     ILogger<AlbumCompletionSweep> logger,
     IProviderRegistry? providerRegistry = null)
@@ -102,7 +102,7 @@ public class AlbumCompletionSweep(
     /// <summary>Queues the missing tracks of eligible albums and reports what it decided.</summary>
     public async Task<AlbumCompletionSweepResult> SweepAsync(CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
 
         // Album completion rides the wishlist downloader, so it is meaningless without one. The
         // owner-facing on/off is the runtime overlay (config supplies its default), matching how
@@ -587,7 +587,7 @@ public class AlbumCompletionSweep(
         // canonical album can bring it back.
         marker.NextSweepAfterUtc = status == AlbumCompletionStatus.Skipped
             ? null
-            : now.AddDays(Math.Clamp(options.Value.AlbumCompletionRevisitDays, 0, 3650));
+            : now.AddDays(Math.Clamp(options.CurrentValue.AlbumCompletionRevisitDays, 0, 3650));
         marker.OwnedTrackCount = ownedCount;
         marker.CanonicalTrackCount = canonical.Tracks.Count;
         marker.EnqueuedTrackCount = enqueuedCount;

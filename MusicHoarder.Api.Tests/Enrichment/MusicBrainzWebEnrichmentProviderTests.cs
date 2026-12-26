@@ -152,7 +152,7 @@ public class MusicBrainzWebEnrichmentProviderTests
 
     private static MusicBrainzWebEnrichmentProvider Create(IMusicBrainzWebService svc) =>
         new(svc,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }),
             NullLogger<MusicBrainzWebEnrichmentProvider>.Instance);
 
     private static SongMetadata Song(

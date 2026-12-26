@@ -43,7 +43,7 @@ public sealed class DownloadWakeTests
             jobs,
             new DownloadProgressTracker(),
             new TestOwnerLookupService(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 EnableWishlistDownloads = true,
                 DownloadDirectory = Path.Combine(Path.GetTempPath(), $"mh-wake-{Guid.NewGuid():N}"),

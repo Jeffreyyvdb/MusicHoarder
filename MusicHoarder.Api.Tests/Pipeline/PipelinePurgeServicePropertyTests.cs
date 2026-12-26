@@ -88,8 +88,8 @@ public class PipelinePurgeServicePropertyTests
                 .Options,
             new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = ambient }));
 
-    private static readonly Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> Options =
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private static readonly MutableOptionsMonitor<MusicEnricherOptions> Options =
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",

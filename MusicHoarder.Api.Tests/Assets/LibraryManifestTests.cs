@@ -113,7 +113,7 @@ public sealed class LibraryManifestTests : IDisposable
 
     private LibraryManifestWriter Writer(MusicHoarderDbContext db)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/music",
             DestinationDirectory = Destination,

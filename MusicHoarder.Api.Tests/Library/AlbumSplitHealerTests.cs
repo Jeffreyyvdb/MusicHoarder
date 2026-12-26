@@ -886,9 +886,8 @@ public class AlbumSplitHealerTests
     private static IAlbumSplitHealer Healer(MusicHoarderDbContext db, bool canonicalDrivenBuild = true) => new AlbumSplitHealer(
         db,
         new AlbumIdentityReconciler(),
-        new DestinationPathResolver(Microsoft.Extensions.Options.Options.Create(
-            new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" })),
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        new DestinationPathResolver(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" })),
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",

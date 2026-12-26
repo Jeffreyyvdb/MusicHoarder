@@ -84,6 +84,7 @@ public static class WebApplicationExtensions
         app.MapPlaylistsEndpoints();
         app.MapSettingsEndpoints();
         app.MapInstanceSettingsEndpoints();
+        app.MapLibraryPathsEndpoints();
         app.MapYouTubeCookieEndpoints();
         app.MapAuthEndpoints();
         app.MapAccountDeletionEndpoints();

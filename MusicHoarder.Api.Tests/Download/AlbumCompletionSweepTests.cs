@@ -672,7 +672,7 @@ public class AlbumCompletionSweepTests
             new TestOwnerLookupService(),
             new FakeRuntimeSettings { AlbumCompletionEnabled = runtimeEnabled && opts.EnableAlbumCompletion, AutoDownloadWishlist = true },
             identityResolver ?? new StubIdentityResolver(),
-            Microsoft.Extensions.Options.Options.Create(opts),
+            new MutableOptionsMonitor<MusicEnricherOptions>(opts),
             Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
             NullLogger<AlbumCompletionSweep>.Instance);
     }

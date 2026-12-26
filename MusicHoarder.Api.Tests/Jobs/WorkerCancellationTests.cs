@@ -60,7 +60,7 @@ public sealed class WorkerCancellationTests
             null!, // duplicate detection only runs after a run that was not cancelled
             new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker()),
             new FakeDirectoryAvailability("/source", "/dest"),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
@@ -87,7 +87,7 @@ public sealed class WorkerCancellationTests
             jobs,
             new LibraryBuilderProgressTracker(),
             new FakeDirectoryAvailability("/source", "/dest"),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
@@ -108,7 +108,7 @@ public sealed class WorkerCancellationTests
     public async Task Download_run_cancelled_mid_batch_ends_cancelled(bool pause)
     {
         var downloadDir = Path.Combine(Path.GetTempPath(), $"mh-cancel-{Guid.NewGuid():N}");
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",

@@ -56,7 +56,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IEnumerable<IEnrichmentProvider> _providers;
-    private readonly IOptions<MusicEnricherOptions> _options;
+    private readonly IOptionsMonitor<MusicEnricherOptions> _options;
     private readonly PipelineMetrics _metrics;
     private readonly ILogger<EnrichmentOrchestrator> _logger;
     private readonly IProviderRegistry _providerRegistry;
@@ -67,7 +67,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     public EnrichmentOrchestrator(
         IServiceScopeFactory scopeFactory,
         IEnumerable<IEnrichmentProvider> providers,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         PipelineMetrics metrics,
         ILogger<EnrichmentOrchestrator> logger,
         IProviderRegistry providerRegistry,
@@ -81,7 +81,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         _providerRegistry = providerRegistry;
         _lyricsFetcher = lyricsFetcher;
 
-        InitializeSemaphores(options.Value);
+        InitializeSemaphores(options.CurrentValue);
     }
 
     public async Task<EnrichmentOutcome> ProcessSongAsync(int songId, CancellationToken ct = default)
@@ -141,19 +141,19 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
         // Another account's song may play this same stored file, already answered for or being asked about
         // right now. The lock lasts until this song is saved, so the next one on the file finds its answers.
-        using var fileLock = _options.Value.StorageMode == StorageMode.Hosted
+        using var fileLock = _options.CurrentValue.StorageMode == StorageMode.Hosted
             ? await StoredFileMatches.LockFileAsync(dbContext, song, ct)
             : null;
         if (fileLock is not null)
         {
             var unasked = applicableProviders.Select(p => p.Enum).Where(p => !existingAttempts.ContainsKey(p)).ToList();
             foreach (var match in await StoredFileMatches.FindAsync(
-                dbContext, song, unasked, _options.Value.SourceDirectory, DateTime.UtcNow, ct))
+                dbContext, song, unasked, _options.CurrentValue.SourceDirectory, DateTime.UtcNow, ct))
             {
                 UpsertAttempt(song, match.Provider, match.Status,
                     matchedDataJson: match.MatchedDataJson, existingAttempts: existingAttempts,
                     nextRetryAfterUtc: match.Status == ProviderAttemptStatus.NoMatch ? CooldownFor(ProviderAttemptStatus.NoMatch) : null,
-                    searchQuery: ProviderSearchQuery.For(match.Provider, song, _options.Value.SourceDirectory));
+                    searchQuery: ProviderSearchQuery.For(match.Provider, song, _options.CurrentValue.SourceDirectory));
                 song.RecordEnrichmentAttempt();
                 anyProviderActed = true;
             }
@@ -181,13 +181,13 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
 
         var now = DateTime.UtcNow;
-        var deferralWindow = TimeSpan.FromMinutes(_options.Value.RateLimitDeferralMinutes);
-        var relaxDownloadDuration = _options.Value.RelaxDownloadDurationMismatch
-            && SongOriginResolver.IsUnder(song.SourcePath, _options.Value.DownloadDirectory);
+        var deferralWindow = TimeSpan.FromMinutes(_options.CurrentValue.RateLimitDeferralMinutes);
+        var relaxDownloadDuration = _options.CurrentValue.RelaxDownloadDurationMismatch
+            && SongOriginResolver.IsUnder(song.SourcePath, _options.CurrentValue.DownloadDirectory);
         var consensus = ConsensusEvaluator.Evaluate(
-            song, enabledEnums, BuildIdentityOptions(), _options.Value.ConsensusCorroborationFloor,
-            _options.Value.PreferOriginalRelease, now, deferralWindow, relaxDownloadDuration,
-            applicableProviders.Select(p => p.Enum).ToHashSet(), _options.Value.SourceDirectory);
+            song, enabledEnums, BuildIdentityOptions(), _options.CurrentValue.ConsensusCorroborationFloor,
+            _options.CurrentValue.PreferOriginalRelease, now, deferralWindow, relaxDownloadDuration,
+            applicableProviders.Select(p => p.Enum).ToHashSet(), _options.CurrentValue.SourceDirectory);
 
         // Visibility safety net: a Pending verdict that isn't waiting on a *fresh* rate-limited
         // provider means no enabled provider can act on this song at all (e.g. no fingerprint and
@@ -288,7 +288,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
     private IdentityMatchOptions BuildIdentityOptions()
     {
-        var o = _options.Value;
+        var o = _options.CurrentValue;
         return new IdentityMatchOptions(o.IdentityArtistThreshold, o.IdentityTitleThreshold, o.IdentityDurationDeltaSeconds);
     }
 
@@ -313,7 +313,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
                 // strong multi-provider consensus justifies an upgrade; record every change.
                 var changes = MetadataMerger.ApplyMatch(
                     song, consensus.Winner, consensus.Confidence, consensus.AgreeingProviders.Count,
-                    _options.Value.AutoUpgradeConfidence, warningsJson, consensus.CorroboratedFields);
+                    _options.CurrentValue.AutoUpgradeConfidence, warningsJson, consensus.CorroboratedFields);
 
                 var now = DateTime.UtcNow;
                 foreach (var c in changes)
@@ -479,7 +479,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         var providerEnum = lookup.ProviderEnum;
 
         // The term the provider searched, for the review timeline (what was queried + click-through).
-        var searchQuery = ProviderSearchQuery.For(providerEnum, song, _options.Value.SourceDirectory);
+        var searchQuery = ProviderSearchQuery.For(providerEnum, song, _options.CurrentValue.SourceDirectory);
 
         if (lookup.Exception is { } ex)
         {
@@ -575,7 +575,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
     private DateTime? CooldownFor(ProviderAttemptStatus status)
     {
-        var o = _options.Value;
+        var o = _options.CurrentValue;
         return status switch
         {
             ProviderAttemptStatus.NoMatch => o.EnrichmentNoMatchRetryDays > 0
@@ -732,7 +732,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             // Re-tagged in this same save, before the rebuild interceptor sees the lyrics change, so the
             // destination path the re-tag keeps is the real one.
             if (retagIfBuilt && (song.EffectiveSyncedLyrics, song.EffectivePlainLyrics) != effectiveBefore)
-                song.RequeueForLyricsRetag(_options.Value.StorageMode);
+                song.RequeueForLyricsRetag(_options.CurrentValue.StorageMode);
             return true;
         }, ct);
     }
@@ -806,7 +806,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             RecordLyricsAttempt(song, attemptedAt);
 
             if (improved)
-                song.RequeueForLyricsRetag(_options.Value.StorageMode);
+                song.RequeueForLyricsRetag(_options.CurrentValue.StorageMode);
             return true;
         }, ct);
         return improved;
@@ -814,7 +814,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
     private void RecordLyricsAttempt(SongMetadata song, DateTime attemptedAt)
     {
-        var opts = _options.Value;
+        var opts = _options.CurrentValue;
         song.RecordLyricsAttempt(
             attemptedAt,
             opts.LyricsRecheckCooldownDays,

@@ -51,7 +51,7 @@ public sealed class MusicVideoCandidatePrefetch(
     IMusicVideoDownloader downloader,
     IFreeDiskSpace disk,
     IRuntimeSettingsService settings,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IOptions<SyncOptions> syncOptions,
     MusicVideoOutcomeMemo memo,
     TimeProvider time,
@@ -78,7 +78,7 @@ public sealed class MusicVideoCandidatePrefetch(
         if (!await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload, ct))
             return 0;
 
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var syncedDir = syncOptions.Value.SyncedSourceDirectory;
         var now = time.GetUtcNow().UtcDateTime;
 

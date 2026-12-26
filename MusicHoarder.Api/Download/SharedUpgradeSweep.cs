@@ -40,7 +40,7 @@ internal sealed class SharedUpgradeSweep(
     StoredTrackReuse storedTracks,
     IFpcalcService fpcalc,
     IMonoDecoder decoder,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     TimeProvider time,
     ILogger<SharedUpgradeSweep> logger)
 {
@@ -58,7 +58,7 @@ internal sealed class SharedUpgradeSweep(
     /// <summary>Moves songs to better files and returns how many moved.</summary>
     public async Task<int> SweepAsync(CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         if (opts.StorageMode != StorageMode.Hosted || !opts.EnableAutomaticQualityUpgrades)
             return 0;
 
@@ -185,7 +185,7 @@ internal sealed class SharedUpgradeSweep(
     private async Task<Dictionary<int, List<Pair>>> FindBetterFilesAsync(IReadOnlyCollection<SongMetadata> songs, CancellationToken ct)
     {
         var better = new Dictionary<int, List<Pair>>();
-        var matches = await StoredTrackLookup.FindForSongsAsync(db, songs, options.Value, ct);
+        var matches = await StoredTrackLookup.FindForSongsAsync(db, songs, options.CurrentValue, ct);
         foreach (var song in songs)
         {
             var files = matches.GetValueOrDefault(song.Id) ?? [];
@@ -220,7 +220,7 @@ internal sealed class SharedUpgradeSweep(
         song.IsSourceReleased
         || assetRegistry.ContentStoreSha(song.SourcePath) is not null
         || (own.StoragePath == AudioAssetRegistry.NormalizePath(song.SourcePath)
-            && SongOriginResolver.IsUnder(song.SourcePath, options.Value.DownloadDirectory));
+            && SongOriginResolver.IsUnder(song.SourcePath, options.CurrentValue.DownloadDirectory));
 
     /// <summary>
     /// The files every live song on which is matched to <paramref name="isrc"/>, and none was picked by hand.

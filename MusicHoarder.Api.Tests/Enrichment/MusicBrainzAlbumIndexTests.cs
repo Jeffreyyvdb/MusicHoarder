@@ -259,7 +259,7 @@ public sealed class MusicBrainzAlbumIndexTests
         var handler = new FakeJsonHandler(json);
         var service = new MusicBrainzWebService(
             new HttpClient(handler) { BaseAddress = new Uri("https://musicbrainz.example.test/ws/2/") },
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MusicBrainzRequestsPerSecond = 1000 }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { MusicBrainzRequestsPerSecond = 1000 }),
             NullLogger<MusicBrainzWebService>.Instance);
 
         var recordings = await service.LookupReleaseRecordingsAsync("rel-99");
@@ -291,7 +291,7 @@ public sealed class MusicBrainzAlbumIndexTests
     }
 
     private static MusicBrainzWebEnrichmentProvider CreateProvider(IMusicBrainzWebService svc, MusicBrainzAlbumIndex index) =>
-        new(svc, Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), NullLogger<MusicBrainzWebEnrichmentProvider>.Instance, index);
+        new(svc, new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()), NullLogger<MusicBrainzWebEnrichmentProvider>.Instance, index);
 
     private static MusicBrainzRecording Rec(string id, string title, string artist, string releaseId, string album, int lengthMs) =>
         new(id, title, artist, artist, releaseId, album, 2020, null, lengthMs, Score: 100);

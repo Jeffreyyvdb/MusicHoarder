@@ -27,7 +27,7 @@ public class WishlistDownloadProcessor(
     IDownloadArtworkEmbedder artworkEmbedder,
     AudioAssetRegistry assetRegistry,
     DownloadedSongRows songRows,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<WishlistDownloadProcessor> logger,
     IProviderRegistry? providerRegistry = null,
     StoredTrackReuse? storedTracks = null,
@@ -76,7 +76,7 @@ public class WishlistDownloadProcessor(
         MusicHoarderDbContext db, Guid ownerId, CancellationToken ct, int? take = null,
         Func<PublishedDownloads, Task>? onPublished = null)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var hosted = opts.StorageMode == StorageMode.Hosted;
         var forLibraryOwner = LibraryOwner.Owns(ownerId);
         if (!forLibraryOwner && !await DownloadOwners.IsEligibleAsync(db, opts.StorageMode, ownerId, ct))
@@ -1003,7 +1003,7 @@ public class WishlistDownloadProcessor(
         MusicHoarderDbContext db, IReadOnlyList<Guid> owners, long round, CancellationToken ct,
         Func<PublishedDownloads, Task>? onPublished = null)
     {
-        var batchSize = Math.Clamp(options.Value.WishlistDownloadBatchSize, 1, 500);
+        var batchSize = Math.Clamp(options.CurrentValue.WishlistDownloadBatchSize, 1, 500);
         var left = await DownloadsLeftTodayAsync(db, owners, ct);
         IReadOnlyList<(Guid OwnerId, int Take)> shares = owners.Count == 1
             ? left[owners[0]] > 0 ? [(owners[0], Math.Min(batchSize, left[owners[0]]))] : []
@@ -1058,7 +1058,7 @@ public class WishlistDownloadProcessor(
         foreach (var ownerId in owners)
         {
             var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
-            left[ownerId] = (await MemberQuotas.DownloadsTodayAsync(db, options.Value, holder, now, ct)).Remaining;
+            left[ownerId] = (await MemberQuotas.DownloadsTodayAsync(db, options.CurrentValue, holder, now, ct)).Remaining;
         }
         return left;
     }
@@ -1147,7 +1147,7 @@ public class WishlistDownloadProcessor(
     /// </summary>
     public async Task<int> RecoverParkedDownloadsAsync(MusicHoarderDbContext db, CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var roots = new List<string>();
         if (!string.IsNullOrWhiteSpace(opts.DownloadDirectory) && Directory.Exists(opts.DownloadDirectory))
             roots.Add(NormalizePath(opts.DownloadDirectory));
@@ -1635,7 +1635,7 @@ public class WishlistDownloadProcessor(
     public IReadOnlyList<IDownloadProvider> ResolveProviders()
     {
         var resolved = DownloadProviderChain.Resolve(
-            DownloadProviderChain.Names(options.Value), downloadProviders, p => p.Name, logger);
+            DownloadProviderChain.Names(options.CurrentValue), downloadProviders, p => p.Name, logger);
         // An empty/unknown chain still needs something to run: fall back to the first registered
         // provider (historically yt-dlp).
         if (resolved.Count == 0)

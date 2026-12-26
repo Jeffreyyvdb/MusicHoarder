@@ -27,7 +27,7 @@ public class DownloadBackgroundService(
     JobManager jobManager,
     DownloadProgressTracker progressTracker,
     IOwnerLookupService ownerLookup,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     Settings.IRuntimeSettingsService runtimeSettings,
     ILogger<DownloadBackgroundService> logger,
     IProviderRegistry? providerRegistry = null) : BackgroundService
@@ -38,7 +38,7 @@ public class DownloadBackgroundService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         logger.LogInformation(
             "Download background service started. Enabled={Enabled}, Providers={Providers}, Concurrency={Concurrency}",
             opts.EnableWishlistDownloads, string.Join(", ", DownloadProviderChain.Names(opts)), opts.DownloadConcurrency);
@@ -106,7 +106,7 @@ public class DownloadBackgroundService(
                 logger.LogWarning(ex, "Wishlist download linker/recovery pass failed");
             }
 
-            opts = options.Value;
+            opts = options.CurrentValue;
             Guid jobId;
             CancellationToken jobToken;
             int pendingCount;
@@ -357,7 +357,7 @@ public class DownloadBackgroundService(
     }
 
     private Task<IReadOnlyList<Guid>> EligibleOwnersAsync(MusicHoarderDbContext db, CancellationToken ct) =>
-        DownloadOwners.EligibleAsync(db, options.Value.StorageMode, ct);
+        DownloadOwners.EligibleAsync(db, options.CurrentValue.StorageMode, ct);
 
     /// <summary>
     /// What a run would claim: the same accounts and the same rows as the batch, so the idle loop

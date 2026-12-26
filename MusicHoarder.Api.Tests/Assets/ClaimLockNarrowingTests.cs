@@ -221,7 +221,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
 
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
@@ -427,8 +427,8 @@ public sealed class ClaimLockNarrowingTests : IDisposable
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    private IOptions<MusicEnricherOptions> CreateOptions(StorageMode mode) =>
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private MutableOptionsMonitor<MusicEnricherOptions> CreateOptions(StorageMode mode) =>
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = Source,
             DownloadDirectory = Downloads,

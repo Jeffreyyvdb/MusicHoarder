@@ -91,8 +91,20 @@ public sealed class SettingsEdit
                 => "Must be an absolute http(s) URL.",
             SettingKind.Email when !Auth.ResendOptions.IsValidSender(value)
                 => "Enter a sender address on your verified Resend domain.",
+            SettingKind.Path when !IsSafeAbsolutePath(value)
+                => "Must be an absolute directory path without '..' traversal segments.",
             _ => null,
         };
+    }
+
+    internal static bool IsSafeAbsolutePath(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Contains('\0', StringComparison.Ordinal))
+            return false;
+        if (!Path.IsPathFullyQualified(value))
+            return false;
+        var segments = value.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        return !segments.Any(s => s is ".." or ".");
     }
 }
 

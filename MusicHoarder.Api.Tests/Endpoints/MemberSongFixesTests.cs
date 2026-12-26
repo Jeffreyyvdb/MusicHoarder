@@ -254,7 +254,9 @@ public class MemberSongFixesTests
             services.AddScoped(_ => new MusicHoarderDbContext(DbOptions(), new TestCurrentUserAccessor(caller)));
             services.AddSingleton<IFileSystem>(_files);
             services.AddSingleton<ILibraryDestinationCleaner>(new LibraryDestinationCleaner(_files));
-            services.AddSingleton(Microsoft.Extensions.Options.Options.Create(_options));
+            var enricherOpts = new MutableOptionsMonitor<MusicEnricherOptions>(_options);
+            services.AddSingleton<IOptions<MusicEnricherOptions>>(enricherOpts);
+            services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(enricherOpts);
             services.AddSingleton<IOptionsMonitor<SlskdOptions>>(new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()));
             services.AddSingleton<AudioAssetRegistry>();
             services.AddScoped<SongReportService>();

@@ -28,7 +28,7 @@ public class UpgradeMergeService(
     MusicVideoChannel musicVideoChannel,
     ILibraryDestinationCleaner destinationCleaner,
     IOptionsMonitor<SlskdOptions> slskdOptions,
-    IOptions<MusicEnricherOptions> enricherOptions,
+    IOptionsMonitor<MusicEnricherOptions> enricherOptions,
     Assets.AudioAssetRegistry assetRegistry,
     ILogger<UpgradeMergeService> logger)
 {
@@ -107,7 +107,7 @@ public class UpgradeMergeService(
         // gate alone can't catch. Compare the acoustic fingerprints (the downloaded file's, freshly
         // computed by the pipeline, vs the target's). Fail-OPEN: a missing/undecodable fingerprint or a
         // disabled threshold skips the gate rather than blocking a legitimate upgrade on a tooling gap.
-        var minSimilarity = enricherOptions.Value.QualityUpgradeFingerprintMinSimilarity;
+        var minSimilarity = enricherOptions.CurrentValue.QualityUpgradeFingerprintMinSimilarity;
         if (minSimilarity > 0)
         {
             var similarity = Audio.ChromaprintComparer.Similarity(provisional.Fingerprint, target.Fingerprint);
@@ -273,7 +273,7 @@ public class UpgradeMergeService(
         await db.SaveChangesAsync(ct);
         try
         {
-            destinationCleaner.DeleteManagedPathAndPrune(destinationPath, enricherOptions.Value.DestinationDirectory);
+            destinationCleaner.DeleteManagedPathAndPrune(destinationPath, enricherOptions.CurrentValue.DestinationDirectory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -301,7 +301,7 @@ public class UpgradeMergeService(
     /// </summary>
     private async Task DeleteOldSourceFileAsync(string sourcePath, int songId, CancellationToken ct)
     {
-        if (!ManagedSourceFiles.Contains(sourcePath, enricherOptions.Value, slskdOptions.CurrentValue))
+        if (!ManagedSourceFiles.Contains(sourcePath, enricherOptions.CurrentValue, slskdOptions.CurrentValue))
         {
             logger.LogInformation(
                 "Old source file left in place (read-only source library): {Path} — it will re-index as a new row",
