@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226215230_AddUnusedFilesPurgeConfirmationAndIndexes")]
-partial class _20261226215230_AddUnusedFilesPurgeConfirmationAndIndexes
+[Migration("20261226222800_AddUnusedFilesPurgeConfirmationAndIndexes")]
+partial class _20261226222800_AddUnusedFilesPurgeConfirmationAndIndexes
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -982,6 +982,8 @@ partial class _20261226215230_AddUnusedFilesPurgeConfirmationAndIndexes
                 b.HasIndex("ReplyToMessageId");
 
                 b.HasIndex("ConversationId", "CreatedAtUtc");
+
+                b.HasIndex("SenderUserId", "Id");
 
                 b.HasIndex("ShareId", "VisibleToUserId");
 
@@ -3947,6 +3949,9 @@ partial class _20261226215230_AddUnusedFilesPurgeConfirmationAndIndexes
                     .HasFilter("\"YouTubeVideoId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Status", "Origin");
+
+                b.HasIndex(new[] { "OwnerUserId", "WishlistSourceId", "SpotifyAddedAtUtc", "Id" }, "IX_WishlistItems_Owner_Source_SpotifyAddedAt_Id")
+                    .HasFilter("\"WishlistSourceId\" IS NOT NULL");
 
                 b.ToTable("WishlistItems");
             });

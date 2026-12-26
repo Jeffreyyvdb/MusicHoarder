@@ -1,4 +1,5 @@
-import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
+import type { ApiOverviewActivity, ChatMessage, CleanEditProgress } from '#lib/api-client.ts';
+import { formatBytesShort } from '#lib/formatters.ts';
 import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history-empty-state.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
 import { formatSleepTimerRemaining } from '#lib/components/file-browser/now-playing/sleep-timer.ts';
@@ -286,6 +287,58 @@ export function peoplePickerStatusAnnouncement(
   total: number
 ): string {
   return searchStatusAnnouncement({ query, shown, total, singular: 'person', plural: 'people' });
+}
+
+export function cleanEditScanStartAnnouncement(alreadyRunning = false): string {
+  return alreadyRunning ? 'Clean edit check already running.' : 'Clean edit check started.';
+}
+
+export function cleanEditScanStoppingAnnouncement(): string {
+  return 'Stopping clean edit check.';
+}
+
+export function cleanEditScanProgressAnnouncement(
+  progress: Pick<CleanEditProgress, 'processed' | 'total'>
+): string {
+  if (progress.total <= 0) {
+    return 'Checking library for clean edits.';
+  }
+  const noun = progress.total === 1 ? 'song' : 'songs';
+  return `Checking ${progress.processed.toLocaleString()} of ${progress.total.toLocaleString()} ${noun}.`;
+}
+
+export function cleanEditScanCompleteAnnouncement(
+  foundCount: number,
+  stoppedReason?: string | null
+): string {
+  const foundSummary =
+    foundCount === 0
+      ? 'No clean edits found.'
+      : foundCount === 1
+        ? '1 clean edit found.'
+        : `${foundCount.toLocaleString()} clean edits found.`;
+  return stoppedReason
+    ? `Clean edit check stopped. ${foundSummary}`
+    : `Clean edit check complete. ${foundSummary}`;
+}
+
+export function cleanEditRetryAnnouncement(
+  title: string | null | undefined,
+  statusLine: string | null
+): string {
+  const name = title?.trim() || 'song';
+  return statusLine
+    ? `Retried explicit search for ${name}: ${statusLine}.`
+    : `Retried explicit search for ${name}.`;
+}
+
+export function downloadSizeAnnouncement(bytes: number, freeBytes: number | null): string {
+  const sizeText = `About ${formatBytesShort(bytes)}.`;
+  if (freeBytes === null) return sizeText;
+  if (bytes <= freeBytes) {
+    return `${sizeText} This phone has ${formatBytesShort(freeBytes)} free.`;
+  }
+  return `${sizeText} This phone has only ${formatBytesShort(freeBytes)} free, so not every song will fit.`;
 }
 
 export type PairingCodeKind = 'pairing-qr' | 'quick-connect';
