@@ -3,7 +3,6 @@ import {
   formatCount,
   formatDayBucket,
   formatEta,
-  formatFraction,
   formatHourBucket,
   formatMoment,
   formatSeconds,
@@ -33,14 +32,7 @@ describe('formatSeconds', () => {
   });
 });
 
-describe('formatFraction and formatShare', () => {
-  it('keeps a decimal under 10% so a small share is not zero', () => {
-    expect(formatFraction(0.042)).toBe('4.2%');
-    expect(formatFraction(0.734)).toBe('73%');
-    expect(formatFraction(0)).toBe('0%');
-    expect(formatFraction(0.0004)).toBe('<0.1%');
-  });
-
+describe('formatShare', () => {
   it('never rounds a part that exists down to 0%', () => {
     expect(formatShare(122, 21_006)).toBe('<1%');
     expect(formatShare(13_195, 21_006)).toBe('63%');
@@ -53,7 +45,6 @@ describe('formatValue', () => {
   it('dispatches on the wire format', () => {
     expect(formatValue('count', 13_195, 'en-GB')).toBe('13,195');
     expect(formatValue('duration', 6000)).toBe('1 h 40 min');
-    expect(formatValue('percent', 0.5)).toBe('50%');
     expect(formatValue('bytes', 5 * 1024 ** 3)).toBe('5 GB');
     expect(formatCount(1234.6, 'en-GB')).toBe('1,235');
   });

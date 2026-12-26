@@ -6,8 +6,7 @@ import type { ApiSong, TrackLyricsResponse } from '#lib/api-client.ts';
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 /**
- * This state machine used to live inline in TrackPanel.svelte, where none of it was reachable from
- * a test. The behaviours pinned here are the ones with real decision content:
+ * The behaviours pinned here are the ones with real decision content:
  *
  *  • the two-stage "Enhance with AI" run — stage 1 can fail while stage 2 still lands, so the
  *    outcome is reported per stage instead of one pass/fail;
@@ -95,16 +94,6 @@ const flushMicrotasks = async () => {
 };
 
 /** A promise the test resolves by hand, to observe in-between states of the two-stage run. */
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (err: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(toast).mockClear();
@@ -298,6 +287,8 @@ describe('syncToSong', () => {
     expect(ai.syncOffsetMs).toBe(350);
     expect(ai.translation).toMatchObject({ romanizedSynced: '[00:01.00] ro', language: 'ja' });
     expect(ai.translationStale).toBe(true);
+    ai.setLyricsView('pronunciation');
+    expect(ai.secondarySynced).toBeUndefined();
   });
 
   it('shows a remembered transcription at once, and drops it when the fresh answer has none', async () => {
@@ -322,7 +313,7 @@ describe('syncToSong', () => {
   });
 
   it('keeps a transcription made while an older load was still in flight', async () => {
-    const load = deferred<TrackLyricsResponse>();
+    const load = Promise.withResolvers<TrackLyricsResponse>();
     const { ai } = setup({
       song: songWithLyrics(),
       api: { fetchTrackLyrics: vi.fn(() => load.promise) }
@@ -336,7 +327,8 @@ describe('syncToSong', () => {
   });
 
   it('keeps a transcription off the next song when it lands after a switch', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
     const { ai, setSong } = setup({
       song: songWithLyrics({ id: 1 }),
       api: {
@@ -358,26 +350,6 @@ describe('syncToSong', () => {
     expect(ai.transcription).toMatchObject({ synced: '[00:01.00] second song' });
   });
 
-  it('drops a remembered transcription when the fresh fetch is refused', async () => {
-    const { ai } = setup({
-      song: songWithLyrics({ hasTranscribedLyrics: true }),
-      api: {
-        lastFetchedTrackLyrics: () => ({
-          id: 1,
-          lyricsStatus: 'Fetched',
-          transcribedSynced: '[00:01.00] remembered'
-        }),
-        fetchTrackLyrics: vi.fn(async () => {
-          throw Object.assign(new Error('Forbidden'), { status: 403 });
-        })
-      }
-    });
-    ai.syncToSong();
-    expect(ai.transcription).not.toBeNull();
-    await flushMicrotasks();
-    expect(ai.transcription).toBeNull();
-  });
-
   it('is a no-op for the same song, so the driving $effect cannot loop', async () => {
     const { ai, api } = setup({ song: songWithLyrics() });
     ai.syncToSong();
@@ -387,7 +359,7 @@ describe('syncToSong', () => {
   });
 
   it("resets a previous song's state and discards its in-flight response after navigating away", async () => {
-    const first = deferred<Awaited<ReturnType<AiLyricsApi['fetchTrackLyrics']>>>();
+    const first = Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['fetchTrackLyrics']>>>();
     const fetchTrackLyrics = vi
       .fn()
       .mockReturnValueOnce(first.promise)
@@ -465,11 +437,9 @@ describe('syncToSong', () => {
     expect(ai.enhanceError).toBeNull();
     expect(ai.showAiInViewer).toBe(false);
     expect(ai.secondarySynced).toBeUndefined();
-    expect(ai.viewerProvenance).toBe('Human');
     expect(ai.lrclibProvenance).toBe('Human');
     expect(ai.aiProvenance).toBe('AiGenerated');
     expect(ai.viewerKey).toBe('lrclib');
-    expect(ai.viewerDoc.synced).toBeUndefined();
 
     ai.syncToSong();
     await flushMicrotasks();
@@ -541,6 +511,7 @@ describe('syncToSong', () => {
           id: 1,
           lyricsStatus: 'Fetched',
           synced: '[00:01.00] remembered',
+          transcribedSynced: '[00:01.00] remembered',
           lyricsSyncOffsetMs: 300
         }),
         fetchTrackLyrics: vi.fn(async () => {
@@ -550,16 +521,18 @@ describe('syncToSong', () => {
     });
     ai.syncToSong();
     expect(ai.fetchedLyrics?.synced).toBe('[00:01.00] remembered');
+    expect(ai.transcription).not.toBeNull();
     expect(ai.syncOffsetMs).toBe(300);
     await flushMicrotasks();
     expect(ai.fetchedLyrics).toBeNull();
+    expect(ai.transcription).toBeNull();
     expect(ai.syncOffsetMs).toBeNull();
     expect(ai.lyricsSettled).toBe(true);
   });
 
   it('is not settled by a remembered answer, only by the fresh one', async () => {
     // Now Playing decides whether to stay in Lyrics on this; a remembered "none" can be out of date.
-    const fresh = deferred<TrackLyricsResponse>();
+    const fresh = Promise.withResolvers<TrackLyricsResponse>();
     const { ai } = setup({
       song: makeSong({ id: 1 }),
       api: {
@@ -592,8 +565,8 @@ describe('syncToSong', () => {
   });
 
   it('keeps the newest answer when an older load for the same song lands after it', async () => {
-    const first = deferred<TrackLyricsResponse>();
-    const second = deferred<TrackLyricsResponse>();
+    const first = Promise.withResolvers<TrackLyricsResponse>();
+    const second = Promise.withResolvers<TrackLyricsResponse>();
     const fetchTrackLyrics = vi
       .fn()
       .mockReturnValueOnce(first.promise)
@@ -614,8 +587,10 @@ describe('syncToSong', () => {
 
 describe('enhance — the two-stage run', () => {
   it('runs transcribe then translate, reporting the stage in flight, and settles on success', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
-    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const translate =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
     const { ai } = setup({
       api: {
         transcribeSongLyrics: vi.fn(() => transcribe.promise),
@@ -625,12 +600,18 @@ describe('enhance — the two-stage run', () => {
     ai.syncToSong();
     const run = ai.enhance();
     expect(ai.enhanceState).toBe('transcribing');
+    expect(ai.enhanceStep).toBe(1);
+    expect(ai.enhanceTotalSteps).toBe(2);
     transcribe.resolve({ id: 1, synced: '[00:01.00] ai', resynced: true });
     await flushMicrotasks();
     expect(ai.enhanceState).toBe('translating');
+    expect(ai.enhanceStep).toBe(2);
+    expect(ai.enhanceTotalSteps).toBe(2);
     translate.resolve({ id: 1, romanizedSynced: '[00:01.00] ro' });
     await run;
     expect(ai.enhanceState).toBe('success');
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
     expect(ai.enhanceError).toBeNull();
     // The fresh pronunciation is shown right away…
     expect(ai.lyricsView).toBe('pronunciation');
@@ -724,7 +705,8 @@ describe('enhance — the two-stage run', () => {
   });
 
   it('abandons a run silently when the user navigates to another song mid-flight', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
     const { ai, api, setSong } = setup({
       api: { transcribeSongLyrics: vi.fn(() => transcribe.promise) }
     });
@@ -742,7 +724,8 @@ describe('enhance — the two-stage run', () => {
 
   it('drops a run whose song was left and came back to, so its results and progress agree', async () => {
     // Coming back to song 1 starts its state afresh; the run belongs to the state it started on.
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
     const { ai, setSong } = setup({
       api: { transcribeSongLyrics: vi.fn(() => transcribe.promise) }
     });
@@ -762,7 +745,8 @@ describe('enhance — the two-stage run', () => {
   });
 
   it('ignores a second click while a run is in flight', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const transcribe =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
     const { ai, api } = setup({
       api: { transcribeSongLyrics: vi.fn(() => transcribe.promise) }
     });
@@ -774,36 +758,9 @@ describe('enhance — the two-stage run', () => {
     expect(api.transcribeSongLyrics).toHaveBeenCalledTimes(1);
   });
 
-  it('exposes step 1 of 2 during transcription and step 2 of 2 during translation when both are enabled', async () => {
-    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
-    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
-    const { ai } = setup({
-      api: {
-        transcribeSongLyrics: vi.fn(() => transcribe.promise),
-        translateSongLyrics: vi.fn(() => translate.promise)
-      }
-    });
-    ai.syncToSong();
-    const run = ai.enhance();
-    expect(ai.enhanceState).toBe('transcribing');
-    expect(ai.enhanceStep).toBe(1);
-    expect(ai.enhanceTotalSteps).toBe(2);
-
-    transcribe.resolve({ id: 1, synced: '[00:01.00] ai', resynced: true });
-    await flushMicrotasks();
-    expect(ai.enhanceState).toBe('translating');
-    expect(ai.enhanceStep).toBe(2);
-    expect(ai.enhanceTotalSteps).toBe(2);
-
-    translate.resolve({ id: 1, romanizedSynced: '[00:01.00] ro' });
-    await run;
-    expect(ai.enhanceState).toBe('success');
-    expect(ai.enhanceStep).toBeNull();
-    expect(ai.enhanceTotalSteps).toBeNull();
-  });
-
   it('exposes step 1 of 1 during translation when only translation is enabled', async () => {
-    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
+    const translate =
+      Promise.withResolvers<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
     const { ai } = setup({
       lyricsFeature: false,
       api: {
@@ -827,7 +784,7 @@ describe('enhance — the two-stage run', () => {
 describe('setPreferred', () => {
   it('shows a saved choice made before leaving a song, once back on it', async () => {
     // The return visit's load finished before the save did, so it holds the old default.
-    const saved = deferred<{ id: number; preferredLyricsSource: string }>();
+    const saved = Promise.withResolvers<{ id: number; preferredLyricsSource: string }>();
     let serverDefault = 'Lrclib';
     const { ai, setSong } = setup({
       api: {
@@ -857,7 +814,7 @@ describe('setPreferred', () => {
   });
 
   it('does not regenerate a translation for a song that was left and came back to', async () => {
-    const saved = deferred<{
+    const saved = Promise.withResolvers<{
       id: number;
       preferredLyricsSource: string;
       lyricsTranslationStale: boolean;
@@ -890,21 +847,6 @@ describe('setPreferred', () => {
     expect(ai.enhanceState).toBe('idle');
   });
 
-  it('flips optimistically and reverts when the server rejects', async () => {
-    const { ai } = setup({
-      api: {
-        setPreferredLyricsSource: vi.fn(async () => {
-          throw new Error('nope');
-        })
-      }
-    });
-    ai.syncToSong();
-    const run = ai.setPreferred('transcribed');
-    expect(ai.preferredSource).toBe('transcribed'); // optimistic
-    await run;
-    expect(ai.preferredSource).toBe('lrclib'); // reverted
-  });
-
   it('regenerates a translation the flip made stale, so the stacked doc matches the screen', async () => {
     const { ai, api } = setup({
       song: songWithLyrics({ hasTranscribedLyrics: true }),
@@ -934,15 +876,19 @@ describe('setPreferred', () => {
   });
 
   it('shows an error toast with error detail and a working Retry action when setPreferred rejects', async () => {
+    const saved = Promise.withResolvers<{ id: number; preferredLyricsSource: string }>();
     const setPreferredLyricsSource = vi
       .fn()
-      .mockRejectedValueOnce(new Error('Server unavailable'))
+      .mockReturnValueOnce(saved.promise)
       .mockResolvedValueOnce({ id: 1, preferredLyricsSource: 'transcribed' });
     const { ai } = setup({
       api: { setPreferredLyricsSource }
     });
     ai.syncToSong();
-    await ai.setPreferred('transcribed');
+    const run = ai.setPreferred('transcribed');
+    expect(ai.preferredSource).toBe('transcribed');
+    saved.reject(new Error('Server unavailable'));
+    await run;
 
     expect(ai.preferredSource).toBe('lrclib');
     expect(toast.error).toHaveBeenCalledTimes(1);
@@ -962,7 +908,7 @@ describe('setPreferred', () => {
   });
 
   it('suppresses the error toast if the listener navigated to another song before rejection', async () => {
-    const saved = deferred<{ id: number; preferredLyricsSource: string }>();
+    const saved = Promise.withResolvers<{ id: number; preferredLyricsSource: string }>();
     const { ai, setSong } = setup({
       song: songWithLyrics({ id: 1 }),
       api: { setPreferredLyricsSource: vi.fn(() => saved.promise) }
@@ -1024,13 +970,12 @@ describe('capability and label rules', () => {
     expect(ai.canTranscribe).toBe(true);
   });
 
-  it('translates and expands lyrics a song gained after the AI heard no singing in it', () => {
+  it('translates lyrics a song gained after the AI heard no singing in it', () => {
     const { ai } = setup({
       song: songWithLyrics({ isInstrumental: true, lyricsStatus: 'NotFound' })
     });
     ai.syncToSong();
     expect(ai.canTranslate).toBe(true);
-    expect(ai.expandable).toBe(true);
   });
 
   it('only offers translation once there are lyrics to work from', () => {
@@ -1053,7 +998,6 @@ describe('capability and label rules', () => {
   });
 
   it('says an English song needs no translation once, as a toast, only when one was asked for', async () => {
-    vi.mocked(toast).mockClear();
     const englishTranslation = {
       id: 1,
       lyricsStatus: 'Fetched',
@@ -1076,18 +1020,10 @@ describe('capability and label rules', () => {
 });
 
 describe('viewer document selection', () => {
-  it('shows LRCLIB by default, with its status and lrclib provenance', () => {
+  it('shows LRCLIB by default', () => {
     const { ai } = setup({ song: songWithLyrics({ plainLyrics: 'la' }) });
     ai.syncToSong();
     expect(ai.showAiInViewer).toBe(false);
-    expect(ai.viewerDoc).toEqual({
-      synced: '[00:01.00] la',
-      plain: 'la',
-      status: 'Fetched',
-      hasSynced: true,
-      hasPlain: false
-    });
-    expect(ai.viewerProvenance).toBe('Human');
     expect(ai.viewerKey).toBe('lrclib');
   });
 
@@ -1148,19 +1084,17 @@ describe('viewer document selection', () => {
     ai.syncToSong();
     await flushMicrotasks();
     expect(ai.showAiInViewer).toBe(true);
-    expect(ai.viewerDoc).toMatchObject({ synced: '[00:01.00] ai', status: 'Fetched' });
-    // Words are the machine's own guess → fully AI-generated.
-    expect(ai.viewerProvenance).toBe('AiGenerated');
     expect(ai.viewerKey).toBe('ai-2026-01-02T00:00:00Z');
   });
 
   it('shows the AI version when it is all there is, and a re-timed one reads AI-enhanced', async () => {
     const { ai } = setup({
-      song: makeSong({ hasSyncedLyrics: true, preferredLyricsSource: null })
+      song: makeSong(),
+      api: { fetchTrackLyrics: vi.fn(async () => ({ id: 1, lyricsStatus: 'NotFound' })) }
     });
     ai.syncToSong();
     await ai.enhance(); // stub transcribes with resynced: true
-    // preferred stays lrclib, but with hasLyrics false-ish it would show AI; here lyrics exist so:
+    expect(ai.showAiInViewer).toBe(true);
     expect(ai.aiProvenance).toBe('AiEnhanced');
   });
 
@@ -1178,11 +1112,10 @@ describe('viewer document selection', () => {
     });
     ai.syncToSong();
     await flushMicrotasks();
-    expect(ai.viewerProvenance).toBe('AiEnhanced');
     expect(ai.lrclibProvenance).toBe('AiEnhanced');
   });
 
-  it('stacks the secondary document by view, but never a stale one and never inside compare', async () => {
+  it('stacks the secondary document by view, but never inside compare', async () => {
     const { ai } = setup();
     ai.syncToSong();
     await ai.enhance();
@@ -1210,16 +1143,5 @@ describe('viewer document selection', () => {
     // Toggling compare without the prerequisites shows nothing.
     ai.toggleCompare();
     expect(ai.comparing).toBe(false);
-  });
-
-  it('collapses expandability for an instrumental and for an AI viewer with no document', () => {
-    const instrumental = setup({
-      song: songWithLyrics({ isInstrumental: true, lyricsStatus: 'Instrumental' })
-    });
-    instrumental.ai.syncToSong();
-    expect(instrumental.ai.expandable).toBe(false);
-    const withLyrics = setup();
-    withLyrics.ai.syncToSong();
-    expect(withLyrics.ai.expandable).toBe(true);
   });
 });

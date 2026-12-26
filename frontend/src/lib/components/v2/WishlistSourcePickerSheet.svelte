@@ -9,11 +9,8 @@
     return `${count} download candidates found.`;
   }
 
-  export function announceCandidateSearchResult(
-    count: number,
-    options: { aborted: boolean; error: string | null }
-  ): boolean {
-    if (options.aborted || options.error) return false;
+  export function announceCandidateSearchResult(count: number, error: string | null): boolean {
+    if (error) return false;
     return liveAnnouncer.announce(formatCandidateCountAnnouncement(count), {
       politeness: 'polite',
       channel: WISHLIST_PICKER_SEARCH_CHANNEL
@@ -107,10 +104,7 @@
       candidates = res.candidates ?? [];
       selectedId = candidates[0]?.videoId ?? null;
       searchError = res.error ?? null;
-      announceCandidateSearchResult(candidates.length, {
-        aborted: controller.signal.aborted,
-        error: searchError
-      });
+      announceCandidateSearchResult(candidates.length, searchError);
     } catch (err) {
       if (controller.signal.aborted) return;
       candidates = [];

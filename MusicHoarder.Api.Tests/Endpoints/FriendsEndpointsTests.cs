@@ -3,8 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Update;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -13,6 +11,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Auth;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -68,7 +67,7 @@ public class FriendsEndpointsTests
     {
         var (options, auth) = Setup();
         await using var db = OwnerContext(options);
-        var sender = new FlippingInviteSender();
+        var sender = new InviteSender(() => LinkDelivery.Console);
 
         var response = Value(await FriendsEndpoints.CreateInvite(
             new FriendsEndpoints.CreateInviteRequest("friend@example.com", SendEmail: true),
@@ -85,7 +84,7 @@ public class FriendsEndpointsTests
     {
         var (options, auth) = Setup();
         await using var db = OwnerContext(options);
-        var sender = new ThrowingInviteSender();
+        var sender = new InviteSender(() => throw new InvalidOperationException("SMTP unavailable"));
 
         var result = await FriendsEndpoints.CreateInvite(
             new FriendsEndpoints.CreateInviteRequest("friend@example.com", SendEmail: true),
@@ -108,28 +107,16 @@ public class FriendsEndpointsTests
         Assert.Equal(id, saved.Id);
     }
 
-    private sealed class FlippingInviteSender : IMagicLinkSender
+    private sealed class InviteSender(Func<LinkDelivery> deliver) : IMagicLinkSender
     {
         public bool IsConsoleFallback => false;
         public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
-            => Task.FromResult(LinkDelivery.Console);
+            => Task.FromResult(deliver());
         public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
             Task.FromResult(LinkDelivery.Console);
 
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
-            => Task.FromResult(LinkDelivery.Console);
-    }
-
-    private sealed class ThrowingInviteSender : IMagicLinkSender
-    {
-        public bool IsConsoleFallback => false;
-        public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
-            => throw new InvalidOperationException("SMTP unavailable");
-        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
-            Task.FromResult(LinkDelivery.Console);
-
-        public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
-            => throw new InvalidOperationException("SMTP unavailable");
+            => Task.FromResult(deliver());
     }
 
     [Fact]
@@ -218,31 +205,10 @@ public class FriendsEndpointsTests
             => throw new DbUpdateConcurrencyException("simulated lost race", Array.Empty<IUpdateEntry>());
     }
 
-    private sealed class ThrowingAuthService : IAuthService
+    private sealed class ThrowingAuthService : NoOpAuthService
     {
-        public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
+        public override Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
             => throw new DbUpdateConcurrencyException("simulated lost race", Array.Empty<IUpdateEntry>());
-
-        public Task<RequestLinkResult?> RequestLinkAsync(string email, string frontendBaseUrl, string? client, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<Session?> ConsumeLinkAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<Session?> StartDemoSessionAsync(string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct) => throw new NotImplementedException();
-        public void InvalidateSession(Guid sessionId) => throw new NotImplementedException();
-        public void InvalidateUser(Guid userId) => throw new NotImplementedException();
-        public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) => throw new NotImplementedException();
-        public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => throw new NotImplementedException();
-        public Task<InvitePeekResult?> PeekInviteAsync(string rawToken, CancellationToken ct) => throw new NotImplementedException();
-        public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct) => throw new NotImplementedException();
-        public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct) => throw new NotImplementedException();
-        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct) => throw new NotImplementedException();
-        public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<PairingExchangeResult> ExchangePairingTokenAsync(string rawToken, string? expectedOrigin, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
-        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, CancellationToken ct) => throw new NotImplementedException();
-        public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
     }
 
     [Fact]
@@ -353,6 +319,41 @@ public class FriendsEndpointsTests
     }
 
     [Fact]
+    public async Task Removed_member_cannot_accept_invite_minted_before_removal()
+    {
+        var (options, auth) = Setup(seedFriend: true);
+        var minted = await auth.CreateOrRotateInviteAsync(TestUsers.OwnerId, "friend@test.local", CancellationToken.None);
+        Assert.NotNull(minted);
+
+        await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
+        {
+            await FriendsEndpoints.RemoveFriend(
+                TestUsers.FriendId, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new NoOpAuthService(), CancellationToken.None);
+        }
+
+        var session = await auth.AcceptInviteAsync(minted!.RawToken, null, null, CancellationToken.None);
+        Assert.Null(session);
+
+        await using var verify = new MusicHoarderDbContext(options);
+        Assert.True((await verify.Users.SingleAsync(u => u.Id == TestUsers.FriendId)).IsDisabled);
+    }
+
+    [Fact]
+    public async Task Invite_minted_after_removal_still_lets_member_back_in()
+    {
+        var (options, auth) = Setup(seedFriend: true);
+        await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
+        {
+            await FriendsEndpoints.RemoveFriend(
+                TestUsers.FriendId, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new NoOpAuthService(), CancellationToken.None);
+        }
+
+        var minted = await auth.CreateOrRotateInviteAsync(TestUsers.OwnerId, "friend@test.local", CancellationToken.None);
+        var session = await auth.AcceptInviteAsync(minted!.RawToken, null, null, CancellationToken.None);
+        Assert.NotNull(session);
+    }
+
+    [Fact]
     public async Task ListFriends_includes_grants()
     {
         var (options, _) = Setup(seedFriend: true);
@@ -389,61 +390,24 @@ public class FriendsEndpointsTests
 
     private static (DbContextOptions<MusicHoarderDbContext> Options, IAuthService Auth) Setup(bool seedFriend = false)
     {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-
-        using (var seed = new MusicHoarderDbContext(options))
-        {
-            seed.Users.AddRange(
+        User[] extra = seedFriend
+            ?
+            [
                 new User
-                {
-                    Id = TestUsers.OwnerId,
-                    Email = "owner@example.com",
-                    EmailNormalized = User.Normalize("owner@example.com"),
-                    DisplayName = "Owner",
-                    Role = UserRole.Admin,
-                    CreatedAtUtc = DateTime.UtcNow,
-                },
-                new User
-                {
-                    Id = TestUsers.DemoId,
-                    Email = "demo@example.com",
-                    EmailNormalized = User.Normalize("demo@example.com"),
-                    DisplayName = "Demo",
-                    Role = UserRole.Demo,
-                    CreatedAtUtc = DateTime.UtcNow,
-                });
-            if (seedFriend)
-            {
-                seed.Users.Add(new User
                 {
                     Id = TestUsers.FriendId,
                     Email = "friend@test.local",
                     EmailNormalized = User.Normalize("friend@test.local"),
                     Role = UserRole.Member,
                     CreatedAtUtc = DateTime.UtcNow,
-                });
-            }
-            seed.SaveChanges();
-        }
-
-        var services = new ServiceCollection();
-        services.AddSingleton(options);
-        services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
-        var sp = services.BuildServiceProvider();
-
-        var auth = new AuthService(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new TestHostEnvironment(),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions
-            {
-                OwnerEmail = "owner@example.com",
-                DemoUserEmail = "demo@example.com",
-            }),
-            NullLogger<AuthService>.Instance);
-
+                }
+            ]
+            : [];
+        var (auth, options) = TestAuthService.Create(o =>
+        {
+            o.OwnerEmail = "owner@example.com";
+            o.DemoUserEmail = "demo@example.com";
+        }, extra);
         return (options, auth);
     }
 
@@ -458,29 +422,4 @@ public class FriendsEndpointsTests
 
     private static IOptions<FrontendOptions> Frontend() =>
         Microsoft.Extensions.Options.Options.Create(new FrontendOptions { PublicBaseUrl = "https://app.test" });
-
-    private static object Value(IResult result)
-        => result.GetType().GetProperty("Value")!.GetValue(result)!;
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name);
-        Assert.NotNull(prop);
-        return (T)prop!.GetValue(obj)!;
-    }
-
-    private sealed class TestHostEnvironment : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Development";
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 }

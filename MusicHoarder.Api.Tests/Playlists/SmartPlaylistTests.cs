@@ -38,7 +38,7 @@ public sealed class SmartPlaylistTests : IDisposable
 
     private static readonly CurrentUser Admin = new(TestUsers.OwnerId, "owner@test.local", UserRole.Admin, "Owner", CapabilityDefaults.All);
     private static readonly CurrentUser Friend = new(TestUsers.FriendId, "friend@test.local", UserRole.Member, "Friend", CapabilityDefaults.All);
-    private static readonly IOwnerLookupService Owner = new StaticOwnerLookup(TestUsers.OwnerId);
+    private static readonly IOwnerLookupService Owner = new TestOwnerLookupService();
 
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -76,9 +76,7 @@ public sealed class SmartPlaylistTests : IDisposable
         int playCount = 0,
         DateTime? lastPlayedAtUtc = null,
         DateTime? acquiredAtUtc = null,
-        DateTime? indexedAtUtc = null,
-        string? destinationPath = null,
-        LibraryBuildStatus buildStatus = LibraryBuildStatus.Done)
+        string? destinationPath = null)
     {
         var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
         return new SongMetadata
@@ -90,7 +88,7 @@ public sealed class SmartPlaylistTests : IDisposable
             Extension = ".flac",
             FileSizeBytes = 10_000,
             LastModifiedUtc = now,
-            IndexedAtUtc = indexedAtUtc ?? now,
+            IndexedAtUtc = now,
             AcquiredAtUtc = acquiredAtUtc ?? now,
             Artist = artist,
             AlbumArtist = artist,
@@ -102,7 +100,7 @@ public sealed class SmartPlaylistTests : IDisposable
             LikedAtUtc = likedAtUtc,
             PlayCount = playCount,
             LastPlayedAtUtc = lastPlayedAtUtc,
-            LibraryBuildStatus = buildStatus,
+            LibraryBuildStatus = LibraryBuildStatus.Done,
             DestinationPath = destinationPath,
         };
     }
@@ -154,14 +152,12 @@ public sealed class SmartPlaylistTests : IDisposable
 
         await using var db = Context(options, Admin);
 
-        // Preview before saving
         var previewResult = await PreviewSmartPlaylist(new PreviewSmartPlaylistRequest(rules), db, Accessor(Admin), Scope(Admin), default);
         Assert.Equal(StatusCodes.Status200OK, StatusOf(previewResult));
         var preview = Value<SmartPlaylistPreviewResponse>(previewResult);
         Assert.Equal(2, preview.MatchCount);
         Assert.Equal([2, 1], preview.SampleTracks.Select(t => t.SongId).ToArray());
 
-        // Create and verify returned DTO
         var createResult = await CreateSmartPlaylist(
             new CreateSmartPlaylistRequest("Modern Favourites", rules),
             db, Accessor(Admin), Scope(Admin), Owner, new LibraryPlaylistExportQueue(), default);
@@ -275,7 +271,6 @@ public sealed class SmartPlaylistTests : IDisposable
         // Song 3 is included (friend's own song).
         Assert.Equal([2, 3], created.SongIds);
 
-        // Revoke the grant
         await using (var revoke = new MusicHoarderDbContext(options))
         {
             var grant = await revoke.LibraryShareGrants.SingleAsync();
@@ -417,10 +412,7 @@ public sealed class SmartPlaylistTests : IDisposable
     [Fact]
     public async Task Enabling_ExportToLibrary_on_owners_smart_playlist_writes_valid_m3u8()
     {
-        var dbName = "SmartPlaylistExport_" + Guid.NewGuid();
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName)
-            .Options;
+        var options = NewOptions();
 
         var dest1 = Path.Combine(_exportRoot, "Artist A", "Album", "01 - Rock Anthem.flac");
         var dest2 = Path.Combine(_exportRoot, "Artist B", "Album", "02 - Jazz Night.flac");
@@ -459,7 +451,7 @@ public sealed class SmartPlaylistTests : IDisposable
         });
         var exporter = new LibraryPlaylistExporter(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            new StaticOwnerLookup(TestUsers.OwnerId),
+            new TestOwnerLookupService(),
             new M3uPlaylistWriter(),
             enricherOptions,
             NullLogger<LibraryPlaylistExporter>.Instance);
@@ -531,11 +523,5 @@ public sealed class SmartPlaylistTests : IDisposable
             Assert.True(doc.RootElement.TryGetProperty("smartRules", out var rulesProp));
             Assert.Equal(JsonValueKind.Object, rulesProp.ValueKind);
         }
-    }
-
-    private sealed class StaticOwnerLookup(Guid ownerId) : IOwnerLookupService
-    {
-        public Guid OwnerUserId => ownerId;
-        public void Invalidate() { }
     }
 }

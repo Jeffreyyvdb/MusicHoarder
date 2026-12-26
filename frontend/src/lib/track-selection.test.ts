@@ -31,10 +31,6 @@ function makeKeyboardEvent(
   opts: Partial<{
     metaKey: boolean;
     ctrlKey: boolean;
-    altKey: boolean;
-    shiftKey: boolean;
-    defaultPrevented: boolean;
-    isComposing: boolean;
     target: unknown;
   }> = {}
 ): KeyboardEvent {
@@ -42,11 +38,6 @@ function makeKeyboardEvent(
     key,
     metaKey: Boolean(opts.metaKey),
     ctrlKey: Boolean(opts.ctrlKey),
-    altKey: Boolean(opts.altKey),
-    shiftKey: Boolean(opts.shiftKey),
-    defaultPrevented: Boolean(opts.defaultPrevented),
-    isComposing: Boolean(opts.isComposing),
-    keyCode: 0,
     target: opts.target ?? null,
     preventDefault: vi.fn()
   } as unknown as KeyboardEvent;
@@ -144,7 +135,6 @@ describe('createTrackSelection', () => {
     expect(selection.handleKeydown(cmdA)).toBe(true);
     expect(cmdA.preventDefault).toHaveBeenCalled();
     expect(selection.count).toBe(MAX_TRACK_SELECTION);
-    expect(selection.atLimit).toBe(true);
     expect(selection.allSelected).toBe(true);
     expect(announceSpy).toHaveBeenLastCalledWith(
       '1,000 tracks selected (maximum batch size).',

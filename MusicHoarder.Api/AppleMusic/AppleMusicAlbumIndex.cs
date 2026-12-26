@@ -135,8 +135,7 @@ public sealed class AppleMusicAlbumIndex(
                 detail.Name ?? match.CollectionName ?? "",
                 detail.Year,
                 t.TrackNumber > 0 ? t.TrackNumber : null,
-                t.DurationMs,
-                null))
+                t.DurationMs))
             .ToList();
         logger.LogInformation(
             "Apple Music album '{AppleAlbum}' by {AppleArtist} (collection {CollectionId}) holds {Count} track(s) for '{Album}' by {Artist}",

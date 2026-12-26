@@ -5,14 +5,10 @@ import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
  * Returns `false` (no-op) when `message` is omitted, `null`, or blank so non-status placeholders
  * and self-announcing children stay silent.
  */
-export function announceLazyOverlayLoading(
-  message: string | null | undefined,
-  channel?: string
-): boolean {
+export function announceLazyOverlayLoading(message: string | null | undefined): boolean {
   if (!message) return false;
   return liveAnnouncer.announce(message, {
-    politeness: 'polite',
-    channel
+    politeness: 'polite'
   });
 }
 
@@ -21,13 +17,9 @@ export function announceLazyOverlayLoading(
  * region. Returns `false` (no-op) when `message` is omitted, `null`, or blank so callers that
  * render a self-announcing `LoadErrorState` do not double-announce.
  */
-export function announceLazyOverlayError(
-  message: string | null | undefined,
-  channel?: string
-): boolean {
+export function announceLazyOverlayError(message: string | null | undefined): boolean {
   if (!message) return false;
   return liveAnnouncer.announce(message, {
-    politeness: 'assertive',
-    channel
+    politeness: 'assertive'
   });
 }

@@ -23,7 +23,7 @@
     fetchAlbums,
     hydrateAlbums,
     type AlbumSummary,
-    type AudioFormatFilter
+    type AlbumQuery
   } from '#lib/api/songs.ts';
   import { parseBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
   import { formatCount } from '#lib/formatters.ts';
@@ -103,26 +103,9 @@
     format: browse?.format ?? null,
     unreleased: unreleased.active
   });
-  const isAlbumFilterActive = $derived(
-    albumFilter.artist !== null ||
-      albumFilter.year !== null ||
-      albumFilter.genre !== null ||
-      albumFilter.decade !== null ||
-      albumFilter.format !== null ||
-      albumFilter.unreleased
-  );
+  const isAlbumFilterActive = $derived(browse !== null || unreleased.active);
   const albumFilterResource = createAsyncResource(
-    async (
-      key: string,
-      requested: {
-        artist: string | null;
-        year: string | null;
-        genre: string | null;
-        decade: string | null;
-        format: AudioFormatFilter | null;
-        unreleased: boolean;
-      }
-    ) => ({
+    async (key: string, requested: AlbumQuery) => ({
       key,
       dtos: await fetchAlbums(requested)
     }),
@@ -355,7 +338,6 @@
     keepMounted={false}
     load={() => import('#lib/components/file-browser/AlbumPage.svelte')}
     loadingAnnouncement="Loading album…"
-    announceChannel="library-album-loading"
   >
     {#snippet children(AlbumPageView)}
       <AlbumPageView album={openAlbum} isLoading={isLoading || libraryPending} />
@@ -394,7 +376,6 @@
     keepMounted={false}
     load={() => import('#lib/components/v2/LibraryArtistDetailV2.svelte')}
     loadingAnnouncement="Loading artist…"
-    announceChannel="library-artist-loading"
   >
     {#snippet children(ArtistDetailView)}
       <ArtistDetailView

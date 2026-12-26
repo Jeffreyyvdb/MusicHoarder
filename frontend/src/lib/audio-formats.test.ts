@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 import {
   convertedStreamUrl,
   createUnplayableFormats,
@@ -15,16 +16,6 @@ const browserWithout =
     missing.includes(mediaType) ? '' : 'maybe';
 
 const nothingRemembered = { has: () => false };
-
-class MemoryStorage {
-  values = new Map<string, string>();
-  getItem(key: string) {
-    return this.values.get(key) ?? null;
-  }
-  setItem(key: string, value: string) {
-    this.values.set(key, value);
-  }
-}
 
 describe('formatOf', () => {
   it('reads a file extension as a lowercase format', () => {
@@ -113,7 +104,7 @@ describe('createUnplayableFormats', () => {
     formats.add('opus');
     expect(formats.has('opus')).toBe(true);
 
-    const junk = new MemoryStorage();
+    const junk = memoryStorage();
     junk.setItem('mh:unplayable-formats', '{not json');
     expect(createUnplayableFormats(junk as unknown as Storage, 'ua').has('opus')).toBe(false);
   });

@@ -1,12 +1,8 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Auth;
 
@@ -265,80 +261,23 @@ public class PairingAndQuickConnectTests
     private static (AuthService Service, Func<MusicHoarderDbContext> ContextFactory) MakeService(
         Action<AuthOptions>? configure = null)
     {
-        var dbName = $"pairing-tests-{Guid.NewGuid():N}";
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(dbName).Options;
-        var serviceOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(dbName).Options;
-
-        using (var seed = new MusicHoarderDbContext(options))
+        var (auth, options) = TestAuthService.Create(o =>
         {
-            seed.Users.AddRange(
-                new User
-                {
-                    Id = WellKnownUsers.OwnerId,
-                    Email = "owner@example.com",
-                    EmailNormalized = User.Normalize("owner@example.com"),
-                    DisplayName = "Owner",
-                    Role = UserRole.Admin,
-                    CreatedAtUtc = DateTime.UtcNow,
-                },
-                new User
-                {
-                    Id = TestUsers.FriendId,
-                    Email = "member@example.com",
-                    EmailNormalized = User.Normalize("member@example.com"),
-                    DisplayName = "Member",
-                    Role = UserRole.Member,
-                    CreatedAtUtc = DateTime.UtcNow,
-                },
-                new User
-                {
-                    Id = WellKnownUsers.DemoId,
-                    Email = "demo@example.com",
-                    EmailNormalized = User.Normalize("demo@example.com"),
-                    DisplayName = "Demo",
-                    Role = UserRole.Demo,
-                    CreatedAtUtc = DateTime.UtcNow,
-                });
-            seed.SaveChanges();
-        }
-
-        var services = new ServiceCollection();
-        services.AddSingleton(serviceOptions);
-        services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
-        var sp = services.BuildServiceProvider();
-
-        var authOptions = new AuthOptions
+            o.OwnerEmail = "owner@example.com";
+            o.DemoUserEmail = "demo@example.com";
+            o.PairingTokenTtlMinutes = 5;
+            o.QuickConnectTtlMinutes = 5;
+            o.SessionLifetimeDays = 30;
+            configure?.Invoke(o);
+        }, new User
         {
-            OwnerEmail = "owner@example.com",
-            DemoUserEmail = "demo@example.com",
-            PairingTokenTtlMinutes = 5,
-            QuickConnectTtlMinutes = 5,
-            SessionLifetimeDays = 30,
-        };
-        configure?.Invoke(authOptions);
-
-        var auth = new AuthService(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new TestHostEnvironment("Development"),
-            new TestOptionsMonitor<AuthOptions>(authOptions),
-            NullLogger<AuthService>.Instance);
-
+            Id = TestUsers.FriendId,
+            Email = "member@example.com",
+            EmailNormalized = User.Normalize("member@example.com"),
+            DisplayName = "Member",
+            Role = UserRole.Member,
+            CreatedAtUtc = DateTime.UtcNow,
+        });
         return (auth, () => new MusicHoarderDbContext(options));
-    }
-
-    private sealed class TestHostEnvironment(string env) : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = env;
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

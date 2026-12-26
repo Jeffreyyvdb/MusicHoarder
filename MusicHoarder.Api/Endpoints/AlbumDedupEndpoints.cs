@@ -89,16 +89,10 @@ public static class AlbumDedupEndpoints
             .Where(s => matchedIds.Contains(s.Id))
             .ToListAsync(ct);
 
-        if (songs.Count == 0)
-            return Results.NotFound(new { message = $"No songs found for album '{request.MergeAlbum}' by '{request.Artist}'." });
-
         var now = DateTime.UtcNow;
         var requeued = 0;
         foreach (var song in songs)
         {
-            if (string.Equals(song.Album, keepAlbum, StringComparison.Ordinal))
-                continue;
-
             song.CaptureOriginalMetadata();
             SongChangeAudit.Record(
                 db, SongChangeAudit.AlbumMerge, now, song.Id, nameof(SongMetadata.Album), song.Album, keepAlbum);
@@ -123,7 +117,7 @@ public static class AlbumDedupEndpoints
             artist = request.Artist,
             keepAlbum,
             mergedAlbum = request.MergeAlbum,
-            songsUpdated = songs.Count(s => string.Equals(s.Album, keepAlbum, StringComparison.Ordinal)),
+            songsUpdated = songs.Count,
             requeued,
             jobId,
         });

@@ -72,13 +72,9 @@ function makeElement(id: string, hidden = false): FakeElement {
 
 interface HarnessOptions {
   server?: string | null;
-  localNetworkBlocked?: boolean;
-  hasCheckServer?: boolean;
   hasDownloads?: boolean;
   musicInUse?: boolean;
   checkServerStatus?: string;
-  allowLocalNetworkGranted?: boolean;
-  fetchResult?: 'resolve' | 'reject';
   setServerResult?: { ok: true } | { ok: false; code: string };
   pendingPairing?: { url: string | null; token: string | null } | null;
 }
@@ -86,13 +82,9 @@ interface HarnessOptions {
 async function mountShell(options: HarnessOptions = {}) {
   const {
     server = 'https://music.example.com',
-    localNetworkBlocked = false,
-    hasCheckServer = true,
     hasDownloads = true,
     musicInUse = false,
     checkServerStatus = 'ok',
-    allowLocalNetworkGranted = true,
-    fetchResult = 'resolve',
     setServerResult = { ok: true },
     pendingPairing = null
   } = options;
@@ -131,14 +123,13 @@ async function mountShell(options: HarnessOptions = {}) {
 
   const calls: { plugin: string; method: string; options: unknown }[] = [];
   const navigatedTo: string[] = [];
-  const fetchCalls: string[] = [];
   const windowListeners: Record<string, (() => void)[]> = {};
 
   const shellMethods = [
     { name: 'getServer' },
     { name: 'setServer' },
     { name: 'clearServer' },
-    ...(hasCheckServer ? [{ name: 'checkServer' }] : []),
+    { name: 'checkServer' },
     ...(pendingPairing ? [{ name: 'takePendingPairing' }] : [])
   ];
   const headers: { name: string; methods?: { name: string }[] }[] = [
@@ -152,13 +143,10 @@ async function mountShell(options: HarnessOptions = {}) {
       nativePromise(pluginName: string, method: string, opts: unknown) {
         calls.push({ plugin: pluginName, method, options: opts });
         if (pluginName === 'ShellServer' && method === 'getServer') {
-          return Promise.resolve({ url: server, chosen: Boolean(server), localNetworkBlocked });
+          return Promise.resolve({ url: server });
         }
         if (pluginName === 'ShellServer' && method === 'checkServer') {
           return Promise.resolve({ status: checkServerStatus });
-        }
-        if (pluginName === 'ShellServer' && method === 'allowLocalNetwork') {
-          return Promise.resolve({ granted: allowLocalNetworkGranted });
         }
         if (pluginName === 'ShellServer' && method === 'setServer') {
           return setServerResult.ok
@@ -194,11 +182,6 @@ async function mountShell(options: HarnessOptions = {}) {
     }
   };
 
-  const fakeFetch = (url: string) => {
-    fetchCalls.push(url);
-    return fetchResult === 'resolve' ? Promise.resolve({}) : Promise.reject(new Error('offline'));
-  };
-
   // Replace dynamic import('./offline.js') with a stubbed module so tests stay isolated from DOM APIs.
   const instrumented = INLINE_SCRIPT.replace(
     "import('./offline.js')",
@@ -209,20 +192,13 @@ async function mountShell(options: HarnessOptions = {}) {
     isInUse: () => musicInUse
   };
 
-  const run = new Function(
-    'window',
-    'document',
-    'location',
-    'fetch',
-    '__offlineModule',
-    instrumented
-  );
-  run(fakeWindow, fakeDocument, fakeLocation, fakeFetch, offlineModule);
+  const run = new Function('window', 'document', 'location', '__offlineModule', instrumented);
+  run(fakeWindow, fakeDocument, fakeLocation, offlineModule);
 
   // Flush getServer() + loadMusic() microtasks.
   await flush();
 
-  return { elements, calls, navigatedTo, fetchCalls, window: fakeWindow };
+  return { elements, calls, navigatedTo, window: fakeWindow };
 }
 
 async function flush() {
@@ -232,7 +208,7 @@ async function flush() {
 
 describe('mobile/www/index.html server verification', () => {
   test('openLibrary navigates to /overview when checkServer returns ok', async () => {
-    const { elements, calls, navigatedTo, fetchCalls } = await mountShell({
+    const { elements, calls, navigatedTo } = await mountShell({
       checkServerStatus: 'ok'
     });
     expect(elements.downloads.hidden).toBe(false);
@@ -241,19 +217,17 @@ describe('mobile/www/index.html server verification', () => {
     await flush();
 
     expect(calls.some((c) => c.plugin === 'ShellServer' && c.method === 'checkServer')).toBe(true);
-    expect(fetchCalls).toEqual([]);
     expect(navigatedTo).toEqual(['https://music.example.com/overview']);
   });
 
   test('openLibrary stays on Downloads with captive-portal copy on not_musichoarder', async () => {
-    const { elements, navigatedTo, fetchCalls } = await mountShell({
+    const { elements, navigatedTo } = await mountShell({
       checkServerStatus: 'not_musichoarder'
     });
 
     elements['downloads-retry'].click();
     await flush();
 
-    expect(fetchCalls).toEqual([]);
     expect(navigatedTo).toEqual([]);
     expect(elements.downloads.hidden).toBe(false);
     expect(elements['downloads-retry'].disabled).toBe(false);
@@ -310,21 +284,6 @@ describe('mobile/www/index.html server verification', () => {
     expect(elements.retry.disabled).toBe(false);
     expect(elements.retry.textContent).toBe('Try again');
     expect(elements['offline-reason'].textContent).toContain('non-MusicHoarder page');
-  });
-
-  test('older native builds without checkServer in PluginHeaders never call checkServer', async () => {
-    const { elements, calls, navigatedTo, fetchCalls } = await mountShell({
-      hasCheckServer: false,
-      fetchResult: 'reject'
-    });
-
-    elements['downloads-retry'].click();
-    await flush();
-
-    expect(calls.some((c) => c.method === 'checkServer')).toBe(false);
-    expect(fetchCalls).toEqual(['https://music.example.com/manifest.webmanifest']);
-    expect(navigatedTo).toEqual([]);
-    expect(elements['downloads-retry'].disabled).toBe(false);
   });
 
   test('Change server hides #player and Back restores Downloads without #offline flash', async () => {

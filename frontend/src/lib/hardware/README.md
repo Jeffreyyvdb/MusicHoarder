@@ -31,7 +31,7 @@ for a loaded track. The case depends on appearance and available space. A track 
 on another device keeps the case and the remote-device status.
 
 - **The stylesheet hides only decoration** (`skin-contract.test.ts`, in `bun run test`). It reads
-  `app-skin.css`, `musichoarder.css` and any `<style>` block in this folder, and fails on a
+  `app-skin.css`, `mh2-skin.css`, `musichoarder.css` and any `<style>` block in this folder, and fails on a
   declaration that takes an element off the screen or out of reach (`display: none`, `visibility`,
   `opacity: 0`, zero sizes or scale, a full clip, `pointer-events: none`) unless the selector's
   subject is a pseudo-element or an element marked as decoration. It also fails when the skin sets
@@ -86,8 +86,8 @@ with its dim. Everything else is restyled, never hidden.
   bar and Now Playing. Those attributes style nothing without the skin; renaming one means
   following it there. Unlayered on purpose, so every rule must stay under
   `:root[data-mh-skin='hardware']` — with the skin off nothing here applies.
-- **The MH-1 is a section of `app-skin.css`**, not a component. `TrackPanel` renders one tree
-  whatever the skin, and names its parts with `data-mh-np`: `body` (the player, which carries
+- **The MH-1 is a section of `app-skin.css`**, not a component. `TrackPanel` renders the MH-1
+  console through `skinHousing`, and names its parts with `data-mh-np`: `body` (the player, which carries
   `data-playing`), `screen` (the cover), `readout` (the title block and meta line), `keys` (the
   scrubber, times and transport), `modes` (Lyrics, Devices, Video, Info, Queue) and `volume`, in
   the wide, phone and sideways layouts alike. The stylesheet dresses them: a molded case at lg, a
@@ -114,9 +114,10 @@ with its dim. Everything else is restyled, never hidden.
   picture into the stage less whatever the housing measures around it. A housing is the one shape
   skin markup may take: it wraps a snippet the component owns, and is handed nothing to re-render.
   Hand-built rather than SPEC-01's `Device`, which zooms itself to fit and would scale the
-  fullscreen overlay inside it. Loaded on demand from `TrackPanel`, because its stylesheet, the
-  vendored kit, is ~150 KB gzipped and nobody without the easter egg should download it.
-- `behaviors/` — haptics, key sounds, keyboard-only focus rings and the block caret, loaded only once
+  fullscreen overlay inside it. Loaded on demand from `TrackPanel`. `mh2-skin.css` is the MH-2
+  entry point importing seven sheets (about 17 KB gzipped); nobody without the easter egg should
+  download it.
+- `behaviors/` — haptics and key sounds, loaded only once
   the skin is on.
 
 ## What is vendored, and from where
@@ -124,7 +125,7 @@ with its dim. Everything else is restyled, never hidden.
 - `skin/` — SPEC-01's stylesheets, verbatim, from `registry/hardware/ui/hardware/` at commit
   `b8f91b6646d9280d9de8e0f5b2c6453cb4f237cb`. MIT, © Shu Ding (`./LICENSE`). Keep them verbatim so
   they can be refreshed; MusicHoarder's changes go in `musichoarder.css` and `app-skin.css`.
-  They load with the MH-2, and stay in the document once loaded. Most of their rules are under
+  They load with the MH-2 through `mh2-skin.css`, and stay in the document once loaded. Most of their rules are under
   `[data-skin="hardware"]`, but `devices.css` and `layout.css` also carry bare attribute selectors
   (`[data-row]`, `[data-section]`, `[data-art]`, `[data-kit="field"]`, …). Nothing outside the
   MH-2 uses those attributes; keep it that way, or the skin's layout reaches the app after the
@@ -132,7 +133,7 @@ with its dim. Everything else is restyled, never hidden.
 - `behaviors/` — SPEC-01's page-wide behaviours, same commit and licence, with local changes:
   - everything checks `skinActive()` (`active.ts`) first, because these listen at the document and
     cannot be uninstalled — switching the skin off must make the app feel exactly as before (the
-    caret only follows a skin field, and the popup watcher only works while sounds are on);
+    popup watcher only works while sounds are on);
   - the app's own buttons, switches, rows and tabs are added to the haptic and sound selectors;
   - sounds are **off unless turned on** (a second Web Audio context clicking over the music could
     disturb the iOS audio session that background playback relies on), and not offered at all in

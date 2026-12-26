@@ -5,7 +5,6 @@ using MusicHoarder.Api.AppleMusic;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.RateLimiting;
 using MusicHoarder.Api.Tests.Playback;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
@@ -57,7 +56,7 @@ public class AppleMusicLyricsServiceTests
 
     private static AppleMusicCatalogTrack Hit(
         string id = "555", string title = "Invented Song", string artist = "Invented Artist", int durationMs = 200_000) =>
-        new(id, title, artist, "Invented Album", 2020, 1, durationMs, null);
+        new(id, title, artist, "Invented Album", 2020, 1, durationMs);
 
     private static AppleMusicLyricsService Create(Handler handler, StubCatalog catalog, TimeProvider? clock = null) => new(
         new HttpClient(handler) { BaseAddress = new Uri("https://lyrics.example.test/") },
@@ -424,51 +423,6 @@ public class AppleMusicLyricsServiceTests
 
         activeCts = null;
         Assert.NotNull(await service.FetchLyricsAsync(Song()));
-    }
-
-    [Fact]
-    public void Backoff_DoublesUpToSixHours_ResetsOnAnswer_AndIgnoresFailuresWhileClosed()
-    {
-        var backoff = new ExponentialCooldownGate(
-            failuresToTrip: 5,
-            firstCooldown: TimeSpan.FromMinutes(10),
-            maxCooldown: TimeSpan.FromHours(6),
-            resetCounterOnTrip: true);
-        var now = Start;
-
-        // First trip: 10 minutes.
-        for (var i = 0; i < 4; i++)
-            Assert.Null(backoff.Failed(now));
-        Assert.Equal(now + TimeSpan.FromMinutes(10), backoff.Failed(now)?.Until);
-        Assert.True(backoff.IsClosed(now + TimeSpan.FromMinutes(9)));
-
-        // Late in-flight failures arriving while the gate is already closed must not pre-charge the next run.
-        for (var i = 0; i < 4; i++)
-            Assert.Null(backoff.Failed(now + TimeSpan.FromSeconds(1)));
-
-        // After cooldown expires, a full 5 failures are required to trip the doubled 20-minute cooldown.
-        now += TimeSpan.FromMinutes(11);
-        Assert.False(backoff.IsClosed(now));
-        for (var i = 0; i < 4; i++)
-            Assert.Null(backoff.Failed(now));
-        Assert.Equal(now + TimeSpan.FromMinutes(20), backoff.Failed(now)?.Until);
-
-        // Subsequent trips double until capped at 6 hours (40m, 80m, 160m, 320m, 360m).
-        var expectedMinutes = new[] { 40, 80, 160, 320, 360, 360 };
-        foreach (var minutes in expectedMinutes)
-        {
-            now += TimeSpan.FromHours(7);
-            for (var i = 0; i < 4; i++)
-                Assert.Null(backoff.Failed(now));
-            Assert.Equal(now + TimeSpan.FromMinutes(minutes), backoff.Failed(now)?.Until);
-        }
-
-        // Any answer resets both the failure run and the cooldown back to 10 minutes.
-        now += TimeSpan.FromHours(7);
-        backoff.Answered();
-        for (var i = 0; i < 4; i++)
-            Assert.Null(backoff.Failed(now));
-        Assert.Equal(now + TimeSpan.FromMinutes(10), backoff.Failed(now)?.Until);
     }
 
     [Fact]

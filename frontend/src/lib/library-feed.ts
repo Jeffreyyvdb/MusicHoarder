@@ -72,7 +72,6 @@ export type LibraryPinnedItem =
       subtitle: string;
       href: '/tracks?f=mh-liked';
       trackCount: number;
-      pinned: true;
       searchTerms: string[];
     }
   | {
@@ -83,7 +82,6 @@ export type LibraryPinnedItem =
       href: '/tracks?f=local';
       trackCount: number;
       needsReviewCount: number;
-      pinned: true;
       searchTerms: string[];
     };
 
@@ -231,8 +229,6 @@ export type LibraryFeed = {
   localTrackCount: number;
   /** Scanned local files currently at `NeedsReview`. */
   localNeedsReviewCount: number;
-  /** Favourite tracks (`likedAtUtc`) count. */
-  likedCount: number;
   /** Whether at least one synced playlist or Spotify Liked collection is present. */
   hasSynced: boolean;
 };
@@ -321,65 +317,26 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
     : { total: 0, needsReview: 0 };
 
   const artistIdsByLabelKey = new Map<string, string[]>();
-  const fallbackArtistKeys = new Map<string, { labelKey: string; itemId: string }[]>();
   for (const artist of artists) {
     const itemId = `artist:${artist.key}`;
     const labelKey = artist.label.trim().toLowerCase();
-    const keyKey = artist.key.trim().toLowerCase();
     let list = artistIdsByLabelKey.get(labelKey);
     if (!list) {
       list = [];
       artistIdsByLabelKey.set(labelKey, list);
     }
     list.push(itemId);
-    if (keyKey !== labelKey) {
-      let fb = fallbackArtistKeys.get(keyKey);
-      if (!fb) {
-        fb = [];
-        fallbackArtistKeys.set(keyKey, fb);
-      }
-      fb.push({ labelKey, itemId });
-    }
-  }
-
-  const songIdsByFallbackKey = new Map<string, Set<number>>();
-  function recordFallbackSong(key: string, songId: number) {
-    let set = songIdsByFallbackKey.get(key);
-    if (!set) {
-      set = new Set<number>();
-      songIdsByFallbackKey.set(key, set);
-    }
-    set.add(songId);
   }
 
   // Artist signals follow the same credited-song membership as buildArtistGroups: every artist
   // credited on a song (guest spots included) inherits its plays and scanned-local presence, and
   // the album's added date. One pass over the album songs, not a re-scan per artist.
-  const artistMeta = new Map<
-    string,
-    { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
-  >();
-  function credit(key: string, played: number, addedAtMs: number, local: boolean) {
-    const prev = artistMeta.get(key);
-    if (!prev) {
-      artistMeta.set(key, { lastPlayedAtMs: played, addedAtMs, hasLocal: local });
-      return;
-    }
-    if (played > prev.lastPlayedAtMs) prev.lastPlayedAtMs = played;
-    if (addedAtMs > prev.addedAtMs) prev.addedAtMs = addedAtMs;
-    if (local) prev.hasLocal = true;
-  }
-
-  const genreMeta = new Map<
-    string,
-    { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
-  >();
-  const decadeMeta = new Map<
-    string,
-    { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
-  >();
-  function creditBucket(
-    map: Map<string, { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }>,
+  type CollectionMeta = { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean };
+  const artistMeta = new Map<string, CollectionMeta>();
+  const genreMeta = new Map<string, CollectionMeta>();
+  const decadeMeta = new Map<string, CollectionMeta>();
+  function credit(
+    map: Map<string, CollectionMeta>,
     key: string,
     played: number,
     addedAtMs: number,
@@ -403,7 +360,6 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
     const albumId = `album:${album.key}`;
     const albumArtistKey = album.artist.trim().toLowerCase();
     const albumArtistIds = artistIdsByLabelKey.get(albumArtistKey);
-    const trackAlbumArtistFallback = fallbackArtistKeys.has(albumArtistKey);
     let lastPlayedAtMs = 0;
     let hasLocal = false;
     const addedAtMs = parseUtcMs(album.addedAtUtc);
@@ -416,31 +372,29 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
       if (albumArtistIds) {
         for (const artistId of albumArtistIds) indexSong(song.id, artistId);
       }
-      if (trackAlbumArtistFallback) recordFallbackSong(albumArtistKey, song.id);
       for (const label of discreteArtistsForSong(song)) {
         const normKey = label.trim().toLowerCase();
-        credit(normKey, played, addedAtMs, local);
+        credit(artistMeta, normKey, played, addedAtMs, local);
         const artistIds = artistIdsByLabelKey.get(normKey);
         if (artistIds) {
           for (const artistId of artistIds) indexSong(song.id, artistId);
         }
-        if (fallbackArtistKeys.has(normKey)) recordFallbackSong(normKey, song.id);
       }
       if (hasGenres) {
         for (const g of genresForSong(song)) {
-          creditBucket(genreMeta, g.toLowerCase(), played, addedAtMs, local);
+          credit(genreMeta, g.toLowerCase(), played, addedAtMs, local);
           const genreId = genreIds.get(g.toLowerCase());
           if (genreId) indexSong(song.id, genreId);
         }
       }
       if (hasDecades) {
         const decadeKey = decadeKeyForYear(song.year);
-        creditBucket(decadeMeta, decadeKey, played, addedAtMs, local);
+        credit(decadeMeta, decadeKey, played, addedAtMs, local);
         const decadeId = decadeIds.get(decadeKey);
         if (decadeId) indexSong(song.id, decadeId);
       }
     }
-    credit(albumArtistKey, lastPlayedAtMs, addedAtMs, hasLocal);
+    credit(artistMeta, albumArtistKey, lastPlayedAtMs, addedAtMs, hasLocal);
 
     return {
       kind: 'album',
@@ -457,24 +411,12 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
     };
   });
 
-  if (fallbackArtistKeys.size > 0) {
-    for (const [keyKey, entries] of fallbackArtistKeys) {
-      const songIds = songIdsByFallbackKey.get(keyKey);
-      if (!songIds) continue;
-      for (const { labelKey, itemId } of entries) {
-        if (artistMeta.has(labelKey)) continue;
-        for (const songId of songIds) indexSong(songId, itemId);
-      }
-    }
-  }
-
   const artistItems: LibraryCollectionItem[] = artists.map((artist) => {
-    const meta = artistMeta.get(artist.label.trim().toLowerCase()) ??
-      artistMeta.get(artist.key.trim().toLowerCase()) ?? {
-        lastPlayedAtMs: 0,
-        addedAtMs: 0,
-        hasLocal: false
-      };
+    const meta = artistMeta.get(artist.label.trim().toLowerCase()) ?? {
+      lastPlayedAtMs: 0,
+      addedAtMs: 0,
+      hasLocal: false
+    };
     const albumCountLabel = `${artist.albumCount.toLocaleString()} ${artist.albumCount === 1 ? 'album' : 'albums'}`;
     return {
       kind: 'artist',
@@ -641,7 +583,6 @@ export function buildLibraryPinned(
       subtitle: `Playlist · ${trackCountText(likedCount)}`,
       href: '/tracks?f=mh-liked',
       trackCount: likedCount,
-      pinned: true,
       searchTerms: ['Liked Songs', 'Favourites', 'Favorites', 'Hearts', 'Playlist']
     }
   ];
@@ -655,7 +596,6 @@ export function buildLibraryPinned(
       href: '/tracks?f=local',
       trackCount: base.localTrackCount,
       needsReviewCount: base.localNeedsReviewCount,
-      pinned: true,
       searchTerms: ['Local Files', 'Watched folder', 'Scanned', 'Folder', 'Local']
     });
   }

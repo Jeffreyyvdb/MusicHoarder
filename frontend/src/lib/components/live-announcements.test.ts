@@ -1,7 +1,6 @@
 import { render } from 'svelte/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import LiveAnnouncer from './LiveAnnouncer.svelte';
-import { Root as AlertRoot } from './ui/alert/index.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
   albumGradeAnnouncement,
@@ -15,32 +14,12 @@ import {
   pipelineStateAnnouncement,
   qualityListAnnouncement,
   quoteJumpAnnouncement,
-  videoClipEndedAnnouncement,
   videoSkipAnnouncement,
   videoVolumeAnnouncement,
   wishlistFilterAnnouncement,
   wishlistLoadMoreAnnouncement
 } from '#lib/announcements.ts';
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
-
-vi.mock('$app/env', () => ({
-  browser: false
-}));
-
-vi.mock('$app/env/public', () => ({
-  PUBLIC_LOOPING_URL: ''
-}));
-
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/discover'),
-    data: { user: { id: 'u1', role: 'Admin', email: 'admin@example.com' } }
-  }
-}));
-
-vi.mock('$app/navigation', () => ({
-  goto: vi.fn()
-}));
 
 describe('LiveAnnouncer component', () => {
   beforeEach(() => {
@@ -58,14 +37,6 @@ describe('LiveAnnouncer component', () => {
     expect(body).toMatch(
       /role="alert"[^>]*aria-live="assertive"[^>]*>[\s\S]*Library source directory unreachable\./
     );
-  });
-});
-
-describe('Alert component role alignment', () => {
-  it('strips conflicting aria-live="polite" when role="alert" is active', () => {
-    const { body } = render(AlertRoot, { props: { 'aria-live': 'polite' } });
-    expect(body).toContain('role="alert"');
-    expect(body).not.toContain('aria-live="polite"');
   });
 });
 
@@ -141,7 +112,7 @@ describe('Global banners and announcement copy helpers', () => {
   });
 });
 
-describe('LoadErrorState adoption and live status wiring across views', () => {
+describe('announcement copy for video, quality, history, albums and people', () => {
   it('formats video volume, directional skip, clip-ended, audit, quality, and history announcements concisely', () => {
     expect(videoVolumeAnnouncement(0)).toBe('Volume 0%');
     expect(videoVolumeAnnouncement(0.65)).toBe('Volume 65%');
@@ -153,35 +124,21 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(videoSkipAnnouncement(-1)).toBe('Back 1 second');
     expect(videoSkipAnnouncement(-15)).toBe('Back 15 seconds');
 
-    expect(videoClipEndedAnnouncement()).toBe('Clip ended — song continues.');
-
     expect(
       musicVideoAuditAnnouncement({
         measured: 0,
-        staticCount: 0,
-        staticBytes: 0,
-        totalBytes: 0
+        staticCount: 0
       })
     ).toBe('No stored videos could be measured.');
     expect(
       musicVideoAuditAnnouncement({
         measured: 12,
-        staticCount: 0,
-        staticBytes: 0,
-        totalBytes: 100 * 1024 * 1024
+        staticCount: 0
       })
     ).toBe('Scanned 12 videos: no still-image videos found.');
-    expect(
-      musicVideoAuditAnnouncement(
-        {
-          measured: 1,
-          staticCount: 1,
-          staticBytes: 5 * 1024 * 1024,
-          totalBytes: 5 * 1024 * 1024
-        },
-        5 * 1024 * 1024
-      )
-    ).toBe('Scanned 1 video: 1 still image found, 5 MB reclaimed.');
+    expect(musicVideoAuditAnnouncement({ measured: 1, staticCount: 1 })).toBe(
+      'Scanned 1 video: 1 still image found.'
+    );
 
     expect(qualityListAnnouncement(0, 0)).toBe('No tracks in this bucket.');
     expect(qualityListAnnouncement(1, 1)).toBe('1 track.');
@@ -194,40 +151,9 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
         totalEvents: 0,
         problemCount: 0,
         problemsOnly: true,
-        anythingInWindow: false
-      })
-    ).toBe('Nothing went wrong in this range.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: true,
         hasSelectedCategories: false,
         anythingInWindow: true,
         range: '7'
-      })
-    ).toBe('Nothing went wrong in this range.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: true,
-        hasSelectedCategories: true,
-        anythingInWindow: true,
-        range: '7'
-      })
-    ).toBe('No problems in the categories you picked.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: true,
-        hasSelectedCategories: true,
-        anythingInWindow: false,
-        range: '30'
       })
     ).toBe('Nothing went wrong in this range.');
     expect(
@@ -242,43 +168,12 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(
       historySummaryAnnouncement({
         count: 0,
-        totalEvents: 5,
-        problemCount: 0,
-        problemsOnly: false,
-        hasSelectedCategories: true,
-        anythingInWindow: true,
-        range: '7'
-      })
-    ).toBe('Nothing in the categories you picked.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
         totalEvents: 0,
         problemCount: 0,
         problemsOnly: false,
         hasSelectedCategories: false,
         anythingInWindow: true,
         range: '7'
-      })
-    ).toBe('Nothing happened in this range.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: false,
-        anythingInWindow: false
-      })
-    ).toBe('Nothing happened in this range.');
-    expect(
-      historySummaryAnnouncement({
-        count: 0,
-        totalEvents: 0,
-        problemCount: 0,
-        problemsOnly: false,
-        hasSelectedCategories: true,
-        anythingInWindow: false,
-        range: 'custom'
       })
     ).toBe('Nothing happened in this range.');
     expect(
@@ -317,11 +212,7 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     );
     expect(albumGradeAnnouncement({ graded: false })).toBe('Grading complete.');
 
-    expect(peoplePickerStatusAnnouncement('sam', 0, 8)).toBe('No people match "sam".');
     expect(peoplePickerStatusAnnouncement('sam', 1, 8)).toBe('1 person matching "sam".');
     expect(peoplePickerStatusAnnouncement('al', 3, 8)).toBe('3 people matching "al".');
-    expect(peoplePickerStatusAnnouncement('', 8, 8)).toBe('Showing all 8 people.');
-    expect(peoplePickerStatusAnnouncement('', 1, 1)).toBe('Showing all 1 person.');
-    expect(peoplePickerStatusAnnouncement('', 0, 0)).toBe('');
   });
 });

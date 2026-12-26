@@ -110,9 +110,9 @@ public class AlbumGradingSweepTests
 
     private static AlbumGradingBackgroundService NewService(MusicHoarderDbContext db, AlbumGradingChannel channel) =>
         new(
-            new SimpleScopeFactory(db), channel, new AlbumGradingProgressTracker(),
+            new FixedScopeFactory(db), channel, new AlbumGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!,
-            new TestOptionsMonitor(new QualityGradingOptions()),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
             NullLogger<AlbumGradingBackgroundService>.Instance);
 
     private static List<int> Drain(AlbumGradingChannel channel)
@@ -155,31 +155,5 @@ public class AlbumGradingSweepTests
             GradedAtUtc = gradedAt,
         });
         db.SaveChanges();
-    }
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

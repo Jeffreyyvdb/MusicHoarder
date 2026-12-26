@@ -114,23 +114,12 @@ public struct DownloadScheduler: Sendable {
         }
     }
 
-    /// Clears all pending jobs (for example, when switching accounts).
-    public mutating func clearPending() {
-        pendingStorage.removeAll()
-        pendingHead = 0
-        pendingSet.removeAll()
-    }
-
-    /// Clears all active and pending jobs (for example, when halting on a storage error) and
-    /// returns the jobs that were active.
-    @discardableResult
-    public mutating func halt() -> Set<DownloadJob> {
-        let previouslyActive = active
+    /// Clears all active and pending jobs (for example, when halting on a storage error).
+    public mutating func halt() {
         active.removeAll()
         pendingStorage.removeAll()
         pendingHead = 0
         pendingSet.removeAll()
-        return previouslyActive
     }
 
     /// Pops up to `availableSlots` jobs from `pending`, marks them active, and returns them.

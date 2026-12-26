@@ -128,9 +128,7 @@
   );
 
   const todayKey = $derived(dayKeyAt(new Date().toISOString(), offsetMinutes));
-  const buckets = $derived(
-    stats ? activityBuckets(stats.days, stats.range, todayKey, stats.days[0]?.date) : []
-  );
+  const buckets = $derived(stats ? activityBuckets(stats.days, stats.range, todayKey) : []);
   const bucketUnit = $derived(stats ? activityBucketUnit(stats.range, buckets[0]?.key) : 'day');
   const recentGroups = $derived(stats ? groupRecentByDay(stats.recent, offsetMinutes) : []);
 

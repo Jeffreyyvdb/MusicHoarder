@@ -6,22 +6,21 @@ namespace MusicHoarder.Api.Download;
 
 /// <summary>
 /// The quality a candidate must beat to count as an upgrade: the target's current codec
-/// <see cref="Tier"/> and <see cref="AudioQuality.Score"/>, plus its <see cref="DurationMs"/> (0/null
-/// = unknown) so a provider can sanity-check that a candidate is the same-length recording.
+/// <see cref="Tier"/> and <see cref="AudioQuality.Score"/>.
 /// <para>
 /// When <see cref="RejectClean"/> is set the target is a clean edit and the goal is its explicit original:
 /// a candidate only has to match the <see cref="Tier"/>, and each downloaded file must pass the check.
 /// </para>
 /// </summary>
 public readonly record struct UpgradeFloor(
-    AudioCodecTier Tier, int Score, int? DurationMs, RejectCleanDownload? RejectClean = null)
+    AudioCodecTier Tier, int Score, RejectCleanDownload? RejectClean = null)
 {
     /// <summary>
     /// The bar for a clean edit with this file extension, for asking <see cref="IUpgradeProvider.CanUpgrade"/>
     /// before there is a download to check. Its check accepts everything, so never download against it.
     /// </summary>
     public static UpgradeFloor ForCleanEdit(string? extension) =>
-        new(AudioQuality.TierFor(extension), 0, null, static (_, _) => Task.FromResult<string?>(null));
+        new(AudioQuality.TierFor(extension), 0, static (_, _) => Task.FromResult<string?>(null));
 
     /// <summary>Whether a file of this kind is good enough to be worth downloading, or to replace the target.</summary>
     public bool IsClearedBy(string? extension, int? bitrate) =>

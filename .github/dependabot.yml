@@ -20,15 +20,6 @@ updates:
       prefix: 'fix'
       prefix-development: 'chore'
       include: 'scope'
-    # @sveltejs/adapter-node 5.5.5 ONLY is broken: that release bundled the
-    # request handler into a nested build/server/chunks/*.js instead of
-    # build/handler.js, breaking the adapter's `import.meta.url`-relative
-    # resolution of the static `client/` dir — every /_app/immutable/* and
-    # static asset 404s (SSR still works), so the SvelteKit client never
-    # hydrates (sveltejs/kit#16095). Fixed upstream in 5.5.6 (#16114, which also
-    # fixes a separate boot deadlock #16092); we run 5.5.7. Ignore exactly 5.5.5
-    # so it can never come back; 5.5.6+ are allowed through normally.
-    #
     # TypeScript 7 is the native (Go) port: `require('typescript')` now
     # resolves to a stub exporting only { version, versionMajorMinor }, and
     # the classic compiler API lives behind unfinished `typescript/unstable/*`
@@ -39,8 +30,6 @@ updates:
     # minimum, still the JS compiler) until svelte-check supports TS 7; then
     # drop this entry and take the bump deliberately.
     ignore:
-      - dependency-name: '@sveltejs/adapter-node'
-        versions: ['5.5.5']
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
     # Release tooling (semantic-release, its plugins, and the conventionalcommits
@@ -113,10 +102,7 @@ updates:
       semver-patch-days: 3
       include:
         - '*'
-    # `chore(deps)` (not `fix(deps)`) so .NET bumps never trigger the
-    # frontend's semantic-release pipeline. The .NET API isn't versioned
-    # via semver tags — it ships via the docker-publish workflow's
-    # sha-tagged GHCR images, so the prefix is purely informational.
+    # chore, not fix, so a .NET bump does not cut a release.
     commit-message:
       prefix: 'chore'
       include: 'scope'

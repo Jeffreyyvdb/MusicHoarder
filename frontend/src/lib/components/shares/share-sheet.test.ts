@@ -25,23 +25,13 @@ const mockDownloads = vi.hoisted(() => ({
   sizeOf: vi.fn(() => 0)
 }));
 
-type CapturedBottomSheet = {
-  open?: boolean;
-  nested?: boolean;
-  class?: string;
-  title?: string;
-  onCloseAutoFocus?: (e: Event) => void;
-};
-
 type CapturedMenu = {
   groups: RowAction[][];
 };
 
-const capturedSheets: CapturedBottomSheet[] = [];
 const capturedMenus: CapturedMenu[] = [];
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/state', () => ({ page: mockPage }));
 vi.mock('#lib/stores/downloads.svelte.ts', () => ({ downloadsStore: mockDownloads }));
@@ -57,18 +47,11 @@ vi.mock('#lib/components/ui/bottom-sheet/index.ts', async () => {
   );
   const realRoot = actual.Root as unknown as (
     renderer: unknown,
-    props: CapturedBottomSheet & { children?: unknown }
+    props: { open?: boolean; children?: unknown }
   ) => void;
   return {
     ...actual,
-    Root: (renderer: unknown, props: CapturedBottomSheet & { children?: unknown }) => {
-      capturedSheets.push({
-        open: props.open,
-        nested: props.nested,
-        class: props.class,
-        title: props.title,
-        onCloseAutoFocus: props.onCloseAutoFocus
-      });
+    Root: (renderer: unknown, props: { open?: boolean; children?: unknown }) => {
       // Render children directly so SSR tests can inspect the sheet body without portal gating.
       if (props.open && typeof props.children === 'function') {
         (props.children as (r: unknown) => void)(renderer);
@@ -118,7 +101,6 @@ function makeSong(over: Partial<ApiSong> = {}): ApiSong {
 }
 
 beforeEach(() => {
-  capturedSheets.length = 0;
   capturedMenus.length = 0;
   shareSheet.reset();
   mockDownloads.available = false;
@@ -248,7 +230,7 @@ describe('ShareSheet scoped rendering', () => {
   });
 });
 
-describe('TrackRowMenu, NowPlayingMoreMenu, and AlbumPage share entry points', () => {
+describe('TrackRowMenu share entry', () => {
   it('shows one Share… item for owners and zero share items for non-owners in TrackRowMenu', () => {
     const ownerRender = render(TrackRowMenu, {
       props: {
@@ -321,86 +303,26 @@ describe('ShareItemPreviewRow', () => {
     expect(body).not.toContain('lucide-disc-3');
   });
 
-  it('renders album scope with cover art and formatted sublabel', () => {
-    const { body } = render(ShareItemPreviewRow, {
-      props: {
-        item: {
-          scope: 'album',
-          title: 'OutRun',
-          subtitle: 'Kavinsky',
-          coverUrl: '/api/songs/10/cover'
+  it.each([
+    ['song', 'Nightcall', 'Kavinsky', 'Song · Kavinsky', 'lucide-music'],
+    ['album', 'OutRun', 'Kavinsky', 'Album · Kavinsky', 'lucide-disc-3'],
+    ['playlist', 'Road Trip', '2 songs', 'Playlist · 2 songs', 'lucide-list-music']
+  ] as const)(
+    'renders %s fallback icon with aria-hidden when cover art is missing',
+    (scope, title, subtitle, label, iconClass) => {
+      const { body } = render(ShareItemPreviewRow, {
+        props: {
+          item: { scope, title, subtitle, coverUrl: null }
         }
-      }
-    });
+      });
 
-    expect(body).toContain('OutRun');
-    expect(body).toContain('Album · Kavinsky');
-    expect(body).toContain('mh-cover');
-    expect(body).toContain('width: 44px; height: 44px; border-radius: 6px;');
-    expect(body).not.toContain('lucide-music');
-    expect(body).not.toContain('lucide-disc-3');
-  });
-
-  it('renders Music fallback icon with aria-hidden when song cover art is missing', () => {
-    const { body } = render(ShareItemPreviewRow, {
-      props: {
-        item: {
-          scope: 'song',
-          title: 'Nightcall',
-          subtitle: 'Kavinsky',
-          coverUrl: null
-        }
-      }
-    });
-
-    expect(body).toContain('Nightcall');
-    expect(body).toContain('Song · Kavinsky');
-    expect(body).not.toContain('mh-cover');
-    expect(body).toContain('lucide-music');
-    expect(body).not.toContain('lucide-disc-3');
-    expect(body).toContain('aria-hidden="true"');
-  });
-
-  it('renders Disc3 fallback icon with aria-hidden when album cover art is missing', () => {
-    const { body } = render(ShareItemPreviewRow, {
-      props: {
-        item: {
-          scope: 'album',
-          title: 'OutRun',
-          subtitle: 'Kavinsky',
-          coverUrl: null
-        }
-      }
-    });
-
-    expect(body).toContain('OutRun');
-    expect(body).toContain('Album · Kavinsky');
-    expect(body).not.toContain('mh-cover');
-    expect(body).toContain('lucide-disc-3');
-    expect(body).not.toContain('lucide-music');
-    expect(body).toContain('aria-hidden="true"');
-  });
-
-  it('renders ListMusic fallback icon with aria-hidden when playlist cover art is missing', () => {
-    const { body } = render(ShareItemPreviewRow, {
-      props: {
-        item: {
-          scope: 'playlist',
-          title: 'Road Trip',
-          subtitle: '2 songs',
-          coverUrl: null
-        }
-      }
-    });
-
-    expect(body).toContain('Road Trip');
-    expect(body).toContain('Playlist · 2 songs');
-    expect(body).not.toContain('mh-cover');
-    expect(body).toContain('lucide-list-music');
-    expect(body).not.toContain('lucide-disc-3');
-    expect(body).not.toContain('lucide-music');
-    expect(body).toContain('aria-hidden="true"');
-  });
+      expect(body).toContain(title);
+      expect(body).toContain(label);
+      expect(body).not.toContain('mh-cover');
+      expect(body).toContain(iconClass);
+      expect(body).toContain('aria-hidden="true"');
+    }
+  );
 
   it('omits trailing separator when subtitle is null, undefined, or empty', () => {
     for (const subtitle of [null, undefined, '']) {

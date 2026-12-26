@@ -5,7 +5,6 @@ export type DownloadFailureKey = DownloadFailure | 'unknown';
 
 export interface DownloadFailureCopy {
   title: string;
-  shortReason: string;
   severity: 'warning' | 'error';
   detail: (count: number) => string;
 }
@@ -14,7 +13,6 @@ export interface DownloadFailureGroup {
   reason: DownloadFailureKey;
   count: number;
   title: string;
-  shortReason: string;
   severity: 'warning' | 'error';
   detail: string;
 }
@@ -28,7 +26,6 @@ export interface CollectionFailureSummary {
   groups: DownloadFailureGroup[];
   hasSpaceFailure: boolean;
   hasAuthFailure: boolean;
-  authOnly: boolean;
 }
 
 export interface LibraryFailureSummary {
@@ -40,8 +37,6 @@ export interface LibraryFailureSummary {
   groups: DownloadFailureGroup[];
   hasSpaceFailure: boolean;
   hasAuthFailure: boolean;
-  authOnly: boolean;
-  goneOnly: boolean;
 }
 
 /** Priority order when surfacing multiple failure reasons so actionable blockers come first. */
@@ -67,7 +62,6 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
     case 'space':
       return {
         title: 'Not enough space on this phone',
-        shortReason: 'Not enough space on this phone',
         severity: 'warning',
         detail: (count) =>
           `${formatSongCount(count)} could not be downloaded. Free up space on your phone or remove old downloads, then try again.`
@@ -75,7 +69,6 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
     case 'device':
       return {
         title: 'Couldn’t save on this phone',
-        shortReason: 'Couldn’t save on this phone',
         severity: 'error',
         detail: (count) =>
           `${formatSongCount(count)} could not be saved, though your phone has space left. Try again.`
@@ -83,7 +76,6 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
     case 'auth':
       return {
         title: 'Sign in again to continue',
-        shortReason: 'Session expired — sign in again',
         severity: 'warning',
         detail: (count) =>
           `${formatSongCount(count)} could not be downloaded because your session expired. Sign in again to resume.`
@@ -91,7 +83,6 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
     case 'gone':
       return {
         title: 'No longer available',
-        shortReason: 'No longer available in library',
         severity: 'error',
         detail: (count) =>
           count === 1
@@ -101,7 +92,6 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
     case 'server':
       return {
         title: 'Server couldn’t send these songs',
-        shortReason: 'Server couldn’t send the files',
         severity: 'error',
         detail: (count) =>
           `${formatSongCount(count)} could not be downloaded because your server ran into a problem. Try again in a moment.`
@@ -109,7 +99,6 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
     case 'network':
       return {
         title: 'Connection interrupted',
-        shortReason: 'Connection interrupted',
         severity: 'error',
         detail: (count) =>
           `${formatSongCount(count)} could not be downloaded because the connection dropped. Check your Wi-Fi and try again.`
@@ -117,7 +106,6 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
     case 'unknown':
       return {
         title: 'Couldn’t finish downloading',
-        shortReason: 'Some songs couldn’t be downloaded',
         severity: 'error',
         detail: (count) => `${formatSongCount(count)} could not be downloaded. Try again.`
       };
@@ -130,8 +118,8 @@ function failureGroups(counts: FailureCounts): DownloadFailureGroup[] {
   return FAILURE_ORDER.flatMap((reason) => {
     const count = counts.get(reason) ?? 0;
     if (count === 0) return [];
-    const { title, shortReason, severity, detail } = downloadFailureCopy(reason);
-    return [{ reason, count, title, shortReason, severity, detail: detail(count) }];
+    const { title, severity, detail } = downloadFailureCopy(reason);
+    return [{ reason, count, title, severity, detail: detail(count) }];
   });
 }
 
@@ -159,8 +147,6 @@ export function summarizeLibraryFailures(library: DownloadLibrary): LibraryFailu
   const retryableCount = retryableSongIds.length;
   const hasSpaceFailure = (counts.get('space') ?? 0) > 0;
   const hasAuthFailure = (counts.get('auth') ?? 0) > 0;
-  const authOnly = hasAuthFailure && groups.length === 1;
-  const goneOnly = goneCount > 0 && retryableCount === 0;
 
   return {
     failedCount,
@@ -170,15 +156,8 @@ export function summarizeLibraryFailures(library: DownloadLibrary): LibraryFailu
     retryableSongIds,
     groups,
     hasSpaceFailure,
-    hasAuthFailure,
-    authOnly,
-    goneOnly
+    hasAuthFailure
   };
-}
-
-/** Every failed song on the phone, grouped by reason, the most actionable first. */
-export function libraryFailures(library: DownloadLibrary): DownloadFailureGroup[] {
-  return summarizeLibraryFailures(library).groups;
 }
 
 /**
@@ -224,7 +203,6 @@ export function summarizeCollectionFailures(
   const goneCount = goneSongIds.length;
   const hasSpaceFailure = (counts.get('space') ?? 0) > 0;
   const hasAuthFailure = (counts.get('auth') ?? 0) > 0;
-  const authOnly = hasAuthFailure && groups.length === 1 && unfetchedCount === 0;
 
   return {
     failedCount,
@@ -234,8 +212,7 @@ export function summarizeCollectionFailures(
     unfetchedCount,
     groups,
     hasSpaceFailure,
-    hasAuthFailure,
-    authOnly
+    hasAuthFailure
   };
 }
 

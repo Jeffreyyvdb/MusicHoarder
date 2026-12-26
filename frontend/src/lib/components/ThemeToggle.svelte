@@ -12,9 +12,8 @@
 
   type Props = {
     class?: string;
-    variant?: 'outline' | 'ghost';
   };
-  const { class: className = '', variant = 'ghost' }: Props = $props();
+  const { class: className = '' }: Props = $props();
 
   const icons = {
     light: sunIcon,
@@ -33,12 +32,6 @@
   // already passes unprefixed `hidden` or `size-*` (no `tailwind-merge` in public bundles).
   const hasUnprefixedHidden = $derived(/(?:^|\s)hidden(?:\s|$)/.test(className));
   const hasUnprefixedSize = $derived(/(?:^|\s)size-/.test(className));
-
-  const variantClasses = $derived(
-    variant === 'outline'
-      ? 'border-control-border bg-background/80 backdrop-blur-sm shadow-sm hover:bg-accent'
-      : 'border-transparent hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground'
-  );
 
   const menu = createThemeMenu({
     getCurrentMode: () => userPrefersMode.current as ThemeMode | undefined,
@@ -89,10 +82,7 @@
   <button
     bind:this={triggerEl}
     type="button"
-    class={clsx(
-      'focus-ring inline-flex size-full shrink-0 items-center justify-center rounded-lg border bg-clip-padding whitespace-nowrap transition-colors duration-[120ms] ease-out select-none',
-      variantClasses
-    )}
+    class="focus-ring hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground inline-flex size-full shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding whitespace-nowrap transition-colors duration-[120ms] ease-out select-none"
     aria-label="Change theme"
     title="Change theme"
     aria-haspopup="menu"

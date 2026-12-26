@@ -155,7 +155,13 @@ public sealed class ReportPlayedPostgresTests
             Assert.Equal(0, s.PlayCount);
             Assert.Null(s.LastPlayedAtUtc);
         });
-        Assert.Equal(1 + concurrentPlays, await verify.ListeningEvents.IgnoreQueryFilters().CountAsync());
+        var events = await verify.ListeningEvents.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(1 + concurrentPlays, events.Count);
+        Assert.All(events, e =>
+        {
+            Assert.Equal(TestUsers.FriendId, e.UserId);
+            Assert.Equal("One More Time", e.Title);
+        });
     }
 
     [PostgresFact]
@@ -209,7 +215,7 @@ public sealed class ReportPlayedPostgresTests
             songId = song.Id;
         }
 
-        var deleter = new SoftDeleteBeforeUpdateInterceptor(async () =>
+        var deleter = new RunOnceBefore("UPDATE \"Songs\"", async () =>
         {
             await using var rival = database.NewContext();
             var row = await rival.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == songId);
@@ -265,24 +271,6 @@ public sealed class ReportPlayedPostgresTests
             .ToListAsync())
             .Single();
         Assert.Equal(before, after);
-    }
-
-    private sealed class SoftDeleteBeforeUpdateInterceptor(Func<Task> softDelete) : DbCommandInterceptor
-    {
-        private bool _done;
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (!_done && command.CommandText.Contains("UPDATE \"Songs\"", StringComparison.Ordinal))
-            {
-                _done = true;
-                await softDelete();
-            }
-
-            return result;
-        }
     }
 
     private sealed class SynchronousCommitProbe : DbCommandInterceptor

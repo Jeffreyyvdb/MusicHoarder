@@ -14,7 +14,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_Configured_PersistsGrade()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -38,7 +38,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_NotConfigured_DoesNotPersist()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -55,7 +55,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_UnchangedDossier_SkipsSecondCall()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -75,7 +75,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_Force_RegradesAndKeepsHistory()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -94,7 +94,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_PaymentRequired_ClassifiesAsOutOfCredits()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -115,7 +115,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_ReplyWithoutAGrade_FailsAndPersistsNothing()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -133,7 +133,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_LatestIsALegacyBlankGrade_RegradesDespiteUnchangedInput()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -163,7 +163,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_LatestIsAGenuineSummarylessUngradeable_Skips()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -183,7 +183,7 @@ public class QualityGradingServiceTests
     [Fact]
     public async Task GradeSong_AnotherAccountsSong_IsSkippedWithoutACall()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db);
         song.OwnerUserId = Guid.NewGuid();
         await db.SaveChangesAsync();
@@ -201,10 +201,6 @@ public class QualityGradingServiceTests
 
     private const string AnalysisOnlyReply =
         """{"analysis":"We need to grade the final chosen metadata ... So just looks_correct. Score 95. Let's output. }" }""";
-
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static SongMetadata AddSong(MusicHoarderDbContext db)
     {
@@ -227,17 +223,17 @@ public class QualityGradingServiceTests
 
     private static QualityGradingService CreateService(MusicHoarderDbContext db, FakeChatClient client)
     {
-        var opts = new TestOptionsMonitor(new QualityGradingOptions { Model = "test/model" });
+        var opts = new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = "test/model" });
         var factory = new QualityDossierFactory(new FixedResolver(), opts);
         return new QualityGradingService(
-            new SimpleScopeFactory(db), client, factory, opts,
+            new FixedScopeFactory(db), client, factory, opts,
             NullLogger<QualityGradingService>.Instance);
     }
 
     [Fact]
     public async Task Live_model_change_mid_grade_does_not_mislabel_the_persisted_grade()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db);
         await db.SaveChangesAsync();
 
@@ -264,7 +260,7 @@ public class QualityGradingServiceTests
             });
 
         var svc = new QualityGradingService(
-            new SimpleScopeFactory(db), chatClient, factory, monitor,
+            new FixedScopeFactory(db), chatClient, factory, monitor,
             NullLogger<QualityGradingService>.Instance);
 
         var result = await svc.GradeSongAsync(song.Id);
@@ -319,27 +315,5 @@ public class QualityGradingServiceTests
     private sealed class FixedResolver : IDestinationPathResolver
     {
         public string ResolvePath(SongMetadata song) => "/dest/preview.mp3";
-    }
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

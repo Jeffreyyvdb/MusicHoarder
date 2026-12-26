@@ -1,8 +1,5 @@
-using System.Data.Common;
 using System.Text;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
@@ -14,6 +11,7 @@ using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 
 namespace MusicHoarder.Api.Tests.Playlists;
 
@@ -68,7 +66,7 @@ public sealed class M3uTrackMatcherTests
         var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
 
         Assert.Equal(3, result.Matched.Count);
-        Assert.Equal(0, result.DuplicateCount);
+        Assert.Empty(result.Repeats);
 
         Assert.Equal(2, result.Matched[0].SongId);
         Assert.Equal(M3uMatchReasons.Path, result.Matched[0].MatchReason);
@@ -78,9 +76,6 @@ public sealed class M3uTrackMatcherTests
 
         Assert.Equal(4, result.Matched[2].SongId);
         Assert.Equal(M3uMatchReasons.Metadata, result.Matched[2].MatchReason);
-
-        var unmatched = Assert.Single(result.Unmatched);
-        Assert.Equal("Unknown - Demo Track", unmatched.DisplayText);
     }
 
     [Fact]
@@ -92,12 +87,10 @@ public sealed class M3uTrackMatcherTests
             seed.Songs.AddRange(
                 MakeSong(1, Admin.Id, "Shared Artist", "Shared Track", "shared.flac",
                     sourcePath: "/admin/Shared Artist/Album/shared.flac",
-                    destinationPath: "/dest/Shared Artist/Album/shared.flac",
-                    buildStatus: LibraryBuildStatus.Done),
+                    destinationPath: "/dest/Shared Artist/Album/shared.flac"),
                 MakeSong(2, Admin.Id, "Private Artist", "Secret Track", "secret.flac",
                     sourcePath: "/admin/Private Artist/Album/secret.flac",
-                    destinationPath: "/dest/Private Artist/Album/secret.flac",
-                    buildStatus: LibraryBuildStatus.Done));
+                    destinationPath: "/dest/Private Artist/Album/secret.flac"));
             seed.LibraryShareGrants.Add(new LibraryShareGrant
             {
                 OwnerUserId = Admin.Id,
@@ -123,9 +116,6 @@ public sealed class M3uTrackMatcherTests
 
         var matched = Assert.Single(result.Matched);
         Assert.Equal(1, matched.SongId);
-
-        var unmatched = Assert.Single(result.Unmatched);
-        Assert.Equal("Private Artist - Secret Track", unmatched.DisplayText);
     }
 
     [Fact]
@@ -286,8 +276,6 @@ public sealed class M3uTrackMatcherTests
 
         Assert.Equal([1, 2, 3, 4], result.Matched.Select(m => m.SongId).ToArray());
         Assert.All(result.Matched, m => Assert.Equal(M3uMatchReasons.Metadata, m.MatchReason));
-        var unmatched = Assert.Single(result.Unmatched);
-        Assert.Equal("Daft Punk - Around the World", unmatched.DisplayText);
     }
 
     [Fact]
@@ -358,8 +346,6 @@ public sealed class M3uTrackMatcherTests
         Assert.Equal(42, matched.SongId);
         Assert.Equal(0, matched.SourceIndex);
         Assert.Equal(M3uMatchReasons.Metadata, matched.MatchReason);
-        Assert.Equal(1, result.DuplicateCount);
-        Assert.Empty(result.Unmatched);
     }
 
     [Fact]
@@ -402,8 +388,6 @@ public sealed class M3uTrackMatcherTests
         var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
 
         Assert.Equal(pass1Count + pass2Count, result.Matched.Count);
-        Assert.Empty(result.Unmatched);
-        Assert.Equal(0, result.DuplicateCount);
         for (var i = 0; i < pass1Count; i++)
         {
             Assert.Equal(i + 1, result.Matched[i].SongId);
@@ -421,7 +405,7 @@ public sealed class M3uTrackMatcherTests
     {
         var dbName = $"m3u-backfill-{Guid.NewGuid():N}";
         var interceptor = new RebuildOnMetadataChangeInterceptor(
-            new StaticOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dest",
@@ -558,7 +542,6 @@ public sealed class M3uTrackMatcherTests
         var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
 
         Assert.Equal(pass1Matches + pass2Matches, result.Matched.Count);
-        Assert.Empty(result.Unmatched);
 
         var songQueries = interceptor.Captured
             .Where(q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal))
@@ -571,8 +554,8 @@ public sealed class M3uTrackMatcherTests
         Assert.Contains("\"NormalizedDestinationFileName\"", pass1Query.Sql, StringComparison.Ordinal);
         Assert.Contains("\"NormalizedTitleKey\"", pass2Query.Sql, StringComparison.Ordinal);
 
-        var (pass1Nodes, pass1Rows) = await ExplainAsync(pg, pass1Query);
-        var (pass2Nodes, pass2Rows) = await ExplainAsync(pg, pass2Query);
+        var (pass1Nodes, _, pass1Rows, _) = await ExplainAsync(pg, pass1Query);
+        var (pass2Nodes, _, pass2Rows, _) = await ExplainAsync(pg, pass2Query);
 
         Assert.DoesNotContain("Seq Scan", pass1Nodes);
         Assert.Contains(pass1Nodes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
@@ -581,69 +564,6 @@ public sealed class M3uTrackMatcherTests
         Assert.DoesNotContain("Seq Scan", pass2Nodes);
         Assert.Contains(pass2Nodes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
         Assert.Equal(pass2Matches, pass2Rows);
-    }
-
-    private static async Task<(List<string> NodeTypes, long ActualRows)> ExplainAsync(
-        PostgresTestDatabase pg,
-        CapturedSql query)
-    {
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        await using var cmd = explainDb.Database.GetDbConnection().CreateCommand();
-        cmd.CommandText = "EXPLAIN (ANALYZE, FORMAT JSON) " + query.Sql;
-        foreach (var (name, value) in query.Parameters)
-        {
-            var p = cmd.CreateParameter();
-            p.ParameterName = name;
-            p.Value = value ?? DBNull.Value;
-            cmd.Parameters.Add(p);
-        }
-
-        var json = (string)(await cmd.ExecuteScalarAsync())!;
-        using var doc = JsonDocument.Parse(json);
-        var plan = doc.RootElement[0].GetProperty("Plan");
-        var nodes = new List<string>();
-        CollectNodeTypes(plan, nodes);
-        var actualRows = plan.GetProperty("Actual Rows").GetInt64();
-        return (nodes, actualRows);
-    }
-
-    private static void CollectNodeTypes(JsonElement node, List<string> types)
-    {
-        if (node.TryGetProperty("Node Type", out var nt))
-            types.Add(nt.GetString()!);
-        if (node.TryGetProperty("Plans", out var children))
-        {
-            foreach (var child in children.EnumerateArray())
-                CollectNodeTypes(child, types);
-        }
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
-    private sealed record CapturedSql(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<CapturedSql> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command,
-            CommandEventData eventData,
-            InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            var parameters = new List<(string, object?)>();
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedSql(command.CommandText, parameters));
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
     }
 
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
@@ -665,7 +585,6 @@ public sealed class M3uTrackMatcherTests
         string fileName,
         string sourcePath,
         string? destinationPath = null,
-        LibraryBuildStatus buildStatus = LibraryBuildStatus.Done,
         string? albumArtist = null) =>
         new()
         {
@@ -683,6 +602,6 @@ public sealed class M3uTrackMatcherTests
             DurationSeconds = 200,
             LastModifiedUtc = DateTime.UtcNow,
             IndexedAtUtc = DateTime.UtcNow,
-            LibraryBuildStatus = buildStatus,
+            LibraryBuildStatus = LibraryBuildStatus.Done,
         };
 }

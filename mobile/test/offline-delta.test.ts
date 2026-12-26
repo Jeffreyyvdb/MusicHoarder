@@ -54,12 +54,8 @@ describe('offline.js delta filtering (shouldRefreshFromDelta)', () => {
     ).toBe(false);
   });
 
-  test('refreshes when a song enters or leaves ready, a cover arrives, collections change, or legacy/fullSync arrives', () => {
+  test('refreshes when a song enters or leaves ready, a cover arrives, collections change, or fullSync arrives', () => {
     const ready = new Set([1, 2]);
-
-    // Legacy empty payload from older iOS build.
-    expect(shouldRefreshFromDelta({}, ready)).toBe(true);
-    expect(shouldRefreshFromDelta(null, ready)).toBe(true);
 
     // fullSync flag.
     expect(

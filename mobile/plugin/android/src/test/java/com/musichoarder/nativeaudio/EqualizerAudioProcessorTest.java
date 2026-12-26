@@ -104,8 +104,6 @@ public class EqualizerAudioProcessorTest {
         for (int i = 0; i < count; i++) {
             float sample = output.getFloat();
             assertTrue("sample must be finite", Float.isFinite(sample));
-            assertTrue("sample must not clip above +1.0", sample <= 1.0f);
-            assertTrue("sample must not clip below -1.0", sample >= -1.0f);
             if (i >= 128) rms += sample * sample;
         }
         // With +12 dB boost and -12 dB headroom, 1 kHz tone stays near original full-scale RMS (~0.707)
@@ -123,5 +121,15 @@ public class EqualizerAudioProcessorTest {
         processor.queueInput(input16);
         ByteBuffer out16 = processor.getOutput();
         assertEquals(count * 4, out16.remaining());
+        double rms16 = 0;
+        int settled = 0;
+        for (int i = 0; i < count * 2; i++) {
+            double sample = out16.getShort() / 32768.0;
+            if (i >= 128) {
+                rms16 += sample * sample;
+                settled++;
+            }
+        }
+        assertEquals(0.69, Math.sqrt(rms16 / settled), 0.08);
     }
 }

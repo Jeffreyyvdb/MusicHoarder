@@ -9,8 +9,7 @@ import android.os.Looper;
 import androidx.annotation.Nullable;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -162,13 +161,7 @@ final class WidgetPublisher {
             if (path == null) return null;
             File file = new File(path);
             if (!file.isFile() || file.length() > MAX_COVER_BYTES) return null;
-            try (InputStream in = new FileInputStream(file)) {
-                ByteArrayOutputStream bufferOut = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int read;
-                while ((read = in.read(buf)) != -1) bufferOut.write(buf, 0, read);
-                bytes = bufferOut.toByteArray();
-            }
+            bytes = Files.readAllBytes(file.toPath());
         } else {
             Request request = new Request.Builder().url(url).build();
             try (Response response = AuthorisedHttp.client().newCall(request).execute()) {

@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -166,8 +167,8 @@ public class QualityAggregationPostgresTests
             await SeedInsightParityAsync(seedMem);
 
         var opts = Opts(apiKey: "test-key");
-        var settings = new FakeRuntimeSettings(enabled: true);
-        var fakeTime = new FixedTimeProvider(Now);
+        var settings = new FakeRuntimeSettings { QualityGradingEnabled = true, AutoDownloadWishlist = true };
+        var fakeTime = new ManualTimeProvider(Now);
 
         async Task<BackgroundJobSummaryDto> AssertParityAsync(CurrentUser? user, IOptionsMonitor<QualityGradingOptions>? customOpts = null)
         {
@@ -260,8 +261,8 @@ public class QualityAggregationPostgresTests
         }
 
         var opts = Opts(apiKey: "test-key");
-        var settings = new FakeRuntimeSettings(enabled: true);
-        var fakeTime = new FixedTimeProvider(Now);
+        var settings = new FakeRuntimeSettings { QualityGradingEnabled = true, AutoDownloadWishlist = true };
+        var fakeTime = new ManualTimeProvider(Now);
 
         // 1. GetOverview must transfer bounded rows (1 count + 1 aggregate + 50 worst + 5 dirs = 57 << 150).
         var overviewTracker = new RowCountingCommandInterceptor();
@@ -270,7 +271,7 @@ public class QualityAggregationPostgresTests
             var res = await QualityEndpoints.GetOverview(db, opts, CancellationToken.None);
             Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)res).StatusCode);
         }
-        Assert.True(overviewTracker.TotalRowsRead <= 60, $"GetOverview read {overviewTracker.TotalRowsRead} SQL rows; expected <= 60.");
+        Assert.True(overviewTracker.TotalRowsRead <= 63, $"GetOverview read {overviewTracker.TotalRowsRead} SQL rows; expected <= 63.");
 
         // 2. GetDirectories must transfer exactly 1 row per directory (5 << 150).
         var dirTracker = new RowCountingCommandInterceptor();
@@ -279,7 +280,7 @@ public class QualityAggregationPostgresTests
             var res = await QualityEndpoints.GetDirectories(db, CancellationToken.None);
             Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)res).StatusCode);
         }
-        Assert.Equal(directoryCount, dirTracker.TotalRowsRead);
+        Assert.Equal(directoryCount + dirTracker.Executed.Count, dirTracker.TotalRowsRead);
 
         // 3. QualityGradingInsight.SummarizeAsync must transfer bounded rows, only fetch RawResponseJson for MaybeBlank (2 rows),
         //    and skip detail-only tables/histogram.
@@ -291,10 +292,10 @@ public class QualityAggregationPostgresTests
             Assert.Equal(songCount - 2, summary.Headline.Value);
             Assert.Equal(songCount, summary.Headline.Of);
         }
-        Assert.True(summaryTracker.TotalRowsRead <= 20, $"SummarizeAsync read {summaryTracker.TotalRowsRead} SQL rows; expected <= 20.");
+        Assert.True(summaryTracker.TotalRowsRead <= 24, $"SummarizeAsync read {summaryTracker.TotalRowsRead} SQL rows; expected <= 24.");
         var rawResponseQueries = summaryTracker.Executed.Where(e => e.Sql.Contains("RawResponseJson", StringComparison.Ordinal)).ToList();
         Assert.Single(rawResponseQueries);
-        Assert.Equal(2, rawResponseQueries[0].RowsRead);
+        Assert.Equal(3, rawResponseQueries[0].RowsRead);
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("CanonicalAlbums", StringComparison.Ordinal));
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("GraderComparisonRuns", StringComparison.Ordinal));
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("\"B0\"", StringComparison.Ordinal));
@@ -307,10 +308,10 @@ public class QualityAggregationPostgresTests
             var detail = await insight.DescribeAsync(CancellationToken.None);
             Assert.Equal(songCount, detail.Summary.Headline.Of);
         }
-        Assert.True(detailTracker.TotalRowsRead <= 35, $"DescribeAsync read {detailTracker.TotalRowsRead} SQL rows; expected <= 35.");
+        Assert.True(detailTracker.TotalRowsRead <= 42, $"DescribeAsync read {detailTracker.TotalRowsRead} SQL rows; expected <= 42.");
         var detailRawQueries = detailTracker.Executed.Where(e => e.Sql.Contains("RawResponseJson", StringComparison.Ordinal)).ToList();
         Assert.Single(detailRawQueries);
-        Assert.Equal(2, detailRawQueries[0].RowsRead);
+        Assert.Equal(3, detailRawQueries[0].RowsRead);
     }
 
     private static async Task SeedOverviewParityAsync(PostgresTestDatabase pg)
@@ -555,7 +556,7 @@ public class QualityAggregationPostgresTests
     };
 
     private static IOptionsMonitor<QualityGradingOptions> Opts(string model = CurrentModel, string apiKey = "") =>
-        new TestOptionsMonitor(new QualityGradingOptions
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
         {
             Model = model,
             ApiKey = apiKey,
@@ -568,115 +569,18 @@ public class QualityAggregationPostgresTests
         return JsonSerializer.SerializeToNode(value, value.GetType(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
     }
 
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
-
-    private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(utcNow, TimeSpan.Zero);
-    }
-
-    private sealed class FakeRuntimeSettings(bool enabled) : IRuntimeSettingsService
-    {
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) =>
-            Task.FromResult(new EffectiveSettings(
-                true, true, true, true, true, true, enabled, true, false, false, null,
-                LyricsAutoSyncEnabled: false, LyricsAutoSyncChosen: true, AutoDownloadMusicVideos: false));
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-    }
-
     private sealed class RowCountingCommandInterceptor : DbCommandInterceptor
     {
         public List<ExecutedQuery> Executed { get; } = [];
         public int TotalRowsRead => Executed.Sum(e => e.RowsRead);
 
-        public override ValueTask<DbDataReader> ReaderExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        public override ValueTask<InterceptionResult> DataReaderClosingAsync(
+            DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
         {
-            var entry = new ExecutedQuery(command.CommandText);
-            Executed.Add(entry);
-            return ValueTask.FromResult<DbDataReader>(new CountingDataReader(result, entry));
+            Executed.Add(new ExecutedQuery(command.CommandText, eventData.ReadCount));
+            return ValueTask.FromResult(result);
         }
 
-        public override DbDataReader ReaderExecuted(DbCommand command, CommandExecutedEventData eventData, DbDataReader result)
-        {
-            var entry = new ExecutedQuery(command.CommandText);
-            Executed.Add(entry);
-            return new CountingDataReader(result, entry);
-        }
-
-        public sealed class ExecutedQuery(string sql)
-        {
-            public string Sql { get; } = sql;
-            public int RowsRead { get; set; }
-        }
-
-        private sealed class CountingDataReader(DbDataReader inner, ExecutedQuery entry) : DbDataReader
-        {
-            public override bool Read()
-            {
-                var ok = inner.Read();
-                if (ok) entry.RowsRead++;
-                return ok;
-            }
-
-            public override async Task<bool> ReadAsync(CancellationToken cancellationToken)
-            {
-                var ok = await inner.ReadAsync(cancellationToken);
-                if (ok) entry.RowsRead++;
-                return ok;
-            }
-
-            public override int FieldCount => inner.FieldCount;
-            public override object this[int ordinal] => inner[ordinal];
-            public override object this[string name] => inner[name];
-            public override int RecordsAffected => inner.RecordsAffected;
-            public override bool HasRows => inner.HasRows;
-            public override bool IsClosed => inner.IsClosed;
-            public override int Depth => inner.Depth;
-            public override bool GetBoolean(int ordinal) => inner.GetBoolean(ordinal);
-            public override byte GetByte(int ordinal) => inner.GetByte(ordinal);
-            public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length) => inner.GetBytes(ordinal, dataOffset, buffer, bufferOffset, length);
-            public override char GetChar(int ordinal) => inner.GetChar(ordinal);
-            public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length) => inner.GetChars(ordinal, dataOffset, buffer, bufferOffset, length);
-            public override string GetDataTypeName(int ordinal) => inner.GetDataTypeName(ordinal);
-            public override DateTime GetDateTime(int ordinal) => inner.GetDateTime(ordinal);
-            public override decimal GetDecimal(int ordinal) => inner.GetDecimal(ordinal);
-            public override double GetDouble(int ordinal) => inner.GetDouble(ordinal);
-            public override System.Collections.IEnumerator GetEnumerator() => inner.GetEnumerator();
-            public override Type GetFieldType(int ordinal) => inner.GetFieldType(ordinal);
-            public override float GetFloat(int ordinal) => inner.GetFloat(ordinal);
-            public override Guid GetGuid(int ordinal) => inner.GetGuid(ordinal);
-            public override short GetInt16(int ordinal) => inner.GetInt16(ordinal);
-            public override int GetInt32(int ordinal) => inner.GetInt32(ordinal);
-            public override long GetInt64(int ordinal) => inner.GetInt64(ordinal);
-            public override string GetName(int ordinal) => inner.GetName(ordinal);
-            public override int GetOrdinal(string name) => inner.GetOrdinal(name);
-            public override string GetString(int ordinal) => inner.GetString(ordinal);
-            public override object GetValue(int ordinal) => inner.GetValue(ordinal);
-            public override int GetValues(object[] values) => inner.GetValues(values);
-            public override bool IsDBNull(int ordinal) => inner.IsDBNull(ordinal);
-            public override Task<bool> IsDBNullAsync(int ordinal, CancellationToken cancellationToken) => inner.IsDBNullAsync(ordinal, cancellationToken);
-            public override T GetFieldValue<T>(int ordinal) => inner.GetFieldValue<T>(ordinal);
-            public override Task<T> GetFieldValueAsync<T>(int ordinal, CancellationToken cancellationToken) => inner.GetFieldValueAsync<T>(ordinal, cancellationToken);
-            public override bool NextResult() => inner.NextResult();
-            public override Task<bool> NextResultAsync(CancellationToken cancellationToken) => inner.NextResultAsync(cancellationToken);
-            public override async ValueTask DisposeAsync()
-            {
-                await inner.DisposeAsync();
-                await base.DisposeAsync();
-            }
-            protected override void Dispose(bool disposing)
-            {
-                if (disposing) inner.Dispose();
-                base.Dispose(disposing);
-            }
-        }
+        public sealed record ExecutedQuery(string Sql, int RowsRead);
     }
 }

@@ -3,20 +3,10 @@ import { render } from 'svelte/server';
 import type { SpotifyApiPlaylist, WishlistSource } from '#lib/api-client.ts';
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
-vi.mock('$app/navigation', () => ({
-  afterNavigate: vi.fn(),
-  goto: vi.fn(),
-  replaceState: vi.fn()
-}));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/spotify?tab=playlists&playlist=pl-1'),
-    data: {
-      user: { id: 'u1', email: 'owner@example.com', role: 'Admin', isAdmin: true, capabilities: [] }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/spotify?tab=playlists&playlist=pl-1', { ...ADMIN, capabilities: [] }) };
+});
 
 import PlaylistDetailView from './PlaylistDetailView.svelte';
 
@@ -53,7 +43,6 @@ describe('PlaylistDetailView wishlist controls', () => {
     });
 
     expect(body).toContain('Add to wishlist');
-    expect(body).not.toContain('Playing Spotify playlists here is coming soon.');
     expect(body).not.toContain('Auto-sync new tracks');
     expect(body).not.toContain('Remove from wishlist');
   });

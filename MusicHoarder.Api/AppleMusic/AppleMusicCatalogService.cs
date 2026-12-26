@@ -257,10 +257,6 @@ public sealed class AppleMusicCatalogService(
         return null;
     }
 
-    // Strictly smooth spacing (1 permit per interval) rather than a per-minute burst — a burst of
-    // N then idle would still trip iTunes' per-minute throttle.
-    internal static void ResetBackoffForTests() => ITunesThrottle.ResetBackoffForTests();
-
     private static string BuildSearchCacheKey(string query, int limit, string country)
     {
         var raw = $"{limit}|{country}|{query}";
@@ -327,6 +323,6 @@ public sealed class AppleMusicCatalogService(
         if (track.TryGetProperty("releaseDate", out var rd) && rd.ValueKind == JsonValueKind.String)
             releaseYear = ReleaseDateParser.ParseYear(rd.GetString());
 
-        return new AppleMusicCatalogTrack(id, title, artist, albumName, releaseYear, trackNumber, durationMs, null);
+        return new AppleMusicCatalogTrack(id, title, artist, albumName, releaseYear, trackNumber, durationMs);
     }
 }

@@ -41,21 +41,13 @@ function phone(plugins = ['Downloads', 'NativeAudio'], methods: string[] = []) {
       source?: string;
       state: string;
       failure?: string | null;
-      bytes?: number;
     }[],
     collections: [] as { id: string; title: string; songIds: number[] }[],
     owner: null as string | null,
     waitsForWifi: false,
     changed: () => {}
   };
-  const answer = () => ({
-    ...structuredClone({ ...device, changed: null }),
-    bytes: device.songs.reduce(
-      (sum, each) => sum + (each.state === 'ready' ? (each.bytes ?? 0) : 0),
-      0
-    ),
-    waitsForWifi: device.waitsForWifi
-  });
+  const answer = () => structuredClone({ ...device, changed: null });
   vi.stubGlobal('location', new URL('https://music.example.com/overview'));
   vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
   vi.stubGlobal('window', {
@@ -122,12 +114,11 @@ function phone(plugins = ['Downloads', 'NativeAudio'], methods: string[] = []) {
   });
   return {
     device,
-    finish: async (id: number, state = 'ready', failure: string | null = null, bytes = 0) => {
+    finish: async (id: number, state = 'ready', failure: string | null = null) => {
       for (const each of device.songs) {
         if (each.id === id) {
           each.state = state;
           each.failure = failure;
-          each.bytes = bytes;
         }
       }
       device.changed();

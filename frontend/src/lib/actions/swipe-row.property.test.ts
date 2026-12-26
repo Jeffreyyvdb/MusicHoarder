@@ -1,30 +1,10 @@
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeElement, stubSwipeDom } from '#lib/testing/swipe-dom.ts';
 import { swipeRow } from './swipe-row.ts';
 
-class FakeElement extends EventTarget {
-  style: Record<string, string> = {};
-  dataset: Record<string, string> = {};
-  children: FakeElement[] = [];
-  innerHTML = '';
-  setAttribute() {}
-  append(child: FakeElement) {
-    this.children.push(child);
-  }
-  prepend(child: FakeElement) {
-    this.children.unshift(child);
-  }
-  getBoundingClientRect() {
-    return { width: 400 };
-  }
-}
-
 beforeEach(() => {
-  vi.stubGlobal('HTMLElement', FakeElement);
-  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
-  vi.stubGlobal('getComputedStyle', () => ({ position: 'relative' }));
-  vi.stubGlobal('navigator', { vibrate: vi.fn() });
-  vi.stubGlobal('document', { createElement: () => new FakeElement() });
+  stubSwipeDom();
 });
 
 const X0 = 200;

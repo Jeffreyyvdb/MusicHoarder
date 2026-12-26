@@ -1,7 +1,6 @@
 import type { ReadonlyURL } from '$app/state';
 import {
   backFor,
-  isFavouritesView,
   isTabRoot,
   resolveNav,
   tabFor,
@@ -101,8 +100,7 @@ export function labelFor(url: ReadonlyURL | string, user: NavAudience): string {
   const u = toUrl(url);
   if (isTabRoot(u, user)) {
     const tab = tabFor(u, user);
-    // A member's Tracks tab root narrowed to the heart chip is Favourites, not My tracks.
-    if (tab) return isFavouritesView(u) ? (resolveNav(u)?.item?.label ?? tab.label) : tab.label;
+    if (tab) return tab.label;
   }
   const path = normUrl(u).split('?')[0];
   if (path === '/library') {
@@ -145,8 +143,8 @@ export type TabNavContext = {
   replace?: boolean;
   /**
    * The tab the navigation was made FOR — set when the tab bar switches tabs. Without it a
-   * member's tab switch to, say, an album on the Albums stack would be claimed by the tab they
-   * are leaving (tabFor rule 2 lets any Listen page live on any member tab).
+   * tab switch to, say, an album would be claimed by the tab they are leaving (tabFor keeps a
+   * pushed page on the active tab).
    */
   tabId?: string | null;
 };

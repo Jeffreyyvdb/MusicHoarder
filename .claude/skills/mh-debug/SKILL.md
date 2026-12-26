@@ -18,7 +18,7 @@ All backend calls go through the frontend same-origin proxy `/api/mh/<api-path>`
 
 Auth is the `mh_session` httpOnly cookie (magic-link / passkey — **no API key or bearer
 token**; `AuthOptions.CookieName`, `AuthEndpoints.cs`). The debug + owner-only routes are
-gated by `RequireOwner()` (`DebugEndpoints.cs:33`), so you need the **owner's** session.
+gated by `RequireAdmin()` (`DebugEndpoints.cs`), so you need the **owner's** session.
 
 Recipe (never commit the cookie value — keep it in an env var / shell only):
 

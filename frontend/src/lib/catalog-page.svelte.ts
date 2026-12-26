@@ -34,7 +34,6 @@ export function loadCatalog<T>(read: (signal: AbortSignal) => Promise<T>): {
   let refreshError = $state<string | null>(null);
   let attempt = $state(0);
 
-  let activeController: AbortController | null = null;
   let refreshController: AbortController | null = null;
   let disposed = false;
 
@@ -50,23 +49,21 @@ export function loadCatalog<T>(read: (signal: AbortSignal) => Promise<T>): {
   $effect(() => () => {
     disposed = true;
     abortRefresh();
-    activeController = null;
   });
 
   $effect(() => {
     void attempt;
     abortRefresh();
     const controller = new AbortController();
-    activeController = controller;
     state = { status: 'loading' };
     read(controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted && activeController === controller && !disposed) {
+        if (!controller.signal.aborted) {
           state = { status: 'ready', data };
         }
       },
       (err: unknown) => {
-        if (!controller.signal.aborted && activeController === controller && !disposed) {
+        if (!controller.signal.aborted) {
           state = catalogFailure(err);
         }
       }
@@ -74,7 +71,6 @@ export function loadCatalog<T>(read: (signal: AbortSignal) => Promise<T>): {
     return () => {
       controller.abort();
       abortRefresh();
-      if (activeController === controller) activeController = null;
     };
   });
 
@@ -90,21 +86,22 @@ export function loadCatalog<T>(read: (signal: AbortSignal) => Promise<T>): {
     }
     const controller = new AbortController();
     refreshController = controller;
-    activeController = controller;
     refreshing = true;
     refreshError = null;
 
     try {
       const data = await read(controller.signal);
-      if (controller.signal.aborted || activeController !== controller || disposed) return;
+      if (controller.signal.aborted) return;
       state = { status: 'ready', data };
       refreshError = null;
     } catch (err: unknown) {
-      if (controller.signal.aborted || activeController !== controller || disposed) return;
+      if (controller.signal.aborted) return;
       refreshError = catalogRefreshError(err);
     } finally {
-      if (refreshController === controller) refreshController = null;
-      if (activeController === controller) refreshing = false;
+      if (refreshController === controller) {
+        refreshController = null;
+        refreshing = false;
+      }
     }
   }
 

@@ -30,10 +30,8 @@ public class QualityDossierFactoryPropertyTests
     {
         Gen.Select(Limits, ChangeLog).Sample((limits, log) =>
         {
-            var factory = new QualityDossierFactory(new FixedResolver(), new FixedOptions(limits));
+            var factory = new QualityDossierFactory(new FixedResolver(), new MutableOptionsMonitor<QualityGradingOptions>(limits));
             var song = Song();
-            if (QualityGradingPrompt.SerializeDossier(factory.Build(song, [])).Length > limits.MaxDossierChars)
-                return;
 
             var changes = log.Select((c, i) => new SongMetadataChange
             {
@@ -71,12 +69,5 @@ public class QualityDossierFactoryPropertyTests
     private sealed class FixedResolver : IDestinationPathResolver
     {
         public string ResolvePath(SongMetadata song) => "/dest/Artist/Album/01 - Song.mp3";
-    }
-
-    private sealed class FixedOptions(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue => value;
-        public QualityGradingOptions Get(string? name) => value;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
     }
 }

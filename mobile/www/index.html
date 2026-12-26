@@ -781,10 +781,10 @@
         function setLocalHttpConfirm(url) {
           pendingLocalHttp = url;
           var confirming = Boolean(url);
-          if (localHttpNotice) localHttpNotice.hidden = !confirming;
-          if (localHttpCancel) localHttpCancel.hidden = !confirming;
-          if (pairingSection) pairingSection.hidden = confirming;
-          if (input && input.classList) input.classList.toggle('confirming', confirming);
+          localHttpNotice.hidden = !confirming;
+          localHttpCancel.hidden = !confirming;
+          pairingSection.hidden = confirming;
+          input.classList.toggle('confirming', confirming);
           cancel.hidden = confirming || !canReturnFromConnect;
           submit.textContent = confirming ? 'Connect over local HTTP' : 'Continue';
         }
@@ -860,7 +860,7 @@
         function applyPairingResult(origin, token, isLocalHttp, askFirst) {
           var startPath = '/auth/pair?token=' + encodeURIComponent(token);
           stopQrCamera();
-          if (qrPanel) qrPanel.hidden = true;
+          qrPanel.hidden = true;
           form.hidden = false;
           error.textContent = '';
           input.value = origin;
@@ -885,8 +885,7 @@
           if (!parsed.ok) {
             var msg =
               parsed.code === 'public_http' ? MESSAGES.public_http : MESSAGES.invalid_pair;
-            if (errorEl) errorEl.textContent = msg;
-            else error.textContent = msg;
+            errorEl.textContent = msg;
             return false;
           }
           applyPairingResult(parsed.origin, parsed.token, parsed.localHttp);
@@ -894,7 +893,6 @@
         }
 
         function showQrScanner() {
-          if (!qrPanel) return;
           form.hidden = true;
           offline.hidden = true;
           downloads.hidden = true;
@@ -965,7 +963,7 @@
 
         function showConnect(canGoBack) {
           stopQrCamera();
-          if (qrPanel) qrPanel.hidden = true;
+          qrPanel.hidden = true;
           returnToDownloads = !downloads.hidden;
           canReturnFromConnect = Boolean(canGoBack);
           offline.hidden = true;
@@ -1011,7 +1009,6 @@
         }
 
         function verifyServer() {
-          if (!hasMethod('ShellServer', 'checkServer')) return null;
           return plugin('checkServer').then(
             function (answer) {
               return (answer && answer.status) || 'unreachable';
@@ -1072,37 +1069,16 @@
           if (!server || button.disabled) return;
           button.disabled = true;
           button.textContent = 'Connecting…';
-          var checked = verifyServer();
-          if (checked) {
-            checked.then(function (status) {
-              if (status === 'ok') {
-                location.replace(server + '/overview');
-                return;
-              }
-              if (status === 'local_network') localNetworkBlocked = true;
-              button.disabled = false;
-              button.textContent = 'Open library';
-              document.getElementById('downloads-reason').textContent = statusMessage(status, true);
-            });
-            return;
-          }
-          fetch(server + '/manifest.webmanifest', {
-            mode: 'no-cors',
-            cache: 'no-store',
-            signal: AbortSignal.timeout(8000)
-          }).then(
-            function () {
+          verifyServer().then(function (status) {
+            if (status === 'ok') {
               location.replace(server + '/overview');
-            },
-            function () {
-              button.disabled = false;
-              button.textContent = 'Open library';
-              document.getElementById('downloads-reason').textContent = statusMessage(
-                'unreachable',
-                true
-              );
+              return;
             }
-          );
+            if (status === 'local_network') localNetworkBlocked = true;
+            button.disabled = false;
+            button.textContent = 'Open library';
+            document.getElementById('downloads-reason').textContent = statusMessage(status, true);
+          });
         }
 
         var MESSAGES = {
@@ -1129,60 +1105,48 @@
           error.textContent = '';
         });
 
-        if (localHttpCancel) {
-          localHttpCancel.addEventListener('click', function () {
-            pendingStartPath = null;
-            setLocalHttpConfirm(null);
-            error.textContent = '';
-            input.focus();
-          });
-        }
+        localHttpCancel.addEventListener('click', function () {
+          pendingStartPath = null;
+          setLocalHttpConfirm(null);
+          error.textContent = '';
+          input.focus();
+        });
 
         // iOS and some Android phones cannot read a code here; the panel still takes a pasted link.
         var scanQrLabel = document.getElementById('scan-qr-label');
         if (scanQrLabel && typeof window.BarcodeDetector !== 'function') {
           scanQrLabel.textContent = 'Paste Pairing Link';
         }
-        if (scanQrBtn) {
-          scanQrBtn.addEventListener('click', function () {
-            showQrScanner();
-          });
-        }
+        scanQrBtn.addEventListener('click', showQrScanner);
 
-        if (qrClose) {
-          qrClose.addEventListener('click', function () {
-            stopQrCamera();
-            if (qrPanel) qrPanel.hidden = true;
-            form.hidden = false;
+        qrClose.addEventListener('click', function () {
+          stopQrCamera();
+          qrPanel.hidden = true;
+          form.hidden = false;
+          input.focus();
+        });
+
+        qrLinkApply.addEventListener('click', function () {
+          if (qrError) qrError.textContent = '';
+          handlePairingLinkText(qrLinkInput ? qrLinkInput.value : '', qrError);
+        });
+
+        quickConnectBtn.addEventListener('click', function () {
+          error.textContent = '';
+          var raw = input.value.trim();
+          if (!raw) {
+            error.textContent =
+              'Enter your server address above first, then tap Sign in with Quick Connect.';
             input.focus();
-          });
-        }
-
-        if (qrLinkApply) {
-          qrLinkApply.addEventListener('click', function () {
-            if (qrError) qrError.textContent = '';
-            handlePairingLinkText(qrLinkInput ? qrLinkInput.value : '', qrError);
-          });
-        }
-
-        if (quickConnectBtn) {
-          quickConnectBtn.addEventListener('click', function () {
-            error.textContent = '';
-            var raw = input.value.trim();
-            if (!raw) {
-              error.textContent =
-                'Enter your server address above first, then tap Sign in with Quick Connect.';
-              input.focus();
-              return;
-            }
-            if (isPrivateLanHttp(raw) && pendingLocalHttp !== raw) {
-              pendingStartPath = '/auth/quick-connect';
-              setLocalHttpConfirm(raw);
-              return;
-            }
-            connectServer(raw, '/auth/quick-connect');
-          });
-        }
+            return;
+          }
+          if (isPrivateLanHttp(raw) && pendingLocalHttp !== raw) {
+            pendingStartPath = '/auth/quick-connect';
+            setLocalHttpConfirm(raw);
+            return;
+          }
+          connectServer(raw, '/auth/quick-connect');
+        });
 
         form.addEventListener('submit', function (event) {
           event.preventDefault();
@@ -1208,10 +1172,6 @@
         function finishRetry() {
           var button = document.getElementById('retry');
           var checked = verifyServer();
-          if (!checked) {
-            location.replace(server + '/overview');
-            return;
-          }
           if (button.disabled) return;
           button.disabled = true;
           button.textContent = 'Connecting…';
@@ -1250,7 +1210,6 @@
         });
 
         function checkPendingPairing() {
-          if (!hasMethod('ShellServer', 'takePendingPairing')) return Promise.resolve(false);
           return plugin('takePendingPairing').then(
             function (pending) {
               if (!pending || !pending.url || !pending.token) return false;

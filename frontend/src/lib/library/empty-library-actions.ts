@@ -116,16 +116,25 @@ export function emptyLibraryState(
     const pipelineLink: EmptyStateAction[] = handlers.onScan
       ? [{ label: 'Open Pipeline', icon: Workflow, href: '/pipeline' }]
       : [];
+    const manageHint =
+      surface === 'stats'
+        ? 'Scan your source folders to build your library, or open Pipeline to follow progress.'
+        : 'Folders appear here once a scan has read your source library, or open Pipeline to follow progress.';
+    const sourceFolders: EmptyStateAction = {
+      label: 'Check source folders',
+      icon: FolderOpen,
+      href: '/settings?tab=sources'
+    };
+    const connectSpotify: EmptyStateAction = {
+      label: 'Connect Spotify',
+      icon: Music2,
+      href: '/spotify'
+    };
 
     if (!offersMusicSources()) {
       return {
         title,
-        hint:
-          surface === 'stats'
-            ? 'Scan your source folders to build your library, or open Pipeline to follow progress.'
-            : surface === 'directories'
-              ? 'Folders appear here once a scan has read your source library, or open Pipeline to follow progress.'
-              : 'Scan your source folders to build your library.',
+        hint: isManageSurface ? manageHint : 'Scan your source folders to build your library.',
         action,
         secondaryActions: isManageSurface ? pipelineLink : []
       };
@@ -134,33 +143,14 @@ export function emptyLibraryState(
     if (isManageSurface) {
       return {
         title,
-        hint:
-          surface === 'stats'
-            ? 'Scan your source folders to build your library, or open Pipeline to follow progress.'
-            : 'Folders appear here once a scan has read your source library, or open Pipeline to follow progress.',
+        hint: manageHint,
         action,
-        secondaryActions: [
-          {
-            label: 'Check source folders',
-            icon: FolderOpen,
-            href: '/settings?tab=sources'
-          },
-          ...pipelineLink,
-          {
-            label: 'Connect Spotify',
-            icon: Music2,
-            href: '/spotify'
-          }
-        ]
+        secondaryActions: [sourceFolders, ...pipelineLink, connectSpotify]
       };
     }
 
     const secondaryActions: EmptyStateAction[] = [
-      {
-        label: 'Check source folders',
-        icon: FolderOpen,
-        href: '/settings?tab=sources'
-      },
+      sourceFolders,
       ...(handlers.onAddFromLink
         ? [
             {
@@ -170,11 +160,7 @@ export function emptyLibraryState(
             } satisfies EmptyStateAction
           ]
         : []),
-      {
-        label: 'Connect Spotify',
-        icon: Music2,
-        href: '/spotify'
-      }
+      connectSpotify
     ];
 
     return {

@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { copyText } from './copy-text';
 
-// The suite runs in node: no document, so the legacy fallback has nothing to copy with and must
-// report failure rather than throw — which is exactly the plain-http case the helper exists for.
+// The suite runs in node: no document, so the execCommand path is untested here.
 afterEach(() => {
   vi.unstubAllGlobals();
 });

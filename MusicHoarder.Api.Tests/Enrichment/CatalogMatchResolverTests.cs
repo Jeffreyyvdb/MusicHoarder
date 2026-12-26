@@ -4,12 +4,6 @@ using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
-/// <summary>
-/// Unit tests for the shared catalog-provider match pipeline extracted from the Deezer / Apple Music
-/// / Spotify enrichment providers. Before the extraction this verdict logic (best-candidate pick +
-/// confidence-floor / matched-threshold / blocking-warning mapping) could only be exercised through a
-/// full provider with a stubbed catalog; now it stands on its own.
-/// </summary>
 public class CatalogMatchResolverTests
 {
     private sealed record Candidate(string Name);

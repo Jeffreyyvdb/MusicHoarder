@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using FuzzySharp;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
@@ -33,10 +32,6 @@ public class SpotifyTrackLibraryMatcherTests
     {
         Assert.Equal(expected, SpotifyTrackLibraryMatcher.Normalize(input));
     }
-
-    #endregion
-
-    #region FindBestMatch tests — exact Spotify ID
 
     #endregion
 
@@ -162,10 +157,6 @@ public class SpotifyTrackLibraryMatcherTests
     }
 
     #endregion
-    #region FindBestMatch tests — no match
-
-    #endregion
-
     #region FindBestMatch tests — priority ordering
 
     [Fact]

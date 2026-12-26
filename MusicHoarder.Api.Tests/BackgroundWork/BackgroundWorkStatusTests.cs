@@ -4,22 +4,16 @@ namespace MusicHoarder.Api.Tests.BackgroundWork;
 
 public class BackgroundWorkStatusTests
 {
-    private sealed class Clock(DateTime now) : TimeProvider
-    {
-        public DateTime Now { get; set; } = now;
-        public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
-    }
-
     private static readonly DateTime T0 = new(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
     public void An_idle_pass_that_did_nothing_does_not_move_last_worked()
     {
-        var clock = new Clock(T0);
+        var clock = new ManualTimeProvider(T0);
         var status = new BackgroundWorkStatus(clock);
         status.Idle(BackgroundJobIds.CoverArt, null, worked: true);
 
-        clock.Now = T0.AddHours(1);
+        clock.Advance(TimeSpan.FromHours(1));
         status.Idle(BackgroundJobIds.CoverArt, null);
 
         Assert.Equal(T0, status.Get(BackgroundJobIds.CoverArt)!.LastWorkedAtUtc);

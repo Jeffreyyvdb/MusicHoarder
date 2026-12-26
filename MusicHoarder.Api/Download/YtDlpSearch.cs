@@ -38,10 +38,8 @@ internal sealed record YtDlpSearchOutcome(
     IReadOnlyList<YtDlpSkippedHit> Skipped,
     int ExitCode,
     string Stderr,
-    IReadOnlyList<MusicVideoDownloader.SearchCandidate>? AllCandidates = null)
+    IReadOnlyList<MusicVideoDownloader.SearchCandidate> Candidates)
 {
-    public IReadOnlyList<MusicVideoDownloader.SearchCandidate> Candidates => AllCandidates ?? [];
-
     /// <summary>What to tell the user when the search listed hits and none was taken.</summary>
     public string NothingSuitableMessage => Skipped.All(s => s.Reason == YtDlpRejection.CleanEdit)
         ? "YouTube only has clean edits of this track."

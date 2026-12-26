@@ -1,96 +1,22 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as apiClient from '#lib/api-client.ts';
-import type { AlbumSummaryDto, ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
+import * as albumOrder from '#lib/api/album-order.ts';
+import type { AlbumSummary, ApiSong } from '#lib/api-client.ts';
 import * as libraryFeedModule from '#lib/library-feed.ts';
 import * as overviewShelves from '#lib/library/overview-shelves.ts';
+import { makeLibrary } from '#lib/testing/bench-library.ts';
 
 const SONG_COUNT = 10_000;
 const SHELF_SIZE = 12;
 
-function makeLibrary(count: number): {
-  songs: ApiSong[];
-  albums: AlbumSummaryDto[];
-  playlists: LibraryPlaylist[];
-} {
-  const songs: ApiSong[] = [];
-  const albums: AlbumSummaryDto[] = [];
-  const albumSongIds = new Map<string, number[]>();
-
-  for (let i = 1; i <= count; i++) {
-    const artistIdx = i % 250;
-    const albumIdx = i % 800;
-    const artist =
-      artistIdx % 5 === 0 ? `Artist ${artistIdx};Guest ${artistIdx}` : `Artist ${artistIdx}`;
-    const album = `Album ${albumIdx}`;
-    const key = `/music/Artist ${artistIdx}/${album}`;
-    const played = albumIdx < 120 && i % 4 === 0;
-    songs.push({
-      id: i,
-      fileName: `${i}.flac`,
-      sourcePath: `/src/${i}.flac`,
-      destinationPath: `${key}/${i}.flac`,
-      fileSizeBytes: 30_000_000,
-      durationSeconds: 210,
-      title: `Track ${i}`,
-      artist: `Artist ${artistIdx}`,
-      albumArtist: `Artist ${artistIdx}`,
-      artists: artist,
-      album,
-      year: 2000 + (albumIdx % 26),
-      isBuilt: true,
-      originKind: 'Scanned',
-      enrichmentStatus: 'Matched',
-      acquisitionIntent: albumIdx % 3 === 0 && i % 5 === 0 ? 'AlbumFill' : 'UserRequest',
-      likedAtUtc: i % 10 === 0 ? '2026-01-01T00:00:00Z' : null,
-      lastPlayedAtUtc: played ? '2026-01-15T12:00:00Z' : null,
-      playCount: played ? 2 : 0
-    } as ApiSong);
-
-    let ids = albumSongIds.get(key);
-    if (!ids) {
-      ids = [];
-      albumSongIds.set(key, ids);
-    }
-    ids.push(i);
-  }
-
-  for (const [key, songIds] of albumSongIds) {
-    const first = songs[songIds[0] - 1];
-    albums.push({
-      key,
-      folderKeys: [key],
-      title: first.album ?? 'Album',
-      artist: first.albumArtist ?? 'Artist',
-      year: first.year ?? 2020,
-      trackIds: songIds,
-      trackCount: songIds.length,
-      discCount: 1,
-      byteSize: songIds.length * 30_000_000,
-      durationSeconds: songIds.length * 210,
-      addedAtUtc: '2026-01-01T00:00:00Z',
-      coverSongId: songIds[0]
-    } as unknown as AlbumSummaryDto);
-  }
-
-  const playlists: LibraryPlaylist[] = [
-    {
-      id: 1,
-      name: 'Heavy Rotation',
-      source: null,
-      songIds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-      addedSongIds: [],
-      missingCount: 0,
-      exportToLibrary: false,
-      createdAtUtc: '2026-01-01T00:00:00Z',
-      updatedAtUtc: '2026-01-05T00:00:00Z'
-    }
-  ];
-
-  return { songs, albums, playlists };
-}
-
-const dataset = makeLibrary(SONG_COUNT);
+const dataset = makeLibrary(SONG_COUNT, (i, _artistIdx, albumIdx) => {
+  const played = albumIdx < 120 && i % 4 === 0;
+  return {
+    acquisitionIntent: albumIdx % 3 === 0 && i % 5 === 0 ? 'AlbumFill' : 'UserRequest',
+    lastPlayedAtUtc: played ? '2026-01-15T12:00:00Z' : null,
+    playCount: played ? 2 : 0
+  } as Partial<ApiSong>;
+});
 
 vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
@@ -134,9 +60,7 @@ describe('Overview shelves 10,000-song regression test', () => {
     const buildRecentBaseSpy = vi.spyOn(overviewShelves, 'buildRecentPlayablesBase');
     const buildReverseIdxSpy = vi.spyOn(overviewShelves, 'buildSongToAlbumKeys');
     const buildFeedBaseSpy = vi.spyOn(libraryFeedModule, 'buildLibraryFeedBase');
-    const seededOrderSpy = vi.spyOn(apiClient, 'seededOrder');
-    const sortAlbumsRecencySpy = vi.spyOn(apiClient, 'sortAlbumsByRecency');
-    const topSongsFavSpy = vi.spyOn(apiClient, 'topSongsByRecentlyLiked');
+    const topSongsFavSpy = vi.spyOn(albumOrder, 'topSongsByRecentlyLiked');
 
     const { songsStore } = await import('#lib/stores/songs.svelte.ts');
     const { playlistsStore } = await import('#lib/stores/playlists.svelte.ts');
@@ -148,8 +72,8 @@ describe('Overview shelves 10,000-song regression test', () => {
 
     const seed = 'user-1:2026-06-01';
     let latestFavoriteTracks: ApiSong[] = [];
-    let latestDiscoverAlbums: apiClient.AlbumSummary[] = [];
-    let latestNewToYouAlbums: apiClient.AlbumSummary[] = [];
+    let latestDiscoverAlbums: AlbumSummary[] = [];
+    let latestNewToYouAlbums: AlbumSummary[] = [];
     let latestRecentPlayables: overviewShelves.PlayableCollectionItem[] = [];
     let latestQuickResume: overviewShelves.QuickResumeTile[] = [];
 
@@ -234,8 +158,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     buildRecentBaseSpy.mockClear();
     buildReverseIdxSpy.mockClear();
     buildFeedBaseSpy.mockClear();
-    seededOrderSpy.mockClear();
-    sortAlbumsRecencySpy.mockClear();
     topSongsFavSpy.mockClear();
 
     // 10 heart taps on a standard track (song 1 is not AlbumFill)
@@ -259,8 +181,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     expect(buildRecentBaseSpy).not.toHaveBeenCalled();
     expect(buildReverseIdxSpy).not.toHaveBeenCalled();
     expect(buildFeedBaseSpy).not.toHaveBeenCalled();
-    expect(seededOrderSpy).not.toHaveBeenCalled();
-    expect(sortAlbumsRecencySpy).not.toHaveBeenCalled();
     expect(topSongsFavSpy).not.toHaveBeenCalled();
 
     // 10 track plays on unplayed Discover albums
@@ -283,8 +203,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     expect(buildRecentBaseSpy).not.toHaveBeenCalled();
     expect(buildReverseIdxSpy).not.toHaveBeenCalled();
     expect(buildFeedBaseSpy).not.toHaveBeenCalled();
-    expect(seededOrderSpy).not.toHaveBeenCalled();
-    expect(sortAlbumsRecencySpy).not.toHaveBeenCalled();
     expect(topSongsFavSpy).not.toHaveBeenCalled();
 
     stop();

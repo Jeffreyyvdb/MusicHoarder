@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerSong } from './player.svelte';
+import { FakeAudio, playerSong as librarySong } from '#lib/testing/fake-audio.ts';
 
 const api = vi.hoisted(() => ({
   fetchRadio: vi.fn(async (): Promise<number[]> => []),
@@ -23,65 +23,8 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => ({
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed, songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
-
-class FakeAudio extends EventTarget {
-  static instances: FakeAudio[] = [];
-  src = '';
-  preload = '';
-  volume = 1;
-  defaultPlaybackRate = 1;
-  playbackRate = 1;
-  preservesPitch = true;
-  currentTime = 0;
-  duration = NaN;
-  paused = true;
-  loop = false;
-  seeking = false;
-  readyState = 0;
-  play = vi.fn(async () => {
-    this.paused = false;
-  });
-  pause = vi.fn(() => {
-    this.paused = true;
-  });
-  load = vi.fn();
-  removeAttribute = vi.fn();
-  error: { code: number } | null = null;
-  canPlayType = vi.fn((_type: string) => 'maybe');
-
-  fail(code: number) {
-    this.error = { code };
-    this.dispatchEvent(new Event('error'));
-  }
-
-  playFrom(position: number) {
-    this.readyState = 4;
-    this.currentTime = position;
-    this.dispatchEvent(new Event('playing'));
-    this.dispatchEvent(new Event('timeupdate'));
-  }
-
-  /** The song reaching its end with `loop` set: the element seeks itself back to the start. */
-  loopToStart() {
-    this.currentTime = 0;
-    this.dispatchEvent(new Event('seeking'));
-  }
-
-  constructor() {
-    super();
-    FakeAudio.instances.push(this);
-  }
-}
 
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
-
-const librarySong = (id: number): PlayerSong => ({
-  id,
-  title: `Track ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -104,7 +47,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   vi.resetModules();
-  FakeAudio.instances = [];
+  FakeAudio.instances.length = 0;
   api.fetchRadio.mockReset().mockResolvedValue([]);
   api.reportSongPlayed.mockClear();
   api.resolveCatalogFullSong.mockReset().mockResolvedValue({});

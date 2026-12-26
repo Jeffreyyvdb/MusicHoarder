@@ -58,14 +58,10 @@ type RenderChildren = (renderer: unknown) => void;
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/playlists/42'),
-    data: {
-      user: { id: 'u1', email: 'owner@example.com', role: 'Admin', isAdmin: true, capabilities: [] }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/playlists/42', { ...ADMIN, capabilities: [] }) };
+});
 vi.mock('#lib/stores/downloads.svelte.ts', () => ({
   downloadsStore: {
     get available() {
@@ -91,19 +87,9 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: mockSongsState
 }));
-vi.mock('#lib/stores/playlists.svelte.ts', () => ({
-  playlistsStore: mockPlaylistsState,
-  playlistSongs: (
-    playlist: Pick<LibraryPlaylist, 'songIds'>,
-    songsById: ReadonlyMap<number, ApiSong>
-  ) => {
-    const out: ApiSong[] = [];
-    for (const songId of playlist.songIds) {
-      const song = songsById.get(songId);
-      if (song) out.push(song);
-    }
-    return out;
-  }
+vi.mock('#lib/stores/playlists.svelte.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/stores/playlists.svelte.ts')>()),
+  playlistsStore: mockPlaylistsState
 }));
 vi.mock('#lib/components/ui/row-action-menu/index.ts', () => ({
   RowActionMenuShell: (_renderer: unknown, props?: { groups?: RowAction[][] }) => {
@@ -291,17 +277,6 @@ describe('TrackRowMenu offline guard', () => {
       'Song info',
       'Remove download'
     ]);
-    for (const hidden of [
-      'Add to favourites',
-      'Remove from favourites',
-      'Add to playlist…',
-      'Download',
-      'Share…',
-      'Remove from playlist',
-      'Report wrong download…'
-    ]) {
-      expect(offlineLabels).not.toContain(hidden);
-    }
 
     // Restores immediately when back online.
     offlineStore.disconnect(false);
@@ -439,9 +414,9 @@ describe('TrackPanel offline guard', () => {
     expect(offlineBody).toContain('aria-label="Favourite — Requires connection"');
     expect(offlineBody).toContain('title="Requires connection"');
     expect(offlineBody).toContain('Favourites require a connection');
-    expect(offlineBody).toMatch(
-      /<button\b[^>]*disabled[^>]*aria-label="Favourite — Requires connection"|<button\b[^>]*aria-label="Favourite — Requires connection"[^>]*disabled/
-    );
+    expect(
+      offlineBody.match(/<button\b[^>]*aria-label="Favourite — Requires connection"[^>]*>/)?.[0]
+    ).toMatch(/\sdisabled(?:=|\s|>)/);
     expect(offlineBody).toContain('aria-label="Lyrics — unavailable offline"');
     expect(offlineBody).toContain('aria-label="Video — unavailable offline"');
     expect(offlineBody).not.toContain('No lyrics for this song');
@@ -460,12 +435,16 @@ describe('PlaylistsV2 offline guard', () => {
     offlineStore.disconnect(true);
 
     const offlineBody = render(PlaylistsV2).body;
-    expect(offlineBody).toMatch(
-      /<button\b[^>]*aria-label="Import list — Requires connection"[^>]*title="Requires connection"[^>]*disabled|<button\b[^>]*disabled[^>]*aria-label="Import list — Requires connection"[^>]*title="Requires connection"/
-    );
-    expect(offlineBody).toMatch(
-      /<button\b[^>]*aria-label="New playlist — Requires connection"[^>]*title="Requires connection"[^>]*disabled|<button\b[^>]*disabled[^>]*aria-label="New playlist — Requires connection"[^>]*title="Requires connection"/
-    );
+    const importButton = offlineBody.match(
+      /<button\b[^>]*aria-label="Import list — Requires connection"[^>]*>/
+    )?.[0];
+    expect(importButton).toContain('title="Requires connection"');
+    expect(importButton).toMatch(/\sdisabled(?:=|\s|>)/);
+    const newButton = offlineBody.match(
+      /<button\b[^>]*aria-label="New playlist — Requires connection"[^>]*>/
+    )?.[0];
+    expect(newButton).toContain('title="Requires connection"');
+    expect(newButton).toMatch(/\sdisabled(?:=|\s|>)/);
     expect(offlineBody).toContain('aria-label="New Playlist — Requires connection"');
     expect(offlineBody).toContain('Creating or importing playlists requires a connection.');
 

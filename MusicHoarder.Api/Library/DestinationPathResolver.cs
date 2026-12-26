@@ -21,8 +21,6 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
 
     public string ResolveDirectory(SongMetadata song)
     {
-        ArgumentNullException.ThrowIfNull(song);
-
         var topFolder = IsVariousArtists(song.IsCompilation, song.AlbumArtist)
             ? NormalizeSegment(_compilationFolder, "Various Artists")
             : ResolveAlbumArtistSegment(song.AlbumArtist, song.Artist);
@@ -35,21 +33,9 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
         return Path.Combine(_destinationRoot, topFolder, albumFolder);
     }
 
-    /// <summary>
-    /// Resolves the destination path for a song, deriving the album-IDENTITY folder segments
-    /// (top/album-artist folder + "year - album" folder) from the reconciled
-    /// <paramref name="albumIdentity"/> when one is supplied, and the track-level file name from the
-    /// song. Passing the elected identity is what makes an album's folder DETERMINISTIC across build
-    /// runs: it no longer depends on the individual track's (drifting) album-artist / album / year, so
-    /// every track of one logical album resolves to the same folder regardless of which tracks are in
-    /// the current batch — closing the chicken-and-egg where the reconciliation grouped on a folder path
-    /// that itself depended on the unstable per-song album-artist. With <c>null</c> it reproduces the
-    /// pre-reconciliation per-song routing exactly.
-    /// </summary>
+    /// <inheritdoc/>
     public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity)
     {
-        ArgumentNullException.ThrowIfNull(song);
-
         var title = NormalizeSegment(song.Title, TitleFallback(song));
         var extension = NormalizeExtension(song.Extension);
 
@@ -93,8 +79,6 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
     /// </summary>
     public string ResolveLegacyPath(SongMetadata song)
     {
-        ArgumentNullException.ThrowIfNull(song);
-
         var artist = NormalizeSegment(song.Artist, "Unknown Artist");
         var title = NormalizeSegment(song.Title, "Unknown Title");
         var extension = NormalizeExtension(song.Extension);
@@ -183,7 +167,7 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
             sanitized = fallback;
         }
 
-        return Truncate(sanitized);
+        return sanitized.Truncate(MaxSegmentLength);
     }
 
     private static string NormalizeExtension(string? extension)
@@ -197,16 +181,6 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
         return sanitized.StartsWith('.')
             ? sanitized
             : $".{sanitized}";
-    }
-
-    private static string Truncate(string value)
-    {
-        if (value.Length <= MaxSegmentLength)
-            return value;
-
-        // Never split a surrogate pair: Postgres refuses the lone half, which fails the whole batch.
-        var length = char.IsHighSurrogate(value[MaxSegmentLength - 1]) ? MaxSegmentLength - 1 : MaxSegmentLength;
-        return value[..length];
     }
 
     private static string ResolveAlbumArtistSegment(string? albumArtist, string? trackArtist)

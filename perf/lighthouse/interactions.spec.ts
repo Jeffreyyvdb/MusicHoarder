@@ -36,7 +36,11 @@ test('copy button copies the command', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Copy' }).first().click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).not.toBe('');
+  const command = await page
+    .getByRole('region', { name: /command$/ })
+    .first()
+    .textContent();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
 });
 
 test('Sign in and the footer links navigate without a reload', async ({ page }) => {
@@ -59,5 +63,6 @@ test('analytics records the page view', async ({ page }) => {
   test.skip(!(await page.locator('script[data-website-id]').count()), 'no analytics configured');
   const sent = page.waitForRequest(/\/api\/send$/);
   await page.reload();
-  expect((await sent).postDataJSON().payload.url).toContain('/');
+  const { url } = (await sent).postDataJSON().payload;
+  expect(new URL(url, page.url()).pathname).toBe('/');
 });

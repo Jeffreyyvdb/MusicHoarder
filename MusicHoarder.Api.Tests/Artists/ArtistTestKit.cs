@@ -15,11 +15,6 @@ internal static class ArtistTestKit
 {
     public static Guid Owner => WellKnownUsers.OwnerId;
 
-    public static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     public static MusicEnricherOptions EnricherOptions(Action<MusicEnricherOptions>? configure = null)
     {
         var opts = new MusicEnricherOptions
@@ -62,8 +57,9 @@ internal static class ArtistTestKit
             tracks.Select((t, i) => new DeezerAlbumTrackItem(1, i + 1, t, 200_000, $"{id}-{i + 1}")).ToList());
 
     public static ArtistReleaseQueuer Queuer(
-        MusicHoarderDbContext db, FakeDeezerCatalogService deezer, MusicEnricherOptions? opts = null) =>
-        new(db, deezer, new NoIdentities(), Microsoft.Extensions.Options.Options.Create(opts ?? EnricherOptions()),
+        MusicHoarderDbContext db, IDeezerCatalogService deezer, MusicEnricherOptions? opts = null,
+        IAlbumCompletionIdentityResolver? identities = null) =>
+        new(db, deezer, identities ?? new NoIdentities(), Microsoft.Extensions.Options.Options.Create(opts ?? EnricherOptions()),
             NullLogger<ArtistReleaseQueuer>.Instance);
 
     /// <summary>Spotify is not reachable in tests; every track stays unidentified.</summary>

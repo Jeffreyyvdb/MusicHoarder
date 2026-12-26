@@ -181,7 +181,7 @@ public class OpenAiCompatibleChatClientTests
     {
         var httpClient = new HttpClient(handler);
         return new OpenAiCompatibleChatClient(
-            httpClient, new TestOptionsMonitor(opts), NullLogger<OpenAiCompatibleChatClient>.Instance);
+            httpClient, new MutableOptionsMonitor<QualityGradingOptions>(opts), NullLogger<OpenAiCompatibleChatClient>.Instance);
     }
 
     private static HttpResponseMessage Response(HttpStatusCode status, string body, string? retryAfter = null)
@@ -210,12 +210,5 @@ public class OpenAiCompatibleChatClientTests
                 throw new InvalidOperationException("QueueHttpHandler ran out of queued responses.");
             return _responses.Dequeue();
         }
-    }
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
     }
 }

@@ -7,7 +7,6 @@ import {
   landedCommands,
   commandLanded,
   resolveAdoptQueue,
-  shouldApplySession,
   trimQueue,
   type PendingCommand
 } from './session';
@@ -216,28 +215,6 @@ describe('landedCommands', () => {
     }
     expect(cases).toBe(9111);
     expect(failures.slice(0, 3), `${failures.length} of ${cases} cases`).toEqual([]);
-  });
-});
-
-describe('shouldApplySession', () => {
-  /** Every sequence of up to 4 session events over versions 0-4, each a snapshot or a session event. */
-  it('never applies a session event older than or equal to the one applied, and always applies a snapshot', () => {
-    const failures: string[] = [];
-    for (const seq of allWords(
-      [0, 1, 2, 3, 4].flatMap((v) => [`s${v}`, `n${v}`]),
-      4
-    )) {
-      let last: number | null = null;
-      for (const item of seq) {
-        const kind = item[0] === 's' ? 'snapshot' : 'session';
-        const version = Number(item.slice(1));
-        const applied = shouldApplySession(version, last, kind);
-        const expected = kind === 'snapshot' || last === null || version > last;
-        if (applied !== expected) failures.push(seq.join(','));
-        if (applied) last = version;
-      }
-    }
-    expect(failures.slice(0, 3)).toEqual([]);
   });
 });
 

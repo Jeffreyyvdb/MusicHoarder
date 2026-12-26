@@ -55,11 +55,10 @@
   import { Check, CircleCheck, Copy, Loader2 } from '@lucide/svelte';
 
   type Props = {
-    admin: boolean;
     settingsState: SettingsState;
   };
 
-  const { admin, settingsState }: Props = $props();
+  const { settingsState }: Props = $props();
 
   const formatBytes = (bytes: number) => (bytes > 0 ? formatFileSize(bytes) : '0 B');
 
@@ -69,9 +68,7 @@
     'text-primary relative w-fit cursor-pointer py-2 select-none after:absolute after:inset-x-0 after:-inset-y-[5px]';
 
   // ── section loading state ──────────────────────────────────────────────────────
-  let isLoading = $state(
-    untrack(() => admin && hasUnsettledSourcesEndpoints(settingsState.sources))
-  );
+  let isLoading = $state(untrack(() => hasUnsettledSourcesEndpoints(settingsState.sources)));
 
   // ── soulseek & sync status (admin-only, read-only) ────────────────────────────
   let soulseekStatus = $state<SoulseekStatus | null>(
@@ -310,10 +307,6 @@
   }
 
   $effect(() => {
-    if (!admin) {
-      isLoading = false;
-      return;
-    }
     if (!hasUnsettledSourcesEndpoints(settingsState.sources)) {
       isLoading = false;
       return;
@@ -324,7 +317,7 @@
       isLoading = true;
       try {
         const s = settingsState.sources;
-        const tasks: Promise<unknown>[] = [untrack(() => settingsState.ensureSettings(admin))];
+        const tasks: Promise<unknown>[] = [untrack(() => settingsState.ensureSettings(true))];
         if (!s.spotifyCredentialsLoaded && !s.spotifyCredentialsFailed) {
           tasks.push(loadSpotifyCredentials(isCancelled));
         }
@@ -353,7 +346,7 @@
 
   // Its own effect, not part of the load above: the settings document can arrive later, from the
   // failed-load banner's "Try again".
-  const downloadsEnabled = $derived(admin && (settingsState.settings?.downloads.enabled ?? false));
+  const downloadsEnabled = $derived(settingsState.settings?.downloads.enabled ?? false);
   $effect(() => {
     if (
       downloadsEnabled &&
@@ -547,7 +540,7 @@
         ? 'Reconnect needed'
         : savedCredentials?.hasClientSecret
           ? 'Credentials set'
-          : admin && !spotifyLoaded
+          : !spotifyLoaded
             ? 'Loading…'
             : 'Not configured'
   );
@@ -579,7 +572,7 @@
 
   async function handleRetrySettings() {
     if (settingsState.settingsLoading) return;
-    const settingsTask = settingsState.retrySettings(admin);
+    const settingsTask = settingsState.retrySettings(true);
     const endpointTasks: Promise<unknown>[] = [];
     if (spotifyCredentialsFailed || spotifyStatusFailed) endpointTasks.push(retrySpotify());
     if (soulseekFailed) endpointTasks.push(retrySoulseek());
@@ -720,7 +713,6 @@
           }}
           aria-invalid={spotifyInvalid}
           aria-describedby={joinDescribedBy(spotifySaveErrorId, spotifyErrorId, describedBy)}
-          disabled={!admin}
           class="font-mono"
         />
       {/snippet}
@@ -751,7 +743,6 @@
             }}
             aria-invalid={spotifyInvalid}
             aria-describedby={joinDescribedBy(spotifySaveErrorId, spotifyErrorId, describedBy)}
-            disabled={!admin}
             class="min-w-0 flex-1 font-mono"
           />
           <Button
@@ -806,7 +797,7 @@
     <ActionRow
       label="Save credentials"
       onclick={handleSaveCredentials}
-      disabled={!admin || !drafts.clientId.trim() || !drafts.clientSecret.trim()}
+      disabled={!drafts.clientId.trim() || !drafts.clientSecret.trim()}
       busy={isSaving}
     />
     {#if spotifyReconnect}
@@ -839,9 +830,7 @@
       </AlertDialog.Header>
       <AlertDialog.Footer>
         <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-        <!-- Every Action here closes its dialog before starting its work (the Action would close
-             it after the handler anyway), so a failure's toast never lands under a stale confirm
-             or leaves a purge armed for a second one. -->
+        <!-- Closed before the work starts, so a failure line is not left hidden behind the dialog. -->
         <AlertDialog.Action
           variant="destructive"
           onclick={() => {
@@ -856,84 +845,80 @@
   </AlertDialog.Root>
 
   <!-- Soulseek & sync (read-only status) -->
-  {#if admin}
-    <GroupedList.Section
-      headingLevel={2}
-      header="Soulseek and sync"
-      footer="Read-only: both are configured with server environment variables."
-    >
-      {#if soulseekFailed}
-        <LoadErrorState
-          variant="row"
-          grouped={false}
-          title="Couldn’t load Soulseek status"
-          retryLabel="Try again"
-          retrying={soulseekRetrying}
-          onRetry={retrySoulseek}
-        />
-      {:else}
+  <GroupedList.Section
+    headingLevel={2}
+    header="Soulseek and sync"
+    footer="Read-only: both are configured with server environment variables."
+  >
+    {#if soulseekFailed}
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load Soulseek status"
+        retryLabel="Try again"
+        retrying={soulseekRetrying}
+        onRetry={retrySoulseek}
+      />
+    {:else}
+      <GroupedList.Row
+        label="Soulseek"
+        sublabel={soulseekStatus?.configured
+          ? soulseekStatus.version
+            ? `Version ${soulseekStatus.version}`
+            : undefined
+          : soulseekLoaded && soulseekStatus
+            ? 'Searches the Soulseek network for better-quality copies of your tracks.'
+            : undefined}
+        value={soulseekValue}
+      >
+        {#snippet trailing()}
+          {#if soulseekStatus?.configured && soulseekStatus.connected}
+            <CircleCheck class="text-primary size-5" aria-hidden="true" />
+          {/if}
+        {/snippet}
+      </GroupedList.Row>
+    {/if}
+    {#if syncFailed}
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load library sync status"
+        retryLabel="Try again"
+        retrying={syncRetrying}
+        onRetry={retrySync}
+      />
+    {:else}
+      <GroupedList.Row
+        label="Library sync"
+        sublabel={!syncLoaded || !syncStatus
+          ? undefined
+          : syncStatus.mode === 'Push'
+            ? 'Pushing built tracks to the receiving deployment.'
+            : syncStatus.mode === 'Receive'
+              ? 'Receiving tracks pushed from another deployment.'
+              : 'This deployment neither pushes nor receives.'}
+        value={syncValue}
+      />
+      {#if syncLoaded && syncStatus?.mode === 'Push'}
+        <GroupedList.Row label="Synced" value={syncStatus.outbox.synced.toLocaleString()} />
         <GroupedList.Row
-          label="Soulseek"
-          sublabel={soulseekStatus?.configured
-            ? soulseekStatus.version
-              ? `Version ${soulseekStatus.version}`
-              : undefined
-            : soulseekLoaded && soulseekStatus
-              ? 'Searches the Soulseek network for better-quality copies of your tracks.'
-              : undefined}
-          value={soulseekValue}
-        >
-          {#snippet trailing()}
-            {#if soulseekStatus?.configured && soulseekStatus.connected}
-              <CircleCheck class="text-primary size-5" aria-hidden="true" />
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
-      {/if}
-      {#if syncFailed}
-        <LoadErrorState
-          variant="row"
-          grouped={false}
-          title="Couldn’t load library sync status"
-          retryLabel="Try again"
-          retrying={syncRetrying}
-          onRetry={retrySync}
+          label="Pending"
+          value={(syncStatus.outbox.pending + syncStatus.outbox.uploading).toLocaleString()}
         />
-      {:else}
+        <GroupedList.Row label="Failed" value={syncStatus.outbox.failed.toLocaleString()} />
         <GroupedList.Row
-          label="Library sync"
-          sublabel={!syncLoaded || !syncStatus
-            ? undefined
-            : syncStatus.mode === 'Push'
-              ? 'Pushing built tracks to the receiving deployment.'
-              : syncStatus.mode === 'Receive'
-                ? 'Receiving tracks pushed from another deployment.'
-                : 'This deployment neither pushes nor receives.'}
-          value={syncValue}
+          label="Remote better"
+          value={syncStatus.outbox.skippedRemoteBetter.toLocaleString()}
         />
-        {#if syncLoaded && syncStatus?.mode === 'Push'}
-          <GroupedList.Row label="Synced" value={syncStatus.outbox.synced.toLocaleString()} />
-          <GroupedList.Row
-            label="Pending"
-            value={(syncStatus.outbox.pending + syncStatus.outbox.uploading).toLocaleString()}
-          />
-          <GroupedList.Row label="Failed" value={syncStatus.outbox.failed.toLocaleString()} />
-          <GroupedList.Row
-            label="Remote better"
-            value={syncStatus.outbox.skippedRemoteBetter.toLocaleString()}
-          />
-        {/if}
       {/if}
-    </GroupedList.Section>
-  {/if}
+    {/if}
+  </GroupedList.Section>
 
   <!-- YouTube cookies for yt-dlp: an instance-wide credential, so admin-only. -->
-  {#if admin}
-    <YouTubeCookiesCard />
-  {/if}
+  <YouTubeCookiesCard />
 
   <!-- Download staging (admin-only housekeeping) -->
-  {#if admin && settingsState.settings?.downloads.enabled}
+  {#if settingsState.settings?.downloads.enabled}
     {#snippet stagingFooter()}
       <div class="flex flex-col gap-2">
         {#if stagedToggleError}

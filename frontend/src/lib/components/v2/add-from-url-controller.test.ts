@@ -14,16 +14,6 @@ import {
   type ImportError
 } from './add-from-url-controller.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeTrack(overrides: Partial<ImportResolveResult> = {}): ImportResolveResult {
   return {
     source: 'spotify',
@@ -185,7 +175,7 @@ function createHarness(overrides: Partial<AddFromUrlControllerDeps> = {}) {
 
 describe('createAddFromUrlController', () => {
   it('discards a stale resolve response after closing the sheet', async () => {
-    const req = deferred<ImportResolveResult>();
+    const req = Promise.withResolvers<ImportResolveResult>();
     const { state, controller, mocks } = createHarness();
     mocks.resolveImportUrl.mockReturnValueOnce(req.promise);
 
@@ -210,7 +200,7 @@ describe('createAddFromUrlController', () => {
   });
 
   it('discards stale playlist fallback and inner errors when closed during resolve', async () => {
-    const importReq = deferred<ImportResolveResult>();
+    const importReq = Promise.withResolvers<ImportResolveResult>();
     const { state, controller, mocks } = createHarness();
     mocks.resolveImportUrl.mockReturnValueOnce(importReq.promise);
 
@@ -227,7 +217,7 @@ describe('createAddFromUrlController', () => {
     expect(state.error).toBeNull();
 
     // Now test closing during the second await (resolveDiscoverUrl).
-    const discoverReq = deferred<DiscoverResolveResult>();
+    const discoverReq = Promise.withResolvers<DiscoverResolveResult>();
     mocks.resolveImportUrl.mockRejectedValueOnce(
       new ApiError('Playlist link', 'playlist_link', 400)
     );
@@ -248,8 +238,8 @@ describe('createAddFromUrlController', () => {
   });
 
   it('keeps the newer request state when reopened with a new URL before the old resolve settles', async () => {
-    const firstReq = deferred<ImportResolveResult>();
-    const secondReq = deferred<ImportResolveResult>();
+    const firstReq = Promise.withResolvers<ImportResolveResult>();
+    const secondReq = Promise.withResolvers<ImportResolveResult>();
     const { state, controller, mocks } = createHarness();
     mocks.resolveImportUrl
       .mockReturnValueOnce(firstReq.promise)
@@ -291,7 +281,7 @@ describe('createAddFromUrlController', () => {
   });
 
   it('suppresses stale onSubscribe UI mutations and callback while still notifying wishlist activity', async () => {
-    const subReq = deferred<AddWishlistSourceResult>();
+    const subReq = Promise.withResolvers<AddWishlistSourceResult>();
     const { state, controller, mocks } = createHarness();
     mocks.subscribeToResolvedPlaylist.mockReturnValueOnce(subReq.promise);
 
@@ -318,7 +308,7 @@ describe('createAddFromUrlController', () => {
   });
 
   it('suppresses stale onConfirm state writes while still notifying wishlist activity', async () => {
-    const importReq = deferred<ImportTrackResult>();
+    const importReq = Promise.withResolvers<ImportTrackResult>();
     const { state, controller, mocks } = createHarness();
     mocks.importTrack.mockReturnValueOnce(importReq.promise);
 
@@ -357,8 +347,8 @@ describe('createAddFromUrlController', () => {
   });
 
   it('suppresses stale onSubscribe and onConfirm errors without clobbering active spinners', async () => {
-    const subReq = deferred<AddWishlistSourceResult>();
-    const resolveReq = deferred<ImportResolveResult>();
+    const subReq = Promise.withResolvers<AddWishlistSourceResult>();
+    const resolveReq = Promise.withResolvers<ImportResolveResult>();
     const { state, controller, mocks } = createHarness();
     mocks.subscribeToResolvedPlaylist.mockReturnValueOnce(subReq.promise);
     mocks.resolveImportUrl.mockReturnValueOnce(resolveReq.promise);
@@ -383,7 +373,7 @@ describe('createAddFromUrlController', () => {
   });
 
   it('deduplicates concurrent fetchSettings calls and caches responses arriving after close', async () => {
-    const settingsReq = deferred<Pick<SettingsResponse, 'downloads'>>();
+    const settingsReq = Promise.withResolvers<Pick<SettingsResponse, 'downloads'>>();
     const { state, controller, mocks } = createHarness();
     mocks.fetchSettings.mockReturnValueOnce(settingsReq.promise);
 

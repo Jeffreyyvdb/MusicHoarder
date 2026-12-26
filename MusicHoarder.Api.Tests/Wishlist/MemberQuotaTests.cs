@@ -34,7 +34,7 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task A_member_at_their_request_limit_is_refused_a_new_track_with_a_problem_naming_the_limit()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.WishlistItems.AddRange(Item(Member, "a"), Item(Member, "b", WishlistItemStatus.Downloading));
         await db.SaveChangesAsync();
 
@@ -51,7 +51,7 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task A_member_at_their_limit_may_ask_again_for_a_track_already_waiting()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.WishlistItems.Add(Item(Member, "a", deezerId: "3135556"));
         await db.SaveChangesAsync();
 
@@ -63,7 +63,7 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task An_admin_past_the_member_limit_still_adds_tracks()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.WishlistItems.AddRange(Item(WellKnownUsers.OwnerId, "a"), Item(WellKnownUsers.OwnerId, "b"));
         await db.SaveChangesAsync();
 
@@ -76,13 +76,13 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task Retrying_a_failed_request_at_the_limit_is_refused_and_leaves_it_failed()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var parked = Item(Member, "gone", WishlistItemStatus.NotFound);
         db.WishlistItems.AddRange(Item(Member, "a"), parked);
         await db.SaveChangesAsync();
 
         var result = await WishlistEndpoints.RetryItem(
-            parked.Id, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 1), default);
+            parked.Id, null, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 1), default);
 
         Assert.Equal(MemberQuotas.RequestQuotaExceeded, Assert.IsType<ProblemHttpResult>(result).ProblemDetails.Extensions["errorCode"]);
         Assert.Equal(WishlistItemStatus.NotFound, (await db.WishlistItems.SingleAsync(w => w.Id == parked.Id)).Status);
@@ -91,13 +91,13 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task A_member_cannot_retry_a_request_while_it_downloads_so_it_cannot_be_removed_mid_download()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var downloading = Item(Member, "downloading", WishlistItemStatus.Downloading);
         db.WishlistItems.Add(downloading);
         await db.SaveChangesAsync();
 
         var result = await WishlistEndpoints.RetryItem(
-            downloading.Id, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 0), default);
+            downloading.Id, null, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 0), default);
 
         Assert.Equal(WishlistEndpoints.ItemDownloadingCode, Assert.IsType<ProblemHttpResult>(result).ProblemDetails.Extensions["errorCode"]);
         Assert.Equal(WishlistItemStatus.Downloading, (await db.WishlistItems.SingleAsync(w => w.Id == downloading.Id)).Status);
@@ -106,7 +106,7 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task Importing_again_a_track_a_member_is_downloading_leaves_its_download_alone()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var downloading = Item(Member, "downloading", WishlistItemStatus.Downloading, deezerId: "3135556");
         db.WishlistItems.Add(downloading);
         await db.SaveChangesAsync();
@@ -119,7 +119,7 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task Get_discography_queues_what_the_quota_has_room_for_and_reports_the_rest()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         var stale = Item(Member, "Intro", WishlistItemStatus.NotFound);
         stale.Origin = WishlistItemOrigin.ArtistRequest;
         stale.Album = "Discovery";
@@ -160,7 +160,7 @@ public sealed class MemberQuotaTests
 
         async Task Acquire(string id)
         {
-            await using var db = SharedContext(name);
+            await using var db = NewContext(name);
             await ArtistDiscographyEndpoints.Acquire(
                 new ArtistDiscographyEndpoints.AcquireRequest("Daft Punk", [new(id, [id], "album")]),
                 ArtistTestKit.Queuer(db, deezer, options), db, new TestCurrentUserAccessor(MemberUser), new JobManager(),
@@ -169,14 +169,14 @@ public sealed class MemberQuotaTests
 
         await Task.WhenAll(Task.Run(() => Acquire("a")), Task.Run(() => Acquire("b")));
 
-        await using var check = SharedContext(name);
+        await using var check = NewContext(name);
         Assert.Equal(2, await check.WishlistItems.IgnoreQueryFilters().CountAsync());
     }
 
     [Fact]
     public async Task The_library_owner_is_never_limited_on_a_request_whatever_their_role()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.WishlistItems.AddRange(Item(WellKnownUsers.OwnerId, "a"), Item(WellKnownUsers.OwnerId, "b"));
         await db.SaveChangesAsync();
         var libraryOwner = new CurrentUser(
@@ -190,7 +190,7 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task A_followed_release_queued_in_part_keeps_its_track_limit_after_the_member_removes_finished_requests()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
         var follow = new FollowedArtist
         {
@@ -234,7 +234,7 @@ public sealed class MemberQuotaTests
     public async Task Two_follows_at_once_one_short_of_the_members_limit_follow_only_one_artist()
     {
         var name = Guid.NewGuid().ToString("N");
-        await using (var seed = SharedContext(name))
+        await using (var seed = NewContext(name))
         {
             seed.FollowedArtists.Add(new FollowedArtist
             {
@@ -256,7 +256,7 @@ public sealed class MemberQuotaTests
 
         async Task<IResult> Follow(string id)
         {
-            await using var db = SharedContext(name);
+            await using var db = NewContext(name);
             var monitor = new ArtistMonitorSweep(
                 db, deezer, ArtistTestKit.Queuer(db, deezer, options.Value), new ArtistTestKit.RecordingNotifier(),
                 options, NullLogger<ArtistMonitorSweep>.Instance);
@@ -272,14 +272,14 @@ public sealed class MemberQuotaTests
         var results = await Task.WhenAll(Task.Run(() => Follow("1")), Task.Run(() => Follow("2")));
 
         Assert.Single(results.OfType<ProblemHttpResult>());
-        await using var check = SharedContext(name);
+        await using var check = NewContext(name);
         Assert.Equal(2, await check.FollowedArtists.IgnoreQueryFilters().CountAsync());
     }
 
     [Fact]
     public async Task A_member_at_their_follow_limit_is_refused_another_artist()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.FollowedArtists.Add(new FollowedArtist
         {
             OwnerUserId = Member, DeezerArtistId = "27", Name = "Daft Punk", ArtistKey = "daft punk", FollowedAtUtc = Now,
@@ -301,7 +301,7 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task A_new_release_past_a_members_quota_is_queued_in_part_and_finished_once_requests_have_downloaded()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
         var follow = new FollowedArtist
         {
@@ -339,7 +339,7 @@ public sealed class MemberQuotaTests
     [Fact]
     public async Task Quotas_never_apply_to_an_exempt_holder_or_a_limit_of_zero()
     {
-        await using var db = ArtistTestKit.NewContext();
+        await using var db = TestDb.NewContext();
         db.WishlistItems.AddRange(Item(Member, "a"), Item(Member, "b"));
         await db.SaveChangesAsync();
         var tight = new MusicEnricherOptions { MemberMaxOutstandingRequests = 1, MemberMaxDownloadsPerDay = 1, MemberMaxFollowedArtists = 1 };
@@ -487,7 +487,7 @@ public sealed class MemberQuotaTests
     {
         var name = Guid.NewGuid().ToString("N");
         var item = Item(Member, "deleted-mid-flight", WishlistItemStatus.NotFound);
-        await using (var seed = SharedContext(name))
+        await using (var seed = NewContext(name))
         {
             seed.WishlistItems.Add(item);
             await seed.SaveChangesAsync();
@@ -495,16 +495,16 @@ public sealed class MemberQuotaTests
 
         // Hold the member's admission gate so we can delete the item after RetryItem reads it and
         // before ReloadAsync runs inside AdmitRequestsAsync.
-        await using var gateDb = SharedContext(name);
+        await using var gateDb = NewContext(name);
         using var gate = await MemberQuotas.AdmitRequestsAsync(
             gateDb, Limits(requests: 2).Value, new QuotaHolder(Member, Exempt: false), default);
 
-        await using var handlerDb = SharedContext(name);
-        var retryTask = WishlistEndpoints.RetryItem(item.Id, handlerDb, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 2), default);
+        await using var handlerDb = NewContext(name);
+        var retryTask = WishlistEndpoints.RetryItem(item.Id, null, handlerDb, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 2), default);
 
-        // Give RetryItem time to read the row and park on the admission lock, then delete the row.
-        await Task.Delay(50);
-        await using (var deleter = SharedContext(name))
+        // RetryItem has read the row and now waits on the held gate, so delete the row under it.
+        Assert.False(retryTask.IsCompleted);
+        await using (var deleter = NewContext(name))
         {
             deleter.WishlistItems.Remove(await deleter.WishlistItems.SingleAsync(w => w.Id == item.Id));
             await deleter.SaveChangesAsync();
@@ -561,9 +561,6 @@ public sealed class MemberQuotaTests
             default);
     }
 
-    private static MusicHoarderDbContext SharedContext(string name) =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(name).Options);
-
     private static Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> Limits(int requests) =>
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MemberMaxOutstandingRequests = requests });
 
@@ -579,17 +576,8 @@ public sealed class MemberQuotaTests
             UpdatedAtUtc = Now,
         };
 
-    private static SongMetadata Song(Guid owner, string title, DateTime indexedAt) => new()
-    {
-        OwnerUserId = owner,
-        SourcePath = $"/content/{title}.opus",
-        FileName = $"{title}.opus",
-        Extension = ".opus",
-        FileSizeBytes = 1,
-        LastModifiedUtc = indexedAt,
-        IndexedAtUtc = indexedAt,
-        Title = title,
-    };
+    private static SongMetadata Song(Guid owner, string title, DateTime indexedAt) =>
+        TestSongs.New($"/content/{title}.opus", title, owner: owner, at: indexedAt);
 
     private static T Value<T>(IResult result) =>
         System.Text.Json.JsonSerializer.Deserialize<T>(

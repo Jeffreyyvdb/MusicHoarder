@@ -4,13 +4,6 @@ import {
   signalAccountPasskeys,
   type PasskeySignalInfo
 } from '#lib/webauthn-client.ts';
-import {
-  loginWithPasskey,
-  PasskeyRefusedError,
-  requestMagicLink,
-  UnknownPasskeyError,
-  type RequestLinkResult
-} from '#lib/auth/login-client.ts';
 import type {
   BackgroundJobDetail,
   BackgroundJobId,
@@ -22,11 +15,8 @@ import {
   coverUrlForSong,
   getSongCoverUrl,
   getSongStreamUrl,
-  getSongVideoStreamUrl,
-  isOwnCoverUrl,
   toPlayerSong
 } from '#lib/media-urls.ts';
-import { fetchChatShareContext } from '#lib/share-client.ts';
 import { API_PREFIX } from '#lib/library-requests.ts';
 import { isRefusal } from '#lib/refusal.ts';
 import type { LyricsProvenance, LyricsSyncStatus } from '#lib/types.ts';
@@ -34,96 +24,52 @@ import {
   apiFetch,
   ApiError,
   isPermissionError,
-  knownErrorMessage,
   nextStreamBackoff,
   PLAYBACK_STREAM_MAX_BACKOFF_MS,
-  PLAYBACK_STREAM_MIN_BACKOFF_MS,
   requestJson,
   requestVoid,
-  throwIfFailed,
-  type ApiErrorDiagnostics,
-  type ReconnectingEventSourceOptions,
-  type Revalidated
+  throwIfFailed
 } from '#lib/api/core.ts';
 import { fetchCurrentUser, type AuthMe, type AuthRole } from '#lib/api/auth.ts';
 import {
-  CHAT_STREAM_URL,
-  fetchChatConversations,
-  markChatRead,
   openChatStream,
   type ChatConversation,
   type ChatDraft,
   type ChatLink,
   type ChatMessage,
-  type ChatMessageKind,
   type ChatMessagePage,
   type ChatPerson,
-  type ChatShare,
-  type ChatStreamHandlers
+  type ChatShare
 } from '#lib/api/chat.ts';
 import {
-  cancelJob,
-  fetchInboxDecisionCounts,
-  fetchInboxNameCounts,
-  fetchLibraryAvailability,
-  fetchOverview,
-  fetchQualityProgress,
-  fetchStorageUsage,
   openProgressStream,
-  pauseStep,
-  refreshStorageUsage,
-  resumeStep,
   type ApiOverview,
   type ApiOverviewActivity,
-  type ApiOverviewEnrichment,
-  type ApiOverviewScan,
-  type InboxDecisionCounts,
-  type InboxNameCounts,
   type LibraryAvailability,
-  type PipelineStep,
   type ProgressSnapshot,
   type QualityProgress,
-  type StepSnapshot,
-  type StorageBucket,
   type StorageCategoryKey,
   type StorageOriginKey,
   type StorageRoot,
-  type StorageUsageResponse,
   type StorageUsageSnapshot,
   type StorageVolume
 } from '#lib/api/overview.ts';
 import {
-  fetchPlayback,
   openPlaybackStream,
   playbackStreamUrl,
-  reportPlaybackState,
-  sendPlaybackCommand,
-  type PlaybackStreamDevice,
   type PlaybackStreamHandlers
 } from '#lib/api/playback-sync.ts';
 import {
-  addPlaylistSongs,
-  createPlaylist,
-  deletePlaylist,
-  fetchPlaylists,
-  importPlaylist,
-  removePlaylistSong,
-  reorderPlaylistSongs,
-  updatePlaylist,
   type LibraryPlaylist,
   type PlaylistImportMatchedTrack,
   type PlaylistImportMatchReason,
-  type PlaylistImportOptions,
   type PlaylistImportPreview,
   type PlaylistImportResult,
-  type PlaylistImportUnmatchedEntry,
   type PlaylistSource,
   type PlaylistSourceType,
-  type PlaylistSongsResult,
-  type PlaylistsResponse
+  type PlaylistSongsResult
 } from '#lib/api/playlists.ts';
 import {
-  fetchPushConfig,
   removePushDevice,
   removePushSubscription,
   savePushDevice,
@@ -134,14 +80,9 @@ import {
 } from '#lib/api/push.ts';
 import {
   fetchSettings,
-  type SettingsDownloadsView,
   type SettingsLyricsTranscriptionView,
-  type SettingsLyricsTranslationView,
-  type SettingsPathsView,
   type SettingsProvidersView,
-  type SettingsQualityGradingView,
-  type SettingsResponse,
-  type SettingsSpotifyView
+  type SettingsResponse
 } from '#lib/api/settings.ts';
 import {
   albumKeyForSong,
@@ -154,12 +95,9 @@ import {
   fetchAlbumsIfChanged,
   fetchSongsIfChanged,
   formatEnrichmentStatusLabel,
-  hasMusicVideo,
   hydrateAlbums,
-  isAddedByLink,
   isLocalFile,
   isSpotifyLiked,
-  likeSong,
   awaitsReview,
   mapEnrichmentStatus,
   resetFolderCovers,
@@ -171,20 +109,13 @@ import {
   songLikedTime,
   sortAlbumsByLastPlayed,
   spotifyAddedTime,
-  unlikeSong,
-  UNKNOWN_GROUP,
-  type AlbumQuery,
   type AlbumSummary,
   type AlbumSummaryDto,
   type ApiSong,
   type Grantor,
   type GroupSummary,
   type NormalizedEnrichmentStatus,
-  type OriginalTags,
-  type ReleaseClassification,
   type ReviewQueueSong,
-  type SongAcquisitionIntent,
-  type SongOriginKind,
   type SongOriginSource,
   type SongsResponse
 } from '#lib/api/songs.ts';
@@ -192,168 +123,93 @@ import type { AlbumLinkStatus } from '#lib/api/album-status.ts';
 import { fetchLatestVersion, getVersion, type LatestVersionInfo } from '#lib/api/version.ts';
 
 export {
-  addPlaylistSongs,
   albumKeyForSong,
   ApiError,
   artistLabelForSong,
   buildArtistGroups,
-  cancelJob,
   catalogFullUrl,
-  CHAT_STREAM_URL,
   coverThumbUrl,
   coverUrlForSong,
-  createPlaylist,
   currentGrantors,
-  deletePlaylist,
   discreteArtistsForSong,
   electFolderCovers,
   fetchAlbums,
   fetchAlbumsIfChanged,
-  fetchChatConversations,
-  fetchChatShareContext,
   fetchCurrentUser,
-  fetchInboxDecisionCounts,
-  fetchInboxNameCounts,
   fetchLatestVersion,
-  fetchLibraryAvailability,
-  fetchOverview,
-  fetchPlayback,
-  fetchPlaylists,
-  fetchPushConfig,
-  fetchQualityProgress,
   fetchSettings,
   fetchSongsIfChanged,
-  fetchStorageUsage,
   formatEnrichmentStatusLabel,
   getSongCoverUrl,
   getSongStreamUrl,
-  getSongVideoStreamUrl,
   getVersion,
-  hasMusicVideo,
   hydrateAlbums,
-  importPlaylist,
-  isAddedByLink,
   isLocalFile,
-  isOwnCoverUrl,
   isPermissionError,
   isSpotifyLiked,
-  knownErrorMessage,
-  likeSong,
-  loginWithPasskey,
   awaitsReview,
   mapEnrichmentStatus,
-  markChatRead,
   nextStreamBackoff,
   openChatStream,
   openPlaybackStream,
   openProgressStream,
-  PasskeyRefusedError,
-  pauseStep,
   PLAYBACK_STREAM_MAX_BACKOFF_MS,
-  PLAYBACK_STREAM_MIN_BACKOFF_MS,
   playbackStreamUrl,
-  refreshStorageUsage,
-  removePlaylistSong,
   removePushDevice,
   removePushSubscription,
-  reorderPlaylistSongs,
-  reportPlaybackState,
-  requestMagicLink,
   resetFolderCovers,
   resetGrantors,
-  resumeStep,
   rowCoverFallbackForSong,
   rowCoverUrlForSong,
   savePushDevice,
   savePushSubscription,
-  sendPlaybackCommand,
   songAddedIso,
   songAddedTime,
   songLikedTime,
   sortAlbumsByLastPlayed,
   spotifyAddedTime,
   toPlayerSong,
-  UNKNOWN_GROUP,
-  UnknownPasskeyError,
-  unlikeSong,
-  updatePlaylist,
-  type AlbumQuery,
   type AlbumSummary,
   type AlbumSummaryDto,
-  type ApiErrorDiagnostics,
   type ApiOverview,
   type ApiOverviewActivity,
-  type ApiOverviewEnrichment,
-  type ApiOverviewScan,
   type ApiSong,
-  type AuthMe,
-  type AuthRole,
   type ChatConversation,
-  type ChatDraft,
   type ChatLink,
   type ChatMessage,
-  type ChatMessageKind,
-  type ChatMessagePage,
   type ChatPerson,
   type ChatShare,
-  type ChatStreamHandlers,
   type Grantor,
   type GroupSummary,
-  type InboxDecisionCounts,
-  type InboxNameCounts,
   type LatestVersionInfo,
   type LibraryAvailability,
   type LibraryPlaylist,
   type NormalizedEnrichmentStatus,
-  type OriginalTags,
-  type PipelineStep,
-  type PlaybackStreamDevice,
   type PlaybackStreamHandlers,
   type PlaylistImportMatchedTrack,
   type PlaylistImportMatchReason,
-  type PlaylistImportOptions,
   type PlaylistImportPreview,
   type PlaylistImportResult,
-  type PlaylistImportUnmatchedEntry,
   type PlaylistSongsResult,
   type PlaylistSource,
   type PlaylistSourceType,
-  type PlaylistsResponse,
   type ProgressSnapshot,
   type AppAlertCategory,
   type PushConfig,
   type PushDevice,
   type QualityProgress,
-  type ReconnectingEventSourceOptions,
-  type ReleaseClassification,
-  type RequestLinkResult,
-  type Revalidated,
   type ReviewQueueSong,
-  type SettingsDownloadsView,
   type SettingsLyricsTranscriptionView,
-  type SettingsLyricsTranslationView,
-  type SettingsPathsView,
-  type SettingsProvidersView,
-  type SettingsQualityGradingView,
   type SettingsResponse,
-  type SettingsSpotifyView,
-  type SongAcquisitionIntent,
-  type SongOriginKind,
   type SongOriginSource,
-  type StepSnapshot,
-  type StorageBucket,
   type StorageCategoryKey,
   type StorageOriginKey,
   type StorageRoot,
-  type StorageUsageResponse,
   type StorageUsageSnapshot,
   type StorageVolume
 };
 
 export {
-  ALBUM_SORT_OPTIONS,
-  baseSongLikedAt,
-  isAlbumSortKey,
   seededOrder,
   sortAlbums,
   sortAlbumsByRecency,
@@ -362,17 +218,8 @@ export {
   topSongsByRecentlyLiked,
   type AlbumSortKey
 } from '#lib/api/album-order.ts';
-export {
-  fetchAlbumCanonicalStatuses,
-  type AlbumLinkStatus,
-  type AlbumStatusInfo
-} from '#lib/api/album-status.ts';
-export {
-  chunkArtistNames,
-  fetchArtistImages,
-  getArtistImageUrl,
-  type ArtistPortrait
-} from '#lib/api/artist-images.ts';
+export { type AlbumLinkStatus, type AlbumStatusInfo } from '#lib/api/album-status.ts';
+export { chunkArtistNames, getArtistImageUrl } from '#lib/api/artist-images.ts';
 export { triggerEnrichmentScan, type EnrichmentTriggerResult } from '#lib/api/enrichment.ts';
 
 export interface ApiStats {
@@ -619,8 +466,6 @@ export interface AlbumSource {
   inWinningCluster: boolean;
 }
 
-/** Whether an album is matched to a provider album, only in the local library, or not yet checked. */
-
 /** The reconciled canonical tracklist for an album plus how much of it the user owns. */
 export interface AlbumTracklist {
   artist: string | null;
@@ -717,9 +562,6 @@ export interface AlbumTimelineApiEvent {
   /** Rollup counts: e.g. tracks matched / total tracks in the album. */
   matchedCount?: number | null;
   totalCount?: number | null;
-  /** Rollup span — first/last underlying per-track timestamp. */
-  firstAtUtc?: string | null;
-  lastAtUtc?: string | null;
 }
 
 export interface AlbumTimelineResponse {
@@ -777,7 +619,6 @@ export interface ProvenanceFill {
   /** The album completion was filling in (can differ from the album the tracks ended up under). */
   album?: string | null;
   artist?: string | null;
-  queuedAtUtc?: string | null;
   seeds: ProvenanceSeed[];
   /** Every seed found; `seeds` holds the first few. */
   seedCount: number;
@@ -822,7 +663,6 @@ export interface AlbumQualityGradeView {
   ownedTrackCount?: number;
   canonicalTrackCount?: number;
   gradedAtUtc?: string;
-  historyCount?: number;
 }
 
 /** One graded album row for the album-quality workbench. */
@@ -848,7 +688,6 @@ export interface AlbumQualityOverview {
   gradeableTotal: number;
   coverage: number;
   library: QualityRollupView;
-  wrongCount: number;
   outdatedCount: number;
   worstOffenders: AlbumQualityRow[];
 }
@@ -917,7 +756,6 @@ export interface ExplicitVersionSearch {
     | 'needsLosslessProvider'
     | 'kept';
   detail?: string | null;
-  triedAtUtc?: string | null;
 }
 
 export interface CleanEditItem {
@@ -934,7 +772,6 @@ export interface CleanEditItem {
   /** Absent when automatic replacement is switched off and no search or keep state applies. */
   explicitVersion?: ExplicitVersionSearch | null;
   kept?: boolean;
-  keptAtUtc?: string | null;
   canRetry?: boolean;
   extension?: string | null;
 }
@@ -956,7 +793,6 @@ export interface CleanEditList {
 export interface SetCleanEditKeptResponse {
   songId: number;
   kept: boolean;
-  keptAtUtc?: string | null;
   explicitVersion?: ExplicitVersionSearch | null;
   canRetry: boolean;
 }
@@ -978,7 +814,6 @@ export interface CleanEditProgress {
   current?: string | null;
   stoppedReason?: string | null;
   startedAtUtc?: string | null;
-  completedAtUtc?: string | null;
 }
 
 export async function fetchCleanEdits(
@@ -1305,26 +1140,8 @@ export async function purgeAll(): Promise<PurgeStartResult> {
   return startPurge('/api/enrichment/purge-all', 'all');
 }
 
-function toPurgeSnapshot(body: Record<string, unknown>): PurgeSnapshot {
-  return {
-    status: (body.status as PurgeStatus) ?? 'idle',
-    mode: (body.mode as PurgeMode | null) ?? null,
-    jobId: (body.jobId as string | null) ?? null,
-    startedAt: (body.startedAt as string | null) ?? null,
-    completedAt: (body.completedAt as string | null) ?? null,
-    songsTotal: Number(body.songsTotal ?? 0),
-    songsProcessed: Number(body.songsProcessed ?? 0),
-    filesTotal: Number(body.filesTotal ?? 0),
-    filesDeleted: Number(body.filesDeleted ?? 0),
-    filesFailed: Number(body.filesFailed ?? 0),
-    spotifyMatchesCleared: Number(body.spotifyMatchesCleared ?? 0),
-    error: (body.error as string | null) ?? null
-  };
-}
-
 export async function fetchPurgeStatus(): Promise<PurgeSnapshot> {
-  const body = await requestJson<Record<string, unknown>>('/api/enrichment/purge-status');
-  return toPurgeSnapshot(body);
+  return requestJson<PurgeSnapshot>('/api/enrichment/purge-status');
 }
 
 // ── Staged-source release ────────────────────────────────────────────────────
@@ -1366,15 +1183,7 @@ export type StagedSourceReleaseStartResult =
   | { ok: false; status: number; message: string };
 
 export async function fetchStagedSourcePreview(): Promise<StagedSourceReleasePreview> {
-  const body = await requestJson<Record<string, unknown>>('/api/enrichment/staged-sources/preview');
-  return {
-    eligible: Number(body.eligible ?? 0),
-    eligibleBytes: Number(body.eligibleBytes ?? 0),
-    released: Number(body.released ?? 0),
-    releasedBytes: Number(body.releasedBytes ?? 0),
-    graceMinutes: Number(body.graceMinutes ?? 0),
-    unavailableReason: (body.unavailableReason as string | null) ?? null
-  };
+  return requestJson<StagedSourceReleasePreview>('/api/enrichment/staged-sources/preview');
 }
 
 export async function startStagedSourceRelease(): Promise<StagedSourceReleaseStartResult> {
@@ -1393,27 +1202,8 @@ export async function startStagedSourceRelease(): Promise<StagedSourceReleaseSta
   };
 }
 
-function toStagedSourceReleaseSnapshot(body: Record<string, unknown>): StagedSourceReleaseSnapshot {
-  return {
-    status: (body.status as StagedSourceReleaseStatus) ?? 'idle',
-    mode: (body.mode as 'sweep' | 'manual' | null) ?? null,
-    jobId: (body.jobId as string | null) ?? null,
-    startedAt: (body.startedAt as string | null) ?? null,
-    completedAt: (body.completedAt as string | null) ?? null,
-    candidates: Number(body.candidates ?? 0),
-    released: Number(body.released ?? 0),
-    alreadyMissing: Number(body.alreadyMissing ?? 0),
-    skippedVerification: Number(body.skippedVerification ?? 0),
-    raced: Number(body.raced ?? 0),
-    failed: Number(body.failed ?? 0),
-    bytesReclaimed: Number(body.bytesReclaimed ?? 0),
-    error: (body.error as string | null) ?? null
-  };
-}
-
 export async function fetchStagedSourceStatus(): Promise<StagedSourceReleaseSnapshot> {
-  const body = await requestJson<Record<string, unknown>>('/api/enrichment/staged-sources/status');
-  return toStagedSourceReleaseSnapshot(body);
+  return requestJson<StagedSourceReleaseSnapshot>('/api/enrichment/staged-sources/status');
 }
 
 export interface ResetEnrichmentResponse {
@@ -1421,7 +1211,6 @@ export interface ResetEnrichmentResponse {
   fileName: string;
   enrichmentStatus: number;
   libraryBuildStatus: number;
-  restoredOriginalMetadata: boolean;
   message: string;
 }
 
@@ -1440,7 +1229,6 @@ export async function resetSongEnrichment(
 export interface ResetEnrichmentBatchResponse {
   resetCount: number;
   target: string;
-  restoredOriginalMetadata: boolean;
   message: string;
 }
 
@@ -1459,7 +1247,6 @@ export interface StuckCounts {
   quarantined: number;
   failedEnrichment: number;
   needsReview: number;
-  staleRunning: number;
   total: number;
 }
 
@@ -1557,7 +1344,6 @@ export interface TrackLyricsResponse {
    * shows it in place of `transcribedSynced`.
    */
   lineTimedSynced?: string | null;
-  transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
   transcriptionModel?: string | null;
   preferredLyricsSource?: string | null;
@@ -1571,8 +1357,6 @@ export interface TrackLyricsResponse {
   lyricsSyncIssue?: string | null;
   /** The constant shift the AI probe measured and applied, in ms. Non-null means the timing is AI-derived. */
   lyricsSyncOffsetMs?: number | null;
-  lyricsSyncConfidence?: number | null;
-  lyricsSyncCheckedAtUtc?: string | null;
   romanizedSynced?: string | null;
   romanizedPlain?: string | null;
   translatedSynced?: string | null;
@@ -1674,8 +1458,6 @@ export interface RecheckLyricsResponse {
   lyricsStatus: string;
   hasSyncedLyrics: boolean;
   hasPlainLyrics: boolean;
-  lyricsLastAttemptedAtUtc?: string | null;
-  lyricsNextRecheckAfterUtc?: string | null;
 }
 
 /**
@@ -1698,8 +1480,6 @@ export interface VerifyLyricsTimingResponse {
   lyricsSyncStatus: LyricsSyncStatus;
   lyricsSyncIssue?: string | null;
   lyricsSyncOffsetMs?: number | null;
-  lyricsSyncConfidence?: number | null;
-  lyricsSyncCheckedAtUtc?: string | null;
   lyricsProvenance?: LyricsProvenance | null;
   /** True when the check rewrote every timestamp — the caller must reload the lyrics text. */
   repaired: boolean;
@@ -1744,18 +1524,12 @@ export interface TranscribeLyricsResponse {
   /** The official lines with only the heard ones timed; null unless the line timer retimed the song. */
   lineTimedSynced?: string | null;
   plain?: string | null;
-  transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
   model?: string | null;
-  hasExistingLyrics?: boolean | null;
   /** True when this run re-timed the song's official lyrics rather than inventing its own words. */
   resynced?: boolean | null;
   /** The server's (possibly just-updated) display default — "Lrclib" or "Transcribed". */
   preferredLyricsSource?: string | null;
-  /** True when the re-sync was auto-promoted to the display/file default. */
-  promoted?: boolean | null;
-  /** True when the built destination file was queued for a re-tag with the new lyrics. */
-  retagQueued?: boolean | null;
   /** True when the fresh transcription made an existing pronunciation/translation stale. */
   lyricsTranslationStale?: boolean | null;
 }
@@ -1829,15 +1603,10 @@ export interface SongVideoInfo {
  * full-screen backdrop both gate on this response, so one dropped fetch at app start would
  * otherwise hide the video until the song changes.
  */
-/** Owner reads `/songs/{id}/video`; a Friend session reads the grant-scoped twin. */
-function songVideoInfoPath(songId: number): string {
-  return `/songs/${songId}/video`;
-}
-
 export async function getSongVideoInfo(songId: number): Promise<SongVideoInfo | null> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await requestJson<SongVideoInfo>(songVideoInfoPath(songId));
+      return await requestJson<SongVideoInfo>(`/songs/${songId}/video`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       if (attempt >= 2) throw err;
@@ -1861,7 +1630,7 @@ export async function getSongVideoInfoUntilSettled(
   const RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 15000];
   for (let attempt = 0; ; attempt++) {
     try {
-      return await requestJson<SongVideoInfo>(songVideoInfoPath(songId));
+      return await requestJson<SongVideoInfo>(`/songs/${songId}/video`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       if (opts.signal.aborted) throw err;
@@ -1912,8 +1681,6 @@ export interface SongVideoCandidates {
   /** How many leading candidates the client should measure via {@link probeSongVideoCandidate}. */
   probeLimit: number;
   candidates: SongVideoCandidate[];
-  /** When this list was searched (ISO). */
-  searchedAtUtc: string;
   /** Served from the list the server remembers for the song, not searched just now. */
   remembered: boolean;
 }
@@ -1938,8 +1705,6 @@ export interface StoredVideoAuditRow {
   artist: string | null;
   title: string | null;
   motion: VideoMotion;
-  /** Mean luma change between sampled frames; null when the file could not be measured. */
-  medianFrameDelta: number | null;
   fileBytes: number;
   durationSeconds: number | null;
   youTubeVideoId: string | null;
@@ -2157,12 +1922,11 @@ export async function startChatConversation(userId: string): Promise<ChatConvers
 
 export async function fetchChatMessages(
   conversationId: string,
-  opts: { before?: number; after?: number; limit?: number } = {}
+  opts: { before?: number; after?: number } = {}
 ): Promise<ChatMessagePage> {
   const q = new URLSearchParams();
   if (opts.before != null) q.set('before', String(opts.before));
   if (opts.after != null) q.set('after', String(opts.after));
-  if (opts.limit != null) q.set('limit', String(opts.limit));
   const query = q.toString();
   return requestJson<ChatMessagePage>(
     `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages${query ? `?${query}` : ''}`
@@ -2355,7 +2119,6 @@ export async function reportSongPlayed(
 
 export interface ManualReviewRequest {
   decision: 'approve' | 'reject';
-  rejectReason?: string;
   artist?: string;
   albumArtist?: string;
   album?: string;
@@ -2512,7 +2275,6 @@ export async function uploadAlbumCover(
 export interface BulkApproveResponse {
   minConfidence: number;
   approvedCount: number;
-  approvedIds: number[];
   skippedCount: number;
   skippedIds: number[];
 }
@@ -2806,7 +2568,6 @@ export interface WishlistItem {
   spotifyAddedAtUtc?: string | null;
   status: WishlistItemStatus;
   downloadProvider?: string | null;
-  downloadedFilePath?: string | null;
   downloadedSongId?: number | null;
   attemptCount: number;
   lastError?: string | null;
@@ -2986,14 +2747,9 @@ export async function addWishlistSource(
     autoSync?: boolean;
   } = {}
 ): Promise<AddWishlistSourceResult> {
-  // Send both `type`/`sourceType` and `playlistId`/`deezerPlaylistId` so the request satisfies the
-  // established Spotify shape and the new Deezer contract regardless of which field names the API
-  // binds — a Deezer subscribe carries `deezerPlaylistId`, a Spotify one carries `playlistId`, a
-  // YouTube one `youTubePlaylistId`.
   return requestJson<AddWishlistSourceResult>('/api/wishlist/sources', {
     method: 'POST',
     body: JSON.stringify({
-      type,
       sourceType: type,
       playlistId: options.playlistId,
       deezerPlaylistId: options.deezerPlaylistId,
@@ -3290,7 +3046,6 @@ export function catalogPreviewUrl(deezerId: string): string {
   return `${API_PREFIX}/api/catalog/preview/${encodeURIComponent(deezerId)}`;
 }
 
-/** An `<audio>` source: the whole song. Only after {@link resolveCatalogFullSong} succeeded. */
 /** Finds the YouTube audio for a catalog track (about 4 s cold, instant once warm). */
 export async function resolveCatalogFullSong(deezerId: string): Promise<CatalogFullSong> {
   return requestJson<CatalogFullSong>(`/api/catalog/full/${encodeURIComponent(deezerId)}/resolve`);
@@ -3346,11 +3101,10 @@ export interface DiscoverResolveResult {
 }
 
 export async function fetchDiscoverPlaylists(
-  params: { search?: string; limit?: number } = {}
+  params: { search?: string } = {}
 ): Promise<{ playlists: DiscoverPlaylistSummary[] }> {
   const query = new URLSearchParams();
   if (params.search) query.set('search', params.search);
-  if (params.limit != null) query.set('limit', String(params.limit));
   const qs = query.toString();
   return requestJson<{ playlists: DiscoverPlaylistSummary[] }>(
     `/api/discover/playlists${qs ? `?${qs}` : ''}`
@@ -3383,8 +3137,6 @@ export interface SyncOutboxCounts {
 
 export interface SyncStatus {
   mode: SyncMode;
-  receiveConfigured: boolean;
-  pushConfigured: boolean;
   outbox: SyncOutboxCounts;
 }
 
@@ -3415,7 +3167,6 @@ export interface SoulseekUpgradeRequest {
 
 export interface SoulseekUpgradeResult {
   queued: number;
-  skippedActive: number;
 }
 
 /** Per-track sync state surfaced on the enrichment detail (Push deployments only). */
@@ -3423,7 +3174,6 @@ export interface TrackSyncView {
   status: 'Pending' | 'Uploading' | 'Synced' | 'SkippedRemoteBetter' | 'Failed';
   attempts: number;
   lastError?: string | null;
-  remoteQualityScore?: number | null;
   updatedAtUtc: string;
 }
 
@@ -3432,7 +3182,6 @@ export interface SongUpgradeView {
   id: number;
   status: SoulseekUpgradeStatus;
   active: boolean;
-  candidateInfoJson?: string | null;
   error?: string | null;
   updatedAtUtc: string;
 }
@@ -3682,10 +3431,6 @@ export async function switchAccount(userId: string): Promise<AccountView | null>
   return body.user;
 }
 
-export async function signInAsDemo(): Promise<void> {
-  return requestVoid('/api/auth/demo-login', { method: 'POST' });
-}
-
 // ---------------------------------------------------------------------------
 // Passkey (WebAuthn) API
 // ---------------------------------------------------------------------------
@@ -3693,7 +3438,6 @@ export async function signInAsDemo(): Promise<void> {
 export interface PasskeyView {
   id: string;
   displayName: string;
-  aaGuid: string;
   createdAtUtc: string;
   lastUsedAtUtc: string | null;
 }
@@ -3884,7 +3628,6 @@ export interface YouTubeCookieStatus {
   uploadedAtUtc: string | null;
   refreshedAtUtc: string | null;
   fileModifiedAtUtc: string | null;
-  cookieCount: number;
   /** The earliest expiry among the sign-in cookies; null when they all last only for the session. */
   signInExpiresAtUtc: string | null;
   hasSignIn: boolean;
@@ -3915,12 +3658,9 @@ export async function removeYouTubeCookies(): Promise<YouTubeCookieStatus> {
   return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies', { method: 'DELETE' });
 }
 
-/** Enrichment-review queue filter: songs still needing a human, or already matched. */
-export type ReviewQueueFilter = 'needsreview' | 'matched';
-
 /** Fetch the caller's own songs for the review queue. The route adds songs shared with them unfiltered. */
-export async function fetchReviewQueue(filter: ReviewQueueFilter): Promise<ReviewQueueSong[]> {
-  const result = await requestJson<SongsResponse>(`/songs?enrichmentStatus=${filter}`);
+export async function fetchReviewQueue(): Promise<ReviewQueueSong[]> {
+  const result = await requestJson<SongsResponse>('/songs?enrichmentStatus=needsreview');
   const originals = result.originalTags ?? {};
   const own = (result.songs ?? []).filter((song) => !song.sharedByUserId);
   return own.map((song) => {
@@ -3959,7 +3699,6 @@ export interface DuplicateMember {
   /** The first characters of the file's fingerprint; null when it was never fingerprinted. */
   fingerprintStart?: string | null;
   isDuplicate: boolean;
-  duplicateOfId?: number | null;
   enrichmentStatus?: string | number | null;
   destinationPath?: string | null;
   /** True when this copy was already built to the destination library. */
@@ -4102,9 +3841,7 @@ export interface ArtistDuplicateReport {
 }
 
 export interface ArtistMergeResult {
-  songsUpdated: number;
   songsRequeued: number;
-  aliasesStored: number;
 }
 
 /** Clusters of artist-name spellings that likely refer to the same artist. */
@@ -4151,7 +3888,6 @@ export interface AlbumSplitGroup {
   albumKey: string;
   memberCount: number;
   membersNeedingCorrection: number;
-  distinctReleaseIds: string[];
   distinctFolders: string[];
   electedIdentity: {
     album?: string | null;
@@ -4267,15 +4003,12 @@ export interface EnrichmentCandidate {
   matchedBy?: string | null;
   matchConfidence?: number | null;
   matchWarnings?: string[] | null;
-  recommendedStatus?: string | null;
 }
 
 export interface ProviderAttempt {
   provider: string;
   status: string;
   attemptedAtUtc: string;
-  retryAfterUtc?: string | null;
-  nextRetryAfterUtc?: string | null;
   error?: string | null;
   /** The term the provider searched (resolved artist/title, or tracker title-only). Null for AcoustID. */
   searchQuery?: string | null;
@@ -4299,7 +4032,6 @@ export interface ChangeLogEntry {
   confidence?: number | null;
   createdAtUtc: string;
   appliedAtUtc?: string | null;
-  revertedAtUtc?: string | null;
   applied: boolean;
   proposed: boolean;
 }
@@ -4390,8 +4122,6 @@ export interface QualityWorstOffender {
 export interface QualityDirectoryRollup {
   directory: string;
   rollup: QualityRollupView;
-  worstVerdict: QualityVerdict;
-  wrongCount: number;
 }
 
 export interface QualityOverview {
@@ -4534,7 +4264,6 @@ export interface SongQualityGradeView {
   durationMs?: number | null;
   gradedAtUtc?: string;
   isOutdated?: boolean;
-  historyCount?: number;
 }
 
 export interface QualityGradeResult {
@@ -4560,8 +4289,6 @@ export async function fetchSongQualityGrade(songId: number): Promise<SongQuality
 
 export interface QualityGradeDismissResponse {
   songId: number;
-  gradeId: number;
-  dismissedAtUtc: string | null;
 }
 
 export async function gradeSong(songId: number): Promise<QualityGradeResult> {
@@ -4625,16 +4352,13 @@ export interface SnapshotSummary {
   triggerLabel?: string | null;
   version?: string | null;
   configHash: string;
-  totalSongs: number;
   matched: number;
   needsReview: number;
   failed: number;
   pending: number;
   duplicates: number;
-  buildDone: number;
   matchRate?: number | null;
   avgMatchConfidence?: number | null;
-  providerMatched?: Record<string, number> | null;
   graded: number;
   avgAiScore?: number | null;
   ai: SnapshotAiBreakdown;
@@ -4657,8 +4381,6 @@ export interface SnapshotSongState {
   status: string;
   confidence?: number | null;
   matchedBy?: string | null;
-  aiScore?: number | null;
-  aiVerdict?: string | null;
 }
 
 export interface SnapshotSongDiff {
@@ -4735,8 +4457,6 @@ export interface HistoryRawChange {
   field: string;
   oldValue?: string | null;
   newValue?: string | null;
-  isAlbumIdentity: boolean;
-  writtenAtUtc: string;
   /** Free text for entries that aren't a field diff — a provider name, an error, a reason. */
   detail?: string | null;
 }
@@ -4778,26 +4498,20 @@ export async function fetchHistory(
   params: {
     from?: string;
     to?: string;
-    artist?: string;
-    album?: string;
     /** One or more categories; omitted means every category. */
     category?: HistoryCategory[];
     /** Narrow to warnings and failures — the "what broke" question, without picking categories. */
     problems?: boolean;
     cursor?: string;
-    take?: number;
   } = {},
   signal?: AbortSignal
 ): Promise<HistoryFeedResponse> {
   const q = new URLSearchParams();
   if (params.from) q.set('from', params.from);
   if (params.to) q.set('to', params.to);
-  if (params.artist) q.set('artist', params.artist);
-  if (params.album) q.set('album', params.album);
   if (params.category?.length) q.set('category', params.category.join(','));
   if (params.problems) q.set('problems', 'true');
   if (params.cursor) q.set('cursor', params.cursor);
-  if (params.take != null) q.set('take', String(params.take));
   const query = q.toString();
   return requestJson<HistoryFeedResponse>(`/api/history${query ? `?${query}` : ''}`, { signal });
 }
@@ -4970,8 +4684,6 @@ export async function followArtist(input: {
   deezerArtistId: string;
   /** The library's name for the artist, so its page finds the follow under its own spelling. */
   artist?: string;
-  releaseKinds?: ArtistReleaseKind[];
-  autoDownload?: boolean;
 }): Promise<FollowedArtist> {
   return requestJson<FollowedArtist>('/api/artists/following', {
     method: 'POST',
@@ -4994,7 +4706,6 @@ export async function unfollowArtist(id: number): Promise<void> {
 }
 
 export interface ArtistMonitorResult {
-  artistsChecked: number;
   newReleases: number;
   tracksQueued: number;
   idleReason: string | null;
@@ -5282,7 +4993,6 @@ export async function updateScrobblingPreferences(
 ): Promise<ScrobblingStatusResponse> {
   return requestJson<ScrobblingStatusResponse>('/api/scrobbling/preferences', {
     method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ sendNowPlaying })
   });
 }
@@ -5309,7 +5019,6 @@ export async function saveListenBrainzSettings(payload: {
 }): Promise<ScrobblingStatusResponse> {
   return requestJson<ScrobblingStatusResponse>('/api/scrobbling/listenbrainz', {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload)
   });
 }
@@ -5320,7 +5029,6 @@ export async function testListenBrainzConnection(payload?: {
 }): Promise<ScrobbleConnectionTestResponse> {
   return requestJson<ScrobbleConnectionTestResponse>('/api/scrobbling/listenbrainz/test', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload ?? {})
   });
 }
@@ -5346,7 +5054,6 @@ export async function clearFailedScrobbles(): Promise<ScrobblingStatusResponse> 
 export async function reportScrobbleNowPlaying(songId: number): Promise<void> {
   await requestJson<unknown>('/api/scrobbling/now-playing', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ songId })
   });
 }
@@ -5358,7 +5065,6 @@ export async function submitScrobble(
 ): Promise<void> {
   await requestJson<unknown>('/api/scrobbling/scrobble', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ songId, playedAtUtc, listenedSeconds })
   });
 }

@@ -143,15 +143,21 @@ public class FirstRunSetupAndPasswordAuthTests
     {
         var (svc, _) = MakeService();
 
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tasks = Enumerable.Range(0, 6)
-            .Select(i => svc.CompleteInitialSetupAsync(
-                $"admin{i}@myhome.lan",
-                $"Admin {i}",
-                "valid-long-password-12345",
-                null,
-                null,
-                default))
+            .Select(i => Task.Run(async () =>
+            {
+                await start.Task;
+                return await svc.CompleteInitialSetupAsync(
+                    $"admin{i}@myhome.lan",
+                    $"Admin {i}",
+                    "valid-long-password-12345",
+                    null,
+                    null,
+                    default);
+            }))
             .ToArray();
+        start.SetResult();
 
         var results = await Task.WhenAll(tasks);
 
@@ -308,8 +314,8 @@ public class FirstRunSetupAndPasswordAuthTests
         };
         var seeder = new DemoSeederHostedService(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            new StaticOptionsMonitor<AuthOptions>(authOpts),
-            new StaticOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
+            new MutableOptionsMonitor<AuthOptions>(authOpts),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
             NullLogger<DemoSeederHostedService>.Instance);
 
         await using (var scope = sp.CreateAsyncScope())
@@ -535,8 +541,8 @@ public class FirstRunSetupAndPasswordAuthTests
         var svc = new AuthService(
             sp.GetRequiredService<IServiceScopeFactory>(),
             new NullMagicLinkSender(isConsoleFallback),
-            new FakeHostEnv(),
-            new StaticOptionsMonitor<AuthOptions>(options),
+            new TestHostEnvironment(),
+            new MutableOptionsMonitor<AuthOptions>(options),
             NullLogger<AuthService>.Instance);
 
         return (svc, () => sp.CreateScope().ServiceProvider.GetRequiredService<MusicHoarderDbContext>());
@@ -552,21 +558,5 @@ public class FirstRunSetupAndPasswordAuthTests
 
         public Task<LinkDelivery> SendInviteAsync(User inviter, string recipientEmail, string inviteUrl, CancellationToken ct) =>
             Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
-    }
-
-    private sealed class FakeHostEnv : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = Environments.Development;
-        public string ApplicationName { get; set; } = "Tests";
-        public string ContentRootPath { get; set; } = "/tmp";
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
-            new Microsoft.Extensions.FileProviders.NullFileProvider();
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

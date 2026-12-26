@@ -414,7 +414,6 @@
           <Button
             variant="bordered"
             href="/pipeline"
-            data-mh-live-pipeline-pill=""
             class="bg-card dark:bg-card hover:bg-accent md:text-nav h-auto max-w-full gap-2.5 rounded-full px-3.5 py-2 text-xs"
           >
             <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
@@ -431,7 +430,6 @@
           title="Couldn't load your library"
           detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
           retrying={isLoading}
-          announceChannel="library-overview-error"
           onRetry={() => void songsStore.loadSongs()}
         />
       {:else if isLoading && songCount === 0}
@@ -692,7 +690,6 @@
             title="Couldn't load playlists"
             detail={playlistsStore.error}
             retrying={playlistsStore.isLoading}
-            announceChannel="library-overview-playlists-error"
             onRetry={() => void playlistsStore.load()}
           />
         {:else if effectiveFilter === 'playlists' && filterBodyState === 'empty'}
@@ -879,7 +876,6 @@
             title="Couldn't load recents"
             detail={playlistsStore.error}
             retrying={playlistsStore.isLoading}
-            announceChannel="library-overview-recents-error"
             onRetry={() => void playlistsStore.load()}
           />
         {:else if effectiveFilter === 'recents' && filterBodyState === 'empty'}

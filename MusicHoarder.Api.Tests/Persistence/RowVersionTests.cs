@@ -195,15 +195,7 @@ public class RowVersionTests
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContextFor(Owner);
         await Seed(db);
-        Task<string?> Stamp() => new LibraryChangeStamp(
-            db,
-            new TestCurrentUserAccessor(Owner),
-            TestLibraryScope.For(Owner),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
-            Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
-            NullLogger<LibraryChangeStamp>.Instance).ComputeAsync(CancellationToken.None);
-
-        var stamp = await Stamp();
+        var stamp = await Stamp(db);
         Assert.NotNull(stamp);
 
         // What the wishlist sync, the lyrics timing check and the builder write all day.
@@ -211,12 +203,12 @@ public class RowVersionTests
         await Execute(db, "UPDATE \"Songs\" SET \"LyricsSyncCheckedAtUtc\" = now(), \"LyricsSyncConfidence\" = 0.5, \"LyricsSyncProbeAttempts\" = \"LyricsSyncProbeAttempts\" + 1");
         await Execute(db, "UPDATE \"Songs\" SET \"LibraryBuildLastAttemptedAtUtc\" = now(), \"LastWrittenAtUtc\" = now()");
         await Execute(db, "UPDATE \"SongMusicVideos\" SET \"LetterboxFraction\" = 0.13");
-        Assert.Equal(stamp, await Stamp());
+        Assert.Equal(stamp, await Stamp(db));
 
         async Task AssertMoves(string write)
         {
             await Execute(db, write);
-            var moved = await Stamp();
+            var moved = await Stamp(db);
             Assert.True(moved != stamp, $"The stamp did not move on: {write}");
             stamp = moved;
         }
@@ -248,13 +240,6 @@ public class RowVersionTests
         await using var db = database.NewContextFor(Owner);
         await using var writer = database.NewContext();
         await Seed(db);
-        Task<string?> Stamp(MusicHoarderDbContext reader) => new LibraryChangeStamp(
-            reader,
-            new TestCurrentUserAccessor(Owner),
-            TestLibraryScope.For(Owner),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
-            Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
-            NullLogger<LibraryChangeStamp>.Instance).ComputeAsync(CancellationToken.None);
 
         var before = await Stamp(db);
         await using (var open = await writer.Database.BeginTransactionAsync())
@@ -495,6 +480,14 @@ public class RowVersionTests
     }
 
     private static Task Execute(MusicHoarderDbContext db, string sql) => db.Database.ExecuteSqlRawAsync(sql);
+
+    private static Task<string?> Stamp(MusicHoarderDbContext reader) => new LibraryChangeStamp(
+        reader,
+        new TestCurrentUserAccessor(Owner),
+        TestLibraryScope.For(Owner),
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
+        Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
+        NullLogger<LibraryChangeStamp>.Instance).ComputeAsync(CancellationToken.None);
 
     private sealed class RecordedStatements : DbCommandInterceptor
     {

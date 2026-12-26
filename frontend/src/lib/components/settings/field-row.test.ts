@@ -6,10 +6,6 @@ vi.mock('$app/state', () => ({
   page: { data: {} }
 }));
 
-vi.mock('#lib/components/v2/AccountAvatar.svelte', () => ({
-  avatar: createRawSnippet(() => ({ render: () => '<span></span>' }))
-}));
-
 import FieldRow from './FieldRow.svelte';
 import ProviderModulesPanel from './ProviderModulesPanel.svelte';
 import { validateGrantFields, type FieldRowContext } from './field-wiring.ts';
@@ -78,9 +74,7 @@ describe('FieldRow', () => {
 
     expect(seen).toEqual({
       describedBy: 'client-secret-hint',
-      invalid: undefined,
-      hintId: 'client-secret-hint',
-      errorId: 'client-secret-error'
+      invalid: undefined
     });
     expect(body).toContain('id="client-secret" aria-describedby="client-secret-hint"');
     expect(body).not.toContain('aria-invalid');
@@ -100,9 +94,7 @@ describe('FieldRow', () => {
 
     expect(seen).toEqual({
       describedBy: 'instance-api-key-error instance-api-key-hint',
-      invalid: true,
-      hintId: 'instance-api-key-hint',
-      errorId: 'instance-api-key-error'
+      invalid: true
     });
     expect(body).toContain(
       'id="instance-api-key" aria-invalid="true" aria-describedby="instance-api-key-error instance-api-key-hint"'
@@ -146,7 +138,7 @@ describe('FieldRow', () => {
   });
 });
 
-describe('Settings forms ARIA wiring', () => {
+describe('ProviderModulesPanel configure links', () => {
   it('renders Configure links in ProviderModulesPanel for admins and omits them for non-admins', () => {
     const categories = [
       {
@@ -225,6 +217,7 @@ describe('Settings forms ARIA wiring', () => {
     const adminBody = html(ProviderModulesPanel, {
       categories,
       admin: true,
+      onRetry: () => {},
       onCategoriesChange: () => {}
     });
     expect(adminBody).toContain('Open Keys and integrations');
@@ -235,10 +228,14 @@ describe('Settings forms ARIA wiring', () => {
     expect(adminBody).toContain('Configure in Sources');
     expect(adminBody).toContain('href="/settings?tab=instance&amp;group=navidrome"');
     expect(adminBody).toContain('Configure in Keys and integrations · Navidrome');
+    const labels = adminBody.match(/<label\b[\s\S]*?<\/label>/g) ?? [];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) expect(label).not.toMatch(/<a\b/);
 
     const nonAdminBody = html(ProviderModulesPanel, {
       categories,
       admin: false,
+      onRetry: () => {},
       onCategoriesChange: () => {}
     });
     expect(nonAdminBody).toContain('Add your AcoustID API key in Keys and integrations.');

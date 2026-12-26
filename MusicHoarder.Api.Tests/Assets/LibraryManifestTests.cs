@@ -126,7 +126,7 @@ public sealed class LibraryManifestTests : IDisposable
     }
 
     private MusicHoarderDbContext NewContext()
-        => new(new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(_databaseName).Options);
+        => TestDb.NewContext(_databaseName);
 
     private static AudioAsset Asset(char hash, string path) => new()
     {

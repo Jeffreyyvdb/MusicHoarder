@@ -66,7 +66,7 @@ public class SignInRoutePostTests
         services.AddLogging();
         services.AddScoped(_ => new MusicHoarderDbContext(options));
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        services.AddSingleton<IOptionsMonitor<AuthOptions>>(new TestOptionsMonitor<AuthOptions>(new AuthOptions()));
+        services.AddSingleton<IOptionsMonitor<AuthOptions>>(new MutableOptionsMonitor<AuthOptions>(new AuthOptions()));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new FrontendOptions { PublicBaseUrl = "http://music.example" }));
         services.AddSingleton<ISessionCookieService, SessionCookieService>();
         services.AddSingleton<IAuthService>(sp => new AuthService(
@@ -97,20 +97,5 @@ public class SignInRoutePostTests
         var authenticate = new AuthenticationMiddleware(ctx => requireAuth.InvokeAsync(ctx, new TestCurrentUserAccessor()));
         await authenticate.InvokeAsync(http, provider.GetRequiredService<IAuthService>(), provider.GetRequiredService<ISessionCookieService>());
         return (http.Response.StatusCode, http.Response.Headers.SetCookie.Select(c => c!).ToArray());
-    }
-
-    private sealed class TestHostEnvironment(string env) : Microsoft.Extensions.Hosting.IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = env;
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : Microsoft.Extensions.Options.IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

@@ -52,8 +52,15 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     /// <summary>Thrown by a lookup by id when set, as a transport failure or rate limit would.</summary>
     public Exception? LookupFailure { get; set; }
 
-    public Task<DeezerCatalogTrack?> LookupByIdAsync(string id, CancellationToken ct = default) =>
-        LookupFailure is { } failure ? Task.FromException<DeezerCatalogTrack?>(failure) : Task.FromResult(TracksById.GetValueOrDefault(id));
+    /// <summary>Awaited before each lookup by id, so a test can hold concurrent lookups at that point.</summary>
+    public Func<Task>? BeforeLookup { get; set; }
+
+    public async Task<DeezerCatalogTrack?> LookupByIdAsync(string id, CancellationToken ct = default)
+    {
+        if (BeforeLookup is not null) await BeforeLookup();
+        if (LookupFailure is { } failure) throw failure;
+        return TracksById.GetValueOrDefault(id);
+    }
 
     public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>([]);
@@ -63,11 +70,10 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
 
     public List<DeezerAlbumCandidate> AlbumSearchResults { get; } = [];
 
-    /// <summary>Thrown by the artist, album, top-track and release reads when set, as a transport failure would.</summary>
+    /// <summary>Thrown by the artist, album and top-track reads when set, as a transport failure would.</summary>
     public Exception? ArtistSearchFailure { get; set; }
     public Exception? AlbumSearchFailure { get; set; }
     public Exception? TopTracksFailure { get; set; }
-    public Exception? ReleasesFailure { get; set; }
     public Exception? AlbumFailure { get; set; }
     public Exception? ArtistFailure { get; set; }
 
@@ -101,10 +107,8 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     }
 
     public Task<IReadOnlyList<DeezerArtistRelease>?> GetArtistReleasesAsync(string artistId, CancellationToken ct = default) =>
-        ReleasesFailure is { } failure
-            ? Task.FromException<IReadOnlyList<DeezerArtistRelease>?>(failure)
-            : Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>(
-                ArtistReleases.TryGetValue(artistId, out var releases) ? releases : []);
+        Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>(
+            ArtistReleases.TryGetValue(artistId, out var releases) ? releases : []);
 
     public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default) =>
         Task.FromResult<string?>(null);
@@ -122,17 +126,15 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     public Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default) =>
         Task.FromResult(Playlists.GetValueOrDefault(id));
 
-    public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default)
+    public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default)
     {
         IReadOnlyList<DeezerPlaylistTrack> tracks = PlaylistTracks.GetValueOrDefault(id) ?? [];
-        if (maxTracks is { } cap && tracks.Count > cap)
-            tracks = tracks.Take(cap).ToList();
         return Task.FromResult(new DeezerPlaylistTracksResult(tracks, IsComplete: !IncompletePlaylistTracks.Contains(id)));
     }
 }
 
 /// <summary>Configurable <see cref="MusicHoarder.Api.Spotify.ISpotifyIsrcResolver"/> — maps ISRC → Spotify track id.</summary>
-public sealed class FakeSpotifyIsrcResolver : MusicHoarder.Api.Spotify.ISpotifyIsrcResolver
+public sealed class FakeSpotifyIsrcResolver : MusicHoarder.Api.Spotify.ISpotifyIsrcResolver, MusicHoarder.Api.Spotify.ISpotifyIsrcSession
 {
     public Dictionary<string, string> ByIsrc { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -141,4 +143,7 @@ public sealed class FakeSpotifyIsrcResolver : MusicHoarder.Api.Spotify.ISpotifyI
 
     public Task<MusicHoarder.Api.Spotify.SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) =>
         throw new NotSupportedException();
+
+    public Task<MusicHoarder.Api.Spotify.ISpotifyIsrcSession> CreateSessionAsync(CancellationToken ct = default) =>
+        Task.FromResult<MusicHoarder.Api.Spotify.ISpotifyIsrcSession>(this);
 }

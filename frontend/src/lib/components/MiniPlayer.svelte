@@ -268,13 +268,6 @@
     openMenuAt({ x: e.clientX, y: e.clientY }, target);
   }
 
-  const albumHref = $derived(
-    librarySong ? `/library?album=${encodeURIComponent(albumKeyForSong(librarySong))}` : null
-  );
-  const artistHref = $derived(
-    librarySong ? `/library?artist=${encodeURIComponent(artistOf(librarySong))}` : null
-  );
-
   let seekEl: HTMLDivElement | null = $state(null);
   // Drives the thumb + thickened track on a touch drag, which produces no `:hover` at all
   // (Tailwind gates `hover:` behind `@media (hover: hover)`).
@@ -677,16 +670,18 @@
                   <Heart /> Add to favourites
                 {/if}
               </DropdownMenu.Item>
-              {#if albumHref}
-                <DropdownMenu.Item onSelect={() => void goto(albumHref)}>
-                  <Disc3 /> Go to album
-                </DropdownMenu.Item>
-              {/if}
-              {#if artistHref}
-                <DropdownMenu.Item onSelect={() => void goto(artistHref)}>
-                  <Mic2 /> Go to artist
-                </DropdownMenu.Item>
-              {/if}
+              <DropdownMenu.Item
+                onSelect={() =>
+                  void goto(`/library?album=${encodeURIComponent(albumKeyForSong(librarySong))}`)}
+              >
+                <Disc3 /> Go to album
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() =>
+                  void goto(`/library?artist=${encodeURIComponent(artistOf(librarySong))}`)}
+              >
+                <Mic2 /> Go to artist
+              </DropdownMenu.Item>
             </DropdownMenu.Group>
             <DropdownMenu.Separator />
           {/if}
@@ -883,7 +878,7 @@
                line ("Playing on MusicHoarder on Android"), so it names only the place; the tinted
                icon says it plays there, and the line is the label and the tooltip. -->
             {#if deviceLine}
-              <DevicePicker side="top" align="end">
+              <DevicePicker align="end">
                 {#snippet trigger(props)}
                   <button
                     {...props}
@@ -911,7 +906,7 @@
                 {/snippet}
               </DevicePicker>
             {:else if playbackSync.hasOtherDevices}
-              <DevicePicker side="top" align="end">
+              <DevicePicker align="end">
                 {#snippet trigger(props)}
                   <button
                     {...props}

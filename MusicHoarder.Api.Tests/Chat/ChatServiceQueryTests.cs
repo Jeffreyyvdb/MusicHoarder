@@ -64,18 +64,7 @@ public sealed class ChatServiceQueryTests
         {
             await using var rivalDb = NewContext(dbName, root);
             var now = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
-            rivalDb.ChatConversations.Add(new ChatConversation
-            {
-                Id = winnerConversationId,
-                DirectKey = ChatConversation.DirectKeyFor(TestUsers.OwnerId, racedRecipient),
-                CreatedAtUtc = now,
-                LastMessageAtUtc = now,
-                Participants =
-                [
-                    new ChatParticipant { UserId = TestUsers.OwnerId, JoinedAtUtc = now },
-                    new ChatParticipant { UserId = racedRecipient, JoinedAtUtc = now },
-                ],
-            });
+            rivalDb.ChatConversations.Add(TestChat.Conversation(winnerConversationId, racedRecipient, now));
             await rivalDb.SaveChangesAsync();
         });
 
@@ -152,18 +141,7 @@ public sealed class ChatServiceQueryTests
             seed.Users.AddRange(
                 TestChat.UserRow(TestUsers.OwnerId, "owner@test.local", UserRole.Admin, "Owner"),
                 TestChat.UserRow(AliceId, "alice@test.local", UserRole.Member, "Alice"));
-            seed.ChatConversations.Add(new ChatConversation
-            {
-                Id = conversationId,
-                DirectKey = ChatConversation.DirectKeyFor(TestUsers.OwnerId, AliceId),
-                CreatedAtUtc = initialTime,
-                LastMessageAtUtc = initialTime,
-                Participants =
-                [
-                    new ChatParticipant { UserId = TestUsers.OwnerId, JoinedAtUtc = initialTime },
-                    new ChatParticipant { UserId = AliceId, JoinedAtUtc = initialTime },
-                ],
-            });
+            seed.ChatConversations.Add(TestChat.Conversation(conversationId, AliceId, initialTime));
             await seed.SaveChangesAsync();
         }
 
@@ -267,18 +245,7 @@ public sealed class ChatServiceQueryTests
                 seed.Users.Add(TestChat.UserRow(recipients[i], $"r{i}@test.local", UserRole.Member, $"Recipient {i}"));
                 if (i < preCreateExistingCount)
                 {
-                    seed.ChatConversations.Add(new ChatConversation
-                    {
-                        Id = Guid.NewGuid(),
-                        DirectKey = ChatConversation.DirectKeyFor(TestUsers.OwnerId, recipients[i]),
-                        CreatedAtUtc = initialTime,
-                        LastMessageAtUtc = initialTime,
-                        Participants =
-                        [
-                            new ChatParticipant { UserId = TestUsers.OwnerId, JoinedAtUtc = initialTime },
-                            new ChatParticipant { UserId = recipients[i], JoinedAtUtc = initialTime },
-                        ],
-                    });
+                    seed.ChatConversations.Add(TestChat.Conversation(Guid.NewGuid(), recipients[i], initialTime));
                 }
             }
             await seed.SaveChangesAsync();
@@ -320,18 +287,7 @@ public sealed class ChatServiceQueryTests
         seed.Users.AddRange(
             TestChat.UserRow(TestUsers.OwnerId, "owner@test.local", UserRole.Admin, "Owner"),
             TestChat.UserRow(AliceId, "alice@test.local", UserRole.Member, "Alice"));
-        seed.ChatConversations.Add(new ChatConversation
-        {
-            Id = conversationId,
-            DirectKey = ChatConversation.DirectKeyFor(TestUsers.OwnerId, AliceId),
-            CreatedAtUtc = baseTime,
-            LastMessageAtUtc = baseTime.AddSeconds(messageCount),
-            Participants =
-            [
-                new ChatParticipant { UserId = TestUsers.OwnerId, JoinedAtUtc = baseTime },
-                new ChatParticipant { UserId = AliceId, JoinedAtUtc = baseTime },
-            ],
-        });
+        seed.ChatConversations.Add(TestChat.Conversation(conversationId, AliceId, baseTime, lastMessageAt: baseTime.AddSeconds(messageCount)));
         seed.ChatMessages.AddRange(Enumerable.Range(0, messageCount).Select(i => new ChatMessage
         {
             ConversationId = conversationId,

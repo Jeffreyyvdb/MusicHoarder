@@ -10,6 +10,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Storage;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Storage;
 
@@ -24,7 +25,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Counts_source_and_destination_copies_by_their_on_disk_length()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         // FileSizeBytes is deliberately wrong: the measurement must come from the disk, not the row.
         db.Songs.Add(Built("/source/a.flac", "/dest/A/a.flac", size: 999));
         await db.SaveChangesAsync();
@@ -42,7 +43,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Released_source_is_no_longer_claimed_so_a_leftover_file_is_untracked()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built("/downloads/r.flac", "/dest/R/r.flac", released: true));
         await db.SaveChangesAsync();
         var fs = Fs(("/downloads/r.flac", "leftover"), ("/dest/R/r.flac", "library!"));
@@ -60,7 +61,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Soft_deleted_rows_do_not_claim_their_destination_file()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var song = Built("/source/d.flac", "/dest/D/d.flac");
         song.SoftDelete();
         db.Songs.Add(song);
@@ -76,7 +77,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task A_retag_in_flight_keeps_both_destination_paths_tracked()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var retag = Built("/source/t.flac", "/dest/T/t.flac");
         retag.RequeueForRetag(); // Pending again, DestinationPath kept, PreviousDestinationPath set
         var moved = Built("/source/m.flac", "/dest/M/new.flac");
@@ -94,7 +95,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Duplicate_rows_count_in_their_category_and_in_duplicates()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var dup = Built("/source/x.flac", "/dest/X/x.flac");
         dup.IsDuplicate = true;
         db.Songs.AddRange(dup, Built("/source/y.flac", "/dest/Y/y.flac"));
@@ -112,7 +113,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Origins_follow_wishlist_links_then_the_root_the_file_came_from()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var liked = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.LikedSongs, Name = "Liked Songs" };
         var playlist = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.Playlist, Name = "Mix" };
         var deezer = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.DeezerPlaylist, Name = "Deezer" };
@@ -162,7 +163,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Nested_roots_are_walked_once_and_files_go_to_the_innermost_root()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built("/downloads/synced/s.flac", "/dest/S/s.flac"));
         await db.SaveChangesAsync();
         var fs = Fs(
@@ -203,7 +204,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Demo_tenant_and_synthetic_rows_are_not_indexed()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var demo = Built("/source/demo.flac", "/dest/Demo/demo.flac");
         demo.OwnerUserId = WellKnownUsers.DemoId;
         var synthetic = Built("/source/synth.flac", "/dest/Synth/synth.flac");
@@ -226,7 +227,7 @@ public class StorageUsageCalculatorTests
         var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
-        await using var db = new MusicHoarderDbContext(dbOptions, new StubCurrentUser(Guid.Empty));
+        await using var db = new MusicHoarderDbContext(dbOptions, new TestCurrentUserAccessor());
         var liked = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.LikedSongs, Name = "Liked Songs" };
         var song = Built("/downloads/l.opus", "/dest/L/l.opus");
         db.WishlistSources.Add(liked);
@@ -246,13 +247,13 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Missing_roots_are_reported_and_an_offline_source_is_not_probed()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var fs = Fs(("/source/a.flac", "a"), ("/dest/keep", "x"));
 
         var snapshot = await Create(
             db, fs,
             options: Options(o => o.DownloadDirectory = "/nowhere"),
-            availability: new StubAvailability(sourceAvailable: false, destinationAvailable: true)).ComputeAsync();
+            availability: new FakeDirectoryAvailability(Source, Dest, sourceAvailable: false, destinationAvailable: true)).ComputeAsync();
 
         var source = snapshot.Roots.Single(r => r.Key == RootKeys.Source);
         Assert.Equal(StorageUsageCalculator.SkipOffline, source.Skipped);
@@ -270,7 +271,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task One_drive_is_one_volume_even_when_its_free_space_changes_between_probes()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var fs = Fs(("/source/a", "a"), ("/dest/b", "b"), ("/cache/c", "c"));
         var free = 100;
         var probe = new FakeVolumeProbe(_ => new VolumeCapacity(1000, free--, "8:1"));
@@ -283,7 +284,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Two_drives_with_the_same_figures_stay_two_volumes()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var fs = Fs(("/source/a", "a"), ("/dest/b", "b"));
         var probe = new FakeVolumeProbe(path => new VolumeCapacity(1000, 100, path == Source ? "8:1" : "8:17"));
 
@@ -295,7 +296,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Without_a_device_id_identical_figures_mean_one_volume_and_roots_name_theirs()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var fs = Fs(("/source/a", "a"), ("/dest/b", "b"), ("/downloads/c", "c"), ("/cache/d", "d"));
         var probe = new FakeVolumeProbe(path => path switch
         {
@@ -317,7 +318,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Reclaimable_reports_why_the_staged_release_is_unavailable()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
 
         var snapshot = await Create(db, Fs(), options: Options(o => o.EnableWishlistDownloads = false)).ComputeAsync();
 
@@ -328,7 +329,7 @@ public class StorageUsageCalculatorTests
     [Fact]
     public async Task Lyrics_report_text_length_over_rows_that_have_any()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var withLyrics = Built("/source/l.flac", "/dest/L/l.flac");
         withLyrics.PlainLyrics = "hello";
         withLyrics.SyncedLyrics = "[00:01.00] hello";
@@ -357,10 +358,8 @@ public class StorageUsageCalculatorTests
         Assert.True(store.TryBegin());
         Assert.False(store.TryBegin());
         Assert.False(store.RequestRefresh()); // refused while running
-        Assert.True(store.IsComputing);
 
         store.Fail("boom");
-        Assert.False(store.IsComputing);
         Assert.Equal("boom", store.Get().LastError);
         Assert.False(store.Get().Computing);
     }
@@ -463,7 +462,7 @@ public class StorageUsageCalculatorTests
         IDirectoryAvailability? availability = null)
     {
         options ??= Options();
-        var sync = new TestOptionsMonitor<SyncOptions>(new SyncOptions { SyncedSourceDirectory = Synced });
+        var sync = new MutableOptionsMonitor<SyncOptions>(new SyncOptions { SyncedSourceDirectory = Synced });
         var stagedRelease = new StagedSourceReleaseService(
             db, fs, new FakeProbe(), options, sync, new StagedSourceReleaseTracker(),
             NullLogger<StagedSourceReleaseService>.Instance);
@@ -474,25 +473,11 @@ public class StorageUsageCalculatorTests
             sync,
             Microsoft.Extensions.Options.Options.Create(new SlskdOptions()),
             new StubThumbnails(Cache),
-            availability ?? new StubAvailability(sourceAvailable: true, destinationAvailable: true),
+            availability ?? new FakeDirectoryAvailability(Source, Dest, sourceAvailable: true, destinationAvailable: true),
             volumes ?? new FakeVolumeProbe(_ => null),
             stagedRelease,
             new OwnerLookupService(),
             NullLogger<StorageUsageCalculator>.Instance);
-    }
-
-    private static MusicHoarderDbContext NewDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
-    private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
-    {
-        public CurrentUser? User => null;
-        public Guid UserId => userId;
     }
 
     private sealed class StubThumbnails(string directory) : ICoverThumbnailService
@@ -506,14 +491,6 @@ public class StorageUsageCalculatorTests
         public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => null;
     }
 
-    private sealed class StubAvailability(bool sourceAvailable, bool destinationAvailable) : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current { get; } =
-            new(sourceAvailable, destinationAvailable, Source, Dest, DateTime.UtcNow);
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult(Current);
-    }
-
     private sealed class FakeVolumeProbe(Func<string, VolumeCapacity?> probe) : IStorageVolumeProbe
     {
         public VolumeCapacity? Probe(string directoryPath) => probe(directoryPath);
@@ -523,12 +500,5 @@ public class StorageUsageCalculatorTests
     {
         public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
             => Task.FromResult<AudioProbeResult?>(new(180_000));
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

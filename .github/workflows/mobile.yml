@@ -141,7 +141,6 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
-          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -208,10 +207,6 @@ jobs:
       - name: Test the shared modules
         timeout-minutes: 15
         uses: ./.github/actions/run-ios-plugin-tests
-        with:
-          working-directory: mobile/plugin
-          derived-data-path: ${{ runner.temp }}/plugin-derived
-          result-bundle-path: ${{ runner.temp }}/plugin-tests.xcresult
 
       - name: Compress iOS plugin test result bundle on failure
         if: failure()
@@ -252,7 +247,6 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
-          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

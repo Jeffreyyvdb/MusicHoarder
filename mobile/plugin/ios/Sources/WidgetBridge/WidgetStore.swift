@@ -48,10 +48,6 @@ public struct WidgetStore {
         root.appendingPathComponent(art.relativePath)
     }
 
-    public func hasArt(_ art: ArtFile) -> Bool {
-        FileManager.default.fileExists(atPath: url(of: art).path)
-    }
-
     /// Every valid cover currently in `art/`.
     public func storedArt() -> Set<ArtFile> {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: artFolder.path)) ?? []

@@ -193,19 +193,10 @@ public sealed partial class LinkPreviewService(
     }
 
     private static string? Text(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? Trim(value.GetString(), 512)
-            : null;
+        root.StringOrNull(name).TrimToNull().Truncate(512);
 
     private static string? HttpsOrNull(string? url) =>
         url is not null && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && url.Length <= 2048 ? url : null;
-
-    private static string? Trim(string? value, int max)
-    {
-        var trimmed = value?.Trim();
-        if (string.IsNullOrEmpty(trimmed)) return null;
-        return trimmed.Length > max ? trimmed[..max] : trimmed;
-    }
 
     [GeneratedRegex(@"https://open\.spotify\.com/(?:intl-[a-z]{2}(?:-[a-z]{2})?/)?(?:track|album|playlist|artist|episode|show)/[A-Za-z0-9]{10,40}", RegexOptions.IgnoreCase)]
     private static partial Regex SpotifyUrlInPageRegex();

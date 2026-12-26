@@ -4,16 +4,6 @@ using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Playback;
 
-/// <summary>A clock the test moves by hand, so reachability and extrapolation are exact.</summary>
-internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
-{
-    private DateTimeOffset _now = start;
-
-    public override DateTimeOffset GetUtcNow() => _now;
-
-    public void Advance(TimeSpan by) => _now += by;
-}
-
 /// <summary>A session store that keeps rows in a dictionary and counts its writes.</summary>
 internal sealed class InMemoryPlaybackSessionStore : IPlaybackSessionStore
 {

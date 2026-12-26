@@ -18,7 +18,7 @@ public class DeezerCatalogServicePropertyTests
         Gen.Select(Gen.Int[32, 86_400], Gen.Bool, Gen.String[Gen.Char['a', 'z'], 1, 10])
             .Sample((seconds, asDate, query) =>
             {
-                var handler = new CountingHandler(() =>
+                var handler = new FakeHandler(_ =>
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
                     response.Headers.RetryAfter = asDate
@@ -42,18 +42,7 @@ public class DeezerCatalogServicePropertyTests
                     .GetAwaiter().GetResult();
 
                 Assert.True(thrown.RetryAfter > TimeSpan.FromSeconds(30));
-                Assert.Equal(1, handler.SendCount);
+                Assert.Single(handler.Requests);
             }, threads: 1, iter: 30);
-    }
-
-    private sealed class CountingHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        public int SendCount { get; private set; }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            SendCount++;
-            return Task.FromResult(respond());
-        }
     }
 }

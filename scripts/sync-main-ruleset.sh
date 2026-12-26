@@ -264,16 +264,9 @@ NORMALIZE_FILTER='
 }
 '
 
-tmp_dir=""
-cleanup() {
-  if [ -n "$tmp_dir" ] && [ -d "$tmp_dir" ]; then
-    rm -rf "$tmp_dir"
-  fi
-}
-trap cleanup EXIT
-
 if [ "$mode" = "check" ]; then
   tmp_dir="$(mktemp -d)"
+  trap 'rm -rf "$tmp_dir"' EXIT
   live_raw="${tmp_dir}/live-raw.json"
   live_norm="${tmp_dir}/live.json"
   desired_norm="${tmp_dir}/desired.json"

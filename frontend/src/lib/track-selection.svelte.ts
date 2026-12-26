@@ -52,14 +52,11 @@ export interface TrackSelectionOptions {
 }
 
 export interface TrackSelection {
-  readonly selectedIds: ReadonlySet<number>;
   readonly count: number;
   /** True when explicitly in selection mode (e.g. mobile "Select" button) OR at least one track is selected. */
   readonly active: boolean;
   /** True when the current selection contains all selectable tracks (up to `maxSelection`). */
   readonly allSelected: boolean;
-  /** True when selection has reached `maxSelection`. */
-  readonly atLimit: boolean;
   /** Selected tracks in the current `tracks()` order. */
   readonly selectedSongs: readonly ApiSong[];
   /** Selected song IDs in the current `tracks()` order. */
@@ -97,7 +94,6 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
   const selectedSongIds = $derived(selectedSongs.map((song) => song.id));
   const count = $derived(selectedSongs.length);
   const active = $derived(modeActive || count > 0);
-  const atLimit = $derived(count >= maxSelection);
 
   const allSelected = $derived.by(() => {
     const list = options.tracks();
@@ -256,9 +252,6 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
   }
 
   return {
-    get selectedIds() {
-      return selectedIds;
-    },
     get count() {
       return count;
     },
@@ -267,9 +260,6 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     },
     get allSelected() {
       return allSelected;
-    },
-    get atLimit() {
-      return atLimit;
     },
     get selectedSongs() {
       return selectedSongs;

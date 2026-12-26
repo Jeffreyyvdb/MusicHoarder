@@ -4,6 +4,7 @@ import type {
   WishlistItemsResponse,
   WishlistSourceFilter
 } from '#lib/api-client.ts';
+import { isAbortError } from '#lib/utils.ts';
 
 export const WISHLIST_PAGE_SIZE = 200;
 
@@ -51,10 +52,6 @@ export interface WishlistItemsLoaderDeps<TFilter extends string> {
     failedCount?: number
   ) => void;
   onErrorAnnounce: (message: string, source?: WishlistPageSource) => void;
-}
-
-function isAbortError(err: unknown): boolean {
-  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
 }
 
 function countFailed(items: WishlistItem[]): number {
@@ -264,7 +261,6 @@ export function createWishlistItemsLoader<TFilter extends string>(
       if (seq !== reqSeq || loadMoreInFlight[source] !== controller) return;
       const latestItems = source === 'user' ? deps.getItems() : deps.getAlbumFillItems();
       const merged = mergeUniqueById(latestItems, res.items);
-      deps.onLoadMoreErrorChange(source, null);
       deps.onAppendPage(source, merged, res.total, res.failedCount);
     } catch (err) {
       if (seq !== reqSeq || loadMoreInFlight[source] !== controller || isAbortError(err)) return;

@@ -93,7 +93,7 @@ public static class AlbumsEndpoints
 
     /// <summary>
     /// The album list. One definition of what an album is, for every client — see
-    /// <see cref="AlbumProjection"/> for the rules, which used to live in full in both of them.
+    /// <see cref="AlbumProjection"/> for the rules.
     ///
     /// <para>
     /// Scoped exactly like <c>GET /songs</c>: the caller's own rows behind the ambient tenancy
@@ -119,7 +119,7 @@ public static class AlbumsEndpoints
     /// <para>
     /// The route answers <c>304</c> from <see cref="LibraryChangeStamp"/>, like <c>GET /songs</c>,
     /// and reads nothing that list does not: the caller's songs and save dates, and what is shared
-    /// with them. The five parameters reach the ETag through the query string, and
+    /// with them. The query parameters reach the ETag through the query string, and
     /// <see cref="AlbumProjection"/> is a pure function of the rows. A new read here, or a rule
     /// there that looks at the clock, has to go into the stamp in the same change.
     /// </para>
@@ -1275,7 +1275,7 @@ public static class AlbumsEndpoints
 
                 if (request.Artist is not null)
                 {
-                    var artist = NormalizeOptionalTag(request.Artist);
+                    var artist = request.Artist.TrimToNull();
                     if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
                     {
                         song.Artist = artist;
@@ -1286,15 +1286,15 @@ public static class AlbumsEndpoints
                     }
                 }
                 if (request.AlbumArtist is not null)
-                    song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
+                    song.AlbumArtist = request.AlbumArtist.TrimToNull();
                 if (request.Album is not null)
-                    song.Album = NormalizeOptionalTag(request.Album);
+                    song.Album = request.Album.TrimToNull();
                 if (request.ClearYear)
                     song.Year = null;
                 else if (request.Year.HasValue)
                     song.Year = request.Year.Value;
                 if (request.Genre is not null)
-                    song.Genre = NormalizeOptionalTag(request.Genre);
+                    song.Genre = request.Genre.TrimToNull();
 
                 if (song.EnrichmentStatus != EnrichmentStatus.Matched)
                 {
@@ -1567,12 +1567,6 @@ public static class AlbumsEndpoints
         }
 
         return distinctIds.Count > 0;
-    }
-
-    private static string? NormalizeOptionalTag(string value)
-    {
-        var trimmed = value.Trim();
-        return trimmed.Length == 0 ? null : trimmed;
     }
 }
 

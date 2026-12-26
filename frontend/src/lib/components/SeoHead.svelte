@@ -5,25 +5,14 @@
     title: string;
     description: string;
     path: string;
-    ogImage?: string;
     ogImageAlt?: string;
-    ogType?: 'website' | 'article';
-    noindex?: boolean;
   };
 
-  const {
-    title,
-    description,
-    path,
-    ogImage = '/og-image.png',
-    ogImageAlt,
-    ogType = 'website',
-    noindex = false
-  }: Props = $props();
+  const { title, description, path, ogImageAlt }: Props = $props();
 
   const SITE = PUBLIC_SITE_URL ?? 'https://musichoarder.app';
   const canonical = $derived(`${SITE}${path}`);
-  const ogUrl = $derived(`${SITE}${ogImage}`);
+  const ogUrl = $derived(`${SITE}/og-image.png`);
 </script>
 
 <svelte:head>
@@ -31,7 +20,7 @@
   <meta name="description" content={description} />
   <link rel="canonical" href={canonical} />
 
-  <meta property="og:type" content={ogType} />
+  <meta property="og:type" content="website" />
   <meta property="og:url" content={canonical} />
   <meta property="og:title" content={title} />
   <meta property="og:description" content={description} />
@@ -46,12 +35,8 @@
   <meta name="twitter:image" content={ogUrl} />
   {#if ogImageAlt}<meta name="twitter:image:alt" content={ogImageAlt} />{/if}
 
-  {#if noindex}
-    <meta name="robots" content="noindex,nofollow" />
-  {:else}
-    <meta
-      name="robots"
-      content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1"
-    />
-  {/if}
+  <meta
+    name="robots"
+    content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1"
+  />
 </svelte:head>

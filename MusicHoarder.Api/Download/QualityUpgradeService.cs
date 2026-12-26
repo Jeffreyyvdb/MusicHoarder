@@ -64,8 +64,7 @@ public class QualityUpgradeService(
             return true;
         }
 
-        // The bar a candidate must clear: the target's current tier + score, plus its duration so a
-        // provider can sanity-check length. For a clean edit the bar is "the explicit original" instead.
+        // The bar a candidate must clear: the target's current tier + score. For a clean edit the bar is "the explicit original" instead.
         RejectCleanDownload? rejectClean = null;
         if (request.Goal == UpgradeGoal.ExplicitEdition)
         {
@@ -89,7 +88,7 @@ public class QualityUpgradeService(
             rejectClean = RejectCleanFor(song, check.Verdict);
         }
         var floor = new UpgradeFloor(
-            AudioQuality.TierFor(song.Extension), AudioQuality.Score(song), song.DurationMs, rejectClean);
+            AudioQuality.TierFor(song.Extension), AudioQuality.Score(song), rejectClean);
 
         // Providers in configured order that could actually beat the target (e.g. the lossless sidecar
         // opts out once the target is already lossless or lacks a released streaming identity).

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -80,7 +79,7 @@ public sealed class LyricsLengthLimitTests
 
     private static async Task FetchLyricsAsync(DbContextOptions<MusicHoarderDbContext> options, object reply)
     {
-        using var http = new HttpClient(new Answer(JsonSerializer.Serialize(reply))) { BaseAddress = new Uri("https://lrclib.test/") };
+        using var http = new HttpClient(new FakeHandler(_ => FakeHandler.Json(JsonSerializer.Serialize(reply)))) { BaseAddress = new Uri("https://lrclib.test/") };
         var lrcLib = new LrcLibService(http, NullLogger<LrcLibService>.Instance);
         var registry = new StaticProviderRegistry().Register(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, 100, true);
         await using var services = new ServiceCollection()
@@ -115,15 +114,6 @@ public sealed class LyricsLengthLimitTests
         Assert.NotNull(response);
         var stored = await db.Songs.IgnoreQueryFilters().Where(s => s.Id == 1).Select(s => s.PlainLyrics).SingleAsync();
         return (stored, response);
-    }
-
-    private sealed class Answer(string json) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json"),
-            });
     }
 
     private static SongMetadata NewSong() => new()

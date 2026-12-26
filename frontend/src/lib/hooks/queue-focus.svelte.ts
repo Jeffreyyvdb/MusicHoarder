@@ -16,8 +16,6 @@ export type QueueFocusCaptureOptions = {
   index?: number;
   /** Value of `[data-queue-focus]` to match on the next item or swapped control. */
   control?: string | null;
-  /** Optional fallback element or getter for this specific action. */
-  fallback?: HTMLElement | null | (() => HTMLElement | null);
   /**
    * Treat focus as belonging to this queue even when `document.activeElement` is currently
    * outside the container (e.g. inside a portalled confirmation dialog whose trigger lived here).
@@ -25,19 +23,11 @@ export type QueueFocusCaptureOptions = {
   force?: boolean;
 };
 
-export type QueueFocusRestoreOptions = {
-  /** Optional fallback element or getter checked before `[data-queue-empty]` / `[data-queue-fallback]`. */
-  fallback?: HTMLElement | null | (() => HTMLElement | null);
-  /** Optional `[data-queue-focus]` value to prefer when matching a swapped or next control. */
-  preferControl?: string | null;
-};
-
 type CapturedSnapshot = {
   activeElement: HTMLElement | null;
   itemKey: string | number | null;
   index: number;
   control: string | null;
-  fallback: HTMLElement | null | (() => HTMLElement | null);
   forced: boolean;
 };
 
@@ -56,24 +46,20 @@ function isHTMLElementLike(node: unknown): node is HTMLElement {
 
 function isFocusableEnabled(el: HTMLElement | null | undefined): el is HTMLElement {
   if (!isHTMLElementLike(el)) return false;
-  if ('isConnected' in el && !el.isConnected) return false;
+  if (!el.isConnected) return false;
   if ('disabled' in el && Boolean((el as HTMLButtonElement).disabled)) return false;
-  if (typeof el.getAttribute === 'function') {
-    if (el.getAttribute('disabled') != null) return false;
-    if (el.getAttribute('aria-hidden') === 'true') return false;
-  }
-  if ('hidden' in el && Boolean(el.hidden)) return false;
+  if (el.getAttribute('disabled') != null) return false;
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  if (el.hidden) return false;
   return true;
 }
 
 function belongsToRoot(el: HTMLElement, container: HTMLElement): boolean {
-  if (typeof el.closest !== 'function') return true;
   const closestRoot = el.closest(QUEUE_ROOT_SELECTOR);
   return closestRoot == null || closestRoot === container;
 }
 
 function queryScopedAll(container: HTMLElement, selector: string): HTMLElement[] {
-  if (typeof container.querySelectorAll !== 'function') return [];
   const matches = Array.from(container.querySelectorAll<HTMLElement>(selector));
   return matches.filter((el) => belongsToRoot(el, container));
 }
@@ -92,13 +78,6 @@ function escapeAttrValue(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 }
 
-function resolveFallback(
-  target: HTMLElement | null | (() => HTMLElement | null) | undefined
-): HTMLElement | null {
-  if (!target) return null;
-  return typeof target === 'function' ? target() : target;
-}
-
 function nextFrame(): Promise<void> {
   if (typeof requestAnimationFrame === 'function') {
     return new Promise((resolve) => {
@@ -109,29 +88,19 @@ function nextFrame(): Promise<void> {
 }
 
 function findControlInItem(itemEl: HTMLElement, control: string | null): HTMLElement | null {
-  if (control && typeof itemEl.querySelector === 'function') {
+  if (control) {
     const exact = itemEl.querySelector<HTMLElement>(
       `[data-queue-focus="${escapeAttrValue(control)}"]`
     );
     if (isFocusableEnabled(exact)) return exact;
   }
-  if (
-    typeof itemEl.getAttribute === 'function' &&
-    itemEl.getAttribute('data-queue-focus') != null &&
-    isFocusableEnabled(itemEl)
-  ) {
+  if (itemEl.getAttribute('data-queue-focus') != null && isFocusableEnabled(itemEl)) {
     return itemEl;
   }
-  if (typeof itemEl.querySelectorAll === 'function') {
-    for (const el of Array.from(itemEl.querySelectorAll<HTMLElement>(QUEUE_FOCUS_SELECTOR))) {
-      if (isFocusableEnabled(el)) return el;
-    }
+  for (const el of Array.from(itemEl.querySelectorAll<HTMLElement>(QUEUE_FOCUS_SELECTOR))) {
+    if (isFocusableEnabled(el)) return el;
   }
-  return isFocusableEnabled(itemEl) &&
-    typeof itemEl.getAttribute === 'function' &&
-    itemEl.getAttribute('tabindex') != null
-    ? itemEl
-    : null;
+  return isFocusableEnabled(itemEl) && itemEl.getAttribute('tabindex') != null ? itemEl : null;
 }
 
 /**
@@ -152,7 +121,7 @@ export class QueueFocus {
 
   /**
    * Checks whether `document.activeElement` is inside the queue container and records the active
-   * element, item key, list index, control token, and optional fallback target.
+   * element, item key, list index and control token.
    */
   capture(opts: QueueFocusCaptureOptions = {}): boolean {
     if (typeof document === 'undefined') {
@@ -178,15 +147,10 @@ export class QueueFocus {
     }
 
     const activeItemEl =
-      !opts.force && active && typeof active.closest === 'function'
-        ? active.closest<HTMLElement>(QUEUE_ITEM_SELECTOR)
-        : null;
+      !opts.force && active ? active.closest<HTMLElement>(QUEUE_ITEM_SELECTOR) : null;
 
     const itemKey =
-      opts.itemKey ??
-      (activeItemEl && typeof activeItemEl.getAttribute === 'function'
-        ? activeItemEl.getAttribute('data-queue-item')
-        : null);
+      opts.itemKey ?? (activeItemEl ? activeItemEl.getAttribute('data-queue-item') : null);
 
     let index = opts.index ?? -1;
     if (index < 0 && itemKey != null && this.#opts.items) {
@@ -199,22 +163,15 @@ export class QueueFocus {
         index = itemEls.indexOf(activeItemEl);
       } else if (itemKey != null) {
         const keyStr = String(itemKey);
-        index = itemEls.findIndex(
-          (el) =>
-            typeof el.getAttribute === 'function' && el.getAttribute('data-queue-item') === keyStr
-        );
+        index = itemEls.findIndex((el) => el.getAttribute('data-queue-item') === keyStr);
       }
     }
 
     const control =
       opts.control ??
-      (!opts.force && active && typeof active.getAttribute === 'function'
-        ? (active.getAttribute('data-queue-focus') ??
-          (typeof active.closest === 'function'
-            ? (active
-                .closest<HTMLElement>(QUEUE_FOCUS_SELECTOR)
-                ?.getAttribute('data-queue-focus') ?? null)
-            : null))
+      (!opts.force && active
+        ? (active.closest<HTMLElement>(QUEUE_FOCUS_SELECTOR)?.getAttribute('data-queue-focus') ??
+          null)
         : null);
 
     this.#snapshot = {
@@ -222,7 +179,6 @@ export class QueueFocus {
       itemKey,
       index,
       control,
-      fallback: opts.fallback ?? null,
       forced: opts.force === true
     };
     return true;
@@ -238,7 +194,7 @@ export class QueueFocus {
    * 4. Focus the fallback target, empty-state heading (`[data-queue-empty]`), or toolbar Refresh
    *    button (`[data-queue-fallback]`).
    */
-  async restore(overrides: QueueFocusRestoreOptions = {}): Promise<boolean> {
+  async restore(): Promise<boolean> {
     const snapshot = this.#snapshot;
     this.#snapshot = null;
     if (!snapshot || typeof document === 'undefined') return false;
@@ -271,7 +227,7 @@ export class QueueFocus {
       return true;
     }
 
-    const preferredControl = overrides.preferControl ?? snapshot.control;
+    const preferredControl = snapshot.control;
 
     // 2. Focus the matching [data-queue-focus] control in the next item at the same index,
     //    or at the previous index if the last item unmounted.
@@ -305,9 +261,7 @@ export class QueueFocus {
 
     // 4. Focus the explicit fallback, empty-state heading, or toolbar Refresh button.
     const candidates = [
-      resolveFallback(overrides.fallback),
-      resolveFallback(snapshot.fallback),
-      resolveFallback(this.#opts.fallback),
+      this.#opts.fallback?.(),
       queryScopedFirst(container, QUEUE_EMPTY_SELECTOR),
       queryScopedFirst(container, QUEUE_FALLBACK_SELECTOR)
     ];

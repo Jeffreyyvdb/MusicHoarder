@@ -20,13 +20,7 @@ public class EnrichmentRetrySweepTests
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -48,20 +42,8 @@ public class EnrichmentRetrySweepTests
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.SpotifyAPI,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
+        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -85,13 +67,7 @@ public class EnrichmentRetrySweepTests
         await using var db = database.NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.IsManuallyApproved = true;
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -152,7 +128,7 @@ public class EnrichmentRetrySweepTests
             songId = song.Id;
         }
 
-        var approveAfterLoad = new AfterCandidateLoad(async ct =>
+        var approveAfterLoad = new RunOnceAfter(sql => sql.Contains("LEFT JOIN \"SongProviderAttempts\""), async ct =>
         {
             await using var reviewer = database.NewContext();
             var row = await reviewer.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == songId, ct);
@@ -211,7 +187,7 @@ public class EnrichmentRetrySweepTests
             (approvedId, untouchedId) = (songs[0].Id, songs[1].Id);
         }
 
-        var approveAfterPick = new AfterFirstSongsQuery(async ct =>
+        var approveAfterPick = new RunOnceAfter(sql => sql.Contains("FROM \"Songs\""), async ct =>
         {
             await using var reviewer = database.NewContext();
             var row = await reviewer.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == approvedId, ct);
@@ -244,44 +220,10 @@ public class EnrichmentRetrySweepTests
         Assert.False(channel.Reader.TryRead(out _));
     }
 
-    /// <summary>Runs an action once, right after the sweep's first read of the songs table.</summary>
-    private sealed class AfterFirstSongsQuery(Func<CancellationToken, Task> action) : DbCommandInterceptor
-    {
-        public bool Fired { get; private set; }
-
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
-        {
-            if (!Fired && command.CommandText.Contains("FROM \"Songs\""))
-            {
-                Fired = true;
-                await action(ct);
-            }
-            return result;
-        }
-    }
-
-    /// <summary>Runs an action once, right after the sweep's query that loads songs with their attempts.</summary>
-    private sealed class AfterCandidateLoad(Func<CancellationToken, Task> action) : DbCommandInterceptor
-    {
-        public bool Fired { get; private set; }
-
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
-        {
-            if (!Fired && command.CommandText.Contains("LEFT JOIN \"SongProviderAttempts\""))
-            {
-                Fired = true;
-                await action(ct);
-            }
-            return result;
-        }
-    }
-
     [Fact]
     public async Task EnqueueMissing_SkipsDemoSong()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         AddSong(db, EnrichmentStatus.Matched, owner: MusicHoarder.Api.Auth.WellKnownUsers.DemoId);
         await db.SaveChangesAsync();
 
@@ -298,7 +240,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task Retry_ResetsNeedsReview_WhenFlagSet_PreservesCurrentMetadata()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         // Capture original + apply enrichment so RestoreOriginalMetadata would
         // change Title/Artist if invoked with restoreOriginal: true.
@@ -307,13 +249,7 @@ public class EnrichmentRetrySweepTests
         song.OriginalArtist = "Original Artist";
         song.Title = "Edited Title";
         song.Artist = "Edited Artist";
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -341,7 +277,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task Retry_NoOp_WhenBothFlagsOff()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         AddSong(db, EnrichmentStatus.NeedsReview);
         AddSong(db, EnrichmentStatus.Failed);
         await db.SaveChangesAsync();
@@ -360,15 +296,9 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_EnqueuesMatchedSong_WhenNewProviderHasNoAttempt_WithoutFlippingStatus()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.SpotifyAPI,
-            Status = ProviderAttemptStatus.Matched,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -388,22 +318,10 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_SkipsSong_WhenAllEnabledProvidersAttempted()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.SpotifyAPI,
-            Status = ProviderAttemptStatus.Matched,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.YeTracker,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
+        AddAttempt(song, EnrichmentProvider.YeTracker, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -419,16 +337,10 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_SkipsManuallyApprovedSong()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.IsManuallyApproved = true;
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.SpotifyAPI,
-            Status = ProviderAttemptStatus.Matched,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -444,7 +356,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task EnqueueMissing_SkipsNonEnrichableSong()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         // Strip everything a provider could act on.
         song.Fingerprint = null;
@@ -467,16 +379,10 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task AlgorithmStale_ResetsReviewRow_BelowCurrentVersion_AndEnqueues()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
+        AddAttempt(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
         await db.SaveChangesAsync();
 
         var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
@@ -494,7 +400,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task AlgorithmStale_SkipsMatchedRow()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
         await db.SaveChangesAsync();
@@ -512,7 +418,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task AlgorithmStale_SkipsRowAlreadyAtCurrentVersion()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion;
         await db.SaveChangesAsync();
@@ -532,7 +438,7 @@ public class EnrichmentRetrySweepTests
     [InlineData(false, true)]  // manually approved
     public async Task AlgorithmStale_SkipsDemoAndManuallyApprovedRows(bool demo, bool manuallyApproved)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview,
             owner: demo ? MusicHoarder.Api.Auth.WellKnownUsers.DemoId : null);
         song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
@@ -552,7 +458,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsBackfill_FetchesOnlyEligibleStrandedSongs()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         // Eligible: matched/needs-review with NotFetched lyrics and a name.
         var matchedStranded = AddSong(db, EnrichmentStatus.Matched);
         var reviewStranded = AddSong(db, EnrichmentStatus.NeedsReview);
@@ -576,7 +482,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsBackfill_Disabled_FetchesNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         AddSong(db, EnrichmentStatus.Matched);
         await db.SaveChangesAsync();
 
@@ -591,7 +497,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsRecheck_PicksUpImprovableOutcomesOnly()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         // Improvable: LRCLIB may have gained lyrics (or an LRC) since these resolved.
         var notFound = AddSong(db, EnrichmentStatus.Matched);
         notFound.LyricsStatus = LyricsStatus.NotFound;
@@ -625,7 +531,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsRecheck_SkipsSongsStillWithinTheirBackoff()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var due = AddSong(db, EnrichmentStatus.Matched);
         due.LyricsStatus = LyricsStatus.NotFound;
         due.LyricsNextRecheckAfterUtc = DateTime.UtcNow.AddMinutes(-1);
@@ -649,7 +555,7 @@ public class EnrichmentRetrySweepTests
     [InlineData(true, false)]
     public async Task LyricsSweeps_WakeTheBuilder_UnlessItIsPaused(bool recheck, bool paused)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         if (recheck)
             song.LyricsStatus = LyricsStatus.NotFound;
@@ -671,7 +577,7 @@ public class EnrichmentRetrySweepTests
     [Fact]
     public async Task LyricsRecheck_Disabled_ChecksNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         song.LyricsStatus = LyricsStatus.NotFound;
         await db.SaveChangesAsync();
@@ -683,6 +589,15 @@ public class EnrichmentRetrySweepTests
 
         Assert.Empty(orchestrator.RecheckedSongIds);
     }
+
+    private static void AddAttempt(SongMetadata song, EnrichmentProvider provider, ProviderAttemptStatus status) =>
+        song.ProviderAttempts.Add(new SongProviderAttempt
+        {
+            SongId = song.Id,
+            Provider = provider,
+            Status = status,
+            AttemptedAtUtc = DateTime.UtcNow,
+        });
 
     private static SongMetadata AddSong(MusicHoarderDbContext db, EnrichmentStatus status, Guid? owner = null)
     {
@@ -706,36 +621,25 @@ public class EnrichmentRetrySweepTests
         return song;
     }
 
-    private static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     internal static EnrichmentBackgroundService CreateService(
         MusicHoarderDbContext db,
         EnrichmentPipelineChannel channel,
         IReadOnlySet<EnrichmentProvider> enabled,
-        bool retryNeedsReview = false,
-        bool retryFailed = false,
-        Action<SongMetadata>? onApplicabilityCheck = null)
+        bool retryNeedsReview = false)
     {
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
             RetryNeedsReviewOnStartup = retryNeedsReview,
-            RetryFailedOnStartup = retryFailed,
         });
 
         return new EnrichmentBackgroundService(
-            new SimpleScopeFactory(db),
+            new FixedScopeFactory(db),
             new JobManager(),
             new EnrichmentProgressTracker(),
             channel,
-            new StubOrchestrator(enabled, onApplicabilityCheck),
+            new StubOrchestrator(enabled),
             opts,
             NullLogger<EnrichmentBackgroundService>.Instance);
     }
@@ -756,7 +660,7 @@ public class EnrichmentRetrySweepTests
         });
 
         return new EnrichmentBackgroundService(
-            new SimpleScopeFactory(db),
+            new FixedScopeFactory(db),
             jobs ?? new JobManager(),
             new EnrichmentProgressTracker(),
             new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker()),
@@ -795,8 +699,7 @@ public class EnrichmentRetrySweepTests
         }
     }
 
-    private sealed class StubOrchestrator(
-        IReadOnlySet<EnrichmentProvider> enabled, Action<SongMetadata>? onApplicabilityCheck = null) : IEnrichmentOrchestrator
+    private sealed class StubOrchestrator(IReadOnlySet<EnrichmentProvider> enabled) : IEnrichmentOrchestrator
     {
         public Task<EnrichmentOutcome> ProcessSongAsync(int songId, CancellationToken ct = default)
             => Task.FromResult(EnrichmentOutcome.Skipped);
@@ -804,32 +707,11 @@ public class EnrichmentRetrySweepTests
         public Task<IReadOnlySet<EnrichmentProvider>> GetEnabledProviderEnumsAsync(CancellationToken ct = default) => Task.FromResult(enabled);
 
         public Task<IReadOnlySet<EnrichmentProvider>> GetApplicableProvidersAsync(
-            SongMetadata song, CancellationToken ct = default)
-        {
-            onApplicabilityCheck?.Invoke(song);
-            return GetEnabledProviderEnumsAsync(ct);
-        }
+            SongMetadata song, CancellationToken ct = default) => GetEnabledProviderEnumsAsync(ct);
 
         public Task<bool> FetchLyricsForSongAsync(int songId, CancellationToken ct = default) => Task.FromResult(false);
 
         public Task<bool> RecheckLyricsForSongAsync(int songId, bool force = false, CancellationToken ct = default)
             => Task.FromResult(false);
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SimpleScope(new SimpleProvider(db));
-    }
-
-    private sealed class SimpleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class SimpleProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 }

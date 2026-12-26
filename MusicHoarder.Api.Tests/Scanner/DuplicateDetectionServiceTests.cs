@@ -160,7 +160,8 @@ public class DuplicateDetectionServiceTests
         await using var db = CreateDbContext();
         db.Songs.AddRange(
             CreateSong(1, "/a/track_small.mp3", ".mp3", "FP_G", bitrate: 320, size: 9_000_000),
-            CreateSong(2, "/b/track_large.mp3", ".mp3", "FP_G", bitrate: 320, size: 10_000_000));
+            CreateSong(2, "/b/track_large.mp3", ".mp3", "FP_G", bitrate: 320, size: 10_000_000),
+            CreateSong(3, "/c/track_copy.mp3", ".mp3", "FP_G", bitrate: 320, size: 10_000_000));
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
@@ -170,6 +171,8 @@ public class DuplicateDetectionServiceTests
         Assert.True(songs[0].IsDuplicate);
         Assert.Equal(2, songs[0].DuplicateOfId);
         Assert.False(songs[1].IsDuplicate);
+        Assert.True(songs[2].IsDuplicate);
+        Assert.Equal(2, songs[2].DuplicateOfId);
     }
 
     [Fact]
@@ -451,10 +454,7 @@ public class DuplicateDetectionServiceTests
         long size,
         Guid? owner = null,
         string title = "Test Track",
-        string artist = "Test Artist",
-        int? durationSeconds = null,
-        string? acoustIdTrackId = null,
-        string? isrc = null)
+        int? durationSeconds = null)
     {
         return new SongMetadata
         {
@@ -467,25 +467,22 @@ public class DuplicateDetectionServiceTests
             IndexedAtUtc = DateTime.UtcNow,
             Fingerprint = fingerprint,
             Bitrate = bitrate,
-            Artist = artist,
+            Artist = "Test Artist",
             Title = title,
             DurationSeconds = durationSeconds,
-            AcoustIdTrackId = acoustIdTrackId,
-            Isrc = isrc,
         };
     }
 
     private static DuplicateDetectionService CreateService(
         MusicHoarderDbContext db,
-        IFingerprintSimilarityGate? gate = null,
-        MusicEnricherOptions? options = null)
+        IFingerprintSimilarityGate? gate = null)
     {
-        var scopeFactory = new TestScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         return new DuplicateDetectionService(
             scopeFactory,
             new DuplicateCandidateGenerator(NullLogger<DuplicateCandidateGenerator>.Instance),
             new DuplicatePairConfirmer(gate ?? new FingerprintSimilarityGate()),
-            new TestOptionsMonitor(options ?? new MusicEnricherOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
             NullLogger<DuplicateDetectionService>.Instance);
     }
 
@@ -541,32 +538,5 @@ public class DuplicateDetectionServiceTests
         }
 
         public double Similarity(uint[] a, uint[] b) => similarity;
-    }
-
-    private sealed class TestOptionsMonitor(MusicEnricherOptions value) : IOptionsMonitor<MusicEnricherOptions>
-    {
-        public MusicEnricherOptions CurrentValue => value;
-        public MusicEnricherOptions Get(string? name) => value;
-        public IDisposable? OnChange(Action<MusicEnricherOptions, string?> listener) => null;
-    }
-
-    private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new TestScope(db);
-    }
-
-    private sealed class TestScope(MusicHoarderDbContext db) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = new TestServiceProvider(db);
-        public void Dispose() { }
-    }
-
-    private sealed class TestServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            return null;
-        }
     }
 }

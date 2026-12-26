@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Import;
@@ -275,7 +274,7 @@ public class MusicVideoDownloader(
         var stem = Guid.NewGuid().ToString("N");
         var outputTemplate = Path.Combine(directory, stem + ".%(ext)s");
 
-        var psi = NewYtDlp(cookiesPath, includeThrottle: true);
+        var psi = YtDlpProcess.Create(options.Value, cookiesPath, includeThrottle: true);
         // h264/mp4 first for broadest <video> playback support; height cap is the disk/traffic
         // relief valve. The /best tails accept whatever exists rather than failing the fetch.
         psi.ArgumentList.Add("-f");
@@ -295,7 +294,7 @@ public class MusicVideoDownloader(
         string? produced = null;
         try
         {
-            var (exitCode, stdout, stderr) = await RunAsync(psi, ct);
+            var (exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ct);
             produced = LocateFinishedVideo(directory, stem);
 
             if (produced is not null)
@@ -307,13 +306,13 @@ public class MusicVideoDownloader(
             if (exitCode == 0 || YtDlpDownloadProvider.LooksLikeNoResults(stderr))
             {
                 logger.LogInformation("yt-dlp found no music video for '{Target}': {Error}",
-                    LogSanitizer.ForLog(target), LogSanitizer.ForLog(Truncate(stderr)));
-                return MusicVideoDownloadResult.Missing(stderr.Length == 0 ? "no results" : Truncate(stderr));
+                    LogSanitizer.ForLog(target), LogSanitizer.ForLog(stderr.Truncate(500)));
+                return MusicVideoDownloadResult.Missing(stderr.Length == 0 ? "no results" : stderr.Truncate(500));
             }
 
             logger.LogWarning("yt-dlp video fetch exited {Code} for '{Target}': {Error}",
-                exitCode, LogSanitizer.ForLog(target), LogSanitizer.ForLog(Truncate(stderr)));
-            return MusicVideoDownloadResult.Failed($"exited {exitCode}: {Truncate(stderr)}");
+                exitCode, LogSanitizer.ForLog(target), LogSanitizer.ForLog(stderr.Truncate(500)));
+            return MusicVideoDownloadResult.Failed($"exited {exitCode}: {stderr.Truncate(500)}");
         }
         finally
         {
@@ -390,22 +389,22 @@ public class MusicVideoDownloader(
         string artist, string title, string? cookiesPath, CancellationToken ct)
     {
         var terms = BuildSearchTerms(artist, title);
-        var psi = NewYtDlp(cookiesPath, includeThrottle: false);
+        var psi = YtDlpProcess.Create(options.Value, cookiesPath, includeThrottle: false);
         psi.ArgumentList.Add("--flat-playlist");
         psi.ArgumentList.Add("--playlist-end");
         psi.ArgumentList.Add(SearchFetchCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         psi.ArgumentList.Add("-J");
         psi.ArgumentList.Add(BuildSearchUrl(terms));
 
-        var (exitCode, stdout, stderr) = await RunAsync(psi, ct);
+        var (exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ct);
         var candidates = ParseFlatSearch(stdout).Take(SearchCandidateCount).ToList();
         if (candidates.Count > 0)
             return (candidates, null);
 
         logger.LogInformation("Music video search returned no candidates (exit {Code}): {Error}",
-            exitCode, LogSanitizer.ForLog(Truncate(stderr)));
+            exitCode, LogSanitizer.ForLog(stderr.Truncate(500)));
         var refused = exitCode != 0 || string.IsNullOrWhiteSpace(stdout);
-        return (candidates, refused ? $"yt-dlp exited {exitCode}: {Truncate(stderr)}" : null);
+        return (candidates, refused ? $"yt-dlp exited {exitCode}: {stderr.Truncate(500)}" : null);
     }
 
     /// <summary>
@@ -420,12 +419,6 @@ public class MusicVideoDownloader(
     /// </summary>
     internal static string BuildSearchUrl(string terms) =>
         "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(terms);
-
-    private ProcessStartInfo NewYtDlp(string? cookiesPath, bool includeThrottle) =>
-        YtDlpProcess.Create(options.Value, cookiesPath, includeThrottle);
-
-    private static Task<(int ExitCode, string Stdout, string Stderr)> RunAsync(
-        ProcessStartInfo psi, CancellationToken ct) => YtDlpProcess.RunAsync(psi, ct);
 
     /// <summary>Canonicalizes a pinned id/URL to a watch URL; null when unusable.</summary>
     internal static string? CanonicalizePin(string? videoIdOrUrl)
@@ -538,6 +531,4 @@ public class MusicVideoDownloader(
             duration = (int)Math.Round(d);
         return (videoId, duration);
     }
-
-    private static string Truncate(string s) => s.Length <= 500 ? s : s[..500];
 }

@@ -15,7 +15,6 @@ import java.util.Set;
 import okhttp3.Call;
 import okhttp3.Request;
 import okhttp3.Response;
-import okhttp3.ResponseBody;
 
 /**
  * Background {@link Worker} scheduled with {@code NetworkType.UNMETERED} that downloads waiting
@@ -92,13 +91,8 @@ public final class DownloadWorker extends Worker {
                 );
                 switch (disposition.action) {
                     case ACCEPT: {
-                        ResponseBody body = response.body();
-                        if (body == null) {
-                            center.recordSongFailure(item, DownloadManifest.Failure.SERVER);
-                            return null;
-                        }
                         tempFile = createTempFile(item.tmpDir, "song-" + item.songId + "-");
-                        copyToFile(body.byteStream(), tempFile);
+                        copyToFile(response.body().byteStream(), tempFile);
                         if (isStopped()) {
                             tempFile.delete();
                             return Result.retry();
@@ -117,10 +111,7 @@ public final class DownloadWorker extends Worker {
                     case FAIL:
                     default:
                         serverRetries.remove(item.songId);
-                        center.recordSongFailure(
-                            item,
-                            disposition.failure == null ? DownloadManifest.Failure.SERVER : disposition.failure
-                        );
+                        center.recordSongFailure(item, disposition.failure);
                         return null;
                 }
             }
@@ -167,13 +158,8 @@ public final class DownloadWorker extends Worker {
                     skippedArt.add(item.url);
                     return;
                 }
-                ResponseBody body = response.body();
-                if (body == null) {
-                    skippedArt.add(item.url);
-                    return;
-                }
                 tempFile = createTempFile(item.tmpDir, "art-");
-                copyToFile(body.byteStream(), tempFile);
+                copyToFile(response.body().byteStream(), tempFile);
                 if (isStopped()) {
                     tempFile.delete();
                     return;

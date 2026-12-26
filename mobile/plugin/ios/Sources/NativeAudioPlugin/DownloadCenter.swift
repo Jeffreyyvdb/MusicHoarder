@@ -123,12 +123,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                let serverURL = URL(string: serverRaw),
                DownloadStore.owner(owner, matchesServerOrigin: serverURL),
                let parent = self.parent {
-                self.store = DownloadStore(parent: parent, owner: owner)
-                self.scheduleManifestFlushIfNeeded()
-                self.deltaAccumulator.recordFullSync()
-                self.syncLookupIndex()
-                self.postFilesChanged(immediate: true)
-                self.notifyChange()
+                self.openStore(parent: parent, owner: owner)
             }
         }
         network.pathUpdateHandler = { [weak self] path in
@@ -169,9 +164,6 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     func attach(serverURL: URL?) {
         queue.async { [weak self] in
             guard let self else { return }
-            if self.parent == nil {
-                self.parent = DownloadStore.parentForThisApp()
-            }
             if let store = self.store {
                 if !DownloadStore.owner(store.owner, matchesServerOrigin: serverURL) {
                     self.detachOnQueue()
@@ -180,12 +172,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
             guard let owner = UserDefaults.standard.string(forKey: Self.ownerKey) else { return }
             if DownloadStore.owner(owner, matchesServerOrigin: serverURL), let parent = self.parent {
-                self.store = DownloadStore(parent: parent, owner: owner)
-                self.scheduleManifestFlushIfNeeded()
-                self.deltaAccumulator.recordFullSync()
-                self.syncLookupIndex()
-                self.postFilesChanged(immediate: true)
-                self.notifyChange()
+                self.openStore(parent: parent, owner: owner)
             } else {
                 self.detachOnQueue()
             }
@@ -239,9 +226,6 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     func open(owner: String, completion: @escaping (DownloadSnapshot) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            if self.parent == nil {
-                self.parent = DownloadStore.parentForThisApp()
-            }
             var anotherStore = false
             if self.store?.owner != owner || self.store?.offlineAccessRevoked == true, let parent = self.parent {
                 anotherStore = true
@@ -418,44 +402,23 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     func remove(collection id: String, completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
-        queue.async { [weak self] in
-            guard let self else { return }
-            let previousSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
-            var saveError: Error?
-            do {
-                try self.store?.remove(collection: id)
-            } catch {
-                saveError = error
-            }
-            let currentSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
-            let removed = previousSongIds.subtracting(currentSongIds)
-            self.deltaAccumulator.recordStructuralChange(
-                changedSongIds: [],
-                removedSongIds: removed,
-                collectionsChanged: true
-            )
-            self.scheduleManifestFlushIfNeeded()
-            self.cancelUnwanted()
-            self.syncLookupIndex()
-            self.postFilesChanged(immediate: true)
-            if let saveError {
-                self.notifyChange()
-                completion(.failure(saveError))
-            } else {
-                let snap = self.makeSnapshot()
-                self.deltaAccumulator.markSynced()
-                completion(.success(snap))
-            }
-        }
+        removeSongs({ try $0.remove(collection: id) }, completion: completion)
     }
 
     func remove(song id: Int, completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
+        removeSongs({ try $0.remove(song: id) }, completion: completion)
+    }
+
+    private func removeSongs(
+        _ remove: @escaping (DownloadStore) throws -> Void,
+        completion: @escaping (Result<DownloadSnapshot, Error>) -> Void
+    ) {
         queue.async { [weak self] in
             guard let self else { return }
             let previousSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
             var saveError: Error?
             do {
-                try self.store?.remove(song: id)
+                if let store = self.store { try remove(store) }
             } catch {
                 saveError = error
             }
@@ -511,7 +474,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     func remove(owner: String, completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            guard let parent = self.parent ?? DownloadStore.parentForThisApp() else {
+            guard let parent = self.parent else {
                 return completion(.failure(CocoaError(.fileNoSuchFile)))
             }
             if self.store?.owner == owner { self.detachOnQueue() }
@@ -542,6 +505,15 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     // MARK: - Snapshots & Notifications
+
+    private func openStore(parent: URL, owner: String) {
+        store = DownloadStore(parent: parent, owner: owner)
+        scheduleManifestFlushIfNeeded()
+        deltaAccumulator.recordFullSync()
+        syncLookupIndex()
+        postFilesChanged(immediate: true)
+        notifyChange()
+    }
 
     private func syncLookupIndex() {
         let index = store?.lookupIndex()
@@ -669,12 +641,6 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     /// Start transfers for waiting items up to the bounded concurrency window.
-    func resume() {
-        queue.async { [weak self] in
-            self?.resumeOnQueue()
-        }
-    }
-
     private func resumeOnQueue() {
         let expectedGeneration = generation
         session.getAllTasks { [weak self] tasks in

@@ -104,18 +104,13 @@ public class LyricsTimingProbeTests : IDisposable
 
     private LyricsTimingProbe NewProbe(Func<double, double, List<TimedWord>> words, LyricsTimingOptions? opts = null)
     {
-        var options = new StaticOptionsMonitor<LyricsTimingOptions>(opts ?? Options());
+        var options = new MutableOptionsMonitor<LyricsTimingOptions>(opts ?? Options());
         return new LyricsTimingProbe(
             new FakeTranscriber(words),
-            TestBudget.Over(NewDb(), opts ?? Options()),
+            TestBudget.Over(NewContext(), opts ?? Options()),
             options,
             NullLogger<LyricsTimingProbe>.Instance);
     }
-
-    private static MusicHoarderDbContext NewDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private SongMetadata NewSong(string lrc, int durationSeconds = (int)TrackSeconds)
     {
@@ -139,14 +134,20 @@ public class LyricsTimingProbeTests : IDisposable
     [Fact]
     public async Task an_lrc_that_matches_the_audio_is_confirmed()
     {
+        var windows = 0;
         var song = NewSong(BuildLrc());
-        var probe = NewProbe((start, len) => WordsForWindow(start, len, LrcFirstLineAt, LrcGap));
+        var probe = NewProbe((start, len) =>
+        {
+            windows++;
+            return WordsForWindow(start, len, LrcFirstLineAt, LrcGap);
+        });
 
         var result = await probe.ProbeAsync(song, song.SourcePath!, TranscriptionPurpose.TimingProbe);
 
         Assert.NotNull(result);
         Assert.Equal(LyricsSyncStatus.Ok, result!.Status);
         Assert.True(Math.Abs(result.OffsetSeconds) <= 1.5);
+        Assert.Equal(1, windows);
     }
 
     [Fact]
@@ -369,22 +370,6 @@ public class LyricsTimingProbeTests : IDisposable
 
         Assert.NotNull(result);
         Assert.Equal(LyricsSyncStatus.Suspect, result!.Status);
-    }
-
-    [Fact]
-    public async Task a_confirmed_lrc_costs_one_window()
-    {
-        var windows = 0;
-        var song = NewSong(BuildLrc());
-        var probe = NewProbe((start, len) =>
-        {
-            windows++;
-            return WordsForWindow(start, len, LrcFirstLineAt, LrcGap);
-        });
-
-        await probe.ProbeAsync(song, song.SourcePath!, TranscriptionPurpose.TimingProbe);
-
-        Assert.Equal(1, windows);
     }
 
     [Fact]
@@ -788,9 +773,3 @@ public class LyricsTimingProbeTests : IDisposable
 }
 
 /// <summary>Minimal <see cref="IOptionsMonitor{T}"/> over a fixed value, for tests that do not reconfigure.</summary>
-internal sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-{
-    public T CurrentValue { get; } = value;
-    public T Get(string? name) => CurrentValue;
-    public IDisposable? OnChange(Action<T, string?> listener) => null;
-}

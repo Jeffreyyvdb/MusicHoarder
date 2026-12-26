@@ -5,7 +5,6 @@ import { describePeopleError } from '#lib/components/settings/people-invite.ts';
 export type RevocationDialogCopy = {
   title: string;
   description: string;
-  cancelLabel: 'Cancel';
   confirmLabel: string;
 };
 
@@ -59,7 +58,6 @@ export function describeGrantRevokeConfirmation(
   return {
     title: `Stop sharing ${label}?`,
     description: `Stopping this share hides it from ${friendName} on their next refresh. You can share it again anytime.`,
-    cancelLabel: 'Cancel',
     confirmLabel: 'Stop sharing'
   };
 }
@@ -71,7 +69,6 @@ export function describeInviteRevokeConfirmation(
   return {
     title: `Revoke invite for ${invite.email}?`,
     description: `The one-time invite link for ${invite.email} will stop working permanently. You can create a new invite later if needed.`,
-    cancelLabel: 'Cancel',
     confirmLabel: 'Revoke invite'
   };
 }

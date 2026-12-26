@@ -10,9 +10,7 @@ namespace MusicHoarder.Api.RateLimiting;
 /// <para>
 /// Each outbound provider (AcoustID, MusicBrainz, Spotify, Deezer, Apple Music) holds its own
 /// <c>static</c> instance so the limiter survives the transient, <c>HttpClient</c>-injected service
-/// instances while keeping each provider's budget isolated from the others. This replaces the
-/// hand-rolled <c>lock</c> + shared-static-limiter block that was duplicated verbatim across every
-/// catalog/lookup service.
+/// instances while keeping each provider's budget isolated from the others.
 /// </para>
 /// <para>
 /// Most providers cap requests-per-second, but some APIs (e.g. the iTunes Search API, ~20/min) are
@@ -28,9 +26,7 @@ public sealed class ReconfigurableRateLimiter
     private TimeSpan _period = TimeSpan.Zero;
 
     /// <summary>
-    /// Acquires a single permit at the given requests-per-second budget, (re)building the underlying
-    /// limiter when the rate changes. Mirrors the previous call sites: callers <c>using</c> the
-    /// returned lease and check <see cref="RateLimitLease.IsAcquired"/>.
+    /// Callers <c>using</c> the returned lease and check IsAcquired.
     /// </summary>
     public ValueTask<RateLimitLease> AcquireAsync(int requestsPerSecond, CancellationToken ct = default)
         => AcquireAsync(requestsPerSecond, TimeSpan.FromSeconds(1), ct);

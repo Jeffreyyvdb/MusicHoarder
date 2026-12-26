@@ -18,8 +18,6 @@
  * `scoreFields` adds the other half, for the places that show a handful of results rather than the
  * whole filtered list (the command palette): a relevance score, so "the eight results" are the
  * eight *best* ones instead of the first eight in library order.
- *
- * Android ports this file as `data/SearchMatch.kt`; the two are tested case for case.
  */
 
 /**
@@ -93,13 +91,6 @@ export function matchesTerms(fields: NormalizedFields, terms: readonly string[])
     if (!found) return false;
   }
   return true;
-}
-
-/** Fold `fields` and match `query` against them in one call — for one-off checks, not hot loops. */
-export function matchesQuery(query: string, ...fields: (string | null | undefined)[]): boolean {
-  const terms = searchTerms(query);
-  if (terms.length === 0) return true;
-  return matchesTerms(normalizeFields(...fields), terms);
 }
 
 /**

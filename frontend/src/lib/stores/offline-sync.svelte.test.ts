@@ -1,12 +1,10 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AlbumSummaryDto, ApiSong } from '#lib/api-client.ts';
+import type { ApiSong } from '#lib/api-client.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 
 const apiMocks = vi.hoisted(() => ({
   songs: [] as ApiSong[],
-  albums: [] as AlbumSummaryDto[],
-  detailAlbums: [] as AlbumSummaryDto[],
   fetchAlbumsIfChanged: vi.fn(),
   fetchSongsIfChanged: vi.fn(),
   likeSong: vi.fn(),
@@ -19,15 +17,11 @@ vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn()
 vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
-  fetchAlbums: vi.fn(async () => apiMocks.albums),
+  fetchAlbums: vi.fn(async () => []),
   fetchAlbumsIfChanged: (...args: unknown[]) => apiMocks.fetchAlbumsIfChanged(...args),
   fetchSongsIfChanged: (...args: unknown[]) => apiMocks.fetchSongsIfChanged(...args),
   likeSong: (...args: unknown[]) => apiMocks.likeSong(...args),
   unlikeSong: (...args: unknown[]) => apiMocks.unlikeSong(...args)
-}));
-vi.mock('#lib/api/playlists.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api/playlists.ts')>()),
-  fetchPlaylists: vi.fn(async () => [])
 }));
 vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
@@ -245,18 +239,12 @@ beforeEach(() => {
   playlistsStore.reset([]);
   offlineStore.setPreferences({ lyrics: false, videos: false });
   apiMocks.songs = [makeSong(1), makeSong(2)];
-  apiMocks.albums = [];
-  apiMocks.detailAlbums = [];
   apiMocks.fetchSongsIfChanged.mockImplementation(async () => ({
     notModified: false as const,
     data: apiMocks.songs,
     etag: '"s1"'
   }));
-  apiMocks.fetchAlbumsIfChanged.mockImplementation(async (query?: { builtOnly?: boolean }) => ({
-    notModified: false as const,
-    data: query?.builtOnly === false ? apiMocks.detailAlbums : apiMocks.albums,
-    etag: query?.builtOnly === false ? '"d1"' : '"a1"'
-  }));
+  apiMocks.fetchAlbumsIfChanged.mockResolvedValue({ notModified: false, data: [], etag: '"a1"' });
   apiMocks.likeSong.mockImplementation(async (id: number) => ({
     id,
     likedAtUtc: '2026-10-01T12:00:00Z'

@@ -4,11 +4,9 @@ using MusicHoarder.Api.Options;
 namespace MusicHoarder.Api.Download;
 
 /// <summary>
-/// Shared construction and execution of yt-dlp invocations for the music-video side of the
-/// downloader (fetch, metadata probe, search). Extracted so <see cref="MusicVideoDownloader"/> and
-/// <see cref="MusicVideoProbe"/> apply the same cookies/ffmpeg/extra-args handling — a probe that
-/// authenticated differently from the download it predicts would report on a different video than
-/// the one that ends up on disk.
+/// Builds and runs every yt-dlp call, so all of them handle cookies, ffmpeg and extra arguments
+/// alike. A probe must authenticate like the download it predicts, or it would report on a
+/// different video than the one that ends up on disk.
 /// </summary>
 internal static class YtDlpProcess
 {

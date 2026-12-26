@@ -20,7 +20,7 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task One_admin_never_sees_another_admins_library()
     {
-        // L4. If the self slice is ever "optimized" into IgnoreQueryFilters() with a hand-written
+        // If the self slice is ever "optimized" into IgnoreQueryFilters() with a hand-written
         // predicate, this is the test that catches it.
         var options = NewDb();
         await Seed(options,
@@ -46,7 +46,7 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task Grants_never_cross_grantors_on_an_identical_album_title()
     {
-        // L3. Two accounts each own "Daft Punk / Discovery"; a grant from one must not surface the
+        // Two accounts each own "Daft Punk / Discovery"; a grant from one must not surface the
         // other's copy.
         var options = NewDb();
         await Seed(options,
@@ -77,7 +77,7 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task Grantor_without_a_display_name_never_falls_back_to_their_email()
     {
-        // L8. Falling back to Email would publish the grantor's address to every grantee.
+        // Falling back to Email would publish the grantor's address to every grantee.
         var options = NewDb();
         await SeedUser(options, TestUsers.OwnerId, "private@example.com", displayName: null);
         await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
@@ -93,7 +93,7 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task A_revoked_grant_disappears_on_the_next_request()
     {
-        // L9. Grants must be re-read per request. A cached scope — or a grant predicate baked into
+        // Grants must be re-read per request. A cached scope — or a grant predicate baked into
         // the compiled EF model — would keep serving a revoked album with no symptom.
         var options = NewDb();
         await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
@@ -146,7 +146,6 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task ResolveSong_refuses_a_song_that_was_never_granted()
     {
-        // L2.
         var options = NewDb();
         await Seed(options,
             Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "granted"),
@@ -175,14 +174,6 @@ public class LibraryScopeResolverTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
 
-    private static ILibraryScopeResolver ResolverFor(Guid callerId)
-    {
-        var user = callerId == Guid.Empty
-            ? null
-            : new CurrentUser(callerId, "caller@test.local", UserRole.Member, null);
-        return new LibraryScopeResolver(new TestCurrentUserAccessor(user), new SharedLibraryGrantResolver());
-    }
-
     /// <summary>A context scoped to <paramref name="callerId"/>, so the ambient filter is live.</summary>
     private static MusicHoarderDbContext DbFor(
         DbContextOptions<MusicHoarderDbContext> options, Guid callerId)
@@ -197,14 +188,14 @@ public class LibraryScopeResolverTests
         DbContextOptions<MusicHoarderDbContext> options, Guid callerId)
     {
         await using var db = DbFor(options, callerId);
-        return await ResolverFor(callerId).ResolveAsync(db, default);
+        return await TestLibraryScope.For(callerId).ResolveAsync(db, default);
     }
 
     private static async Task<List<int>> VisibleIds(
         DbContextOptions<MusicHoarderDbContext> options, Guid callerId)
     {
         await using var db = DbFor(options, callerId);
-        var scope = await ResolverFor(callerId).ResolveAsync(db, default);
+        var scope = await TestLibraryScope.For(callerId).ResolveAsync(db, default);
 
         var ids = new List<int>();
         foreach (var slice in scope.Slices)
@@ -217,7 +208,7 @@ public class LibraryScopeResolverTests
         DbContextOptions<MusicHoarderDbContext> options, Guid callerId, int songId)
     {
         await using var db = DbFor(options, callerId);
-        return await ResolverFor(callerId).ResolveSongAsync(db, songId, default);
+        return await TestLibraryScope.For(callerId).ResolveSongAsync(db, songId, default);
     }
 
     private static async Task Seed(DbContextOptions<MusicHoarderDbContext> options, params SongMetadata[] songs)
@@ -248,7 +239,6 @@ public class LibraryScopeResolverTests
         ShareGrantScope scope,
         string? artistKey = null,
         string? albumKey = null,
-        bool revoked = false,
         Guid? ownerId = null,
         Guid? granteeId = null,
         bool built = true)
@@ -262,7 +252,7 @@ public class LibraryScopeResolverTests
             ArtistKey = artistKey,
             AlbumKey = albumKey,
             CreatedAtUtc = DateTime.UtcNow,
-            RevokedAtUtc = revoked ? DateTime.UtcNow : null,
+            RevokedAtUtc = null,
         });
         await db.SaveChangesAsync();
 
@@ -497,19 +487,12 @@ public class LibraryScopeResolverTests
         }
     }
 
-    private static SongMetadata Song(
-        int id, Guid ownerId, string artist, string album, string title) => new()
-        {
-            Id = id,
-            OwnerUserId = ownerId,
-            SourcePath = $"/music/{ownerId:N}/{artist}/{album}/{title}.mp3",
-            FileSizeBytes = 1,
-            FileName = $"{title}.mp3",
-            Extension = ".mp3",
-            Artist = artist,
-            Album = album,
-            Title = title,
-            LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        };
+    private static SongMetadata Song(int id, Guid ownerId, string artist, string album, string title)
+    {
+        var song = TestSongs.New(
+            $"/music/{ownerId:N}/{artist}/{album}/{title}.mp3", title, artist, ownerId, id,
+            new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        song.Album = album;
+        return song;
+    }
 }

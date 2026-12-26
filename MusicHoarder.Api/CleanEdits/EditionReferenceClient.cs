@@ -21,10 +21,11 @@ internal sealed record ReferenceQuery(string Artist, string Title, string? Isrc,
 /// <summary>A free 30 s preview of one edition of the song.</summary>
 internal sealed record EditionReference(Edition Edition, string Id, string PreviewUrl);
 
-/// <summary><see cref="Incomplete"/> is set when a catalog could not be asked, so an empty answer is not proof that the song has no references.</summary>
 /// <summary>
 /// The previews found, and every edition a matching catalog row names (<see cref="Listed"/>), with a
 /// preview or without: an edition listed without one still exists, so its absence decides nothing.
+/// <see cref="Incomplete"/> is set when a catalog could not be asked, so an empty answer is not
+/// proof that the song has no references.
 /// </summary>
 internal sealed record ReferenceLookup(IReadOnlyList<EditionReference> References, bool Incomplete, IReadOnlyCollection<Edition>? Listed = null)
 {

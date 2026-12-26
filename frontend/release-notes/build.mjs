@@ -64,9 +64,7 @@ const INTERNAL_SUBJECT_RE =
   /\b(?:stitch\s+pr|pr\s+batch|merge_group|dependabot|renovate|\[bot\])\b|\bindexes?\s+concurrently\b|^(?:add|build|create|drop)\s+(?:a\s+|an\s+|the\s+)?(?:db|database|sql|postgres|pg|composite|dedicated|timestamp|partial)?\s*index(?:es)?\b/i;
 
 /** @type {NoteOverrides} */
-const DEFAULT_OVERRIDES = existsSync(OVERRIDES_FILE)
-  ? JSON.parse(readFileSync(OVERRIDES_FILE, 'utf8'))
-  : {};
+const DEFAULT_OVERRIDES = JSON.parse(readFileSync(OVERRIDES_FILE, 'utf8'));
 
 /**
  * The note a commit makes, or null when it changes nothing in the app.

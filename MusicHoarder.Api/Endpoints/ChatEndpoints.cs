@@ -62,10 +62,6 @@ public static class ChatEndpoints
             .WithSummary("Send the same message to several people, each in their direct conversation (Send to…, the share sheet).")
             .RequireNonDemo();
 
-        group.MapGet("/unread", GetUnread)
-            .WithName("GetChatUnread")
-            .RequireNonDemo();
-
         group.MapGet("/share-links/{token}", GetShareContext)
             .WithName("GetChatShareContext")
             .WithSummary("For a share link the caller opened: the conversation it was put in and who shared it.")
@@ -110,9 +106,6 @@ public static class ChatEndpoints
     internal static async Task<IResult> SendToPeople(
         SendToPeopleRequest body, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
         accessor.User is { } me ? ToResult(await chat.SendToPeopleAsync(me, body, ct)) : EndpointResults.Unauthenticated();
-
-    internal static async Task<IResult> GetUnread(ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? Results.Ok(await chat.GetUnreadAsync(me, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> GetShareContext(
         string token, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct)

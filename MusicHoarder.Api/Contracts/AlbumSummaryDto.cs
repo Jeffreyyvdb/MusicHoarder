@@ -70,8 +70,7 @@ public sealed record AlbumSummaryDto
 
     /// <summary>
     /// The first track that has artwork, or null when none does. An id rather than a URL: the cover
-    /// endpoint's shape and the same-origin proxy prefix are the client's business, and the Android
-    /// client already models it this way.
+    /// endpoint's shape and the same-origin proxy prefix are the client's business.
     /// </summary>
     public int? CoverSongId { get; init; }
 

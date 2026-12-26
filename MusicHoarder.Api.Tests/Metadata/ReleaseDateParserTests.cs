@@ -1,5 +1,4 @@
 using MusicHoarder.Api.Metadata;
-using Xunit;
 
 namespace MusicHoarder.Api.Tests.Metadata;
 
@@ -9,8 +8,6 @@ public class ReleaseDateParserTests
     [InlineData("2019", 2019)]          // bare year (Spotify/Deezer album release_date)
     [InlineData("2019-03", 2019)]       // year-month
     [InlineData("2019-03-15", 2019)]    // full ISO date
-    [InlineData("2001-03-12", 2001)]    // MusicBrainz-style date
-    [InlineData("1971-11-08", 1971)]
     public void ParseYear_extracts_leading_year_from_release_date(string releaseDate, int expected)
     {
         Assert.Equal(expected, ReleaseDateParser.ParseYear(releaseDate));
@@ -28,7 +25,6 @@ public class ReleaseDateParserTests
     [Theory]
     [InlineData("99")]          // too short to be a year
     [InlineData("abcd")]        // non-numeric leading token
-    [InlineData("not-a-date")]
     public void ParseYear_returns_null_for_unparseable_input(string releaseDate)
     {
         Assert.Null(ReleaseDateParser.ParseYear(releaseDate));

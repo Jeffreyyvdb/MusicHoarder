@@ -3,18 +3,9 @@ import { join } from 'node:path';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { configDefaults, defineConfig } from 'vitest/config';
 
-// Standalone config for server-side unit tests. We deliberately do NOT load the SvelteKit/Tailwind
-// plugin chain here: the units under test (e.g. src/lib/server/*) are plain Node modules, so a bare
-// node environment keeps the suite fast and free of browser/SSR machinery. `#lib` resolves through
-// package.json `imports`, so pure-logic modules under it (e.g. api-client's album grouping) import
-// without an alias; the only browser-touching helper they pull in (webauthn-client) gates every DOM
-// access behind `typeof`. This also preserves scripts/ci-checks.sh's single-writer invariant for
-// .svelte-kit/: without the SvelteKit plugin here, vitest never reads or writes .svelte-kit/.
-//
-// The one plugin we do load is vite-plugin-svelte, purely as a *resolver*: `#lib/nav.ts` holds the
-// nav's icon components alongside its routes and matchers (one source of truth for both), so
-// importing it drags in `@lucide/svelte`'s `.svelte` files. Node can't load those unaided. No test
-// renders a component — this just lets the import succeed.
+// Standalone config for unit tests. We deliberately do NOT load the SvelteKit/Tailwind plugin
+// chain here, to stay fast and keep the .svelte-kit single-writer rule of scripts/ci-checks.sh.
+// Components render through svelte/server. Files matching SONGS_CLIENT_RE compile for the client.
 //
 // The exhaustive invariant checkers (*.invariants.test.ts) take longer than the frontend CI job's
 // budget allows, so they run on their own: `bun run test:invariants`, and the `invariants` CI job.
@@ -22,7 +13,7 @@ const invariants = process.env.MH_INVARIANTS === '1';
 const ci = Boolean(process.env.CI && process.env.CI !== 'false' && process.env.CI !== '0');
 
 const SONGS_CLIENT_RE =
-  /\/(?:songs|library-feed|playlists|dedup-queue|inbox-queue-loader|queue-count|async-resource|quality-detail-loader|tag-review-detail-loader|pipeline-controls|overview-shelves|viewport-fill|search-status-announcer|catalog-page|downloads|downloads-library-reactivity|offline|offline-sync|artist-portraits\.client)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
+  /\/(?:songs|library-feed|playlists|dedup-queue|inbox-queue-loader|queue-count|async-resource|quality-detail-loader|tag-review-detail-loader|pipeline-controls|overview-shelves|viewport-fill|search-status-announcer|catalog-page|downloads|offline|offline-sync|track-list-view|artist-portraits\.client)(?:\.svelte(?:\.(?:bench\.)?test)?)\.ts$/;
 const ARTIST_PORTRAITS_TEST_RE = /\/artist-portraits\.svelte\.test\.ts$/;
 const ARTIST_PORTRAITS_REAL = join(
   import.meta.dirname,

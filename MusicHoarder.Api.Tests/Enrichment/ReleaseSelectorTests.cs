@@ -56,8 +56,8 @@ public class ReleaseSelectorTests
         // non-compilation, earlier pressing. Neither is corroborated (1 vote), so it's a tiebreak only.
         var cluster = new[]
         {
-            Cand("Deezer", album: "The Score", year: 1996, track: 3, isCompilation: null),
             Cand("SpotifyAPI", album: "Greatest Hits", year: 2003, track: 6, isCompilation: true),
+            Cand("Deezer", album: "The Score", year: 1996, track: 3, isCompilation: null),
         };
 
         var withPreference = ReleaseSelector.Select(cluster, embeddedAlbum: null, embeddedYear: null, preferOriginalRelease: true);

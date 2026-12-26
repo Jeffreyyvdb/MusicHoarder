@@ -193,7 +193,7 @@ public class ApnsSenderTests
     [Fact]
     public async Task An_unreachable_apns_is_a_failure()
     {
-        var apns = new Apns { Unreachable = true };
+        var apns = new Apns { Throws = new HttpRequestException("no route to host") };
 
         var result = await apns.Sender.SendAsync(Device, ApnsEnvironment.Production, Chat(), CancellationToken.None);
 
@@ -280,10 +280,9 @@ public class ApnsSenderTests
         }
 
         public ECDsa Key { get; }
-        public ManualTime Time { get; } = new(Start);
+        public ManualTimeProvider Time { get; } = new(Start);
         public ApnsSender Sender { get; }
         public List<Sent> Requests { get; } = [];
-        public bool Unreachable { get; init; }
         public Exception? Throws { get; init; }
 
         public Apns Answer(HttpStatusCode status, string? reason = null)
@@ -307,7 +306,6 @@ public class ApnsSenderTests
                 request.VersionPolicy,
                 request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase),
                 await request.Content!.ReadAsStringAsync(ct)));
-            if (Unreachable) throw new HttpRequestException("no route to host");
             if (Throws is not null) throw Throws;
 
             var (status, reason) = _answers.Count > 0 ? _answers.Dequeue() : (HttpStatusCode.OK, null);
@@ -315,15 +313,6 @@ public class ApnsSenderTests
             if (reason is not null) response.Content = new StringContent($$"""{"reason":"{{reason}}"}""");
             return response;
         }
-    }
-
-    private sealed class ManualTime(DateTimeOffset now) : TimeProvider
-    {
-        private DateTimeOffset _now = now;
-
-        public override DateTimeOffset GetUtcNow() => _now;
-
-        public void Advance(TimeSpan by) => _now += by;
     }
 }
 

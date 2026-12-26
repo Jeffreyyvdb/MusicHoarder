@@ -165,7 +165,7 @@ public class SpotifyApiService(
     /// </param>
     private async Task<string> SendAsync(string url, HttpMethod method, string accessToken, bool tokenIsBound, CancellationToken ct)
     {
-        for (var attempt = 0; attempt <= MaxRetries; attempt++)
+        for (var attempt = 0; ; attempt++)
         {
             var request = new HttpRequestMessage(method, url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
@@ -223,8 +223,6 @@ public class SpotifyApiService(
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadAsStringAsync(ct);
         }
-
-        throw new SpotifyRateLimitException("Spotify API rate limit exceeded after maximum retries.");
     }
 
     private async Task<string> GetAccessTokenAsync(CancellationToken ct)

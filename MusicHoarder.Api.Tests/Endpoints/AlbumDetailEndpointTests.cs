@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -9,6 +8,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Tests.Auth;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -303,43 +303,25 @@ public class AlbumDetailEndpointTests
         Assert.Empty((string[])GetProperty<object>(items[1], "providers")!);
     }
 
-    private static object Value(IResult result)
-        => result.GetType().GetProperty("Value")!.GetValue(result)!;
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T)prop.GetValue(obj)!;
-    }
-
     private static IOptions<MusicEnricherOptions> EnrichOpts() => Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
     {
         SourceDirectory = "/source",
         DestinationDirectory = "/dest",
     });
 
-    private static IOptionsMonitor<QualityGradingOptions> GradeOpts(string model = CurrentModel) =>
-        new TestOptionsMonitor(new QualityGradingOptions { Model = model });
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
+    private static IOptionsMonitor<QualityGradingOptions> GradeOpts() =>
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel });
 
     private static CanonicalAlbumQualityGrade Grade(
-        int albumId, SongQualityVerdict verdict, int score, DateTime? at = null,
-        int? promptVersion = null, string? model = CurrentModel) => new()
+        int albumId, SongQualityVerdict verdict, int score, string? model = CurrentModel) => new()
         {
             CanonicalAlbumId = albumId,
             OwnerUserId = WellKnownUsers.OwnerId,
             Verdict = verdict,
             Score = score,
-            PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
+            PromptVersion = AlbumGradingPrompt.Version,
             Model = model,
-            GradedAtUtc = at ?? DateTime.UtcNow,
+            GradedAtUtc = DateTime.UtcNow,
         };
 
     private static SongMetadata OwnedSong(
@@ -364,12 +346,4 @@ public class AlbumDetailEndpointTests
             DestinationPath = destinationPath,
             LibraryBuildStatus = destinationPath is null ? LibraryBuildStatus.Pending : LibraryBuildStatus.Done,
         };
-
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 }

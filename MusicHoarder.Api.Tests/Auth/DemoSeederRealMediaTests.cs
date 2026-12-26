@@ -28,16 +28,7 @@ public class DemoSeederRealMediaTests : IDisposable
     {
         var mediaDir = NewTempDir();
         var file = Path.Combine(mediaDir, "Demo Band", "Demo LP", "01 Demo Song.mp3");
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.Copy(Path.Combine(FixtureDir, "silence.mp3"), file);
-        using (var tag = TagLib.File.Create(file))
-        {
-            tag.Tag.Performers = ["Demo Band"];
-            tag.Tag.Album = "Demo LP";
-            tag.Tag.Title = "Demo Song";
-            tag.Tag.Track = 1;
-            tag.Save();
-        }
+        AddMediaFile(mediaDir, "Demo Band", "Demo LP", 1, "Demo Song");
 
         var (svc, ctx) = MakeSeeder(mediaDir);
         await svc.StartAsync(default);
@@ -253,17 +244,18 @@ public class DemoSeederRealMediaTests : IDisposable
             .Options;
 
         var enricher = new MusicEnricherOptions { DemoMediaDirectory = demoMediaDir, DestinationDirectory = "/dest" };
-        var scopeFactory = new StubScopeFactory(
-            () => new MusicHoarderDbContext(options),
-            new FileScanner(new FileSystem(), new NullFpcalcService(), NullLogger<FileScanner>.Instance),
-            new StubCoverResolver(),
-            new StubLrcLibService(),
-            cleaner ?? new RecordingCleaner());
 
+        var services = new ServiceCollection()
+            .AddScoped(_ => new MusicHoarderDbContext(options))
+            .AddSingleton<IFileScanner>(new FileScanner(new FileSystem(), new NullFpcalcService(), NullLogger<FileScanner>.Instance))
+            .AddSingleton<ICoverArtResolver>(new StubCoverResolver())
+            .AddSingleton<ILrcLibService>(new StubLrcLibService())
+            .AddSingleton(cleaner ?? new RecordingCleaner())
+            .BuildServiceProvider();
         var svc = new DemoSeederHostedService(
-            scopeFactory,
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
-            new TestOptionsMonitor<MusicEnricherOptions>(enricher),
+            services.GetRequiredService<IServiceScopeFactory>(),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<DemoSeederHostedService>.Instance);
 
         return (svc, () => new MusicHoarderDbContext(options));
@@ -317,48 +309,10 @@ public class DemoSeederRealMediaTests : IDisposable
             Task.FromResult<LyricsResult?>(null);
     }
 
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
     // Records what the heal asked the destination cleaner to delete; never touches the disk.
     private sealed class RecordingCleaner : ILibraryDestinationCleaner
     {
         public List<string> Deleted { get; } = [];
         public void DeleteManagedPathAndPrune(string path, string destinationRoot) => Deleted.Add(path);
-    }
-
-    // A scope whose provider hands back a fresh DbContext plus the scanner/resolver/cleaner the real
-    // seeder needs.
-    private sealed class StubScopeFactory(
-        Func<MusicHoarderDbContext> dbFactory, IFileScanner scanner, ICoverArtResolver resolver,
-        ILrcLibService lrcLib, ILibraryDestinationCleaner cleaner) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(dbFactory(), scanner, resolver, lrcLib, cleaner));
-
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-
-        private sealed class Provider(
-            MusicHoarderDbContext db, IFileScanner scanner, ICoverArtResolver resolver, ILrcLibService lrcLib,
-            ILibraryDestinationCleaner cleaner)
-            : IServiceProvider
-        {
-            public object? GetService(Type serviceType)
-            {
-                if (serviceType == typeof(MusicHoarderDbContext)) return db;
-                if (serviceType == typeof(IFileScanner)) return scanner;
-                if (serviceType == typeof(ICoverArtResolver)) return resolver;
-                if (serviceType == typeof(ILrcLibService)) return lrcLib;
-                if (serviceType == typeof(ILibraryDestinationCleaner)) return cleaner;
-                return null;
-            }
-        }
     }
 }

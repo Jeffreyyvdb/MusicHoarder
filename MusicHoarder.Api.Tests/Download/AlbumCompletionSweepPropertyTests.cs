@@ -19,7 +19,7 @@ public class AlbumCompletionSweepPropertyTests
     public Task A_track_shared_by_any_number_of_editions_is_queued_at_most_once() =>
         Gen.Int[2, 4].SelectMany(n => Tracklist.Array[n]).SampleAsync(async tracklists =>
         {
-            await using var db = AlbumCompletionSweepTests.NewContext();
+            await using var db = TestDb.NewContext();
             for (var i = 0; i < tracklists.Length; i++)
             {
                 AlbumCompletionSweepTests.AddCanonicalAlbum(db, Artist, Editions[i], ["One", .. tracklists[i]]);
@@ -46,7 +46,7 @@ public class AlbumCompletionSweepPropertyTests
     public Task An_album_is_filled_only_when_one_owned_track_is_there_for_more_than_a_playlist_subscription() =>
         Gen.Select(Gen.Enum<Origin>(), Subscription).Array[1, 4].SampleAsync(async owned =>
         {
-            await using var db = AlbumCompletionSweepTests.NewContext();
+            await using var db = TestDb.NewContext();
             AlbumCompletionSweepTests.AddCanonicalAlbum(db, Artist, "Discovery", AlbumTracks);
             var songs = owned.Select((o, i) =>
             {

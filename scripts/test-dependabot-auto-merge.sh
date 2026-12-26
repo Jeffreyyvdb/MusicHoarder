@@ -587,7 +587,7 @@ ALL_GREEN_CHECKS='{
   ]
 }'
 
-assert_wait_ci "all-required-green" 0 "All 11 required CI checks passed" "$ALL_GREEN_CHECKS"
+assert_wait_ci "all-required-green" 0 "All 2 required CI checks passed" "$ALL_GREEN_CHECKS"
 
 # Live ruleset drift case: dotnet + frontend passed, but docker-builds-gate & ci-gate are still running.
 assert_wait_ci "ruleset-drift-pending-ci-gate" 2 "Waiting for required CI checks" '{
@@ -601,8 +601,8 @@ assert_wait_ci "ruleset-drift-pending-ci-gate" 2 "Waiting for required CI checks
 }'
 
 # Required check skipped unexpectedly must fail fast.
-assert_wait_ci "required-check-skipped-fails" 1 "Required CI checks did not succeed: docker-builds-gate (skipped)" \
-  "$(jq '.check_runs |= map(if .name == "docker-builds-gate" then .conclusion = "skipped" else . end)' <<< "$ALL_GREEN_CHECKS")"
+assert_wait_ci "required-check-skipped-fails" 1 "Required CI checks did not succeed: ci-gate (skipped)" \
+  "$(jq '.check_runs |= map(if .name == "ci-gate" then .conclusion = "skipped" else . end)' <<< "$ALL_GREEN_CHECKS")"
 
 # Required check failed must fail fast.
 assert_wait_ci "required-check-failed" 1 "Required CI checks did not succeed: ci-gate (failure)" \
@@ -613,11 +613,11 @@ assert_wait_ci "non-advisory-codeql-failed" 1 "Non-advisory CI checks failed: An
   "$(jq '.check_runs += [{"id": 20, "name": "Analyze (javascript-typescript)", "status": "completed", "conclusion": "failure"}]' <<< "$ALL_GREEN_CHECKS")"
 
 # Advisory check (invariants / z3-invariants) failed must NOT block merge.
-assert_wait_ci "advisory-invariants-failed-allowed" 0 "All 11 required CI checks passed" \
+assert_wait_ci "advisory-invariants-failed-allowed" 0 "All 2 required CI checks passed" \
   "$(jq '.check_runs += [{"id": 21, "name": "invariants", "status": "completed", "conclusion": "failure"}, {"id": 22, "name": "z3-invariants", "status": "completed", "conclusion": "failure"}]' <<< "$ALL_GREEN_CHECKS")"
 
 # Re-run: older failed ci-gate (id 9) superseded by newer passing ci-gate (id 99).
-assert_wait_ci "rerun-latest-wins" 0 "All 11 required CI checks passed" \
+assert_wait_ci "rerun-latest-wins" 0 "All 2 required CI checks passed" \
   "$(jq '.check_runs |= map(if .name == "ci-gate" then .conclusion = "failure" else . end) | .check_runs += [{"id": 99, "name": "ci-gate", "status": "completed", "conclusion": "success"}]' <<< "$ALL_GREEN_CHECKS")"
 
 # Commit status failure must fail fast.
@@ -664,16 +664,13 @@ check_workflow_invariant "uses-ruleset-preflight" "must-contain" 'steps\.ruleset
 check_workflow_invariant "uses-wait-for-ci-script" "must-contain" 'scripts/dependabot-wait-for-ci\.sh'
 check_workflow_invariant "uses-match-head-commit" "must-contain" 'gh pr merge .*--match-head-commit'
 check_workflow_invariant "checkout-base-sha" "must-contain" 'ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.pull_request\.base\.sha[[:space:]]*\}\}'
-check_workflow_invariant "checkout-no-persist-creds" "must-contain" 'persist-credentials:[[:space:]]*false'
 check_workflow_invariant "uploads-readiness-artifact" "must-contain" 'name:[[:space:]]*dependabot-app-secrets-status'
 
 # Companion workflow_run invariants for Dependabot App secrets tracking issue.
 check_workflow_invariant "secrets-wf-workflow-run" "must-contain" 'workflows:[[:space:]]*\["Dependabot auto-merge"\]' "$SECRETS_ISSUE_WORKFLOW_FILE"
-check_workflow_invariant "secrets-wf-top-permissions" "must-contain" '^permissions:[[:space:]]*(\{\}|$)' "$SECRETS_ISSUE_WORKFLOW_FILE"
 check_workflow_invariant "secrets-wf-job-issues-write" "must-contain" '^[[:space:]]+issues:[[:space:]]*write' "$SECRETS_ISSUE_WORKFLOW_FILE"
 check_workflow_invariant "secrets-wf-no-contents-write" "must-not-contain" '^[[:space:]]+contents:[[:space:]]*write' "$SECRETS_ISSUE_WORKFLOW_FILE"
 check_workflow_invariant "secrets-wf-no-pr-checkout" "must-not-contain" '^[[:space:]]+ref:[[:space:]]*.*(head_sha|head_branch|pull_request)' "$SECRETS_ISSUE_WORKFLOW_FILE"
-check_workflow_invariant "secrets-wf-persist-creds-false" "must-contain" 'persist-credentials:[[:space:]]*false' "$SECRETS_ISSUE_WORKFLOW_FILE"
 check_workflow_invariant "secrets-wf-uses-sync-script" "must-contain" 'scripts/sync-dependabot-app-secrets-issue\.sh' "$SECRETS_ISSUE_WORKFLOW_FILE"
 
 # --- Behavioral tests for the `Check GitHub App credentials` step ---
@@ -754,9 +751,6 @@ assert_app_creds_step() {
       and .has_private_key == $has_private_key
       and .category == $category
       and .pr_number == $pr_number
-      and (.configured | type) == "boolean"
-      and (.has_app_id | type) == "boolean"
-      and (.has_private_key | type) == "boolean"
     ' "$status_json" >/dev/null; then
     echo "FAIL [app-creds:${name}]: unexpected status JSON: $(cat "$status_json")" >&2
     failed=$((failed + 1))

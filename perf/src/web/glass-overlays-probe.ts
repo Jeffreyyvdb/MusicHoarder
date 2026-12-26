@@ -4,57 +4,46 @@
 // on, the theme off, the theme on without WebGL2, and the theme on under reduced motion.
 //
 //   cd frontend && bunx vite dev --port 5433
-//   cd perf && node src/web/glass-overlays-probe.ts http://127.0.0.1:5433 [out dir] [baseline dir]
+//   cd perf && node src/web/glass-overlays-probe.ts http://127.0.0.1:5433 [out dir]
 //
 // Prints one PASS/FAIL line per check, INFO lines with the frame cost of opening and closing each
-// overlay over the scrolled page, and exits 1 when any check fails. With the theme off it writes each
-// open overlay's markup to the out dir; given a baseline dir (the same files written by a build before
-// the theme), it compares them. PROBE_RUNS=off,on,... runs only those. Runs under Node, like
-// preview-checks.ts. Chromium: PERF_CHROMIUM, else Playwright's own.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// overlay over the scrolled page, and exits 1 when any check fails. PROBE_RUNS=off,on,... runs only
+// those. Runs under Node, like preview-checks.ts. Chromium: PERF_CHROMIUM, else Playwright's own.
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { withoutComments } from './glass-markup.ts';
+import { type BrowserContext, type Page } from 'playwright-core';
+import {
+  check,
+  finishProbe,
+  installPainted,
+  launchGlassBrowser,
+  stubNoWebgl2,
+  until as makeUntil,
+  watchErrors,
+  type Run
+} from './glass-probe.ts';
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '');
 const out = process.argv[3] ?? join(process.env.HOME ?? '.', '.cache/glass-overlays');
-const baseline = process.argv[4];
 if (!/^https?:\/\//.test(base)) {
-  console.error(
-    'Usage: node src/web/glass-overlays-probe.ts <vite dev url> [out dir] [baseline dir]'
-  );
+  console.error('Usage: node src/web/glass-overlays-probe.ts <vite dev url> [out dir]');
   process.exit(64);
 }
 mkdirSync(out, { recursive: true });
 
-type Run = 'on' | 'off' | 'no-webgl2' | 'reduced';
 const runs = (process.env.PROBE_RUNS ?? 'on,off,no-webgl2,reduced').split(',') as Run[];
 
-let failed = 0;
-function check(name: string, ok: boolean, detail = ''): void {
-  if (!ok) failed++;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  — ${detail}` : ''}`);
-}
 const info = (line: string) => console.log(`INFO  ${line}`);
 
-const browser: Browser = await chromium.launch({
-  ...(process.env.PERF_CHROMIUM ? { executablePath: process.env.PERF_CHROMIUM } : {}),
-  args: [
-    '--use-gl=angle',
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
-    '--ignore-gpu-blocklist'
-  ]
-});
+const browser = await launchGlassBrowser();
+const until = makeUntil(15_000);
 
 /** What the page keeps for the checks, put in place before any script of the app runs. */
 type OverlayProbe = {
   painted: (canvas: Element | null | undefined) => boolean;
-  shown: (el: Element | null) => boolean;
   close: string[];
   frames: number[] | null;
   measures: number;
-  rafs: number;
   draws: number;
   images: number;
   /** Every WebGL2 context that has drawn. */
@@ -84,35 +73,14 @@ async function open(
     (on) => localStorage.setItem('mh:glass', on ? 'on' : 'off'),
     run !== 'off'
   );
-  if (run === 'no-webgl2') {
-    await context.addInitScript(() => {
-      const getContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (
-        this: HTMLCanvasElement,
-        kind: string,
-        ...rest: unknown[]
-      ) {
-        return kind === 'webgl2'
-          ? null
-          : (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
-      } as typeof getContext;
-    });
-  }
+  if (run === 'no-webgl2') await stubNoWebgl2(context);
+  await installPainted(context, '__overlays');
   await context.addInitScript(() => {
     window.__overlays = {
-      painted: (canvas) => {
-        if (!(canvas instanceof HTMLCanvasElement) || !canvas.width || !canvas.height) return false;
-        const pixels = canvas
-          .getContext('2d')
-          ?.getImageData(0, 0, canvas.width, canvas.height).data;
-        for (let i = 3; i < (pixels?.length ?? 0); i += 4) if (pixels?.[i]) return true;
-        return false;
-      },
-      shown: (el) => !!el && parseFloat(getComputedStyle(el).opacity) > 0.98,
+      ...window.__overlays,
       close: [],
       frames: null,
       measures: 0,
-      rafs: 0,
       draws: 0,
       images: 0,
       gls: new Set()
@@ -142,34 +110,14 @@ async function open(
     document.addEventListener('glass-measure', () => window.__overlays.measures++, {
       capture: true
     });
-    const raf = window.requestAnimationFrame;
-    window.requestAnimationFrame = (cb) => {
-      window.__overlays.rafs++;
-      return raf.call(window, cb);
-    };
   });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message.slice(0, 200)}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error' && !/Failed to load resource|\/api\//.test(m.text()))
-      errors.push(m.text().slice(0, 200));
-  });
+  watchErrors(page, errors, /Failed to load resource|\/api\//);
   await page.goto(`${base}/dev/glass-overlays`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelectorAll('img').length > 10);
   return { page, context, errors, done: () => context.close() };
 }
-
-const until = (
-  page: Page,
-  fn: (arg: string) => unknown,
-  arg: string,
-  timeout = 15_000
-): Promise<boolean> =>
-  page
-    .waitForFunction(fn, arg, { timeout })
-    .then(() => true)
-    .catch(() => false);
 
 const probe = (name: string) => `[data-probe=${name}]`;
 const PALETTE = '[data-slot=dialog-content]:has([data-slot=command])';
@@ -272,43 +220,6 @@ const marks = (page: Page, sel: string) =>
     ]);
   }, sel);
 
-/** An overlay's markup, with its portal's overlay sibling, one tag a line; Svelte's comment anchors kept apart. */
-const markup = (page: Page, sel: string) =>
-  page.evaluate((s) => {
-    const el = document.querySelector(s)!;
-    const overlay = el.previousElementSibling?.matches('[data-slot$=overlay]')
-      ? el.previousElementSibling.outerHTML
-      : '';
-    return `${overlay}\n${el.outerHTML}`.replaceAll('><', '>\n<');
-  }, sel);
-
-const strip = (text: string) =>
-  withoutComments(text)
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join('\n');
-
-function compare(run: Run, name: string, html: string): void {
-  writeFileSync(join(out, `${run}-${name}.html`), `${html}\n`);
-  if (!baseline) return;
-  const file = join(baseline, `off-${name}.html`);
-  if (!existsSync(file))
-    return check(`${run} (f): ${name} markup matches the baseline`, false, `no ${file}`);
-  const was = readFileSync(file, 'utf8');
-  const same = strip(was) === strip(html);
-  let at = '';
-  if (!same) {
-    const a = strip(was).split('\n');
-    const b = strip(html).split('\n');
-    const i = a.findIndex((line, n) => line !== b[n]);
-    at = `first difference at line ${i + 1}: ${JSON.stringify(a[i]?.slice(0, 160))} vs ${JSON.stringify(b[i]?.slice(0, 160))}`;
-  }
-  check(`${run} (f): ${name} markup matches the baseline (comment anchors aside)`, same, at);
-  if (same && was.trim() !== html.trim())
-    info(`${run}: ${name} differs from the baseline only in Svelte comment anchors`);
-}
-
 /** A pane's glass and its parts: a canvas first and painted, the pane left out of the page's picture, its own fill gone. */
 const pane = (page: Page, sel: string) =>
   page.evaluate((s) => {
@@ -372,7 +283,6 @@ async function closePane(
 
 /** Dialog, long dialog, alert and palette: the checks every run makes. */
 async function panes(page: Page, run: Run): Promise<void> {
-  const glassy = run !== 'off';
   // Dialog: a field and its buttons, Escape and Command-Period.
   const D = probe('dialog');
   const opened = await openPane(page, run, 'dialog', probe('open-dialog'), D);
@@ -388,9 +298,9 @@ async function panes(page: Page, run: Run): Promise<void> {
   await page.fill(probe('dialog-input'), 'Road trip');
   let order = await closePane(page, run, 'dialog', D, () => page.click(probe('dialog-save')));
   check(
-    `${run} (a): typing and Save work, and bits-ui waits for the pane's own close animation`,
+    `${run} (a): typing and Save work${run === 'reduced' ? '' : ", and bits-ui waits for the pane's own close animation"}`,
     (await page.textContent(probe('saved'))) === 'Road trip' &&
-      order === (run === 'reduced' ? order : 'ending, held, left'),
+      (run === 'reduced' ? order.endsWith('left') : order === 'ending, held, left'),
     order
   );
   check(
@@ -406,15 +316,13 @@ async function panes(page: Page, run: Run): Promise<void> {
   await until(page, (s) => !!document.querySelector(s)?.contains(document.activeElement), D);
   await page.keyboard.press('Escape');
   check(`${run} (a): Escape closes it`, await gone(page, D));
-  if (glassy) {
-    await page.click(probe('open-dialog'));
-    await isOpen(page, D);
-    await until(page, (s) => !!document.querySelector(s)?.contains(document.activeElement), D);
-    await page.keyboard.press('Meta+Period');
-    const cancelled = await gone(page, D);
-    check(`${run} (a): Command-Period cancels it`, cancelled);
-    if (!cancelled) await page.keyboard.press('Escape').then(() => gone(page, D));
-  }
+  await page.click(probe('open-dialog'));
+  await isOpen(page, D);
+  await until(page, (s) => !!document.querySelector(s)?.contains(document.activeElement), D);
+  await page.keyboard.press('Meta+Period');
+  const cancelled = await gone(page, D);
+  check(`${run} (a): Command-Period cancels it`, cancelled);
+  if (!cancelled) await page.keyboard.press('Escape').then(() => gone(page, D));
 
   // A dialog longer than the screen: the body scrolls, the pane and its glass stay put.
   const L = probe('long');
@@ -447,12 +355,11 @@ async function panes(page: Page, run: Run): Promise<void> {
       ))
   );
   info(`${run}: a long dialog's body scrolls to its last line: ${scrolling}`);
-  if (glassy)
-    check(
-      `${run} (b): scrolling the body draws no glass: nothing behind the pane changed`,
-      / 0 WebGL draws, 0 page images/.test(scrolling),
-      scrolling
-    );
+  check(
+    `${run} (b): scrolling the body draws no glass: nothing behind the pane changed`,
+    / 0 WebGL draws, 0 page images/.test(scrolling),
+    scrolling
+  );
   const after = await page.evaluate(
     (s) => document.querySelector(s)!.firstElementChild!.getBoundingClientRect().top,
     L
@@ -466,22 +373,15 @@ async function panes(page: Page, run: Run): Promise<void> {
       paneScrolled: el.scrollTop > 0
     };
   }, L);
-  if (glassy)
-    check(
-      `${run} (b): a long dialog scrolls in its body to the last line, the pane and its canvas stay put`,
-      scrolled &&
-        scroller.body &&
-        scroller.bodyScrolled &&
-        !scroller.paneScrolled &&
-        before === after,
-      JSON.stringify({ scrolled, ...scroller, before, after })
-    );
-  else
-    check(
-      `${run} (b): a long dialog scrolls to its last line`,
-      scrolled,
-      JSON.stringify({ scrolled, ...scroller })
-    );
+  check(
+    `${run} (b): a long dialog scrolls in its body to the last line, the pane and its canvas stay put`,
+    scrolled &&
+      scroller.body &&
+      scroller.bodyScrolled &&
+      !scroller.paneScrolled &&
+      before === after,
+    JSON.stringify({ scrolled, ...scroller, before, after })
+  );
   await shot(page, run, 'b-long');
   await page.keyboard.press('Escape');
   await gone(page, L);
@@ -505,9 +405,9 @@ async function panes(page: Page, run: Run): Promise<void> {
   );
   order = await closePane(page, run, 'alert', A, () => page.click(probe('alert-cancel')));
   check(
-    `${run} (c): Cancel closes it, the close animation awaited`,
+    `${run} (c): Cancel closes it${run === 'reduced' ? '' : ', the close animation awaited'}`,
     (await page.textContent(probe('confirmed'))) === '' &&
-      order === (run === 'reduced' ? order : 'ending, held, left'),
+      (run === 'reduced' ? order.endsWith('left') : order === 'ending, held, left'),
     order
   );
   await page.click(probe('open-alert'));
@@ -780,14 +680,13 @@ async function toasts(page: Page, run: Run): Promise<void> {
     hosts: document.querySelectorAll('[data-sonner-toast][data-glass-host]').length,
     canvases: document.querySelectorAll('[data-sonner-toast] > canvas').length
   }));
-  if (run !== 'off')
-    check(
-      `${run} (e): five toasts: glass only on those that show`,
-      counts.hosts === counts.shown &&
-        counts.canvases === counts.shown &&
-        counts.shown < counts.toasts,
-      JSON.stringify(counts)
-    );
+  check(
+    `${run} (e): five toasts: glass only on those that show`,
+    counts.hosts === counts.shown &&
+      counts.canvases === counts.shown &&
+      counts.shown < counts.toasts,
+    JSON.stringify(counts)
+  );
   await shot(page, run, 'e-toasts');
   // Hovering opens the pile into a list: every toast moves, and its glass follows it.
   const measures = await page.evaluate(() => window.__overlays.measures);
@@ -824,10 +723,7 @@ async function toasts(page: Page, run: Run): Promise<void> {
 }
 
 // ── The theme on ─────────────────────────────────────────────────────────────────────────────────
-/** PROBE_PHONE=only: the phone's sheet alone, for a quick look at its frame cost. */
-const phoneOnly = process.env.PROBE_PHONE === 'only';
-
-if (runs.includes('on') && !phoneOnly) {
+if (runs.includes('on')) {
   const run: Run = 'on';
   const { page, errors, done } = await open(run);
   check(
@@ -851,7 +747,7 @@ if (runs.includes('on') && !phoneOnly) {
 if (runs.includes('on')) await sheetOnPhone('on');
 
 // In dark mode the glass is tinted black and the text goes white with it.
-if (runs.includes('on') && !phoneOnly) {
+if (runs.includes('on')) {
   const run: Run = 'on';
   const { page, errors, done } = await open(run, false, true);
   await openPane(page, run, 'alert (dark)', probe('open-alert'), probe('alert'));
@@ -882,19 +778,17 @@ if (runs.includes('on') && !phoneOnly) {
 // ── The theme on, under reduced motion ───────────────────────────────────────────────────────────
 if (runs.includes('reduced')) {
   const run: Run = 'reduced';
-  if (!phoneOnly) {
-    const { page, errors, done } = await open(run);
-    check(
-      `${run}: the Glass theme is on`,
-      await page.evaluate(() => document.documentElement.hasAttribute('data-mh-glass'))
-    );
-    await panes(page, run);
-    await sheetOnDesktop(page, run);
-    await popover(page, run);
-    await toasts(page, run);
-    check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400));
-    await done();
-  }
+  const { page, errors, done } = await open(run);
+  check(
+    `${run}: the Glass theme is on`,
+    await page.evaluate(() => document.documentElement.hasAttribute('data-mh-glass'))
+  );
+  await panes(page, run);
+  await sheetOnDesktop(page, run);
+  await popover(page, run);
+  await toasts(page, run);
+  check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400));
+  await done();
   await sheetOnPhone(run);
 }
 
@@ -923,7 +817,6 @@ for (const run of ['off', 'no-webgl2'] as const) {
       found.length === 0,
       found.join(' ')
     );
-    compare(run, name, await markup(page, sel));
     await shot(page, run, name);
     await page.keyboard.press('Escape');
     await gone(page, sel);
@@ -938,11 +831,6 @@ for (const run of ['off', 'no-webgl2'] as const) {
   await page.waitForTimeout(800);
   const found = await marks(page, '[data-sonner-toaster]');
   check(`${run} (f): a toast carries no glass`, found.length === 0, found.join(' '));
-  compare(
-    run,
-    'toast',
-    await page.evaluate((s) => document.querySelector(s)!.outerHTML.replaceAll('><', '>\n<'), TOAST)
-  );
   await shot(page, run, 'toast');
   check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400));
   await done();
@@ -952,7 +840,6 @@ for (const run of ['off', 'no-webgl2'] as const) {
     await phone.page.click(trigger);
     await isOpen(phone.page, sel);
     await phone.page.waitForTimeout(600);
-    compare(run, `${name}-phone`, await markup(phone.page, sel));
     await shot(phone.page, run, `${name}-phone`);
     await phone.page.keyboard.press('Escape');
     await gone(phone.page, sel);
@@ -965,6 +852,4 @@ for (const run of ['off', 'no-webgl2'] as const) {
   await phone.done();
 }
 
-await browser.close();
-console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
-process.exit(failed ? 1 : 0);
+await finishProbe(browser);

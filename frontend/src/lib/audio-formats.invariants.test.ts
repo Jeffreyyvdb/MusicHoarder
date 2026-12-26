@@ -9,8 +9,9 @@ import type { PlayerSong } from '#lib/stores/player.svelte.ts';
  * original answered a range request OK — and once all three happen, it is remembered.
  *
  * The real player store drives a fake audio element; every sequence of the events below, up to a
- * fixed depth, is replayed from a freshly imported store. The oracle is computed from the event
- * trace alone (which source the element held when each event fired), never from the store.
+ * fixed depth, reuses one store and clears the remembered formats between sequences. The oracle is
+ * computed from the event trace alone (which source the element held when each event fired), never
+ * from the store.
  */
 
 const recorded = vi.hoisted(() => ({ adds: [] as string[], formats: new Set<string>() }));
@@ -108,7 +109,6 @@ async function flush() {
   for (let i = 0; i < 8; i++) await Promise.resolve();
 }
 
-const FRESH_IMPORT = import.meta.env.FORMATS_FRESH_IMPORT === '1';
 const reaches: { url: string; resolve: (ok: boolean) => void }[] = [];
 let loaded: {
   playerStore: typeof import('#lib/stores/player.svelte.ts').playerStore;
@@ -116,7 +116,7 @@ let loaded: {
 } | null = null;
 
 async function player() {
-  if (loaded && !FRESH_IMPORT) return loaded;
+  if (loaded) return loaded;
   vi.resetModules();
   vi.stubGlobal('Audio', FakeAudio);
   vi.stubGlobal('document', { hidden: true });
@@ -134,7 +134,7 @@ async function player() {
   return loaded;
 }
 
-async function run(sequence: Event[]): Promise<{ violation: string | null; pendingReach: number }> {
+async function run(sequence: Event[]): Promise<string | null> {
   while (reaches.length > 0) reaches.shift()!.resolve(false);
   await flush();
   recorded.adds = [];
@@ -194,11 +194,9 @@ async function run(sequence: Event[]): Promise<{ violation: string | null; pendi
 
   const earned = [...decodedAfterSuspect].some((s) => reachable.has(s));
   const remembered = recorded.adds.includes('opus');
-  if (remembered && !earned)
-    return { violation: 'remembered without earning it', pendingReach: reaches.length };
-  if (!remembered && earned && reaches.length === 0)
-    return { violation: 'earned and not remembered', pendingReach: reaches.length };
-  return { violation: null, pendingReach: reaches.length };
+  if (remembered && !earned) return 'remembered without earning it';
+  if (!remembered && earned && reaches.length === 0) return 'earned and not remembered';
+  return null;
 }
 
 const DEPTH = Number(import.meta.env.FORMATS_INVARIANT_DEPTH ?? 5);
@@ -212,7 +210,7 @@ describe(`remembering an unplayable format, every sequence of ${EVENTS.length} e
       const witnesses: { sequence: Event[]; violation: string }[] = [];
       let sequences = 0;
       async function dfs(prefix: Event[]) {
-        const { violation } = await run(prefix);
+        const violation = await run(prefix);
         sequences += 1;
         if (violation) witnesses.push({ sequence: prefix, violation });
         if (prefix.length === DEPTH) return;

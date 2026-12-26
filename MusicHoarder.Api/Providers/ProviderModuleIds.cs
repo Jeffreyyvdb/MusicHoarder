@@ -98,19 +98,7 @@ public static class ProviderModuleIds
         _ => $"tracklist:{source.ToString().ToLowerInvariant()}",
     };
 
-    public static string ForDownloadProvider(string providerName) => providerName.ToLowerInvariant() switch
-    {
-        "spotiflac" => DownloadSpotiFlac,
-        "slskd" => DownloadSlskd,
-        "yt-dlp" => DownloadYtDlp,
-        var other => $"download:{other}",
-    };
+    public static string ForDownloadProvider(string providerName) => $"download:{providerName.ToLowerInvariant()}";
 
-    public static string ForUpgradeProvider(string providerName) => providerName.ToLowerInvariant() switch
-    {
-        "spotiflac" => UpgradeSpotiFlac,
-        "slskd" => UpgradeSlskd,
-        "yt-dlp" => UpgradeYtDlp,
-        var other => $"upgrade:{other}",
-    };
+    public static string ForUpgradeProvider(string providerName) => $"upgrade:{providerName.ToLowerInvariant()}";
 }

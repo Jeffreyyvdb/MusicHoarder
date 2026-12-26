@@ -79,19 +79,13 @@ internal static class RouteTable
         var list = endpoints.Select(e => new Route(
             e,
             e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.ToList() ?? ["*"],
-            Normalize(e.RoutePattern.RawText ?? ""),
+            "/" + (e.RoutePattern.RawText ?? "").Trim('/'),
             Sample(e.RoutePattern))).ToList();
         return (list, calls, router);
     }
 
     private static string Key(RouteEndpoint e) =>
         $"{e.RoutePattern.RawText}|{string.Join(",", e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["*"])}";
-
-    internal static string Normalize(string pattern)
-    {
-        var p = "/" + pattern.Trim('/');
-        return p;
-    }
 
     private static string Sample(RoutePattern pattern)
     {

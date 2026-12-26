@@ -110,7 +110,7 @@ public class AuthServiceTests
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
             new TestHostEnvironment("Development"),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions()),
             NullLogger<AuthService>.Instance);
 
         var sessions = await Task.WhenAll(
@@ -170,7 +170,7 @@ public class AuthServiceTests
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
             new TestHostEnvironment("Development"),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions()),
             NullLogger<AuthService>.Instance);
 
         await svc.RevokeAsync(sessions[13].Id, allForUser: true, default);
@@ -179,42 +179,6 @@ public class AuthServiceTests
         var left = await after.Sessions.Where(s => s.UserId == WellKnownUsers.OwnerId).ToListAsync();
         Assert.Equal(2, left.Count);
         Assert.All(left, s => Assert.NotNull(s.RevokedAtUtc));
-    }
-
-    private sealed class BarrierBeforeSave(int participants) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
-    {
-        private int _arrived;
-        private readonly TaskCompletionSource _allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
-            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
-            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (Interlocked.Increment(ref _arrived) >= participants)
-                _allArrived.TrySetResult();
-            else
-                await _allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
-            return result;
-        }
-    }
-
-    private sealed class RunOnceBeforeSave(Func<Task> action) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
-    {
-        private bool _ran;
-
-        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
-            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
-            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (!_ran)
-            {
-                _ran = true;
-                await action();
-            }
-            return result;
-        }
     }
 
     [Fact]
@@ -246,83 +210,16 @@ public class AuthServiceTests
 
     private static (IAuthService Service, Func<MusicHoarderDbContext> CreateCtx) MakeService(
         string? seedOwnerEmail = null,
-        int demoSessionLimit = 500,
-        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
+        int demoSessionLimit = 500)
     {
-        var dbName = Guid.NewGuid().ToString();
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName)
-            .Options;
-        var serviceOptionsBuilder = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName);
-        if (interceptor is not null)
-            serviceOptionsBuilder.AddInterceptors(interceptor);
-        var serviceOptions = serviceOptionsBuilder.Options;
-
-        // Seed Owner + Demo rows (HasData fires for relational providers only; InMemory needs an
-        // explicit seed).
-        using (var seed = new MusicHoarderDbContext(options))
+        var (auth, options) = TestAuthService.Create(o =>
         {
-            seed.Users.AddRange(
-                new User
-                {
-                    Id = WellKnownUsers.OwnerId,
-                    Email = seedOwnerEmail ?? "owner@example.com",
-                    EmailNormalized = User.Normalize(seedOwnerEmail ?? "owner@example.com"),
-                    DisplayName = "Owner",
-                    Role = UserRole.Admin,
-                    CreatedAtUtc = DateTime.UtcNow,
-                },
-                new User
-                {
-                    Id = WellKnownUsers.DemoId,
-                    Email = "demo@example.com",
-                    EmailNormalized = User.Normalize("demo@example.com"),
-                    DisplayName = "Demo",
-                    Role = UserRole.Demo,
-                    CreatedAtUtc = DateTime.UtcNow,
-                });
-            seed.SaveChanges();
-        }
-
-        var services = new ServiceCollection();
-        services.AddSingleton(serviceOptions);
-        services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
-        var sp = services.BuildServiceProvider();
-        var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-
-        var sender = new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance);
-        var auth = new AuthService(
-            scopeFactory,
-            sender,
-            new TestHostEnvironment("Development"),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions
-            {
-                OwnerEmail = seedOwnerEmail ?? "owner@example.com",
-                DemoUserEmail = "demo@example.com",
-                MagicLinkTtlMinutes = 15,
-                SessionLifetimeDays = 30,
-                DemoSessionLimit = demoSessionLimit,
-            }),
-            NullLogger<AuthService>.Instance);
-
-        MusicHoarderDbContext CreateCtx() => new(options);
-        return (auth, CreateCtx);
-    }
-
-    private sealed class TestHostEnvironment : IHostEnvironment
-    {
-        public TestHostEnvironment(string env) => EnvironmentName = env;
-        public string EnvironmentName { get; set; }
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
+            o.OwnerEmail = seedOwnerEmail ?? "owner@example.com";
+            o.DemoUserEmail = "demo@example.com";
+            o.MagicLinkTtlMinutes = 15;
+            o.SessionLifetimeDays = 30;
+            o.DemoSessionLimit = demoSessionLimit;
+        });
+        return (auth, () => new MusicHoarderDbContext(options));
     }
 }

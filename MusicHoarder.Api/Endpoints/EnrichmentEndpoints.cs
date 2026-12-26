@@ -165,9 +165,7 @@ public static class EnrichmentEndpoints
 
                 var doReset = reset == true;
                 var prefix = ResolveFolderPrefix(options.Value.SourceDirectory, path);
-                var query = db.Songs
-                    .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsManuallyApproved)
-                    .Where(s => s.SourcePath.StartsWith(prefix + "/"));
+                var query = FolderEnrichmentCandidates(db, prefix);
 
                 List<int> ids;
                 if (doReset)
@@ -647,7 +645,7 @@ public static class EnrichmentEndpoints
 
                     // Backfill cover art for files downloaded before the downloader embedded any (no-op
                     // when the file already has art, the item has no image, or the file is gone).
-                    if (!stored && await artworkEmbedder.EmbedAsync(song.SourcePath, c.AlbumArt, ownerId, ct))
+                    if (!stored && await artworkEmbedder.EmbedAsync(song.SourcePath, c.AlbumArt, ct))
                         song.HasCoverArt = true;
 
                     song.Artist = c.Artist.NullIfBlank();
@@ -711,6 +709,12 @@ public static class EnrichmentEndpoints
         var name = slash >= 0 ? trimmed[(slash + 1)..] : trimmed;
         return string.IsNullOrWhiteSpace(name) ? path : name;
     }
+
+    /// <summary>The songs under a folder that a folder run may touch.</summary>
+    internal static IQueryable<SongMetadata> FolderEnrichmentCandidates(MusicHoarderDbContext db, string prefix) =>
+        db.Songs
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsManuallyApproved)
+            .Where(s => s.SourcePath.StartsWith(prefix + "/"));
 
     /// <summary>
     /// Resolves a folder path (relative to the source root, as emitted by the directory tree, or an

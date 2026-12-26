@@ -10,6 +10,7 @@ import {
   mayAutoResume,
   sessionLine,
   sessionPlace,
+  shouldApplySession,
   showsSession,
   snapshotReportFor,
   type PlaybackMode
@@ -112,7 +113,6 @@ describe('mayAutoResume', () => {
   });
 });
 
-// Case for case with Android's `snapshotReportFor` (PlaybackSyncTest).
 describe('snapshotReportFor', () => {
   it('a holder with the session loaded reports at once, playing or not', () => {
     expect(snapshotReportFor(session({ activeDeviceId: ME }), ME, true)).toBe('heartbeat');
@@ -244,5 +244,15 @@ describe('adoptStart', () => {
     expect(adoptStart(1, 3, 42_000, 'previous')).toEqual({ index: 1, positionMs: 0 });
     expect(adoptStart(1, 3, 1_000, 'previous')).toEqual({ index: 0, positionMs: 0 });
     expect(adoptStart(0, 3, 1_000, 'previous')).toEqual({ index: 0, positionMs: 0 });
+  });
+});
+
+describe('shouldApplySession', () => {
+  it('takes a session event only when it is newer, and always takes a snapshot', () => {
+    expect(shouldApplySession(5, 5, 'session')).toBe(false);
+    expect(shouldApplySession(4, 5, 'session')).toBe(false);
+    expect(shouldApplySession(6, 5, 'session')).toBe(true);
+    expect(shouldApplySession(1, null, 'session')).toBe(true);
+    expect(shouldApplySession(4, 5, 'snapshot')).toBe(true);
   });
 });

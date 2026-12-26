@@ -42,10 +42,10 @@
 #   API_IMAGE, FRONTEND_IMAGE       full ghcr image refs incl. :pr-<n> tag  (provision only)
 #   PREVIEW_POSTGRES_PASSWORD       throwaway db password                   (provision only)
 #   PREVIEW_OWNER_EMAIL             owner account for magic-link sign-in     (provision only)
+# Required env (destroy, reap): GH_TOKEN and GITHUB_REPOSITORY, to ask GitHub whether a PR is open.
 # Optional env (provision; PREVIEW_MAX_STACKS also for room):
 #   PREVIEW_SOURCE_DIR   default /srv/mh-preview/sample-source  (shared, read-only sample library)
 #   PREVIEW_MAX_STACKS   default 5  (skip provisioning if this many pr-* composes already exist)
-# Required env (destroy, reap): GH_TOKEN and GITHUB_REPOSITORY, to ask GitHub whether a PR is open.
 #   PREVIEW_SPOTIFY_CLIENT_ID / PREVIEW_SPOTIFY_CLIENT_SECRET   Spotify app creds so the preview can complete the
 #                                   OAuth token exchange. Empty → Spotify connect disabled in the preview.
 #   PREVIEW_SPOTIFY_OAUTH_RELAY_URL  the single registered relay URL (https://<prod-frontend>/api/spotify/relay),
@@ -261,7 +261,6 @@ SPOTIFY_OAUTH_STATE_KEY=${PREVIEW_SPOTIFY_OAUTH_STATE_KEY:-}
 # starts fetching/syncing on its own.
 ENABLE_WISHLIST_DOWNLOADS=true
 AUTO_DOWNLOAD_WISHLIST=false
-WISHLIST_SYNC_INTERVAL_MINUTES=0
 # YouTube bot-check workaround for the preview datacenter IP (repo variable, optional). Pass raw
 # yt-dlp flags here, e.g. --extractor-args youtube:player_client=tv -- empty means plain yt-dlp.
 YTDLP_EXTRA_ARGS=${PREVIEW_YTDLP_EXTRA_ARGS:-}

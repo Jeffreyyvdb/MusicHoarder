@@ -28,11 +28,10 @@
   import { cn } from '#lib/utils.ts';
 
   /**
-   * The responsive Now Playing frame shared by the in-app overlay (`TrackPanel`) and the public
-   * share page (`/share/[token]`): wide two-column (`lg`), phone-landscape (`sideways`), and
-   * compact portrait — plus the SPEC-01 MH-1 Player console (`data-mh-console`), all `data-mh-np`
-   * hooks, and the `arrive`/`glide` mode transitions. Keeping one layout component guarantees the
-   * share player and the in-app player stay visually and structurally identical.
+   * The in-app Now Playing frame for TrackPanel and CatalogTrackPanel: wide two-column (`lg`),
+   * phone-landscape (`sideways`), and compact portrait — plus the SPEC-01 MH-1 Player console
+   * (`data-mh-console`), all `data-mh-np` hooks, and the `arrive`/`glide` mode transitions.
+   * The share page has a separate copy, ShareNowPlayingShell, to change alongside it.
    */
   type Props = {
     wide: boolean;

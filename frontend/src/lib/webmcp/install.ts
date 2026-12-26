@@ -130,7 +130,7 @@ export async function toolsFor(user: SessionUser): Promise<ModelContextTool[]> {
           ]);
           return inboxCounts();
         },
-        reviewQueue: () => fetchReviewQueue('needsreview'),
+        reviewQueue: () => fetchReviewQueue(),
         enrichmentDetail: fetchEnrichmentDetail,
         submitReview: submitManualReview,
         afterDecision: (songId) => {

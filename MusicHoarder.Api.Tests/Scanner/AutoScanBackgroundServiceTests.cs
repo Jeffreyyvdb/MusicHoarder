@@ -18,8 +18,8 @@ public class AutoScanBackgroundServiceTests
         bool sourceAvailable = true,
         int intervalMinutes = 15) =>
         new(jobManager,
-            new StubAvailability(sourceAvailable),
-            new StubOptionsMonitor(new MusicEnricherOptions
+            new FakeDirectoryAvailability("/source", "/dest", sourceAvailable: sourceAvailable),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
@@ -83,25 +83,5 @@ public class AutoScanBackgroundServiceTests
 
         Assert.True(jobManager.IsStepPaused(JobType.Scan));
         Assert.False(jobManager.ScanTriggers.TryRead(out _));
-    }
-
-    private sealed class StubAvailability(bool sourceAvailable) : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current { get; } = new(
-            SourceAvailable: sourceAvailable,
-            DestinationAvailable: true,
-            SourceDirectory: "/source",
-            DestinationDirectory: "/dest",
-            CheckedAtUtc: DateTime.UtcNow);
-
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult(Current);
-    }
-
-    private sealed class StubOptionsMonitor(MusicEnricherOptions value) : IOptionsMonitor<MusicEnricherOptions>
-    {
-        public MusicEnricherOptions CurrentValue { get; } = value;
-        public MusicEnricherOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<MusicEnricherOptions, string?> listener) => null;
     }
 }

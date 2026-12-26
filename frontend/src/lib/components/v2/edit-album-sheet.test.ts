@@ -170,9 +170,6 @@ describe('edit-album-sheet state & snapshot logic', () => {
       songIds: [1, 2],
       album: 'Fixed Album Title'
     });
-    expect(payload.genre).toBeUndefined();
-    expect(payload.year).toBeUndefined();
-    expect(payload.clearYear).toBeUndefined();
   });
 
   it('sends clearYear when a shared year is cleared', () => {

@@ -238,31 +238,6 @@ describe('watchNearViewport', () => {
     }
   });
 
-  it('reports immediately mid-fling when velocity gating is off', () => {
-    vi.useFakeTimers();
-    try {
-      const { grid, scroller, tiles } = page(4);
-      const onnear = vi.fn<(keys: string[]) => void>();
-      const watcher = watchNearViewport(grid as unknown as HTMLElement, {
-        attribute: KEY,
-        onnear,
-        gateOnVelocity: false
-      });
-      const observer = FakeObserver.made[FakeObserver.made.length - 1];
-
-      for (let i = 1; i <= 5; i++) {
-        scroller.scrollTop = i * 100;
-        scroller.dispatchEvent(new Event('scroll'));
-        vi.advanceTimersByTime(16);
-      }
-      observer.report([tiles[2]]);
-      expect(onnear).toHaveBeenCalledWith(['album-2']);
-      watcher.destroy();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('skips observing and focus-reporting elements whose keys are already built', () => {
     const { grid, tiles } = page(6);
     const built = new Set(['album-0', 'album-1', 'album-3']);

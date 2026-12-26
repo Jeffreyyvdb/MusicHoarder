@@ -74,11 +74,9 @@ public sealed class ShareStreamDecodePoolTests : IDisposable
         public override void SetLength(long value) => throw new NotSupportedException();
     }
 
-    [Fact]
+    [LinuxFact]
     public async Task Slow_share_streams_cannot_take_the_decode_slots_of_the_owners_wav_playback()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
         // Every shared song is a file of its own: listeners of one song share its decode.
@@ -138,7 +136,7 @@ public sealed class ShareStreamDecodePoolTests : IDisposable
             await Task.Delay(500);
 
             // The owner's wav playback (a small data range) must still get a decoder.
-            var owner = await SongsEndpoints.StreamSongFileAsync(Song(Cap * 2 + 1), "wav", decoder, CancellationToken.None);
+            var owner = await SongsEndpoints.StreamSongFileAsync(null, Song(Cap * 2 + 1).SourcePath, "wav", decoder, CancellationToken.None);
             var ownerHttp = new DefaultHttpContext();
             ownerHttp.Request.Headers.Range = "bytes=44-1067";
             ownerHttp.Response.Body = new MemoryStream();

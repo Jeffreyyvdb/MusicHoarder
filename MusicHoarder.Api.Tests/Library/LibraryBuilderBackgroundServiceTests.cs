@@ -65,7 +65,7 @@ public sealed class LibraryBuilderBackgroundServiceTests
             services.GetRequiredService<IServiceScopeFactory>(),
             jobs,
             new LibraryBuilderProgressTracker(),
-            new AllAvailable(),
+            new FakeDirectoryAvailability("/source", "/dest"),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
@@ -122,14 +122,5 @@ public sealed class LibraryBuilderBackgroundServiceTests
             catch (OperationCanceledException) { }
             return new LibraryBuildBatchResult(0, 0, 0, TimeSpan.Zero);
         }
-    }
-
-    private sealed class AllAvailable : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current { get; } =
-            new(true, true, "/source", "/dest", DateTime.UtcNow);
-
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Current);
     }
 }

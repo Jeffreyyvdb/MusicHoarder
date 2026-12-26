@@ -58,17 +58,14 @@ public class MatchingInvariantTests
     [Fact]
     public void Below_the_ratio_a_match_is_always_whole_word_set_containment_never_a_bare_substring()
     {
-        var checkedPairs = 0;
         foreach (var a in Names)
             foreach (var b in Names)
             {
-                checkedPairs++;
                 if (!CanonicalAlbumMatch.TitleMatches(a, b, Threshold) || CloseAsWholeStrings(a, b)) continue;
                 var (wa, wb) = (WordsOf(a).ToHashSet(), WordsOf(b).ToHashSet());
                 Assert.True(wa.IsSubsetOf(wb) || wb.IsSubsetOf(wa),
                     $"TitleMatches(\"{a}\", \"{b}\") held with a ratio below {Threshold} and neither word set inside the other");
             }
-        Assert.Equal(Names.Count * Names.Count, checkedPairs);
     }
 
     [Fact(Skip = "counterexample: a repeated word matches any name holding it once — \"Bye Bye Bye\" resembles \"Bye Bye Love\"; pinned below")]
@@ -278,7 +275,7 @@ public class MatchingInvariantTests
             var members = Array.CreateInstance(tupleType, songs.Length);
             for (var i = 0; i < songs.Length; i++)
             {
-                var hint = Activator.CreateInstance(hintType, "Daft Punk", "Daft Punk", "Discovery", songs[i].Title, songs[i].Intent, null, null, null);
+                var hint = Activator.CreateInstance(hintType, "Daft Punk", "Daft Punk", "Discovery", songs[i].Title, songs[i].Intent, null, null);
                 members.SetValue(Activator.CreateInstance(tupleType, hint, "Daft Punk", "Discovery"), i);
             }
             Assert.Equal(expected, (List<string?>)fetch.Invoke(null, [members])!);

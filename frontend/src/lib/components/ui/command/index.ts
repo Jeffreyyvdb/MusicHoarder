@@ -4,7 +4,6 @@ import Group from './command-group.svelte';
 import Item from './command-item.svelte';
 import Input from './command-input.svelte';
 import List from './command-list.svelte';
-import LinkItem from './command-link-item.svelte';
 import Viewport from './command-viewport.svelte';
 
 export {
@@ -12,7 +11,6 @@ export {
   Empty,
   Group,
   Item,
-  LinkItem,
   Input,
   List,
   Viewport,
@@ -21,7 +19,6 @@ export {
   Empty as CommandEmpty,
   Group as CommandGroup,
   Item as CommandItem,
-  LinkItem as CommandLinkItem,
   Input as CommandInput,
   List as CommandList,
   Viewport as CommandViewport

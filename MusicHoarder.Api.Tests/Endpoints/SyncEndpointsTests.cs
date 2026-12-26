@@ -178,7 +178,7 @@ public class SyncEndpointsTests
     });
 
     private static IOptionsMonitor<SyncOptions> Options(SyncOptions value) =>
-        new StaticOptionsMonitor<SyncOptions>(value);
+        new MutableOptionsMonitor<SyncOptions>(value);
 
     private static SongMetadata Song(int id) => new()
     {
@@ -203,19 +203,4 @@ public class SyncEndpointsTests
             CreatedAtUtc = DateTime.UtcNow,
             UpdatedAtUtc = DateTime.UtcNow,
         };
-
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 }

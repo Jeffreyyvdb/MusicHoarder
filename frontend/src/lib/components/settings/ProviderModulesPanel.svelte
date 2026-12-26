@@ -42,7 +42,7 @@
     loading?: boolean;
     failed?: boolean;
     admin?: boolean;
-    onRetry?: () => void | Promise<void>;
+    onRetry: () => void | Promise<void>;
     onCategoriesChange: (next: ProviderCategoryDto[]) => void;
     onModuleUpdated?: (updated: ProviderModuleDto) => void;
     onCategoryReset?: (updated: ProviderCategoryDto) => void;
@@ -96,18 +96,10 @@
   // Ordered-list element refs for scoped view transitions and pointer drag geometry.
   const listRefs = new Map<string, HTMLOListElement>();
   function registerList(node: HTMLOListElement, categoryId: string) {
-    let currentId = categoryId;
-    listRefs.set(currentId, node);
+    listRefs.set(categoryId, node);
     return {
-      update(nextId: string) {
-        if (nextId !== currentId) {
-          listRefs.delete(currentId);
-          currentId = nextId;
-          listRefs.set(currentId, node);
-        }
-      },
       destroy() {
-        if (listRefs.get(currentId) === node) listRefs.delete(currentId);
+        if (listRefs.get(categoryId) === node) listRefs.delete(categoryId);
       }
     };
   }
@@ -501,23 +493,14 @@
 
 {#if failed}
   <GroupedList.Section header="Provider modules" headingLevel={2}>
-    {#if onRetry}
-      <LoadErrorState
-        variant="row"
-        grouped={false}
-        title="Couldn’t load provider settings"
-        retryLabel="Try again"
-        retrying={loading}
-        {onRetry}
-      />
-    {:else}
-      <GroupedList.Row
-        role="alert"
-        label="Provider modules"
-        sublabel="Couldn’t load provider settings."
-        value="Unavailable"
-      />
-    {/if}
+    <LoadErrorState
+      variant="row"
+      grouped={false}
+      title="Couldn’t load provider settings"
+      retryLabel="Try again"
+      retrying={loading}
+      {onRetry}
+    />
   </GroupedList.Section>
 {:else if loading || !categories}
   <GroupedList.Section header="Provider modules" headingLevel={2}>
@@ -792,14 +775,6 @@
     .provider-move-btn {
       min-block-size: 2.5rem;
       min-inline-size: 2.5rem;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :global(::view-transition-group(*)),
-    :global(::view-transition-old(*)),
-    :global(::view-transition-new(*)) {
-      animation: none;
     }
   }
 </style>

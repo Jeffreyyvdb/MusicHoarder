@@ -66,7 +66,7 @@ public sealed class CleanEditSweepTests : IDisposable
         return song.Id;
     }
 
-    private static async Task<CleanEditSweepProgress> RunToEndAsync(CleanEditSweep sweep)
+    internal static async Task<CleanEditSweepProgress> RunToEndAsync(CleanEditSweep sweep)
     {
         Assert.True(sweep.TryStart(TestUsers.OwnerId));
         return await WaitForEndAsync(sweep);
@@ -258,6 +258,5 @@ public sealed class CleanEditSweepTests : IDisposable
 
         Assert.Equal("Stopped.", progress.StoppedReason);
         Assert.Empty(await ChecksAsync());
-        Assert.False(progress.Running);
     }
 }

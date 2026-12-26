@@ -18,8 +18,7 @@ namespace MusicHoarder.Api.Matching;
 /// </list>
 /// Only the tuned <i>numbers</i> and which provider carries an ISRC differ between providers; those live
 /// in <see cref="ScoringTuning"/>. Keeping the algorithm here means a change to, say, how a duration
-/// mismatch is handled is a one-file edit instead of three providers drifting out of sync (which the
-/// "mirror SpotifyApiEnrichmentProvider's tuned values" comments used to warn about).
+/// mismatch is handled is a one-file edit instead of three providers drifting out of sync.
 /// </summary>
 public static class CatalogCandidateScorer
 {

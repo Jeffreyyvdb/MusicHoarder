@@ -38,16 +38,11 @@ public class QualityGradingSweepTests
         AddGrade(db, reEnriched.Id, graded, QualityGradingPrompt.Version, CurrentModel);
 
         var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
-        var sut = new QualityGradingBackgroundService(
-            new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
-            gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
-            new TestOptionsMonitor(new QualityGradingOptions { Model = CurrentModel }),
-            NullLogger<QualityGradingBackgroundService>.Instance);
+        var sut = NewService(db, channel);
 
         await sut.EnqueueUngradedAsync(new QualityGradingOptions { Model = CurrentModel }, CancellationToken.None);
 
-        var enqueued = new List<int>();
-        while (channel.Reader.TryRead(out var item)) enqueued.Add(item.SongId);
+        var enqueued = Drain(channel);
 
         Assert.Contains(neverGraded.Id, enqueued);
         Assert.Contains(reEnriched.Id, enqueued);
@@ -69,16 +64,11 @@ public class QualityGradingSweepTests
         db.SaveChanges();
 
         var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
-        var sut = new QualityGradingBackgroundService(
-            new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
-            gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
-            new TestOptionsMonitor(new QualityGradingOptions { Model = CurrentModel }),
-            NullLogger<QualityGradingBackgroundService>.Instance);
+        var sut = NewService(db, channel);
 
         await sut.EnqueueUngradedAsync(new QualityGradingOptions { Model = CurrentModel }, CancellationToken.None);
 
-        var enqueued = new List<int>();
-        while (channel.Reader.TryRead(out var item)) enqueued.Add(item.SongId);
+        var enqueued = Drain(channel);
 
         Assert.Contains(ownerSong.Id, enqueued);
         Assert.DoesNotContain(demoSong.Id, enqueued);
@@ -176,9 +166,9 @@ public class QualityGradingSweepTests
 
     private static QualityGradingBackgroundService NewService(MusicHoarderDbContext db, QualityGradingChannel channel) =>
         new(
-            new SimpleScopeFactory(db), channel, new QualityGradingProgressTracker(),
+            new FixedScopeFactory(db), channel, new QualityGradingProgressTracker(),
             gradingService: null!, runtimeSettings: null!, ownerLookup: null!,
-            new TestOptionsMonitor(new QualityGradingOptions { Model = CurrentModel }),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = CurrentModel }),
             NullLogger<QualityGradingBackgroundService>.Instance);
 
     private static List<int> Drain(QualityGradingChannel channel)
@@ -226,31 +216,5 @@ public class QualityGradingSweepTests
             GradedAtUtc = gradedAt,
         });
         db.SaveChanges();
-    }
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

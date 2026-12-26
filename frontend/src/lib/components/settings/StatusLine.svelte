@@ -16,9 +16,8 @@
     /** Override the ARIA live role; pass `null` to omit `role` inside a parent live region. */
     role?: AriaRole | null;
     children: Snippet;
-    class?: string;
   };
-  const { tone, id, role, children, class: className }: Props = $props();
+  const { tone, id, role, children }: Props = $props();
   const resolvedRole = $derived(
     role === undefined ? (tone === 'error' ? 'alert' : 'status') : (role ?? undefined)
   );
@@ -29,8 +28,7 @@
   role={resolvedRole}
   class={cn(
     'text-footnote flex items-start gap-1.5 md:text-xs',
-    tone === 'error' ? 'text-destructive-text' : 'text-foreground',
-    className
+    tone === 'error' ? 'text-destructive-text' : 'text-foreground'
   )}
 >
   {#if tone === 'error'}

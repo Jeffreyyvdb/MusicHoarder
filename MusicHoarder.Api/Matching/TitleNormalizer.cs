@@ -94,9 +94,6 @@ public static partial class TitleNormalizer
 
     private static string MapLookalikes(string value)
     {
-        if (!ContainsNonAscii(value))
-            return value;
-
         var sb = new StringBuilder(value.Length);
         foreach (var ch in value)
             sb.Append(Lookalikes.TryGetValue(ch, out var latin) ? latin : ch);

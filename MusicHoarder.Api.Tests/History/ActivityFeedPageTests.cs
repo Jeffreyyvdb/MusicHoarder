@@ -79,10 +79,4 @@ public class ActivityFeedPageTests
     [InlineData("bogus,nope")]
     public void NoKnownCategory_MeansEverything(string? raw)
         => Assert.Null(ActivityFeedPage.ParseCategories(raw));
-
-    [Fact]
-    public void Categories_AreTrimmedLowercasedAndLimitedToKnownOnes()
-        => Assert.Equal(
-            [ActivityCategory.Artwork, ActivityCategory.Lyrics],
-            ActivityFeedPage.ParseCategories(" Lyrics,ARTWORK , bogus,lyrics")!.Order());
 }

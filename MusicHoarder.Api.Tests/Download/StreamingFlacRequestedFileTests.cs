@@ -131,16 +131,7 @@ public sealed class StreamingFlacRequestedFileTests : IDisposable
             sidecarOptions,
             options,
             NullLogger<StreamingFlacDownloadProvider>.Instance);
-        var processor = new WishlistDownloadProcessor(
-            [provider],
-            new DownloadProgressTracker(),
-            new FakeMusicVideoDownloader(),
-            new MusicVideoChannel(),
-            new FakeDownloadArtworkEmbedder(),
-            new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
-            TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+        var processor = TestWishlistDownloadProcessor.Create(options, [provider]);
 
         await using var db = new MusicHoarderDbContext(
             new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);

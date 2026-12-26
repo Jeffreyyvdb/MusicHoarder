@@ -61,7 +61,7 @@ public sealed class GeminiTranscriptionClient(
                 logger.LogWarning(
                     "Gemini transcription refused ({Status}); using Whisper. {Body}",
                     (int)response.StatusCode,
-                    LyricsTranscriptionService.Truncate(await response.Content.ReadAsStringAsync(ct), 300));
+                    (await response.Content.ReadAsStringAsync(ct)).Truncate(300));
                 return null;
             }
         }

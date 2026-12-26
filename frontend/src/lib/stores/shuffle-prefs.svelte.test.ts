@@ -1,19 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
-function fakeStorage() {
-  const items = new Map<string, string>();
-  return {
-    items,
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value)
-  };
-}
-
-let storage: ReturnType<typeof fakeStorage>;
+let storage: ReturnType<typeof memoryStorage>;
 
 beforeEach(() => {
   vi.resetModules();
-  storage = fakeStorage();
+  storage = memoryStorage();
   vi.stubGlobal('window', { localStorage: storage });
 });
 

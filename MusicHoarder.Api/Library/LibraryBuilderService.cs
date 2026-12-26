@@ -122,7 +122,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         // ID3 tag on a FLAC, which is non-spec and breaks some players.
         WriteExtendedTags(tagFile, song, albumIdentity, albumArtists, compilation);
 
-        SaveTagged(tagFile, path);
+        SaveTagged(tagFile);
         return Task.CompletedTask;
     }
 
@@ -141,7 +141,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         }
         catch (Exception ex) when (IsUnparseable(ex))
         {
-            throw new UnreadableAudioFileException(path, ex);
+            throw new UnreadableAudioFileException(ex);
         }
     }
 
@@ -152,13 +152,13 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
     /// flagged as corrupt while parsing refuses to save at all. Left untranslated, the builder retried
     /// those bytes to the attempt cap.
     /// </summary>
-    private static void SaveTagged(TagLib.File tagFile, string path)
+    private static void SaveTagged(TagLib.File tagFile)
     {
         // TagLib's own save check throws InvalidOperationException("File not writeable.") for this,
         // which is too general a type to catch; ask the file instead.
         if (tagFile.PossiblyCorrupt)
         {
-            throw new UnreadableAudioFileException(path, new TagLib.CorruptFileException(
+            throw new UnreadableAudioFileException(new TagLib.CorruptFileException(
                 string.Join(" ", tagFile.CorruptionReasons ?? [])));
         }
 
@@ -168,7 +168,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         }
         catch (Exception ex) when (IsUnparseable(ex))
         {
-            throw new UnreadableAudioFileException(path, ex);
+            throw new UnreadableAudioFileException(ex);
         }
     }
 
@@ -1195,16 +1195,7 @@ public class LibraryBuilderService(
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
         }
 
-        var destinationDirectory = fileSystem.Path.GetDirectoryName(destinationPath);
-        if (string.IsNullOrWhiteSpace(destinationDirectory))
-        {
-            logger.LogWarning(
-                "Library build failed for {Track} (SongId={SongId}): destination directory resolution returned empty. DestinationPath={DestinationPath}",
-                song.TrackLabel, songId, destinationPath);
-            song.MarkBuildFailed("Could not resolve destination directory");
-            await db.SaveChangesAsync(ct);
-            return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
-        }
+        var destinationDirectory = fileSystem.Path.GetDirectoryName(destinationPath)!;
 
         // What a crash may take back is only built again, from the same source to the same path. Not so
         // when the source is gone, when a copy elsewhere is deleted after the save, when a retired

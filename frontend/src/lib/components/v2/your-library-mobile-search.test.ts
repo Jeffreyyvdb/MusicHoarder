@@ -1,112 +1,27 @@
 import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
+import { albumItem, likedPin } from '#lib/testing/your-library.ts';
 
-let mockIsMobile = true;
 const capturedButtonOnclick = new Map<string, () => void>();
 
-const mockPinned: LibraryPinnedItem[] = [
-  {
-    kind: 'pinned-liked',
-    id: 'pinned:liked',
-    title: 'Liked Songs',
-    subtitle: 'Playlist · 12 songs',
-    href: '/tracks?f=mh-liked',
-    trackCount: 12,
-    pinned: true,
-    searchTerms: ['liked', 'songs']
-  }
-];
+const mockPinned: LibraryPinnedItem[] = [likedPin];
 
 const mockItems: LibraryCollectionItem[] = [
-  {
-    kind: 'album',
-    id: 'album:mac-miller/circles',
-    title: 'Circles',
-    subtitle: 'Album · Mac Miller',
-    href: '/library?album=mac-miller%2Fcircles',
-    isSynced: false,
-    hasLocal: true,
-    lastPlayedAtMs: 0,
-    addedAtMs: 1_700_000_000_000,
-    searchTerms: ['circles', 'mac', 'miller'],
-    album: {
-      key: 'mac-miller/circles',
-      folderKeys: ['mac-miller/circles'],
-      nameKey: 'mac miller::circles',
-      title: 'Circles',
-      artist: 'Mac Miller',
-      year: 2020,
-      trackCount: 12,
-      durationSeconds: 2900,
-      byteSize: 120_000_000,
-      genre: null,
-      label: null,
-      catalogNumber: null,
-      upc: null,
-      releaseDate: null,
-      musicBrainzReleaseId: null,
-      coverSongId: null,
-      addedAtUtc: null,
-      playCount: 0,
-      trackIds: [],
-      coverUrl: null,
-      songs: []
-    }
-  },
-  {
-    kind: 'album',
-    id: 'album:frank-ocean/blonde',
-    title: 'Blonde',
-    subtitle: 'Album · Frank Ocean',
-    href: '/library?album=frank-ocean%2Fblonde',
-    isSynced: false,
-    hasLocal: true,
-    lastPlayedAtMs: 0,
-    addedAtMs: 1_699_000_000_000,
-    searchTerms: ['blonde', 'frank', 'ocean'],
-    album: {
-      key: 'frank-ocean/blonde',
-      folderKeys: ['frank-ocean/blonde'],
-      nameKey: 'frank ocean::blonde',
-      title: 'Blonde',
-      artist: 'Frank Ocean',
-      year: 2016,
-      trackCount: 17,
-      durationSeconds: 3600,
-      byteSize: 150_000_000,
-      genre: null,
-      label: null,
-      catalogNumber: null,
-      upc: null,
-      releaseDate: null,
-      musicBrainzReleaseId: null,
-      coverSongId: null,
-      addedAtUtc: null,
-      playCount: 0,
-      trackIds: [],
-      coverUrl: null,
-      songs: []
-    }
-  }
+  albumItem('Mac Miller', 'Circles'),
+  albumItem('Frank Ocean', 'Blonde')
 ];
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), replaceState: vi.fn() }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/library'),
-    data: {
-      user: { id: 'u1', email: 'user@example.com', role: 'User', isAdmin: false, capabilities: [] }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { MEMBER, testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/library', MEMBER) };
+});
 vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
   IsMobile: class {
-    get current() {
-      return mockIsMobile;
-    }
+    readonly current = true;
   }
 }));
 vi.mock('#lib/components/ui/button/index.ts', () => ({
@@ -146,7 +61,7 @@ vi.mock('#lib/library-feed.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/library-feed.ts')>()),
   readLibraryViewMode: () => 'list' as const,
   writeLibraryViewMode: vi.fn(),
-  readLibrarySort: () => 'recent' as const,
+  readLibrarySort: () => 'recents' as const,
   writeLibrarySort: vi.fn()
 }));
 vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
@@ -156,7 +71,6 @@ vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
       items: mockItems,
       localTrackCount: 0,
       localNeedsReviewCount: 0,
-      likedCount: 12,
       hasSynced: false
     })
   }
@@ -194,7 +108,6 @@ import YourLibraryV2, { setRememberedLibraryQuery } from './YourLibraryV2.svelte
 
 describe('YourLibraryV2 compact search state persistence', () => {
   beforeEach(() => {
-    mockIsMobile = true;
     capturedButtonOnclick.clear();
     setRememberedLibraryQuery('');
   });
@@ -217,7 +130,6 @@ describe('YourLibraryV2 compact search state persistence', () => {
     expect(body).toContain(
       `<button type="button" aria-label="Search library" aria-expanded="true" aria-controls="${searchFieldId}">`
     );
-    expect(body).not.toContain('aria-label="Close search"');
     expect(body).toContain('aria-label="Search in Your Library"');
     expect(body).toContain('value="circles"');
     expect(body).toContain('Circles');
@@ -232,7 +144,6 @@ describe('YourLibraryV2 compact search state persistence', () => {
     expect(body).toContain(
       '<button type="button" aria-label="Search library" aria-expanded="false">'
     );
-    expect(body).not.toContain('aria-label="Close search"');
     expect(body).not.toContain('aria-label="Search in Your Library"');
     expect(body).toContain('Circles');
     expect(body).toContain('Blonde');

@@ -524,7 +524,6 @@
             keepMounted={false}
             errorMessage={null}
             errorAnnouncement="Couldn’t load this song."
-            announceChannel="song-detail-catalog-error"
           >
             {#snippet children(CatalogTrackPanelView)}
               <CatalogTrackPanelView
@@ -538,7 +537,6 @@
               <SheetStatusNotice
                 kind="loading"
                 message="Loading track…"
-                announceChannel="song-detail-loading"
                 class="h-full py-0"
                 spinnerClass="motion-reduce:animate-none"
               />
@@ -602,7 +600,6 @@
             kind="loading"
             message="Loading track…"
             announce={songDetail.isOpen}
-            announceChannel="song-detail-loading"
             class="h-full py-0"
           />
         {/if}
@@ -616,7 +613,6 @@
   <LazyOverlay
     active={playlistAddOpen}
     load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
-    keepMounted={true}
     onError={() => (playlistAddOpen = false)}
   >
     {#snippet children(AddToPlaylistSheetView)}
@@ -635,7 +631,6 @@
   <LazyOverlay
     active={reportOpen}
     load={() => import('#lib/components/v2/ReportDownloadSheet.svelte')}
-    keepMounted={true}
     onError={() => (reportOpen = false)}
   >
     {#snippet children(ReportDownloadSheetView)}
@@ -654,7 +649,6 @@
   <LazyOverlay
     active={removalOpen}
     load={() => import('#lib/components/v2/RemoveSongDialog.svelte')}
-    keepMounted={true}
     onError={() => (removalOpen = false)}
   >
     {#snippet children(RemoveSongDialogView)}

@@ -91,7 +91,7 @@ public sealed class CoverThumbnailServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetThumbnail_ConcurrentMissesForSameCover_CoalesceCleanly()
+    public async Task GetThumbnail_ConcurrentMissesForSameCover_AllGetTheSameFile()
     {
         var cacheDir = Path.Combine(_dir, "cache");
         var sourcePng = await WritePngAsync("concurrent.png", 800, 800);
@@ -137,13 +137,12 @@ public sealed class CoverThumbnailServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Prewarm_GeneratesGridSizesInBackground_AndDeduplicatesByIdentityPath()
+    public async Task Prewarm_RepeatedCalls_LeaveExactlyTheTwoGridSizes()
     {
         var cacheDir = Path.Combine(_dir, "cache");
         var sourcePng = await WritePngAsync("prewarm.png", 800, 800);
         var service = new CoverThumbnailService(cacheDir, NullLogger<CoverThumbnailService>.Instance);
 
-        // Repeated calls for the same identityPath should dedupe and produce both prewarm sizes.
         for (var i = 0; i < 4; i++)
             service.Prewarm(FileCover(sourcePng), sourcePng);
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { SkipPress } from '#lib/skip-outbox.ts';
-import type { PlaybackSyncHooks, PlayerRemote, PlayerSong, PlayOutcome } from './player.svelte';
+import type { PlayerSong } from './player.svelte';
+import { FakeAudio, fakeSync, playerSong as song } from '#lib/testing/fake-audio.ts';
 
 let recorded: SkipPress[] = [];
 
@@ -18,66 +19,12 @@ vi.mock('#lib/media-urls.ts', () => ({
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 vi.mock('#lib/skip-outbox.ts', () => ({
   tracksSkips: (song: PlayerSong) => song.streamUrl === `/api/mh/songs/${song.id}/stream`,
   skipAccount: () => 'me',
   recordSkip: (press: SkipPress) => recorded.push(press)
 }));
 
-class FakeAudio extends EventTarget {
-  static instances: FakeAudio[] = [];
-  src = '';
-  preload = '';
-  volume = 1;
-  defaultPlaybackRate = 1;
-  playbackRate = 1;
-  preservesPitch = true;
-  currentTime = 0;
-  duration = NaN;
-  paused = true;
-  loop = false;
-  readyState = 0;
-  error: { code: number } | null = null;
-  play = vi.fn(async () => {
-    this.paused = false;
-  });
-  pause = vi.fn(() => {
-    this.paused = true;
-  });
-  load = vi.fn();
-  removeAttribute = vi.fn();
-  canPlayType = vi.fn(() => 'maybe');
-
-  fail(code: number) {
-    this.error = { code };
-    this.dispatchEvent(new Event('error'));
-  }
-
-  playFrom(position: number) {
-    this.readyState = 4;
-    this.currentTime = position;
-    this.dispatchEvent(new Event('playing'));
-    this.dispatchEvent(new Event('timeupdate'));
-  }
-
-  loopToStart() {
-    this.currentTime = 0;
-    this.dispatchEvent(new Event('seeking'));
-  }
-
-  constructor() {
-    super();
-    FakeAudio.instances.push(this);
-  }
-}
-
-const song = (id: number): PlayerSong => ({
-  id,
-  title: `Track ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
 const shareSong = (id: number): PlayerSong => ({
   ...song(id),
   streamUrl: `/api/mh/api/share/token/songs/${id}/stream`
@@ -104,31 +51,6 @@ async function playing(queue = QUEUE) {
   return loaded;
 }
 
-function fakeSync(overrides: Partial<PlayerRemote> = {}, outcome: PlayOutcome = 'played') {
-  const remote = {
-    active: true,
-    heldByReachableDevice: true,
-    song: song(9) as PlayerSong | null,
-    isPlaying: true,
-    currentTime: 42,
-    duration: 180,
-    hasNext: true,
-    pause: vi.fn(),
-    resume: vi.fn(),
-    next: vi.fn(),
-    previous: vi.fn(),
-    seek: vi.fn(),
-    ...overrides
-  };
-  return {
-    remote,
-    playIntent: vi.fn(),
-    changed: vi.fn(),
-    restoreGate: vi.fn(async () => true),
-    playHere: vi.fn(() => Promise.resolve(outcome))
-  } satisfies PlaybackSyncHooks;
-}
-
 const pressMediaKey = () => (handlers.get('nexttrack') as () => void)();
 
 beforeEach(async () => {
@@ -138,7 +60,7 @@ beforeEach(async () => {
   const api = await import('#lib/api-client.ts');
   vi.mocked(api.fetchRadio).mockReset().mockResolvedValue([]);
   recorded = [];
-  FakeAudio.instances = [];
+  FakeAudio.instances.length = 0;
   doc = { hidden: false };
   handlers = new Map();
   fetchMock = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ok: true }));
@@ -295,15 +217,23 @@ describe('what is not a skip', () => {
   });
 
   it('a press on a song that has played out and waits for the next one', async () => {
-    const { playerStore, audio } = await playing([song(1)]);
     const api = await import('#lib/api-client.ts');
-    vi.mocked(api.fetchRadio).mockImplementation(() => new Promise(() => {}));
+    const mediaUrls = await import('#lib/media-urls.ts');
+    const { songsStore } = await import('#lib/stores/songs.svelte.ts');
+    vi.mocked(mediaUrls.toPlayerSong).mockImplementation((row) => song((row as { id: number }).id));
+    (songsStore.songsById as Map<number, unknown>).set(7, { id: 7 });
+    vi.mocked(api.fetchRadio).mockRejectedValue(new TypeError('Load failed'));
+    const { playerStore, audio } = await playing([song(1)]);
+    await settle();
     audio.playFrom(200);
     audio.loopToStart();
+    await settle();
 
+    vi.mocked(api.fetchRadio).mockResolvedValue([7]);
     playerStore.playNext();
     await settle();
 
+    expect(playerStore.currentSong?.id).toBe(7);
     expect(recorded).toEqual([]);
   });
 
@@ -334,7 +264,7 @@ describe('what is not a skip', () => {
 describe('while the session plays on another device', () => {
   it('records the press here, as this device saw the song, and steers that device', async () => {
     const { playerStore, setPlaybackSync } = await loadPlayer();
-    const sync = fakeSync();
+    const sync = fakeSync({ active: true });
     setPlaybackSync(sync);
 
     playerStore.playNext();
@@ -346,7 +276,7 @@ describe('while the session plays on another device', () => {
   it('records a media key that picks the session up one song on', async () => {
     const { playerStore, setPlaybackSync } = await loadPlayer();
     await playerStore.startQueue(QUEUE, 0);
-    const sync = fakeSync();
+    const sync = fakeSync({ active: true });
     setPlaybackSync(sync);
 
     pressMediaKey();
@@ -363,7 +293,7 @@ describe('while the session plays on another device', () => {
     vi.mocked(api.fetchRadio).mockReturnValue(new Promise(() => {}));
     const { playerStore, setPlaybackSync } = await loadPlayer();
     await playerStore.startQueue([song(9)], 0);
-    setPlaybackSync(fakeSync());
+    setPlaybackSync(fakeSync({ active: true }));
 
     pressMediaKey();
     await settle();
@@ -374,7 +304,7 @@ describe('while the session plays on another device', () => {
   it('records nothing when the session could not be picked up here', async () => {
     const { playerStore, setPlaybackSync } = await loadPlayer();
     await playerStore.startQueue(QUEUE, 0);
-    setPlaybackSync(fakeSync({}, 'failed'));
+    setPlaybackSync(fakeSync({ active: true }, 'failed'));
 
     pressMediaKey();
     await settle();
@@ -384,7 +314,7 @@ describe('while the session plays on another device', () => {
 
   it('records nothing for a session that is only remembered: nobody was listening', async () => {
     const { playerStore, setPlaybackSync } = await loadPlayer();
-    const sync = fakeSync({ heldByReachableDevice: false, isPlaying: false });
+    const sync = fakeSync({ active: true, heldByReachableDevice: false, isPlaying: false });
     setPlaybackSync(sync);
 
     playerStore.playNext();
@@ -395,7 +325,7 @@ describe('while the session plays on another device', () => {
 
   it('records nothing when that device has no next song', async () => {
     const { playerStore, setPlaybackSync } = await loadPlayer();
-    setPlaybackSync(fakeSync({ hasNext: false }));
+    setPlaybackSync(fakeSync({ active: true, hasNext: false }));
 
     playerStore.playNext();
 

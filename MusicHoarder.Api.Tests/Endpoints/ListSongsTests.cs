@@ -1,9 +1,9 @@
 using System.Collections;
-using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -13,7 +13,7 @@ public class ListSongsTests
     public async Task ListSongs_ReportsLyricsAsFlags_NotText()
     {
         await using var db = NewContext();
-        var song = NewSong("/c.mp3", "c.mp3");
+        var song = NewSong("/c.mp3");
         song.SyncedLyrics = "[00:01.00] line";
         song.PlainLyrics = "   ";
         db.Songs.Add(song);
@@ -32,7 +32,7 @@ public class ListSongsTests
     public async Task ListSongs_ClassifiesATrackerUnreleasedMatch()
     {
         await using var db = NewContext();
-        var song = NewSong("/leak.mp3", "leak.mp3");
+        var song = NewSong("/leak.mp3");
         song.MatchedBy = "YeTracker";
         song.MatchWarnings = """["category:unreleased"]""";
         db.Songs.Add(song);
@@ -48,7 +48,7 @@ public class ListSongsTests
     public async Task ListSongs_ReviewWithNoCandidateAtAll_ClassifiesAsLikelyUnreleased()
     {
         await using var db = NewContext();
-        var song = NewSong("/nowhere.mp3", "nowhere.mp3");
+        var song = NewSong("/nowhere.mp3");
         song.EnrichmentStatus = EnrichmentStatus.NeedsReview;
         song.EnrichedAtUtc = DateTime.UtcNow;
         song.EveryProviderFoundNothing = true;
@@ -70,7 +70,7 @@ public class ListSongsTests
     public async Task ListSongs_DecidesBuiltAndAlbumFillForTheClients()
     {
         await using var db = NewContext();
-        var song = NewSong("/filled.flac", "filled.flac");
+        var song = NewSong("/filled.flac");
         song.AcquisitionIntent = SongAcquisitionIntent.AlbumFill;
         song.MarkBuildDone("/dest/Artist/Album/01 - filled.flac");
         db.Songs.Add(song);
@@ -89,7 +89,7 @@ public class ListSongsTests
     {
         // Done AND a destination path — a row part-way through the build has one without the other.
         await using var db = NewContext();
-        var song = NewSong("/copying.mp3", "copying.mp3");
+        var song = NewSong("/copying.mp3");
         song.LibraryBuildStatus = LibraryBuildStatus.Copied;
         song.DestinationPath = "/dest/Artist/Album/01 - copying.mp3";
         db.Songs.Add(song);
@@ -101,16 +101,16 @@ public class ListSongsTests
     }
 
     [Fact]
-    public async Task ListSongs_OrdersByInvariantCultureWithDeterministicIdTieBreak()
+    public async Task ListSongs_OrdersByInvariantCulture()
     {
         await using var db = NewContext();
-        var zedd = NewSong("/z.mp3", "z.mp3"); zedd.Artist = "Zedd"; zedd.Title = "Clarity";
-        var alice = NewSong("/a.mp3", "a.mp3"); alice.Artist = "alice"; alice.Title = "Song";
-        var olafur = NewSong("/o.mp3", "o.mp3"); olafur.Artist = "Ólafur"; olafur.Title = "Near Light";
+        var zedd = NewSong("/z.mp3"); zedd.Artist = "Zedd"; zedd.Title = "Clarity";
+        var alice = NewSong("/a.mp3"); alice.Artist = "alice"; alice.Title = "Song";
+        var olafur = NewSong("/o.mp3"); olafur.Artist = "Ólafur"; olafur.Title = "Near Light";
         db.Songs.AddRange(zedd, alice, olafur);
         await db.SaveChangesAsync();
 
-        var value = (await ListSongsCaller.Invoke(db)).GetType().GetProperty("Value")!.GetValue(await ListSongsCaller.Invoke(db))!;
+        var value = ((IValueHttpResult)await ListSongsCaller.Invoke(db)).Value!;
         var songs = ((IEnumerable)value.GetType().GetProperty("Songs")!.GetValue(value)!).Cast<object>().ToList();
         var artists = songs.Select(s => GetProperty<string>(s, "Artist")).ToList();
 
@@ -126,7 +126,7 @@ public class ListSongsTests
         int id;
         await using (var seed = new MusicHoarderDbContext(options))
         {
-            var s = NewSong("/fp.mp3", "fp.mp3");
+            var s = NewSong("/fp.mp3");
             s.Fingerprint = "fp-1";
             s.PlainLyrics = "hello";
             s.SyncedLyrics = "[00:01.00] hello";
@@ -169,7 +169,7 @@ public class ListSongsTests
         int id;
         await using (var seed = new MusicHoarderDbContext(options))
         {
-            var s = NewSong("/tx.mp3", "tx.mp3");
+            var s = NewSong("/tx.mp3");
             s.TranscribedSyncedLyrics = "[00:01.00] synced";
             seed.Songs.Add(s);
             await seed.SaveChangesAsync();
@@ -208,29 +208,6 @@ public class ListSongsTests
         return songs.Cast<object>().Single();
     }
 
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T)prop.GetValue(obj)!;
-    }
-
-    private static SongMetadata NewSong(string sourcePath, string fileName) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = fileName,
-        Extension = Path.GetExtension(fileName),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
-
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
+    private static SongMetadata NewSong(string sourcePath) =>
+        TestSongs.New(sourcePath);
 }

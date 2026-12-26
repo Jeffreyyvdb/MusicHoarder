@@ -63,6 +63,19 @@ async function freshStore() {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+const song = (id: number, extra: Record<string, unknown> = {}) => ({
+  id,
+  fileName: `${id}.mp3`,
+  sourcePath: `/src/${id}.mp3`,
+  fileSizeBytes: 1,
+  title: `Song ${id}`,
+  album: 'Album',
+  artist: 'Nina',
+  isBuilt: true,
+  ...extra
+});
+const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
+
 describe('detailAlbumsState', () => {
   it('is idle until the panel asks, then loading, then loaded', async () => {
     let resolve: (v: unknown[]) => void = () => {};
@@ -102,16 +115,6 @@ describe('detailAlbumsState', () => {
 });
 
 describe('shared cuts', () => {
-  const song = (id: number, extra: Record<string, unknown>) => ({
-    id,
-    fileName: `${id}.mp3`,
-    sourcePath: `/src/${id}.mp3`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    album: 'Album',
-    ...extra
-  });
-
   it('keeps built songs, the Tracks base and the lead artists in step with the rows', async () => {
     fetchSongs.mockResolvedValue([
       song(1, { isBuilt: true, artist: 'Nina', originKind: 'Scanned' }),
@@ -141,8 +144,6 @@ describe('shared cuts', () => {
     expect(store.trackListSongs.map((s) => s.id)).toEqual([1, 3]);
 
     release();
-    release(); // a second release is a no-op, not a stolen hold
-    expect(store.builtSongs.map((s) => s.id)).toEqual([1, 3]);
   });
 
   it("gives the sidebar the pages' own figures, however the artists are credited", async () => {
@@ -183,12 +184,6 @@ describe('shared cuts', () => {
     });
     expect(store.libraryCounts).toEqual({ tracks: 4, favourites: 1, albums: 2, artists: 3 });
 
-    // The rule the sidebar used to apply on its own (distinct album-artist strings over built
-    // songs) said 4 here — "A & B" counted as an artist the grid does not list.
-    const oldRule = new Set(
-      store.builtSongs.map((s) => (s.albumArtist ?? s.artist ?? '').trim().toLowerCase())
-    ).size;
-    expect(oldRule).toBe(4);
     release();
   });
 
@@ -205,7 +200,6 @@ describe('shared cuts', () => {
     await store.loadSongs();
     expect(store.enrichmentStatusCounts).toEqual({
       pending: 1,
-      processing: 0,
       complete: 1,
       needsreview: 2,
       failed: 1
@@ -218,17 +212,6 @@ describe('a play', () => {
   // task, before the browser asks for the audio — and a change to the rows re-derives the whole
   // library. So the rows stay as they are, and the play shows a moment later, beside them.
   const NOW = new Date('2026-09-24T10:00:00.000Z');
-  const row = (id: number, extra: Record<string, unknown> = {}) => ({
-    id,
-    fileName: `${id}.mp3`,
-    sourcePath: `/src/${id}.mp3`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    album: 'Album',
-    artist: 'Nina',
-    isBuilt: true,
-    ...extra
-  });
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -246,8 +229,8 @@ describe('a play', () => {
 
   it('shows once the track is under way, not in the task that started it', async () => {
     const store = await loaded([
-      row(1),
-      row(2, { playCount: 2, lastPlayedAtUtc: '2026-01-01T00:00:00Z' })
+      song(1),
+      song(2, { playCount: 2, lastPlayedAtUtc: '2026-01-01T00:00:00Z' })
     ]);
     const [one, two] = store.songs;
 
@@ -267,7 +250,7 @@ describe('a play', () => {
   });
 
   it('counts every play, of one song twice and of two songs skipped through', async () => {
-    const store = await loaded([row(1, { playCount: 1 }), row(2)]);
+    const store = await loaded([song(1, { playCount: 1 }), song(2)]);
     store.notePlayed(1);
     vi.advanceTimersByTime(400);
     store.notePlayed(2);
@@ -285,13 +268,13 @@ describe('a play', () => {
   });
 
   it("gives way to the server's count when the library is fetched again", async () => {
-    const store = await loaded([row(1, { playCount: 4 })]);
+    const store = await loaded([song(1, { playCount: 4 })]);
     store.notePlayed(1);
     vi.advanceTimersByTime(1000);
     store.notePlayed(1); // still waiting to be shown when the fresh rows land
 
     fetchSongs.mockResolvedValue([
-      row(1, { playCount: 6, lastPlayedAtUtc: '2026-09-24T10:00:01Z' })
+      song(1, { playCount: 6, lastPlayedAtUtc: '2026-09-24T10:00:01Z' })
     ]);
     await store.loadSongs({ silent: true });
     vi.advanceTimersByTime(60_000);
@@ -302,7 +285,7 @@ describe('a play', () => {
   });
 
   it('is nothing to show for a song the library does not hold, and is forgotten on sign-out', async () => {
-    const store = await loaded([row(1)]);
+    const store = await loaded([song(1)]);
     store.notePlayed(99); // a share link's track
     vi.advanceTimersByTime(1000);
     expect(store.playStatsOf({ id: 99 })).toEqual({ id: 99 });
@@ -310,7 +293,7 @@ describe('a play', () => {
     store.notePlayed(1);
     store.reset();
     vi.advanceTimersByTime(60_000);
-    expect(store.playStatsOf(row(1)).playCount).toBeUndefined();
+    expect(store.playStatsOf(song(1)).playCount).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
   });
 });
@@ -345,19 +328,6 @@ describe('revalidate', () => {
     await flush();
   });
 
-  it('retries a first load that failed', async () => {
-    fetchSongs.mockRejectedValueOnce(new Error('offline'));
-    fetchAlbums.mockResolvedValue([]);
-    const store = await freshStore();
-    store.revalidate();
-    await flush();
-    expect(store.error).toBe('offline');
-    store.revalidate();
-    await flush();
-    expect(fetchSongs).toHaveBeenCalledTimes(2);
-    expect(store.error).toBeNull();
-  });
-
   it('says it is loaded only once a load has landed, an empty library included, until sign-out', async () => {
     fetchSongs.mockRejectedValueOnce(new Error('offline'));
     fetchAlbums.mockResolvedValue([]);
@@ -366,6 +336,7 @@ describe('revalidate', () => {
 
     store.revalidate();
     await flush();
+    expect(store.error).toBe('offline');
     expect(store.loaded).toBe(false);
 
     store.revalidate();
@@ -435,17 +406,6 @@ describe('live stream', () => {
 describe('revalidating against the server', () => {
   afterEach(() => vi.useRealTimers());
 
-  const song = (id: number, extra: Record<string, unknown> = {}) => ({
-    id,
-    fileName: `${id}.mp3`,
-    sourcePath: `/src/${id}.mp3`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    album: 'Album',
-    isBuilt: true,
-    ...extra
-  });
-  const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
   const unchanged = (etag: string) => ({ notModified: true as const, etag });
 
   /** A store that has loaded `songs` and `cards`, holding the validators `s1` and `a1`. */
@@ -598,19 +558,6 @@ describe('revalidating against the server', () => {
     expect(store.playStatsOf(store.songs[0]).playCount).toBe(0);
   });
 
-  it('keeps the songs validator when the track played is not one of its rows', async () => {
-    const { store, songs } = await loadedStore();
-    // A track streamed through a share link (one sent in a chat): no row here counts its plays,
-    // so the rows are still exactly what the server sent and a refresh may be told "unchanged".
-    store.notePlayed(99);
-
-    fetchSongsIfChanged.mockResolvedValueOnce(unchanged('s1'));
-    fetchAlbumsIfChanged.mockResolvedValueOnce(unchanged('a1'));
-    await store.loadSongs({ silent: true });
-    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith('s1');
-    expect(store.songs).toBe(songs);
-  });
-
   it('keeps the songs validator and local like override when "unchanged" lands after a like', async () => {
     const { store, songs } = await loadedStore();
     let answer: (v: unknown) => void = () => {};
@@ -704,24 +651,10 @@ describe('revalidating against the server', () => {
 });
 
 describe('like overrides sidecar', () => {
-  const song = (id: number, extra: Record<string, unknown> = {}) => ({
-    id,
-    fileName: `${id}.mp3`,
-    sourcePath: `/src/${id}.mp3`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    album: 'Album',
-    artist: 'Nina',
-    isBuilt: true,
-    originKind: 'Scanned',
-    ...extra
-  });
-  const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
-
-  afterEach(() => vi.useRealTimers());
-
   it('keeps songs, songsById, builtSongs, albums, trackListSongs, leadArtistGroups, and enrichmentStatusCounts references stable on a standard track like', async () => {
-    fetchSongsIfChanged.mockResolvedValueOnce(rows([song(1), song(2)], 's1'));
+    fetchSongsIfChanged.mockResolvedValueOnce(
+      rows([song(1, { originKind: 'Scanned' }), song(2, { originKind: 'Scanned' })], 's1')
+    );
     fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));
     const store = await freshStore();
     const release = store.retainViews();

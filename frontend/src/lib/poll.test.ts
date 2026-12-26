@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { useFakeVisibility } from '#lib/testing/fake-visibility.ts';
 import { poll } from './poll';
 
 /**
@@ -6,25 +7,7 @@ import { poll } from './poll';
  * background), catch up once when it is shown again, and stop for good when its owner unmounts.
  */
 
-type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
-
-let doc: FakeDocument;
-
-function setVisibility(state: 'visible' | 'hidden') {
-  doc.visibilityState = state;
-  doc.dispatchEvent(new Event('visibilitychange'));
-}
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as const });
-  vi.stubGlobal('document', doc);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
+const setVisibility = useFakeVisibility();
 
 describe('poll', () => {
   it('is a no-op on the server', () => {

@@ -94,7 +94,7 @@ export function requestedSection(url: ReadonlyURL): string | null {
 }
 
 export type SettingsView = {
-  /** The section to show; null shows the root list (a stacked admin only). */
+  /** The section to show; null shows the root list (stacked window only). */
   section: SectionId | null;
   /**
    * The person a People URL drills into (`?tab=people&person=<id>`): a detail page pushed over
@@ -108,8 +108,6 @@ export type SettingsView = {
 /**
  * What /settings shows, and whether the URL needs correcting.
  *
- * - One visible section (a member): it shows directly at every width, with no root and no URL
- *   write; a URL naming anything else is folded back to plain /settings.
  * - A valid section: shown (with `person` when a People URL names one).
  * - A retired section: the section its content moved to, with the URL corrected to match.
  * - No section: the root list when stacked; beside the pane list, the first section (no URL
@@ -137,10 +135,6 @@ export function resolveSettingsView(
     redirect
   });
 
-  if (visible.length === 1) {
-    const only = visible[0].id;
-    return view(only, requested !== null && requested !== only ? '/settings' : null);
-  }
   // A retired section shows where its content went, and the URL is corrected to say so.
   if (valid) return view(valid.id, retired ? sectionHref(valid.id) : null);
 
@@ -195,12 +189,11 @@ export function settingsTargetLabel(
   tab: string | null | undefined,
   group?: string | null
 ): string | null {
-  if (!isSectionId(tab)) return null;
-  const sectionLabel = SECTIONS.find((s) => s.id === tab)?.label ?? null;
-  if (!sectionLabel) return null;
-  if (tab === 'instance' && isInstanceSettingGroup(group)) {
+  const section = SECTIONS.find((s) => s.id === tab);
+  if (!section) return null;
+  if (tab === 'instance') {
     const groupTitle = INSTANCE_GROUPS.find((g) => g.id === group)?.title;
-    if (groupTitle) return `${sectionLabel} · ${groupTitle}`;
+    if (groupTitle) return `${section.label} · ${groupTitle}`;
   }
-  return sectionLabel;
+  return section.label;
 }

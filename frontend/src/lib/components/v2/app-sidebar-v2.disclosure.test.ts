@@ -28,9 +28,17 @@ const mockPage = {
 const mockChatStore = { unreadTotal: 0 };
 const mockInbox = { total: 0 };
 const mockPipelineOverlay = { isAnyRunning: false };
+const { mobileState, feedForMock } = vi.hoisted(() => ({
+  mobileState: { current: false },
+  feedForMock: vi.fn(() => ({
+    pinned: [],
+    items: [],
+    localTrackCount: 0,
+    localNeedsReviewCount: 0,
+    hasSynced: false
+  }))
+}));
 
-vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({
   goto: vi.fn()
 }));
@@ -72,7 +80,9 @@ vi.mock('#lib/components/ui/sidebar/index.ts', () => {
   };
   return {
     useSidebar: () => ({
-      isMobile: false,
+      get isMobile() {
+        return mobileState.current;
+      },
       open: true,
       openMobile: false,
       state: 'expanded'
@@ -107,14 +117,7 @@ vi.mock('#lib/stores/pipeline-overlay.svelte.ts', () => ({
 }));
 vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
   libraryFeedStore: {
-    feedFor: () => ({
-      pinned: [],
-      items: [],
-      localTrackCount: 0,
-      localNeedsReviewCount: 0,
-      likedCount: 0,
-      hasSynced: false
-    })
+    feedFor: feedForMock
   }
 }));
 
@@ -136,6 +139,8 @@ beforeEach(() => {
   mockChatStore.unreadTotal = 0;
   mockInbox.total = 0;
   mockPipelineOverlay.isAnyRunning = false;
+  mobileState.current = false;
+  feedForMock.mockClear();
 });
 
 describe('AppSidebarV2 navLink snippet rendering', () => {
@@ -144,7 +149,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     const { body } = render(AppSidebarV2);
 
     const home = findNavLink(body, '/overview');
-    expect(home).toContain('data-mh-nav-item=""');
     expect(home).toContain('data-active="true"');
     expect(home).toContain('aria-current="page"');
     expect(home).toContain('min-h-9');
@@ -157,7 +161,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
       ['/listening', 'Listening']
     ] as const) {
       const link = findNavLink(body, href);
-      expect(link).toContain('data-mh-nav-item=""');
       expect(link).not.toContain('data-active=');
       expect(link).not.toContain('aria-current=');
       expect(link).toMatch(/<svg\b[^>]*size-4[^>]*text-muted-foreground[^>]*aria-hidden="true"/);
@@ -177,7 +180,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     const { body } = render(AppSidebarV2, { props: { serverOpen: true } });
 
     const inbox = findNavLink(body, '/inbox');
-    expect(inbox).toContain('data-mh-nav-item=""');
     expect(inbox).toContain('data-active="true"');
     expect(inbox).toContain('aria-current="page"');
     expect(inbox).toContain('min-h-8');
@@ -188,7 +190,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
 
     // Pipeline is inactive on /inbox, yet its icon stays highlighted and its pulse dot renders while indexing.
     const pipeline = findNavLink(body, '/pipeline');
-    expect(pipeline).toContain('data-mh-nav-item=""');
     expect(pipeline).not.toContain('data-active=');
     expect(pipeline).not.toContain('aria-current=');
     expect(pipeline).toMatch(/<svg\b[^>]*size-3\.5[^>]*text-primary[^>]*aria-hidden="true"/);
@@ -199,7 +200,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
       ['/manage', 'Manage']
     ] as const) {
       const link = findNavLink(body, href);
-      expect(link).toContain('data-mh-nav-item=""');
       expect(link).toContain('min-h-8');
       expect(link).not.toContain('data-active=');
       expect(link).not.toContain('aria-current=');
@@ -214,11 +214,25 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     const { body } = render(AppSidebarV2);
 
     const add = findNavLink(body, '/add');
-    expect(add).toContain('data-mh-nav-item=""');
     expect(add).toContain('data-active="true"');
     expect(add).toContain('aria-current="page"');
     expect(add).toContain('min-h-9');
     expect(add).toMatch(/<svg\b[^>]*size-4[^>]*text-primary[^>]*aria-hidden="true"/);
     expect(add).toContain('<span class="text-nav flex-1 truncate">Add &amp; Sources</span>');
+  });
+
+  it('does not read libraryFeedStore while sidebar.isMobile is true', () => {
+    mobileState.current = true;
+    const mobileRender = render(AppSidebarV2);
+
+    expect(mobileRender.body).not.toContain('Your Library');
+    expect(feedForMock).not.toHaveBeenCalled();
+
+    mobileState.current = false;
+    feedForMock.mockClear();
+    const desktopRender = render(AppSidebarV2);
+
+    expect(desktopRender.body).toContain('Your Library');
+    expect(feedForMock).toHaveBeenCalled();
   });
 });

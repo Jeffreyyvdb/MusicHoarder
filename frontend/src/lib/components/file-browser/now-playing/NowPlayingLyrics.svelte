@@ -13,12 +13,11 @@
 
   /**
    * Lyrics mode: the karaoke viewer filling the middle of Now Playing, with a quiet status row
-   * above it for what used to be scattered (and partly lg-only): the AI run's progress, the
-   * outdated-translation warning, and — for admins — the timing
+   * above it: the AI run's progress, the outdated-translation warning, and — for admins — the timing
    * verdict with its "Check the timing" button. The Original / Pronunciation / Translation
    * control sits here too when a translation exists.
    *
-   * Compare: at lg the two versions split the column side by side (as before). On a phone it is
+   * Compare: at lg the two versions split the column side by side. On a phone it is
    * a nested sheet (LyricsCompareSheet) that TrackPanel mounts, so it opens from any mode.
    */
   type Props = {

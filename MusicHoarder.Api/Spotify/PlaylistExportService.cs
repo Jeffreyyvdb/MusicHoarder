@@ -13,15 +13,7 @@ public sealed record PlaylistExportResult(
     bool Ran,
     int PlaylistsWritten,
     int TotalTracks,
-    int MatchedTracks,
-    IReadOnlyList<ExportedPlaylistSummary> Playlists);
-
-public sealed record ExportedPlaylistSummary(
-    string Kind,
-    string Name,
-    string FilePath,
-    int SpotifyTrackTotal,
-    int MatchedTrackCount);
+    int MatchedTracks);
 
 public interface IPlaylistExportService
 {
@@ -66,7 +58,7 @@ public sealed class PlaylistExportService(
         if (!await Gate.WaitAsync(0, ct))
         {
             logger.LogInformation("Playlist export already running; skipping this trigger");
-            return new PlaylistExportResult(false, 0, 0, 0, []);
+            return new PlaylistExportResult(false, 0, 0, 0);
         }
 
         try
@@ -85,7 +77,7 @@ public sealed class PlaylistExportService(
         if (playlistsDir is null)
         {
             logger.LogWarning("Playlist export skipped: no destination directory configured");
-            return new PlaylistExportResult(true, 0, 0, 0, []);
+            return new PlaylistExportResult(true, 0, 0, 0);
         }
 
         // Opt-in: only collections the owner has subscribed are exported. No subscriptions → no-op.
@@ -93,7 +85,7 @@ public sealed class PlaylistExportService(
         if (subscriptions.Count == 0)
         {
             logger.LogInformation("Playlist export: no subscribed collections — nothing to export");
-            return new PlaylistExportResult(true, 0, 0, 0, []);
+            return new PlaylistExportResult(true, 0, 0, 0);
         }
 
         // Live playlist snapshot drives rename + deletion detection, but only matters if a playlist (not
@@ -179,10 +171,10 @@ public sealed class PlaylistExportService(
         if (prepared.Count == 0 && confirmedMissing.Count == 0)
         {
             logger.LogInformation("Playlist export finished: 0 playlists, 0/0 tracks written");
-            return new PlaylistExportResult(true, 0, 0, 0, []);
+            return new PlaylistExportResult(true, 0, 0, 0);
         }
 
-        var summaries = new List<ExportedPlaylistSummary>();
+        var playlistsWritten = 0;
         var totalTracks = 0;
         var matchedTracks = 0;
 
@@ -228,11 +220,11 @@ public sealed class PlaylistExportService(
                             continue;
                         }
 
-                        var (total, matched, summary) = await CommitCollectionAsync(collection, playlistsDir, usedFileNames, replaced, ct);
-                        written.Add(summary.FilePath);
+                        var (total, matched, filePath) = await CommitCollectionAsync(collection, playlistsDir, usedFileNames, replaced, ct);
+                        written.Add(filePath);
                         totalTracks += total;
                         matchedTracks += matched;
-                        summaries.Add(summary);
+                        playlistsWritten++;
                     }
                 }
                 finally
@@ -249,9 +241,9 @@ public sealed class PlaylistExportService(
 
         logger.LogInformation(
             "Playlist export finished: {Playlists} playlists, {Matched}/{Total} tracks written",
-            summaries.Count, matchedTracks, totalTracks);
+            playlistsWritten, matchedTracks, totalTracks);
 
-        return new PlaylistExportResult(true, summaries.Count, totalTracks, matchedTracks, summaries);
+        return new PlaylistExportResult(true, playlistsWritten, totalTracks, matchedTracks);
     }
 
     public async Task<ExportedPlaylist> SubscribeAsync(
@@ -475,22 +467,21 @@ public sealed class PlaylistExportService(
         int SpotifyTrackTotal,
         List<M3uEntry> Entries);
 
-    private async Task<(int Total, int Matched, ExportedPlaylistSummary Summary)> CommitCollectionAsync(
+    private async Task<(int Total, int Matched, string FilePath)> CommitCollectionAsync(
         PreparedCollection collection, string playlistsDir, HashSet<string> usedFileNames, List<string> replaced, CancellationToken ct)
     {
         var fileName = BuildUniqueFileName(collection, usedFileNames);
         var filePath = Path.Combine(playlistsDir, fileName);
 
         await writer.WriteAsync(filePath, playlistsDir, collection.Entries, ct);
-        if (await UpsertRowAsync(collection, filePath, collection.SpotifyTrackTotal, collection.Entries.Count, ct) is { } oldPath)
+        if (await UpsertRowAsync(collection, filePath, ct) is { } oldPath)
             replaced.Add(oldPath);
 
         logger.LogInformation(
             "Exported playlist {Name}: {Matched}/{Total} tracks → {Path}",
             collection.Name, collection.Entries.Count, collection.SpotifyTrackTotal, filePath);
 
-        return (collection.SpotifyTrackTotal, collection.Entries.Count, new ExportedPlaylistSummary(
-            collection.Kind.ToString(), collection.Name, filePath, collection.SpotifyTrackTotal, collection.Entries.Count));
+        return (collection.SpotifyTrackTotal, collection.Entries.Count, filePath);
     }
 
     private static async Task<List<SpotifyTrackItem>> PageAllAsync<TResponse>(
@@ -589,7 +580,7 @@ public sealed class PlaylistExportService(
     }
 
     /// <summary>Records the export and returns the collection's previous file when it now has another.</summary>
-    private async Task<string?> UpsertRowAsync(PreparedCollection collection, string filePath, int total, int matched, CancellationToken ct)
+    private async Task<string?> UpsertRowAsync(PreparedCollection collection, string filePath, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -610,8 +601,8 @@ public sealed class PlaylistExportService(
 
         row.Name = collection.Name;
         row.FilePath = filePath;
-        row.SpotifyTrackTotal = total;
-        row.MatchedTrackCount = matched;
+        row.SpotifyTrackTotal = collection.SpotifyTrackTotal;
+        row.MatchedTrackCount = collection.Entries.Count;
         row.LastGeneratedAtUtc = now;
         row.UpdatedAtUtc = now;
 

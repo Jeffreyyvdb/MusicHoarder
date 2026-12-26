@@ -49,7 +49,6 @@ public sealed partial class MemberWriteGuardMiddleware
         new("DELETE", AuthDeletionRequestPattern(), Capability.None),
         new("POST", WebAuthnAuthenticatePattern(), Capability.None),
         new("POST", WebAuthnRegisterPattern(), Capability.None),
-        new("POST", WebAuthnCredentialsPattern(), Capability.None),
         new("DELETE", WebAuthnCredentialsPattern(), Capability.None),
         new("POST", InviteAcceptPattern(), Capability.None),
         // Switch to another account already parked in this browser. Possession of the alts cookie

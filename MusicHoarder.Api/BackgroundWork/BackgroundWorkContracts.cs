@@ -67,9 +67,6 @@ public static class BackgroundFormat
     public const string Duration = "duration";
 
     public const string Bytes = "bytes";
-
-    /// <summary>A fraction from 0 to 1.</summary>
-    public const string Percent = "percent";
 }
 
 /// <summary><c>GET /api/background-work</c>: every job's row on the Pipeline page.</summary>

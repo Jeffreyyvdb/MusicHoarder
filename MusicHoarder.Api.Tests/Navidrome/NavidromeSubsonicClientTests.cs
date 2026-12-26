@@ -187,7 +187,7 @@ public class NavidromeSubsonicClientTests
         };
         return new NavidromeSubsonicClient(
             new HttpClient(handler),
-            new StaticMonitor<NavidromeOptions>(opts));
+            new MutableOptionsMonitor<NavidromeOptions>(opts));
     }
 
     private sealed class CapturingHandler(string responseJson) : HttpMessageHandler
@@ -203,12 +203,5 @@ public class NavidromeSubsonicClientTests
                 Content = new StringContent(responseJson, Encoding.UTF8, "application/json"),
             });
         }
-    }
-
-    private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

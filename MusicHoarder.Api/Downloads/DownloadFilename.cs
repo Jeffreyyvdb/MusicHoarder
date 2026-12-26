@@ -173,6 +173,8 @@ internal static class DownloadFilename
             ".mp3" => "audio/mpeg",
             ".flac" => "audio/flac",
             ".ogg" => "audio/ogg",
+            // An .opus file is Ogg Opus, whose media type is audio/ogg (RFC 7845); audio/opus names
+            // the RTP payload, which a browser choosing a decoder from this header may not accept.
             ".opus" => "audio/ogg",
             ".m4a" => "audio/mp4",
             ".aac" => "audio/aac",

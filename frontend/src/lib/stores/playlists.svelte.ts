@@ -108,12 +108,8 @@ async function create(name: string, songIds: number[] = []): Promise<LibraryPlay
   return upsert(await createPlaylist(name, songIds));
 }
 
-async function createSmart(
-  name: string,
-  rules: SmartPlaylistRules,
-  exportToLibrary?: boolean
-): Promise<LibraryPlaylist> {
-  return upsert(await createSmartPlaylist(name, rules, exportToLibrary));
+async function createSmart(name: string, rules: SmartPlaylistRules): Promise<LibraryPlaylist> {
+  return upsert(await createSmartPlaylist(name, rules));
 }
 
 async function updateSmartRules(
@@ -154,10 +150,6 @@ async function removeSongs(id: number, songIds: number[]): Promise<PlaylistRemov
 
 async function reorder(id: number, songIds: number[]): Promise<LibraryPlaylist> {
   return upsert(await reorderPlaylistSongs(id, songIds));
-}
-
-async function rename(id: number, name: string): Promise<LibraryPlaylist> {
-  return upsert(await updatePlaylist(id, { name }));
 }
 
 async function updateDetails(
@@ -240,7 +232,6 @@ export const playlistsStore = {
   removeSong,
   removeSongs,
   reorder,
-  rename,
   updateDetails,
   uploadCover,
   removeCover,

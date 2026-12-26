@@ -43,7 +43,6 @@ check_workflow_permissions=0
 check_workflow_timeouts=0
 check_workflow_concurrency=0
 check_workflow_cache_isolation=0
-check_ci_gate_lists=0
 check_dependabot_labels=0
 check_mobile_native_paths=0
 check_looping_verify_parity=0
@@ -188,10 +187,8 @@ for file in "${changed[@]}"; do
       check_workflow_cache_isolation=1
       case "$file" in
         .github/workflows/ci.yml)
-          check_ci_gate_lists=1
           check_looping_verify_parity=1
           check_pre_push_parity=1
-          add_script_test "scripts/test-check-ci-gate-lists.sh"
           add_script_test "scripts/test-check-looping-verify-parity.sh"
           ;;
         .github/workflows/looping.yml)
@@ -216,6 +213,24 @@ for file in "${changed[@]}"; do
           add_script_test "scripts/test-aspire-deploy-paths.sh"
           ;;
       esac
+      ;;
+    scripts/lib/test-cases.sh)
+      add_script_test "scripts/test-check-workflow-cache-isolation.sh"
+      add_script_test "scripts/test-check-workflow-concurrency.sh"
+      add_script_test "scripts/test-check-workflow-permissions.sh"
+      add_script_test "scripts/test-check-dependabot-labels.sh"
+      add_script_test "scripts/test-check-dockerfile-pinning.sh"
+      add_script_test "scripts/test-check-looping-verify-parity.sh"
+      add_script_test "scripts/test-check-mobile-native-paths.sh"
+      add_script_test "scripts/test-aspire-deploy-paths.sh"
+      ;;
+    scripts/lib/yaml-text.sh)
+      check_workflow_permissions=1
+      check_workflow_cache_isolation=1
+      check_dependabot_labels=1
+      add_script_test "scripts/test-check-workflow-permissions.sh"
+      add_script_test "scripts/test-check-workflow-cache-isolation.sh"
+      add_script_test "scripts/test-check-dependabot-labels.sh"
       ;;
     scripts/check-workflow-permissions.sh)
       check_workflow_permissions=1
@@ -242,13 +257,7 @@ for file in "${changed[@]}"; do
       add_script_test "scripts/test-check-workflow-cache-isolation.sh"
       ;;
     scripts/dependabot-wait-for-ci.sh)
-      check_ci_gate_lists=1
-      add_script_test "scripts/test-check-ci-gate-lists.sh"
       add_script_test "scripts/test-dependabot-auto-merge.sh"
-      ;;
-    scripts/check-ci-gate-lists.sh|scripts/test-check-ci-gate-lists.sh)
-      check_ci_gate_lists=1
-      add_script_test "scripts/test-check-ci-gate-lists.sh"
       ;;
     scripts/check-mobile-native-paths.sh)
       check_mobile_native_paths=1
@@ -322,8 +331,6 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_workflow_cache_isolation || check_ci_gate_lists || check_dependabot_labels || check_mobile_native_paths || check_looping_verify_parity || check_pre_push_parity || ${#script_tests[@]} || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
-
 # Git runs this hook with GIT_DIR set (always in a linked worktree). A test script that builds a
 # throwaway repository would inherit it and commit to, and reconfigure, this one instead.
 cd "$root"
@@ -357,7 +364,6 @@ if ((${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]})); then
     echo "pre-push: dotnet SDK not found on PATH" >&2
     failed=1
   else
-    cd "$root"
     if ((${#dotnet_targets[@]})); then
       mapfile -t sorted_dotnet_targets < <(printf '%s\n' "${!dotnet_targets[@]}" | sort)
       for proj in "${sorted_dotnet_targets[@]}"; do
@@ -513,10 +519,6 @@ fi
 
 if ((check_workflow_cache_isolation)); then
   step workflow-cache-isolation bash "$root/scripts/check-workflow-cache-isolation.sh" || true
-fi
-
-if ((check_ci_gate_lists)); then
-  step ci-gate-lists bash "$root/scripts/check-ci-gate-lists.sh" || true
 fi
 
 if ((check_dependabot_labels)); then

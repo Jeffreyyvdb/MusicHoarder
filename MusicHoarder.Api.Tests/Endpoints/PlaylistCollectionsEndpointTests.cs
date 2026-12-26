@@ -11,10 +11,6 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 
 public class PlaylistCollectionsEndpointTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static async Task<PlaylistCollectionsResponse> Get(MusicHoarderDbContext db, ISpotifyApiService api)
     {
         var result = await PlaylistSyncEndpoints.GetCollections(api, db, new TestOwnerLookupService(), NullLoggerFactory.Instance, default);

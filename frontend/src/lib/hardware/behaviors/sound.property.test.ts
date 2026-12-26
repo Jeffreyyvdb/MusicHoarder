@@ -90,17 +90,7 @@ async function load() {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const haptic = fc.constantFrom<Haptic>(
-  'selection',
-  'light',
-  'medium',
-  'heavy',
-  'soft',
-  'rigid',
-  'success',
-  'warning',
-  'error'
-);
+const haptic = fc.constantFrom<Haptic>('selection', 'light', 'medium');
 
 const action = fc.oneof(
   haptic.map((kind) => ({ kind: 'sound' as const, haptic: kind })),

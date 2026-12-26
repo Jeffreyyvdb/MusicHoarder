@@ -1,6 +1,7 @@
 import { ApiError, type CatalogArtist } from '#lib/api-client.ts';
 import { messageOf } from '#lib/artist-discography.ts';
 import type { LivePoliteness } from '#lib/stores/live-announcer.svelte.ts';
+import { isAbortError } from '#lib/utils.ts';
 
 export const FOLLOWING_SEARCH_DEBOUNCE_MS = 300;
 export const FOLLOWING_SEARCH_FALLBACK_ERROR = 'Search is unavailable right now.';
@@ -11,10 +12,6 @@ export type FollowingArtistSearchError = {
   message: string;
   retryable: boolean;
 };
-
-export function isAbortError(err: unknown): boolean {
-  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
-}
 
 export function classifyFollowingSearchError(err: unknown): FollowingArtistSearchError {
   if (err instanceof ApiError && err.code === 'provider_disabled') {
@@ -35,7 +32,6 @@ export interface FollowingArtistSearchRunnerDeps {
   onResultsChange: (results: CatalogArtist[]) => void;
   onErrorChange: (error: FollowingArtistSearchError | null) => void;
   onAnnounce: (message: string, politeness: LivePoliteness) => void;
-  debounceMs?: number;
 }
 
 /**
@@ -43,7 +39,6 @@ export interface FollowingArtistSearchRunnerDeps {
  * Guards against stale responses, aborted cancellations, and overlapping retries.
  */
 export function createFollowingArtistSearchRunner(deps: FollowingArtistSearchRunnerDeps) {
-  const debounceMs = deps.debounceMs ?? FOLLOWING_SEARCH_DEBOUNCE_MS;
   let activeToken = 0;
 
   function schedule(rawQuery: string): () => void {
@@ -66,7 +61,6 @@ export function createFollowingArtistSearchRunner(deps: FollowingArtistSearchRun
         const found = await deps.search(q, controller.signal);
         if (controller.signal.aborted || token !== activeToken) return;
         deps.onResultsChange(found);
-        deps.onErrorChange(null);
         if (found.length === 0) {
           deps.onAnnounce(`No artist called “${q}”.`, 'polite');
         }
@@ -85,7 +79,7 @@ export function createFollowingArtistSearchRunner(deps: FollowingArtistSearchRun
 
     const timer = setTimeout(() => {
       void execute();
-    }, debounceMs);
+    }, FOLLOWING_SEARCH_DEBOUNCE_MS);
 
     return () => {
       clearTimeout(timer);

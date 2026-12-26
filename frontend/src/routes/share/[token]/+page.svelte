@@ -74,7 +74,8 @@
   } from './share-audio-controller.svelte.ts';
   import ShareButton from './ShareButton.svelte';
   import ShareCover from './ShareCover.svelte';
-  import ShareNowPlayingShell, { type QueuePreviewEntry } from './ShareNowPlayingShell.svelte';
+  import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import ShareNowPlayingShell from './ShareNowPlayingShell.svelte';
   import ShareTransport from './ShareTransport.svelte';
   import type { PageProps } from './$types';
 
@@ -520,7 +521,6 @@
       showSyncedLyrics = value;
     },
     syncToSong() {},
-    ensureLoaded() {},
     retry() {},
     async recheck() {
       return { status: 'skipped' as const };
@@ -915,7 +915,6 @@
               keepMounted={false}
               loadingAnnouncement="Loading lyrics…"
               errorAnnouncement="Couldn’t load lyrics."
-              announceChannel="share-lyrics"
             >
               {#snippet children(LyricsPanelView)}
                 {#key activeTrack.id}
@@ -991,7 +990,6 @@
           keepMounted={false}
           loadingAnnouncement="Loading video…"
           errorAnnouncement="Couldn’t load video player."
-          announceChannel="share-video"
         >
           {#snippet children(VideoWatchTabView)}
             <VideoWatchTabView

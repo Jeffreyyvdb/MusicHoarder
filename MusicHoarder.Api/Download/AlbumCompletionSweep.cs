@@ -61,11 +61,6 @@ public readonly record struct AlbumCompletionSweepResult(
 /// not, until it is liked; it still counts as owned, so it is never downloaded a second time.
 /// </para>
 /// <para>
-/// Each queued track is handed to <see cref="IAlbumCompletionIdentityResolver"/> first: a canonical
-/// track carries no streaming id, and without one the lossless provider cannot acquire it and the fill
-/// silently degrades to the yt-dlp floor.
-/// </para>
-/// <para>
 /// The threshold is one owned track, so the candidate set is effectively the whole library. Three
 /// independent throttles keep that from becoming a flood: a per-sweep album cap, a per-album track
 /// cap, and — the one that actually matters — a ceiling on pending album-completion items, which
@@ -436,8 +431,8 @@ public class AlbumCompletionSweep(
             .ToList();
         var matched = AlbumOwnedTrackMatcher.Match(orderedTracks, ownedInfos, opts.IdentityTitleThreshold);
 
-        // Every item ever created for this album, any status. Failed/NotFound are terminal — nothing
-        // resets them — so they act as permanent tombstones and cost nothing to honour.
+        // Every item ever created for this album, any status. A Failed or NotFound row still
+        // blocks a second row; retrying is done on the row itself.
         var existing = await db.WishlistItems
             .IgnoreQueryFilters()
             .Where(w => w.OwnerUserId == ownerId && w.CanonicalAlbumId == canonical.Id)
@@ -448,9 +443,7 @@ public class AlbumCompletionSweep(
             .Where(k => k.Length > 0)
             .ToHashSet(StringComparer.Ordinal);
 
-        // A canonical track carries no artist of its own, so every filled track is searched under the
-        // album artist. That is correct on a real album and catastrophic on a compilation — which is
-        // exactly what AlbumCompletionEligibility refuses to let through.
+        // Album artist for the search; compilations never reach here (see AlbumCompletionEligibility).
         var artist = !string.IsNullOrWhiteSpace(canonical.DisplayArtist)
             ? canonical.DisplayArtist!
             : owned.Select(s => s.AlbumArtist ?? s.Artist).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)) ?? string.Empty;
@@ -514,11 +507,11 @@ public class AlbumCompletionSweep(
                 WishlistSourceId = null,
                 Origin = WishlistItemOrigin.AlbumCompletion,
                 CanonicalAlbumId = canonical.Id,
-                Title = Truncate(track.Title!, 512),
-                Artist = Truncate(artist, 512),
-                Album = album is null ? null : Truncate(album, 512),
+                Title = track.Title!.Truncate(512),
+                Artist = artist.Truncate(512),
+                Album = album.Truncate(512),
                 DurationMs = track.DurationMs ?? 0,
-                AlbumArt = canonical.CoverArtUrl is null ? null : Truncate(canonical.CoverArtUrl, 1024),
+                AlbumArt = canonical.CoverArtUrl.Truncate(1024),
                 // Not "the owner saved this on Spotify" — it is the acquisition key the lossless
                 // provider resolves to a source. Null when unresolvable; the chain then falls through.
                 SpotifyTrackId = spotifyIds.GetValueOrDefault(track.Id),
@@ -604,6 +597,4 @@ public class AlbumCompletionSweep(
         marker.SkipReason = skipReason;
         marker.UpdatedAtUtc = now;
     }
-
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

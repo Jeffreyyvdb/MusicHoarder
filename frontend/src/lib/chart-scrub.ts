@@ -83,8 +83,6 @@ export function indexAfterKey(
       return firstSelectable(count, isSelectable);
     case 'End':
       return last;
-    case 'Escape':
-      return null;
     default:
       return undefined;
   }
@@ -94,7 +92,7 @@ export function scrub(node: HTMLElement, initial: ScrubOptions) {
   let options = initial;
   const touchAction = node.style.touchAction;
   node.style.touchAction = 'pan-y';
-  const doc = node.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+  const doc = node.ownerDocument;
   let listeningForEscape = false;
 
   function at(event: PointerEvent): number | null {
@@ -112,11 +110,9 @@ export function scrub(node: HTMLElement, initial: ScrubOptions) {
     if (event.pointerType === 'mouse') options.onchange(null);
   }
   function onkeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && options.index === null) return;
     const next = indexAfterKey(event.key, options.index, options.count, options.isSelectable);
     if (next === undefined) return;
     event.preventDefault();
-    if (event.key === 'Escape') event.stopPropagation?.();
     options.onchange(next);
   }
   function onDocumentKeydown(event: KeyboardEvent) {
@@ -126,7 +122,6 @@ export function scrub(node: HTMLElement, initial: ScrubOptions) {
     options.onchange(null);
   }
   function syncEscapeListener() {
-    if (!doc) return;
     const shouldListen = options.index !== null;
     if (shouldListen && !listeningForEscape) {
       doc.addEventListener('keydown', onDocumentKeydown, true);
@@ -162,7 +157,7 @@ export function scrub(node: HTMLElement, initial: ScrubOptions) {
       syncEscapeListener();
     },
     destroy() {
-      if (doc && listeningForEscape) {
+      if (listeningForEscape) {
         doc.removeEventListener('keydown', onDocumentKeydown, true);
         listeningForEscape = false;
       }

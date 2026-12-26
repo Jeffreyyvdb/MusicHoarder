@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 const goto = vi.fn(async (_url: string | URL, _opts?: Record<string, unknown>) => {});
 vi.mock('$app/navigation', () => ({ goto }));
@@ -22,20 +23,6 @@ function tab(id: string): NavTab {
 
 const admin = { id: 'admin-1', role: 'Admin' as const, isAdmin: true };
 const member = { id: 'member-1', role: 'Member' as const, isAdmin: false, capabilities: [] };
-
-function memoryStorage(): Storage {
-  const data = new Map<string, string>();
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (k) => data.get(k) ?? null,
-    key: (i) => [...data.keys()][i] ?? null,
-    removeItem: (k) => void data.delete(k),
-    setItem: (k, v) => void data.set(k, String(v))
-  };
-}
 
 let storage: Storage;
 let here: string;
@@ -218,16 +205,6 @@ describe('tabMemory', () => {
     markReplace('/tracks?f=x'); // a replace that never happened…
     nav(memory, admin, 'link', '/library?album=a'); // …must not turn this push into a replace
     expect(memory.backTarget(u('/library?album=a'), admin)?.href).toBe('/tracks');
-  });
-
-  it('applies a URL-less replace flag to the next navigation', async () => {
-    const memory = await load();
-    const { markReplace } = await import('./tab-memory.svelte');
-    memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
-    nav(memory, admin, 'link', '/tracks');
-    markReplace();
-    nav(memory, admin, 'goto', '/tracks?f=mh-liked');
-    expect(memory.backTarget(u('/tracks?f=mh-liked'), admin)?.href).toBe('/overview');
   });
 
   it('pops the active tab to its root', async () => {

@@ -111,29 +111,25 @@ export function isArtistCoveredByGrants(
 }
 
 const albumSearchCache = new WeakMap<AlbumSummaryDto, SearchEntry<AlbumSummaryDto>>();
-const artistSearchCache = new WeakMap<PickerArtist, SearchEntry<PickerArtist>>();
+const artistCache = new WeakMap<PickerArtist, SearchEntry<PickerArtist>>();
 
 const pickerAlbumFields = (album: AlbumSummaryDto) => [album.title, album.artist];
 const pickerArtistFields = (artist: PickerArtist) => [artist.name];
 
-/** Return up to `limit` matching albums ranked by relevance, or the first `limit` when empty. */
+/** Return up to `MAX_PICKER_RESULTS` matching albums ranked by relevance, or the first that many when empty. */
 export function filterPickerAlbums(
   albums: readonly AlbumSummaryDto[],
-  query: string,
-  limit: number = MAX_PICKER_RESULTS,
-  cache: WeakMap<AlbumSummaryDto, SearchEntry<AlbumSummaryDto>> = albumSearchCache
+  query: string
 ): AlbumSummaryDto[] {
-  return rankRowsBySearch(albums, query, pickerAlbumFields, limit, cache);
+  return rankRowsBySearch(albums, query, pickerAlbumFields, MAX_PICKER_RESULTS, albumSearchCache);
 }
 
-/** Return up to `limit` matching artists ranked by relevance, or the first `limit` when empty. */
+/** Return up to `MAX_PICKER_RESULTS` matching artists ranked by relevance, or the first that many when empty. */
 export function filterPickerArtists(
   artists: readonly PickerArtist[],
-  query: string,
-  limit: number = MAX_PICKER_RESULTS,
-  cache: WeakMap<PickerArtist, SearchEntry<PickerArtist>> = artistSearchCache
+  query: string
 ): PickerArtist[] {
-  return rankRowsBySearch(artists, query, pickerArtistFields, limit, cache);
+  return rankRowsBySearch(artists, query, pickerArtistFields, MAX_PICKER_RESULTS, artistCache);
 }
 
 /** Secondary metadata line for an album picker row (`Radiohead · 2007 · 10 tracks`). */

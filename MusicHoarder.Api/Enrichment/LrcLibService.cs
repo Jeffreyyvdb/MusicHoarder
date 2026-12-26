@@ -173,12 +173,11 @@ public sealed class LrcLibService(
             return null;
         }
 
-        // Unlike /api/get — which we hand a &duration= and which enforces a match — /api/search is keyed
-        // on track name alone, so it happily returns a LIVE cut, a sped-up edit or an extended mix of the
-        // same song. Those carry the right words on a clock that has nothing to do with our audio, which
-        // is the single biggest source of "the timestamps are very off". Drop entries whose length
-        // disagrees with ours before picking, and only fall back to the unfiltered list when we have no
-        // duration of our own to compare against.
+        // /api/search takes title and artist but no duration, so it can return another recording:
+        // a LIVE cut, a sped-up edit or an extended mix of the same song. Those carry the right
+        // words on a clock that has nothing to do with our audio, which is the single biggest
+        // source of "the timestamps are very off". Drop entries whose length disagrees with ours
+        // before picking.
         var candidates = results;
         if (song.DurationSeconds is > 0)
         {
@@ -232,15 +231,6 @@ public sealed class LrcLibService(
     {
         [JsonPropertyName("id")]
         public int Id { get; set; }
-
-        [JsonPropertyName("trackName")]
-        public string? TrackName { get; set; }
-
-        [JsonPropertyName("artistName")]
-        public string? ArtistName { get; set; }
-
-        [JsonPropertyName("albumName")]
-        public string? AlbumName { get; set; }
 
         // LRCLIB sends "duration": null on some entries; a non-nullable double would throw and take every
         // other entry in a /api/search list down with it.

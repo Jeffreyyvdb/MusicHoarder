@@ -9,10 +9,6 @@ export interface UndoableToastOptions {
   message: string;
   /** Optional secondary line (e.g. item title or preserved settings summary). */
   description?: string;
-  /** Label for the undo action button. Defaults to `"Undo"`. */
-  undoLabel?: string;
-  /** Auto-dismiss timeout in milliseconds. Defaults to {@link UNDO_TOAST_DURATION_MS}. */
-  duration?: number;
   /** Runs at most once if the user chooses Undo before the toast settles. */
   onUndo: () => void | Promise<void>;
   /**
@@ -23,13 +19,9 @@ export interface UndoableToastOptions {
 }
 
 export interface UndoableToastHandle {
-  /** The svelte-sonner toast id. */
-  readonly id: string | number;
-  /** Whether either Undo or commit has already run. */
-  readonly settled: boolean;
   /** Programmatically trigger Undo, dismiss the toast, and prevent commit from running. */
   undo: () => void;
-  /** Programmatically commit, dismiss the toast, and prevent Undo from running. */
+  /** Commit now and dismiss the toast; Undo can no longer run. */
   commit: () => void;
 }
 
@@ -51,14 +43,7 @@ if (typeof window !== 'undefined') {
  * and `onCommit` never both execute.
  */
 export function scheduleUndoableToast(options: UndoableToastOptions): UndoableToastHandle {
-  const {
-    message,
-    description,
-    undoLabel = 'Undo',
-    duration = UNDO_TOAST_DURATION_MS,
-    onUndo,
-    onCommit
-  } = options;
+  const { message, description, onUndo, onCommit } = options;
 
   let settled = false;
 
@@ -79,9 +64,9 @@ export function scheduleUndoableToast(options: UndoableToastOptions): UndoableTo
 
   const id = toast(message, {
     description,
-    duration,
+    duration: UNDO_TOAST_DURATION_MS,
     action: {
-      label: undoLabel,
+      label: 'Undo',
       onClick: settleUndo
     },
     onAutoClose: settleCommit,
@@ -89,10 +74,6 @@ export function scheduleUndoableToast(options: UndoableToastOptions): UndoableTo
   });
 
   return {
-    id,
-    get settled() {
-      return settled;
-    },
     undo() {
       if (settled) return;
       settleUndo();

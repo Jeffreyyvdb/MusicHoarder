@@ -3,7 +3,6 @@
   import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
   import { toast } from 'svelte-sonner';
-  import { offlineDownloadsAnnouncement } from '#lib/announcements.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
   import {
@@ -487,16 +486,9 @@
         canSwitchOffline &&
         downloadsStore.hasReady)
   );
-  let lastAnnounced: string | null = null;
   $effect(() => {
-    if (!showOfflineDownloadsBanner) {
-      lastAnnounced = null;
-      return;
-    }
-    const message = offlineDownloadsAnnouncement();
-    if (message === lastAnnounced) return;
-    lastAnnounced = message;
-    liveAnnouncer.announce(message, {
+    if (!showOfflineDownloadsBanner) return;
+    liveAnnouncer.announce('You’re offline. Play your downloaded music without a connection.', {
       politeness: 'polite',
       channel: 'banner-offline-downloads'
     });

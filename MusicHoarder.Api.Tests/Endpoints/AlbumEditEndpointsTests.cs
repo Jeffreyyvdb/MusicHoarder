@@ -299,8 +299,7 @@ public class AlbumEditEndpointsTests
             [$"{dir2}/01 Wait.flac"] = new("audio"),
         });
         var cache = new RecordingCoverResolutionCache();
-        var thumbs = new RecordingCoverThumbnailService();
-        var writer = CreateCoverWriter(fs, cache, thumbs);
+        var writer = CreateCoverWriter(fs, cache);
 
         await using var db = CreateDbContext();
         var s1 = MakeSong("/source/01.flac", "01 Intro.flac", $"{dir1}/01 Intro.flac", EnrichmentStatus.Matched, LibraryBuildStatus.Done);
@@ -508,7 +507,7 @@ public class AlbumEditEndpointsTests
 
         if (withRebuildInterceptor)
         {
-            var opts = new TestOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 AutoStartPipeline = true,
             });
@@ -522,16 +521,15 @@ public class AlbumEditEndpointsTests
 
     private static AlbumCoverWriter CreateCoverWriter(
         MockFileSystem fs,
-        ICoverResolutionCache? cache = null,
-        ICoverThumbnailService? thumbs = null)
+        ICoverResolutionCache? cache = null)
     {
-        var resolver = new CoverArtResolver(fs, new NoopEmbeddedPictureReader());
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader());
         return new AlbumCoverWriter(
             fs,
             resolver,
             new StubExternalCoverArtFetcher(),
             cache ?? new RecordingCoverResolutionCache(),
-            thumbs ?? new RecordingCoverThumbnailService(),
+            new StubCoverThumbnailService(),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()),
             NullLogger<AlbumCoverWriter>.Instance);
     }
@@ -558,42 +556,14 @@ public class AlbumEditEndpointsTests
         return ctx.Request;
     }
 
-    private sealed class NoopEmbeddedPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string audioFilePath) => null;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T currentValue) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => currentValue;
-        public T Get(string? name) => currentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
     private sealed class RecordingCoverResolutionCache : ICoverResolutionCache
     {
         public List<string> InvalidatedPaths { get; } = [];
-        public TimeSpan StatInterval => TimeSpan.FromMinutes(1);
         public bool TryGet(int songId, out CoverResolutionEntry? entry) { entry = null; return false; }
         public void Store(int songId, CoverResolutionEntry entry) { }
         public void NoteStat(int songId, DateTime nowUtc) { }
         public bool RestatDue(CoverResolutionEntry entry, DateTime nowUtc) => false;
         public void Invalidate(int songId) { }
         public void InvalidatePath(string directoryOrFilePath) => InvalidatedPaths.Add(directoryOrFilePath);
-    }
-
-    private sealed class RecordingCoverThumbnailService : ICoverThumbnailService
-    {
-        public List<string> Prewarmed { get; } = [];
-        public string CacheDirectory => "/tmp/thumbs";
-        public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
-        public ResolvedCover? TryGetCachedThumbnail(string identityPath, int requestedSize) => null;
-        public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int requestedSize, CancellationToken ct = default)
-            => Task.FromResult<ResolvedCover?>(null);
-        public Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int requestedSize, CancellationToken ct = default)
-            => Task.FromResult<ResolvedCover?>(null);
-        public Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default)
-            => Task.FromResult<string?>(null);
-        public void Prewarm(ResolvedCover source, string identityPath) => Prewarmed.Add(identityPath);
     }
 }

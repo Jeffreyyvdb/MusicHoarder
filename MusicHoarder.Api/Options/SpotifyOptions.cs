@@ -1,5 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-
 namespace MusicHoarder.Api.Options;
 
 /// <summary>
@@ -79,7 +77,6 @@ public class SpotifyOptions
     /// 180s — a longer interval could let a token lapse between checks and break every Spotify-dependent
     /// stage. Default 60.
     /// </summary>
-    [Range(15, 180)]
     public int SpotifyTokenRefreshIntervalSeconds { get; set; } = 60;
 
     /// <summary>

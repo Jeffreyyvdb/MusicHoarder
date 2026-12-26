@@ -200,7 +200,7 @@
         unavailable={gradeUnavailable}
       />
 
-      {#if error && (!overview || lib === undefined)}
+      {#if error && !overview}
         <LoadErrorState
           variant="row"
           title="Couldn't load album grades"
@@ -208,8 +208,8 @@
           onRetry={load}
           retrying={loading}
         />
-      {:else if loading && (!overview || lib === undefined)}
-        <SkeletonRegion label="Loading album grades…" announceChannel="album-quality-loading">
+      {:else if loading && !overview}
+        <SkeletonRegion label="Loading album grades…">
           <GroupedList.Section>
             {#each Array(5) as _, i (i)}
               <div class="flex items-center justify-between px-4 py-3">
@@ -219,11 +219,7 @@
             {/each}
           </GroupedList.Section>
         </SkeletonRegion>
-      {:else if !overview || lib === undefined}
-        <p class="text-body text-muted-foreground px-8 py-14 text-center md:text-sm">
-          No album grades yet.
-        </p>
-      {:else}
+      {:else if overview}
         {#if error}
           <LoadErrorState
             variant="banner"

@@ -239,11 +239,7 @@
       retrying={loading}
     />
   {:else if !detail || !share}
-    <SkeletonRegion
-      label="Loading share link…"
-      announceChannel="share-link-detail-loading"
-      contentClass="flex flex-col gap-7 md:gap-6"
-    >
+    <SkeletonRegion label="Loading share link…" contentClass="flex flex-col gap-7 md:gap-6">
       <div class="flex items-center gap-4 px-4 md:px-0">
         <Skeleton class="size-20 shrink-0 rounded-[10px]" />
         <div class="min-w-0 flex-1 space-y-2">

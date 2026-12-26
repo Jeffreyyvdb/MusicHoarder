@@ -87,7 +87,7 @@ public class AlbumCoverWriterAsyncTests
         {
             Result = new ExternalCoverArtFetchResult(new FetchedCoverArt(Png, "image/png", "deezer"), false),
         };
-        var writer = CreateWriter(fs, fetcher, embedded: new EmbeddedPicture(corrupt, "image/jpeg"));
+        var writer = CreateWriter(fs, fetcher, embedded: new EmbeddedPicture(corrupt));
 
         var result = await writer.WriteIfMissingAsync("/dest/Album", "/source/track.mp3", Query);
 
@@ -244,10 +244,5 @@ public class AlbumCoverWriterAsyncTests
             new StubCoverThumbnailService(),
             Microsoft.Extensions.Options.Options.Create(options),
             NullLogger<AlbumCoverWriter>.Instance);
-    }
-
-    private sealed class FixedEmbeddedPictureReader(EmbeddedPicture? picture = null) : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => picture;
     }
 }

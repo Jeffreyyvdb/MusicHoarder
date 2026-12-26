@@ -31,12 +31,8 @@ function storageOrNull(): Storage | null {
 
 function browserConnection(): BrowserNetworkConnection | null {
   if (typeof navigator === 'undefined') return null;
-  const nav = navigator as Navigator & {
-    connection?: BrowserNetworkConnection;
-    mozConnection?: BrowserNetworkConnection;
-    webkitConnection?: BrowserNetworkConnection;
-  };
-  return nav.connection ?? nav.mozConnection ?? nav.webkitConnection ?? null;
+  const nav = navigator as Navigator & { connection?: BrowserNetworkConnection };
+  return nav.connection ?? null;
 }
 
 function notify() {

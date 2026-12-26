@@ -17,7 +17,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task A_base_recorded_before_targets_existed_still_counts_on_the_first_sweep_after_the_upgrade()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         // Synced liked before the upgrade (no target column then), unliked in MH since.
         var song = Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: true);
         song.LikeLastSyncedTarget = null;
@@ -36,7 +36,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task A_pre_target_row_that_already_agrees_has_its_target_recorded()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: true);
         song.LikeLastSyncedTarget = null;
         db.Songs.Add(song);
@@ -53,7 +53,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Pull_MatchesBySourcePath_AcrossLibraries()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         // Enrichment reorganized the destination, but the source path is unchanged and equals the star's path.
         var song = Song(1, sourceRel: "Raw/loose file.mp3", destRel: "Clean/Album/01.flac", liked: false, mergeBase: null);
         db.Songs.Add(song);
@@ -70,7 +70,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Agreement_RecordsBase_WithoutRemoteWrites()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -84,7 +84,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task LikedSong_WithNoNavidromeMatch_IsLeftPendingForRetry()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -98,7 +98,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Push_StarsEveryLibraryCopyOfTheSameSong()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -115,7 +115,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task DisabledNavidrome_DoesNothing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -127,32 +127,20 @@ public class NavidromeLikeReconcilerTests
         Assert.Equal(0, client.StarredCalls + client.SearchCalls);
     }
 
-    // ── Account / server switch & mid-flight connection change (Finding 3) ───
+    // ── Account / server switch & mid-flight connection change ───
 
     [Fact]
     public async Task Switching_navidrome_accounts_does_not_clear_local_likes_and_pushes_them_to_new_account()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: true, mergeTarget: "http://navidrome:4533|alice");
         song.NavidromeSongId = "old-alice-id";
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
         // Bob's account has no stars yet.
-        var bobNav = new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://navidrome:4533",
-            Username = "bob",
-            Password = "bob-pw",
-        };
         var client = new FakeClient { All = [Nav("bob-nav1", "A/Al/01.flac")] };
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(bobNav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, NavOptions("http://navidrome:4533", "bob", password: "bob-pw"));
 
         await reconciler.ReconcileAllAsync(default);
 
@@ -166,47 +154,30 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Mid_sweep_connection_change_aborts_without_committing_or_writing_to_new_server()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: null));
         db.Songs.Add(Song(2, destRel: "B/Bl/02.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
-        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-a:4533",
-            Username = "alice",
-            Password = "pw-a",
-        });
+        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(NavOptions("http://nav-a:4533", "alice", password: "pw-a"));
 
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac"), Nav("navA-2", "B/Bl/02.flac")],
             Starred = { "navA-1" },
             OnGetStarred = () =>
             {
                 // Admin switches Navidrome to Server B right as GetStarred returns.
-                navMonitor.CurrentValue = new NavidromeOptions
-                {
-                    Enabled = true,
-                    BaseUrl = "http://nav-b:4533",
-                    Username = "bob",
-                    Password = "pw-b",
-                };
+                navMonitor.CurrentValue = NavOptions("http://nav-b:4533", "bob", password: "pw-b");
             },
         };
 
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, navMonitor);
 
         var summary = await reconciler.ReconcileAllAsync(default);
 
         Assert.False(summary.HasWork);
-        Assert.Empty(client.StarredTargets); // never pushed navA IDs to navB
+        Assert.Empty(client.Ops); // never pushed navA IDs to navB
         var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
         Assert.False(songs[0].IsLiked); // pulled star from navA was NOT committed
         Assert.Null(songs[0].LikeLastSyncedValue);
@@ -216,44 +187,27 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Turning_Navidrome_off_mid_sweep_aborts_without_committing_or_writing()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: null));
         db.Songs.Add(Song(2, destRel: "B/Bl/02.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
-        var on = new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-a:4533",
-            Username = "alice",
-            Password = "pw-a",
-        };
+        var on = NavOptions("http://nav-a:4533", "alice", password: "pw-a");
         var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(on);
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac"), Nav("navA-2", "B/Bl/02.flac")],
             Starred = { "navA-1" },
             // Same server and account, switched off as the stars come back.
-            OnGetStarred = () => navMonitor.CurrentValue = new NavidromeOptions
-            {
-                Enabled = false,
-                BaseUrl = on.BaseUrl,
-                Username = on.Username,
-                Password = on.Password,
-            },
+            OnGetStarred = () => navMonitor.CurrentValue = NavOptions(on.BaseUrl, on.Username, enabled: false, password: on.Password),
         };
 
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, navMonitor);
 
         var summary = await reconciler.ReconcileAllAsync(default);
 
         Assert.False(summary.HasWork);
-        Assert.Empty(client.StarredTargets);
+        Assert.Empty(client.Ops);
         var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
         Assert.False(songs[0].IsLiked);
         Assert.Null(songs[1].LikeLastSyncedValue);
@@ -262,43 +216,26 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task PushSongAsync_aborts_without_committing_or_writing_when_connection_switches_mid_search()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
-        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-a:4533",
-            Username = "alice",
-            Password = "pw-a",
-        });
+        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(NavOptions("http://nav-a:4533", "alice", password: "pw-a"));
 
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac")],
             OnSearch = () =>
             {
-                navMonitor.CurrentValue = new NavidromeOptions
-                {
-                    Enabled = true,
-                    BaseUrl = "http://nav-b:4533",
-                    Username = "bob",
-                    Password = "pw-b",
-                };
+                navMonitor.CurrentValue = NavOptions("http://nav-b:4533", "bob", password: "pw-b");
             },
         };
 
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, navMonitor);
 
         await reconciler.PushSongAsync(1, default);
 
-        Assert.Empty(client.StarredTargets);
+        Assert.Empty(client.Ops);
         var song = await db.Songs.SingleAsync();
         Assert.Null(song.LikeLastSyncedValue);
         Assert.Null(song.LikeLastSyncedTarget);
@@ -308,40 +245,23 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task PushSongAsync_aborts_without_committing_or_writing_when_Navidrome_turns_off_mid_search()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
-        var on = new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-a:4533",
-            Username = "alice",
-            Password = "pw-a",
-        };
+        var on = NavOptions("http://nav-a:4533", "alice", password: "pw-a");
         var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(on);
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac")],
-            OnSearch = () => navMonitor.CurrentValue = new NavidromeOptions
-            {
-                Enabled = false,
-                BaseUrl = on.BaseUrl,
-                Username = on.Username,
-                Password = on.Password,
-            },
+            OnSearch = () => navMonitor.CurrentValue = NavOptions(on.BaseUrl, on.Username, enabled: false, password: on.Password),
         };
 
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, navMonitor);
 
         await reconciler.PushSongAsync(1, default);
 
-        Assert.Empty(client.StarredTargets);
+        Assert.Empty(client.Ops);
         var song = await db.Songs.SingleAsync();
         Assert.Null(song.LikeLastSyncedValue);
         Assert.Null(song.LikeLastSyncedTarget);
@@ -351,39 +271,22 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task PushSongAsync_aborts_without_committing_when_connection_switches_mid_star()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
-        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-a:4533",
-            Username = "alice",
-            Password = "pw-a",
-        });
+        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(NavOptions("http://nav-a:4533", "alice", password: "pw-a"));
 
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac")],
             OnStar = () =>
             {
-                navMonitor.CurrentValue = new NavidromeOptions
-                {
-                    Enabled = true,
-                    BaseUrl = "http://nav-b:4533",
-                    Username = "bob",
-                    Password = "pw-b",
-                };
+                navMonitor.CurrentValue = NavOptions("http://nav-b:4533", "bob", password: "pw-b");
             },
         };
 
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, navMonitor);
 
         await reconciler.PushSongAsync(1, default);
 
@@ -398,7 +301,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Push_BatchesMultipleStarAndUnstarCallsIntoMinimalRoundTrips()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var navSongs = new List<NavidromeSong>();
         var starred = new HashSet<string>();
 
@@ -448,7 +351,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task BatchFailure_FallsBackToPerSongCalls_AdvancingValidAndKeepingFailedPending()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/01.flac", title: "S1", liked: true, mergeBase: null));
         db.Songs.Add(Song(2, destRel: "A/02.flac", title: "S2", liked: true, mergeBase: null));
         db.Songs.Add(Song(3, destRel: "A/03.flac", title: "S3", liked: true, mergeBase: null));
@@ -494,7 +397,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Push_ResolvesSearchesWithBoundedConcurrency()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var navSongs = new List<NavidromeSong>();
         for (var i = 1; i <= 20; i++)
         {
@@ -509,20 +412,7 @@ public class NavidromeLikeReconcilerTests
             All = navSongs,
             SearchDelayMs = 25,
         };
-        var nav = new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://navidrome:4533",
-            Username = "admin",
-            Password = "pw",
-            SearchConcurrency = 4,
-        };
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(nav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, NavOptions("http://navidrome:4533", "admin", searchConcurrency: 4));
 
         var summary = await reconciler.ReconcileAllAsync(default);
 
@@ -536,7 +426,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Mid_sweep_connection_change_during_concurrent_search_aborts_without_committing_or_starring()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var navSongs = new List<NavidromeSong>();
         for (var i = 1; i <= 12; i++)
         {
@@ -546,45 +436,27 @@ public class NavidromeLikeReconcilerTests
         }
         await db.SaveChangesAsync();
 
-        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-a:4533",
-            Username = "alice",
-            Password = "pw-a",
-            SearchConcurrency = 4,
-        });
+        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(NavOptions("http://nav-a:4533", "alice", password: "pw-a", searchConcurrency: 4));
 
         var searchCount = 0;
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = navSongs,
             OnSearch = () =>
             {
                 if (Interlocked.Increment(ref searchCount) == 2)
                 {
-                    navMonitor.CurrentValue = new NavidromeOptions
-                    {
-                        Enabled = true,
-                        BaseUrl = "http://nav-b:4533",
-                        Username = "bob",
-                        Password = "pw-b",
-                    };
+                    navMonitor.CurrentValue = NavOptions("http://nav-b:4533", "bob", password: "pw-b");
                 }
             },
         };
 
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            navMonitor,
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, navMonitor);
 
         var summary = await reconciler.ReconcileAllAsync(default);
 
         Assert.False(summary.HasWork);
-        Assert.Empty(client.StarredTargets);
+        Assert.Empty(client.Ops);
         var songs = await db.Songs.ToListAsync();
         Assert.All(songs, s => Assert.Null(s.LikeLastSyncedValue));
     }
@@ -592,7 +464,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task PushSongAsync_BatchesAllLibraryCopiesIntoSingleStarBatchCall()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
         await db.SaveChangesAsync();
 
@@ -614,7 +486,7 @@ public class NavidromeLikeReconcilerTests
     [Fact]
     public async Task Switching_navidrome_accounts_clears_stale_NavidromeSongId_on_baseOnly_and_pull_rows()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var baseOnlySong = Song(1, destRel: "A/01.flac", liked: false, mergeBase: false, mergeTarget: "http://navidrome:4533|alice");
         baseOnlySong.NavidromeSongId = "alice-1";
         var pullSong = Song(2, destRel: "A/02.flac", liked: false, mergeBase: false, mergeTarget: "http://navidrome:4533|alice");
@@ -622,24 +494,12 @@ public class NavidromeLikeReconcilerTests
         db.Songs.AddRange(baseOnlySong, pullSong);
         await db.SaveChangesAsync();
 
-        var bobNav = new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://navidrome:4533",
-            Username = "bob",
-            Password = "bob-pw",
-        };
         var client = new FakeClient
         {
             All = [Nav("bob-1", "A/01.flac"), Nav("bob-2", "A/02.flac")],
             Starred = { "bob-2" },
         };
-        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
-        var reconciler = new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(bobNav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
-            NullLogger<NavidromeLikeReconciler>.Instance);
+        var reconciler = Reconciler(db, client, NavOptions("http://navidrome:4533", "bob", password: "bob-pw"));
 
         await reconciler.ReconcileAllAsync(default);
 
@@ -651,67 +511,51 @@ public class NavidromeLikeReconcilerTests
         Assert.Equal("http://navidrome:4533|bob", songs[1].LikeLastSyncedTarget);
     }
 
-    private sealed class SwitchingFakeClient : INavidromeClient
-    {
-        public List<NavidromeSong> All { get; init; } = [];
-        public HashSet<string> Starred { get; init; } = [];
-        public List<string> StarredTargets { get; } = [];
-        public Action? OnGetStarred { get; init; }
-        public Action? OnSearch { get; init; }
-        public Action? OnStar { get; init; }
-        public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
-        {
-            OnGetStarred?.Invoke();
-            return Task.FromResult<IReadOnlyList<NavidromeSong>>(All.Where(s => Starred.Contains(s.Id)).ToList());
-        }
-        public Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)
-        {
-            OnSearch?.Invoke();
-            return Task.FromResult<IReadOnlyList<NavidromeSong>>(All);
-        }
-        public Task StarAsync(string songId, CancellationToken ct)
-        {
-            OnStar?.Invoke();
-            lock (StarredTargets) StarredTargets.Add(songId);
-            return Task.CompletedTask;
-        }
-        public Task UnstarAsync(string songId, CancellationToken ct) => Task.CompletedTask;
-        public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct)
-        {
-            OnStar?.Invoke();
-            lock (StarredTargets) StarredTargets.AddRange(songIds);
-            return Task.CompletedTask;
-        }
-        public Task UnstarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct) => Task.CompletedTask;
-    }
-
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private static NavidromeLikeReconciler Reconciler(MusicHoarderDbContext db, FakeClient client, bool configured = true)
-    {
-        var nav = new NavidromeOptions
+    private static NavidromeOptions NavOptions(
+        string baseUrl, string user, bool enabled = true, int searchConcurrency = 6, string password = "pw") => new()
         {
-            Enabled = configured,
-            BaseUrl = configured ? "http://navidrome:4533" : "",
-            Username = configured ? "admin" : "",
-            Password = configured ? "pw" : "",
+            Enabled = enabled,
+            BaseUrl = baseUrl,
+            Username = user,
+            Password = password,
+            SearchConcurrency = searchConcurrency,
         };
+
+    private static NavidromeLikeReconciler Reconciler(
+        MusicHoarderDbContext db,
+        INavidromeClient client,
+        bool configured = true) =>
+        Reconciler(db, client, configured
+            ? NavOptions("http://navidrome:4533", "admin")
+            : NavOptions("", "", enabled: false, password: ""));
+
+    private static NavidromeLikeReconciler Reconciler(
+        MusicHoarderDbContext db,
+        INavidromeClient client,
+        NavidromeOptions nav) =>
+        Reconciler(db, client, new MutableOptionsMonitor<NavidromeOptions>(nav));
+
+    private static NavidromeLikeReconciler Reconciler(
+        MusicHoarderDbContext db,
+        INavidromeClient client,
+        IOptionsMonitor<NavidromeOptions> nav)
+    {
         var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
         return new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(nav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            nav,
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
     }
 
     private const string DefaultTarget = "http://navidrome:4533|admin";
 
     private static SongMetadata Song(
-        int id, string? sourceRel = null, string? destRel = null, string? mbid = null,
-        string? artist = "Artist", string? title = "Title", int? duration = 200,
-        bool liked = false, bool? mergeBase = null, string? mergeTarget = null)
-    {
-        var song = new SongMetadata
+        int id, string? sourceRel = null, string? destRel = null, string? title = "Title",
+        bool liked = false, bool? mergeBase = null, string? mergeTarget = null) =>
+        new()
         {
             Id = id,
             OwnerUserId = Owner,
@@ -721,27 +565,20 @@ public class NavidromeLikeReconcilerTests
             Extension = ".flac",
             LastModifiedUtc = DateTime.UtcNow,
             IndexedAtUtc = DateTime.UtcNow,
-            Artist = artist,
+            Artist = "Artist",
             Title = title,
-            DurationSeconds = duration,
-            MusicBrainzId = mbid,
+            DurationSeconds = 200,
             LikedAtUtc = liked ? DateTime.UtcNow : null,
             LikeLastSyncedValue = mergeBase,
             LikeLastSyncedTarget = mergeTarget ?? (mergeBase is not null ? DefaultTarget : null),
             DestinationPath = destRel is null ? null : $"{DestDir}/{destRel}",
             LibraryBuildStatus = destRel is null ? LibraryBuildStatus.Pending : LibraryBuildStatus.Done,
         };
-        return song;
-    }
 
-    private static NavidromeSong Nav(string id, string path, string? mbid = null, string? artist = null, string? title = null, int? dur = null)
-        => new(id, title, artist, null, path, mbid, dur, null);
+    private static NavidromeSong Nav(string id, string path)
+        => new(id, null, null, path, null, null);
 
-    private static MusicHoarderDbContext CreateDb()
-        => new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private sealed class FakeClient : INavidromeClient
+    internal sealed class FakeClient : INavidromeClient
     {
         private readonly object _gate = new();
         private int _inFlightSearches;
@@ -752,6 +589,9 @@ public class NavidromeLikeReconcilerTests
         public HashSet<string> Starred { get; init; } = [];
         public HashSet<string> FailingIds { get; init; } = [];
         public List<(string Id, bool Star)> Ops { get; } = [];
+        public Action? OnGetStarred { get; init; }
+        public Action? OnSearch { get; init; }
+        public Action? OnStar { get; init; }
         public int SearchDelayMs { get; init; }
         public int StarredCalls { get; private set; }
         public int SearchCalls => Volatile.Read(ref _searchCalls);
@@ -763,12 +603,14 @@ public class NavidromeLikeReconcilerTests
 
         public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
         {
+            OnGetStarred?.Invoke();
             StarredCalls++;
             return Task.FromResult<IReadOnlyList<NavidromeSong>>(All.Where(s => Starred.Contains(s.Id)).ToList());
         }
 
         public async Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)
         {
+            OnSearch?.Invoke();
             Interlocked.Increment(ref _searchCalls);
             var current = Interlocked.Increment(ref _inFlightSearches);
             int observed;
@@ -792,6 +634,7 @@ public class NavidromeLikeReconcilerTests
 
         public Task StarAsync(string songId, CancellationToken ct)
         {
+            OnStar?.Invoke();
             lock (_gate)
             {
                 SingleStarCalls++;
@@ -818,6 +661,7 @@ public class NavidromeLikeReconcilerTests
 
         public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct)
         {
+            OnStar?.Invoke();
             lock (_gate)
             {
                 StarBatchCalls++;
@@ -847,12 +691,5 @@ public class NavidromeLikeReconcilerTests
             }
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

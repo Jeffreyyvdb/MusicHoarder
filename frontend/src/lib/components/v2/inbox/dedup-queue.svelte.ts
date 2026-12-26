@@ -68,10 +68,6 @@ export class DedupQueueController {
     });
   }
 
-  get hasLoaded(): boolean {
-    return this.#loader.hasLoaded;
-  }
-
   get loading(): boolean {
     return this.#loader.loading;
   }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { AlbumStatusInfo, AlbumSummary, ApiSong } from '#lib/api-client.ts';
+import { ADMIN } from '#lib/testing/test-page.ts';
 
 const mockSongsState = {
   songs: [] as ApiSong[],
@@ -21,18 +22,10 @@ const mockSongsState = {
   stopLive: vi.fn()
 };
 
-const mockPage = {
-  url: new URL('http://localhost/library?artist=Radiohead'),
-  data: {
-    user: {
-      id: 'u1',
-      email: 'owner@example.com',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: ['DownloadMusic']
-    }
-  }
-};
+const mockPage = await vi.hoisted(async () => {
+  const { testPage } = await import('#lib/testing/test-page.ts');
+  return testPage('/library?artist=Radiohead');
+});
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
@@ -90,13 +83,7 @@ function baseProps(overrides: Record<string, unknown> = {}) {
 describe('LibraryArtistDetailV2 filter-aware ownership and empty state', () => {
   beforeEach(() => {
     mockPage.url = new URL('http://localhost/library?artist=Radiohead');
-    mockPage.data.user = {
-      id: 'u1',
-      email: 'owner@example.com',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: ['DownloadMusic']
-    };
+    mockPage.data.user = ADMIN;
     mockSongsState.songs = [];
     mockSongsState.builtSongs = [];
     mockSongsState.albums = [];

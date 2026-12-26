@@ -23,11 +23,6 @@ export async function loadDropdownMenuModule(): Promise<DropdownMenuModule> {
   return mod;
 }
 
-/** Resets the cached `dropdown-menu` module (intended for unit tests). */
-export function resetDropdownMenuModuleCache(): void {
-  cachedModule = null;
-}
-
 /** Returns true when `el` is currently the active focused element in `doc`. */
 export function isElementFocused(
   el: HTMLElement | null | undefined,
@@ -92,13 +87,8 @@ export function focusMenuItem(
 ): boolean {
   if (!doc) return false;
   const contentId = triggerEl?.getAttribute?.('aria-controls');
-  const escapedId = contentId
-    ? typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-      ? CSS.escape(contentId)
-      : contentId.replace(/["\\]/g, '\\$&')
-    : null;
-  const menuEl = escapedId
-    ? doc.querySelector<HTMLElement>(`[id="${escapedId}"]`)
+  const menuEl = contentId
+    ? doc.querySelector<HTMLElement>(`[id="${contentId}"]`)
     : doc.querySelector<HTMLElement>(OPEN_MENU_FALLBACK_SELECTOR);
   if (!menuEl) return false;
   const items = Array.from(menuEl.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR));

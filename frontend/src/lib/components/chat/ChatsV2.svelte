@@ -35,7 +35,6 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
-    clearPushAskDismissed,
     disablePush,
     enablePush,
     pushState,
@@ -116,7 +115,6 @@
       const next = await enablePush(userId);
       push = next;
       if (next === 'on') {
-        clearPushAskDismissed(userId);
         toast.success('Notifications are on');
       } else if (next === 'denied') {
         toast.error(`Notifications are blocked. ${unblockHint}`);
@@ -273,11 +271,7 @@
 
         <div bind:this={chatListBodyRef} class="flex flex-col">
           {#if !chatStore.loaded}
-            <SkeletonRegion
-              label="Loading conversations…"
-              announceChannel="chats-loading"
-              contentClass="flex flex-col"
-            >
+            <SkeletonRegion label="Loading conversations…" contentClass="flex flex-col">
               {#each Array(5) as _, i (i)}
                 <div class="flex items-center gap-3 px-4 py-3 md:px-3">
                   <Skeleton class="size-12 shrink-0 rounded-full" />

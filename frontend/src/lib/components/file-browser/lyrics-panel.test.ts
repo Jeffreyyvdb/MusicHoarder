@@ -28,8 +28,7 @@ function createSyncedDoc(opts: { songId: number; synced?: string; plain?: string
     plain: () => opts.plain,
     hasSynced: () => Boolean(opts.synced),
     hasPlain: () => Boolean(opts.plain),
-    status: () => 'Fetched',
-    fetchable: false
+    status: () => 'Fetched'
   });
   doc.syncToSong();
   return doc;
@@ -44,7 +43,6 @@ function getLyricsRegionTag(body: string): string {
 function expectFocusableLyricsRegion(body: string, variant: 'panel' | 'theater'): void {
   const regionTag = getLyricsRegionTag(body);
   expect(regionTag).toContain('tabindex="0"');
-  expect(regionTag).toContain('role="region"');
   expect(regionTag).toContain('aria-label="Lyrics"');
   expect(regionTag).toContain(`data-lyrics-variant="${variant}"`);
   expect(regionTag).toContain('overflow-y-auto');
@@ -106,7 +104,6 @@ describe('LyricsPanel', () => {
         hasSynced: () => false,
         hasPlain: () => false,
         status: () => 'NotFound',
-        fetchable: false,
         api: {
           fetchTrackLyrics: vi.fn(),
           verifyLyricsTiming: vi.fn(),
@@ -141,7 +138,6 @@ describe('LyricsPanel', () => {
         hasSynced: () => false,
         hasPlain: () => true,
         status: () => 'Fetched',
-        fetchable: false,
         api: {
           fetchTrackLyrics: vi.fn(),
           verifyLyricsTiming: vi.fn(),

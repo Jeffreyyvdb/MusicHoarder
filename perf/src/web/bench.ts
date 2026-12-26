@@ -64,8 +64,6 @@ export interface ScenarioResult {
   profile: string;
   name: string;
   kind: 'load' | 'interaction';
-  /** What the headline number is: "usable", "sound", "worst keystroke"… */
-  primaryLabel: string;
   primary: Summary;
   /** Supporting numbers, each the median of the runs. */
   metrics: Record<string, number | null>;
@@ -79,8 +77,6 @@ export interface ScenarioResult {
 }
 
 export interface WebReport {
-  target: string;
-  startedAt: string;
   chromium: string;
   profiles: Record<string, string>;
   scenarios: ScenarioResult[];
@@ -92,6 +88,23 @@ export interface WebBenchOptions {
   filter: string | null;
   /** Folder for one CPU profile per interaction and browser profile, or null for none. */
   cpuProfileDir: string | null;
+}
+
+/** What INIT_SCRIPT below keeps on the page. */
+declare global {
+  interface Window {
+    __perf: {
+      fcp: number | null;
+      lcp: number | null;
+      cls: number;
+      longTasks: [number, number][];
+      events: [number, number, string][];
+      playCalledAt: number | null;
+      playingAt: number | null;
+      audio: Record<string, number>;
+      scroller: (selector: string) => Element;
+    };
+  }
 }
 
 // Runs in the page before any app code. Everything is read back through window.__perf.
@@ -120,6 +133,18 @@ const INIT_SCRIPT = `(() => {
   }
   perf.watch = (source) => { perf.seenAt = null; predicate = new Function('return (' + source + ')()'); check() }
   new MutationObserver(check).observe(document, { childList: true, subtree: true, attributes: true })
+  perf.scroller = (selector) => {
+    let scroller = document.querySelector(selector)
+    while (
+      scroller &&
+      !(
+        scroller.scrollHeight > scroller.clientHeight + 200 &&
+        /auto|scroll/.test(getComputedStyle(scroller).overflowY)
+      )
+    )
+      scroller = scroller.parentElement
+    return scroller ?? document.scrollingElement
+  }
 
   const play = HTMLMediaElement.prototype.play
   HTMLMediaElement.prototype.play = function () {
@@ -339,16 +364,7 @@ async function measureLoad(
     await settle(page);
     const cpu = await cdpMetrics(cdp);
     const inPage = await page.evaluate(() => {
-      const perf = (
-        window as unknown as {
-          __perf: {
-            fcp: number | null;
-            lcp: number | null;
-            cls: number;
-            longTasks: [number, number][];
-          };
-        }
-      ).__perf;
+      const perf = window.__perf;
       const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
       const resources = (
         performance.getEntriesByType('resource') as PerformanceResourceTiming[]
@@ -485,8 +501,7 @@ async function measureInteractions(
     /** Main-thread time in long tasks since `from`: what kept the page from answering. */
     const blockedSince = (from: number) =>
       page.evaluate((start) => {
-        const tasks = (window as unknown as { __perf: { longTasks: [number, number][] } }).__perf
-          .longTasks;
+        const tasks = window.__perf.longTasks;
         return tasks
           .filter(([at]) => at >= start - 1)
           .reduce((total, [, duration]) => total + duration, 0);
@@ -501,16 +516,7 @@ async function measureInteractions(
     ) => {
       const res = (await page.evaluate(
         async ({ anchor, cover, offset, seededPortraits }) => {
-          let scroller: Element | null = document.querySelector(anchor);
-          while (
-            scroller &&
-            !(
-              scroller.scrollHeight > scroller.clientHeight + 200 &&
-              /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-            )
-          )
-            scroller = scroller.parentElement;
-          const element = scroller ?? document.scrollingElement!;
+          const element = window.__perf.scroller(anchor);
           const scrollEndedAt = performance.getEntriesByName('image-scroll-end').at(-1)!.startTime;
           const box =
             element === document.scrollingElement
@@ -573,23 +579,17 @@ async function measureInteractions(
             check();
           });
 
-          const entries = (
-            performance.getEntriesByType('resource') as PerformanceResourceTiming[]
-          ).slice(offset);
-          let requests = 0;
-          let transferBytes = 0;
-          for (const r of entries) {
-            const url = new URL(r.name);
-            const path = url.pathname + url.search;
-            const isImg =
-              /\/cover(\?|$)/.test(path) ||
-              /\/api\/artists\/image(\?|$)/.test(path) ||
-              (r.initiatorType === 'img' && !url.pathname.startsWith('/_app/'));
-            if (!isImg) continue;
-            requests++;
-            transferBytes += r.transferSize;
-          }
-          return { readyMs, ...state, requests, transferBytes };
+          const entries = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+            .slice(offset)
+            .map((r) => {
+              const url = new URL(r.name);
+              return {
+                path: url.pathname + url.search,
+                type: r.initiatorType,
+                transferBytes: r.transferSize
+              };
+            });
+          return { readyMs, visible: state.visible, entries };
         },
         {
           anchor: anchorSelector,
@@ -600,19 +600,14 @@ async function measureInteractions(
       )) as {
         readyMs: number;
         visible: number;
-        loaded: number;
-        failed: number;
-        pending: number;
-        requests: number;
-        transferBytes: number;
+        entries: { path: string; type: string; transferBytes: number }[];
       };
 
+      const covers = res.entries.filter((r) => isCover(r));
       const metrics: Record<string, number | null> = {
         'Visible images': res.visible,
-        'Images loaded': res.loaded,
-        'Images failed': res.failed,
-        'Image requests': res.requests,
-        'Transferred, images': res.transferBytes
+        'Image requests': covers.length,
+        'Transferred, images': sumTransferBytes(covers)
       };
       if (frames && frames.length) metrics['Scroll p95 frame'] = percentile(frames, 95);
       return { value: res.readyMs, metrics };
@@ -630,16 +625,7 @@ async function measureInteractions(
       )) as number;
       const frames = (await page.evaluate(
         async ({ anchor, screensCount, duration }) => {
-          let scroller: Element | null = document.querySelector(anchor);
-          while (
-            scroller &&
-            !(
-              scroller.scrollHeight > scroller.clientHeight + 200 &&
-              /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-            )
-          )
-            scroller = scroller.parentElement;
-          const element = scroller ?? document.scrollingElement!;
+          const element = window.__perf.scroller(anchor);
           const startTop = element.scrollTop;
           const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight);
           const targetTop = Math.min(
@@ -669,16 +655,7 @@ async function measureInteractions(
       const result = await waitVisibleImages(anchorSelector, coverSelector, resourceOffset, frames);
       if (reset) {
         await page.evaluate((anchor) => {
-          let scroller: Element | null = document.querySelector(anchor);
-          while (
-            scroller &&
-            !(
-              scroller.scrollHeight > scroller.clientHeight + 200 &&
-              /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-            )
-          )
-            scroller = scroller.parentElement;
-          (scroller ?? document.scrollingElement!).scrollTop = 0;
+          window.__perf.scroller(anchor).scrollTop = 0;
         }, anchorSelector);
         await page.waitForTimeout(150);
       }
@@ -712,17 +689,13 @@ async function measureInteractions(
 
     // Real key events, so the browser's own Event Timing measures input-to-next-frame.
     await page.evaluate(() => {
-      (
-        window as unknown as { __perf: { events: unknown[]; longTasks: unknown[] } }
-      ).__perf.events.length = 0;
+      window.__perf.events.length = 0;
     });
     await page.click('input[aria-label="Search tracks"]');
     await page.keyboard.type('night river of', { delay: 70 });
     await page.waitForTimeout(600);
     const typing = await page.evaluate(() =>
-      (
-        window as unknown as { __perf: { events: [number, number, string][] } }
-      ).__perf.events.filter((e) => e[2].startsWith('key') || e[2] === 'input')
+      window.__perf.events.filter((e) => e[2].startsWith('key') || e[2] === 'input')
     );
     const durations = typing.map((e) => e[1]);
     out['Type in track search (worst keystroke)'] = {
@@ -738,16 +711,7 @@ async function measureInteractions(
     )) as number;
     const frames = (await page.evaluate(async (rowSelector) => {
       // The list's own scroller: the nearest scrollable ancestor of a row.
-      let scroller: Element | null = document.querySelector(rowSelector);
-      while (
-        scroller &&
-        !(
-          scroller.scrollHeight > scroller.clientHeight + 200 &&
-          /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-        )
-      )
-        scroller = scroller.parentElement;
-      const element = scroller ?? document.scrollingElement!;
+      const element = window.__perf.scroller(rowSelector);
       const deltas: number[] = [];
       let last = performance.now();
       const started = last;
@@ -782,29 +746,12 @@ async function measureInteractions(
     );
     await endProfile('scroll-tracks-covers');
     await page.evaluate((rowSelector) => {
-      let scroller: Element | null = document.querySelector(rowSelector);
-      while (
-        scroller &&
-        !(
-          scroller.scrollHeight > scroller.clientHeight + 200 &&
-          /auto|scroll/.test(getComputedStyle(scroller).overflowY)
-        )
-      )
-        scroller = scroller.parentElement;
-      (scroller ?? document.scrollingElement!).scrollTop = 0;
+      window.__perf.scroller(rowSelector).scrollTop = 0;
     }, TRACK_ROW);
     await page.waitForTimeout(400);
 
     const pressed = (await page.evaluate((rowSelector) => {
-      const perf = (
-        window as unknown as {
-          __perf: {
-            playCalledAt: number | null;
-            playingAt: number | null;
-            audio: Record<string, number>;
-          };
-        }
-      ).__perf;
+      const perf = window.__perf;
       perf.playCalledAt = null;
       perf.playingAt = null;
       perf.audio = {};
@@ -828,11 +775,7 @@ async function measureInteractions(
     });
     const playingAt = (await playingHandle.jsonValue()) as number;
     const audio = await page.evaluate((from) => {
-      const perf = (
-        window as unknown as {
-          __perf: { playCalledAt: number | null; audio: Record<string, number> };
-        }
-      ).__perf;
+      const perf = window.__perf;
       const since = (at: number | null | undefined) => (at != null ? at - from : null);
       // What the app asked the server for between the press and the sound, slowest first.
       const calls = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
@@ -900,8 +843,6 @@ export async function runWebBench(target: Target, options: WebBenchOptions): Pro
   if (!target.webBase) throw new Error('This target has no web app to open.');
   const executablePath = findChromium();
   const report: WebReport = {
-    target: target.label,
-    startedAt: new Date().toISOString(),
     chromium: executablePath,
     profiles: {},
     scenarios: []
@@ -929,7 +870,6 @@ export async function runWebBench(target: Target, options: WebBenchOptions): Pro
           profile: profileName,
           name: scenario.name,
           kind: 'load',
-          primaryLabel: 'usable',
           primary: summarize([]),
           metrics: {},
           api: [],
@@ -973,15 +913,6 @@ export async function runWebBench(target: Target, options: WebBenchOptions): Pro
             profile: profileName,
             name,
             kind: 'interaction',
-            primaryLabel: name.includes('→ sound')
-              ? 'sound'
-              : name.includes('keystroke')
-                ? 'input to frame'
-                : name.includes('frame')
-                  ? 'frame'
-                  : name.includes('ready')
-                    ? 'images ready'
-                    : 'usable',
             primary: summarize(samples.map((s) => s.value)),
             metrics: medianMetrics(samples.map((s) => s.metrics)),
             api: samples.find((sample) => sample.api?.length)?.api ?? [],

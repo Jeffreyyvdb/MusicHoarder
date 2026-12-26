@@ -30,7 +30,7 @@ public static class SettingsEndpoints
                 var opts = options.Value;
                 // Configured paths are host-level (not tenant-scoped). On a public instance a demo
                 // user must not learn the owner's filesystem layout, so blank them for non-owners.
-                // Provider toggles and pipeline tuning are harmless to surface.
+                // Provider toggles are harmless to surface.
                 var isOwner = currentUser.User?.IsAdmin == true;
                 var q = qualityOptions.CurrentValue;
                 // "Configured" = a key + base URL exist on the server, independent of the runtime
@@ -86,7 +86,7 @@ public static class SettingsEndpoints
                     UpdatedAtUtc: effective.UpdatedAtUtc));
             })
             .WithName("GetSettings")
-            .WithSummary("Returns the effective runtime settings (paths, provider toggles, pipeline tuning, Spotify metadata).");
+            .WithSummary("Returns the effective runtime settings (paths, provider toggles, Spotify metadata).");
 
         group.MapPut("", async (
                 SettingsUpdateRequest request,
@@ -141,7 +141,7 @@ public static class SettingsEndpoints
                 });
             })
             .WithName("UpdateSettings")
-            .WithSummary("Updates the persisted runtime settings overlay (provider toggles + quality grading). Takes effect on the next enrichment cycle.")
+            .WithSummary("Updates the persisted runtime settings overlay (provider toggles, quality grading, downloads and lyrics auto-sync). Takes effect on the next enrichment cycle.")
             .RequireAdmin();
 
         var providersGroup = group.MapGroup("/providers").RequireAdmin();

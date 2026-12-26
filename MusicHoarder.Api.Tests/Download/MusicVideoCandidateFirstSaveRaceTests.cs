@@ -46,7 +46,7 @@ public class MusicVideoCandidateFirstSaveRaceTests
         }
     }
 
-    private sealed class Captured : ILogger
+    private sealed class Captured : ILogger<MusicVideoCandidateCache>
     {
         public ConcurrentQueue<string> Entries { get; } = new();
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
@@ -54,26 +54,6 @@ public class MusicVideoCandidateFirstSaveRaceTests
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter) =>
             Entries.Enqueue($"{logLevel}: {formatter(state, exception)} {exception?.Message}");
-    }
-
-    private sealed class CapturedLogger<T>(Captured inner) : ILogger<T>
-    {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) => inner.Log(logLevel, eventId, state, exception, formatter);
-    }
-
-    private sealed class FixedClock(DateTime now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(now, TimeSpan.Zero);
-    }
-
-    private sealed class InstantProbe : IMusicVideoProbe
-    {
-        public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct) =>
-            Task.FromResult(new MusicVideoProbeResult(videoIdOrUrl, $"probed {videoIdOrUrl}", "Channel", 200,
-                MusicVideoMotion.RealVideo, 50_000_000, 30, 40, false, null));
     }
 
     private readonly Captured _cacheLog = new();
@@ -85,7 +65,7 @@ public class MusicVideoCandidateFirstSaveRaceTests
         {
             SourceDirectory = "/src", DestinationDirectory = "/dst", MusicVideoProbeCandidates = 1,
         }),
-        new FixedClock(Now), new MusicVideoOutcomeMemo(), new CapturedLogger<MusicVideoCandidateCache>(_cacheLog));
+        new ManualTimeProvider(Now), new MusicVideoOutcomeMemo(), _cacheLog);
 
     private static async Task<SongMetadata> SeedSongAsync(PostgresTestDatabase database)
     {

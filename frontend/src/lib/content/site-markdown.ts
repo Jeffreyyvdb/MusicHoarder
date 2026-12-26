@@ -5,9 +5,6 @@ export const DEFAULT_SITE_URL = 'https://musichoarder.app';
 
 const REPO_URL = 'https://github.com/Jeffreyyvdb/MusicHoarder';
 
-/** Canonical paths that have a Markdown representation, in sitemap order. */
-export const MARKDOWN_PATHS = ['/', ...prosePages.map((page) => page.path)] as const;
-
 function abs(siteUrl: string, path: string): string {
   return `${siteUrl.replace(/\/$/, '')}${path}`;
 }

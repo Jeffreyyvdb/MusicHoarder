@@ -132,8 +132,7 @@ public sealed class OpenRouterDecisionsClient(
                 cost = d;
         }
 
-        return new DecisionResult(parsed, root.StringOrNull("model"), root.StringOrNull("provider"),
-            inputTokens, outputTokens, cost);
+        return new DecisionResult(parsed, inputTokens, outputTokens, cost);
     }
 
     private static IReadOnlyDictionary<string, double>? Probabilities(JsonElement answer)

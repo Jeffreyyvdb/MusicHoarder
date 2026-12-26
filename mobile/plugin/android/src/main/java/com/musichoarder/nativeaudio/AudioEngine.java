@@ -64,8 +64,6 @@ final class AudioEngine implements Player.Listener {
         private final Runnable onPause;
         private String mode = "off";
         @Nullable
-        private Long endsAtMs = null;
-        @Nullable
         private Runnable pendingTask = null;
 
         SleepTimer(Scheduler scheduler, Clock clock, Runnable onPause) {
@@ -89,14 +87,12 @@ final class AudioEngine implements Player.Listener {
                 return;
             }
             this.mode = "duration";
-            this.endsAtMs = endsAtMs;
             Runnable task = new Runnable() {
                 @Override
                 public void run() {
                     if (pendingTask != this) return;
                     pendingTask = null;
                     mode = "off";
-                    SleepTimer.this.endsAtMs = null;
                     onPause.run();
                 }
             };
@@ -110,7 +106,6 @@ final class AudioEngine implements Player.Listener {
                 pendingTask = null;
             }
             mode = "off";
-            endsAtMs = null;
         }
 
         boolean consumeEndOfTrack() {
@@ -121,11 +116,6 @@ final class AudioEngine implements Player.Listener {
 
         String mode() {
             return mode;
-        }
-
-        @Nullable
-        Long endsAtMs() {
-            return endsAtMs;
         }
     }
 
@@ -310,10 +300,6 @@ final class AudioEngine implements Player.Listener {
     @Nullable
     Listener listener() {
         return listener;
-    }
-
-    boolean isPlaying() {
-        return loaded && player.getPlayWhenReady();
     }
 
     void release() {

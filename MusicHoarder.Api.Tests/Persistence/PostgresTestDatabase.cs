@@ -116,6 +116,9 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         return options.Options;
     }
 
+    /// <summary>For code under test that builds its own contexts.</summary>
+    public DbContextOptions ContextOptions => Options(null, []);
+
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();

@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Text;
-using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -28,14 +27,12 @@ public class BrowserDownloadEndpointsTests : IDisposable
         catch { /* best-effort */ }
     }
 
-    private static MusicHoarderDbContext NewContext(Guid? callerId = null)
+    private static MusicHoarderDbContext NewContext()
     {
         var opts = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
-        return callerId is { } id
-            ? new MusicHoarderDbContext(opts, new TestCurrentUserAccessor(new CurrentUser(id, "u@test.local", UserRole.Member, "U", Capability.None)))
-            : new MusicHoarderDbContext(opts);
+        return new MusicHoarderDbContext(opts);
     }
 
     private static IOptions<MusicEnricherOptions> OptionsOf(Action<MusicEnricherOptions>? configure = null)
@@ -67,8 +64,7 @@ public class BrowserDownloadEndpointsTests : IDisposable
         string artist,
         string album,
         int? trackNumber = null,
-        int? durationSeconds = 180,
-        bool isBuilt = true) => new()
+        int? durationSeconds = 180) => new()
         {
             OwnerUserId = ownerId,
             SourcePath = sourcePath,
@@ -82,14 +78,13 @@ public class BrowserDownloadEndpointsTests : IDisposable
             Album = album,
             TrackNumber = trackNumber,
             DurationSeconds = durationSeconds,
-            LibraryBuildStatus = isBuilt ? LibraryBuildStatus.Done : LibraryBuildStatus.Pending,
+            LibraryBuildStatus = LibraryBuildStatus.Done,
             LastModifiedUtc = DateTime.UtcNow,
             IndexedAtUtc = DateTime.UtcNow,
         };
 
     private sealed class FakeTranscodeCache(TranscodeResult result) : ITranscodeCacheService
     {
-        public string CacheDirectory => "/cache";
         public StreamFormat? LastFormat { get; private set; }
         public int? LastBitrate { get; private set; }
 
@@ -156,33 +151,6 @@ public class BrowserDownloadEndpointsTests : IDisposable
         var ctx = CreateHttpContext(ms);
         await result.ExecuteAsync(ctx);
         return Encoding.UTF8.GetString(ms.ToArray());
-    }
-
-    // ── Auth /api/auth/me ────────────────────────────────────────────────────
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void GetMe_Exposes_DownloadsEnabled_Flag(bool enabled)
-    {
-        var user = new CurrentUser(TestUsers.OwnerId, "owner@example.com", UserRole.Admin, "Owner", CapabilityDefaults.All);
-        var result = AuthEndpoints.GetMe(
-            new TestCurrentUserAccessor(user),
-            new StubMagicLinkSender(),
-            OptionsOf(o => o.EnableDownloads = enabled));
-
-        var ok = Assert.IsAssignableFrom<IValueHttpResult>(result);
-        var prop = ok.Value!.GetType().GetProperty("downloadsEnabled");
-        Assert.NotNull(prop);
-        Assert.Equal(enabled, prop.GetValue(ok.Value));
-    }
-
-    private sealed class StubMagicLinkSender : IMagicLinkSender
-    {
-        public bool IsConsoleFallback => true;
-        public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct) => Task.FromResult(LinkDelivery.Console);
-        public Task<LinkDelivery> SendInviteAsync(User user, string inviteUrl, string invitedByDisplayName, CancellationToken ct) => Task.FromResult(LinkDelivery.Console);
-        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct) => Task.FromResult(LinkDelivery.Console);
     }
 
     // ── Single-track download ────────────────────────────────────────────────
@@ -361,7 +329,6 @@ public class BrowserDownloadEndpointsTests : IDisposable
     {
         var t1Path = WriteTempFile("Artist/Big/01.flac", new byte[1024]);
         var t2Path = WriteTempFile("Artist/Big/02.flac", new byte[1024]);
-        var albumDir = Path.GetDirectoryName(t1Path)!;
 
         await using var db = NewContext();
         db.Songs.Add(NewSong(TestUsers.OwnerId, t1Path, t1Path, "01.flac", "One", "Artist", "Big", trackNumber: 1));

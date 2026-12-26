@@ -62,7 +62,7 @@ public class SignInLinkUserAgentLengthTests
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new FrontendOptions { PublicBaseUrl = "http://music.example" }));
         services.AddSingleton<IAuthService>(sp => new AuthService(
             sp.GetRequiredService<IServiceScopeFactory>(), sender, new TestHostEnvironment("Production"),
-            new TestOptionsMonitor<AuthOptions>(new AuthOptions()), NullLogger<AuthService>.Instance));
+            new MutableOptionsMonitor<AuthOptions>(new AuthOptions()), NullLogger<AuthService>.Instance));
         // The route table binds a handler's body record from the services.
         services.AddSingleton(new MusicHoarder.Api.Endpoints.RequestLinkBody(email));
 
@@ -77,20 +77,5 @@ public class SignInLinkUserAgentLengthTests
         var middleware = new RequireAuthMiddleware(route.Endpoint.RequestDelegate!);
         await middleware.InvokeAsync(http, new TestCurrentUserAccessor());
         return http.Response.StatusCode;
-    }
-
-    private sealed class TestHostEnvironment(string env) : Microsoft.Extensions.Hosting.IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = env;
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : Microsoft.Extensions.Options.IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

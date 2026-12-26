@@ -10,7 +10,6 @@ import Compass from '@lucide/svelte/icons/compass';
 import Copy from '@lucide/svelte/icons/copy';
 import Disc from '@lucide/svelte/icons/disc';
 import Disc3 from '@lucide/svelte/icons/disc-3';
-import Download from '@lucide/svelte/icons/download';
 import FileMusic from '@lucide/svelte/icons/file-music';
 import Flag from '@lucide/svelte/icons/flag';
 import FolderTree from '@lucide/svelte/icons/folder-tree';
@@ -19,7 +18,6 @@ import Gift from '@lucide/svelte/icons/gift';
 import Heart from '@lucide/svelte/icons/heart';
 import History from '@lucide/svelte/icons/history';
 import House from '@lucide/svelte/icons/house';
-import Inbox from '@lucide/svelte/icons/inbox';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Library from '@lucide/svelte/icons/library';
 import Link2 from '@lucide/svelte/icons/link-2';
@@ -28,7 +26,6 @@ import ListVideo from '@lucide/svelte/icons/list-video';
 import MessageCircle from '@lucide/svelte/icons/message-circle';
 import Music2 from '@lucide/svelte/icons/music-2';
 import Settings from '@lucide/svelte/icons/settings';
-import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import Tags from '@lucide/svelte/icons/tags';
 import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -158,17 +155,8 @@ export type NavItem = {
 export type NavGroup = {
   id: NavGroupId;
   label: string;
-  /** The group's landing route. Must be one of its own items' hrefs. */
-  href: string;
-  /**
-   * The group's root on a phone: the page its bottom tab opens on and pops back to. Distinct from
-   * `href` because a phone lands on a list of the group's pages (the iOS Settings / Music Library
-   * pattern), where the desktop sidebar lands on the first page itself. Listen's hub IS a page —
-   * the Overview already reads as the group's front door — so there the two coincide.
-   */
+  /** The group's page on a phone: its bottom tab opens on it and pops back to it. */
   hub: string;
-  icon: LucideIcon;
-  live?: boolean;
   /**
    * Extra routes the group owns beyond its items' own paths — e.g. /track/[id] under Listen.
    * A group already claims every path one of its items lives on, so this is only for routes
@@ -182,9 +170,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'listen',
     label: 'Listen',
-    href: APP_HOME,
     hub: APP_HOME,
-    icon: Library,
     // A track page belongs to Listen without being one of its items: the sidebar lights the group
     // header, and on a phone the tab bar keeps whichever tab pushed the track page (tabFor).
     // So does the Downloads page, opened from Your Library in the apps that keep music.
@@ -231,7 +217,6 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         // My tracks' heart chip, named in the sidebar because a desktop otherwise met Favourites
         // only as the Overview's "Favourite tracks" shelf and could not tell it from My tracks.
-        // A phone gets the same pair as Overview rows, so it is not a member's tab.
         id: 'favourites',
         label: 'Favourites',
         href: '/tracks?f=mh-liked',
@@ -261,12 +246,10 @@ export const NAV_GROUPS: NavGroup[] = [
     ]
   },
   {
-    // Everyone's, not administration: a member gets it as a fifth tab beside Listen's four pages.
+    // Everyone's, not administration: Chats sits on the tab bar with Home, Library and Discover.
     id: 'chats',
     label: 'Chats',
-    href: '/chats',
     hub: '/chats',
-    icon: MessageCircle,
     items: [
       {
         id: 'messages',
@@ -280,11 +263,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'inbox',
     label: 'Inbox',
-    href: '/inbox',
     // A bare /inbox is the hub list of queues; each queue carries ?tab=. isInboxHub() tells the
     // two apart.
     hub: '/inbox',
-    icon: Inbox,
     items: [
       {
         id: 'review',
@@ -333,11 +314,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'add',
     label: 'Add',
-    href: '/discover',
     hub: '/add',
-    // Deliberately not `Plus`: the top bar's Add-from-URL button already owns that glyph, and
-    // two different targets sharing an icon in the same chrome is the confusion to avoid.
-    icon: Download,
     // The hub is a route of its own that no item represents, so it must be claimed here. Exact,
     // like the conveyor: nothing below /add should inherit the hub.
     match: exact('/add'),
@@ -377,10 +354,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'manage',
     label: 'Manage',
-    href: '/pipeline',
     hub: '/manage',
-    icon: SlidersHorizontal,
-    live: true,
     match: exact('/manage'),
     items: [
       {
@@ -609,9 +583,8 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
     ...new Set([
       ...fromNav,
       // Listen routes that are reachable from the UI but are not themselves nav items: a track
-      // page (opened from Now Playing) and the liked-songs view (opened from the
-      // library chips). Both must stay listed by hand — deriving from nav items alone silently
-      // drops them, which is exactly the bug this function replaced.
+      // page (opened from Now Playing) and /liked, the redirect that old links use. Both must
+      // stay listed by hand — deriving from nav items alone silently drops them.
       '/track',
       '/liked',
       // The music on this phone, opened from Your Library in the app.
@@ -716,7 +689,7 @@ export function resolveNav(url: ReadonlyURL): NavMatch | null {
 /**
  * One tab of the compact tab bar.
  *
- * Option A consumer-first navigation:
+ * Current tabs:
  * - Admin / Requester: Home (/overview), Library (/library), Discover (/discover), Chats (/chats)
  * - Demo: Home (/overview), Library (/library), Discover (/discover) (Chats hidden)
  * - Listener-only Member: Home (/overview), Library (/library), Chats (/chats)
@@ -776,20 +749,14 @@ const DEMO_TABS: NavTab[] = [HOME_TAB, LIBRARY_TAB, DISCOVER_TAB];
 /** Listener-only member tab bar: Home · Library · Chats (no Discover/Add permission). */
 const LISTENER_TABS: NavTab[] = [HOME_TAB, LIBRARY_TAB, CHATS_TAB];
 
-const LISTEN = (() => {
-  const group = NAV_GROUPS.find((g) => g.id === 'listen');
-  if (!group) throw new Error('nav: no Listen group');
-  return group;
-})();
-
 function listenItem(id: string): NavItem {
-  const item = LISTEN.items.find((i) => i.id === id);
+  const item = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === id);
   if (!item) throw new Error(`nav: no Listen item '${id}'`);
   return item;
 }
 
 /**
- * The tabs the compact tab bar shows (Option A: consumer-first, zero admin tabs on the bar).
+ * The tabs the compact tab bar shows: Home, Library, Discover and Chats, with no admin tabs.
  * Discover is an Add page, so the iOS app's bar goes without it.
  */
 export function tabsFor(user: NavAudience): NavTab[] {

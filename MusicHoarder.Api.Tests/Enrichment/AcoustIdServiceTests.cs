@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
@@ -65,7 +64,7 @@ public class AcoustIdServiceTests
               ]
             }
             """;
-        var httpClient = new HttpClient(new StubHandler(json)) { BaseAddress = new Uri("https://api.acoustid.org/") };
+        var httpClient = new HttpClient(new FakeHandler(_ => FakeHandler.Json(json))) { BaseAddress = new Uri("https://api.acoustid.org/") };
         var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
@@ -78,8 +77,8 @@ public class AcoustIdServiceTests
     [Fact]
     public async Task Lookup_UsesAKeySavedAfterTheServiceWasBuilt()
     {
-        var urls = new List<string>();
-        var httpClient = new HttpClient(new RecordingHandler(urls)) { BaseAddress = new Uri("https://api.acoustid.org/") };
+        var handler = new FakeHandler(_ => FakeHandler.Json("{ \"status\": \"ok\", \"results\": [] }"));
+        var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.acoustid.org/") };
         var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
@@ -88,7 +87,7 @@ public class AcoustIdServiceTests
         var service = new AcoustIdService(httpClient, options, NullLogger<AcoustIdService>.Instance);
 
         Assert.Null(await service.LookupAsync("fp", 200));
-        Assert.Empty(urls);
+        Assert.Empty(handler.Requests);
 
         options.CurrentValue = new MusicEnricherOptions
         {
@@ -98,28 +97,7 @@ public class AcoustIdServiceTests
         };
         await service.LookupAsync("fp", 200);
 
-        Assert.Single(urls);
-        Assert.Contains("client=saved-later", urls[0]);
-    }
-
-    private sealed class RecordingHandler(List<string> urls) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            urls.Add(request.RequestUri!.ToString());
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{ \"status\": \"ok\", \"results\": [] }", Encoding.UTF8, "application/json"),
-            });
-        }
-    }
-
-    private sealed class StubHandler(string json) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json"),
-            });
+        Assert.Single(handler.Requests);
+        Assert.Contains("client=saved-later", handler.Requests[0].RequestUri!.ToString());
     }
 }

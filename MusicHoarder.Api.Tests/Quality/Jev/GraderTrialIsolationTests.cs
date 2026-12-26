@@ -140,12 +140,12 @@ public class GraderTrialIsolationTests
         await db.SaveChangesAsync();
 
         var decisions = new TrialTestKit.FakeDecisionClient(_ => throw new HttpRequestException("busy", null, System.Net.HttpStatusCode.ServiceUnavailable));
-        // A zero-length back-off window, so each pass may ask again.
-        var runner = Runner(db, decisions, new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50, FailureBackoffSeconds = 30 });
+        var options = new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 };
         for (var i = 0; i < GraderTrialRunner.MaxDecisionAttempts + 2; i++)
         {
+            // A fresh runner has no back-off, so only the attempt cap can stop it.
+            var runner = Runner(db, decisions, options);
             await runner.RunAsync(GraderSubjectKind.Song, 10, GraderRunSource.Shadow, default);
-            runner = Runner(db, decisions, new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 }); // a fresh back-off
         }
 
         Assert.Equal(GraderTrialRunner.MaxDecisionAttempts, decisions.Requests.Count);
@@ -193,15 +193,8 @@ public class GraderTrialIsolationTests
 
         var decisions = new TrialTestKit.FakeDecisionClient(_ => TrialTestKit.SongAnswers());
         var chat = new TrialTestKit.FakeChatClient("""{"score":82,"verdict":"good","summary":"ok","issues":[]}""");
-        var jev = new JevGradingService(
-            new TrialTestKit.ScopeFactory(db), decisions, chat, Factory(),
-            new TrialTestKit.NoAlbums(), new TrialTestKit.StubOwner(),
-            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 }), Grading,
-            NullLogger<JevGradingService>.Instance);
-        var runner = new GraderTrialRunner(
-            new TrialTestKit.ScopeFactory(db), jev, new TrialTestKit.StubOwner(),
-            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 }),
-            NullLogger<GraderTrialRunner>.Instance);
+        var options = new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 };
+        var runner = Runner(db, decisions, options, chat);
 
         var result = await runner.RunStabilityAsync(GraderSubjectKind.Song, 10, includeIncumbent: true, default);
         Assert.Equal(0, result.Touched);
@@ -210,7 +203,7 @@ public class GraderTrialIsolationTests
         Assert.Null(await QualityGradingService.LoadDossierAsync(db, Factory(), memberSong.Id, default));
     }
 
-    private static readonly TrialTestKit.Monitor<QualityGradingOptions> Grading =
+    private static readonly MutableOptionsMonitor<QualityGradingOptions> Grading =
         new(new QualityGradingOptions { ApiKey = "sk-test", Model = "deepseek/deepseek-v4-flash" });
 
     private static QualityDossierFactory Factory() => new(new TrialTestKit.FixedResolver(), Grading);
@@ -218,20 +211,20 @@ public class GraderTrialIsolationTests
     private static string Fingerprint(SongMetadata song) =>
         DossierFingerprint.Of(Factory().Build(song, []));
 
-    private static JevGradingService Jev_(MusicHoarderDbContext db, IDecisionClient decisions, JevGradingOptions? opts = null) => new(
-        new TrialTestKit.ScopeFactory(db), decisions, new TrialTestKit.FakeChatClient("{}"), Factory(),
+    private static JevGradingService Jev_(MusicHoarderDbContext db, IDecisionClient decisions, JevGradingOptions? opts = null, IChatCompletionClient? chat = null) => new(
+        new FixedScopeFactory(db), decisions, chat ?? new TrialTestKit.FakeChatClient("{}"), Factory(),
         new TrialTestKit.NoAlbums(), new TrialTestKit.StubOwner(),
-        new TrialTestKit.Monitor<JevGradingOptions>(opts ?? new JevGradingOptions()), Grading,
+        new MutableOptionsMonitor<JevGradingOptions>(opts ?? new JevGradingOptions()), Grading,
         NullLogger<JevGradingService>.Instance);
 
-    private static GraderTrialRunner Runner(MusicHoarderDbContext db, IDecisionClient decisions, JevGradingOptions opts) => new(
-        new TrialTestKit.ScopeFactory(db), Jev_(db, decisions, opts), new TrialTestKit.StubOwner(),
-        new TrialTestKit.Monitor<JevGradingOptions>(opts), NullLogger<GraderTrialRunner>.Instance);
+    private static GraderTrialRunner Runner(MusicHoarderDbContext db, IDecisionClient decisions, JevGradingOptions opts, IChatCompletionClient? chat = null) => new(
+        new FixedScopeFactory(db), Jev_(db, decisions, opts, chat), new TrialTestKit.StubOwner(),
+        new MutableOptionsMonitor<JevGradingOptions>(opts), NullLogger<GraderTrialRunner>.Instance);
 
     private static QualityGradingService Incumbent(MusicHoarderDbContext db, IChatCompletionClient chat, bool trialEnabled) => new(
-        new TrialTestKit.ScopeFactory(db), chat, Factory(), Grading,
+        new FixedScopeFactory(db), chat, Factory(), Grading,
         NullLogger<QualityGradingService>.Instance,
-        new GraderTrialRecorder(new TrialTestKit.ScopeFactory(db),
-            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { Enabled = trialEnabled }),
+        new GraderTrialRecorder(new FixedScopeFactory(db),
+            new MutableOptionsMonitor<JevGradingOptions>(new JevGradingOptions { Enabled = trialEnabled }),
             NullLogger<GraderTrialRecorder>.Instance));
 }

@@ -43,11 +43,7 @@ function parseWhiteAlpha(value: string): number {
 
 function collectScrimRules(root: Container) {
   const npDefault: Record<string, string> = {};
-  const npHighContrast: Record<string, string> = {};
   const npReducedTransparencyOrContrast: Record<string, string> = {};
-  const rulesBySelector: Record<string, Record<string, string>> = {};
-  const highContrastRulesBySelector: Record<string, Record<string, string>> = {};
-  const forcedColorsRulesBySelector: Record<string, Record<string, string>> = {};
 
   const recordDecls = (rule: Rule, target: Record<string, string>) => {
     rule.walkDecls((decl) => {
@@ -58,8 +54,6 @@ function collectScrimRules(root: Container) {
   root.each((node) => {
     if (node.type === 'rule') {
       if (node.selector === '.dark.mh-np') recordDecls(node, npDefault);
-      rulesBySelector[node.selector] ??= {};
-      recordDecls(node, rulesBySelector[node.selector]);
     } else if (node.type === 'atrule') {
       const atRule = node as AtRule;
       if (atRule.name !== 'media') return;
@@ -73,20 +67,6 @@ function collectScrimRules(root: Container) {
           if (child.selector === '.dark.mh-np') {
             recordDecls(child, npReducedTransparencyOrContrast);
           }
-          highContrastRulesBySelector[child.selector] ??= {};
-          recordDecls(child, highContrastRulesBySelector[child.selector]);
-        });
-      } else if (params.includes('prefers-contrast: more')) {
-        atRule.each((child) => {
-          if (child.type === 'rule' && child.selector === '.dark.mh-np') {
-            recordDecls(child, npHighContrast);
-          }
-        });
-      } else if (params.includes('forced-colors: active')) {
-        atRule.each((child) => {
-          if (child.type !== 'rule') return;
-          forcedColorsRulesBySelector[child.selector] ??= {};
-          recordDecls(child, forcedColorsRulesBySelector[child.selector]);
         });
       }
     }
@@ -94,11 +74,7 @@ function collectScrimRules(root: Container) {
 
   return {
     npDefault,
-    npHighContrast: { ...npDefault, ...npHighContrast, ...npReducedTransparencyOrContrast },
-    npReducedTransparencyOrContrast,
-    rulesBySelector,
-    highContrastRulesBySelector,
-    forcedColorsRulesBySelector
+    npReducedTransparencyOrContrast
   };
 }
 

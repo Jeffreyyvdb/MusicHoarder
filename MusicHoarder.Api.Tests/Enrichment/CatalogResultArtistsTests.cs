@@ -3,10 +3,6 @@ using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
-/// <summary>
-/// Exercises the shared catalog artist / album-artist derivation in isolation — the rule that used to
-/// be copy-pasted (comment and all) into the Deezer / Apple Music / Spotify <c>BuildResult</c> methods.
-/// </summary>
 public class CatalogResultArtistsTests
 {
     [Fact]
@@ -18,17 +14,6 @@ public class CatalogResultArtistsTests
         var resolved = CatalogResultArtists.Resolve(song, trackArtist: "Tyler, The Creator");
 
         Assert.Equal("Tyler, The Creator", resolved.AlbumArtist);
-    }
-
-    [Fact]
-    public void Resolve_BlankTrackArtist_FallsBackToSongArtist()
-    {
-        var song = SongWith(artist: "Juice WRLD", albumArtist: null);
-
-        var resolved = CatalogResultArtists.Resolve(song, trackArtist: "  ");
-
-        Assert.Equal("Juice WRLD", resolved.Artist);
-        Assert.Equal("Juice WRLD", resolved.AlbumArtist);
     }
 
     [Theory]

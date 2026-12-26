@@ -23,7 +23,7 @@ export const STORAGE_KEY = 'mh:hardware';
 const SOUND_KEY = 'spec01:sound';
 
 /**
- * The page-wide behaviours (haptics, sounds, keyboard-only focus rings, the block caret) load only
+ * The page-wide behaviours (haptics, sounds) load only
  * once the skin is on: nobody who never finds the egg downloads them.
  */
 function loadBehaviors(): void {
@@ -176,11 +176,7 @@ export function provideHardwareSkin(active: () => boolean): void {
 
 /** Read the enclosing SSR/share skin override (must be called during component initialisation). */
 export function useSkinOverride(): () => boolean {
-  try {
-    return getContext<(() => boolean) | undefined>(SKIN_OVERRIDE_KEY) ?? (() => false);
-  } catch {
-    return () => false;
-  }
+  return getContext<(() => boolean) | undefined>(SKIN_OVERRIDE_KEY) ?? (() => false);
 }
 
 /**

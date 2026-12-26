@@ -3,10 +3,8 @@ using System.Diagnostics;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Audio;
-using MusicHoarder.Api.Options;
+using static MusicHoarder.Api.Tests.Audio.WavTestAudio;
 
 namespace MusicHoarder.Api.Tests.Audio;
 
@@ -33,13 +31,6 @@ public sealed class WavStreamResultTests : IDisposable
         var path = Path.Combine(root.FullName, "song.opus");
         File.WriteAllBytes(path, [1, 2, 3]);
         return path;
-    }
-
-    private sealed class AbortRecorder : IHttpRequestLifetimeFeature
-    {
-        public CancellationToken RequestAborted { get; set; }
-        public bool Aborted { get; private set; }
-        public void Abort() => Aborted = true;
     }
 
     private sealed record Served(int Status, IHeaderDictionary Headers, byte[] Body, bool Aborted);
@@ -239,10 +230,6 @@ public sealed class WavStreamResultTests : IDisposable
 
     // ── ffmpeg itself ─────────────────────────────────────────────────────────
 
-    private static FfmpegPcmDecoder RealDecoder(int concurrency = 16) =>
-        new(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StreamDecodeConcurrency = concurrency }),
-            NullLogger<FfmpegPcmDecoder>.Instance);
-
     /// <summary>Ten seconds of Opus with content that changes every sample, made by ffmpeg.</summary>
     private string MusicLikeOpus()
     {
@@ -261,17 +248,6 @@ public sealed class WavStreamResultTests : IDisposable
         process.WaitForExit();
         Assert.Equal(0, process.ExitCode);
         return path;
-    }
-
-    private static async Task<byte[]> ReadAll(Stream? stream)
-    {
-        Assert.NotNull(stream);
-        await using (stream)
-        {
-            var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer);
-            return buffer.ToArray();
-        }
     }
 
     [FfmpegFact]
@@ -315,6 +291,12 @@ public sealed class FfmpegFactAttribute : FactAttribute
             .Any(dir => File.Exists(Path.Combine(dir, "ffmpeg")) || File.Exists(Path.Combine(dir, "ffmpeg.exe")))
             ? null
             : "ffmpeg is not on PATH";
+}
+
+/// <summary>A test that needs Linux, reported as skipped elsewhere.</summary>
+public sealed class LinuxFactAttribute : FactAttribute
+{
+    public LinuxFactAttribute() => Skip = OperatingSystem.IsLinux() ? null : "needs Linux";
 }
 
 /// <summary><see cref="FfmpegFactAttribute"/> for a test with cases.</summary>

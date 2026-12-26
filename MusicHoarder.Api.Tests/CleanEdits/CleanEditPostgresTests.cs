@@ -20,7 +20,7 @@ public sealed class CleanEditPostgresTests : IDisposable
     public async Task The_sweep_and_the_list_run_on_postgres()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
-        int downloaded, local;
+        int local;
         await using (var seed = database.NewContext())
         {
             var songs = new[] { Song("Stronger"), Song("Wandered To LA") };
@@ -38,7 +38,7 @@ public sealed class CleanEditPostgresTests : IDisposable
                 UpdatedAtUtc = DateTime.UtcNow,
             });
             await seed.SaveChangesAsync();
-            (downloaded, local) = (songs[0].Id, songs[1].Id);
+            local = songs[1].Id;
         }
 
         var references = new ScriptedReferences();
@@ -49,13 +49,7 @@ public sealed class CleanEditPostgresTests : IDisposable
             new CleanEditChecker(new SilentDecoder(), references, NullLogger<CleanEditChecker>.Instance),
             new Lifetime(CancellationToken.None),
             NullLogger<CleanEditSweep>.Instance);
-        Assert.True(sweep.TryStart(TestUsers.OwnerId));
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (sweep.ProgressFor(TestUsers.OwnerId).Running)
-        {
-            Assert.True(DateTime.UtcNow < deadline, "the sweep did not finish");
-            await Task.Delay(10);
-        }
+        await CleanEditSweepTests.RunToEndAsync(sweep);
 
         Assert.Null(sweep.ProgressFor(TestUsers.OwnerId).StoppedReason);
         Assert.Equal(2, sweep.ProgressFor(TestUsers.OwnerId).Checked);
@@ -78,7 +72,6 @@ public sealed class CleanEditPostgresTests : IDisposable
         Assert.Equal(1, list.Counts["noReference"]);
         Assert.Equal(2, list.Eligible);
         Assert.Equal(local, Assert.Single(list.Items).SongId);
-        Assert.NotEqual(downloaded, list.Items[0].SongId);
     }
 
     private SongMetadata Song(string title)

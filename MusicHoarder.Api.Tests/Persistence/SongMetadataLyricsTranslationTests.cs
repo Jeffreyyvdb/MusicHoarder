@@ -45,8 +45,7 @@ public class SongMetadataLyricsTranslationTests
         song.MarkLyricsTranslationFailed(new string('x', 5000));
 
         Assert.Equal(LyricsTranslationStatus.Failed, song.LyricsTranslationStatus);
-        Assert.NotNull(song.LyricsTranslationError);
-        Assert.True(song.LyricsTranslationError!.Length < 5000);
+        Assert.Equal(1024, song.LyricsTranslationError!.Length);
     }
 
     [Fact]

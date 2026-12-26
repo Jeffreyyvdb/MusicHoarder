@@ -26,9 +26,6 @@
     onCheckedChange: (checked: boolean) => void;
     /** Defaults to the label. */
     ariaLabel?: string;
-    /** Custom leading content (a status dot, a tile). */
-    leading?: Snippet;
-    class?: string;
     /** The control's name in usage analytics, stamped by `scripts/usage/control-names.ts`. */
     'data-ui'?: string;
   };
@@ -41,8 +38,6 @@
     busy = false,
     onCheckedChange,
     ariaLabel,
-    leading,
-    class: className,
     'data-ui': controlName
   }: Props = $props();
 
@@ -58,13 +53,9 @@
     'relative grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center px-4 py-2 text-left select-none',
     sublabel ? 'min-h-14' : 'min-h-11',
     'after:bg-separator after:col-start-2 after:col-end-5 after:row-start-1 after:-mr-4 after:-mb-2 after:h-(--hairline) after:self-end last:after:hidden',
-    disabled || busy ? 'cursor-not-allowed' : 'cursor-pointer',
-    className
+    disabled || busy ? 'cursor-not-allowed' : 'cursor-pointer'
   )}
 >
-  {#if leading}
-    <span class="col-start-1 row-start-1 mr-3 flex items-center">{@render leading()}</span>
-  {/if}
   <span class="col-start-2 row-start-1 flex min-w-0 flex-col justify-center py-0.5">
     <span
       class={cn('text-body md:text-sm', disabled ? 'text-muted-foreground-dim' : 'text-foreground')}

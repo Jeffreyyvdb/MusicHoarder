@@ -9,7 +9,7 @@ public class DemoTenantQueryExtensionsTests
     [Fact]
     public async Task ExcludingDemoTenant_DropsDemoSongs_KeepsOwnerSongs()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Song(WellKnownUsers.OwnerId, "/owner/a.mp3"));
         db.Songs.Add(Song(WellKnownUsers.DemoId, "/demo/b.mp3"));
         await db.SaveChangesAsync();
@@ -23,7 +23,7 @@ public class DemoTenantQueryExtensionsTests
     [Fact]
     public async Task ExcludingDemoTenant_DropsDemoWishlistItems_KeepsOwnerItems()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.WishlistItems.Add(WishlistItem(WellKnownUsers.OwnerId, "owner-track"));
         db.WishlistItems.Add(WishlistItem(WellKnownUsers.DemoId, "demo-track"));
         await db.SaveChangesAsync();
@@ -37,7 +37,7 @@ public class DemoTenantQueryExtensionsTests
     [Fact]
     public async Task ExcludingDemoTenant_DropsDemoProviderAttempts_KeepsOwnerAttempts()
     {
-        await using var db = NewDb();
+        await using var db = NewContext();
         var ownerSong = Song(WellKnownUsers.OwnerId, "/owner/a.mp3");
         var demoSong = Song(WellKnownUsers.DemoId, "/demo/b.mp3");
         ownerSong.ProviderAttempts.Add(new SongProviderAttempt
@@ -61,16 +61,8 @@ public class DemoTenantQueryExtensionsTests
         Assert.Equal(ownerSong.Id, attempt.SongId);
     }
 
-    private static SongMetadata Song(Guid owner, string path) => new()
-    {
-        OwnerUserId = owner,
-        SourcePath = path,
-        FileName = System.IO.Path.GetFileName(path),
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-    };
+    private static SongMetadata Song(Guid owner, string path) =>
+        TestSongs.New(path, owner: owner, at: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
     private static WishlistItem WishlistItem(Guid owner, string trackId) => new()
     {
@@ -82,9 +74,4 @@ public class DemoTenantQueryExtensionsTests
         CreatedAtUtc = DateTime.UtcNow,
         UpdatedAtUtc = DateTime.UtcNow,
     };
-
-    private static MusicHoarderDbContext NewDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 }

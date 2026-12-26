@@ -60,7 +60,7 @@ internal static class RetryingJsonPost
                     return (body, attempt + 1);
 
                 // Never log the Authorization header; the URL/body here carry no secret.
-                logger.LogWarning("{What} failed: {Status} {Body}", what, (int)resp.StatusCode, Truncate(body, 512));
+                logger.LogWarning("{What} failed: {Status} {Body}", what, (int)resp.StatusCode, body.Truncate(512));
                 failureDetail = ExtractErrorMessage(body);
 
                 if (attempt < maxAttempts - 1 && IsRetryableStatus(resp.StatusCode))
@@ -127,8 +127,6 @@ internal static class RetryingJsonPost
 
     private static TimeSpan Cap(TimeSpan t) => t > MaxBackoff ? MaxBackoff : t;
 
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
-
     /// <summary>
     /// Pulls the human-readable reason out of an OpenAI-style error body (<c>{"error":{"message":"…"}}</c>),
     /// falling back to the raw body. Trimmed short — it ends up in an exception message that is
@@ -146,7 +144,7 @@ internal static class RetryingJsonPost
                 && err.TryGetProperty("message", out var msg)
                 && msg.GetString() is { Length: > 0 } text)
             {
-                return Truncate(text, 400);
+                return text.Truncate(400);
             }
         }
         catch (JsonException)
@@ -154,6 +152,6 @@ internal static class RetryingJsonPost
             // Not JSON (an HTML error page from a proxy, say) — fall through to the raw body.
         }
 
-        return Truncate(body.Trim(), 400);
+        return body.Trim().Truncate(400);
     }
 }

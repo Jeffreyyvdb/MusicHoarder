@@ -151,7 +151,6 @@
   // The stored LRCLIB lyrics and the AI transcription as documents (see now-playing-docs).
   const { lrclibDoc, aiDoc } = createNowPlayingLyricsDocs({ song: () => song, ai });
   $effect(() => lrclibDoc.syncToSong());
-  $effect(() => lrclibDoc.ensureLoaded());
   $effect(() => aiDoc.syncToSong());
   const viewerDoc = $derived(ai.showAiInViewer ? aiDoc : lrclibDoc);
 
@@ -588,7 +587,7 @@
   />
 {/snippet}
 
-<!-- Title (one line), the heart, "Artist — Album" as two links, then the Shared-by and AI chips.
+<!-- Title (one line), the heart, "Artist — Album" as two links, then the Shared-by badge.
      The links are one line of body text (a 20px inline box); an after: strip grows each to 44pt
      without moving anything, and the line's own padding (cancelled by a negative margin) keeps the
      strips inside its truncation clip. -->
@@ -632,7 +631,7 @@
 {/snippet}
 
 <!-- Lyrics · AirPlay (only where Safari reports a receiver) · Devices (signed in, not the demo) ·
-     Video (when watchable) · Info · Queue (while a queue is loaded here). While the music plays on
+     Video (always shown; it says why when there is none) · Info · Queue (while a queue is loaded here). While the music plays on
      another device, the line under the row says where, and opens the same picker. -->
 {#snippet bottomRow()}
   <div class="flex items-center justify-evenly" data-mh-rocker>
@@ -776,24 +775,22 @@
   </p>
 {/snippet}
 
-{#snippet tabLoading(label: string, channel: string)}
+{#snippet tabLoading(label: string)}
   <SheetStatusNotice
     kind="loading"
     message={label}
-    announceChannel={channel}
     class="flex-1 py-0"
     spinnerClass="motion-reduce:animate-none"
   />
 {/snippet}
 
-{#snippet tabError(message: string, retry: () => void, info: LazyOverlayErrorInfo, channel: string)}
+{#snippet tabError(message: string, retry: () => void, info: LazyOverlayErrorInfo)}
   <LoadErrorState
     variant="empty"
     title={info.updateReady ? 'MusicHoarder was updated' : message}
     detail={info.updateReady ? 'Refresh to keep going.' : null}
     retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
     onRetry={info.updateReady ? info.reload : retry}
-    announceChannel={channel}
     class="flex-1 justify-center py-8"
   />
 {/snippet}
@@ -849,10 +846,10 @@
       />
     {/snippet}
     {#snippet fallback()}
-      {@render tabLoading('Loading lyrics…', 'track-panel-lyrics-loading')}
+      {@render tabLoading('Loading lyrics…')}
     {/snippet}
     {#snippet error(retry, info)}
-      {@render tabError('Couldn’t load lyrics.', retry, info, 'track-panel-lyrics-error')}
+      {@render tabError('Couldn’t load lyrics.', retry, info)}
     {/snippet}
   </LazyOverlay>
   <LazyOverlay
@@ -886,10 +883,10 @@
       </div>
     {/snippet}
     {#snippet fallback()}
-      {@render tabLoading('Loading video…', 'track-panel-video-loading')}
+      {@render tabLoading('Loading video…')}
     {/snippet}
     {#snippet error(retry, info)}
-      {@render tabError('Couldn’t load video player.', retry, info, 'track-panel-video-error')}
+      {@render tabError('Couldn’t load video player.', retry, info)}
     {/snippet}
   </LazyOverlay>
   <LazyOverlay
@@ -902,10 +899,10 @@
       <NowPlayingQueueView wide={wide.current} />
     {/snippet}
     {#snippet fallback()}
-      {@render tabLoading('Loading queue…', 'track-panel-queue-loading')}
+      {@render tabLoading('Loading queue…')}
     {/snippet}
     {#snippet error(retry, info)}
-      {@render tabError('Couldn’t load queue.', retry, info, 'track-panel-queue-error')}
+      {@render tabError('Couldn’t load queue.', retry, info)}
     {/snippet}
   </LazyOverlay>
   <div class={cn('flex min-h-0 flex-1 flex-col', content !== 'info' && 'hidden')}>
@@ -936,10 +933,10 @@
         />
       {/snippet}
       {#snippet fallback()}
-        {@render tabLoading('Loading song info…', 'track-panel-info-loading')}
+        {@render tabLoading('Loading song info…')}
       {/snippet}
       {#snippet error(retry, info)}
-        {@render tabError('Couldn’t load song info.', retry, info, 'track-panel-info-error')}
+        {@render tabError('Couldn’t load song info.', retry, info)}
       {/snippet}
     </LazyOverlay>
   </div>

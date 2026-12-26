@@ -30,7 +30,7 @@ public static class WebAuthnEndpoints
     {
         var group = app.MapGroup("/api/auth/webauthn").WithTags("WebAuthn");
 
-        // --- Registration (owner-only) ---------------------------------------------------------
+        // --- Registration and management (any non-demo account) --------------------------------
 
         group.MapPost("/register/begin", async (
                 HttpContext ctx,

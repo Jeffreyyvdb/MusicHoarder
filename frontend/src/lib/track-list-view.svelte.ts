@@ -1,6 +1,5 @@
 import { untrack } from 'svelte';
 import {
-  albumKeyForSong,
   hasMusicVideo,
   isAddedByLink,
   isLocalFile,
@@ -60,7 +59,7 @@ export const SORT_KEYS: readonly SortKey[] = [
   'dur'
 ];
 
-/** Menu labels (sentence case, shared with the Android Sort menu). */
+/** Menu labels (sentence case). */
 export const SORT_MENU_LABELS: Record<SortKey, string> = {
   added: 'Date added',
   liked: 'Date liked',
@@ -169,7 +168,7 @@ export function isTrackListSong(
 }
 
 /**
- * The compact tap rule, shared by both clients: a row that is not the loaded song plays the list
+ * The compact tap rule: a row that is not the loaded song plays the list
  * it sits in, starting from it; the loaded row opens Now Playing instead (resuming it if paused).
  * A tap never pauses and never restarts — the two things a tap on a song you are listening to
  * must not do.
@@ -220,7 +219,7 @@ export const CHIP_KEYS: readonly ChipKey[] = [
  * ("MusicHoarder Liked" became "Favourites"). The heart has one name everywhere — the Overview's
  * Favourites row, "Add to / Remove from favourites" in the row menu and on the heart — while
  * "Spotify liked" keeps Spotify's own word for its Liked Songs. The ids — and so every `?f=` link —
- * are unchanged; the Android client's CHIP_LABELS mirrors these words.
+ * are unchanged.
  */
 export const CHIP_LABELS: Record<ChipKey, string> = {
   'spotify-liked': 'Spotify liked',
@@ -289,14 +288,6 @@ function applyChips(
   if (keys.length === 0 || songs.length === 0) return songs;
   const active = [...new Set(keys)].map((key) => predicates[key]);
   return songs.filter((song) => active.every((predicate) => predicate(song)));
-}
-
-function sameChips(a: readonly ChipKey[], b: readonly ChipKey[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 /**
@@ -400,7 +391,7 @@ export type TrackListView = ReturnType<typeof createTrackListView>;
  * and the sortable column headers — but they read and write one set of filters.
  * Keeping that state here (rather than as `$bindable` props) is what lets the
  * toolbar read *derived* values like `sorted.length` and `stats`, and what keeps
- * `toggleSpotifyOnly`'s sort coupling in the same module as `initialSortKey`.
+ * `toggleChip`'s sort coupling in the same module as `initialSortKey`.
  *
  * Deliberately store-free: this is view state, not playback. Callers own the
  * player side effects (Play / Shuffle), which keeps the module unit-testable
@@ -482,44 +473,16 @@ export function createTrackListView(opts: {
     (key) => key !== 'downloaded'
   );
 
-  let cachedCountsSongs: ApiSong[] | null = null;
-  let cachedCountsQuery = '';
-  let cachedCountsChips: readonly ChipKey[] = [];
-  let cachedCountsValue: Record<ChipKey, number> | null = null;
-
-  let cachedDownloadedSongs: ApiSong[] | null = null;
-  let cachedDownloadedQuery = '';
-  let cachedDownloadedChips: readonly ChipKey[] = [];
-  let cachedDownloadedCount: number | null = null;
-
   /**
    * Per-chip counts for the seven non-download chips computed in one shared pass over `filtered`:
    * every active chip reports `filtered.length` (excluding itself and re-applying is a no-op), and
-   * every inactive chip is counted against `filtered` once. Memoized on `(songs, searchQuery, chips)`
-   * in addition to `$derived.by` so non-browser runtimes (e.g. SSR/Node tests where `$derived.by`
-   * does not memoize outside a render context) also compute counts once. The `downloaded` chip is
-   * isolated into its own `$derived.by` below so static chip counts stay memoized even when
-   * `opts.isDownloaded` is provided.
+   * every inactive chip is counted against `filtered` once. The `downloaded` chip is isolated into
+   * its own `$derived.by` below so static chip counts stay memoized even when `opts.isDownloaded`
+   * is provided.
    */
-  const countsMemoizable = opts.likedAtOf === undefined;
   const chipCounts = $derived.by((): Record<ChipKey, number> => {
-    const currentSongs = songs;
-    const currentQuery = searchQuery;
-    const currentChips = chips;
-    const canUseCache =
-      countsMemoizable && !(opts.isDownloaded !== undefined && currentChips.includes('downloaded'));
-    if (
-      canUseCache &&
-      cachedCountsValue !== null &&
-      cachedCountsSongs === currentSongs &&
-      cachedCountsQuery === currentQuery &&
-      sameChips(cachedCountsChips, currentChips)
-    ) {
-      return cachedCountsValue;
-    }
-
     const currentFiltered = filtered;
-    const active = new Set(currentChips);
+    const active = new Set(chips);
     const counts: Record<ChipKey, number> = {
       'spotify-liked': 0,
       'mh-liked': 0,
@@ -546,44 +509,19 @@ export function createTrackListView(opts: {
         }
       }
     }
-
-    cachedCountsSongs = currentSongs;
-    cachedCountsQuery = currentQuery;
-    cachedCountsChips = [...currentChips];
-    cachedCountsValue = counts;
     return counts;
   });
 
-  const downloadedCountMemoizable = opts.isDownloaded === undefined;
+  // Kept apart from chipCounts so a live isDownloaded change does not re-run the other predicates.
   const downloadedChipCount = $derived.by((): number => {
-    const currentSongs = songs;
-    const currentQuery = searchQuery;
-    const currentChips = chips;
-    if (
-      downloadedCountMemoizable &&
-      cachedDownloadedCount !== null &&
-      cachedDownloadedSongs === currentSongs &&
-      cachedDownloadedQuery === currentQuery &&
-      sameChips(cachedDownloadedChips, currentChips)
-    ) {
-      return cachedDownloadedCount;
-    }
-
     const currentFiltered = filtered;
+    if (chips.includes('downloaded')) return currentFiltered.length;
+    if (currentFiltered.length === 0) return 0;
+    const predicate = predicates.downloaded;
     let count = 0;
-    if (currentChips.includes('downloaded')) {
-      count = currentFiltered.length;
-    } else if (currentFiltered.length > 0) {
-      const predicate = predicates.downloaded;
-      for (const song of currentFiltered) {
-        if (predicate(song)) count += 1;
-      }
+    for (const song of currentFiltered) {
+      if (predicate(song)) count += 1;
     }
-
-    cachedDownloadedSongs = currentSongs;
-    cachedDownloadedQuery = currentQuery;
-    cachedDownloadedChips = [...currentChips];
-    cachedDownloadedCount = count;
     return count;
   });
 
@@ -617,7 +555,7 @@ export function createTrackListView(opts: {
       return cachedSortedAll;
     }
 
-    // null = "not known for this track" (only Match today); those always sort last.
+    // null = "not known for this track" (Match and Bitrate return null); those always sort last.
     const pick = (s: ApiSong): string | number | null => {
       switch (key) {
         case 'title':
@@ -713,9 +651,6 @@ export function createTrackListView(opts: {
     get stats() {
       return stats;
     },
-    get albumCount() {
-      return new Set(songs.map((s) => albumKeyForSong(s))).size;
-    },
     get hasFilters() {
       return chips.length > 0;
     },
@@ -739,8 +674,7 @@ export function createTrackListView(opts: {
 
     /**
      * The Spotify Liked chip carries its own order: newest save first, matching how the tracks appear
-     * in Spotify itself. Releasing it restores the list's normal ordering rather than leaving the user
-     * on a sort key nothing else can reach.
+     * in Spotify itself. Releasing it restores the list's normal ordering.
      */
     toggleChip(key: ChipKey) {
       const next = chips.includes(key)

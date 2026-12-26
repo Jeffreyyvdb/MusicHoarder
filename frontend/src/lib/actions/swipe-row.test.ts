@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeElement, stubSwipeDom } from '#lib/testing/swipe-dom.ts';
 import { swipeRow, type SwipeRowParams } from './swipe-row';
 
 /**
@@ -7,36 +8,13 @@ import { swipeRow, type SwipeRowParams } from './swipe-row';
  * iOS may turn into a scroll, which is what ended a swipe halfway before.
  */
 
-const WIDTH = 400;
-
-class FakeElement extends EventTarget {
-  style: Record<string, string> = {};
-  dataset: Record<string, string> = {};
-  children: FakeElement[] = [];
-  innerHTML = '';
-  setAttribute() {}
-  append(child: FakeElement) {
-    this.children.push(child);
-  }
-  prepend(child: FakeElement) {
-    this.children.unshift(child);
-  }
-  getBoundingClientRect() {
-    return { width: WIDTH };
-  }
-}
-
 let row: FakeElement;
 let label: FakeElement;
 let onswipe: ReturnType<typeof vi.fn<() => void>>;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('HTMLElement', FakeElement);
-  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
-  vi.stubGlobal('getComputedStyle', () => ({ position: 'relative' }));
-  vi.stubGlobal('navigator', { vibrate: vi.fn() });
-  vi.stubGlobal('document', { createElement: () => new FakeElement() });
+  stubSwipeDom();
   row = new FakeElement();
   label = new FakeElement();
   row.append(label);

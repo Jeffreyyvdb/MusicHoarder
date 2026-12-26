@@ -108,10 +108,6 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
         collections = []
     }
 
-    public var readyBytes: Int64 {
-        songs.values.reduce(0) { $0 + ($1.state == .ready ? $1.bytes : 0) }
-    }
-
     public var waiting: [DownloadSong] {
         songs.values.filter { $0.state == .waiting }.sorted { $0.id < $1.id }
     }

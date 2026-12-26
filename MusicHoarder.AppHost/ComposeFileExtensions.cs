@@ -54,8 +54,7 @@ internal static class ComposeFileExtensions
     /// <summary>
     /// musichoarder.app shape: deployed as a Docker Stack (Swarm) under Dokploy — overlay networks,
     /// swarm <c>deploy:</c>/<c>update_config</c> rollout, no <c>pull_policy</c>/top-level <c>restart</c>,
-    /// host-bind music library + demo media. This is the body that shipped before the target seam, kept
-    /// verbatim so the generated prod compose is byte-for-byte unchanged.
+    /// host-bind music library + demo media.
     /// </summary>
     private static void ConfigureForSwarm(this ComposeFile file)
     {
@@ -166,8 +165,7 @@ internal static class ComposeFileExtensions
         // rejects ("depends_on must be a list"). Swarm ignores depends_on conditions regardless, and
         // startup ordering is already tolerated at runtime (the API retries Postgres via Npgsql; the
         // frontend's /api/health probe is independent of the API), so drop it for the published
-        // compose. (The build-from-source root docker-compose.yml keeps its own healthy-gated
-        // depends_on — this only affects the Aspire/Dokploy stack.)
+        // compose.
         api.DependsOn.Clear();
         frontend.DependsOn.Clear();
     }
@@ -440,7 +438,7 @@ internal static class ComposeFileExtensions
     }
 
     /// <summary>
-    /// Provider/feature env that both deploy shapes share: the QualityGrading + LyricsTranscription
+    /// Provider/feature env that all deploy shapes share: the QualityGrading + LyricsTranscription
     /// endpoints default to compose <c>${VAR:-default}</c> fallbacks (the deploy env may leave them
     /// unset). Encoding them here keeps every generated compose faithful so none drifts back to a bare
     /// <c>${...}</c> with no fallback — the failure that once shipped AI lyrics transcription invisible.
@@ -580,7 +578,7 @@ internal static class ComposeFileExtensions
 
     /// <summary>
     /// Swarm update for a single-instance service — one that must never run two copies at once
-    /// (Postgres' single data volume, or the API with its in-process singleton pipeline).
+    /// (Postgres and the sidecar).
     /// <c>stop-first</c> tears down the old task before the new one starts, so they never overlap, at
     /// the cost of a brief gap on redeploy.
     /// </summary>
@@ -741,7 +739,7 @@ internal static class ComposeFileExtensions
     }
 
     /// <summary>
-    /// Wires the owner-only wishlist downloader for prod. Everything defaults OFF/empty so adding this
+    /// Wires the owner-only wishlist downloader. Everything defaults OFF/empty so adding this
     /// is inert until the deploy env opts in (set <c>ENABLE_WISHLIST_DOWNLOADS=true</c> in Dokploy):
     /// <list type="bullet">
     /// <item><c>DownloadDirectory</c> is a managed named volume (the source mount is read-only), indexed

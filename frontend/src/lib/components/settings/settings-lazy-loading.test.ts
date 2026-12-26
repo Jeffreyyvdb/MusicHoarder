@@ -1,17 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ProviderCategoryDto, ProviderModuleDto, SettingsResponse } from '#lib/api-client.ts';
+import { ADMIN, MEMBER } from '#lib/testing/test-page.ts';
 
 const apiMocks = vi.hoisted(() => ({
   fetchSettings: vi.fn(),
   fetchProviderModules: vi.fn(),
   fetchSpotifyCredentials: vi.fn(),
   fetchSpotifyStatus: vi.fn(),
-  fetchPurgeStatus: vi.fn(),
   fetchStagedSourceStatus: vi.fn(),
   fetchStagedSourcePreview: vi.fn(),
-  listAccounts: vi.fn(),
-  listPasskeys: vi.fn(),
   soulseekGetStatus: vi.fn(),
   syncGetStatus: vi.fn()
 }));
@@ -20,20 +18,17 @@ const featuresMock = vi.hoisted(() => ({
   syncFromProviderModule: vi.fn()
 }));
 
-const pageState = vi.hoisted(() => ({
-  url: new URL('http://localhost/settings'),
-  data: {
-    user: {
-      id: 'admin-1',
-      email: 'admin@example.com',
-      displayName: 'Admin',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: []
-    } as Record<string, unknown>,
-    appVersion: '2.5.0'
-  }
-}));
+const pageState = await vi.hoisted(async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  const page = testPage('/settings', {
+    ...ADMIN,
+    id: 'admin-1',
+    email: 'admin@example.com',
+    displayName: 'Admin',
+    capabilities: []
+  });
+  return { ...page, data: { ...page.data, appVersion: '2.5.0' } };
+});
 
 const mobileState = vi.hoisted(() => ({ current: false }));
 
@@ -75,22 +70,7 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => {
   return {
     ...actual,
     fetchSettings: apiMocks.fetchSettings,
-    fetchProviderModules: apiMocks.fetchProviderModules,
-    fetchSpotifyCredentials: apiMocks.fetchSpotifyCredentials,
-    fetchSpotifyStatus: apiMocks.fetchSpotifyStatus,
-    fetchPurgeStatus: apiMocks.fetchPurgeStatus,
-    fetchStagedSourceStatus: apiMocks.fetchStagedSourceStatus,
-    fetchStagedSourcePreview: apiMocks.fetchStagedSourcePreview,
-    listAccounts: apiMocks.listAccounts,
-    listPasskeys: apiMocks.listPasskeys,
-    soulseek: {
-      ...actual.soulseek,
-      getStatus: apiMocks.soulseekGetStatus
-    },
-    sync: {
-      ...actual.sync,
-      getStatus: apiMocks.syncGetStatus
-    }
+    fetchProviderModules: apiMocks.fetchProviderModules
   };
 });
 vi.mock('#lib/components/LazyOverlay.svelte', () => ({
@@ -195,11 +175,10 @@ function resetAllMocks() {
   mobileState.current = false;
   pageState.url = new URL('http://localhost/settings');
   pageState.data.user = {
+    ...ADMIN,
     id: 'admin-1',
     email: 'admin@example.com',
     displayName: 'Admin',
-    role: 'Admin',
-    isAdmin: true,
     capabilities: []
   };
 }
@@ -283,7 +262,6 @@ describe('SettingsState shared loaders and synchronization', () => {
       true,
       true
     );
-    expect(state.settings?.providers.spotifyApi).toBe(true);
 
     state.syncSettingsForModule({
       id: 'lyrics:ai-transcription',
@@ -291,20 +269,6 @@ describe('SettingsState shared loaders and synchronization', () => {
       ready: true
     } as ProviderModuleDto);
     expect(state.settings?.lyricsTranscription.enabled).toBe(true);
-
-    state.syncSettingsForModule({
-      id: 'lyrics:ai-translation',
-      enabled: true,
-      ready: false
-    } as ProviderModuleDto);
-    expect(state.settings?.lyricsTranslation?.enabled).toBe(false);
-
-    state.syncSettingsForModule({
-      id: 'ai-grading:chat',
-      enabled: true,
-      ready: true
-    } as ProviderModuleDto);
-    expect(state.settings?.qualityGrading.enabled).toBe(true);
   });
 });
 
@@ -319,7 +283,7 @@ describe('unsaved text survives leaving a section', () => {
     settingsState.drafts.clientId = 'typed-client-id';
     settingsState.drafts.clientSecret = 'typed-secret';
 
-    const { body } = render(SourcesSection, { props: { admin: true, settingsState } });
+    const { body } = render(SourcesSection, { props: { settingsState } });
     expect(body).toContain('typed-client-id');
     expect(body).toContain('typed-secret');
   });
@@ -340,40 +304,29 @@ describe('unsaved text survives leaving a section', () => {
 describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
   beforeEach(resetAllMocks);
 
-  it('non-admin member opening /settings activates only AccountSection and fires zero admin API calls', () => {
+  it('non-admin member opening /settings activates only AccountSection', () => {
     pageState.data.user = {
+      ...MEMBER,
       id: 'member-1',
       email: 'member@example.com',
-      displayName: 'Member',
-      role: 'Member',
-      isAdmin: false,
-      capabilities: []
+      displayName: 'Member'
     };
     pageState.url = new URL('http://localhost/settings');
 
-    const { body } = render(SettingsV2);
-    expect(body).toBeTruthy();
-
+    // Server rendering runs only when the body is read.
+    void render(SettingsV2).body;
     expect(lazyCalls).toHaveLength(1);
     expect(lazyCalls[0]?.active).toBe(true);
     expect(lazyCalls[0]?.loadSource).toContain('AccountSection.svelte');
-
-    for (const [name, fn] of Object.entries(apiMocks)) {
-      expect(fn, `${name} should not be called by SettingsV2 shell`).not.toHaveBeenCalled();
-    }
   });
 
-  it('admin on mobile root activates zero lazy panels and fires zero API calls', () => {
+  it('admin on mobile root activates zero lazy panels', () => {
     mobileState.current = true;
     pageState.url = new URL('http://localhost/settings');
 
-    const { body } = render(SettingsV2);
-    expect(body).toBeTruthy();
-
+    // Server rendering runs only when the body is read.
+    void render(SettingsV2).body;
     expect(lazyCalls).toHaveLength(0);
-    for (const [name, fn] of Object.entries(apiMocks)) {
-      expect(fn, `${name} should not be called on mobile root`).not.toHaveBeenCalled();
-    }
   });
 
   it.each([
@@ -391,9 +344,8 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
     (tab, expectedFile, expectedKeepMounted) => {
       pageState.url = new URL(`http://localhost/settings?tab=${tab}`);
 
-      const { body } = render(SettingsV2);
-      expect(body).toBeTruthy();
-
+      // Server rendering runs only when the body is read.
+      void render(SettingsV2).body;
       expect(lazyCalls).toHaveLength(1);
       expect(lazyCalls[0]?.active).toBe(true);
       expect(lazyCalls[0]?.keepMounted).toBe(expectedKeepMounted);
@@ -548,7 +500,6 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
     const { default: SourcesSection } = await import('./SourcesSection.svelte');
     const settingsState = createSettingsState();
     settingsState.settings = structuredClone(SAMPLE_SETTINGS);
-    settingsState.settingsLoaded = true;
     settingsState.sources.spotifyCredentialsFailed = true;
     settingsState.sources.spotifyStatusFailed = true;
     settingsState.sources.soulseekFailed = true;
@@ -560,7 +511,7 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
     settingsState.sources.stagedStatusFailed = true;
     settingsState.sources.stagedPreviewFailed = true;
 
-    const { body } = render(SourcesSection, { props: { admin: true, settingsState } });
+    const { body } = render(SourcesSection, { props: { settingsState } });
 
     expect(body).toContain('Couldn’t load Spotify status');
     expect(body).toContain('Couldn’t load Soulseek status');

@@ -17,7 +17,7 @@ public class AutomaticUpgradeSweepTests
     [Fact]
     public async Task Sweep_QueuesOnlyEligibleLossyBuiltSongs()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var wanted = Song(1, ".opus");                                   // lossy + Done → eligible
         db.Songs.AddRange(
             wanted,
@@ -43,7 +43,7 @@ public class AutomaticUpgradeSweepTests
     [Fact]
     public async Task Sweep_RespectsActiveRequestAndCooldown()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(Song(1, ".opus"), Song(2, ".opus"), Song(3, ".opus"));
         // #1 has an in-flight request; #2 failed recently (inside cooldown); #3 failed long ago.
         db.UpgradeRequests.AddRange(
@@ -65,7 +65,7 @@ public class AutomaticUpgradeSweepTests
     [Fact]
     public async Task Sweep_DeferredRequestBlocksOnlyForShortWindow()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(Song(1, ".opus"), Song(2, ".opus"), Song(3, ".opus"));
         db.UpgradeRequests.AddRange(
             Request(1, songId: 1, UpgradeRequestStatus.Deferred, updatedHoursAgo: 2),   // provider was down; still inside the 6h window
@@ -83,7 +83,7 @@ public class AutomaticUpgradeSweepTests
     [Fact]
     public async Task Sweep_PrioritisesSongsDeliveredByAFallbackProvider()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(Song(1, ".opus"), Song(2, ".opus"), Song(50, ".opus"));
         // Song 50 was fetched by yt-dlp because spotiflac was unreachable at the time.
         db.WishlistItems.Add(new WishlistItem
@@ -110,7 +110,7 @@ public class AutomaticUpgradeSweepTests
     [Fact]
     public async Task Sweep_NoOpWhenDisabled()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, ".opus"));
         await db.SaveChangesAsync();
 
@@ -123,7 +123,7 @@ public class AutomaticUpgradeSweepTests
     [Fact]
     public async Task Sweep_NoOpWhenNoUpgradeProviderConfigured()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, ".opus"));
         await db.SaveChangesAsync();
 
@@ -206,10 +206,6 @@ public class AutomaticUpgradeSweepTests
             UpdatedAtUtc = updated,
         };
     }
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private sealed class FakeUpgradeProvider(
         string name, bool configured, bool requiresStreamingIdentity = false) : IUpgradeProvider

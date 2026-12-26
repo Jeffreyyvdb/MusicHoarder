@@ -2,19 +2,9 @@ import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { DedupQueueController } from './dedup-queue.svelte';
 
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('DedupQueueController', () => {
   it('runs the initial load effect and reports oncount (null while loading, then total)', async () => {
-    const req = deferred();
+    const req: PromiseWithResolvers<void> = Promise.withResolvers();
     const oncount = vi.fn();
     let count = $state(0);
 
@@ -83,7 +73,6 @@ describe('DedupQueueController', () => {
       await vi.waitFor(() => expect(controller.loading).toBe(false));
       flushSync();
 
-      expect(controller.hasLoaded).toBe(false);
       expect(controller.error).toBe('Network down');
       expect(controller.refreshError).toBeNull();
       expect(oncount).toHaveBeenLastCalledWith(null);
@@ -91,7 +80,6 @@ describe('DedupQueueController', () => {
 
       await controller.retry();
       flushSync();
-      expect(controller.hasLoaded).toBe(true);
       expect(controller.loading).toBe(false);
       expect(controller.error).toBeNull();
       expect(oncount).toHaveBeenLastCalledWith(4);
@@ -102,8 +90,8 @@ describe('DedupQueueController', () => {
 
   it('records refreshError on refresh failure without flashing loading, setting error, or clearing oncount', async () => {
     const oncount = vi.fn();
-    const quietReq = deferred<() => void>();
-    const retryReq = deferred<() => void>();
+    const quietReq = Promise.withResolvers<() => void>();
+    const retryReq = Promise.withResolvers<() => void>();
     const fetcher = vi
       .fn<() => Promise<() => void>>()
       .mockResolvedValueOnce(() => {})
@@ -161,8 +149,8 @@ describe('DedupQueueController', () => {
 
   it('ignores stale overlapping refresh completions and rejections', async () => {
     const applied: string[] = [];
-    const staleReq = deferred<() => void>();
-    const freshReq = deferred<() => void>();
+    const staleReq = Promise.withResolvers<() => void>();
+    const freshReq = Promise.withResolvers<() => void>();
     const fetcher = vi
       .fn<() => Promise<() => void>>()
       .mockResolvedValueOnce(() => {})
@@ -205,7 +193,7 @@ describe('DedupQueueController', () => {
 
   it('serializes run() calls, forwards focusOpts, increments historyVersion, and restores focus', async () => {
     const fetcher = vi.fn<() => Promise<() => void>>().mockResolvedValue(() => {});
-    const firstAction = deferred();
+    const firstAction: PromiseWithResolvers<void> = Promise.withResolvers();
     const secondAction = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
     let controller!: InstanceType<typeof DedupQueueController>;

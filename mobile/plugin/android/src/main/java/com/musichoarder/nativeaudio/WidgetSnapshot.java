@@ -16,7 +16,7 @@ import org.json.JSONObject;
 final class WidgetSnapshot {
 
     static final int VERSION = 1;
-    static final int MAX_SHELF = 8;
+    static final int MAX_SHELF = 4;
 
     private WidgetSnapshot() {}
 
@@ -177,18 +177,6 @@ final class WidgetSnapshot {
             this.subtitle = subtitle;
             this.art = art;
             this.path = path;
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            if (!(other instanceof ShelfItem)) return false;
-            ShelfItem o = (ShelfItem) other;
-            return id.equals(o.id) && title.equals(o.title) && subtitle.equals(o.subtitle) && Objects.equals(art, o.art) && path.equals(o.path);
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(id, title, subtitle, art, path);
         }
     }
 

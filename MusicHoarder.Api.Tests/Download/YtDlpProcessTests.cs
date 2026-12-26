@@ -11,10 +11,10 @@ namespace MusicHoarder.Api.Tests.Download;
 public class YtDlpProcessTests
 {
     /// <summary>A stand-in for a yt-dlp that never returns.</summary>
-    private static ProcessStartInfo SleepForever() =>
+    private static ProcessStartInfo Shell(string command) =>
         new("/bin/sh")
         {
-            ArgumentList = { "-c", "sleep 300" },
+            ArgumentList = { "-c", command },
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -28,14 +28,7 @@ public class YtDlpProcessTests
         // be able to finish on its own: under a loaded test run the deadline's timer can fire
         // seconds late, and a child that exits first makes the run look like it never timed out.
         var pidFile = Path.Combine(Path.GetTempPath(), $"ytdlp-kill-{Guid.NewGuid():N}");
-        var psi = new ProcessStartInfo("/bin/sh")
-        {
-            ArgumentList = { "-c", $"echo $$ > '{pidFile}'; exec sleep 300" },
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
+        var psi = Shell($"echo $$ > '{pidFile}'; exec sleep 300");
 
         try
         {
@@ -60,7 +53,7 @@ public class YtDlpProcessTests
     }
 
     /// <summary>Alive and not a zombie waiting to be reaped.</summary>
-    private static bool IsRunning(int pid)
+    internal static bool IsRunning(int pid)
     {
         try
         {
@@ -82,6 +75,6 @@ public class YtDlpProcessTests
         using var cts = new CancellationTokenSource(200);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => YtDlpProcess.RunAsync(SleepForever(), TimeSpan.FromMinutes(5), cts.Token));
+            () => YtDlpProcess.RunAsync(Shell("sleep 300"), TimeSpan.FromMinutes(5), cts.Token));
     }
 }

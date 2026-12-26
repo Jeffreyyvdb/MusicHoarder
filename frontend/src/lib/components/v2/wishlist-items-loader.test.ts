@@ -3,18 +3,9 @@ import type { WishlistItem, WishlistItemsResponse } from '#lib/api-client.ts';
 import {
   createWishlistItemsLoader,
   WISHLIST_PAGE_SIZE,
+  type WishlistItemsLoaderDeps,
   type WishlistPageSource
 } from './wishlist-items-loader.ts';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function makeItem(id: number, status: WishlistItem['status'] = 'Pending'): WishlistItem {
   return {
@@ -44,75 +35,110 @@ function makePage(
   };
 }
 
+function createHarness<TFilter extends string>(
+  options: {
+    filter?: TFilter;
+    admin?: boolean;
+    items?: WishlistItem[];
+    total?: number;
+    albumFillItems?: WishlistItem[];
+    albumFillTotal?: number;
+    fetchPage?: WishlistItemsLoaderDeps<TFilter>['fetchPage'];
+  } = {}
+) {
+  const state = {
+    filter: (options.filter ?? 'All') as TFilter,
+    admin: options.admin ?? false,
+    loading: false,
+    loadingHistory: [] as boolean[],
+    error: null as string | null,
+    errorIsPermission: false,
+    items: options.items ?? [],
+    total: options.total ?? options.items?.length ?? 0,
+    albumFillItems: options.albumFillItems ?? [],
+    albumFillTotal: options.albumFillTotal ?? 0,
+    failedCount: 0,
+    loadingMore: { user: false, albumfill: false } as Record<WishlistPageSource, boolean>,
+    loadMoreError: { user: null, albumfill: null } as Record<WishlistPageSource, string | null>
+  };
+
+  const fetchPage = vi.fn(options.fetchPage ?? (async () => makePage(state.items, state.total)));
+  const onErrorAnnounce = vi.fn();
+
+  const loader = createWishlistItemsLoader<TFilter>({
+    getFilter: () => state.filter,
+    isAdmin: () => state.admin,
+    getItems: () => state.items,
+    getTotal: () => state.total,
+    getAlbumFillItems: () => state.albumFillItems,
+    getAlbumFillTotal: () => state.albumFillTotal,
+    fetchPage,
+    hasRequestsInFlight: () => false,
+    isPermissionError: () => false,
+    onLoadingChange: (next) => {
+      state.loading = next;
+      state.loadingHistory.push(next);
+    },
+    onErrorChange: (nextError, isPerm) => {
+      state.error = nextError;
+      state.errorIsPermission = isPerm;
+    },
+    onLoadingMoreChange: (source, next) => {
+      state.loadingMore[source] = next;
+    },
+    onLoadMoreErrorChange: (source, next) => {
+      state.loadMoreError[source] = next;
+    },
+    onSuccess: (res) => {
+      state.items = res.items;
+      state.total = res.total;
+      state.failedCount = res.failedCount;
+      state.albumFillItems = res.albumFillItems;
+      state.albumFillTotal = res.albumFillTotal;
+    },
+    onAppendPage: (source, nextItems, nextTotal, nextFailedCount) => {
+      if (source === 'user') {
+        state.items = nextItems;
+        state.total = nextTotal;
+        if (nextFailedCount != null) state.failedCount = nextFailedCount;
+      } else {
+        state.albumFillItems = nextItems;
+        state.albumFillTotal = nextTotal;
+      }
+    },
+    onErrorAnnounce
+  });
+
+  return { state, loader, fetchPage, onErrorAnnounce };
+}
+
 describe('createWishlistItemsLoader', () => {
   it('aborts an earlier filter load and ignores its late response', async () => {
     type Filter = 'All' | 'Pending' | 'Failed';
-    let filter: Filter = 'Pending';
-    let loading = false;
-    let error: string | null = null;
-    let errorIsPermission = false;
-    let items: WishlistItem[] = [];
-    let total = 0;
-    let albumFillItems: WishlistItem[] = [];
-    let albumFillTotal = 0;
-
-    const firstUser = deferred<WishlistItemsResponse>();
-    const firstFill = deferred<WishlistItemsResponse>();
-    const secondUser = deferred<WishlistItemsResponse>();
-    const secondFill = deferred<WishlistItemsResponse>();
+    const firstUser = Promise.withResolvers<WishlistItemsResponse>();
+    const firstFill = Promise.withResolvers<WishlistItemsResponse>();
+    const secondUser = Promise.withResolvers<WishlistItemsResponse>();
+    const secondFill = Promise.withResolvers<WishlistItemsResponse>();
     const signals: AbortSignal[] = [];
 
-    const fetchPage = vi.fn(
-      (
-        status: WishlistItem['status'] | undefined,
-        _offset: number,
-        _limit: number,
-        source: 'user' | 'albumfill' | 'all',
-        signal: AbortSignal
-      ) => {
+    const { state, loader } = createHarness<Filter>({
+      filter: 'Pending',
+      admin: true,
+      fetchPage: (status, _offset, _limit, source, signal) => {
         signals.push(signal);
         if (status === 'Pending') {
           return source === 'user' ? firstUser.promise : firstFill.promise;
         }
         return source === 'user' ? secondUser.promise : secondFill.promise;
       }
-    );
-
-    const loader = createWishlistItemsLoader<Filter>({
-      getFilter: () => filter,
-      isAdmin: () => true,
-      getItems: () => items,
-      getTotal: () => total,
-      getAlbumFillItems: () => albumFillItems,
-      getAlbumFillTotal: () => albumFillTotal,
-      fetchPage,
-      hasRequestsInFlight: () => false,
-      isPermissionError: () => false,
-      onLoadingChange: (next) => {
-        loading = next;
-      },
-      onErrorChange: (nextError, isPerm) => {
-        error = nextError;
-        errorIsPermission = isPerm;
-      },
-      onLoadingMoreChange: vi.fn(),
-      onLoadMoreErrorChange: vi.fn(),
-      onSuccess: (res) => {
-        items = res.items;
-        total = res.total;
-        albumFillItems = res.albumFillItems;
-        albumFillTotal = res.albumFillTotal;
-      },
-      onAppendPage: vi.fn(),
-      onErrorAnnounce: vi.fn()
     });
 
     const firstLoad = loader.loadItems(false, true);
-    expect(loading).toBe(true);
+    expect(state.loading).toBe(true);
     expect(signals).toHaveLength(2);
     expect(signals[0].aborted).toBe(false);
 
-    filter = 'Failed';
+    state.filter = 'Failed';
     const secondLoad = loader.loadItems(false, true);
     expect(signals[0].aborted).toBe(true);
     expect(signals[1].aborted).toBe(true);
@@ -123,120 +149,72 @@ describe('createWishlistItemsLoader', () => {
     secondFill.resolve(makePage([failedFill], 1));
     await secondLoad;
 
-    expect(loading).toBe(false);
-    expect(items).toEqual([failedItem]);
-    expect(total).toBe(1);
-    expect(albumFillItems).toEqual([failedFill]);
-    expect(albumFillTotal).toBe(1);
-    expect(error).toBeNull();
-    expect(errorIsPermission).toBe(false);
+    expect(state.loading).toBe(false);
+    expect(state.items).toEqual([failedItem]);
+    expect(state.total).toBe(1);
+    expect(state.albumFillItems).toEqual([failedFill]);
+    expect(state.albumFillTotal).toBe(1);
+    expect(state.error).toBeNull();
+    expect(state.errorIsPermission).toBe(false);
 
     // Late resolution of the superseded filter must not overwrite state.
     firstUser.resolve(makePage([makeItem(1, 'Pending')], 99));
     firstFill.resolve(makePage([makeItem(10, 'Pending')], 50));
     await firstLoad;
 
-    expect(items).toEqual([failedItem]);
-    expect(total).toBe(1);
-    expect(albumFillItems).toEqual([failedFill]);
-    expect(albumFillTotal).toBe(1);
-    expect(loading).toBe(false);
-    expect(error).toBeNull();
+    expect(state.items).toEqual([failedItem]);
+    expect(state.total).toBe(1);
+    expect(state.albumFillItems).toEqual([failedFill]);
+    expect(state.albumFillTotal).toBe(1);
+    expect(state.loading).toBe(false);
+    expect(state.error).toBeNull();
   });
 
   it('clears loading when a quiet poll supersedes an explicit load without flickering', async () => {
-    let loading = false;
-    const loadingHistory: boolean[] = [];
-    let error: string | null = null;
-    let items: WishlistItem[] = [];
-
-    const explicitReq = deferred<WishlistItemsResponse>();
-    const quietReq = deferred<WishlistItemsResponse>();
+    const explicitReq = Promise.withResolvers<WishlistItemsResponse>();
+    const quietReq = Promise.withResolvers<WishlistItemsResponse>();
     let call = 0;
 
-    const loader = createWishlistItemsLoader<'All'>({
-      getFilter: () => 'All',
-      isAdmin: () => false,
-      getItems: () => items,
-      getTotal: () => items.length,
-      getAlbumFillItems: () => [],
-      getAlbumFillTotal: () => 0,
+    const { state, loader } = createHarness<'All'>({
+      filter: 'All',
       fetchPage: () => {
         call += 1;
         return call === 1 ? explicitReq.promise : quietReq.promise;
-      },
-      hasRequestsInFlight: () => false,
-      isPermissionError: () => false,
-      onLoadingChange: (next) => {
-        loading = next;
-        loadingHistory.push(next);
-      },
-      onErrorChange: (nextError) => {
-        error = nextError;
-      },
-      onLoadingMoreChange: vi.fn(),
-      onLoadMoreErrorChange: vi.fn(),
-      onSuccess: (res) => {
-        items = res.items;
-      },
-      onAppendPage: vi.fn(),
-      onErrorAnnounce: vi.fn()
+      }
     });
 
     const explicitLoad = loader.loadItems(false);
-    expect(loading).toBe(true);
+    expect(state.loading).toBe(true);
 
     // Quiet poll supersedes explicit load: does not re-set loading=true.
     const quietLoad = loader.loadItems(true);
-    expect(loadingHistory).toEqual([true]);
+    expect(state.loadingHistory).toEqual([true]);
 
     explicitReq.reject(new DOMException('Aborted', 'AbortError'));
     await explicitLoad;
     // Superseded explicit load must not clear loading while quiet poll is active.
-    expect(loading).toBe(true);
+    expect(state.loading).toBe(true);
 
     const fresh = makeItem(7, 'Downloaded');
     quietReq.resolve(makePage([fresh], 1));
     await quietLoad;
 
-    expect(loading).toBe(false);
-    expect(items).toEqual([fresh]);
-    expect(error).toBeNull();
+    expect(state.loading).toBe(false);
+    expect(state.items).toEqual([fresh]);
+    expect(state.error).toBeNull();
   });
 
   it('ignores a stale error, but reports a poll failure that took over a load the person asked for', async () => {
-    let loading = false;
-    let error: string | null = null;
-    const onErrorAnnounce = vi.fn();
-
-    const explicitReq = deferred<WishlistItemsResponse>();
-    const quietReq = deferred<WishlistItemsResponse>();
+    const explicitReq = Promise.withResolvers<WishlistItemsResponse>();
+    const quietReq = Promise.withResolvers<WishlistItemsResponse>();
     let call = 0;
 
-    const loader = createWishlistItemsLoader<'All'>({
-      getFilter: () => 'All',
-      isAdmin: () => false,
-      getItems: () => [],
-      getTotal: () => 0,
-      getAlbumFillItems: () => [],
-      getAlbumFillTotal: () => 0,
+    const { state, loader, onErrorAnnounce } = createHarness<'All'>({
+      filter: 'All',
       fetchPage: () => {
         call += 1;
         return call === 1 ? explicitReq.promise : quietReq.promise;
-      },
-      hasRequestsInFlight: () => false,
-      isPermissionError: () => false,
-      onLoadingChange: (next) => {
-        loading = next;
-      },
-      onErrorChange: (nextError) => {
-        error = nextError;
-      },
-      onLoadingMoreChange: vi.fn(),
-      onLoadMoreErrorChange: vi.fn(),
-      onSuccess: vi.fn(),
-      onAppendPage: vi.fn(),
-      onErrorAnnounce
+      }
     });
 
     const explicitLoad = loader.loadItems(false);
@@ -244,14 +222,14 @@ describe('createWishlistItemsLoader', () => {
 
     explicitReq.reject(new Error('Old network failure'));
     await explicitLoad;
-    expect(error).toBeNull();
+    expect(state.error).toBeNull();
 
     quietReq.reject(new Error('Transient poll failure'));
     await quietLoad;
 
-    expect(error).toBe('Transient poll failure');
+    expect(state.error).toBe('Transient poll failure');
     expect(onErrorAnnounce).toHaveBeenCalledTimes(1);
-    expect(loading).toBe(false);
+    expect(state.loading).toBe(false);
 
     // Nobody waits for the next poll, so its failure stays quiet.
     await loader.loadItems(true);
@@ -259,20 +237,14 @@ describe('createWishlistItemsLoader', () => {
   });
 
   it('advances offset on loadMore for user and albumfill and deduplicates by item id', async () => {
-    let items: WishlistItem[] = [makeItem(1), makeItem(2)];
-    let total = 5;
-    let failedCount = 1;
-    let albumFillItems: WishlistItem[] = [makeItem(101), makeItem(102)];
-    let albumFillTotal = 4;
-    const loadingMoreState: Record<WishlistPageSource, boolean> = { user: false, albumfill: false };
-
-    const fetchPage = vi.fn(
-      (
-        _status: WishlistItem['status'] | undefined,
-        offset: number,
-        limit: number,
-        source: 'user' | 'albumfill' | 'all'
-      ) => {
+    const { state, loader, fetchPage } = createHarness<'All'>({
+      filter: 'All',
+      admin: true,
+      items: [makeItem(1), makeItem(2)],
+      total: 5,
+      albumFillItems: [makeItem(101), makeItem(102)],
+      albumFillTotal: 4,
+      fetchPage: (_status, offset, limit, source) => {
         if (source === 'user') {
           // Simulate a new row shifting offset so id=2 reappears in the next page.
           return Promise.resolve(
@@ -287,37 +259,8 @@ describe('createWishlistItemsLoader', () => {
           makePage([makeItem(102), makeItem(103), makeItem(104)], 4, { offset, limit })
         );
       }
-    );
-
-    const loader = createWishlistItemsLoader<'All'>({
-      getFilter: () => 'All',
-      isAdmin: () => true,
-      getItems: () => items,
-      getTotal: () => total,
-      getAlbumFillItems: () => albumFillItems,
-      getAlbumFillTotal: () => albumFillTotal,
-      fetchPage,
-      hasRequestsInFlight: () => false,
-      isPermissionError: () => false,
-      onLoadingChange: vi.fn(),
-      onErrorChange: vi.fn(),
-      onLoadingMoreChange: (source, next) => {
-        loadingMoreState[source] = next;
-      },
-      onLoadMoreErrorChange: vi.fn(),
-      onSuccess: vi.fn(),
-      onAppendPage: (source, nextItems, nextTotal, nextFailedCount) => {
-        if (source === 'user') {
-          items = nextItems;
-          total = nextTotal;
-          if (nextFailedCount != null) failedCount = nextFailedCount;
-        } else {
-          albumFillItems = nextItems;
-          albumFillTotal = nextTotal;
-        }
-      },
-      onErrorAnnounce: vi.fn()
     });
+    state.failedCount = 1;
 
     await loader.loadMore('user');
     expect(fetchPage).toHaveBeenCalledWith(
@@ -327,10 +270,10 @@ describe('createWishlistItemsLoader', () => {
       'user',
       expect.any(AbortSignal)
     );
-    expect(items.map((i) => i.id)).toEqual([1, 2, 3, 4]);
-    expect(total).toBe(5);
-    expect(failedCount).toBe(3);
-    expect(loadingMoreState.user).toBe(false);
+    expect(state.items.map((i) => i.id)).toEqual([1, 2, 3, 4]);
+    expect(state.total).toBe(5);
+    expect(state.failedCount).toBe(3);
+    expect(state.loadingMore.user).toBe(false);
 
     await loader.loadMore('albumfill');
     expect(fetchPage).toHaveBeenCalledWith(
@@ -340,42 +283,25 @@ describe('createWishlistItemsLoader', () => {
       'albumfill',
       expect.any(AbortSignal)
     );
-    expect(albumFillItems.map((i) => i.id)).toEqual([101, 102, 103, 104]);
-    expect(albumFillTotal).toBe(4);
-    expect(loadingMoreState.albumfill).toBe(false);
+    expect(state.albumFillItems.map((i) => i.id)).toEqual([101, 102, 103, 104]);
+    expect(state.albumFillTotal).toBe(4);
+    expect(state.loadingMore.albumfill).toBe(false);
   });
 
   describe('a quiet poll and "load more" at the same time', () => {
     function setup() {
       const items = Array.from({ length: WISHLIST_PAGE_SIZE }, (_, i) => makeItem(i + 1));
-      const state = { items, total: 300 };
       const answers: { offset: number; signal: AbortSignal; answer: () => void }[] = [];
-      const loader = createWishlistItemsLoader<'All'>({
-        getFilter: () => 'All',
-        isAdmin: () => false,
-        getItems: () => state.items,
-        getTotal: () => state.total,
-        getAlbumFillItems: () => [],
-        getAlbumFillTotal: () => 0,
+      const { state, loader } = createHarness<'All'>({
+        filter: 'All',
+        items,
+        total: 300,
         fetchPage: (_status, offset, _limit, _source, signal) => {
-          const req = deferred<WishlistItemsResponse>();
+          const req = Promise.withResolvers<WishlistItemsResponse>();
           const page = offset === 0 ? items : [makeItem(offset + 1)];
           answers.push({ offset, signal, answer: () => req.resolve(makePage(page, 300)) });
           return req.promise;
-        },
-        hasRequestsInFlight: () => false,
-        isPermissionError: () => false,
-        onLoadingChange: vi.fn(),
-        onErrorChange: vi.fn(),
-        onLoadingMoreChange: vi.fn(),
-        onLoadMoreErrorChange: vi.fn(),
-        onSuccess: (res) => {
-          state.items = res.items;
-        },
-        onAppendPage: (_source, next) => {
-          state.items = next;
-        },
-        onErrorAnnounce: vi.fn()
+        }
       });
       return { loader, state, answers };
     }
@@ -408,24 +334,15 @@ describe('createWishlistItemsLoader', () => {
 
   it('aborts in-flight loadMore when switching filters via loadItems', async () => {
     type Filter = 'All' | 'Failed';
-    let filter: Filter = 'All';
-    let items: WishlistItem[] = [makeItem(1)];
-    let total = 300;
-    let loadingMoreUser = false;
-    let loadMoreUserError: string | null = null;
-
-    const loadMoreReq = deferred<WishlistItemsResponse>();
-    const filterReq = deferred<WishlistItemsResponse>();
+    const loadMoreReq = Promise.withResolvers<WishlistItemsResponse>();
+    const filterReq = Promise.withResolvers<WishlistItemsResponse>();
     let loadMoreSignal: AbortSignal | null = null;
 
-    const fetchPage = vi.fn(
-      (
-        status: WishlistItem['status'] | undefined,
-        offset: number,
-        _limit: number,
-        _source: 'user' | 'albumfill' | 'all',
-        signal: AbortSignal
-      ) => {
+    const { state, loader } = createHarness<Filter>({
+      filter: 'All',
+      items: [makeItem(1)],
+      total: 300,
+      fetchPage: (status, offset, _limit, _source, signal) => {
         if (offset > 0) {
           loadMoreSignal = signal;
           return loadMoreReq.promise;
@@ -433,48 +350,17 @@ describe('createWishlistItemsLoader', () => {
         if (status === 'Failed') return filterReq.promise;
         return Promise.resolve(makePage([makeItem(1)], 300));
       }
-    );
-
-    const loader = createWishlistItemsLoader<Filter>({
-      getFilter: () => filter,
-      isAdmin: () => false,
-      getItems: () => items,
-      getTotal: () => total,
-      getAlbumFillItems: () => [],
-      getAlbumFillTotal: () => 0,
-      fetchPage,
-      hasRequestsInFlight: () => false,
-      isPermissionError: () => false,
-      onLoadingChange: vi.fn(),
-      onErrorChange: vi.fn(),
-      onLoadingMoreChange: (source, next) => {
-        if (source === 'user') loadingMoreUser = next;
-      },
-      onLoadMoreErrorChange: (source, next) => {
-        if (source === 'user') loadMoreUserError = next;
-      },
-      onSuccess: (res) => {
-        items = res.items;
-        total = res.total;
-      },
-      onAppendPage: (source, nextItems, nextTotal) => {
-        if (source === 'user') {
-          items = nextItems;
-          total = nextTotal;
-        }
-      },
-      onErrorAnnounce: vi.fn()
     });
 
     const morePromise = loader.loadMore('user');
-    expect(loadingMoreUser).toBe(true);
+    expect(state.loadingMore.user).toBe(true);
     expect(loadMoreSignal).not.toBeNull();
     expect(loadMoreSignal!.aborted).toBe(false);
 
-    filter = 'Failed';
+    state.filter = 'Failed';
     const reloadPromise = loader.loadItems(false, true);
     expect(loadMoreSignal!.aborted).toBe(true);
-    expect(loadingMoreUser).toBe(false);
+    expect(state.loadingMore.user).toBe(false);
 
     const onlyFailed = makeItem(99, 'Failed');
     filterReq.resolve(makePage([onlyFailed], 1));
@@ -484,17 +370,13 @@ describe('createWishlistItemsLoader', () => {
     loadMoreReq.resolve(makePage([makeItem(201)], 300, { offset: 1 }));
     await morePromise;
 
-    expect(items).toEqual([onlyFailed]);
-    expect(total).toBe(1);
-    expect(loadingMoreUser).toBe(false);
-    expect(loadMoreUserError).toBeNull();
+    expect(state.items).toEqual([onlyFailed]);
+    expect(state.total).toBe(1);
+    expect(state.loadingMore.user).toBe(false);
+    expect(state.loadMoreError.user).toBeNull();
   });
 
   it('preserves loaded page depth during quiet reloads', async () => {
-    let items: WishlistItem[] = Array.from({ length: 250 }, (_, idx) => makeItem(idx + 1));
-    let total = 450;
-    let failedCount = 0;
-
     const page0 = Array.from({ length: WISHLIST_PAGE_SIZE }, (_, idx) =>
       makeItem(idx + 1, idx < 5 ? 'Failed' : 'Pending')
     );
@@ -502,41 +384,16 @@ describe('createWishlistItemsLoader', () => {
       makeItem(WISHLIST_PAGE_SIZE + idx + 1, 'Pending')
     );
 
-    const fetchPage = vi.fn(
-      (
-        _status: WishlistItem['status'] | undefined,
-        offset: number,
-        limit: number,
-        _source: 'user' | 'albumfill' | 'all'
-      ) => {
+    const { state, loader, fetchPage } = createHarness<'All'>({
+      filter: 'All',
+      items: Array.from({ length: 250 }, (_, idx) => makeItem(idx + 1)),
+      total: 450,
+      fetchPage: (_status, offset, limit) => {
         if (offset === 0) {
           return Promise.resolve(makePage(page0, 450, { offset, limit, failedCount: 12 }));
         }
         return Promise.resolve(makePage(page1, 450, { offset, limit, failedCount: 12 }));
       }
-    );
-
-    const loader = createWishlistItemsLoader<'All'>({
-      getFilter: () => 'All',
-      isAdmin: () => false,
-      getItems: () => items,
-      getTotal: () => total,
-      getAlbumFillItems: () => [],
-      getAlbumFillTotal: () => 0,
-      fetchPage,
-      hasRequestsInFlight: () => false,
-      isPermissionError: () => false,
-      onLoadingChange: vi.fn(),
-      onErrorChange: vi.fn(),
-      onLoadingMoreChange: vi.fn(),
-      onLoadMoreErrorChange: vi.fn(),
-      onSuccess: (res) => {
-        items = res.items;
-        total = res.total;
-        failedCount = res.failedCount;
-      },
-      onAppendPage: vi.fn(),
-      onErrorAnnounce: vi.fn()
     });
 
     await loader.loadItems(true);
@@ -558,79 +415,39 @@ describe('createWishlistItemsLoader', () => {
       'user',
       expect.any(AbortSignal)
     );
-    expect(items).toHaveLength(400);
-    expect(total).toBe(450);
-    expect(failedCount).toBe(12);
+    expect(state.items).toHaveLength(400);
+    expect(state.total).toBe(450);
+    expect(state.failedCount).toBe(12);
   });
 
   it('preserves already-loaded rows and surfaces inline error when loadMore fails', async () => {
     const initial = [makeItem(1), makeItem(2)];
-    let items: WishlistItem[] = [...initial];
-    let total = 250;
-    let loadingMoreUser = false;
-    let loadMoreUserError: string | null = null;
-    const onErrorAnnounce = vi.fn();
-
-    const loader = createWishlistItemsLoader<'All'>({
-      getFilter: () => 'All',
-      isAdmin: () => false,
-      getItems: () => items,
-      getTotal: () => total,
-      getAlbumFillItems: () => [],
-      getAlbumFillTotal: () => 0,
-      fetchPage: () => Promise.reject(new Error('Gateway timeout')),
-      hasRequestsInFlight: () => false,
-      isPermissionError: () => false,
-      onLoadingChange: vi.fn(),
-      onErrorChange: vi.fn(),
-      onLoadingMoreChange: (source, next) => {
-        if (source === 'user') loadingMoreUser = next;
-      },
-      onLoadMoreErrorChange: (source, next) => {
-        if (source === 'user') loadMoreUserError = next;
-      },
-      onSuccess: vi.fn(),
-      onAppendPage: (source, nextItems, nextTotal) => {
-        if (source === 'user') {
-          items = nextItems;
-          total = nextTotal;
-        }
-      },
-      onErrorAnnounce
+    const { state, loader, onErrorAnnounce } = createHarness<'All'>({
+      filter: 'All',
+      items: [...initial],
+      total: 250,
+      fetchPage: () => Promise.reject(new Error('Gateway timeout'))
     });
 
     await loader.loadMore('user');
 
-    expect(items).toEqual(initial);
-    expect(total).toBe(250);
-    expect(loadingMoreUser).toBe(false);
-    expect(loadMoreUserError).toBe('Gateway timeout');
+    expect(state.items).toEqual(initial);
+    expect(state.total).toBe(250);
+    expect(state.loadingMore.user).toBe(false);
+    expect(state.loadMoreError.user).toBe('Gateway timeout');
     expect(onErrorAnnounce).toHaveBeenCalledWith('Gateway timeout', 'user');
   });
 
   it('passes albumfill source to onErrorAnnounce on albumfill loadMore failure and omits source on loadItems failure', async () => {
-    const onErrorAnnounce = vi.fn();
-
-    const loader = createWishlistItemsLoader<'All'>({
-      getFilter: () => 'All',
-      isAdmin: () => true,
-      getItems: () => [],
-      getTotal: () => 0,
-      getAlbumFillItems: () => [makeItem(101)],
-      getAlbumFillTotal: () => 10,
+    const { loader, onErrorAnnounce } = createHarness<'All'>({
+      filter: 'All',
+      admin: true,
+      albumFillItems: [makeItem(101)],
+      albumFillTotal: 10,
       fetchPage: (_status, _offset, _limit, source) =>
         Promise.reject(
           new Error(source === 'albumfill' ? 'Album fill unavailable' : 'Initial load failed')
-        ),
-      hasRequestsInFlight: () => false,
-      isPermissionError: () => false,
-      onLoadingChange: vi.fn(),
-      onErrorChange: vi.fn(),
-      onLoadingMoreChange: vi.fn(),
-      onLoadMoreErrorChange: vi.fn(),
-      onSuccess: vi.fn(),
-      onAppendPage: vi.fn(),
-      onErrorAnnounce
+        )
     });
 
     await loader.loadMore('albumfill');

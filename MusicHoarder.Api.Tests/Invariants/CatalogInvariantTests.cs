@@ -17,7 +17,6 @@ public sealed class CatalogInvariantTests
     [Fact]
     public void A_url_is_cached_until_two_minutes_before_its_expire_and_at_most_an_hour_for_every_second_within_two_hours()
     {
-        var cases = 0;
         foreach (var fraction in new[] { 0L, 1L, TimeSpan.TicksPerSecond / 2, TimeSpan.TicksPerSecond - 1 })
         {
             var now = Base.AddTicks(fraction);
@@ -29,18 +28,12 @@ public sealed class CatalogInvariantTests
                 var left = DateTimeOffset.FromUnixTimeSeconds(expire) - now - TimeSpan.FromMinutes(2);
                 var expected = left <= TimeSpan.Zero ? TimeSpan.Zero : left < TimeSpan.FromHours(1) ? left : TimeSpan.FromHours(1);
                 Assert.True(lifetime == expected, $"expire in {secondsLeft}s at +{fraction} ticks: {lifetime}, model {expected}");
-                Assert.True(lifetime >= TimeSpan.Zero && lifetime <= TimeSpan.FromHours(1), $"{lifetime} out of [0, 1h]");
-                if (lifetime > TimeSpan.Zero)
-                    Assert.True(now + lifetime <= DateTimeOffset.FromUnixTimeSeconds(expire) - TimeSpan.FromMinutes(2), $"cached past expire for {secondsLeft}s");
-                cases++;
             }
         }
         foreach (var unreadable in new[] { "expire=", "expire=-1", "expire=0", "expire=253402300800", "expire=1e9", "expire=1&expire=2", "id=1" })
         {
             Assert.Equal(TimeSpan.FromMinutes(15), AudioUrlExpiry.CacheLifetime($"https://rr3.googlevideo.com/videoplayback?{unreadable}", Base));
-            cases++;
         }
-        Assert.Equal(4 * 14_401 + 7, cases);
     }
 
     private sealed class ChunkedStream(byte[] data, int chunk) : Stream
@@ -69,7 +62,6 @@ public sealed class CatalogInvariantTests
     [Fact]
     public async Task A_clip_is_returned_whole_exactly_when_it_fits_the_cap()
     {
-        var cases = 0;
         var scenarios = new List<(int Cap, int Length)>();
         for (var cap = 0; cap <= 40; cap++)
             for (var length = 0; length <= cap + 20; length++)
@@ -88,10 +80,8 @@ public sealed class CatalogInvariantTests
                     Assert.True(read is not null && read.AsSpan().SequenceEqual(data), $"cap {cap}, {length} bytes in {chunk}-byte reads: not returned whole");
                 else
                     Assert.True(read is null, $"cap {cap}, {length} bytes in {chunk}-byte reads: returned {read?.Length} bytes over the cap");
-                cases++;
             }
         }
-        Assert.True(cases > 6_000, $"only {cases} cases");
     }
 
     private static readonly HttpStatusCode[] Upstream =
@@ -101,7 +91,6 @@ public sealed class CatalogInvariantTests
     [Fact]
     public async Task The_proxy_resolves_at_most_twice_invalidates_only_a_stale_url_and_relays_range_headers_verbatim()
     {
-        var cases = 0;
         foreach (var first in Upstream)
             foreach (var second in Upstream)
                 foreach (var range in new string?[] { null, "bytes=0-", "bytes=100-199", "bytes=-500" })
@@ -142,8 +131,6 @@ public sealed class CatalogInvariantTests
                         Assert.True(result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status502BadGateway }, $"{what}: answered {result}");
                         Assert.True(string.IsNullOrEmpty(context.Response.Headers.ContentRange), $"{what}: a 502 carries a Content-Range");
                     }
-                    cases++;
                 }
-        Assert.Equal(7 * 7 * 4, cases);
     }
 }

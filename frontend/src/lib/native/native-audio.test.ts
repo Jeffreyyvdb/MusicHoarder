@@ -50,6 +50,22 @@ const playing = (loadId: number, trail: string[], more: Record<string, unknown> 
   ...more
 });
 
+function followWith(audio: NativeAudio, queue: string[]) {
+  audio.addEventListener('seeking', () => {
+    const next = queue.shift();
+    if (!next) return;
+    audio.src = next;
+    audio.load();
+    void audio.play();
+  });
+}
+
+function tick(loadId: number, more: Record<string, unknown> = {}) {
+  const { trail, ...slim } = playing(loadId, [], more);
+  void trail;
+  return slim;
+}
+
 beforeEach(() => {
   vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: vi.fn() });
   vi.stubGlobal('location', { href: 'https://music.example/overview' });
@@ -231,15 +247,7 @@ describe('a loaded track', () => {
     audio.addEventListener('timeupdate', () => updates.push(audio.currentTime));
 
     // Slim 1 Hz tick: omits both trail and upcoming.
-    device.emit('state', {
-      loadId,
-      seq,
-      index: 0,
-      status: 'playing',
-      position: 42,
-      duration: 200,
-      ended: false
-    });
+    device.emit('state', tick(loadId, { seq, index: 0, position: 42, duration: 200 }));
     expect(audio.paused).toBe(false);
     expect(audio.duration).toBe(200);
     expect(audio.currentTime).toBeGreaterThanOrEqual(42);
@@ -247,37 +255,13 @@ describe('a loaded track', () => {
     expect(device.of('getState')).toHaveLength(1); // only the startup getState
 
     // Transition event includes trail (and omits upcoming).
-    const queue = [B];
-    audio.addEventListener('seeking', () => {
-      const next = queue.shift();
-      if (!next) return;
-      audio.src = next;
-      audio.load();
-      void audio.play();
-    });
-    device.emit('state', {
-      loadId,
-      seq,
-      index: 1,
-      trail: [A, B],
-      status: 'playing',
-      position: 0,
-      duration: 180,
-      ended: false
-    });
+    followWith(audio, [B]);
+    device.emit('state', playing(loadId, [A, B], { seq, position: 0, duration: 180 }));
     await settle();
     expect(audio.src).toBe(B);
 
     // Subsequent slim 1 Hz tick on track B updates position without triggering getState.
-    device.emit('state', {
-      loadId,
-      seq,
-      index: 1,
-      status: 'playing',
-      position: 15,
-      duration: 180,
-      ended: false
-    });
+    device.emit('state', tick(loadId, { seq, index: 1, position: 15, duration: 180 }));
     expect(audio.currentTime).toBeGreaterThanOrEqual(15);
     expect(device.of('getState')).toHaveLength(1);
   });
@@ -285,28 +269,13 @@ describe('a loaded track', () => {
   it('self-heals via getState when a slim tick arrives with an out-of-sync index', async () => {
     const { device, audio, loadId } = await loaded();
     const { seq } = device.of('loadTrack')[0].options as { seq: number };
-    const queue = [B];
-    audio.addEventListener('seeking', () => {
-      const next = queue.shift();
-      if (!next) return;
-      audio.src = next;
-      audio.load();
-      void audio.play();
-    });
+    followWith(audio, [B]);
 
     // Suppose the transition event for B was missed; getState holds the full trail.
     device.answers.set('getState', {
       ...playing(loadId, [A, B], { seq, position: 8, duration: 180 })
     });
-    device.emit('state', {
-      loadId,
-      seq,
-      index: 1,
-      status: 'playing',
-      position: 7,
-      duration: 180,
-      ended: false
-    });
+    device.emit('state', tick(loadId, { seq, index: 1, position: 7, duration: 180 }));
     await settle();
 
     expect(device.of('getState')).toHaveLength(2); // startup + self-heal refresh
@@ -316,17 +285,10 @@ describe('a loaded track', () => {
 });
 
 describe('takeover with offset > 0 and slim ticks', () => {
-  it('follows slim ticks, skips trail.slice when trail is unchanged, and self-heals missed transitions', async () => {
+  it('follows slim ticks and self-heals missed transitions', async () => {
     const device = makeDevice(playing(77, [A, B], { position: 20 }));
     const audio = new NativeAudio(device.plugin, 'ios');
-    const queue = [C];
-    audio.addEventListener('seeking', () => {
-      const next = queue.shift();
-      if (!next) return;
-      audio.src = next;
-      audio.load();
-      void audio.play();
-    });
+    followWith(audio, [C]);
 
     audio.src = B;
     audio.load();
@@ -335,44 +297,13 @@ describe('takeover with offset > 0 and slim ticks', () => {
     expect(device.of('getState')).toHaveLength(1);
 
     // Slim tick on taken-over track (offset = 1, device index = 1).
-    device.emit('state', {
-      loadId: 77,
-      seq: 40,
-      index: 1,
-      status: 'playing',
-      position: 25,
-      duration: 200,
-      ended: false
-    });
+    device.emit('state', tick(77, { index: 1, position: 25 }));
     expect(audio.currentTime).toBeGreaterThanOrEqual(25);
     expect(device.of('getState')).toHaveLength(1);
 
-    // Unchanged full state report must not slice report.trail.
-    const unchangedTrail = [A, B];
-    const sliceSpy = vi.spyOn(unchangedTrail, 'slice');
-    device.emit('state', {
-      loadId: 77,
-      seq: 40,
-      index: 1,
-      trail: unchangedTrail,
-      status: 'playing',
-      position: 26,
-      duration: 200,
-      ended: false
-    });
-    expect(sliceSpy).not.toHaveBeenCalled();
-
     // Missed transition to C: slim tick arrives with index 2 (2 - offset(1) >= trail.length(1)).
     device.answers.set('getState', playing(77, [A, B, C], { position: 3, duration: 210 }));
-    device.emit('state', {
-      loadId: 77,
-      seq: 40,
-      index: 2,
-      status: 'playing',
-      position: 2,
-      duration: 210,
-      ended: false
-    });
+    device.emit('state', tick(77, { index: 2, position: 2, duration: 210 }));
     await settle();
 
     expect(device.of('getState')).toHaveLength(2);

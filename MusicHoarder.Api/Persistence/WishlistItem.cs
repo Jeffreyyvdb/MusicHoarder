@@ -76,11 +76,6 @@ public static class WishlistItemOrigins
         : w.Origin == WishlistItemOrigin.ArtistMonitor ? 1
         : 2;
 
-    private static readonly Func<WishlistItem, int> CompiledClaimOrder = ClaimOrder.Compile();
-
-    /// <summary><see cref="ClaimOrder"/> for one origin, outside a query.</summary>
-    public static int ClaimPriority(WishlistItemOrigin origin) => CompiledClaimOrder(new WishlistItem { Origin = origin });
-
     /// <summary>
     /// The intent of a song from the origins of every wishlist item linked to it. Explicit is absorbing:
     /// the song is an album fill only when album completion is the only thing that asked for it.
@@ -95,9 +90,10 @@ public static class WishlistItemOrigins
 }
 
 /// <summary>
-/// One Spotify track the owner wants to acquire. The downloader fetches it into the source directory,
-/// where the existing scan→fingerprint→enrich→build pipeline ingests it like any other file. Spotify
-/// metadata is denormalized so the row stands alone even after the source playlist is removed.
+/// One track from any source the owner wants to acquire. The downloader fetches it into the source
+/// directory, where the existing scan→fingerprint→enrich→build pipeline ingests it like any other
+/// file. Spotify metadata is denormalized so the row stands alone even after the source playlist is
+/// removed.
 /// </summary>
 public class WishlistItem
 {
@@ -115,7 +111,7 @@ public class WishlistItem
     public int? WishlistSourceId { get; set; }
     public WishlistSource? WishlistSource { get; set; }
 
-    /// <summary>Whether the owner asked for this track or album completion queued it.</summary>
+    /// <summary>See <see cref="WishlistItemOrigin"/>.</summary>
     public WishlistItemOrigin Origin { get; set; } = WishlistItemOrigin.UserRequested;
 
     /// <summary>
@@ -178,7 +174,7 @@ public class WishlistItem
     [MaxLength(512)]
     public string? Album { get; set; }
 
-    /// <summary>International Standard Recording Code, when Spotify surfaces it. Used by future ISRC-matching downloaders.</summary>
+    /// <summary>International Standard Recording Code, when Spotify surfaces it. Used to match tracks already owned or stored.</summary>
     [MaxLength(32)]
     public string? Isrc { get; set; }
 

@@ -15,7 +15,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_ComputesAggregatesAndPerSongRows()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var a = AddSong(db, EnrichmentStatus.Matched, confidence: 0.9, matchedBy: "SpotifyAPI");
         var b = AddSong(db, EnrichmentStatus.NeedsReview, confidence: 0.4);
         AddSong(db, EnrichmentStatus.Failed);
@@ -60,7 +60,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_SkipsWhenNothingChanged()
     {
-        var db = CreateDb();
+        var db = NewContext();
         AddSong(db, EnrichmentStatus.Matched, confidence: 0.9);
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -76,7 +76,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_UpdatesInPlaceWhenMetricsChangeOnSameVersion()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview, confidence: 0.4);
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -104,7 +104,7 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_CollapsesPreExistingDuplicatesForTheSameVersion()
     {
-        var db = CreateDb();
+        var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview, confidence: 0.4);
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -140,8 +140,8 @@ public class EnrichmentSnapshotServiceTests
     [Fact]
     public async Task Capture_PrunesToRetentionCap()
     {
-        var db = CreateDb();
-        // 55 pre-existing snapshots, oldest first; distinct metrics so the new one won't de-dup.
+        var db = NewContext();
+        // 55 pre-existing snapshots, oldest first; distinct config hashes, so the new one adds a point.
         var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         for (var i = 0; i < 55; i++)
         {
@@ -152,7 +152,6 @@ public class EnrichmentSnapshotServiceTests
                 Trigger = SnapshotTrigger.PipelineRun,
                 ConfigJson = "{}",
                 ConfigHash = $"hash-{i}",
-                MatchedCount = 999,
             });
         }
         AddSong(db, EnrichmentStatus.Matched, confidence: 0.9);
@@ -162,29 +161,25 @@ public class EnrichmentSnapshotServiceTests
 
         Assert.NotNull(snap);
         Assert.Equal(50, await db.EnrichmentSnapshots.CountAsync()); // capped
-        // The freshly-captured one (real metrics) survives; the oldest manual ones were pruned.
+        // The freshly-captured one survives; the oldest were pruned.
         Assert.True(await db.EnrichmentSnapshots.AnyAsync(e => e.Id == snap!.Id));
         Assert.False(await db.EnrichmentSnapshots.AnyAsync(e => e.ConfigHash == "hash-0"));
     }
 
     // --- helpers ---
 
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     internal static EnrichmentSnapshotService CreateService(
         MusicHoarderDbContext db, MusicEnricherOptions? enricherOptions = null) =>
         new(db,
-            new Monitor<MusicEnricherOptions>(enricherOptions ?? new MusicEnricherOptions()),
-            new Monitor<QualityGradingOptions>(new QualityGradingOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricherOptions ?? new MusicEnricherOptions()),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
             NullLogger<EnrichmentSnapshotService>.Instance);
 
     private static int _seq;
 
     internal static SongMetadata AddSong(
         MusicHoarderDbContext db, EnrichmentStatus status, double? confidence = null,
-        string? matchedBy = null, bool isDuplicate = false)
+        string? matchedBy = null)
     {
         var n = Interlocked.Increment(ref _seq);
         var song = new SongMetadata
@@ -201,7 +196,6 @@ public class EnrichmentSnapshotServiceTests
             EnrichmentStatus = status,
             MatchConfidence = confidence,
             MatchedBy = matchedBy,
-            IsDuplicate = isDuplicate,
         };
         db.Songs.Add(song);
         return song;
@@ -217,12 +211,5 @@ public class EnrichmentSnapshotServiceTests
             Verdict = verdict,
             GradedAtUtc = DateTime.UtcNow,
         });
-    }
-
-    private sealed class Monitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

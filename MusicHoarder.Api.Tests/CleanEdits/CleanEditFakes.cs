@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.CleanEdits;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
@@ -55,6 +57,14 @@ internal sealed class AcceptingVerifier : IExplicitEditionVerifier
         Task.FromResult<string?>(null);
 }
 
+internal sealed class FakeUpgradeProvider(bool lossyOnly) : IUpgradeProvider
+{
+    public string Name => "fake";
+    public bool CanUpgrade(UpgradeFloor floor) => !lossyOnly || floor.Tier < AudioCodecTier.Lossless;
+    public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
+        Task.FromResult(DownloadResult.Missing("test"));
+}
+
 internal static class CleanEditSettings
 {
     public static IOptions<MusicEnricherOptions> Enricher(string downloads = "/downloads", bool automatic = true) =>
@@ -67,12 +77,5 @@ internal static class CleanEditSettings
             EnableAutomaticExplicitUpgrades = automatic,
         });
 
-    public static IOptionsMonitor<SlskdOptions> Slskd() => new Fixed();
-
-    private sealed class Fixed : IOptionsMonitor<SlskdOptions>
-    {
-        public SlskdOptions CurrentValue { get; } = new();
-        public SlskdOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<SlskdOptions, string?> listener) => null;
-    }
+    public static IOptionsMonitor<SlskdOptions> Slskd() => new MutableOptionsMonitor<SlskdOptions>(new());
 }

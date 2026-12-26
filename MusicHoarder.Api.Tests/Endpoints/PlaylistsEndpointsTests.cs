@@ -750,9 +750,8 @@ public class PlaylistsEndpointsTests
         Assert.True(dto.ExportToLibrary);
 
         // Owner import must signal the export queue immediately.
-        var waitTask = exportQueue.WaitAsync(TimeSpan.FromMilliseconds(50), default);
-        await waitTask;
-        Assert.True(waitTask.IsCompletedSuccessfully);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await exportQueue.WaitAsync(timeout: null, cts.Token);
     }
 
     [Fact]
@@ -787,16 +786,7 @@ public class PlaylistsEndpointsTests
 
         // Verify the export queue was NOT signaled for a member import.
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
-        var signaled = true;
-        try
-        {
-            await exportQueue.WaitAsync(timeout: null, cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            signaled = false;
-        }
-        Assert.False(signaled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exportQueue.WaitAsync(timeout: null, cts.Token));
     }
 
     private static Task<IResult> ImportM3u(
@@ -1096,7 +1086,7 @@ public class PlaylistsEndpointsTests
         UpdatedAtUtc = DateTime.UtcNow,
     };
 
-    private sealed class RecordingExporter : ILibraryPlaylistExporter
+    internal sealed class RecordingExporter : ILibraryPlaylistExporter
     {
         public List<string> Removed { get; } = [];
 
@@ -1110,29 +1100,24 @@ public class PlaylistsEndpointsTests
         }
     }
 
-    private sealed class RecordingCoverStore : IPlaylistCoverStore
+    internal sealed class RecordingCoverStore : IPlaylistCoverStore
     {
         public List<string> Deleted { get; } = [];
-        public HashSet<string> Stored { get; } = [];
 
         public Task<string> SaveAsync(int playlistId, byte[] bytes, string contentType, CancellationToken ct)
         {
             var ext = Api.Artwork.CoverArtResolver.ExtensionForContentType(contentType);
             var path = $"/covers/playlist-{playlistId}{ext}";
-            Stored.Add(path);
             return Task.FromResult(path);
         }
 
         public Task DeleteAsync(string? path, CancellationToken ct)
         {
             if (path is not null)
-            {
                 Deleted.Add(path);
-                Stored.Remove(path);
-            }
             return Task.CompletedTask;
         }
 
-        public bool Exists(string? path) => path is not null && Stored.Contains(path);
+        public bool Exists(string? path) => throw new NotSupportedException();
     }
 }

@@ -47,11 +47,6 @@ describe('axisScale', () => {
     expect(scale.top).toBe(10_800);
     expect(axisScale('duration', 90).ticks.at(-1)).toBe(100);
   });
-
-  it('keeps a percent axis within a fraction of one', () => {
-    expect(axisScale('percent', 0.73).top).toBeCloseTo(0.8);
-    expect(axisScale('percent', 3).top).toBeCloseTo(1);
-  });
 });
 
 describe('formatTick', () => {
@@ -65,7 +60,6 @@ describe('formatTick', () => {
     expect(formatTick('duration', 1800)).toBe('30 min');
     expect(formatTick('duration', 5400)).toBe('1.5 h');
     expect(formatTick('duration', 7200)).toBe('2 h');
-    expect(formatTick('percent', 0.25)).toBe('25%');
   });
 });
 

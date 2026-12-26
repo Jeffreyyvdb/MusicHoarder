@@ -1,12 +1,5 @@
 import { API_PREFIX } from '#lib/library-requests.ts';
 
-/**
- * Error thrown by {@link requestJson} for any non-2xx response. Carries the machine-readable
- * `code` from the API's `{ error, message }` body (e.g. "spotify_editorial_blocked",
- * "invalid_url", "demo_read_only"), or a problem body's `errorCode` (e.g.
- * "request_quota_exceeded"), so callers can branch on the failure kind, while `.message` stays the
- * human-readable text for banners. `code` is null when the body named neither.
- */
 export interface ApiErrorDiagnostics {
   /** API path that failed, kept for developer diagnostics rather than user-facing copy. */
   path?: string | null;
@@ -14,6 +7,13 @@ export interface ApiErrorDiagnostics {
   detail?: string | null;
 }
 
+/**
+ * Error thrown by {@link requestJson} for any non-2xx response. Carries the machine-readable
+ * `code` from the API's `{ error, message }` body (e.g. "spotify_editorial_blocked",
+ * "invalid_url", "demo_read_only"), or a problem body's `errorCode` (e.g.
+ * "request_quota_exceeded"), so callers can branch on the failure kind, while `.message` stays the
+ * human-readable text for banners. `code` is null when the body named neither.
+ */
 export class ApiError extends Error {
   readonly code: string | null;
   readonly status: number;
@@ -167,12 +167,6 @@ const KNOWN_ERROR_MESSAGES: Record<string, string> = {
   artist_required: 'Enter the artist name.',
   album_required: 'Enter the album title.'
 };
-
-/** Look up the plain-language user message for a known API error code, if one is cataloged. */
-export function knownErrorMessage(code: string | null | undefined): string | null {
-  if (!code || !Object.hasOwn(KNOWN_ERROR_MESSAGES, code)) return null;
-  return KNOWN_ERROR_MESSAGES[code];
-}
 
 function statusFallbackMessage(status: number): string {
   switch (status) {

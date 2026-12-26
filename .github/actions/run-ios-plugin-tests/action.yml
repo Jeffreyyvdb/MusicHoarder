@@ -9,61 +9,17 @@ name: Run iOS plugin tests
 # Callers should also set `timeout-minutes: 15` on the workflow step that invokes this action, since
 # GitHub Actions only enforces step-level `timeout-minutes` in workflow files.
 description: Pre-boot an iPhone simulator and run MusichoarderNativeAudio-Package tests with bounded timeouts.
-inputs:
-  working-directory:
-    description: Directory containing mobile/plugin/Package.swift.
-    required: false
-    default: mobile/plugin
-  derived-data-path:
-    description: Path passed to xcodebuild -derivedDataPath (defaults to $RUNNER_TEMP/plugin-derived).
-    required: false
-    default: ''
-  result-bundle-path:
-    description: Path passed to xcodebuild -resultBundlePath (defaults to $RUNNER_TEMP/plugin-tests.xcresult).
-    required: false
-    default: ''
-  default-test-timeout-allowance:
-    description: Seconds passed to -default-test-execution-time-allowance.
-    required: false
-    default: '60'
-  maximum-test-timeout-allowance:
-    description: Seconds passed to -maximum-test-execution-time-allowance.
-    required: false
-    default: '120'
-  boot-timeout-seconds:
-    description: Maximum seconds to wait for `xcrun simctl bootstatus -b`. A cold runner needs several minutes.
-    required: false
-    default: '360'
 runs:
   using: composite
   steps:
     - name: Run iOS plugin SwiftPM tests
       shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      env:
-        DERIVED_DATA_PATH: ${{ inputs.derived-data-path }}
-        RESULT_BUNDLE_PATH: ${{ inputs.result-bundle-path }}
-        DEFAULT_TEST_TIMEOUT: ${{ inputs.default-test-timeout-allowance }}
-        MAX_TEST_TIMEOUT: ${{ inputs.maximum-test-timeout-allowance }}
-        BOOT_TIMEOUT_SECONDS: ${{ inputs.boot-timeout-seconds }}
+      working-directory: mobile/plugin
       run: |
         set -euo pipefail
 
-        require_positive_int() {
-          local name="$1"
-          local value="$2"
-          if [[ ! "$value" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::Input '${name}' must be a positive integer (got '${value}')."
-            exit 1
-          fi
-        }
-
-        require_positive_int "default-test-timeout-allowance" "$DEFAULT_TEST_TIMEOUT"
-        require_positive_int "maximum-test-timeout-allowance" "$MAX_TEST_TIMEOUT"
-        require_positive_int "boot-timeout-seconds" "$BOOT_TIMEOUT_SECONDS"
-
-        DERIVED_DATA_PATH="${DERIVED_DATA_PATH:-${RUNNER_TEMP:-/tmp}/plugin-derived}"
-        RESULT_BUNDLE_PATH="${RESULT_BUNDLE_PATH:-${RUNNER_TEMP:-/tmp}/plugin-tests.xcresult}"
+        DERIVED_DATA_PATH="$RUNNER_TEMP/plugin-derived"
+        RESULT_BUNDLE_PATH="$RUNNER_TEMP/plugin-tests.xcresult"
 
         SIMULATOR="$(xcrun simctl list devices available --json \
           | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid // empty')"
@@ -89,22 +45,14 @@ runs:
         trap 'exit 130' INT
         trap 'exit 143' TERM
 
-        sim_state="$(xcrun simctl list devices available --json \
-          | jq -r --arg udid "$SIMULATOR" '[.devices[][] | select(.udid == $udid)][0].state // empty')"
-        if [[ "$sim_state" != "Booted" ]]; then
-          echo "Booting iPhone simulator ${SIMULATOR}..."
-          xcrun simctl boot "$SIMULATOR"
-        else
-          echo "iPhone simulator ${SIMULATOR} is already booted."
-        fi
-
-        echo "Waiting up to ${BOOT_TIMEOUT_SECONDS}s for simulator ${SIMULATOR} to finish booting..."
-        python3 - "$SIMULATOR" "$BOOT_TIMEOUT_SECONDS" <<'PY'
+        echo "Booting simulator ${SIMULATOR}, waiting up to 360s..."
+        python3 - "$SIMULATOR" <<'PY'
         import subprocess
         import sys
 
         udid = sys.argv[1]
-        timeout_seconds = int(sys.argv[2])
+        # A cold runner needs several minutes.
+        timeout_seconds = 360
         try:
             subprocess.run(
                 ["xcrun", "simctl", "bootstatus", udid, "-b"],
@@ -122,11 +70,10 @@ runs:
         PY
 
         rm -rf "$RESULT_BUNDLE_PATH"
-        mkdir -p "$(dirname "$RESULT_BUNDLE_PATH")"
 
         run_xcodebuild test-without-building \
           -test-timeouts-enabled YES \
-          -default-test-execution-time-allowance "$DEFAULT_TEST_TIMEOUT" \
-          -maximum-test-execution-time-allowance "$MAX_TEST_TIMEOUT" \
+          -default-test-execution-time-allowance 60 \
+          -maximum-test-execution-time-allowance 120 \
           -parallel-testing-enabled NO \
           -resultBundlePath "$RESULT_BUNDLE_PATH"

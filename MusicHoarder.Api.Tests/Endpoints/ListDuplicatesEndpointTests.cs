@@ -5,6 +5,7 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -116,7 +117,8 @@ public class ListDuplicatesEndpointTests
             Link(1, 2, DuplicateMatchReason.Metadata | DuplicateMatchReason.ExactFingerprint,
                 DuplicateConfidence.Confirmed, similarity: 1.0),
             Link(2, 3, DuplicateMatchReason.Isrc | DuplicateMatchReason.AcoustIdTrack,
-                DuplicateConfidence.Suspected, similarity: 0.8));
+                DuplicateConfidence.Suspected, similarity: 0.8),
+            Link(1, 3, DuplicateMatchReason.Isrc, DuplicateConfidence.Suspected));
         db.SaveChanges();
 
         var members = Assert.Single(Json(await SongsEndpoints.ListDuplicates(db))
@@ -126,7 +128,7 @@ public class ListDuplicatesEndpointTests
 
         Assert.Equal(["exact-fingerprint", "acoustid", "isrc", "metadata"], Strings(members[2], "Reasons"));
         Assert.Equal(1.0, members[2].GetProperty("Similarity").GetDouble());
-        Assert.Equal(["exact-fingerprint", "metadata"], Strings(members[1], "Reasons"));
+        Assert.Equal(["exact-fingerprint", "isrc", "metadata"], Strings(members[1], "Reasons"));
         Assert.Equal(["acoustid", "isrc"], Strings(members[3], "Reasons"));
         Assert.Equal(0.8, members[3].GetProperty("Similarity").GetDouble());
     }
@@ -284,7 +286,7 @@ public class ListDuplicatesEndpointTests
             seed.SaveChanges();
         }
 
-        using var asOwnerB = new MusicHoarderDbContext(options, new StubCurrentUser(OwnerB));
+        using var asOwnerB = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = OwnerB }));
         var json = Json(await SongsEndpoints.ListDuplicates(asOwnerB));
 
         Assert.Equal(0, json.GetProperty("Groups").GetInt32());
@@ -312,10 +314,6 @@ public class ListDuplicatesEndpointTests
         Assert.Equal(longFp[..12], keeper.GetProperty("FingerprintStart").GetString());
     }
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static JsonElement Json(IResult result)
     {
         var value = ((IValueHttpResult)result).Value!;
@@ -325,10 +323,10 @@ public class ListDuplicatesEndpointTests
     private static List<string?> Strings(JsonElement el, string property) =>
         el.GetProperty(property).EnumerateArray().Select(x => x.GetString()).ToList();
 
-    private static SongMetadata Song(int id, string extension, int? bitrate = null, long size = 20_000_000, Guid? owner = null) => new()
+    private static SongMetadata Song(int id, string extension, int? bitrate = null, long size = 20_000_000) => new()
     {
         Id = id,
-        OwnerUserId = owner ?? OwnerA,
+        OwnerUserId = OwnerA,
         SourcePath = $"/src/{id}{extension}",
         FileName = $"{id}{extension}",
         Extension = extension,
@@ -343,10 +341,9 @@ public class ListDuplicatesEndpointTests
         DuplicateMatchReason reasons,
         DuplicateConfidence confidence,
         double? similarity = null,
-        DuplicateLinkStatus status = DuplicateLinkStatus.Active,
-        Guid? owner = null) => new()
+        DuplicateLinkStatus status = DuplicateLinkStatus.Active) => new()
         {
-            OwnerUserId = owner ?? OwnerA,
+            OwnerUserId = OwnerA,
             SongIdLow = low,
             SongIdHigh = high,
             Reasons = reasons,
@@ -355,10 +352,4 @@ public class ListDuplicatesEndpointTests
             Status = status,
             DetectedAtUtc = DateTime.UtcNow,
         };
-
-    private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
-    {
-        public CurrentUser? User { get; } = new(userId, "owner@test", UserRole.Admin, "Owner");
-        public Guid UserId => userId;
-    }
 }

@@ -51,23 +51,8 @@ Error classification:
 
 ## Enable it (Compose)
 
-The `spotiflac` service already ships in `docker-compose.yml` **behind a Compose profile**, pulling its
-image from GHCR. Turning it on is pure `.env` — no compose editing (so it works even with a read-only
-Git-synced compose):
-
-```dotenv
-COMPOSE_PROFILES=spotiflac          # starts the sidecar container
-SPOTIFLAC_SIDECAR_URL=http://spotiflac:8000
-# The default chain already leads with spotiflac (spotiflac -> slskd -> yt-dlp), so DOWNLOAD_PROVIDER_*
-# only needs setting to change that order.
-# optional: pin the image / use your own backends / override extension registry
-# SPOTIFLAC_VERSION=latest
-# SPOTIFLAC_TIDAL_CUSTOM_API=...
-# SPOTIFLAC_QOBUZ_LOCAL_API_URL=...
-# SPOTIFLAC_REGISTRIES=...
-```
-
-Then `docker compose up -d`. Leave `COMPOSE_PROFILES` unset and the sidecar never starts.
+See the `spotiflac` entry under [Optional integrations](../../docs/SELF_HOSTING.md#optional-integrations)
+in the self-hosting guide, and the `spotiflac` variables in [`.env.example`](../../.env.example).
 
 ## Enable it (hosted stack — Dokploy / Docker Stack)
 

@@ -105,7 +105,7 @@ class HelpersAndHooksTests(unittest.TestCase):
     def test_isrc_hook_returns_sent_isrc_for_matching_track(self) -> None:
         from mornye.core.isrc_helper import IsrcHelper
 
-        sidecar._install_module_hooks()
+        sidecar._hook_isrc_lookup()
         helper = IsrcHelper(http_client=None)
         token = sidecar._sent_isrc.set(("4u7EnebtmKWzUH433cf5Qv", "GBUM71029604"))
         try:
@@ -179,10 +179,6 @@ class FailureClassificationTests(unittest.TestCase):
                 res = sidecar._classify_acquire_failure("https://open.spotify.com/track/abc", outcome)
                 self.assertEqual(res["status"], "error", f"Misclassified as not_found: {msg}")
                 self.assertEqual(res["error"], "upstream provider unavailable")
-                # Must never leak raw error detail into HTTP response
-                self.assertNotIn("503", res["error"])
-                self.assertNotIn("403", res["error"])
-                self.assertNotIn("secret", res["error"])
 
     def test_session_failures_map_to_unavailable(self) -> None:
         # The first five are verbatim shapes from a real outage: the gateway's bot check stopped
@@ -378,18 +374,7 @@ class HealthEndpointTests(unittest.TestCase):
                 "checks": [{"ok": True, "detail": "HTTP 200"}],
             },
         ]
-        with (
-            mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
-            mock.patch.object(
-                sidecar,
-                "_installed_service_extensions",
-                return_value=(True, {"qobuz": "qobuz-web", "tidal": "tidal-web"}),
-            ),
-            mock.patch(
-                "mornye.core.health_check.run_extension_health_check", new=mock.AsyncMock(return_value=fake_rows)
-            ),
-        ):
-            resp = self._run_health()
+        resp = self._health_with_rows(fake_rows)
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(
@@ -416,18 +401,7 @@ class HealthEndpointTests(unittest.TestCase):
                 "checks": [{"ok": False, "detail": "HTTP 503"}],
             },
         ]
-        with (
-            mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
-            mock.patch.object(
-                sidecar,
-                "_installed_service_extensions",
-                return_value=(True, {"qobuz": "qobuz-web", "tidal": "tidal-web"}),
-            ),
-            mock.patch(
-                "mornye.core.health_check.run_extension_health_check", new=mock.AsyncMock(return_value=fake_rows)
-            ),
-        ):
-            resp = self._run_health()
+        resp = self._health_with_rows(fake_rows)
 
         self.assertEqual(resp.status_code, 503)
         body = resp.json()
@@ -466,6 +440,9 @@ class HealthEndpointTests(unittest.TestCase):
         rows: list[dict[str, Any]] = [
             {"name": f"{svc}-web", "service": svc, "ok": True, "checks": []} for svc in ("qobuz", "tidal")
         ]
+        return self._health_with_rows(rows)
+
+    def _health_with_rows(self, rows: list[dict[str, Any]]):
         with (
             mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
             mock.patch.object(
@@ -855,15 +832,14 @@ class BrokenSessionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DownloadAsyncTests(unittest.TestCase):
+    SPOTIFY_URL = "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv"
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self._orig_root = sidecar.STAGING_ROOT
-        sidecar.STAGING_ROOT = os.path.realpath(self._tmp.name)
         sidecar._ext_last_sync_at = time.monotonic()
         sidecar._ext_last_sync_ok = True
 
     def tearDown(self) -> None:
-        sidecar.STAGING_ROOT = self._orig_root
         self._tmp.cleanup()
 
     def _make_fake_client(self, download_behavior):
@@ -890,6 +866,27 @@ class DownloadAsyncTests(unittest.TestCase):
 
         return _FakeClient
 
+    def _download(self, stem: str, services: list[str], behaviour: Any, **fields: Any) -> sidecar._AcquireOutcome:
+        req = sidecar.AcquireRequest(
+            spotify_url=self.SPOTIFY_URL,
+            services=services,
+            output_dir=self._tmp.name,
+            filename_stem=stem,
+            **fields,
+        )
+        with (
+            mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
+            mock.patch.object(
+                sidecar,
+                "_installed_service_extensions",
+                return_value=(True, {service: f"{service}-web" for service in services}),
+            ),
+            mock.patch.object(sidecar, "_hook_signed_session_http1", return_value=True),
+            mock.patch("mornye.AsyncMornye", new=self._make_fake_client(behaviour)),
+        ):
+            output_path = os.path.join(self._tmp.name, f"{stem}.flac")
+            return asyncio.run(sidecar._download_async(req, services, output_path))
+
     def test_failed_report_never_returns_ok_even_when_file_exists_and_preserves_existing_file(self) -> None:
         output_path = os.path.join(self._tmp.name, "sharedstem.flac")
         with open(output_path, "wb") as f:
@@ -905,23 +902,7 @@ class DownloadAsyncTests(unittest.TestCase):
                 ],
             )
 
-        req = sidecar.AcquireRequest(
-            spotify_url="https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
-            services=["tidal"],
-            output_dir=self._tmp.name,
-            filename_stem="sharedstem",
-        )
-        with (
-            mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
-            mock.patch.object(
-                sidecar,
-                "_installed_service_extensions",
-                return_value=(True, {"tidal": "tidal-web"}),
-            ),
-            mock.patch.object(sidecar, "_hook_signed_session_http1", return_value=True),
-            mock.patch("mornye.AsyncMornye", new=self._make_fake_client(fake_download)),
-        ):
-            outcome = asyncio.run(sidecar._download_async(req, ["tidal"], output_path))
+        outcome = self._download("sharedstem", ["tidal"], fake_download)
 
         self.assertFalse(outcome.ok)
         self.assertEqual(len(outcome.failures), 1)
@@ -944,23 +925,7 @@ class DownloadAsyncTests(unittest.TestCase):
                 failed=[],
             )
 
-        req = sidecar.AcquireRequest(
-            spotify_url="https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
-            services=["qobuz", "tidal"],
-            output_dir=self._tmp.name,
-            filename_stem="goodtrack",
-        )
-        with (
-            mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
-            mock.patch.object(
-                sidecar,
-                "_installed_service_extensions",
-                return_value=(True, {"qobuz": "qobuz-web", "tidal": "tidal-web"}),
-            ),
-            mock.patch.object(sidecar, "_hook_signed_session_http1", return_value=True),
-            mock.patch("mornye.AsyncMornye", new=self._make_fake_client(fake_download)),
-        ):
-            outcome = asyncio.run(sidecar._download_async(req, ["qobuz", "tidal"], output_path))
+        outcome = self._download("goodtrack", ["qobuz", "tidal"], fake_download)
 
         self.assertTrue(outcome.ok)
         self.assertEqual(outcome.provider, "tidal")
@@ -970,69 +935,32 @@ class DownloadAsyncTests(unittest.TestCase):
     def test_url_404_track_not_found_error_is_classified_as_upstream_error(self) -> None:
         from mornye.core.errors import TrackNotFoundError
 
-        output_path = os.path.join(self._tmp.name, "relay404.flac")
-
         async def fake_download(client, request):
             raise TrackNotFoundError("tidal", "https://dead-relay.example/v2/track")
 
-        req = sidecar.AcquireRequest(
-            spotify_url="https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
-            services=["tidal"],
-            output_dir=self._tmp.name,
-            filename_stem="relay404",
-        )
-        with (
-            mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
-            mock.patch.object(
-                sidecar,
-                "_installed_service_extensions",
-                return_value=(True, {"tidal": "tidal-web"}),
-            ),
-            mock.patch.object(sidecar, "_hook_signed_session_http1", return_value=True),
-            mock.patch("mornye.AsyncMornye", new=self._make_fake_client(fake_download)),
-        ):
-            outcome = asyncio.run(sidecar._download_async(req, ["tidal"], output_path))
+        outcome = self._download("relay404", ["tidal"], fake_download)
 
         self.assertFalse(outcome.ok)
         self.assertFalse(outcome.track_not_found_exception)
-        res = sidecar._classify_acquire_failure(req.spotify_url, outcome)
+        res = sidecar._classify_acquire_failure(self.SPOTIFY_URL, outcome)
         self.assertEqual(res, {"status": "error", "error": "upstream provider unavailable"})
 
     def test_overall_timeout_bounds_download_and_cleans_workdir(self) -> None:
-        output_path = os.path.join(self._tmp.name, "slowtrack.flac")
-
         async def slow_download(client, request):
             await asyncio.sleep(5.0)
             return types.SimpleNamespace(succeeded=[], failed=[])
 
-        req = sidecar.AcquireRequest(
-            spotify_url="https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
-            services=["qobuz", "tidal"],
-            output_dir=self._tmp.name,
-            filename_stem="slowtrack",
-            timeout_s=10,
-        )
         orig_wait_for = asyncio.wait_for
 
         async def fast_wait_for(coro, **_kwargs):
             return await orig_wait_for(coro, timeout=0.05)
 
-        with (
-            mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
-            mock.patch.object(
-                sidecar,
-                "_installed_service_extensions",
-                return_value=(True, {"qobuz": "qobuz-web", "tidal": "tidal-web"}),
-            ),
-            mock.patch.object(sidecar, "_hook_signed_session_http1", return_value=True),
-            mock.patch("mornye.AsyncMornye", new=self._make_fake_client(slow_download)),
-            mock.patch.object(sidecar.asyncio, "wait_for", side_effect=fast_wait_for),
-        ):
-            outcome = asyncio.run(sidecar._download_async(req, ["qobuz", "tidal"], output_path))
+        with mock.patch.object(sidecar.asyncio, "wait_for", side_effect=fast_wait_for):
+            outcome = self._download("slowtrack", ["qobuz", "tidal"], slow_download, timeout_s=10)
 
         self.assertFalse(outcome.ok)
         self.assertEqual(outcome.unexpected_error, "acquisition timed out")
-        res = sidecar._classify_acquire_failure(req.spotify_url, outcome)
+        res = sidecar._classify_acquire_failure(self.SPOTIFY_URL, outcome)
         self.assertEqual(res, {"status": "error", "error": "upstream provider unavailable"})
         self.assertEqual(os.listdir(self._tmp.name), [])
 

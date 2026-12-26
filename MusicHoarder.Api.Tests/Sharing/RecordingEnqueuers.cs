@@ -30,14 +30,10 @@ internal sealed class RecordingTrackSyncEnqueuer : ITrackSyncEnqueuer
     public void TryEnqueue(int songId, Guid ownerUserId) => Calls.Add((songId, ownerUserId));
 }
 
-internal static class NoopNavidrome
+/// <summary>For tests that do not look at what a like enqueues.</summary>
+internal sealed class NoEnqueuer : ITrackSyncEnqueuer, INavidromeLikeEnqueuer
 {
-    internal static INavidromeLikeEnqueuer Instance { get; } = new RecordingNavidromeEnqueuer();
-}
-
-internal static class NoopTrackSync
-{
-    internal static ITrackSyncEnqueuer Instance { get; } = new RecordingTrackSyncEnqueuer();
+    public void TryEnqueue(int songId, Guid ownerUserId) { }
 }
 
 /// <inheritdoc cref="RecordingNavidromeEnqueuer"/>

@@ -416,9 +416,9 @@ public static class WishlistEndpoints
                 AlbumCompletionSweep sweep,
                 CancellationToken ct) =>
             {
-                // Run inline rather than nudging the background loop. The sweep does no network I/O —
-                // it reads owned songs plus reconciled tracklists and writes wishlist rows — and is
-                // capped per pass, so it answers immediately. That matters more than it sounds: the
+                // Run inline rather than nudging the background loop. The pass is capped at a few
+                // albums (five by default), each costing at most two Spotify lookups, so it answers
+                // immediately. That matters more than it sounds: the
                 // background loop ticks hourly, so without this, turning the feature on looks broken
                 // for up to an hour. Returning the outcome also lets the UI explain a zero result,
                 // which is a perfectly normal one (every album complete, or all of them compilations).
@@ -557,15 +557,6 @@ public static class WishlistEndpoints
 
         return await RetryItem(id, body, db, currentUser, jobManager, options, ct);
     }
-
-    internal static Task<IResult> RetryItem(
-        int id,
-        MusicHoarderDbContext db,
-        ICurrentUserAccessor currentUser,
-        JobManager jobManager,
-        IOptions<MusicEnricherOptions> options,
-        CancellationToken ct) =>
-        RetryItem(id, null, db, currentUser, jobManager, options, ct);
 
     internal static async Task<IResult> RetryItem(
         int id,

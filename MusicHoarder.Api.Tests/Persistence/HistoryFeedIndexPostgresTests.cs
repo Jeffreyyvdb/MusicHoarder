@@ -1,8 +1,5 @@
-using System.Data.Common;
-using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,6 +12,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 using Npgsql;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -99,24 +97,9 @@ public class HistoryFeedIndexPostgresTests
 
         Assert.Equal(9, songQueries.Count);
 
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        var conn = explainDb.Database.GetDbConnection();
-
         foreach (var captured in songQueries)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "EXPLAIN (FORMAT JSON) " + captured.Sql;
-            foreach (var (name, value) in captured.Parameters)
-            {
-                var p = cmd.CreateParameter();
-                p.ParameterName = name;
-                p.Value = value ?? DBNull.Value;
-                cmd.Parameters.Add(p);
-            }
-
-            var json = (string)(await cmd.ExecuteScalarAsync())!;
-            var nodeTypes = CollectPlanNodeTypes(json);
+            var (nodeTypes, _, _, _) = await ExplainAsync(pg, captured, analyze: false);
 
             Assert.DoesNotContain("Seq Scan", nodeTypes);
             Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
@@ -155,7 +138,7 @@ public class HistoryFeedIndexPostgresTests
         }
 
         var runs = Assert.Single(interceptor.Captured, q => q.Sql.Contains("FROM \"IngestRuns\"", StringComparison.Ordinal));
-        Assert.Contains("IX_IngestRuns_ReportsAChange", await ExplainAsync(pg, runs), StringComparison.Ordinal);
+        Assert.Contains("IX_IngestRuns_ReportsAChange", (await ExplainAsync(pg, runs, analyze: false)).Json, StringComparison.Ordinal);
     }
 
     [PostgresFact]
@@ -195,24 +178,8 @@ public class HistoryFeedIndexPostgresTests
         }
 
         Assert.Equal(2, interceptor.Captured.Count);
-        Assert.Contains("IX_SongProviderAttempts_AttemptedAtUtc_SongId", await ExplainAsync(pg, interceptor.Captured[0]), StringComparison.Ordinal);
-        Assert.Contains("IX_SongProviderAttempts_NextRetryAfterUtc", await ExplainAsync(pg, interceptor.Captured[1]), StringComparison.Ordinal);
-    }
-
-    private static async Task<string> ExplainAsync(PostgresTestDatabase pg, CapturedQuery captured)
-    {
-        await using var db = pg.NewContext();
-        await db.Database.OpenConnectionAsync();
-        await using var cmd = db.Database.GetDbConnection().CreateCommand();
-        cmd.CommandText = "EXPLAIN (FORMAT JSON) " + captured.Sql;
-        foreach (var (name, value) in captured.Parameters)
-        {
-            var p = cmd.CreateParameter();
-            p.ParameterName = name;
-            p.Value = value ?? DBNull.Value;
-            cmd.Parameters.Add(p);
-        }
-        return (string)(await cmd.ExecuteScalarAsync())!;
+        Assert.Contains("IX_SongProviderAttempts_AttemptedAtUtc_SongId", (await ExplainAsync(pg, interceptor.Captured[0], analyze: false)).Json, StringComparison.Ordinal);
+        Assert.Contains("IX_SongProviderAttempts_NextRetryAfterUtc", (await ExplainAsync(pg, interceptor.Captured[1], analyze: false)).Json, StringComparison.Ordinal);
     }
 
     [PostgresFact]
@@ -306,46 +273,5 @@ public class HistoryFeedIndexPostgresTests
         db.Songs.AddRange(songs);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlRawAsync("ANALYZE \"Songs\";");
-    }
-
-    private static List<string> CollectPlanNodeTypes(string explainJson)
-    {
-        var result = new List<string>();
-        using var doc = JsonDocument.Parse(explainJson);
-        foreach (var root in doc.RootElement.EnumerateArray())
-        {
-            if (root.TryGetProperty("Plan", out var plan))
-                Walk(plan, result);
-        }
-        return result;
-
-        static void Walk(JsonElement node, List<string> acc)
-        {
-            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
-                acc.Add(t);
-            if (node.TryGetProperty("Plans", out var children))
-            {
-                foreach (var child in children.EnumerateArray())
-                    Walk(child, acc);
-            }
-        }
-    }
-
-    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<CapturedQuery> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            var parameters = new List<(string, object?)>();
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedQuery(command.CommandText, parameters));
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
     }
 }

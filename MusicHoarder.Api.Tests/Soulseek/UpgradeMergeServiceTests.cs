@@ -37,24 +37,14 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_ToAPathTheRequestColumnCannotHold_LeavesTheRequestNamingNoFile()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var oldSource = WriteStagingFile("old.opus");
         var longPath = "/" + new string('d', WishlistItem.MaxPathLength) + "/better.flac";
         db.Songs.AddRange(
             TargetSong(10, oldSource, extension: ".opus", bitrate: 128),
             ProvisionalSong(11, longPath, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
         db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: longPath));
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            Title = "Song",
-            Artist = "Artist",
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedFilePath = oldSource,
-            DownloadedSongId = 10,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedRequest(oldSource));
         await db.SaveChangesAsync();
 
         Assert.Equal(1, await CreateService(db).SweepAsync(default));
@@ -68,7 +58,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_CountsCharactersNotUtf16Units_WhenDecidingWhetherTheRequestColumnHoldsThePath()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var oldSource = WriteStagingFile("old.opus");
         // 1,100 characters outside the BMP: 2,200 UTF-16 units, but within the column's 2,048 characters.
         var path = "/" + string.Concat(Enumerable.Repeat("\U0001F3B5", 1_100)) + ".flac";
@@ -76,17 +66,7 @@ public class UpgradeMergeServiceTests : IDisposable
             TargetSong(10, oldSource, extension: ".opus", bitrate: 128),
             ProvisionalSong(11, path, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
         db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: path));
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            Title = "Song",
-            Artist = "Artist",
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedFilePath = oldSource,
-            DownloadedSongId = 10,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedRequest(oldSource));
         await db.SaveChangesAsync();
 
         Assert.Equal(1, await CreateService(db).SweepAsync(default));
@@ -102,7 +82,7 @@ public class UpgradeMergeServiceTests : IDisposable
     public async Task Merge_AnExplicitOriginalReplacesACleanFlac_OfTheSameTierButNeverALowerOne(
         UpgradeGoal goal, string extension, UpgradeRequestStatus expected, bool kept = false)
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var oldSource = WriteStagingFile("clean.flac");
         var newFile = WriteStagingFile("explicit" + extension);
         db.Songs.AddRange(
@@ -127,7 +107,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_SwapsSourcePreservingIdEnrichmentAndLyrics()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var oldSource = WriteStagingFile("old.opus");
         var target = TargetSong(10, oldSource, extension: ".opus", bitrate: 128, fingerprint: "FP-old");
         target.PlainLyrics = "the lyrics";
@@ -181,7 +161,7 @@ public class UpgradeMergeServiceTests : IDisposable
     {
         // The upgrade swaps in a different recording, so any existing audio↔video offset — even a
         // Manual one, nudged against the OLD audio — is stale and must be re-estimated.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var target = TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128, fingerprint: "FP-old");
         var newFile = WriteStagingFile("better.flac", bytes: 2048);
         var provisional = ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new");
@@ -212,7 +192,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_WithoutMusicVideo_EnqueuesNothing()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var target = TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128, fingerprint: "FP-old");
         var newFile = WriteStagingFile("better.flac", bytes: 2048);
         db.Songs.AddRange(target, ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
@@ -250,7 +230,7 @@ public class UpgradeMergeServiceTests : IDisposable
         }
 
         // Service runs against a context whose tenant filter resolves to Guid.Empty (prod background scope).
-        await using (var backgroundDb = new MusicHoarderDbContext(opts, new AnonymousUserAccessor()))
+        await using (var backgroundDb = new MusicHoarderDbContext(opts, new TestCurrentUserAccessor()))
         {
             var merged = await CreateService(backgroundDb).SweepAsync(default);
             Assert.Equal(1, merged); // would be 0 without IgnoreQueryFilters — the bug
@@ -267,7 +247,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_NotReadyUntilProvisionalHasFingerprint()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var newFile = WriteStagingFile("better.flac");
         db.Songs.AddRange(
             TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128),
@@ -286,7 +266,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_RejectsFileThatIsNotActuallyBetter()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         // Advertised as FLAC upgrade, but the real scanned file is a 96 kbps opus.
         var newFile = WriteStagingFile("liar.opus");
         db.Songs.AddRange(
@@ -309,7 +289,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_RejectsDurationMismatch()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var newFile = WriteStagingFile("wrong.flac");
         var provisional = ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new");
         provisional.DurationSeconds = 95; // target is 200s — different recording
@@ -329,7 +309,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_FailsRequestWhenDownloadedFileVanished()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128));
         db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: Path.Combine(stagingDir, "gone.flac").Replace('\\', '/')));
         await db.SaveChangesAsync();
@@ -344,7 +324,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_ClearsStaleDuplicateFlagOnTarget()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var newFile = WriteStagingFile("better.flac");
         var target = TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128);
         target.MarkAsDuplicate(11, DuplicateFlagOwner.Detection); // dedup raced and flagged target as duplicate of the provisional
@@ -370,7 +350,7 @@ public class UpgradeMergeServiceTests : IDisposable
         // duplicate; the merge then rejected the download and deleted "the provisional's" destination —
         // the occupant's file. The occupant must keep its file, get its dangling duplicate flag cleared,
         // and be re-copied from its own source (the file now holds the rejected download's bytes).
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var sharedDestination = WriteDestinationFile("Artist/2026 - Album/01 - Song.flac");
         var target = TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128);
         target.MarkBuildDone(Path.Combine(destinationDir, "Artist/2026 - Album/01 - Song.opus"));
@@ -405,7 +385,7 @@ public class UpgradeMergeServiceTests : IDisposable
     {
         // Same-extension upgrade: the provisional resolved to the target's OWN destination path. The
         // successful merge must not delete that file either — the target's re-queued build swaps it.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var destination = WriteDestinationFile("Artist/2026 - Album/01 - Song.flac");
         var target = TargetSong(10, WriteStagingFile("old.flac"), extension: ".flac", bitrate: 700);
         target.MarkBuildDone(destination);
@@ -429,7 +409,7 @@ public class UpgradeMergeServiceTests : IDisposable
     {
         // The genuinely orphaned copy (its own folder, nobody else's path) is removed and the empty
         // folder pruned — through the managed-root cleaner, not a raw File.Delete.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var orphan = WriteDestinationFile("Wrong Artist/2026 - Wrong Album/01 - Song.flac");
         var newFile = WriteStagingFile("wrong.flac", bytes: 4096);
         var provisional = ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new");
@@ -450,7 +430,7 @@ public class UpgradeMergeServiceTests : IDisposable
     {
         // A DestinationPath outside the managed root is not library-managed (a source file, or a bug
         // upstream) — the cleaner's root guard must apply here too.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var outside = WriteStagingFile("not-managed.flac");
         var newFile = WriteStagingFile("wrong.flac", bytes: 4096);
         var provisional = ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new");
@@ -479,7 +459,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_RejectsDifferentRecording_ByFingerprint()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var newFile = WriteStagingFile("wrong-song.flac", bytes: 2048);
         // Duration agrees and it's a "better" FLAC — only the fingerprint reveals it's a different track.
         db.Songs.AddRange(
@@ -501,7 +481,7 @@ public class UpgradeMergeServiceTests : IDisposable
     [Fact]
     public async Task Merge_AcceptsSameRecording_AcrossCodecs()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var newFile = WriteStagingFile("better.flac", bytes: 2048);
         db.Songs.AddRange(
             TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128, fingerprint: FpA128),
@@ -523,7 +503,7 @@ public class UpgradeMergeServiceTests : IDisposable
     public void FilterStrictlyBetter_EnforcesTierFloorAndScoreImprovement()
     {
         static UpgradeFloor Floor(SongMetadata s) =>
-            new(AudioQuality.TierFor(s.Extension), AudioQuality.Score(s), s.DurationMs);
+            new(AudioQuality.TierFor(s.Extension), AudioQuality.Score(s));
         var opusFloor = Floor(TargetSong(1, "/x/a.opus", extension: ".opus", bitrate: 128));
         var flacFloor = Floor(TargetSong(2, "/x/b.flac", extension: ".flac", bitrate: 900));
 
@@ -568,23 +548,25 @@ public class UpgradeMergeServiceTests : IDisposable
         };
 
     private static SongMetadata ProvisionalSong(
-        int id, string sourcePath, string extension, int? bitrate, string? fingerprint) => new()
-        {
-            Id = id,
-            OwnerUserId = Owner,
-            SourcePath = sourcePath.Replace('\\', '/'),
-            FileSizeBytes = 2048,
-            FileName = Path.GetFileName(sourcePath),
-            Extension = extension,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            Fingerprint = fingerprint,
-            Bitrate = bitrate,
-            DurationSeconds = 200,
-            DurationMs = 200_000,
-            Artist = "Artist",
-            Title = "Song",
-        };
+        int id, string sourcePath, string extension, int? bitrate, string? fingerprint)
+    {
+        var song = TargetSong(id, sourcePath, extension, bitrate, fingerprint);
+        song.FileSizeBytes = 2048;
+        song.EnrichmentStatus = EnrichmentStatus.Pending;
+        return song;
+    }
+
+    private static WishlistItem DownloadedRequest(string path) => new()
+    {
+        OwnerUserId = Owner,
+        Title = "Song",
+        Artist = "Artist",
+        Status = WishlistItemStatus.Downloaded,
+        DownloadedFilePath = path,
+        DownloadedSongId = 10,
+        CreatedAtUtc = DateTime.UtcNow,
+        UpdatedAtUtc = DateTime.UtcNow,
+    };
 
     private static UpgradeRequest AwaitingIngest(int id, int songId, string downloadedPath) => new()
     {
@@ -614,7 +596,7 @@ public class UpgradeMergeServiceTests : IDisposable
 
     private UpgradeMergeService CreateService(MusicHoarderDbContext db)
     {
-        var slskd = new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions
+        var slskd = new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions
         {
             BaseUrl = "http://slskd:5030",
             ApiKey = "key",
@@ -631,22 +613,5 @@ public class UpgradeMergeServiceTests : IDisposable
             new LibraryDestinationCleaner(new System.IO.Abstractions.FileSystem()), slskd, enricher,
             new MusicHoarder.Api.Assets.AudioAssetRegistry(enricher, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
             NullLogger<UpgradeMergeService>.Instance);
-    }
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private sealed class AnonymousUserAccessor : ICurrentUserAccessor
-    {
-        public CurrentUser? User => null;
-        public Guid UserId => Guid.Empty;
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

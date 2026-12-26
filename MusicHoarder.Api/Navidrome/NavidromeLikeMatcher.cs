@@ -9,7 +9,6 @@ namespace MusicHoarder.Api.Navidrome;
 /// fallback. Built from a <see cref="Persistence.SongMetadata"/> row via <see cref="NavidromeLikeMatcher"/>.
 /// </summary>
 public sealed record LikeMatchKey(
-    int SongId,
     string? DestinationRelPath,
     string? SourceRelPath,
     string? MusicBrainzId,
@@ -32,7 +31,6 @@ public static class NavidromeLikeMatcher
     /// relative to (so the result lines up with Navidrome's library-relative paths).
     /// </summary>
     public static LikeMatchKey BuildKey(
-        int songId,
         string? sourcePath,
         string? destinationPath,
         string? musicBrainzId,
@@ -43,7 +41,6 @@ public static class NavidromeLikeMatcher
         string destinationDirectory)
     {
         return new LikeMatchKey(
-            songId,
             DestinationRelPath: ToRelative(destinationPath, destinationDirectory),
             SourceRelPath: ToRelative(sourcePath, sourceDirectory),
             MusicBrainzId: musicBrainzId.NullIfBlank(),

@@ -66,8 +66,6 @@ public sealed class M3uPlaylistParser : IM3uPlaylistParser
 
     public async Task<M3uParseOutcome> ParseAsync(Stream stream, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(stream);
-
         using var buffer = new MemoryStream();
         var chunk = new byte[16 * 1024];
         var totalRead = 0;
@@ -236,14 +234,7 @@ public sealed class M3uPlaylistParser : IM3uPlaylistParser
             value = value["file://".Length..];
             if (value.StartsWith("localhost/", StringComparison.OrdinalIgnoreCase))
                 value = value["localhost".Length..];
-            try
-            {
-                value = Uri.UnescapeDataString(value);
-            }
-            catch (UriFormatException)
-            {
-                // Keep raw value if percent-encoding is malformed.
-            }
+            value = Uri.UnescapeDataString(value);
         }
 
         var segments = SplitNormalizedPathSegments(value);
@@ -294,8 +285,6 @@ public sealed class M3uPlaylistParser : IM3uPlaylistParser
         // Reject NUL bytes and disallowed C0 control bytes (anything < 0x20 except HT, LF, FF, CR).
         foreach (var b in payload)
         {
-            if (b == 0x00)
-                return true;
             if (b < 0x20 && b is not (byte)'\t' and not (byte)'\n' and not (byte)'\f' and not (byte)'\r')
                 return true;
         }

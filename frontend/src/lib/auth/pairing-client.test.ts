@@ -12,6 +12,12 @@ describe('pairing-client', () => {
     vi.restoreAllMocks();
   });
 
+  const post = (body?: unknown) =>
+    expect.objectContaining({
+      method: 'POST',
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+
   it('creates a pairing token and returns pairUrl and expiry', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -29,6 +35,10 @@ describe('pairing-client', () => {
 
     const res = await createPairingToken();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/auth/pairing/create'),
+      post()
+    );
     expect(res).toEqual({
       ok: true,
       token: 'raw-token-123',
@@ -40,7 +50,8 @@ describe('pairing-client', () => {
   });
 
   it('exchanges a pairing token and surfaces error codes on failure', async () => {
-    vi.spyOn(globalThis, 'fetch')
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ error: 'invalid_token' }), { status: 400 })
@@ -52,10 +63,16 @@ describe('pairing-client', () => {
       code: 'invalid_token',
       status: 400
     });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/api/auth/pairing/exchange'),
+      post({ token: 'valid-token' })
+    );
   });
 
   it('initiates, approves, and polls Quick Connect states', async () => {
-    vi.spyOn(globalThis, 'fetch')
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -93,5 +110,18 @@ describe('pairing-client', () => {
 
     const done = await pollQuickConnect(init.secret);
     expect(done).toEqual({ status: 'approved' });
+
+    const sent: [string, unknown?][] = [
+      ['initiate'],
+      ['poll', { secret: 'secret-abc' }],
+      ['approve', { code: '482915', approve: true }]
+    ];
+    sent.forEach(([path, body], i) =>
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        i + 1,
+        expect.stringContaining(`/api/auth/quick-connect/${path}`),
+        post(body)
+      )
+    );
   });
 });

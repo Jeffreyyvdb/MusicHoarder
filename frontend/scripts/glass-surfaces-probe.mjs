@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Drives headless Chromium over the Liquid Glass theme's surfaces and prints one PASS/FAIL line per
-// assertion (exit 1 on any FAIL). Needs a running app on a signed-in API: the throwaway-stack
-// recipe is in the agent memory note e2e-without-perf-stack; any stack with a few dozen songs does.
+// assertion (exit 1 on any FAIL). Needs a running app on a signed-in API with a few dozen songs.
 //
 //   PROBE_URL=http://127.0.0.1:5173 PROBE_COOKIES=<file> node scripts/glass-surfaces-probe.mjs
 //   … --capture-baseline   write the theme-off DOM of every surface instead of comparing it

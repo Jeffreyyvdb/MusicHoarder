@@ -1,37 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
-
-function createMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear() {
-      map.clear();
-    },
-    getItem(key: string) {
-      return map.get(key) ?? null;
-    },
-    key(index: number) {
-      return [...map.keys()][index] ?? null;
-    },
-    removeItem(key: string) {
-      map.delete(key);
-    },
-    setItem(key: string, value: string) {
-      map.set(key, String(value));
-    }
-  };
-}
 
 describe('playbackSettingsStore', () => {
   let storage: Storage;
 
   beforeEach(async () => {
     vi.resetModules();
-    storage = createMemoryStorage();
+    storage = memoryStorage();
     vi.stubGlobal('window', { localStorage: storage });
     const { playbackSettingsStore } = await import('./playback-settings.svelte');
     playbackSettingsStore.resetForTest();
@@ -52,15 +29,7 @@ describe('playbackSettingsStore', () => {
     expect(stored).not.toBeNull();
 
     playbackSettingsStore.setEnabled(false);
-    storage.setItem(
-      'musichoarder.playback.normalization.v1',
-      JSON.stringify({
-        enabled: true,
-        mode: 'album',
-        preventClipping: false,
-        untaggedPreampDb: -6.5
-      })
-    );
+    storage.setItem('musichoarder.playback.normalization.v1', stored!);
     playbackSettingsStore.reloadFromStorage(storage);
 
     expect(playbackSettingsStore.current).toEqual({
@@ -122,10 +91,7 @@ describe('playbackSettingsStore', () => {
 
     playbackSettingsStore.setCrossfadeSeconds(0);
     playbackSettingsStore.setPreserveAlbumGapless(true);
-    storage.setItem(
-      'musichoarder.playback.transitions.v1',
-      JSON.stringify({ crossfadeSeconds: 5, preserveAlbumGapless: false })
-    );
+    storage.setItem('musichoarder.playback.transitions.v1', stored!);
     playbackSettingsStore.reloadFromStorage(storage);
 
     expect(playbackSettingsStore.transitions).toEqual({

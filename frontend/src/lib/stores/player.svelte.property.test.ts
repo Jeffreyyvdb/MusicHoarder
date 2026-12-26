@@ -1,114 +1,45 @@
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { PlayerSong } from './player.svelte.ts';
+import { FakeAudio, playerSong as song } from '#lib/testing/fake-audio.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
-  toPlayerSong: vi.fn()
+  reportSongPlayed: vi.fn(async () => {})
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
-class FakeAudio extends EventTarget {
-  static instances: FakeAudio[] = [];
-  src = '';
-  preload = '';
-  volume = 1;
-  defaultPlaybackRate = 1;
-  playbackRate = 1;
-  preservesPitch = true;
-  currentTime = 0;
-  duration = Number.NaN;
-  paused = true;
-  loop = false;
-  seeking = false;
-  readyState = 0;
-  error: { code: number } | null = null;
-  play = vi.fn(async () => {
-    this.paused = false;
-  });
-  pause = vi.fn(() => {
-    this.paused = true;
-  });
-  load = vi.fn();
-  removeAttribute = vi.fn();
-  canPlayType = vi.fn((_type: string) => 'maybe');
-
-  /** Audio flowing from `position`, as the element reports it. */
-  playFrom(position: number) {
-    this.readyState = 4;
-    this.currentTime = position;
-    this.dispatchEvent(new Event('playing'));
-    this.dispatchEvent(new Event('timeupdate'));
-  }
-
+class JumpingAudio extends FakeAudio {
   /** The element moving to `position` and telling the page, as it does after a seek or a loop. */
   jumpTo(position: number) {
     this.currentTime = position;
     this.dispatchEvent(new Event('seeking'));
     this.dispatchEvent(new Event('timeupdate'));
   }
-
-  constructor() {
-    super();
-    FakeAudio.instances.push(this);
-  }
 }
 
-const song = (id: number): PlayerSong => ({
-  id,
-  title: `Track ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
 const queueOf = (length: number) => Array.from({ length }, (_, i) => song(i + 1));
 
 const settle = async () => {
   for (let i = 0; i < 30; i++) await Promise.resolve();
 };
 
-/** Frames are drawn only when a test draws them; a hidden page draws none. */
-function fakeFrames() {
-  const waiting = new Map<number, FrameRequestCallback>();
-  let asked = 0;
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-    waiting.set(++asked, callback);
-    return asked;
-  });
-  vi.stubGlobal('cancelAnimationFrame', (handle: number) => waiting.delete(handle));
-  return {
-    get asked() {
-      return asked;
-    },
-    get waiting() {
-      return waiting.size;
-    },
-    draw(now: number) {
-      const due = [...waiting.values()];
-      waiting.clear();
-      for (const callback of due) callback(now);
-    }
-  };
-}
-
 /** A player loaded from scratch, with the browser around it faked. */
 async function freshPlayer(
   options: { mediaSession?: object; fetch?: (url: string) => Promise<unknown> } = {}
 ) {
   vi.resetModules();
-  FakeAudio.instances = [];
+  FakeAudio.instances.length = 0;
   const doc = { hidden: false };
   const audioSession = { type: 'auto' };
   const fetchMock = vi.fn(options.fetch ?? (async () => ({ ok: true })));
-  const frames = fakeFrames();
-  vi.stubGlobal('Audio', FakeAudio);
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  vi.stubGlobal('Audio', JumpingAudio);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {
     audioSession,
@@ -118,11 +49,16 @@ async function freshPlayer(
   vi.stubGlobal('fetch', fetchMock);
   const { playerStore, initPlayer } = await import('./player.svelte.ts');
   initPlayer();
-  return { playerStore, audio: FakeAudio.instances.at(-1)!, doc, audioSession, fetchMock, frames };
+  return {
+    playerStore,
+    audio: FakeAudio.instances.at(-1) as JumpingAudio,
+    doc,
+    audioSession,
+    fetchMock
+  };
 }
 
 afterEach(() => {
-  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 

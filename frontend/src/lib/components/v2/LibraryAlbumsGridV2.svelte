@@ -142,11 +142,8 @@
   const FIRST_FILL = 36;
   const searchablePlaceholders = new MediaQuery('(min-width: 768px) and (pointer: fine)');
 
-  // The albums whose tile has been built: the first screenful, and each one that came within two
-  // screens of the viewport or took focus (see `#lib/viewport-fill.ts`). By key, and never taken
-  // back while the album stays in the list, so a re-sort moves built tiles instead of tearing them
-  // down. Per-key reactive slots (`createViewportBuildState`) ensure each scroll batch notifies
-  // only the newly built tiles in O(k) instead of invalidating every rendered tile.
+  // Built tiles are kept by key and never taken back while the album stays listed, so a re-sort
+  // moves them instead of tearing them down.
   let gridEl = $state<HTMLElement | null>(null);
   const buildState = createViewportBuildState();
   buildState.sync(

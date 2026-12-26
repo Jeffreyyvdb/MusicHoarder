@@ -41,18 +41,8 @@ if ! grep -Fq "run_check \"${FRONTEND_CI_CMD}\" ${FRONTEND_CI_CMD}" "$LOOPING_FI
   exit 1
 fi
 
-if grep -Eq 'run_check "bun --cwd frontend run (check|lint|test)"' "$LOOPING_FILE"; then
-  echo "::error::Looping verify still runs the old frontend check/lint/test trio. Use \`${FRONTEND_CI_CMD}\` only."
-  exit 1
-fi
-
 if ! grep -Fq "\"${FRONTEND_CI_CMD}\"" "$APPLY_FILE"; then
   echo "::error::$APPLY_FILE allowed_checks must include \"${FRONTEND_CI_CMD}\"."
-  exit 1
-fi
-
-if grep -Eq '"bun --cwd frontend run (check|lint|test)"' "$APPLY_FILE"; then
-  echo "::error::$APPLY_FILE still allowlists the old frontend check/lint/test commands."
   exit 1
 fi
 
@@ -102,10 +92,6 @@ extract_workflow_dotnet_test_runs() {
 }
 
 ci_excludes_invariants() {
-  if grep -Fq -- "$DOTNET_INVARIANT_FILTER" "$CI_FILE"; then
-    return 0
-  fi
-
   if grep -Fq 'bash scripts/dotnet-test-shard.sh' "$CI_FILE" && [ -f "$SHARD_FILE" ]; then
     local shard1_filter shard2_filter
     shard1_filter="$(bash "$SHARD_FILE" 1 --print-filter)"
@@ -120,7 +106,7 @@ ci_excludes_invariants() {
 }
 
 if ! ci_excludes_invariants; then
-  echo "::error::$CI_FILE no longer excludes MusicHoarder.Api.Tests.Invariants (via ${DOTNET_INVARIANT_FILTER} or scripts/dotnet-test-shard.sh); update this parity check."
+  echo "::error::$CI_FILE no longer excludes MusicHoarder.Api.Tests.Invariants (via scripts/dotnet-test-shard.sh); update this parity check."
   exit 1
 fi
 

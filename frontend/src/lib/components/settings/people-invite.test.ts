@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, type FriendInviteView } from '#lib/api-client.ts';
+import { createFriendInvite, type FriendInviteView } from '#lib/api-client.ts';
 import {
   describeInviteCreatedOutcome,
   describePeopleError,
   validateInviteEmail
 } from '#lib/components/settings/people-invite.ts';
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe('validateInviteEmail', () => {
   it('rejects values without an @ character', () => {
@@ -21,6 +19,10 @@ describe('validateInviteEmail', () => {
 });
 
 describe('describePeopleError', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it.each([
     [
       'email_is_owner_or_demo',
@@ -41,9 +43,15 @@ describe('describePeopleError', () => {
     ['cannot_promote_disabled_account', 'A removed account cannot be made an administrator.'],
     ['cannot_grant_administer', 'Accounts on this server cannot be made administrators.'],
     ['unknown_capability', 'That permission is not recognized by this server.']
-  ])('matches structured ApiError.code %s even when message is unformatted', (code, expected) => {
-    const err = new ApiError(code.replaceAll('_', ' '), code, 400);
-    expect(describePeopleError(err, 'Fallback')).toBe(expected);
+  ])('uses the mapped sentence from createFriendInvite for %s', async (code, expected) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: code }), { status: 400 }))
+    );
+    await expect(createFriendInvite('friend@example.com')).rejects.toSatisfy((err: unknown) => {
+      expect(describePeopleError(err, 'Fallback')).toBe(expected);
+      return true;
+    });
   });
 });
 

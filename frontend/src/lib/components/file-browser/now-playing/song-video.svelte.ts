@@ -17,9 +17,8 @@ const POLL_MS = 3000;
 /**
  * The music video attached to the song Now Playing shows: its status and sync offset, loaded
  * once and shared by everything that needs it — the backdrop behind the player, the Video mode,
- * the ⋯ menu's Music video section and the Manage video sheet. It used to be loaded twice (by the
- * panel and by the backdrop), and the admin actions lived in the backdrop's floating popover; one
- * owner means a nudge moves the backdrop and the watch view together, live.
+ * the ⋯ menu's Music video section and the Manage video sheet. One owner means a nudge moves
+ * the backdrop and the watch view together, live.
  *
  * The owner (SongDetailHost) drives it from two effects:
  *   $effect(() => (id == null ? undefined : video.load(id)));
@@ -134,7 +133,7 @@ export class SongVideo {
       if (this.songId === id) this.info = info;
       return true;
     } catch {
-      return false; // surfaced via info.lastError on the next poll
+      return false; // the caller tells the user
     } finally {
       this.busy = false;
     }

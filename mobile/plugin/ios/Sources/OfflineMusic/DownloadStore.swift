@@ -1,19 +1,15 @@
 import CryptoKit
 import Foundation
 
-/// An immutable point-in-time view of an account's downloads for lock-free/O(1) main-thread reads.
+/// An immutable point-in-time view of an account's downloads.
 public struct DownloadSnapshot: Equatable, Sendable {
     public let owner: String?
     public let songs: [DownloadSong]
     public let collections: [DownloadCollection]
     public let readyBytes: Int64
     public let waitsForWifi: Bool
-    public let readyAudioByURL: [String: URL]
     public let artByCoverURL: [String: URL]
-    public let hasReadySongs: Bool
     public let version: Int
-
-    public static let empty = DownloadSnapshot.empty(version: 0)
 
     public static func empty(version: Int) -> DownloadSnapshot {
         DownloadSnapshot(
@@ -22,9 +18,7 @@ public struct DownloadSnapshot: Equatable, Sendable {
             collections: [],
             readyBytes: 0,
             waitsForWifi: false,
-            readyAudioByURL: [:],
             artByCoverURL: [:],
-            hasReadySongs: false,
             version: version
         )
     }
@@ -35,9 +29,7 @@ public struct DownloadSnapshot: Equatable, Sendable {
         collections: [DownloadCollection],
         readyBytes: Int64,
         waitsForWifi: Bool,
-        readyAudioByURL: [String: URL],
         artByCoverURL: [String: URL],
-        hasReadySongs: Bool,
         version: Int = 0
     ) {
         self.owner = owner
@@ -45,9 +37,7 @@ public struct DownloadSnapshot: Equatable, Sendable {
         self.collections = collections
         self.readyBytes = readyBytes
         self.waitsForWifi = waitsForWifi
-        self.readyAudioByURL = readyAudioByURL
         self.artByCoverURL = artByCoverURL
-        self.hasReadySongs = hasReadySongs
         self.version = version
     }
 
@@ -64,12 +54,6 @@ public struct DownloadLookupIndex: Equatable, Sendable {
     public let owner: String
     public let readyAudioByURL: [String: URL]
     public let artByCoverURL: [String: URL]
-
-    public init(owner: String, readyAudioByURL: [String: URL], artByCoverURL: [String: URL]) {
-        self.owner = owner
-        self.readyAudioByURL = readyAudioByURL
-        self.artByCoverURL = artByCoverURL
-    }
 }
 
 /// Where one account's downloads are kept. The only type that knows a path or a file name.
@@ -98,7 +82,6 @@ public final class DownloadStore {
 
     public let owner: String
     public let root: URL
-    public let flushThreshold: Int
     public private(set) var manifest: DownloadManifest
     public private(set) var dirtyMutationCount = 0
     public var isDirty: Bool { dirtyMutationCount > 0 }
@@ -106,7 +89,6 @@ public final class DownloadStore {
     public private(set) var hasUnsavedFailure = false
 
     internal private(set) var manifestWriteCount = 0
-    internal private(set) var manifestBytesWritten: Int64 = 0
 
     private let audioDir: URL
     private let artDir: URL
@@ -126,19 +108,17 @@ public final class DownloadStore {
     private var readyAudioByURL: [String: URL] = [:]
     private var artByCoverURL: [String: URL] = [:]
     public private(set) var readyBytes: Int64 = 0
-    private var namedArtCounts: [String: Int] = [:]
+    private var namedArt: Set<String> = []
 
     private let manifestWriter: ManifestWriter
 
     public init(
         parent: URL,
         owner: String,
-        flushThreshold: Int = defaultFlushThreshold,
         manifestWriter: @escaping ManifestWriter = DownloadStore.defaultManifestWriter
     ) {
         self.manifestWriter = manifestWriter
         self.owner = owner
-        self.flushThreshold = max(1, flushThreshold)
         root = parent.appendingPathComponent(Self.hash(owner), isDirectory: true)
         audioDir = root.appendingPathComponent("audio", isDirectory: true)
         artDir = root.appendingPathComponent("art", isDirectory: true)
@@ -244,11 +224,7 @@ public final class DownloadStore {
 
     /// The covers the manifest names that are not here yet.
     public func missingArt() -> Set<String> {
-        var missing: Set<String> = []
-        for cover in namedArtCounts.keys where artByCoverURL[cover] == nil {
-            missing.insert(cover)
-        }
-        return missing
+        namedArt.filter { artByCoverURL[$0] == nil }
     }
 
     /// Returns the current lookup maps without materializing `Array(manifest.songs.values)`.
@@ -260,7 +236,7 @@ public final class DownloadStore {
         )
     }
 
-    /// Builds an immutable snapshot for O(1) main-thread reads without scanning songs/collections
+    /// Builds an immutable snapshot without scanning songs/collections
     /// to rebuild lookup maps, touching disk, or recomputing hashes.
     public func snapshot(waitsForWifi: Bool = false, version: Int = 0) -> DownloadSnapshot {
         DownloadSnapshot(
@@ -269,9 +245,7 @@ public final class DownloadStore {
             collections: manifest.collections,
             readyBytes: readyBytes,
             waitsForWifi: waitsForWifi,
-            readyAudioByURL: readyAudioByURL,
             artByCoverURL: artByCoverURL,
-            hasReadySongs: !readyAudioByURL.isEmpty,
             version: version
         )
     }
@@ -306,7 +280,7 @@ public final class DownloadStore {
     }
 
     public func takeArt(_ temporary: URL, cover: String) throws {
-        guard (namedArtCounts[cover] ?? 0) > 0 else { return }
+        guard namedArt.contains(cover) else { return }
         let name = cachedArtName(for: cover)
         let destination = artDir.appendingPathComponent(name)
         try move(temporary, to: destination)
@@ -357,7 +331,7 @@ public final class DownloadStore {
         artNameCache.removeAll()
         readyAudioByURL.removeAll()
         artByCoverURL.removeAll()
-        namedArtCounts.removeAll()
+        namedArt.removeAll()
         readyBytes = 0
         dirtyMutationCount = 0
         hasUnsavedFailure = false
@@ -391,7 +365,7 @@ public final class DownloadStore {
     private func rebuildIndices() {
         readyAudioByURL.removeAll(keepingCapacity: true)
         artByCoverURL.removeAll(keepingCapacity: true)
-        namedArtCounts.removeAll(keepingCapacity: true)
+        namedArt.removeAll(keepingCapacity: true)
         readyBytes = 0
 
         for song in manifest.songs.values {
@@ -401,25 +375,10 @@ public final class DownloadStore {
                     readyAudioByURL[song.url] = audioDir.appendingPathComponent(song.fileName)
                 }
             }
-            if let cover = song.artwork {
-                namedArtCounts[cover, default: 0] += 1
-                if artByCoverURL[cover] == nil {
-                    let name = cachedArtName(for: cover)
-                    if presentArtFiles.contains(name) {
-                        artByCoverURL[cover] = artDir.appendingPathComponent(name)
-                    }
-                }
-            }
         }
-        for collection in manifest.collections {
-            if let cover = collection.artwork {
-                namedArtCounts[cover, default: 0] += 1
-                if artByCoverURL[cover] == nil {
-                    let name = cachedArtName(for: cover)
-                    if presentArtFiles.contains(name) {
-                        artByCoverURL[cover] = artDir.appendingPathComponent(name)
-                    }
-                }
+        for cover in manifest.songs.values.compactMap(\.artwork) + manifest.collections.compactMap(\.artwork) {
+            if namedArt.insert(cover).inserted {
+                artByCoverURL[cover] = localArt(for: cover)
             }
         }
     }
@@ -444,7 +403,7 @@ public final class DownloadStore {
             }
         }
         rebuildIndices()
-        let named = Set(namedArtCounts.keys.map(cachedArtName(for:)))
+        let named = Set(namedArt.map(cachedArtName(for:)))
         let obsoleteArt = presentArtFiles.subtracting(named)
         for file in obsoleteArt {
             try? FileManager.default.removeItem(at: artDir.appendingPathComponent(file))
@@ -455,7 +414,7 @@ public final class DownloadStore {
 
     private func markDirty() throws {
         dirtyMutationCount += 1
-        let limit = hasUnsavedFailure ? min(flushThreshold, Self.failureFlushThreshold) : flushThreshold
+        let limit = hasUnsavedFailure ? min(Self.defaultFlushThreshold, Self.failureFlushThreshold) : Self.defaultFlushThreshold
         if dirtyMutationCount >= limit {
             try save()
         }
@@ -476,7 +435,6 @@ public final class DownloadStore {
             try manifestWriter(data, manifestURL, false)
         }
         manifestWriteCount += 1
-        manifestBytesWritten += Int64(data.count)
         dirtyMutationCount = 0
         hasUnsavedFailure = false
     }

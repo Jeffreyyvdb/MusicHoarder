@@ -1,50 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
+import { FakeAudio } from '#lib/testing/fake-audio.ts';
 
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), warning: vi.fn() }));
 
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast: toastMock }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
-  toPlayerSong: vi.fn()
+  reportSongPlayed: vi.fn(async () => {})
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-
-const audios: FakeAudio[] = [];
-
-class FakeAudio extends EventTarget {
-  constructor() {
-    super();
-    audios.push(this);
-  }
-  src = '';
-  preload = '';
-  volume = 1;
-  defaultPlaybackRate = 1;
-  playbackRate = 1;
-  preservesPitch = true;
-  currentTime = 0;
-  duration = NaN;
-  paused = true;
-  loop = false;
-  readyState = 0;
-  error: { code: number } | null = null;
-  play = async () => {
-    this.paused = false;
-  };
-  pause = () => {
-    this.paused = true;
-  };
-  load = () => {};
-  removeAttribute = () => {};
-  setAttribute = () => {};
-  canPlayType = () => 'maybe';
-}
 
 const librarySong: PlayerSong = {
   id: 42,
@@ -75,7 +43,7 @@ async function loadPlayer() {
   playbackQualityStore.setWifiQuality('original');
   const loadedFrom = async (song: PlayerSong) => {
     await playerStore.playSong(song);
-    return audios[0].src;
+    return FakeAudio.instances[0].src;
   };
   return { playbackQualityStore, playerStore, loadedFrom };
 }
@@ -85,7 +53,7 @@ describe('playback under a quality cap', () => {
 
   beforeEach(() => {
     vi.resetModules();
-    audios.length = 0;
+    FakeAudio.instances.length = 0;
     fetchMock.mockClear();
     toastMock.mockClear();
     toastMock.error.mockClear();
@@ -135,7 +103,7 @@ describe('playback under a quality cap', () => {
     playbackQualityStore.setDetectedNetwork('cellular');
     expect(await loadedFrom(librarySong)).toBe(mp3);
 
-    const audio = audios[0];
+    const audio = FakeAudio.instances[0];
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
     expect(audio.src).toBe(original);
@@ -151,7 +119,7 @@ describe('playback under a quality cap', () => {
     playbackQualityStore.setDetectedNetwork('cellular');
 
     expect(await loadedFrom(librarySong)).toBe(mp3);
-    const audio = audios[0];
+    const audio = FakeAudio.instances[0];
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
     expect(audio.src).toBe(original);
@@ -199,7 +167,7 @@ describe('playback under a quality cap', () => {
     playbackQualityStore.setDetectedNetwork('wifi');
     playbackQualityStore.setWifiQuality(192);
     expect(await loadedFrom(librarySong)).toBe(mp3);
-    const audio = audios[0];
+    const audio = FakeAudio.instances[0];
     audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
     audio.dispatchEvent(new Event('error'));
     expect(audio.src).toBe(original);

@@ -240,14 +240,6 @@ public class ArtistCreditHealerTests
         AuditBatchAssert.OneAppliedBatch(changes, await db.Songs.ToListAsync());
     }
 
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     private static IArtistCreditHealer Healer(MusicHoarderDbContext db)
         => new ArtistCreditHealer(db, NullLogger<ArtistCreditHealer>.Instance);
 

@@ -38,12 +38,8 @@ public static class ForcedLyricsAligner
     // Reference must share at least this fraction of its words with the transcript to be trusted.
     private const double MinMatchRatio = 0.4;
 
-    public static List<(double Start, string Text)>? Align(
-        IReadOnlyList<string> referenceLines, IReadOnlyList<TimedWord> words)
-        => AlignDetailed(referenceLines, words)?.Lines;
-
     /// <summary>
-    /// As <see cref="Align"/>, but also reports how well the reference matched the audio and which lines were
+    /// Aligns the reference lines to the heard words and reports how well the reference matched the audio and which lines were
     /// genuinely anchored. <paramref name="minMatchRatio"/> overrides the trust gate — the timing probe works
     /// on a short window of a song, where a lower bar is appropriate because there is less text to agree on.
     /// </summary>
@@ -169,7 +165,7 @@ public static class ForcedLyricsAligner
         return result;
     }
 
-    private static string Normalize(string word)
+    internal static string Normalize(string word)
     {
         var sb = new StringBuilder(word.Length);
         foreach (var c in word)

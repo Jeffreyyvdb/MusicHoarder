@@ -10,6 +10,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Tests.Assets;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Pipeline;
 
@@ -85,7 +86,7 @@ public class PipelinePurgeServicePropertyTests
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
                 .Options,
-            new FixedUser(ambient));
+            new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = ambient }));
 
     private static readonly Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> Options =
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -104,10 +105,4 @@ public class PipelinePurgeServicePropertyTests
             new StagedSourceReleaseTracker(),
             TestAudioAssets.Registry(Options),
             NullLogger<PipelinePurgeService>.Instance);
-
-    private sealed class FixedUser(Guid id) : ICurrentUserAccessor
-    {
-        public CurrentUser? User => null;
-        public Guid UserId => id;
-    }
 }

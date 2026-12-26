@@ -188,20 +188,11 @@ public class CatalogAudioProxyTests
     [Fact]
     public async Task AResolveFailure_IsMappedLikeTheResolveRoute()
     {
-        var resolver = new ThrowingResolver(new CatalogResolveException(CatalogResolveFailure.NotFound, "nothing"));
+        var resolver = new FakeResolver(_ => throw new CatalogResolveException(CatalogResolveFailure.NotFound, "nothing"));
         var handler = new FakeHandler(_ => CatalogTestData.Response(HttpStatusCode.OK, [1]));
 
         var result = await Stream(CatalogTestData.ContextWithBody(), resolver, handler);
 
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
-    }
-
-    private sealed class ThrowingResolver(CatalogResolveException failure) : ICatalogAudioResolver
-    {
-        public Task<ResolvedAudio> ResolveAsync(string deezerId, CancellationToken ct) => throw failure;
-
-        public void Invalidate(string deezerId, string staleUrl)
-        {
-        }
     }
 }

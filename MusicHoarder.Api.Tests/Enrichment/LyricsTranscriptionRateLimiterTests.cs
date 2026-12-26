@@ -15,14 +15,12 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 public class LyricsTranscriptionRateLimiterTests
 {
     private static LyricsTranscriptionRateLimiter New(LyricsTranscriptionOptions opts) =>
-        new(new StaticOptionsMonitor<LyricsTranscriptionOptions>(opts),
+        new(new MutableOptionsMonitor<LyricsTranscriptionOptions>(opts),
             NullLogger<LyricsTranscriptionRateLimiter>.Instance);
 
     [Fact]
-    public async Task waits_for_a_slot_when_it_is_allowed_to()
+    public async Task declines_promptly_when_the_slot_is_beyond_the_wait()
     {
-        // With room to wait, the answer is "shortly" rather than "no" — a background sweep would rather
-        // pause a moment than come back through the whole database again.
         var limiter = New(new LyricsTranscriptionOptions { RequestsPerMinute = 1 });
         Assert.True(await limiter.TryAcquireAsync(TimeSpan.Zero, CancellationToken.None));
 

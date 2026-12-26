@@ -92,8 +92,7 @@
   });
 
   // ── Manage ────────────────────────────────────────────────────────────────
-  // Driven by each Manage item's explicit `hubSection` in $lib/nav so new routes cannot land in an
-  // untitled fallback block.
+  // Sections come from hubSection in nav.ts, and nav.test.ts checks every item has one.
   const MANAGE_SECTION_ORDER: readonly { key: ManageHubSection; header?: string }[] = [
     { key: 'pipeline' },
     { key: 'library', header: 'Library' },
@@ -103,15 +102,10 @@
   ];
   const manageSections = $derived.by(() => {
     const allItems = navGroup?.items ?? [];
-    const sections = MANAGE_SECTION_ORDER.map((spec) => ({
+    return MANAGE_SECTION_ORDER.map((spec) => ({
       header: spec.header,
       rows: allItems.filter((item) => item.hubSection === spec.key)
     }));
-    const unplaced = allItems.filter((item) => !item.hubSection);
-    if (unplaced.length > 0) {
-      sections.splice(sections.length - 1, 0, { header: undefined, rows: unplaced });
-    }
-    return sections;
   });
 
   // The Pipeline row's live status. The stream runs only while something asks for it; this hub

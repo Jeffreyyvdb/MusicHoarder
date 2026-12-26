@@ -21,12 +21,6 @@
     onset: (key: EditableFieldKey, value: string) => void;
     oncopy: (key: EditableFieldKey, embedded: string) => void;
     /**
-     * The narrow form's sections bring their own 16px side margins on a phone (a page's grouped
-     * list). Off when the host column is already padded — the readonly dossier in QualityDetail,
-     * whose candidate cards above run edge to edge of that column. Defaults to off in readonly.
-     */
-    inset?: boolean;
-    /**
      * The narrow form's cell fill. `bg-card` suits a grouped background; a plain host (the desktop
      * detail pane, white in light mode) passes `bg-muted` so the cells still read as a group.
      */
@@ -46,7 +40,6 @@
     destFormat,
     onset,
     oncopy,
-    inset = !readonly,
     cellClass,
     showsFile = true
   }: Props = $props();
@@ -238,9 +231,10 @@
   </div>
 
   <!-- ── Narrow: the grouped form ─────────────────────────────────────────────────────── -->
+  <!-- The readonly host column is already padded. -->
   <div class="flex flex-col gap-7 @min-[34rem]:hidden">
     <GroupedList.Section
-      class={cn(!inset && 'mx-0')}
+      class={cn(readonly && 'mx-0')}
       contentClass={cellClass}
       header={readonly ? 'Tags' : 'Tags to write'}
       footer={readonly ? undefined : 'Each field starts from the picked candidate.'}
@@ -313,7 +307,7 @@
     </GroupedList.Section>
 
     {#if showsFile}
-      <GroupedList.Section class={cn(!inset && 'mx-0')} contentClass={cellClass} header="File">
+      <GroupedList.Section class={cn(readonly && 'mx-0')} contentClass={cellClass} header="File">
         {@render pathRow('From', `${fromFolder}/`, fileName, fromMeta)}
         {@render pathRow(readonly ? 'Writes to' : 'Will write to', destDir, destFile, destFormat)}
       </GroupedList.Section>

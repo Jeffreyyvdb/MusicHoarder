@@ -88,13 +88,7 @@
 
   let announcedEmpty = false;
   $effect(() => {
-    const isEmpty =
-      open &&
-      !friendsResource.isError &&
-      !friendsResource.isRetrying &&
-      !friendsResource.isLoading &&
-      !friendsResource.isIdle &&
-      friends.length === 0;
+    const isEmpty = open && friendsResource.isReady && friends.length === 0;
     if (isEmpty && !announcedEmpty) {
       liveAnnouncer.announce("You haven't invited anyone yet.", {
         politeness: 'polite',
@@ -165,7 +159,6 @@
       title="Couldn't load your friends"
       detail="MusicHoarder couldn't reach the server. Try again in a moment."
       retrying={friendsResource.isRetrying}
-      announceChannel="share-friends-error"
       onRetry={() => void friendsResource.retry()}
     />
   {:else if friendsResource.isLoading || friendsResource.isIdle}
@@ -175,7 +168,6 @@
       srOnlyMessage
       spinnerClass="size-5"
       announce={open}
-      announceChannel="share-friends-loading"
       class="py-8"
     />
   {:else if friends.length === 0}

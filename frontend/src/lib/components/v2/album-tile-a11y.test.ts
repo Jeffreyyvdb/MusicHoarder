@@ -1,6 +1,7 @@
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlbumStatusInfo, AlbumSummary } from '#lib/api-client.ts';
+import { album } from '#lib/testing/library-fixtures.ts';
 import LibraryAlbumsGridV2 from './LibraryAlbumsGridV2.svelte';
 import { albumTileAccessibleName, badgeFor } from './album-tile-a11y.ts';
 
@@ -10,32 +11,20 @@ vi.mock('$app/state', () => ({ updated: { check: async () => false } }));
 
 function makeAlbum(overrides: Partial<AlbumSummary> = {}): AlbumSummary {
   const title = overrides.title ?? 'Circles';
-  const artist = overrides.artist ?? 'Mac Miller';
-  const key = overrides.key ?? `${artist}/${title}`;
-  return {
+  const artistName = overrides.artist ?? 'Mac Miller';
+  const key = overrides.key ?? `${artistName}/${title}`;
+  return album({
     key,
-    folderKeys: overrides.folderKeys ?? [key],
-    nameKey: overrides.nameKey ?? `${artist.toLowerCase()}::${title.toLowerCase()}`,
     title,
-    artist,
+    artist: artistName,
     year: 'year' in overrides ? (overrides.year ?? null) : 2020,
     trackCount: 12,
     durationSeconds: 2900,
     byteSize: 120_000_000,
-    genre: null,
-    label: null,
-    catalogNumber: null,
-    upc: null,
-    releaseDate: null,
-    musicBrainzReleaseId: null,
     coverSongId: null,
     addedAtUtc: null,
-    playCount: 0,
-    trackIds: [],
-    coverUrl: null,
-    songs: [],
     ...overrides
-  };
+  });
 }
 
 describe('album-tile-a11y helpers', () => {
@@ -77,6 +66,15 @@ describe('album-tile-a11y helpers', () => {
 });
 
 describe('LibraryAlbumsGridV2 SSR accessible names', () => {
+  const filler = Array.from({ length: 36 }, (_, idx) =>
+    makeAlbum({
+      key: `filler-${idx}`,
+      title: `Album ${idx}`,
+      artist: `Artist ${idx}`,
+      year: 2000 + idx
+    })
+  );
+
   it('renders complete anchor aria-labels and decorative corner dots across album states', () => {
     const normal = makeAlbum({
       key: 'normal',
@@ -146,14 +144,6 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
   });
 
   it('exposes status badges and edition counts on unbuilt placeholder tiles beyond FIRST_FILL', () => {
-    const filler = Array.from({ length: 36 }, (_, idx) =>
-      makeAlbum({
-        key: `filler-${idx}`,
-        title: `Album ${idx}`,
-        artist: `Artist ${idx}`,
-        year: 2000 + idx
-      })
-    );
     const deferredTile = makeAlbum({
       key: 'deferred-37',
       title: 'Deep Cut',
@@ -183,14 +173,6 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
   });
 
   it('renders More actions button on built tiles only when menu is enabled, in grid and shelf layouts', () => {
-    const filler = Array.from({ length: 36 }, (_, idx) =>
-      makeAlbum({
-        key: `filler-${idx}`,
-        title: `Album ${idx}`,
-        artist: `Artist ${idx}`,
-        year: 2000 + idx
-      })
-    );
     const deferredTile = makeAlbum({
       key: 'deferred-37',
       title: 'Deep Cut',
@@ -216,7 +198,7 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
     const moreButtonMatch = gridWithMenu.body.match(
       /<button[^>]*aria-label="More actions for Album 0"[^>]*>/
     );
-    expect(moreButtonMatch?.[0]).toContain('size-9');
+    expect(gridWithMenu.body).not.toMatch(/<a\b(?:(?!<\/a>)[\s\S])*<button/);
     expect(moreButtonMatch?.[0]).not.toContain('pointer-coarse:hidden');
 
     const gridWithoutMenu = render(LibraryAlbumsGridV2, {

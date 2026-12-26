@@ -13,9 +13,7 @@ public sealed record AlbumQuery(
     string AlbumArtist,
     string Album,
     string? MusicBrainzReleaseId,
-    string? SpotifyTrackId,
-    IReadOnlyList<string> Isrcs,
-    int? TotalTracksHint);
+    string? SpotifyTrackId);
 
 /// <summary>One provider's full-tracklist answer for an album. Reconciled against the others.</summary>
 public sealed record AlbumTracklistCandidate(

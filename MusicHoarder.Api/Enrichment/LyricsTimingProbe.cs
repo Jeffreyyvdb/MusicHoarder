@@ -75,9 +75,6 @@ public sealed class LyricsTimingProbe(
     /// <summary>The most audio one probe can spend: a second window is only ever listened to after the first.</summary>
     public static int MaxWindowsPerProbe => 2;
 
-    /// <summary>True when the probe is switched on and transcription is configured.</summary>
-    public bool IsAvailable => options.CurrentValue.EnableAiProbe && transcriber.IsConfigured;
-
     /// <summary>True when the probe is switched on and transcription is configured + runtime-enabled.</summary>
     public async Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
         options.CurrentValue.EnableAiProbe && await transcriber.IsAvailableAsync(ct).ConfigureAwait(false);

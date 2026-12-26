@@ -2,10 +2,6 @@ using System.Reflection;
 using System.Reflection.Emit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
@@ -118,7 +114,7 @@ public class AuthInvariantTests
                 if (hit is not null) yield return (ins.Offset, hit);
             }
 
-            Step(ins, stack, method, code, saved, out var stops);
+            Step(ins, stack, saved, out var stops);
             if (stops) stack = null;
         }
     }
@@ -166,7 +162,7 @@ public class AuthInvariantTests
         _ => 0,
     };
 
-    private static void Step(Il.Instr ins, List<string> stack, MethodBase method, List<Il.Instr> code,
+    private static void Step(Il.Instr ins, List<string> stack,
         Dictionary<int, List<string>> saved, out bool stops)
     {
         stops = false;
@@ -181,16 +177,6 @@ public class AuthInvariantTests
         {
             pops = mb.GetParameters().Length + (!mb.IsStatic && op != OpCodes.Newobj ? 1 : 0);
             pushes = op == OpCodes.Newobj || mb is MethodInfo { ReturnType: var rt } && rt != typeof(void) ? 1 : 0;
-        }
-        else if (op == OpCodes.Calli)
-        {
-            pops = 0;
-            pushes = 0;
-        }
-        else if (op == OpCodes.Ret)
-        {
-            pops = stack.Count;
-            pushes = 0;
         }
         else
         {
@@ -391,49 +377,11 @@ public class AuthInvariantTests
 
     private static (IAuthService Auth, Func<MusicHoarderDbContext> Ctx) MakeAuth(int demoSessionLimit)
     {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-        using (var seed = new MusicHoarderDbContext(options))
+        var (auth, options) = TestAuthService.Create(o =>
         {
-            seed.Users.AddRange(
-                new User
-                {
-                    Id = WellKnownUsers.OwnerId, Email = "owner@example.com",
-                    EmailNormalized = User.Normalize("owner@example.com"), DisplayName = "Owner",
-                    Role = UserRole.Admin, CreatedAtUtc = DateTime.UtcNow,
-                },
-                new User
-                {
-                    Id = WellKnownUsers.DemoId, Email = "demo@example.com",
-                    EmailNormalized = User.Normalize("demo@example.com"), DisplayName = "Demo",
-                    Role = UserRole.Demo, CreatedAtUtc = DateTime.UtcNow,
-                });
-            seed.SaveChanges();
-        }
-        var services = new ServiceCollection();
-        services.AddScoped(_ => new MusicHoarderDbContext(options));
-        var auth = new AuthService(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new HostEnv(),
-            new Monitor<AuthOptions>(new AuthOptions { SessionLifetimeDays = 30, DemoSessionLimit = demoSessionLimit }),
-            NullLogger<AuthService>.Instance);
+            o.SessionLifetimeDays = 30;
+            o.DemoSessionLimit = demoSessionLimit;
+        });
         return (auth, () => new MusicHoarderDbContext(options));
-    }
-
-    private sealed class HostEnv : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Development";
-        public string ApplicationName { get; set; } = "tests";
-        public string ContentRootPath { get; set; } = "/";
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-    }
-
-    private sealed class Monitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { toneIsTrouble } from '#lib/background-work/tone.ts';
   import type { BackgroundTone } from '#lib/background-work/types.ts';
   import TroubleGlyph from './TroubleGlyph.svelte';
 
@@ -18,7 +17,7 @@
   {:else}
     <span class="block size-3 rounded-[3px]" style:background-color={fill}></span>
   {/if}
-  {#if glyph && toneIsTrouble(tone)}
+  {#if glyph}
     <TroubleGlyph {tone} />
   {/if}
 </span>

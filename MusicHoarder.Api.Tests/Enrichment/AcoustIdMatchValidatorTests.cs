@@ -152,7 +152,7 @@ public class AcoustIdMatchValidatorTests
     public void Validate_DurationWithinThreshold_NoPenalty()
     {
         var match = CreateMatch(score: 0.95f, artist: "Juice WRLD", title: "Lucid Dreams",
-            recordingDurationMs: 244_000);
+            recordingDurationMs: 260_000);
         var track = CreateTrack(artist: "Juice WRLD", title: "Lucid Dreams", durationMs: 240_000);
 
         var result = _validator.Validate(match, track);

@@ -20,15 +20,8 @@ const url = (path: string) => new URL(path, 'https://musichoarder.test');
 const at = (path: string) => resolveNav(url(path));
 
 /**
- * Every route under `src/routes/(app)/`, listed by hand.
- *
- * Deliberately NOT derived from NAV_GROUPS: the whole point is to catch a route that exists on
- * disk but has fallen out of the nav, which is exactly what happened to /album-quality,
- * /wishlist, /playlists, /stats and /history under the old six-copy arrangement. A derived list
- * would pass vacuously. When a route directory is added, add it here too.
- *
- * `(app)/liked` is deliberately absent: it is a redirect-only stub to `/tracks?f=mh-liked`, so it
- * has no nav home and never renders inside the shell.
+ * The expected group per route, written by hand. nav.invariants.test.ts checks that no route
+ * on disk is left out of the nav.
  */
 const APP_ROUTES: [path: string, group: NavGroupId][] = [
   ['/add', 'add'],
@@ -61,16 +54,6 @@ const APP_ROUTES: [path: string, group: NavGroupId][] = [
 ];
 
 describe('NAV_GROUPS', () => {
-  // Clicking a group header must land inside that group — never on a dead route, and never on
-  // some other group's page. (Inbox's items carry ?tab=, so compare by resolution, not string.)
-  it('points every group header at a route inside that group', () => {
-    for (const group of NAV_GROUPS) {
-      const match = at(group.href);
-      expect(match?.group.id, group.href).toBe(group.id);
-      expect(match?.item, group.href).not.toBeNull();
-    }
-  });
-
   it('assigns every Manage item an explicit hubSection so GroupHubV2 has no untitled fallback', () => {
     const manage = NAV_GROUPS.find((g) => g.id === 'manage');
     expect(manage).toBeDefined();
@@ -178,15 +161,20 @@ describe('resolveNav', () => {
   });
 });
 
-describe('what each account may see', () => {
-  const admin = { role: 'Admin' as const, isAdmin: true };
-  const member = { role: 'Member' as const, isAdmin: false, capabilities: [] };
+const admin = { role: 'Admin' as const, isAdmin: true };
+const demo = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
+const member = { role: 'Member' as const, isAdmin: false, capabilities: [] };
+const requester = {
+  role: 'Member' as const,
+  isAdmin: false,
+  capabilities: ['DownloadMusic' as const]
+};
 
+describe('what each account may see', () => {
   const allowed = (path: string, user: Parameters<typeof allowedPathPrefixesFor>[0]) =>
     isPathAllowedFor(path, user);
 
   it('opens the catalog pages to an admin only', () => {
-    const demo = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
     for (const path of ['/catalog/album/302127', '/catalog/artist/27']) {
       expect(allowed(path, admin), path).toBe(true);
       expect(allowed(path, demo), path).toBe(false);
@@ -197,14 +185,12 @@ describe('what each account may see', () => {
   it('gives the demo what a requesting member has, minus chats and Following', () => {
     const itemIds = (user: Parameters<typeof navGroupsFor>[0]) =>
       navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id));
-    const asked = { role: 'Member' as const, capabilities: ['DownloadMusic' as const] };
-    const theirs = itemIds({ ...asked, isAdmin: false });
-    const demoUser = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
-    expect(itemIds(demoUser).filter((id) => !theirs.includes(id))).toEqual([]);
-    expect(theirs.filter((id) => !itemIds(demoUser).includes(id))).toEqual([...DEMO_HIDDEN_ITEMS]);
+    const theirs = itemIds(requester);
+    expect(itemIds(demo).filter((id) => !theirs.includes(id))).toEqual([]);
+    expect(theirs.filter((id) => !itemIds(demo).includes(id))).toEqual([...DEMO_HIDDEN_ITEMS]);
 
     for (const path of ['/inbox', '/discover', '/wishlist', '/add', '/settings', '/track/42']) {
-      expect(allowed(path, demoUser), path).toBe(true);
+      expect(allowed(path, demo), path).toBe(true);
     }
     for (const path of [
       '/chats',
@@ -224,7 +210,7 @@ describe('what each account may see', () => {
       '/grader-trial',
       '/performance/'
     ]) {
-      expect(allowed(path, demoUser), path).toBe(false);
+      expect(allowed(path, demo), path).toBe(false);
       expect(allowed(path, admin), path).toBe(true);
     }
   });
@@ -306,15 +292,6 @@ describe('what each account may see', () => {
     ]);
   });
 });
-
-const admin = { role: 'Admin' as const, isAdmin: true };
-const demo = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
-const member = { role: 'Member' as const, isAdmin: false, capabilities: [] };
-const requester = {
-  role: 'Member' as const,
-  isAdmin: false,
-  capabilities: ['DownloadMusic' as const]
-};
 
 describe('a member who may request music', () => {
   type Row = [name: string, user: Parameters<typeof tabsFor>[0], groups: string[], tabs: string[]];

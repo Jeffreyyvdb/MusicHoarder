@@ -16,14 +16,10 @@
 
   let {
     label,
-    parts,
-    orientation = 'horizontal',
-    tone = 'secondary'
+    parts
   }: {
     label: string;
     parts: ButtonGroupPart[];
-    orientation?: 'horizontal' | 'vertical';
-    tone?: 'primary' | 'secondary';
   } = $props();
 
   let root: HTMLDivElement;
@@ -41,14 +37,7 @@
   });
 </script>
 
-<div
-  bind:this={root}
-  data-kit="rocker"
-  data-orientation={orientation}
-  data-tone={tone}
-  role="group"
-  aria-label={label}
->
+<div bind:this={root} data-kit="rocker" role="group" aria-label={label}>
   <div data-kit="rocker-cap">
     {#each parts as part, i (i)}
       <Button data-kit="rocker-part" aria-label={part.label} onclick={() => part.onPress()}>

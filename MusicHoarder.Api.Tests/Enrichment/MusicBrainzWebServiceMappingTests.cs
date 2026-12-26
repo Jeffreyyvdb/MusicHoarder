@@ -1,22 +1,19 @@
 using System.Net;
-using System.Text;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Options;
+using static MusicHoarder.Api.Tests.Enrichment.MusicBrainzTestService;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
 /// <summary>
 /// Pins the MusicBrainz response-mapping rules (release types, artist credits, genre ranking,
-/// ISRC lookup semantics, release search projection) at the service's public surface, so the
-/// mapping can be restructured without changing observable behaviour.
+/// ISRC lookup semantics, release search projection) at the service's public surface.
 /// </summary>
 public class MusicBrainzWebServiceMappingTests
 {
     [Fact]
     public async Task Search_MapsReleaseTypes_AndCompilationFlag()
     {
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "recordings": [
                 {
@@ -39,7 +36,7 @@ public class MusicBrainzWebServiceMappingTests
                 }
               ]
             }
-            """);
+            """));
 
         var results = await CreateService(handler).SearchAsync("Artist", "Song", 5);
 
@@ -56,7 +53,7 @@ public class MusicBrainzWebServiceMappingTests
     [Fact]
     public async Task Search_WithoutPrimaryType_JoinsSecondaryTypesOnly()
     {
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "recordings": [
                 {
@@ -74,7 +71,7 @@ public class MusicBrainzWebServiceMappingTests
                 }
               ]
             }
-            """);
+            """));
 
         var results = await CreateService(handler).SearchAsync("Artist", "Song", 5);
 
@@ -90,7 +87,7 @@ public class MusicBrainzWebServiceMappingTests
     [Fact]
     public async Task LookupByRecordingId_RanksGenresByCount_Dedupes_AndCapsAtFive()
     {
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "id": "rec-1",
               "title": "Song",
@@ -106,7 +103,7 @@ public class MusicBrainzWebServiceMappingTests
               ],
               "releases": []
             }
-            """);
+            """));
 
         var rec = await CreateService(handler).LookupByRecordingIdAsync("rec-1");
 
@@ -117,7 +114,7 @@ public class MusicBrainzWebServiceMappingTests
     [Fact]
     public async Task SearchReleases_FiltersBlankIds_AndMapsFields()
     {
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "releases": [
                 { "id": "", "title": "Ghost Entry", "date": "1999", "track-count": 9, "score": 100 },
@@ -125,7 +122,7 @@ public class MusicBrainzWebServiceMappingTests
                 { "id": "rel-2", "title": "No Score" }
               ]
             }
-            """);
+            """));
 
         var results = await CreateService(handler).SearchReleasesAsync("Artist", "Kept", 5);
 
@@ -137,28 +134,5 @@ public class MusicBrainzWebServiceMappingTests
         Assert.Equal(92, results[0].Score);
         // Missing score defaults to 0 rather than null.
         Assert.Equal(0, results[1].Score);
-    }
-
-    private static MusicBrainzWebService CreateService(StubHandler handler)
-    {
-        var httpClient = new HttpClient(handler)
-        {
-            BaseAddress = new Uri("https://musicbrainz.org/ws/2/"),
-        };
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-        });
-        return new MusicBrainzWebService(httpClient, options, NullLogger<MusicBrainzWebService>.Instance);
-    }
-
-    private sealed class StubHandler(string json, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(status)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json"),
-            });
     }
 }

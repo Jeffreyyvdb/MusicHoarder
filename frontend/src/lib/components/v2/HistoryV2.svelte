@@ -129,7 +129,7 @@
 
   // Last-writer-wins guard shared by load() and loadMore(): switching range/category in quick
   // succession or while paginating aborts stale requests and discards late payloads/errors.
-  const historyLoader = createHistoryFeedLoader({
+  const { load, loadMore, abort } = createHistoryFeedLoader({
     getDateWindow: () => dateWindow,
     getSelectedCategories: () => selected,
     getProblemsOnly: () => problemsOnly,
@@ -174,15 +174,7 @@
     }
   });
 
-  function load() {
-    return historyLoader.load();
-  }
-
-  function loadMore() {
-    return historyLoader.loadMore();
-  }
-
-  $effect(() => () => historyLoader.abort());
+  $effect(() => () => abort());
 
   function toggleExpanded(id: string) {
     const next = new Set(expanded);
@@ -330,9 +322,9 @@
     // Derived entries carry prose rather than a field diff; only destination writes have old → new.
     if (c.oldValue == null && c.newValue == null) return c.detail ?? humanizeField(c.field);
     const field = humanizeField(c.field);
-    if (c.oldValue == null && c.newValue != null) return `${field} set to "${c.newValue}"`;
-    if (c.oldValue != null && c.newValue == null) return `${field} removed (was "${c.oldValue}")`;
-    return `${field} changed from "${c.oldValue ?? '—'}" to "${c.newValue ?? '—'}"`;
+    if (c.oldValue == null) return `${field} set to "${c.newValue}"`;
+    if (c.newValue == null) return `${field} removed (was "${c.oldValue}")`;
+    return `${field} changed from "${c.oldValue}" to "${c.newValue}"`;
   }
 
   // The sheet's date fields: 16px (so focusing one never zooms the page) in a 36pt pill, inside a
@@ -490,7 +482,6 @@
           detail={error}
           onRetry={load}
           retrying={loading}
-          announceChannel="history-load-error"
         />
       {:else if range === 'custom' && dateWindow === null}
         <div class="flex flex-col items-center">
@@ -701,7 +692,6 @@
                 detail={loadMoreError}
                 onRetry={loadMore}
                 retrying={loadingMore}
-                announceChannel="history-load-more-error"
               />
             {:else}
               <GroupedList.Row onclick={loadMore} busy={loadingMore}>

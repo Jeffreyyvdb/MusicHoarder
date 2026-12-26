@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { resolveSegmentedKeyTarget } from './ids.ts';
 import { SegmentedControl, segmentedPanelId, segmentedTabId, tabpanelProps } from './index.ts';
@@ -11,7 +11,6 @@ describe('SegmentedControl', () => {
   ];
 
   it('emits deterministic tab IDs and active-only aria-controls matching tabpanelProps when idPrefix is set', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const prefix = 'song-info';
     const panel = tabpanelProps(prefix, 'fingerprint');
     const { body } = render(SegmentedControl, {
@@ -30,7 +29,6 @@ describe('SegmentedControl', () => {
     expect(body).toContain(`aria-controls="${panel.id}"`);
     expect(body).not.toContain(`aria-controls="${segmentedPanelId(prefix, 'details')}"`);
     expect(body).not.toContain(`aria-controls="${segmentedPanelId(prefix, 'enrichment')}"`);
-    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it('applies aria-labelledby instead of aria-label when labelledBy is provided', () => {

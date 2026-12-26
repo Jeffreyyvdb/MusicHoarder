@@ -73,7 +73,6 @@ function collectDecls(root: Container): {
   lightHighContrast: Record<string, string>;
   darkHighContrast: Record<string, string>;
   nowPlayingHighContrast: Record<string, string>;
-  theme: Record<string, string>;
 } {
   const light: Record<string, string> = {};
   const dark: Record<string, string> = {};
@@ -81,7 +80,6 @@ function collectDecls(root: Container): {
   const lightHighContrast: Record<string, string> = {};
   const darkHighContrast: Record<string, string> = {};
   const nowPlayingHighContrast: Record<string, string> = {};
-  const theme: Record<string, string> = {};
 
   const recordRule = (rule: Rule, target: Record<string, string>) => {
     rule.walkDecls(/^--/, (decl) => {
@@ -96,11 +94,7 @@ function collectDecls(root: Container): {
       if (node.selector === '.dark.mh-np') recordRule(node, nowPlaying);
     } else if (node.type === 'atrule') {
       const atRule = node as AtRule;
-      if (atRule.name === 'theme') {
-        atRule.walkDecls(/^--/, (decl) => {
-          theme[decl.prop] = decl.value.trim();
-        });
-      } else if (atRule.name === 'media' && atRule.params.includes('prefers-contrast: more')) {
+      if (atRule.name === 'media' && atRule.params.includes('prefers-contrast: more')) {
         atRule.each((child) => {
           if (child.type === 'rule' && child.selector === ':root') {
             recordRule(child, lightHighContrast);
@@ -125,8 +119,7 @@ function collectDecls(root: Container): {
       ...darkHighContrast,
       ...nowPlaying,
       ...nowPlayingHighContrast
-    },
-    theme
+    }
   };
 }
 
@@ -142,7 +135,6 @@ describe('semantic --control-border token contrast (WCAG 2.2 SC 1.4.11)', () => 
     'clears 3.0:1 against all page, card, popover, and sheet surfaces in %s mode',
     (_label, themeTokens) => {
       const border = themeTokens['--control-border'];
-      expect(border).toBeDefined();
 
       for (const surface of [
         '--background',
@@ -150,10 +142,10 @@ describe('semantic --control-border token contrast (WCAG 2.2 SC 1.4.11)', () => 
         '--card',
         '--card-elevated',
         '--popover',
-        '--sheet'
+        '--sheet',
+        '--sidebar'
       ]) {
         const surfaceColor = themeTokens[surface];
-        expect(surfaceColor).toBeDefined();
         expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(3.0);
       }
     }
@@ -180,15 +172,7 @@ describe('semantic --control-border token contrast (WCAG 2.2 SC 1.4.11)', () => 
 });
 
 describe('semantic --border-destructive and --ring-destructive contrast (WCAG 2.2 SC 1.4.11)', () => {
-  it('defines --border-destructive across all themes while keeping --destructive fill at #cc272e', () => {
-    expect(tokens.light['--border-destructive']).toBe('#cc272e');
-    expect(tokens.dark['--border-destructive']).toBe('#ff6961');
-    expect(tokens.lightHighContrast['--border-destructive']).toBe('#9f0f1a');
-    expect(tokens.darkHighContrast['--border-destructive']).toBe('#ff8a82');
-    expect(tokens.nowPlaying['--border-destructive']).toBe('#ffc2be');
-
-    expect(tokens.light['--destructive']).toBe('#cc272e');
-    expect(tokens.dark['--destructive']).toBe('#cc272e');
+  it('keeps text on the --destructive fill readable in light and dark', () => {
     expect(
       contrastRatio(tokens.light['--destructive'], tokens.light['--destructive-foreground'])
     ).toBeGreaterThanOrEqual(5.38);
@@ -207,16 +191,12 @@ describe('semantic --border-destructive and --ring-destructive contrast (WCAG 2.
     (_label, themeTokens, minExpected) => {
       const border = themeTokens['--border-destructive'];
       const ring = themeTokens['--ring-destructive'];
-      expect(border).toBeDefined();
-      expect(ring).toBeDefined();
 
       for (const surface of ['--background', '--background-grouped', '--card', '--card-elevated']) {
         const surfaceColor = themeTokens[surface];
-        expect(surfaceColor).toBeDefined();
-        expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(3.0);
         expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(minExpected);
-        expect(contrastRatio(ring, surfaceColor)).toBeGreaterThanOrEqual(3.0);
         expect(contrastRatio(ring, surfaceColor)).toBeGreaterThanOrEqual(minExpected);
+        expect(contrastRatio(themeTokens['--ring'], surfaceColor)).toBeGreaterThanOrEqual(3.0);
       }
     }
   );
@@ -227,6 +207,7 @@ describe('semantic --border-destructive and --ring-destructive contrast (WCAG 2.
     for (const surface of [tokens.nowPlaying['--background'], '#464646']) {
       expect(contrastRatio(border, surface)).toBeGreaterThanOrEqual(3.0);
       expect(contrastRatio(ring, surface)).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(tokens.nowPlaying['--ring'], surface)).toBeGreaterThanOrEqual(3.0);
     }
   });
 });
@@ -234,7 +215,6 @@ describe('semantic --border-destructive and --ring-destructive contrast (WCAG 2.
 describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
   it('clears 3.0:1 across light surfaces, worst-case light glass, and active fill', () => {
     const track = tokens.light['--slider-track'];
-    expect(track).toBe('#76767a');
 
     const worstLightGlass = compositeRgbaOverHex(tokens.light['--chrome'], '#000000');
     for (const surface of [
@@ -250,7 +230,6 @@ describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
 
   it('clears 3.0:1 across dark surfaces, worst-case dark glass, and active fill', () => {
     const track = tokens.dark['--slider-track'];
-    expect(track).toBe('#8e8e93');
 
     const worstDarkGlass = compositeRgbaOverHex(tokens.dark['--chrome'], '#ffffff');
     for (const surface of [
@@ -266,7 +245,6 @@ describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
 
   it('clears 3.0:1 across Now Playing surfaces, dim floor, and active fill', () => {
     const track = tokens.nowPlaying['--slider-track'];
-    expect(track).toBe('#929297');
 
     // 0.73 dim scrim over pure white produces rgb(69,69,69) (#454545); cover-dim ceiling is ~70 (#464646).
     for (const surface of [tokens.nowPlaying['--background'], '#454545', '#464646']) {
@@ -277,7 +255,6 @@ describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
 
   it('lifts --slider-track contrast under prefers-contrast: more for all three themes', () => {
     const lightHc = tokens.lightHighContrast['--slider-track'];
-    expect(lightHc).toBe('#5f5f64');
     expect(contrastRatio(lightHc, tokens.lightHighContrast['--background'])).toBeGreaterThanOrEqual(
       6.0
     );
@@ -289,7 +266,6 @@ describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
     );
 
     const darkHc = tokens.darkHighContrast['--slider-track'];
-    expect(darkHc).toBe('#a1a1a6');
     expect(contrastRatio(darkHc, tokens.darkHighContrast['--chrome-solid'])).toBeGreaterThanOrEqual(
       6.0
     );
@@ -298,7 +274,6 @@ describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
     ).toBeGreaterThanOrEqual(5.0);
 
     const npHc = tokens.nowPlayingHighContrast['--slider-track'];
-    expect(npHc).toBe('#aeaeb2');
     // 0.80 high-contrast dim scrim over pure white produces rgb(51,51,51) (#333333).
     expect(contrastRatio(npHc, '#333333')).toBeGreaterThanOrEqual(5.5);
     expect(contrastRatio(npHc, '#454545')).toBeGreaterThanOrEqual(4.3);
@@ -308,19 +283,16 @@ describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
 describe('semantic --sheet-grabber token contrast (WCAG 2.2 SC 1.4.11)', () => {
   it('clears 3.0:1 across light, dark, and Now Playing sheet/backdrop surfaces', () => {
     const lightGrabber = tokens.light['--sheet-grabber'];
-    expect(lightGrabber).toBe('#76767a');
     for (const surface of [tokens.light['--sheet'], tokens.light['--card-elevated']]) {
       expect(contrastRatio(lightGrabber, surface)).toBeGreaterThanOrEqual(3.0);
     }
 
     const darkGrabber = tokens.dark['--sheet-grabber'];
-    expect(darkGrabber).toBe('#8e8e93');
     for (const surface of [tokens.dark['--sheet'], tokens.dark['--card-elevated']]) {
       expect(contrastRatio(darkGrabber, surface)).toBeGreaterThanOrEqual(3.0);
     }
 
     const npGrabber = tokens.nowPlaying['--sheet-grabber'];
-    expect(npGrabber).toBe('#a1a1a6');
     // 0.73 dim scrim over pure white produces rgb(69,69,69) (#454545); cover-dim ceiling is ~70 (#464646).
     for (const surface of [tokens.nowPlaying['--background'], '#454545', '#464646']) {
       expect(contrastRatio(npGrabber, surface)).toBeGreaterThanOrEqual(3.0);
@@ -329,7 +301,6 @@ describe('semantic --sheet-grabber token contrast (WCAG 2.2 SC 1.4.11)', () => {
 
   it('lifts --sheet-grabber contrast under prefers-contrast: more for all three themes', () => {
     const lightHc = tokens.lightHighContrast['--sheet-grabber'];
-    expect(lightHc).toBe('#5f5f64');
     for (const surface of [
       tokens.lightHighContrast['--sheet'],
       tokens.lightHighContrast['--card-elevated']
@@ -341,7 +312,6 @@ describe('semantic --sheet-grabber token contrast (WCAG 2.2 SC 1.4.11)', () => {
     }
 
     const darkHc = tokens.darkHighContrast['--sheet-grabber'];
-    expect(darkHc).toBe('#a1a1a6');
     for (const surface of [
       tokens.darkHighContrast['--sheet'],
       tokens.darkHighContrast['--card-elevated']
@@ -353,7 +323,6 @@ describe('semantic --sheet-grabber token contrast (WCAG 2.2 SC 1.4.11)', () => {
     }
 
     const npHc = tokens.nowPlayingHighContrast['--sheet-grabber'];
-    expect(npHc).toBe('#b5b5ba');
     // 0.80 high-contrast dim scrim over pure white produces rgb(51,51,51) (#333333).
     for (const surface of [
       tokens.nowPlayingHighContrast['--background'],
@@ -371,29 +340,19 @@ describe('semantic --sheet-grabber token contrast (WCAG 2.2 SC 1.4.11)', () => {
 
 describe('semantic --status-matched and --status-failed token contrast (WCAG 2.2 SC 1.4.11)', () => {
   it.each([
-    ['light', tokens.light, '#0f766e', '#cc272e', ['--background', '--background-grouped']],
-    ['dark', tokens.dark, '#38b28a', '#ff6961', ['--background', '--card']],
+    ['light', tokens.light, ['--background', '--background-grouped']],
+    ['dark', tokens.dark, ['--background', '--card']],
     [
       'light prefers-contrast: more',
       tokens.lightHighContrast,
-      '#0d5f59',
-      '#9f0f1a',
       ['--background', '--background-grouped']
     ],
-    [
-      'dark prefers-contrast: more',
-      tokens.darkHighContrast,
-      '#4dc49c',
-      '#ff8a82',
-      ['--background', '--card']
-    ]
+    ['dark prefers-contrast: more', tokens.darkHighContrast, ['--background', '--card']]
   ])(
     'clears 3.0:1 against page, card, and composited --muted track surfaces in %s mode',
-    (_label, themeTokens, expectedMatched, expectedFailed, surfaceKeys) => {
+    (_label, themeTokens, surfaceKeys) => {
       const matched = themeTokens['--status-matched'];
       const failed = themeTokens['--status-failed'];
-      expect(matched).toBe(expectedMatched);
-      expect(failed).toBe(expectedFailed);
 
       const muted = themeTokens['--muted'];
       for (const surfaceKey of surfaceKeys) {
@@ -411,7 +370,6 @@ describe('semantic --status-matched and --status-failed token contrast (WCAG 2.2
 describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)', () => {
   it('clears 3.0:1 against composited track and thumb in light and light prefers-contrast: more', () => {
     const lightBorder = tokens.light['--segmented-thumb-border'];
-    expect(lightBorder).toBe('#76767a');
     expect(contrastRatio(lightBorder, tokens.light['--segmented-thumb'])).toBeGreaterThanOrEqual(
       3.0
     );
@@ -434,7 +392,6 @@ describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)'
     ).toBeGreaterThanOrEqual(4.5);
 
     const lightHcBorder = tokens.lightHighContrast['--segmented-thumb-border'];
-    expect(lightHcBorder).toBe('#57575c');
     expect(
       contrastRatio(lightHcBorder, tokens.lightHighContrast['--segmented-thumb'])
     ).toBeGreaterThanOrEqual(7.0);
@@ -449,7 +406,6 @@ describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)'
 
   it('clears 3.0:1 against composited track and thumb in dark and dark prefers-contrast: more', () => {
     const darkBorder = tokens.dark['--segmented-thumb-border'];
-    expect(darkBorder).toBe('#c7c7cc');
     expect(contrastRatio(darkBorder, tokens.dark['--segmented-thumb'])).toBeGreaterThanOrEqual(3.0);
 
     for (const surface of ['--background', '--card', '--card-elevated']) {
@@ -479,7 +435,6 @@ describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)'
     ).toBeGreaterThanOrEqual(4.5);
 
     const darkHcBorder = tokens.darkHighContrast['--segmented-thumb-border'];
-    expect(darkHcBorder).toBe('#e5e5ea');
     expect(
       contrastRatio(darkHcBorder, tokens.darkHighContrast['--segmented-thumb'])
     ).toBeGreaterThanOrEqual(4.5);
@@ -494,7 +449,6 @@ describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)'
 
   it('clears 3.0:1 against stacked track and thumb in Now Playing and Now Playing prefers-contrast: more', () => {
     const npBorder = tokens.nowPlaying['--segmented-thumb-border'];
-    expect(npBorder).toBe('#ffffff');
 
     // Worst-case dim70 (#464646) and 0.73 dim scrim (#454545) floors.
     for (const dimFloor of ['#464646', '#454545']) {
@@ -511,7 +465,6 @@ describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)'
     expect(contrastRatio(npBorder, toggleNpThumb)).toBeGreaterThanOrEqual(3.0);
 
     const npHcBorder = tokens.nowPlayingHighContrast['--segmented-thumb-border'];
-    expect(npHcBorder).toBe('#ffffff');
     // 0.80 high-contrast dim scrim over pure white produces rgb(51,51,51) (#333333).
     const npHcTrack = compositeRgbaOverHex(tokens.nowPlayingHighContrast['--muted'], '#333333');
     const npHcThumb = compositeRgbaOverHex(

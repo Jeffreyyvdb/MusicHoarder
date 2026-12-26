@@ -7,16 +7,6 @@ function cell<T>(initial: T) {
 }
 
 /** A save the test settles by hand, in the order it chooses. */
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('createOptimisticCommitter', () => {
   it('shows the new value at once and keeps it when the write lands', async () => {
     const commit = createOptimisticCommitter<boolean>();
@@ -48,8 +38,8 @@ describe('createOptimisticCommitter', () => {
     // the server still holds "on", so that is what must show — not the first flip's "off".
     const commit = createOptimisticCommitter<boolean>();
     const c = cell(true);
-    const first = deferred();
-    const second = deferred();
+    const first: PromiseWithResolvers<void> = Promise.withResolvers();
+    const second: PromiseWithResolvers<void> = Promise.withResolvers();
     const a = commit('deezer', { ...c, next: false, save: () => first.promise });
     const b = commit('deezer', { ...c, next: true, save: () => second.promise });
     first.reject(new Error('500'));
@@ -60,8 +50,8 @@ describe('createOptimisticCommitter', () => {
 
     // And the mirror image, starting from "off".
     const d = cell(false);
-    const third = deferred();
-    const fourth = deferred();
+    const third: PromiseWithResolvers<void> = Promise.withResolvers();
+    const fourth: PromiseWithResolvers<void> = Promise.withResolvers();
     const x = commit('apple', { ...d, next: true, save: () => third.promise });
     const y = commit('apple', { ...d, next: false, save: () => fourth.promise });
     third.reject(new Error('500'));
@@ -74,8 +64,8 @@ describe('createOptimisticCommitter', () => {
   it('keeps a later flip that lands after an earlier one failed', async () => {
     const commit = createOptimisticCommitter<boolean>();
     const c = cell(false);
-    const first = deferred();
-    const second = deferred();
+    const first: PromiseWithResolvers<void> = Promise.withResolvers();
+    const second: PromiseWithResolvers<void> = Promise.withResolvers();
     const a = commit('deezer', { ...c, next: true, save: () => first.promise });
     const b = commit('deezer', { ...c, next: false, save: () => second.promise });
     first.reject(new Error('500'));
@@ -90,8 +80,8 @@ describe('createOptimisticCommitter', () => {
   it('settles on the earlier write when the later one fails', async () => {
     const commit = createOptimisticCommitter<boolean>();
     const c = cell(false);
-    const first = deferred();
-    const second = deferred();
+    const first: PromiseWithResolvers<void> = Promise.withResolvers();
+    const second: PromiseWithResolvers<void> = Promise.withResolvers();
     const a = commit('deezer', { ...c, next: true, save: () => first.promise });
     const b = commit('deezer', { ...c, next: false, save: () => second.promise });
     first.resolve();
@@ -106,8 +96,8 @@ describe('createOptimisticCommitter', () => {
     // set without the second flip, and must not show while the second is still saving.
     const commit = createOptimisticCommitter<string[]>(sameSet);
     const c = cell<string[]>([]);
-    const first = deferred<string[]>();
-    const second = deferred<string[]>();
+    const first = Promise.withResolvers<string[]>();
+    const second = Promise.withResolvers<string[]>();
     const a = commit('sam', { ...c, next: ['ManageOwnShares'], save: () => first.promise });
     const b = commit('sam', {
       ...c,
@@ -140,7 +130,7 @@ describe('createOptimisticCommitter', () => {
     const commit = createOptimisticCommitter<boolean>();
     const deezer = cell(true);
     const apple = cell(false);
-    const slow = deferred();
+    const slow: PromiseWithResolvers<void> = Promise.withResolvers();
     const a = commit('deezer', { ...deezer, next: false, save: () => slow.promise });
     await commit('apple', { ...apple, next: true, save: () => Promise.reject(new Error('500')) });
     expect(apple.read()).toBe(false);

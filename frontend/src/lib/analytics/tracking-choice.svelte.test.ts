@@ -2,20 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => ({}) as Record<string, string | undefined>);
 vi.mock('$app/env', () => ({ version: '1.2.3' }));
-vi.mock('$app/env/public', () => ({
-  get PUBLIC_ANALYTICS_ENABLED() {
-    return env.PUBLIC_ANALYTICS_ENABLED;
-  },
-  get PUBLIC_UMAMI_SRC() {
-    return env.PUBLIC_UMAMI_SRC;
-  },
-  get PUBLIC_UMAMI_WEBSITE_ID() {
-    return env.PUBLIC_UMAMI_WEBSITE_ID;
-  },
-  get PUBLIC_UMAMI_RECORDER_SRC() {
-    return env.PUBLIC_UMAMI_RECORDER_SRC;
-  }
-}));
+vi.mock('$app/env/public', () => env);
 
 describe('trackingChoice', () => {
   let stored: Map<string, string>;

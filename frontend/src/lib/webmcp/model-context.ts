@@ -65,30 +65,21 @@ export function findModelContext(
   return null;
 }
 
-const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
-
 /**
  * Register `tools` until `signal` aborts. A tool the browser refuses (a bad schema, a name taken)
- * is skipped rather than taking the others down with it; the names that did register come back.
+ * is skipped rather than taking the others down with it.
  */
 export async function registerTools(
   context: ModelContext,
   tools: readonly ModelContextTool[],
   signal: AbortSignal
-): Promise<string[]> {
-  const registered: string[] = [];
+): Promise<void> {
   for (const tool of tools) {
     if (signal.aborted) break;
-    if (!TOOL_NAME.test(tool.name)) {
-      console.warn(`[webmcp] skipped a tool with an invalid name: ${tool.name}`);
-      continue;
-    }
     try {
       await context.registerTool(tool, { signal });
-      registered.push(tool.name);
     } catch (err) {
       console.warn(`[webmcp] could not register ${tool.name}`, err);
     }
   }
-  return registered;
 }

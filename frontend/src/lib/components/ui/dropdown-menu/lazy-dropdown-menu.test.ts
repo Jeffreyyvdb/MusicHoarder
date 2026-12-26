@@ -1,13 +1,12 @@
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createLazyMenuFocusCoordinator,
   focusElement,
   focusMenuItem,
   handleMenuTriggerKeyDown,
-  isElementFocused,
-  resetDropdownMenuModuleCache
+  isElementFocused
 } from './lazy-dropdown-menu.ts';
 import LazyDropdownMenu from './LazyDropdownMenu.svelte';
 
@@ -30,10 +29,6 @@ function makeKeyEvent(key: string, defaultPrevented = false) {
 }
 
 describe('LazyDropdownMenu', () => {
-  beforeEach(() => {
-    resetDropdownMenuModuleCache();
-  });
-
   it('opens on ArrowDown, ArrowUp, and click, cancels on Escape while open, and ignores prevented events', () => {
     const onOpenChange = vi.fn();
     let triggerProps: Record<string, unknown> = {};
@@ -130,7 +125,7 @@ describe('LazyDropdownMenu', () => {
     );
   });
 
-  it('restores trigger focus with preventScroll across chunk load, error, and retry swaps', async () => {
+  it('restores trigger focus with preventScroll across chunk load and retry swaps', async () => {
     const coordinator = createLazyMenuFocusCoordinator();
     const oldTrigger = makeFakeElement();
     const newTrigger = makeFakeElement();
@@ -149,17 +144,6 @@ describe('LazyDropdownMenu', () => {
     expect(restoredOnLoad).toBe(true);
     expect(newTrigger.focus).toHaveBeenCalledTimes(1);
     expect(newTrigger.focus).toHaveBeenLastCalledWith({ preventScroll: true });
-
-    // Exhausted error resets open to false and keeps focus on the trigger (or inline error trigger).
-    const errorTrigger = makeFakeElement();
-    const restoredOnError = await coordinator.restoreTriggerFocus(
-      true,
-      () => errorTrigger,
-      () => true,
-      async () => {}
-    );
-    expect(restoredOnError).toBe(true);
-    expect(errorTrigger.focus).toHaveBeenCalledWith({ preventScroll: true });
 
     // Does not steal focus when trigger did not hold focus or condition became false.
     const unfocusedTrigger = makeFakeElement();

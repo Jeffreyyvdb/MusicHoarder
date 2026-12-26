@@ -39,14 +39,6 @@ export function formatSeconds(seconds: number): string {
   return hours > 0 ? `${days} d ${hours} h` : `${days} d`;
 }
 
-export function formatFraction(fraction: number): string {
-  const percent = fraction * 100;
-  if (percent <= 0) return '0%';
-  if (percent < 0.1) return '<0.1%';
-  if (percent < 10) return `${percent.toFixed(1)}%`;
-  return `${Math.round(percent)}%`;
-}
-
 export function formatShare(part: number, whole: number): string {
   if (whole <= 0 || part <= 0) return '0%';
   const percent = (part / whole) * 100;
@@ -62,8 +54,6 @@ export function formatValue(format: BackgroundFormat, value: number, locale?: st
       return formatSeconds(value);
     case 'bytes':
       return formatBytesShort(value);
-    case 'percent':
-      return formatFraction(value);
   }
 }
 

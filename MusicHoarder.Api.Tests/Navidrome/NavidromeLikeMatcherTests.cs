@@ -8,12 +8,12 @@ public class NavidromeLikeMatcherTests
         string? sourcePath = null, string? destPath = null, string? mbid = null,
         string? artist = null, string? title = null, int? duration = null,
         string sourceDir = "/music/source", string destDir = "/music/destination")
-        => NavidromeLikeMatcher.BuildKey(1, sourcePath, destPath, mbid, artist, title, duration, sourceDir, destDir);
+        => NavidromeLikeMatcher.BuildKey(sourcePath, destPath, mbid, artist, title, duration, sourceDir, destDir);
 
     private static NavidromeSong Nav(
         string id, string? path = null, string? mbid = null, string? artist = null,
         string? title = null, int? duration = null)
-        => new(id, title, artist, null, path, mbid, duration, null);
+        => new(id, title, artist, path, mbid, duration);
 
     [Fact]
     public void ToRelative_ReturnsNull_WhenNotUnderBase()

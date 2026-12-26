@@ -1,15 +1,6 @@
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('svelte-sonner', () => ({
-  toast: Object.assign(vi.fn(), {
-    error: vi.fn(),
-    success: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn()
-  })
-}));
-
 import {
   ApiError,
   type FriendGrantView,
@@ -66,16 +57,6 @@ function makeInvite(overrides: Partial<FriendInviteView> = {}): FriendInviteView
   };
 }
 
-function deferred() {
-  let resolve!: () => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('PeopleCard load error state and guarded cache', () => {
   it('renders loading state on cold SSR mount for list and person detail views without false empty copy', () => {
     const listHtml = render(PeopleCard, { props: { personId: null } }).body;
@@ -96,7 +77,6 @@ describe('PeopleCard grant revocation confirmation, busy guard, and error handli
       title: 'Stop sharing Entire library?',
       description:
         'Stopping this share hides it from Maya Chen on their next refresh. You can share it again anytime.',
-      cancelLabel: 'Cancel',
       confirmLabel: 'Stop sharing'
     });
 
@@ -124,7 +104,7 @@ describe('PeopleCard grant revocation confirmation, busy guard, and error handli
   it('closes the dialog before starting the request, guards duplicate clicks while busy, shows a success toast, and completes focus handoff', async () => {
     const friend = makeFriend();
     const grant = friend.grants[0];
-    const request = deferred();
+    const request: PromiseWithResolvers<void> = Promise.withResolvers();
     const events: string[] = [];
     let revokingGrantId: number | null = null;
     let dialogOpen = true;
@@ -207,7 +187,11 @@ describe('PeopleCard grant revocation confirmation, busy guard, and error handli
         captureHandoff: () => ({ shouldMove: () => true, complete }),
         restoreOnError,
         revokeGrant: vi.fn(async () => {
-          throw new ApiError('raw server internals', 'invite_state_changed', 409);
+          throw new ApiError(
+            'This invite was already accepted, revoked, or replaced. Refresh and try again.',
+            'invite_state_changed',
+            409
+          );
         }),
         refresh: vi.fn(async () => {}),
         toast: toastSpy
@@ -232,14 +216,13 @@ describe('PeopleCard pending invite revocation confirmation, busy guard, and err
       title: 'Revoke invite for sam@example.com?',
       description:
         'The one-time invite link for sam@example.com will stop working permanently. You can create a new invite later if needed.',
-      cancelLabel: 'Cancel',
       confirmLabel: 'Revoke invite'
     });
   });
 
   it('closes the dialog before starting the request, guards duplicate revocations while busy, shows a success toast, and completes focus handoff', async () => {
     const invite = makeInvite();
-    const request = deferred();
+    const request: PromiseWithResolvers<void> = Promise.withResolvers();
     const events: string[] = [];
     let revokingInviteId: string | null = null;
     let dialogOpen = true;
@@ -317,7 +300,11 @@ describe('PeopleCard pending invite revocation confirmation, busy guard, and err
       captureHandoff: () => ({ shouldMove: () => true, complete }),
       restoreOnError,
       revokeInvite: vi.fn(async () => {
-        throw new ApiError('raw server error', 'invite_state_changed', 409);
+        throw new ApiError(
+          'This invite was already accepted, revoked, or replaced. Refresh and try again.',
+          'invite_state_changed',
+          409
+        );
       }),
       refresh: vi.fn(async () => {}),
       toast: toastSpy

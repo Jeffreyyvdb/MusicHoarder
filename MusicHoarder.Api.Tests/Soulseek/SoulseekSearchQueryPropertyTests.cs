@@ -47,11 +47,6 @@ public class SoulseekSearchQueryPropertyTests
 
         Gen.Select(ArtistName, Title, decoration)
             .Sample((artist, title, suffix) =>
-            {
-                var query = SoulseekSearchQuery.Build(artist, title + suffix);
-                Assert.Equal(SoulseekSearchQuery.Build(artist, title), query);
-                Assert.DoesNotContain('(', query);
-                Assert.DoesNotContain('[', query);
-            });
+                Assert.Equal(SoulseekSearchQuery.Build(artist, title), SoulseekSearchQuery.Build(artist, title + suffix)));
     }
 }

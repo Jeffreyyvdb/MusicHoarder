@@ -95,7 +95,7 @@ function activeShares(): Promise<SongShareView[]> {
   return listed.promise;
 }
 
-/** Test seam: forget the cached list. */
+/** Forget the cached list, for example after a link is revoked. */
 export function resetShareLinkCache(): void {
   listed = null;
 }

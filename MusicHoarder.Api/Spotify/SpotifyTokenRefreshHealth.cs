@@ -12,7 +12,6 @@ public class SpotifyTokenRefreshHealth
     private int _consecutiveFailures;
     private string? _lastError;
     private DateTime? _lastSuccessUtc;
-    private DateTime? _lastFailureUtc;
 
     public void RecordSuccess()
     {
@@ -31,7 +30,6 @@ public class SpotifyTokenRefreshHealth
         {
             _consecutiveFailures++;
             _lastError = error;
-            _lastFailureUtc = DateTime.UtcNow;
             return _consecutiveFailures;
         }
     }
@@ -39,12 +37,11 @@ public class SpotifyTokenRefreshHealth
     public SpotifyTokenRefreshSnapshot Snapshot()
     {
         lock (_lock)
-            return new SpotifyTokenRefreshSnapshot(_consecutiveFailures, _lastError, _lastSuccessUtc, _lastFailureUtc);
+            return new SpotifyTokenRefreshSnapshot(_consecutiveFailures, _lastError, _lastSuccessUtc);
     }
 }
 
 public record SpotifyTokenRefreshSnapshot(
     int ConsecutiveFailures,
     string? LastError,
-    DateTime? LastSuccessUtc,
-    DateTime? LastFailureUtc);
+    DateTime? LastSuccessUtc);

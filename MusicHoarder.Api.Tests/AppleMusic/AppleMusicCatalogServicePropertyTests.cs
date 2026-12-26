@@ -28,12 +28,12 @@ public sealed class AppleMusicCatalogServicePropertyTests : IDisposable
             {
                 ITunesThrottle.ResetBackoffForTests();
                 var next = 0;
-                var handler = new CountingHandler(() => Throttle(statuses[next++ % statuses.Length], TimeSpan.FromMilliseconds(1)));
+                var handler = new FakeHandler(_ => Throttle(statuses[next++ % statuses.Length], TimeSpan.FromMilliseconds(1)));
 
                 Assert.ThrowsAsync<ProviderRateLimitedException>(() => Service(handler).SearchTracksAsync(query))
                     .GetAwaiter().GetResult();
 
-                Assert.Equal(2, handler.SendCount);
+                Assert.Equal(2, handler.Requests.Count);
             }, threads: 1, iter: 30);
     }
 
@@ -45,7 +45,7 @@ public sealed class AppleMusicCatalogServicePropertyTests : IDisposable
             .Sample((status, retryAfterSeconds, first, others) =>
             {
                 ITunesThrottle.ResetBackoffForTests();
-                var handler = new CountingHandler(() => Throttle(status, TimeSpan.FromSeconds(retryAfterSeconds)));
+                var handler = new FakeHandler(_ => Throttle(status, TimeSpan.FromSeconds(retryAfterSeconds)));
                 var service = Service(handler);
 
                 Assert.ThrowsAsync<ProviderRateLimitedException>(() => service.SearchTracksAsync(first))
@@ -56,7 +56,7 @@ public sealed class AppleMusicCatalogServicePropertyTests : IDisposable
                         .GetAwaiter().GetResult();
                 }
 
-                Assert.Equal(1, handler.SendCount);
+                Assert.Single(handler.Requests);
             }, threads: 1, iter: 30);
     }
 
@@ -68,7 +68,7 @@ public sealed class AppleMusicCatalogServicePropertyTests : IDisposable
             .Sample((status, seconds, asDate, query) =>
             {
                 ITunesThrottle.ResetBackoffForTests();
-                var handler = new CountingHandler(() =>
+                var handler = new FakeHandler(_ =>
                 {
                     var response = new HttpResponseMessage(status);
                     response.Headers.RetryAfter = asDate
@@ -82,7 +82,7 @@ public sealed class AppleMusicCatalogServicePropertyTests : IDisposable
                     .GetAwaiter().GetResult();
 
                 Assert.True(thrown.RetryAfter > TimeSpan.FromSeconds(30));
-                Assert.Equal(1, handler.SendCount);
+                Assert.Single(handler.Requests);
             }, threads: 1, iter: 30);
     }
 
@@ -93,7 +93,7 @@ public sealed class AppleMusicCatalogServicePropertyTests : IDisposable
         return response;
     }
 
-    private static AppleMusicCatalogService Service(CountingHandler handler) =>
+    internal static AppleMusicCatalogService Service(FakeHandler handler) =>
         new(
             new HttpClient(handler),
             new MemoryCache(new MemoryCacheOptions()),
@@ -106,15 +106,4 @@ public sealed class AppleMusicCatalogServicePropertyTests : IDisposable
                 AppleMusicApiSearchCacheMinutes = 60,
             }),
             NullLogger<AppleMusicCatalogService>.Instance);
-
-    private sealed class CountingHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        public int SendCount { get; private set; }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            SendCount++;
-            return Task.FromResult(respond());
-        }
-    }
 }

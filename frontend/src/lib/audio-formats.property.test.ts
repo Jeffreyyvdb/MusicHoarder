@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 import { createUnplayableFormats, needsConversion } from './audio-formats.ts';
 
 const knownFormat = fc.constantFrom(
@@ -18,20 +19,6 @@ const knownFormat = fc.constantFrom(
 const anyFormat = fc.oneof(knownFormat, fc.stringMatching(/^[a-z0-9]{1,6}$/));
 const claim = fc.constantFrom('maybe', 'probably');
 const formats = fc.uniqueArray(anyFormat, { maxLength: 6 });
-
-function memoryStorage(): Storage {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => void items.delete(key),
-    setItem: (key, value) => void items.set(key, value)
-  };
-}
 
 describe('audio formats (bbeb961a)', () => {
   it('a format the browser says it cannot play is always decoded on the server', async () => {

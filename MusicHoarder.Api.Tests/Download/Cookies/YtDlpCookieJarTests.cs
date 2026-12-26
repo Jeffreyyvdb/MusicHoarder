@@ -184,7 +184,7 @@ public sealed class YtDlpCookieJarTests : IDisposable
     }
 
     private YtDlpCookieJar CreateJar(string? filePath = null, MusicHoarderDbContext? db = null) =>
-        new(new SimpleScopeFactory(db ?? _db),
+        new(new FixedScopeFactory(db ?? _db),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
@@ -201,20 +201,4 @@ public sealed class YtDlpCookieJarTests : IDisposable
     }
 
     private static IReadOnlyList<YtCookie> Parse(string text) => NetscapeCookies.Parse(text).Cookies;
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
-    }
 }

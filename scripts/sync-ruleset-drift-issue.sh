@@ -19,7 +19,6 @@ RULESET_FILE="${RULESET_FILE:-.github/rulesets/main.json}"
 DRIFT_LABEL="${DRIFT_LABEL:-ruleset-drift}"
 DRIFT_LABEL_COLOR="${DRIFT_LABEL_COLOR:-d93f0b}"
 DRIFT_LABEL_DESCRIPTION="${DRIFT_LABEL_DESCRIPTION:-Live GitHub ruleset has drifted from versioned config}"
-MAX_DIFF_CHARS="${MAX_DIFF_CHARS:-55000}"
 
 usage() {
   cat <<'EOF'
@@ -143,16 +142,6 @@ extract_diff_hash() {
   fi
 }
 
-format_diff_for_markdown() {
-  local raw_diff="$1"
-  if [ "${#raw_diff}" -gt "$MAX_DIFF_CHARS" ]; then
-    printf '%s\n... (diff truncated to %s characters; see workflow run logs for full output)' \
-      "${raw_diff:0:$MAX_DIFF_CHARS}" "$MAX_DIFF_CHARS"
-  else
-    printf '%s' "$raw_diff"
-  fi
-}
-
 build_issue_body() {
   local diff_text="$1"
   local diff_hash="$2"
@@ -260,9 +249,8 @@ fi
 
 diff_hash="$(compute_sha256 "$diff_file")"
 raw_diff="$(<"$diff_file")"
-formatted_diff="$(format_diff_for_markdown "$raw_diff")"
 issue_title="Ruleset drift detected on main (ruleset ${RULESET_ID})"
-issue_body="$(build_issue_body "$formatted_diff" "$diff_hash")"
+issue_body="$(build_issue_body "$raw_diff" "$diff_hash")"
 
 issue_count="$(jq 'length' <<< "$open_issues")"
 if [ "$issue_count" -eq 0 ]; then
@@ -289,7 +277,7 @@ fi
 patch_payload="$(jq -n --arg title "$issue_title" --arg body "$issue_body" '{title: $title, body: $body}')"
 gh_api --method PATCH "repos/${REPO}/issues/${existing_number}" --input - <<< "$patch_payload" >/dev/null
 
-update_comment="$(build_update_comment "$formatted_diff")"
+update_comment="$(build_update_comment "$raw_diff")"
 comment_payload="$(jq -n --arg body "$update_comment" '{body: $body}')"
 gh_api --method POST "repos/${REPO}/issues/${existing_number}/comments" --input - <<< "$comment_payload" >/dev/null
 

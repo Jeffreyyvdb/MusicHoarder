@@ -151,7 +151,7 @@ public sealed class ArtistReleaseQueuer(
         // canonical row to hang them on, they are this account's artist items under the release's title
         // that this release would have queued: the same title by the same track artist. Two artists'
         // singles share a title often enough ("Stay").
-        var albumTitle = canonical.DisplayTitle is null ? null : Truncate(canonical.DisplayTitle, 512);
+        var albumTitle = canonical.DisplayTitle.Truncate(512);
         var ownItems = db.WishlistItems.IgnoreQueryFilters().Where(w => w.OwnerUserId == ownerId);
         List<WishlistItem> existing;
         if (shared)
@@ -179,7 +179,7 @@ public sealed class ArtistReleaseQueuer(
         var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
         var trackRoom = Math.Max(0, trackBudget - (followedRelease?.TracksQueued ?? 0));
 
-        // Resolve external catalog metadata (Spotify ids + up to MaxIsrcLookups sequential Deezer
+        // Resolve external catalog metadata (Spotify ids + up to MaxIsrcLookups Deezer
         // lookups) BEFORE taking the per-account request admission lock so slow provider I/O never
         // blocks unrelated imports, retries, or syncs for this member. Pre-check room unlocked so we
         // do not spend provider lookups past what the member's quota can currently hold.
@@ -347,11 +347,11 @@ public sealed class ArtistReleaseQueuer(
                     WishlistSourceId = null,
                     Origin = origin,
                     CanonicalAlbumId = canonicalId,
-                    Title = Truncate(track.Title!, 512),
-                    Artist = Truncate(trackArtist, 512),
+                    Title = track.Title!.Truncate(512),
+                    Artist = trackArtist.Truncate(512),
                     Album = albumTitle,
                     DurationMs = track.DurationMs ?? 0,
-                    AlbumArt = canonical.CoverArtUrl is null ? null : Truncate(canonical.CoverArtUrl, 1024),
+                    AlbumArt = canonical.CoverArtUrl.Truncate(1024),
                     SpotifyTrackId = usableSpotifyId,
                     DeezerTrackId = usableDeezerId,
                     Isrc = usableDeezerId is not null ? isrcs.GetValueOrDefault(usableDeezerId) : null,
@@ -562,7 +562,7 @@ public sealed class ArtistReleaseQueuer(
                     .GroupBy(t => TitleNormalizer.NormalizeForSearch(t.Title))
                     .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
                 entry.OrderedTracks = OnThisRelease(entry.OrderedTracks, entry.Request.Kind, entry.TrackArtists);
-                entry.AlbumTitle = canonical.DisplayTitle is null ? null : Truncate(canonical.DisplayTitle, 512);
+                entry.AlbumTitle = canonical.DisplayTitle.Truncate(512);
             }
 
             var ownItems = db.WishlistItems.IgnoreQueryFilters().Where(w => w.OwnerUserId == ownerId);
@@ -826,11 +826,11 @@ public sealed class ArtistReleaseQueuer(
                             WishlistSourceId = null,
                             Origin = origin,
                             CanonicalAlbumId = entry.CanonicalId,
-                            Title = Truncate(track.Title!, 512),
-                            Artist = Truncate(trackArtist, 512),
+                            Title = track.Title!.Truncate(512),
+                            Artist = trackArtist.Truncate(512),
                             Album = entry.AlbumTitle,
                             DurationMs = track.DurationMs ?? 0,
-                            AlbumArt = entry.Canonical!.CoverArtUrl is null ? null : Truncate(entry.Canonical.CoverArtUrl, 1024),
+                            AlbumArt = entry.Canonical!.CoverArtUrl.Truncate(1024),
                             SpotifyTrackId = usableSpotifyId,
                             DeezerTrackId = usableDeezerId,
                             Isrc = usableDeezerId is not null ? windowIsrcs.GetValueOrDefault(usableDeezerId) : null,
@@ -1230,6 +1230,4 @@ public sealed class ArtistReleaseQueuer(
         var t = TitleNormalizer.NormalizeForSearch(title);
         return a.Length == 0 || t.Length == 0 ? null : (a, t);
     }
-
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

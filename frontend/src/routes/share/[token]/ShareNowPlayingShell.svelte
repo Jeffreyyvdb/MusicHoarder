@@ -1,13 +1,3 @@
-<script lang="ts" module>
-  export interface QueuePreviewEntry {
-    id: number;
-    title: string;
-    artist: string;
-    durationSeconds?: number | null;
-    onSelect: () => void;
-  }
-</script>
-
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -17,6 +7,8 @@
     type Stage
   } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import { skinLook, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
+  import type { ArtworkSwipe } from '#lib/actions/artwork-swipe.ts';
+  import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
   import type { ShareAudioController, ShareAudioTrack } from './share-audio-controller.svelte.ts';
   import ShareCover from './ShareCover.svelte';
   import ShareVolumeControl from './ShareVolumeControl.svelte';
@@ -103,15 +95,7 @@
     return target !== null && target.id === held?.[direction]?.id;
   }
 
-  type ShareArtworkSwipeParams = {
-    enabled: boolean;
-    songId: number | null;
-    loadingSongId: number | null;
-    onstart: () => void;
-    hasPreview: (step: 'next' | 'previous') => boolean;
-    onstep: (step: 'next' | 'previous') => boolean;
-    onrest: () => void;
-  };
+  type ShareArtworkSwipeParams = ArtworkSwipe & { enabled: boolean };
 
   function lazyArtworkSwipe(node: HTMLElement, initial: ShareArtworkSwipeParams) {
     let current = initial;
@@ -328,7 +312,6 @@
               {#await import('./ShareHardwareConsole.svelte') then { default: ShareHardwareConsole }}
                 <ShareHardwareConsole
                   {controller}
-                  {wide}
                   {trackTitle}
                   {isCurrentlyLoaded}
                   {isCurrentlyPlaying}
@@ -431,7 +414,6 @@
                 {#await import('./ShareHardwareConsole.svelte') then { default: ShareHardwareConsole }}
                   <ShareHardwareConsole
                     {controller}
-                    {wide}
                     {trackTitle}
                     {isCurrentlyLoaded}
                     {isCurrentlyPlaying}

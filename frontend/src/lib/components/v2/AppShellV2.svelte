@@ -144,14 +144,10 @@
   // Keep Sonner's root-level toast clearance (--mh-toast-bar) in step with the live rendered
   // bottom bar height when the bar grows under 200% text resize or Dynamic Type.
   $effect(() => {
-    if (typeof document === 'undefined') return;
     const root = document.documentElement;
     const height = bottomBar.kind === 'none' ? undefined : bottomBar.height;
-    if (height) {
-      root.style.setProperty('--mh-toast-bar', `${height}px`);
-    } else {
-      root.style.removeProperty('--mh-toast-bar');
-    }
+    if (!height) return;
+    root.style.setProperty('--mh-toast-bar', `${height}px`);
     return () => {
       root.style.removeProperty('--mh-toast-bar');
     };
@@ -167,7 +163,7 @@
 >
   <!-- Skip link: the first Tab stop on every page, hidden until focused. Without it a keyboard
        user walked ~30 sidebar and top-bar stops before reaching any page content. -->
-  <SkipLink targetId="mh-content" target={contentEl} />
+  <SkipLink targetId="mh-content" />
   <LazyOverlay
     active={!isMobile.current}
     keepMounted={true}

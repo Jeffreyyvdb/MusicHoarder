@@ -17,16 +17,6 @@ vi.mock('#lib/api/artist-images.ts', async (importOriginal) => {
 
 const fetchArtistImagesMock = vi.mocked(fetchArtistImages);
 
-function deferred<T>() {
-  let resolvePromise!: (value: T) => void;
-  let rejectPromise!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolve, reject) => {
-    resolvePromise = resolve;
-    rejectPromise = reject;
-  });
-  return { promise, resolve: resolvePromise, reject: rejectPromise };
-}
-
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -122,9 +112,9 @@ describe('useArtistPortraits', () => {
   });
 
   it('ignores stale responses when labels change or the effect root unmounts', async () => {
-    const first = deferred<Map<string, ArtistPortrait>>();
-    const second = deferred<Map<string, ArtistPortrait>>();
-    const third = deferred<Map<string, ArtistPortrait>>();
+    const first = Promise.withResolvers<Map<string, ArtistPortrait>>();
+    const second = Promise.withResolvers<Map<string, ArtistPortrait>>();
+    const third = Promise.withResolvers<Map<string, ArtistPortrait>>();
     fetchArtistImagesMock
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise)

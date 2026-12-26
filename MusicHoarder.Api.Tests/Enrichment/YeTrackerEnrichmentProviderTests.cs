@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
 using MusicHoarder.Api.Options;
@@ -12,7 +11,7 @@ public class YeTrackerEnrichmentProviderTests
     [Fact]
     public async Task ExactTitleMatch_ForKanye_ReturnsMatched()
     {
-        var provider = Create(new TrackerSong(1, "Famous", [], "released", "The Life Of Pablo", "Kanye West", null, 196, 2016));
+        var provider = Create(new TrackerSong(1, "Famous", [], "released", "The Life Of Pablo", "Kanye West", 196, 2016));
         var song = Song(artist: "Kanye West", title: "Famous", durationSec: 196);
 
         var outcome = await provider.TryEnrichAsync(song);
@@ -30,13 +29,13 @@ public class YeTrackerEnrichmentProviderTests
     [Fact]
     public async Task AliasTitleMatch_ViaTrackTitles_ReturnsMatched()
     {
-        var provider = Create(new TrackerSong(2, "Wolves [V3]", ["Wolves"], "unreleased", "TLOP", "Kanye West", null, 200, 2015));
+        var provider = Create(new TrackerSong(2, "Untitled Idea", ["Wolves"], "unreleased", "TLOP", "Kanye West", 200, 2015));
         var song = Song(artist: "Ye", title: "Wolves", durationSec: 200);
 
         var outcome = await provider.TryEnrichAsync(song);
 
         var matched = Assert.IsType<ProviderMatched>(outcome);
-        Assert.Equal("Wolves [V3]", matched.Result.Title);
+        Assert.Equal("Untitled Idea", matched.Result.Title);
     }
 
     [Fact]
@@ -45,9 +44,9 @@ public class YeTrackerEnrichmentProviderTests
         // A single song with many same-title versions (each carries the version-stripped alias, so
         // they all tie on title score). Length must break the tie and pick the closest version.
         var provider = Create(
-            new TrackerSong(1, "LA Monster [V2]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", null, 130, 2019),
-            new TrackerSong(2, "LA Monster [V4]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", null, 199, 2019),
-            new TrackerSong(3, "LA Monster [V5]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", null, 179, 2019));
+            new TrackerSong(1, "LA Monster [V2]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", 130, 2019),
+            new TrackerSong(2, "LA Monster [V4]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", 199, 2019),
+            new TrackerSong(3, "LA Monster [V5]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", 179, 2019));
         var song = Song(artist: "Kanye West", title: "LA Monster", durationSec: 198); // ~V4
 
         var outcome = await provider.TryEnrichAsync(song);
@@ -60,8 +59,8 @@ public class YeTrackerEnrichmentProviderTests
     public async Task ManyVersions_LengthlessCandidate_LosesToLengthMatch()
     {
         var provider = Create(
-            new TrackerSong(1, "LA Monster [V1]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", null, null, 2019),
-            new TrackerSong(2, "LA Monster [V4]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", null, 199, 2019));
+            new TrackerSong(1, "LA Monster [V1]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", null, 2019),
+            new TrackerSong(2, "LA Monster [V4]", ["LA Monster"], "unreleased", "JESUS IS KING", "Kanye West", 199, 2019));
         var song = Song(artist: "Kanye West", title: "LA Monster", durationSec: 200);
 
         var outcome = await provider.TryEnrichAsync(song);
@@ -73,7 +72,7 @@ public class YeTrackerEnrichmentProviderTests
     [Fact]
     public async Task DurationMismatch_DowngradesToNeedsReview()
     {
-        var provider = Create(new TrackerSong(3, "Famous", [], "released", "TLOP", "Kanye West", null, 60, 2016));
+        var provider = Create(new TrackerSong(3, "Famous", [], "released", "TLOP", "Kanye West", 60, 2016));
         var song = Song(artist: "Kanye West", title: "Famous", durationSec: 196); // ~2min apart
 
         var outcome = await provider.TryEnrichAsync(song);
@@ -86,7 +85,7 @@ public class YeTrackerEnrichmentProviderTests
     [Fact]
     public async Task NoSearchResults_ReturnsNoMatch()
     {
-        var provider = Create(new TrackerSong(4, "Famous", [], "released", "TLOP", "Kanye West", null, 196, 2016));
+        var provider = Create(new TrackerSong(4, "Famous", [], "released", "TLOP", "Kanye West", 196, 2016));
         var song = Song(artist: "Kanye West", title: "Some Unknown Leak");
 
         Assert.IsType<ProviderNoMatch>(await provider.TryEnrichAsync(song));
@@ -269,21 +268,19 @@ public class YeTrackerEnrichmentProviderTests
 
     // --- helpers ---
 
-    /// <summary>A yetracker-shaped candidate: no length (most leaks have none) unless given one.</summary>
+    /// <summary>A yetracker-shaped candidate: no length (most leaks have none).</summary>
     private static TrackerSong Track(
         string name,
         string[]? aliases = null,
         string? availability = null,
-        double? durationSeconds = null,
         string[]? ogFilenames = null,
         bool aiGenerated = false,
         string? trackType = null,
-        string? spotifyId = null,
         string? featured = null) =>
-        new(0, name, aliases ?? [], "unreleased", "Donda", "Kanye West", null, durationSeconds, null,
+        new(0, name, aliases ?? [], "unreleased", "Donda", "Kanye West", null, null,
             Availability: availability, OgFilenames: ogFilenames ?? [],
             Version: ParseVersion(name),
-            Featured: featured, SpotifyId: spotifyId, TrackType: trackType, IsAiGenerated: aiGenerated);
+            Featured: featured, TrackType: trackType, IsAiGenerated: aiGenerated);
 
     private static int? ParseVersion(string name)
     {

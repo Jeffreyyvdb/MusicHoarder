@@ -56,17 +56,17 @@ public class AlbumIdentityReconcilerTests
     [Fact]
     public void Reconcile_ReleaseIdTie_BreaksDeterministically_ByAnchorThenOrdinal()
     {
-        // 1 vote each -> tie broken by the disc-1/track-1 anchor: track 1 carries "rel-bbb".
+        // 1 vote each -> tie broken by the disc-1/track-1 anchor: track 1 carries "rel-ccc".
         var members = new[]
         {
-            Song(releaseId: "rel-ccc", track: 2),
-            Song(releaseId: "rel-bbb", track: 1),
+            Song(releaseId: "rel-bbb", track: 2),
+            Song(releaseId: "rel-ccc", track: 1),
         };
 
         var first = reconciler.Reconcile(members).MusicBrainzReleaseId;
         var second = reconciler.Reconcile(members.Reverse().ToArray()).MusicBrainzReleaseId;
 
-        Assert.Equal("rel-bbb", first);
+        Assert.Equal("rel-ccc", first);
         Assert.Equal(first, second); // stable regardless of input order
     }
 
@@ -128,11 +128,14 @@ public class AlbumIdentityReconcilerTests
     [Fact]
     public void Reconcile_SingleMember_ReturnsItsOwnIdentityUnchanged()
     {
-        var song = Song(releaseId: "rel-solo", album: "Solo", year: 2020);
+        var song = Song(releaseId: "rel-solo", album: "Solo", year: 2020,
+            releaseGroupId: "rg-solo", albumArtistMbid: "aa-solo");
 
         var identity = reconciler.Reconcile([song]);
 
-        Assert.Equal(AlbumIdentity.FromSong(song), identity);
+        Assert.Equal("rel-solo", identity.MusicBrainzReleaseId);
+        Assert.Equal("rg-solo", identity.MusicBrainzReleaseGroupId);
+        Assert.Equal("aa-solo", identity.AlbumArtistMusicBrainzId);
     }
 
     private static SongMetadata Song(

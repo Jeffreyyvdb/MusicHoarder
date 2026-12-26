@@ -91,7 +91,7 @@
       onRetry={() => onretry?.()}
     />
   {:else if loading}
-    <SkeletonRegion label="Loading people…" announceChannel="people-picker-loading">
+    <SkeletonRegion label="Loading people…">
       <GroupedList.Section>
         {#each Array(3) as _, i (i)}
           <div class="flex items-center gap-3 px-4 py-2.5">

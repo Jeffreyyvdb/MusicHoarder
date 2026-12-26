@@ -94,6 +94,7 @@ public class VerifyLyricsTimingEndpointTests : IDisposable
         var body = await VerifyAsync(db, song, probeOn: false);
 
         Assert.Equal(heard.ToString(), body.GetProperty("LyricsSyncStatus").GetString());
+        Assert.False(body.GetProperty("Repaired").GetBoolean());
         Assert.Equal(heard, (await db.Songs.AsNoTracking().SingleAsync()).LyricsSyncStatus);
     }
 
@@ -119,35 +120,16 @@ public class VerifyLyricsTimingEndpointTests : IDisposable
         Assert.Equal(heard, (await db.Songs.AsNoTracking().SingleAsync()).LyricsSyncStatus);
     }
 
-    [Fact]
-    public async Task a_repair_kept_without_a_listen_is_not_reported_as_new()
-    {
-        await using var db = NewContext();
-        var song = AddSong(db);
-        song.LyricsSyncStatus = LyricsSyncStatus.Corrected;
-        await db.SaveChangesAsync();
-
-        var body = await VerifyAsync(db, song, probeOn: false);
-
-        Assert.Equal("Corrected", body.GetProperty("LyricsSyncStatus").GetString());
-        Assert.False(body.GetProperty("Repaired").GetBoolean());
-    }
-
     private static async Task<JsonElement> VerifyAsync(
         MusicHoarderDbContext db, SongMetadata song, bool probeOn, ILyricsTranscriptionService? transcriber = null)
     {
-        var options = new StaticOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAiProbe = probeOn });
+        var options = new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAiProbe = probeOn });
         var probe = new LyricsTimingProbe(
             transcriber ?? new SilentTranscriber(), TestBudget.Over(db), options, NullLogger<LyricsTimingProbe>.Instance);
         var result = await SongsEndpoints.VerifyLyricsTiming(song.Id, db, probe, options, CancellationToken.None);
         Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         return JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
     }
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private SongMetadata AddSong(MusicHoarderDbContext db)
     {

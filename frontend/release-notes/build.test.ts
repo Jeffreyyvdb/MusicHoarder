@@ -102,7 +102,11 @@ describe('toNote', () => {
   });
 
   it('loads the checked-in overrides.json by default', () => {
-    expect(note('fix: close the follow-ups from the Stitch PR batch (#1421)')).toBeNull();
+    expect(
+      note(
+        'fix(frontend): remove prohibited aria-label on generic elements and add lint guardrail (#1310)'
+      )
+    ).toBeNull();
     expect(
       note('perf(share): decouple /share/[token] with standalone audio controller (#1368)')
     ).toMatchObject({

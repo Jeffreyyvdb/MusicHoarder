@@ -180,7 +180,7 @@ public static class PlaylistsEndpoints
     public sealed record PlaylistImportResponse(
         IReadOnlyList<int> PlaylistIds, int CreatedPlaylists, int InLibrary, int Requested, int AlreadyRequested, int LeftOut);
 
-    /// <param name="Type"><c>spotifyLiked</c>, <c>spotifyPlaylist</c>, <c>deezer</c> or <c>youtube</c>.</param>
+    /// <param name="Type"><c>spotifyLiked</c>, <c>spotifyPlaylist</c>, <c>deezer</c>, <c>youtube</c> or <c>imported</c>.</param>
     public sealed record PlaylistSourceDto(
         int Id, string Type, string Name, string? ImageUrl, string? Url, bool AutoSync, DateTime? LastSyncedAtUtc);
 

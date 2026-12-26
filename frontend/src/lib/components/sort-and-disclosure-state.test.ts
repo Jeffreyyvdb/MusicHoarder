@@ -9,10 +9,6 @@ vi.mock('$app/env', () => ({
   browser: false
 }));
 
-vi.mock('$app/env/public', () => ({
-  PUBLIC_LOOPING_URL: ''
-}));
-
 vi.mock('$app/state', () => ({
   page: {
     url: new URL('http://localhost/library'),

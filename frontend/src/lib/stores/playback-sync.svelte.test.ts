@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSong, PlaybackStreamHandlers } from '#lib/api-client.ts';
 import { createPlaybackSnapshotStore } from '#lib/player-snapshot.ts';
-import type { PlaybackSession, PlaybackStateReport } from '#lib/playback-sync/wire.ts';
+import type { PlaybackStateReport } from '#lib/playback-sync/wire.ts';
+import {
+  FakeAudio,
+  ME,
+  PHONE,
+  QUEUE,
+  USER,
+  phoneDevice,
+  phoneSends,
+  remoteSession,
+  resetPlaybackSyncVersion,
+  row,
+  song
+} from '#lib/testing/playback-sync.ts';
 
 /**
  * The sync store driven end to end: the real player on a fake `<audio>`, a hand-driven stream in
@@ -23,7 +36,6 @@ const api = vi.hoisted(() => ({
   reportSongPlayed: vi.fn(async () => {}),
   resolveCatalogFullSong: vi.fn(async () => ({}))
 }));
-/** The library's rows; a test that needs them reactive swaps in a `SvelteMap`. */
 const library = vi.hoisted(() => ({ rows: new Map<number, unknown>() }));
 /** Whether the page runs as the installed app (the native shell, a home-screen web app). */
 const shell = vi.hoisted(() => ({ installed: false }));
@@ -68,86 +80,11 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => {
   };
 });
 
-class FakeAudio {
-  src = '';
-  currentTime = 0;
-  duration = 200;
-  paused = true;
-  volume = 1;
-  playbackRate = 1;
-  defaultPlaybackRate = 1;
-  preservesPitch = true;
-  preload = '';
-  playResult: 'ok' | 'blocked' = 'ok';
-  /** Set by a failed source; as on the real element, only a new load clears it (not `paused`). */
-  error: { code: number } | null = null;
-  readyState = 0;
-  loop = false;
-  /** `play()` stays unanswered (the stream buffering) until `finishLoading()`. */
-  hold = false;
-  private waiting: { resolve: () => void; reject: (err: unknown) => void } | null = null;
-  private listeners = new Map<string, ((e: Event) => void)[]>();
-  addEventListener(type: string, fn: (e: Event) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
-  }
-  dispatch(type: string) {
-    for (const fn of this.listeners.get(type) ?? []) fn(new Event(type));
-  }
-  setAttribute() {}
-  removeAttribute() {}
-  load() {
-    this.currentTime = 0;
-    this.paused = true;
-    this.readyState = 0;
-    this.error = null;
-  }
-  /**
-   * The track plays out. The element loops (see the player's `songFinished`), so the end is audio
-   * flowing near it and then the jump back to 0:00, never an `ended`.
-   */
-  end() {
-    this.readyState = 4;
-    this.currentTime = this.duration - 1;
-    this.dispatch('playing');
-    this.dispatch('timeupdate');
-    this.currentTime = 0;
-    this.dispatch('seeking');
-  }
-  play = vi.fn(() => {
-    if (this.playResult === 'blocked') {
-      return Promise.reject(new DOMException('no gesture', 'NotAllowedError'));
-    }
-    this.paused = false;
-    this.dispatch('play');
-    if (!this.hold) return Promise.resolve();
-    return new Promise<void>((resolve, reject) => (this.waiting = { resolve, reject }));
-  });
-  finishLoading() {
-    this.waiting?.resolve();
-    this.waiting = null;
-  }
-  pause() {
-    if (this.paused) return;
-    this.paused = true;
-    // As the real element does: a pause aborts a play() still waiting to start.
-    this.waiting?.reject(new DOMException('interrupted by pause()', 'AbortError'));
-    this.waiting = null;
-    this.dispatch('pause');
-  }
-}
-
-const ME = 'tab-mac-0001';
-const PHONE = 'phone-00001';
-const USER = { id: 'u1', email: 'a@example.com', role: 'Admin' as const, displayName: null };
-
 let audio: FakeAudio | undefined;
 let sessionStore: Map<string, string>;
-/** Every session the "server" produces is newer than the last, as versions are. */
-let version = 0;
-const nextVersion = () => ++version;
-
 beforeEach(() => {
   vi.resetModules();
+  resetPlaybackSyncVersion();
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
   });
@@ -232,60 +169,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-
-function row(id: number): ApiSong {
-  return {
-    id,
-    sourcePath: `/music/${id}.flac`,
-    fileName: `${id}.flac`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    artist: 'Artist',
-    durationSeconds: 200
-  } as ApiSong;
-}
-
-const song = (id: number) => ({
-  id,
-  title: `Song ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
-const QUEUE = [song(1), song(2), song(3)];
-
-function remoteSession(overrides: Partial<PlaybackSession> = {}): PlaybackSession {
-  return {
-    version: nextVersion(),
-    songId: 2,
-    title: 'Song 2',
-    artist: 'Artist',
-    album: null,
-    queue: [1, 2, 3],
-    queueIndex: 1,
-    positionMs: 30_000,
-    durationMs: 200_000,
-    isPlaying: false,
-    playbackRate: 1,
-    radioSeedId: 7,
-    shuffle: false,
-    activeDeviceId: PHONE,
-    activeDeviceName: 'Safari on iPhone',
-    live: true,
-    lastCommandId: null,
-    updatedAtUtc: null,
-    ...overrides
-  };
-}
-
-const phoneDevice = {
-  deviceId: PHONE,
-  installId: 'install-phone',
-  name: 'Safari on iPhone',
-  kind: 'phone' as const,
-  client: 'web' as const,
-  online: true,
-  isActive: true
-};
 
 /** Let promise chains and anything due within `ms` run. */
 const flush = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -587,13 +470,7 @@ describe('a track streamed from the catalog', () => {
       remoteSession({ songId: 1, queueIndex: 0, activeDeviceId: ME, isPlaying: true })
     );
 
-    api.handlers!.onCommand({
-      commandId: 'c-next',
-      command: 'next',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-next', 'next'));
     await flush(30_000);
 
     expect(audio!.src).toBe('/api/mh/api/catalog/full/101');
@@ -659,13 +536,7 @@ describe('a pick still in its pre-flight', () => {
 
   it('never starts once the phone that sent Next took the session back', async () => {
     const { release } = await holdingWithSlowPreflight();
-    api.handlers!.onCommand({
-      commandId: 'c-next',
-      command: 'next',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-next', 'next'));
     await flush(100); // acknowledged; song 1 plays on while song 2's pre-flight is out
 
     // "This device" on the phone.
@@ -682,13 +553,7 @@ describe('a pick still in its pre-flight', () => {
   it('a Pause from the phone holds, and its Resume plays the song that was coming next', async () => {
     const { release } = await holdingWithSlowPreflight();
     audio!.end();
-    api.handlers!.onCommand({
-      commandId: 'c-pause',
-      command: 'pause',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-pause', 'pause'));
     await flush(100);
     // The acknowledgement says what is here: song 2, paused at its start — not about to play, and
     // not song 1 at its end, which a Resume would replay from the top.
@@ -707,13 +572,7 @@ describe('a pick still in its pre-flight', () => {
 
     // The phone, showing song 2 paused at 0:00, sends Resume: song 2 plays here, as it would on
     // Android in the same spot — and that is its listen.
-    api.handlers!.onCommand({
-      commandId: 'c-resume',
-      command: 'resume',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-resume', 'resume'));
     await flush(100);
     expect(audio!.play).toHaveBeenCalledTimes(2);
     expect(audio!.src).toBe('/api/mh/songs/2/stream');
@@ -805,13 +664,7 @@ describe('commands addressed to this device', () => {
 
   it('pause and seek act here and are acknowledged', async () => {
     await holding();
-    api.handlers!.onCommand({
-      commandId: 'c-pause',
-      command: 'pause',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-pause', 'pause'));
     expect(audio!.paused).toBe(true);
     await flush(100);
     expect(reports().at(-1)).toMatchObject({
@@ -820,13 +673,7 @@ describe('commands addressed to this device', () => {
       isPlaying: false
     });
 
-    api.handlers!.onCommand({
-      commandId: 'c-seek',
-      command: 'seek',
-      positionMs: 90_000,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-seek', 'seek', 90_000));
     expect(audio!.currentTime).toBe(90);
     await flush(100);
     expect(reports().at(-1)).toMatchObject({ inResponseTo: 'c-seek', positionMs: 90_000 });
@@ -836,13 +683,7 @@ describe('commands addressed to this device', () => {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({ session: remoteSession(), devices: [phoneDevice] });
 
-    api.handlers!.onCommand({
-      commandId: 'c-transfer',
-      command: 'transfer',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-transfer', 'transfer'));
     // Synchronously: the session's song, at its second, asked to play.
     expect(audio!.src).toBe('/api/mh/songs/2/stream');
     expect(audio!.currentTime).toBe(30);
@@ -870,13 +711,7 @@ describe('commands addressed to this device', () => {
     initPlayer(); // the element exists before the command arrives
     audio!.hold = true; // its stream takes a moment to buffer
 
-    api.handlers!.onCommand({
-      commandId: 'c-transfer',
-      command: 'transfer',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-transfer', 'transfer'));
     // The phone's heartbeat lands meanwhile, still naming the phone.
     api.handlers!.onSession(remoteSession({ isPlaying: true, positionMs: 50_000 }));
     expect(audio!.paused).toBe(false);
@@ -894,13 +729,7 @@ describe('commands addressed to this device', () => {
     initPlayer(); // the element exists before the command arrives
     audio!.playResult = 'blocked';
 
-    api.handlers!.onCommand({
-      commandId: 'c-transfer',
-      command: 'transfer',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-transfer', 'transfer'));
     await flush(100);
 
     expect(reports().filter((r) => r.claim)).toHaveLength(0);
@@ -1506,21 +1335,6 @@ describe('reactive pending transfer state', () => {
     playbackSync.transferTo(PHONE);
     await flush(4_000);
     expect(playbackSync.transferringTo).toBe(PHONE);
-  });
-
-  it('clears transferringTo on HTTP error for the active target', async () => {
-    const { playerStore, playbackSync } = await boot();
-    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
-    await playerStore.startQueue(QUEUE, 0);
-    await flush(100);
-
-    api.sendPlaybackCommand.mockRejectedValueOnce(new Error('unreachable'));
-    playbackSync.transferTo(PHONE);
-    expect(playbackSync.transferringTo).toBe(PHONE);
-
-    await flush();
-    expect(playbackSync.transferringTo).toBeNull();
-    expect(playbackSync.transferringLine).toBeNull();
   });
 });
 

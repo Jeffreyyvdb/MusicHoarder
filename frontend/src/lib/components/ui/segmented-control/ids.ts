@@ -27,18 +27,18 @@ export function tabpanelProps(prefix: string, value: string): SegmentedTabpanelP
 }
 
 /**
- * Returns a development warning when a `role="tablist"` control has no `idPrefix` and not all
- * items supply an explicit `controls` IDREF.
+ * Returns a development warning when a `role="tablist"` control has more than one item and no
+ * `idPrefix`.
  */
 export function findTablistWiringWarning(
   label: string,
   role: 'radiogroup' | 'tablist',
-  items: readonly { controls?: string }[],
+  items: readonly unknown[],
   idPrefix?: string
 ): string | null {
   if (role !== 'tablist' || items.length <= 1) return null;
-  if (idPrefix || items.every((item) => Boolean(item.controls))) return null;
-  return `SegmentedControl "${label}": role="tablist" requires idPrefix or per-item controls so tabs link to a role="tabpanel".`;
+  if (idPrefix) return null;
+  return `SegmentedControl "${label}": role="tablist" requires idPrefix so tabs link to a role="tabpanel".`;
 }
 
 const KEY_STEPS: Record<string, number> = {

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace MusicHoarder.Api;
 
 internal static class StringExtensions
@@ -12,6 +14,7 @@ internal static class StringExtensions
     /// The first <paramref name="maxLength"/> characters of the value. A surrogate pair at the boundary is
     /// dropped whole: Postgres cannot store half of one.
     /// </summary>
+    [return: NotNullIfNotNull(nameof(value))]
     public static string? Truncate(this string? value, int maxLength) =>
         value is null || value.Length <= maxLength
             ? value

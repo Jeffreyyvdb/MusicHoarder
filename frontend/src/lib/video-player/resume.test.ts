@@ -6,15 +6,7 @@ import {
   readResume,
   saveResume
 } from './resume.ts';
-
-function memoryStorage() {
-  const data = new Map<string, string>();
-  return {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => void data.set(key, value),
-    data
-  };
-}
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 describe('video resume positions', () => {
   it('picks up where the video was left', () => {

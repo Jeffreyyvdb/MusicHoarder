@@ -376,18 +376,13 @@ public class LyricsProbeShiftRepairTests
     [PostgresFact]
     public async Task an_unrecorded_shift_is_not_undone_onto_lyrics_that_replaced_it_on_postgres()
     {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await AssertLegacyShiftUnderReplacedLyricsIsKept(database.NewContext());
-    }
+        // Sol's case: an old shift, then other lyrics stored without clearing its offset, then a verify. Undoing
+        // the offset would pull the new lyrics' 0:35 to 0:15; the LRCLIB entry for them does not reproduce the
+        // stored lines once shifted, so the song is left as it is.
 
-    /// <summary>
-    /// Sol's case: an old shift, then other lyrics stored without clearing its offset, then a verify. Undoing
-    /// the offset would pull the new lyrics' 0:35 to 0:15; the LRCLIB entry for them does not reproduce the
-    /// stored lines once shifted, so the song is left as it is.
-    /// </summary>
-    private static async Task AssertLegacyShiftUnderReplacedLyricsIsKept(MusicHoarderDbContext db)
-    {
-        await using var _ = db;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+
         db.Songs.Add(LegacyShiftUnderReplacedLyrics());
         await db.SaveChangesAsync();
         var before = Snapshot((await Reload(db))[1]);
@@ -401,20 +396,15 @@ public class LyricsProbeShiftRepairTests
     [PostgresFact]
     public async Task lyrics_saved_while_the_repair_runs_are_not_overwritten_on_postgres()
     {
+        // While the repair asks LRCLIB about song 1, another writer stores new lyrics on song 1, sets song 2's LRC
+        // without clearing its offset (the way the sync ingest used to), deletes song 3 outright, soft-deletes song
+        // 4, points song 5 at another LRCLIB entry and probes song 6 again. All six were read before that, so writing
+        // the repair from what was read would put old lyrics back or repair a song the plan no longer fits.
+
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         await using var other = database.NewContext();
-        await AssertLaterWritesSurvive(db, other);
-    }
 
-    /// <summary>
-    /// While the repair asks LRCLIB about song 1, another writer stores new lyrics on song 1, sets song 2's LRC
-    /// without clearing its offset (the way the sync ingest used to), deletes song 3 outright, soft-deletes song
-    /// 4, points song 5 at another LRCLIB entry and probes song 6 again. All six were read before that, so writing
-    /// the repair from what was read would put old lyrics back or repair a song the plan no longer fits.
-    /// </summary>
-    private static async Task AssertLaterWritesSurvive(MusicHoarderDbContext db, MusicHoarderDbContext other)
-    {
         db.Songs.AddRange(
             ShiftedSong(1, offsetSeconds: -45),
             ShiftedSong(2, offsetSeconds: 63.8),
@@ -487,15 +477,11 @@ public class LyricsProbeShiftRepairTests
     [PostgresFact]
     public async Task a_timing_verdict_about_a_song_deleted_meanwhile_is_not_saved_on_postgres()
     {
+        // Song 1 is deleted outright and song 2 soft-deleted while their timing is checked.
         await using var database = await PostgresTestDatabase.CreateAsync();
-        await AssertVerdictOnDeletedSongIsRefused(database.NewContext(), database.NewContext());
-    }
+        await using var db = database.NewContext();
+        await using var other = database.NewContext();
 
-    /// <summary>Song 1 is deleted outright and song 2 soft-deleted while their timing is checked.</summary>
-    private static async Task AssertVerdictOnDeletedSongIsRefused(MusicHoarderDbContext db, MusicHoarderDbContext other)
-    {
-        await using var _ = db;
-        await using var __ = other;
         db.Songs.AddRange(NewSong(1), NewSong(2));
         await db.SaveChangesAsync();
         var songs = await db.Songs.IgnoreQueryFilters().OrderBy(s => s.Id).ToListAsync();
@@ -632,37 +618,6 @@ public class LyricsProbeShiftRepairTests
     }
 
     [Fact]
-    public async Task the_command_will_not_apply_the_repair_while_this_build_runs_the_probe_it_repairs()
-    {
-        // The songs it queues for a new check would be shifted again by the same probe.
-        var name = Guid.NewGuid().ToString("N");
-        await using (var db = CreateDbContext(name: name))
-        {
-            db.Songs.Add(ShiftedSong(1, offsetSeconds: 63.8));
-            await db.SaveChangesAsync();
-        }
-        await using var services = CommandServices(name);
-        var output = new StringWriter();
-
-        var refused = await LyricsProbeShiftRepairCommand.RunAsync(
-            services, new(Apply: true, ReportPath: null), output, CancellationToken.None, probeShiftVersion: 1);
-        var dryRun = await LyricsProbeShiftRepairCommand.RunAsync(
-            services, new(Apply: false, ReportPath: null), output, CancellationToken.None, probeShiftVersion: 1);
-        await using (var db = CreateDbContext(name: name))
-            Assert.Equal(63800, (await Reload(db))[1].LyricsSyncOffsetMs);
-        var applied = await LyricsProbeShiftRepairCommand.RunAsync(
-            services, new(Apply: true, ReportPath: null), output, CancellationToken.None,
-            probeShiftVersion: LyricsProbeShiftRepair.FirstSoundProbeVersion);
-
-        Assert.Equal(3, refused);
-        Assert.Contains("refusing to --apply", output.ToString());
-        Assert.Equal(0, dryRun);
-        Assert.Equal(0, applied);
-        await using (var db = CreateDbContext(name: name))
-            Assert.Equal(Original, (await Reload(db))[1].SyncedLyrics);
-    }
-
-    [Fact]
     public async Task this_builds_probe_lets_the_repair_apply_and_its_own_shifts_are_kept()
     {
         // This build's probe proves a shift before making it, so the repair may run here, and a shift this
@@ -681,7 +636,6 @@ public class LyricsProbeShiftRepairTests
             services, new(Apply: true, ReportPath: null), output, CancellationToken.None);
 
         Assert.Equal(0, applied);
-        Assert.DoesNotContain("refusing to --apply", output.ToString());
         await using (var db = CreateDbContext(name: name))
         {
             var songs = await Reload(db);
@@ -816,7 +770,7 @@ public class LyricsProbeShiftRepairTests
             .UseInMemoryDatabase(name ?? Guid.NewGuid().ToString("N"));
         if (folderModeAutoBuild)
         {
-            options.AddInterceptors(new RebuildOnMetadataChangeInterceptor(new StaticOptionsMonitor<MusicEnricherOptions>(
+            options.AddInterceptors(new RebuildOnMetadataChangeInterceptor(new MutableOptionsMonitor<MusicEnricherOptions>(
                 new MusicEnricherOptions
                 {
                     SourceDirectory = "/src",
@@ -834,7 +788,7 @@ public class LyricsProbeShiftRepairTests
         var services = new ServiceCollection();
         services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(name));
         services.AddSingleton<ILrcLibEntryReader>(new FakeLrcLib(_ => Task.FromResult<LyricsResult?>(Entry(Original))));
-        services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(new StaticOptionsMonitor<MusicEnricherOptions>(
+        services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(new MutableOptionsMonitor<MusicEnricherOptions>(
             new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dest", StorageMode = StorageMode.Hosted }));
         return services.BuildServiceProvider();
     }

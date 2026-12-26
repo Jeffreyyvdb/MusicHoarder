@@ -42,8 +42,7 @@ export function seekTargetForKey(
 
 /**
  * How far into a track Previous still means "the track before this one". Past it, Previous
- * restarts the current track — the rule iOS, Android's Media3 and every hardware remote share, so
- * the web player and the Android client agree about what the button does.
+ * restarts the current track — the rule iOS and every hardware remote share.
  */
 export const PREVIOUS_RESTART_AFTER_S = 3;
 

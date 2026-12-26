@@ -34,7 +34,6 @@
     collectionKey,
     collectionSubtitle,
     createPlaylistExportPoller,
-    dedupeCollections,
     upsertCollectionSorted,
     type PlaylistSyncBanner
   } from '#lib/components/v2/playlist-sync-state.ts';
@@ -117,9 +116,7 @@
     error = null;
     try {
       const result = await fetchPlaylistCollections();
-      // Dedupe by key as a safety net — the keyed {#each} below throws on a duplicate key, so never
-      // let two collections with the same (kind, playlistId) reach the render.
-      collections = dedupeCollections(result.collections);
+      collections = result.collections;
       spotifyConnected = result.spotifyConnected;
       spotifyReconnectNeeded = result.spotifyReconnectNeeded;
       const prevSpotifyError = spotifyError;
@@ -304,7 +301,6 @@
 
   const subscribedCount = $derived(collections.filter((c) => c.subscribed).length);
 
-  // Sync is a list-row switch now (it was a Sync / Remove button pair): on subscribes, off removes.
   // The switch is bound through a getter/setter: it shows the request's intent while it runs and
   // the collection's real state after, so a failed request puts it back. (A one-way `checked`
   // leaves the thumb flipped over data that did not change.)
@@ -368,8 +364,6 @@
 
 <div class="flex min-h-0 flex-1 flex-col">
   <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
-    <!-- The four-line blurb was the longest in the app; the page's own empty and
-         not-connected states say the same thing where it's actually needed. -->
     <PageToolbarV2
       title="Playlist sync"
       meta="{subscribedCount.toLocaleString()} of {collections.length.toLocaleString()} synced as playlist files"
@@ -432,7 +426,6 @@
           class="mx-0"
           title="Couldn't load playlists"
           detail={error}
-          announceChannel="playlist-sync-error"
           onRetry={() => void load()}
           retrying={loading}
         />

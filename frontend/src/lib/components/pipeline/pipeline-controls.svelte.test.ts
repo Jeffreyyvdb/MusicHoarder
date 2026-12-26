@@ -40,7 +40,6 @@ describe('createPipelineConfirm', () => {
     confirm.requestStop();
 
     expect(confirm.open).toBe(true);
-    expect(confirm.kind).toBe('stop');
     expect(confirm.copy).toEqual(JOB_CONFIRM_COPY.stop);
     expect(cancelSpy).not.toHaveBeenCalled();
 
@@ -102,7 +101,6 @@ describe('createPipelineConfirm', () => {
     confirm.togglePause('build');
 
     expect(confirm.open).toBe(true);
-    expect(confirm.kind).toBe('pause-build');
     expect(confirm.copy).toEqual(JOB_CONFIRM_COPY['pause-build']);
     expect(setPausedSpy).not.toHaveBeenCalled();
 

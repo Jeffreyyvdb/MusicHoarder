@@ -84,12 +84,10 @@ export class SettingsState {
   settings = $state<SettingsResponse | null>(null);
   settingsLoading = $state(false);
   settingsFailed = $state(false);
-  settingsLoaded = $state(false);
 
   providerCategories = $state<ProviderCategoryDto[] | null>(null);
   providersLoading = $state(false);
   providersFailed = $state(false);
-  providersLoaded = $state(false);
 
   // A panel unmounts when another section opens, so what is typed in it lives here: in memory
   // only (one of these is a secret), and gone when `/settings` closes.
@@ -161,7 +159,7 @@ export class SettingsState {
     if (!admin) return Promise.resolve(null);
     const force = options?.force ?? false;
     if (this.settingsPromise) return this.settingsPromise;
-    if (!force && (this.settingsLoaded || this.settingsFailed)) {
+    if (!force && (this.settings || this.settingsFailed)) {
       return Promise.resolve(this.settings);
     }
 
@@ -171,7 +169,6 @@ export class SettingsState {
     const promise = fetchSettings()
       .then((resp) => {
         this.settings = resp;
-        this.settingsLoaded = true;
         this.settingsFailed = false;
         return resp;
       })
@@ -199,7 +196,7 @@ export class SettingsState {
     if (!admin) return Promise.resolve(null);
     const force = options?.force ?? false;
     if (this.providersPromise) return this.providersPromise;
-    if (!force && (this.providersLoaded || this.providersFailed)) {
+    if (!force && (this.providerCategories || this.providersFailed)) {
       return Promise.resolve(this.providerCategories);
     }
 
@@ -209,7 +206,6 @@ export class SettingsState {
     const promise = fetchProviderModules()
       .then((catalog) => {
         this.providerCategories = catalog.categories;
-        this.providersLoaded = true;
         this.providersFailed = false;
         return catalog.categories;
       })
@@ -234,7 +230,6 @@ export class SettingsState {
     try {
       const catalog = await fetchProviderModules();
       this.providerCategories = catalog.categories;
-      this.providersLoaded = true;
       this.providersFailed = false;
     } catch {
       // Leave existing provider state in place on transient error.
@@ -244,23 +239,6 @@ export class SettingsState {
   syncSettingsForModule = (mod: ProviderModuleDto): void => {
     featuresStore.syncFromProviderModule(mod.id, mod.enabled, mod.ready);
     if (!this.settings) return;
-    const enrichmentKeys = {
-      'enrichment:acoustid': 'acoustId',
-      'enrichment:musicbrainz': 'musicBrainzWeb',
-      'enrichment:spotify': 'spotifyApi',
-      'enrichment:tracker': 'tracker',
-      'enrichment:deezer': 'deezer',
-      'enrichment:apple-music': 'appleMusic'
-    } as const;
-    for (const [id, key] of Object.entries(enrichmentKeys)) {
-      if (mod.id === id) {
-        this.settings = {
-          ...this.settings,
-          providers: { ...this.settings.providers, [key]: mod.enabled }
-        };
-        return;
-      }
-    }
     if (mod.id === 'lyrics:ai-transcription') {
       this.settings = {
         ...this.settings,
@@ -269,16 +247,7 @@ export class SettingsState {
           enabled: mod.enabled && mod.ready
         }
       };
-    } else if (mod.id === 'lyrics:ai-translation') {
-      this.settings = {
-        ...this.settings,
-        lyricsTranslation: { enabled: mod.enabled && mod.ready }
-      };
     } else if (mod.id === 'ai-grading:chat') {
-      this.settings = {
-        ...this.settings,
-        qualityGrading: { ...this.settings.qualityGrading, enabled: mod.enabled }
-      };
       if (typeof document !== 'undefined') void qualityProgressStore.refresh();
     }
   };

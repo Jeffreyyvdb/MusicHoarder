@@ -1,13 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
-using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Artwork;
 
@@ -340,17 +338,15 @@ public sealed class ArtistImageService : IArtistImageService
 
     // Concurrent first-time fetches for the same artist race on the unique NormalizedName index;
     // the loser's insert fails, which is fine — the winner's row is already there for the retry.
-    private async Task<bool> SaveBestEffortAsync(CancellationToken ct)
+    private async Task SaveBestEffortAsync(CancellationToken ct)
     {
         try
         {
             await _db.SaveChangesAsync(ct);
-            return true;
         }
         catch (DbUpdateException ex)
         {
             _logger.LogDebug(ex, "Artist image cache write lost a concurrency race; the winner's row stands");
-            return false;
         }
     }
 }

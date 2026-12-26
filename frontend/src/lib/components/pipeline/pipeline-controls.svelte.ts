@@ -7,7 +7,12 @@ import {
 } from '#lib/stores/pipeline-overlay.svelte.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import { pipelineStateAnnouncement, type PipelineCoarseState } from '#lib/announcements.ts';
-import { captureFocusHandoff, isFocusableTarget, resolveFocusTarget } from '#lib/focus-handoff.ts';
+import {
+  captureFocusHandoff,
+  isFocusableTarget,
+  MAIN_CONTENT_SELECTOR,
+  resolveFocusTarget
+} from '#lib/focus-handoff.ts';
 
 const STAGE_KEYS: readonly StageKey[] = ['scan', 'fingerprint', 'enrich', 'build'];
 
@@ -15,7 +20,6 @@ export type JobConfirmCopy = (typeof JOB_CONFIRM_COPY)[JobConfirm];
 
 export type PipelineConfirmController = {
   open: boolean;
-  readonly kind: JobConfirm;
   readonly copy: JobConfirmCopy;
   requestStop: () => void;
   togglePause: (key: StageKey) => void;
@@ -65,9 +69,6 @@ export function createPipelineConfirm(): PipelineConfirmController {
     set open(value: boolean) {
       open = value;
     },
-    get kind() {
-      return kind;
-    },
     get copy() {
       return copy;
     },
@@ -115,12 +116,9 @@ const MODAL_DIALOG_SELECTOR =
  * (like the bottom import pipeline drawer) do not preempt its Escape handling.
  */
 export function hasOpenModalDialog(): boolean {
-  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
-    return false;
-  }
   const dialogs = document.querySelectorAll<HTMLElement>(MODAL_DIALOG_SELECTOR);
   for (const dialog of dialogs) {
-    if (dialog.getAttribute?.('data-state') === 'closed') continue;
+    if (dialog.getAttribute('data-state') === 'closed') continue;
     if (isFocusableTarget(dialog)) return true;
   }
   return false;
@@ -173,8 +171,7 @@ export function createPipelineDrawerFocus(
     pipelineOverlay.setOpen(false);
     void handoff.moveAfterTick([
       opener,
-      () =>
-        typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#mh-content') : null
+      () => document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
     ]);
   }
 

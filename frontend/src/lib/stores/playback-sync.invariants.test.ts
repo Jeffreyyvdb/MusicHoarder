@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiSong, PlaybackStreamHandlers } from '#lib/api-client.ts';
-import type { PlaybackSession, PlaybackStateReport } from '#lib/playback-sync/wire.ts';
+import type { PlaybackStreamHandlers } from '#lib/api-client.ts';
+import type { PlaybackStateReport } from '#lib/playback-sync/wire.ts';
+import {
+  FakeAudio,
+  ME,
+  PHONE,
+  QUEUE,
+  USER,
+  phoneDevice,
+  remoteSession,
+  resetPlaybackSyncVersion,
+  row
+} from '#lib/testing/playback-sync.ts';
 import { COMMAND_TIMEOUT_MS, HEARTBEAT_MS } from './playback-sync.svelte';
 
 /**
@@ -15,7 +26,6 @@ const toast = vi.hoisted(() =>
 );
 const api = vi.hoisted(() => ({
   handlers: null as PlaybackStreamHandlers | null,
-  opened: 0,
   reportPlaybackState: vi.fn(),
   sendPlaybackCommand: vi.fn(),
   fetchPlayback: vi.fn(),
@@ -44,7 +54,6 @@ vi.mock('#lib/api/playback-sync.ts', async (importOriginal) => {
     sendPlaybackCommand: api.sendPlaybackCommand,
     openPlaybackStream: (_device: unknown, handlers: PlaybackStreamHandlers) => {
       api.handlers = handlers;
-      api.opened += 1;
       return () => {
         api.handlers = null;
       };
@@ -60,88 +69,17 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => {
   };
 });
 
-class FakeAudio {
-  src = '';
-  currentTime = 0;
-  duration = 200;
-  paused = true;
-  volume = 1;
-  playbackRate = 1;
-  defaultPlaybackRate = 1;
-  preservesPitch = true;
-  preload = '';
-  playResult: 'ok' | 'blocked' = 'ok';
-  /** Set by a failed source; as on the real element, only a new load clears it (not `paused`). */
-  error: { code: number } | null = null;
-  readyState = 0;
-  loop = false;
-  /** `play()` stays unanswered (the stream buffering) until `finishLoading()`. */
-  hold = false;
-  private waiting: { resolve: () => void; reject: (err: unknown) => void } | null = null;
-  private listeners = new Map<string, ((e: Event) => void)[]>();
-  addEventListener(type: string, fn: (e: Event) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
-  }
-  dispatch(type: string) {
-    for (const fn of this.listeners.get(type) ?? []) fn(new Event(type));
-  }
-  setAttribute() {}
-  removeAttribute() {}
-  load() {
-    this.currentTime = 0;
-    this.paused = true;
-    this.readyState = 0;
-    this.error = null;
-  }
-  end() {
-    this.readyState = 4;
-    this.currentTime = this.duration - 1;
-    this.dispatch('playing');
-    this.dispatch('timeupdate');
-    this.currentTime = 0;
-    this.dispatch('seeking');
-  }
-  play = vi.fn(() => {
-    if (this.playResult === 'blocked') {
-      return Promise.reject(new DOMException('no gesture', 'NotAllowedError'));
-    }
-    this.paused = false;
-    this.dispatch('play');
-    if (!this.hold) return Promise.resolve();
-    return new Promise<void>((resolve, reject) => (this.waiting = { resolve, reject }));
-  });
-  finishLoading() {
-    this.waiting?.resolve();
-    this.waiting = null;
-  }
-  pause() {
-    if (this.paused) return;
-    this.paused = true;
-    // As the real element does: a pause aborts a play() still waiting to start.
-    this.waiting?.reject(new DOMException('interrupted by pause()', 'AbortError'));
-    this.waiting = null;
-    this.dispatch('pause');
-  }
-}
-
-const ME = 'tab-mac-0001';
-const PHONE = 'phone-00001';
-const USER = { id: 'u1', email: 'a@example.com', role: 'Admin' as const, displayName: null };
-
 let audio: FakeAudio | undefined;
 let sessionStore: Map<string, string>;
-let version = 0;
-const nextVersion = () => ++version;
-
 beforeEach(() => {
   vi.resetModules();
+  resetPlaybackSyncVersion();
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
   });
   toast.mockClear();
   toast.error.mockClear();
   api.handlers = null;
-  api.opened = 0;
   audio = undefined;
   api.reportPlaybackState.mockReset();
   api.reportPlaybackState.mockImplementation(async (report: PlaybackStateReport) => ({
@@ -216,68 +154,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function row(id: number): ApiSong {
-  return {
-    id,
-    sourcePath: `/music/${id}.flac`,
-    fileName: `${id}.flac`,
-    fileSizeBytes: 1,
-    title: `Song ${id}`,
-    artist: 'Artist',
-    durationSeconds: 200
-  } as ApiSong;
-}
-
-const song = (id: number) => ({
-  id,
-  title: `Song ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
-const QUEUE = [song(1), song(2), song(3)];
-
-function remoteSession(overrides: Partial<PlaybackSession> = {}): PlaybackSession {
-  return {
-    version: nextVersion(),
-    songId: 2,
-    title: 'Song 2',
-    artist: 'Artist',
-    album: null,
-    queue: [1, 2, 3],
-    queueIndex: 1,
-    positionMs: 30_000,
-    durationMs: 200_000,
-    isPlaying: false,
-    playbackRate: 1,
-    radioSeedId: 7,
-    shuffle: false,
-    activeDeviceId: PHONE,
-    activeDeviceName: 'Safari on iPhone',
-    live: true,
-    lastCommandId: null,
-    updatedAtUtc: null,
-    ...overrides
-  };
-}
-
-const phoneDevice = {
-  deviceId: PHONE,
-  installId: 'install-phone',
-  name: 'Safari on iPhone',
-  kind: 'phone' as const,
-  client: 'web' as const,
-  online: true,
-  isActive: true
-};
-
 const flush = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
-async function boot(
-  user: Parameters<typeof import('./playback-sync.svelte').playbackSync.start>[0] = USER
-) {
+async function boot() {
   const player = await import('./player.svelte');
   const { playbackSync } = await import('./playback-sync.svelte');
-  playbackSync.start(user);
+  playbackSync.start(USER);
   await flush();
   return { ...player, playbackSync };
 }
@@ -286,17 +168,11 @@ function reports(): PlaybackStateReport[] {
   return api.reportPlaybackState.mock.calls.map((call) => call[0] as PlaybackStateReport);
 }
 
-const deferred = () => {
-  let resolve!: (value: unknown) => void;
-  const promise = new Promise((r) => (resolve = r));
-  return { promise, resolve };
-};
-
-describe('one play intent, one claim', () => {
+describe('one play intent claims once', () => {
   async function run() {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
-    const first = deferred();
+    const first = Promise.withResolvers<unknown>();
     api.reportPlaybackState.mockImplementationOnce(() => first.promise);
     await playerStore.startQueue(QUEUE, 0);
     await flush(100);
@@ -327,7 +203,7 @@ describe('one play intent, one claim', () => {
   });
 });
 
-describe("a reconnect's snapshot older than the claim's answer", () => {
+describe("a reconnect's snapshot, older than the claim's answer", () => {
   async function run() {
     const { playerStore } = await boot();
     const phonePlaying = remoteSession({ isPlaying: true });
@@ -379,19 +255,19 @@ describe('a stale snapshot during a transfer the target never received', () => {
 
 describe('counterexample: a command sent before a Play here is carried out after it', () => {
   /**
-   * The phone sent Pause (or Next) to this tab, which held the session; before it arrived, the
+   * The phone sent Pause to this tab, which held the session; before it arrived, the
    * person picked a song here. Nothing ties a command to the session it was sent against, so the
    * stale command acts on the new pick.
    */
-  async function run(command: 'pause' | 'next', pick: number) {
+  async function run() {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
     await playerStore.startQueue(QUEUE, 1);
     await flush(100);
-    await playerStore.startQueue(QUEUE, pick);
+    await playerStore.startQueue(QUEUE, 0);
     api.handlers!.onCommand({
       commandId: 'c-before',
-      command,
+      command: 'pause',
       positionMs: null,
       fromDeviceId: PHONE,
       fromDeviceName: 'Safari on iPhone'
@@ -401,13 +277,13 @@ describe('counterexample: a command sent before a Play here is carried out after
   }
 
   it.fails('plays the song the person picked last', async () => {
-    const pause = await run('pause', 0);
+    const pause = await run();
     expect(audio!.paused, 'the pick is not paused by an older Pause').toBe(false);
     expect(pause.currentSong?.id).toBe(1);
   });
 
   it('pins the observed output: the older Pause stops the new pick', async () => {
-    const player = await run('pause', 0);
+    const player = await run();
     expect(audio!.paused).toBe(true);
     expect(player.currentSong?.id).toBe(1);
   });

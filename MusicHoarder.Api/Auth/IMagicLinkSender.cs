@@ -28,8 +28,9 @@ public interface IMagicLinkSender
     /// <summary>
     /// True when this sender is the no-email-fallback (links written to the logs). Drives the
     /// startup banner announcing that mode, the <c>magicLinkInLogs</c> flag on the
-    /// /api/auth/request-link response (config-level, so enumeration-safe), and — in
-    /// <c>Development</c> only — whether that response includes the raw link for click-through.
+    /// /api/auth/request-link response (config-level, so enumeration-safe),
+    /// <c>emailDeliveryConfigured</c> on /api/auth/me, and refusing to remove the last password
+    /// or passkey when there is no email.
     /// </summary>
     bool IsConsoleFallback { get; }
 }

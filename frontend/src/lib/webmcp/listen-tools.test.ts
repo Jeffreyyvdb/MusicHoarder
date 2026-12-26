@@ -116,7 +116,8 @@ function setup(overrides: Partial<ListenDeps> = {}) {
       songs,
       songsById: new Map(songs.map((s) => [s.id, s])),
       albums: [damn],
-      artists
+      artists,
+      likedAtOf: (s) => s.likedAtUtc
     }),
     player,
     playlists: {

@@ -1,6 +1,5 @@
 /**
- * Shared 10-band ISO graphic equalizer model, built-in presets, headroom compensation,
- * and Audio EQ Cookbook biquad coefficient calculation.
+ * Shared 10-band ISO graphic equalizer model, built-in presets and headroom compensation.
  *
  * Frequencies and filter topologies are kept identical across Web Audio, iOS (AVFoundation),
  * and Android (Media3 ExoPlayer).
@@ -8,15 +7,11 @@
 
 export const EQUALIZER_BAND_COUNT = 10;
 
-export const EQUALIZER_FREQUENCIES = [
-  31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000
-] as const;
-
 export type EqualizerFilterType = 'lowshelf' | 'peaking' | 'highshelf';
 
 export interface EqualizerBandMeta {
   readonly index: number;
-  readonly frequency: (typeof EQUALIZER_FREQUENCIES)[number];
+  readonly frequency: number;
   readonly label: string;
   readonly shortLabel: string;
   readonly filterType: EqualizerFilterType;
@@ -69,7 +64,6 @@ export type EqualizerPresetId = BuiltInEqualizerPresetId | 'custom';
 export interface EqualizerPresetDefinition {
   readonly id: EqualizerPresetId;
   readonly label: string;
-  readonly bands: readonly number[] | null;
 }
 
 export const EQUALIZER_PRESET_BANDS: Record<BuiltInEqualizerPresetId, readonly number[]> = {
@@ -83,14 +77,14 @@ export const EQUALIZER_PRESET_BANDS: Record<BuiltInEqualizerPresetId, readonly n
 };
 
 export const EQUALIZER_PRESETS: readonly EqualizerPresetDefinition[] = [
-  { id: 'flat', label: 'Flat', bands: EQUALIZER_PRESET_BANDS.flat },
-  { id: 'bass-boost', label: 'Bass Boost', bands: EQUALIZER_PRESET_BANDS['bass-boost'] },
-  { id: 'vocal', label: 'Vocal', bands: EQUALIZER_PRESET_BANDS.vocal },
-  { id: 'acoustic', label: 'Acoustic', bands: EQUALIZER_PRESET_BANDS.acoustic },
-  { id: 'electronic', label: 'Electronic', bands: EQUALIZER_PRESET_BANDS.electronic },
-  { id: 'rock', label: 'Rock', bands: EQUALIZER_PRESET_BANDS.rock },
-  { id: 'treble-boost', label: 'Treble Boost', bands: EQUALIZER_PRESET_BANDS['treble-boost'] },
-  { id: 'custom', label: 'Custom', bands: null }
+  { id: 'flat', label: 'Flat' },
+  { id: 'bass-boost', label: 'Bass Boost' },
+  { id: 'vocal', label: 'Vocal' },
+  { id: 'acoustic', label: 'Acoustic' },
+  { id: 'electronic', label: 'Electronic' },
+  { id: 'rock', label: 'Rock' },
+  { id: 'treble-boost', label: 'Treble Boost' },
+  { id: 'custom', label: 'Custom' }
 ] as const;
 
 export const VALID_EQUALIZER_PRESETS = new Set<EqualizerPresetId>(
@@ -161,94 +155,4 @@ export function computeEqualizerHeadroomDb(bands: readonly number[], enabled: bo
 export function computeEqualizerHeadroomLinear(bands: readonly number[], enabled: boolean): number {
   const headroomDb = computeEqualizerHeadroomDb(bands, enabled);
   return headroomDb === 0 ? 1 : 10 ** (headroomDb / 20);
-}
-
-export interface BiquadCoefficients {
-  b0: number;
-  b1: number;
-  b2: number;
-  a1: number;
-  a2: number;
-}
-
-export const UNITY_BIQUAD: BiquadCoefficients = {
-  b0: 1,
-  b1: 0,
-  b2: 0,
-  a1: 0,
-  a2: 0
-};
-
-/**
- * Computes normalized second-order biquad filter coefficients using Robert Bristow-Johnson's
- * Audio EQ Cookbook formulas (identical to Web Audio's BiquadFilterNode and our native DSP).
- */
-export function computeBiquadCoefficients(
-  type: EqualizerFilterType,
-  frequencyHz: number,
-  sampleRateHz: number,
-  gainDb: number,
-  q: number = EQUALIZER_PEAKING_Q
-): BiquadCoefficients {
-  const clampedGain = clampBandGainDb(gainDb);
-  if (
-    !Number.isFinite(sampleRateHz) ||
-    sampleRateHz <= 0 ||
-    !Number.isFinite(frequencyHz) ||
-    frequencyHz <= 0 ||
-    frequencyHz >= sampleRateHz * 0.5 ||
-    Math.abs(clampedGain) < 0.01
-  ) {
-    return { ...UNITY_BIQUAD };
-  }
-
-  const a = 10 ** (clampedGain / 40);
-  const w0 = (2 * Math.PI * frequencyHz) / sampleRateHz;
-  const cosW0 = Math.cos(w0);
-  const sinW0 = Math.sin(w0);
-
-  let b0: number;
-  let b1: number;
-  let b2: number;
-  let a0: number;
-  let a1: number;
-  let a2: number;
-
-  if (type === 'peaking') {
-    const alpha = sinW0 / (2 * q);
-    b0 = 1 + alpha * a;
-    b1 = -2 * cosW0;
-    b2 = 1 - alpha * a;
-    a0 = 1 + alpha / a;
-    a1 = -2 * cosW0;
-    a2 = 1 - alpha / a;
-  } else if (type === 'lowshelf') {
-    // Shelf slope S = 1 => alpha = sin(w0) / sqrt(2)
-    const alpha = sinW0 / Math.SQRT2;
-    const twoSqrtAAlpha = 2 * Math.sqrt(a) * alpha;
-    b0 = a * (a + 1 - (a - 1) * cosW0 + twoSqrtAAlpha);
-    b1 = 2 * a * (a - 1 - (a + 1) * cosW0);
-    b2 = a * (a + 1 - (a - 1) * cosW0 - twoSqrtAAlpha);
-    a0 = a + 1 + (a - 1) * cosW0 + twoSqrtAAlpha;
-    a1 = -2 * (a - 1 + (a + 1) * cosW0);
-    a2 = a + 1 + (a - 1) * cosW0 - twoSqrtAAlpha;
-  } else {
-    // highshelf, S = 1
-    const alpha = sinW0 / Math.SQRT2;
-    const twoSqrtAAlpha = 2 * Math.sqrt(a) * alpha;
-    b0 = a * (a + 1 + (a - 1) * cosW0 + twoSqrtAAlpha);
-    b1 = -2 * a * (a - 1 + (a + 1) * cosW0);
-    b2 = a * (a + 1 + (a - 1) * cosW0 - twoSqrtAAlpha);
-    a0 = a + 1 - (a - 1) * cosW0 + twoSqrtAAlpha;
-    a1 = 2 * (a - 1 - (a + 1) * cosW0);
-    a2 = a + 1 - (a - 1) * cosW0 - twoSqrtAAlpha;
-  }
-
-  return {
-    b0: b0 / a0,
-    b1: b1 / a0,
-    b2: b2 / a0,
-    a1: a1 / a0,
-    a2: a2 / a0
-  };
 }

@@ -50,7 +50,6 @@ function stubIos({
   const win = new EventTarget();
   const dispatch = vi.spyOn(win, 'dispatchEvent');
   let size = bodyPx;
-  let rootSize = rootPx;
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', { userAgent: IPHONE_UA, maxTouchPoints: 5 });
@@ -59,18 +58,8 @@ function stubIos({
     vi.fn((el: unknown) =>
       el === probe
         ? { fontSize: `${size}px` }
-        : { fontSize: `${rootSize}px`, getPropertyValue: () => '' }
+        : { fontSize: `${rootPx}px`, getPropertyValue: () => '' }
     )
-  );
-  vi.stubGlobal(
-    'CustomEvent',
-    class extends Event {
-      detail: unknown;
-      constructor(type: string, init?: { detail?: unknown }) {
-        super(type);
-        this.detail = init?.detail;
-      }
-    }
   );
   return {
     doc,
@@ -78,8 +67,7 @@ function stubIos({
     removeProperty,
     probe,
     dispatch,
-    setSize: (px: number) => (size = px),
-    setRootSize: (px: number) => (rootSize = px)
+    setSize: (px: number) => (size = px)
   };
 }
 
@@ -185,21 +173,75 @@ describe('installDynamicType', () => {
 });
 
 function extractInlineScripts(html: string): string[] {
-  const scripts: string[] = [];
-  const openPrefix = '<script';
-  const closeTag = '</script>';
-  let cursor = 0;
-  while (cursor < html.length) {
-    const start = html.indexOf(openPrefix, cursor);
-    if (start === -1) break;
-    const bodyStart = html.indexOf('>', start + openPrefix.length);
-    if (bodyStart === -1) break;
-    const end = html.indexOf(closeTag, bodyStart + 1);
-    if (end === -1) break;
-    scripts.push(html.slice(bodyStart + 1, end));
-    cursor = end + closeTag.length;
-  }
-  return scripts;
+  return html
+    .split('<script')
+    .slice(1)
+    .map((chunk) => chunk.slice(chunk.indexOf('>') + 1).split('</script>')[0]);
+}
+
+function runBootScript({
+  bodyPx,
+  rootPx,
+  userAgent
+}: {
+  bodyPx: number;
+  rootPx: number;
+  userAgent: string;
+}) {
+  const appHtml = readFileSync(new URL('../app.html', import.meta.url), 'utf8');
+  const bootScript = htmlBootScript(appHtml);
+  const setViewportAttribute = vi.fn();
+  const setProperty = vi.fn();
+  const setRootAttribute = vi.fn();
+  let probeFont = '';
+  const probe = {
+    style: {
+      cssText: '',
+      get font() {
+        return probeFont;
+      },
+      set font(v: string) {
+        probeFont = v;
+      }
+    },
+    remove: vi.fn()
+  };
+  const doc = {
+    documentElement: {
+      classList: { add: vi.fn(), toggle: vi.fn() },
+      style: { colorScheme: '', setProperty },
+      setAttribute: setRootAttribute,
+      appendChild: vi.fn()
+    },
+    querySelector: vi.fn((selector: string) =>
+      selector === 'meta[name="viewport"]'
+        ? { setAttribute: setViewportAttribute }
+        : { setAttribute: vi.fn() }
+    ),
+    createElement: vi.fn(() => probe),
+    write: vi.fn()
+  };
+
+  runInNewContext(bootScript, {
+    document: doc,
+    navigator: {
+      userAgent,
+      maxTouchPoints: 5,
+      standalone: false
+    },
+    localStorage: { getItem: () => null },
+    matchMedia: () => ({ matches: false }),
+    getComputedStyle: (el: unknown) =>
+      el === probe ? { fontSize: `${bodyPx}px` } : { fontSize: `${rootPx}px` }
+  });
+
+  return { setViewportAttribute, setProperty, setRootAttribute };
+}
+
+function htmlBootScript(appHtml: string): string {
+  const bootScript = extractInlineScripts(appHtml)[1];
+  expect(bootScript).toBeDefined();
+  return bootScript!;
 }
 
 describe('app.html viewport and first-paint Dynamic Type', () => {
@@ -214,53 +256,10 @@ describe('app.html viewport and first-paint Dynamic Type', () => {
   });
 
   it('does not rewrite the viewport meta tag for MusicHoarderApp and clamps --mh-dt at 2.0', () => {
-    const scripts = extractInlineScripts(appHtml);
-    const bootScript = scripts[1];
-    expect(bootScript).toBeDefined();
-
-    const setViewportAttribute = vi.fn();
-    const setProperty = vi.fn();
-    const setRootAttribute = vi.fn();
-    let probeFont = '';
-    const probe = {
-      style: {
-        cssText: '',
-        get font() {
-          return probeFont;
-        },
-        set font(v: string) {
-          probeFont = v;
-        }
-      },
-      remove: vi.fn()
-    };
-    const doc = {
-      documentElement: {
-        classList: { add: vi.fn(), toggle: vi.fn() },
-        style: { colorScheme: '', setProperty },
-        setAttribute: setRootAttribute,
-        appendChild: vi.fn()
-      },
-      querySelector: vi.fn((selector: string) =>
-        selector === 'meta[name="viewport"]'
-          ? { setAttribute: setViewportAttribute }
-          : { setAttribute: vi.fn() }
-      ),
-      createElement: vi.fn(() => probe),
-      write: vi.fn()
-    };
-
-    runInNewContext(bootScript!, {
-      document: doc,
-      navigator: {
-        userAgent: `${IPHONE_UA} MusicHoarderApp`,
-        maxTouchPoints: 5,
-        standalone: false
-      },
-      localStorage: { getItem: () => null },
-      matchMedia: () => ({ matches: false }),
-      getComputedStyle: (el: unknown) =>
-        el === probe ? { fontSize: '53px' } : { fontSize: '16px' }
+    const { setRootAttribute, setViewportAttribute, setProperty } = runBootScript({
+      bodyPx: 53,
+      rootPx: 16,
+      userAgent: `${IPHONE_UA} MusicHoarderApp`
     });
 
     expect(setRootAttribute).toHaveBeenCalledWith('data-mh-installed', '');
@@ -269,47 +268,10 @@ describe('app.html viewport and first-paint Dynamic Type', () => {
   });
 
   it('divides --mh-dt by rootPx / 16 in app.html to avoid double-scaling on iOS', () => {
-    const scripts = extractInlineScripts(appHtml);
-    const bootScript = scripts[1];
-    expect(bootScript).toBeDefined();
-
-    const setProperty = vi.fn();
-    let probeFont = '';
-    const probe = {
-      style: {
-        cssText: '',
-        get font() {
-          return probeFont;
-        },
-        set font(v: string) {
-          probeFont = v;
-        }
-      },
-      remove: vi.fn()
-    };
-    const doc = {
-      documentElement: {
-        classList: { add: vi.fn(), toggle: vi.fn() },
-        style: { colorScheme: '', setProperty },
-        setAttribute: vi.fn(),
-        appendChild: vi.fn()
-      },
-      querySelector: vi.fn(() => ({ setAttribute: vi.fn() })),
-      createElement: vi.fn(() => probe),
-      write: vi.fn()
-    };
-
-    runInNewContext(bootScript!, {
-      document: doc,
-      navigator: {
-        userAgent: IPHONE_UA,
-        maxTouchPoints: 5,
-        standalone: false
-      },
-      localStorage: { getItem: () => null },
-      matchMedia: () => ({ matches: false }),
-      getComputedStyle: (el: unknown) =>
-        el === probe ? { fontSize: '25.5px' } : { fontSize: '24px' }
+    const { setProperty } = runBootScript({
+      bodyPx: 25.5,
+      rootPx: 24,
+      userAgent: IPHONE_UA
     });
 
     expect(setProperty).toHaveBeenCalledWith('--mh-dt', '1');

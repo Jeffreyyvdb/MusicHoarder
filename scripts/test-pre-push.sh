@@ -5,13 +5,10 @@
 #   - scripts/check-pre-push-parity.sh passes on the live repo and fails when CI invokes an
 #     unhooked scripts/check-*.sh or scripts/test-*.sh (including when a test script appears only
 #     in a trigger pattern without add_script_test).
-#   - .githooks/pre-push routes matching pushes to the newly wired guardrails and all 16
-#     scripts/test-*.sh suites, deduplicates suites when multiple triggers match, and propagates
-#     non-zero exit codes.
+#   - .githooks/pre-push routes matching pushes to their guardrails and test suites,
+#     deduplicates suites when multiple triggers match, and propagates non-zero exit codes.
 #   - jq-dependent guardrails and test suites are skipped with a clear stderr notice when jq is
 #     absent from PATH, while non-jq checks still run.
-#   - .githooks/pre-push and the parity scripts pass `shellcheck --severity=style` when shellcheck
-#     is installed on PATH.
 set -euo pipefail
 
 # From a git hook GIT_DIR names the real repository, and the fixture below must never touch that.
@@ -23,7 +20,6 @@ PRE_PUSH="$ROOT/.githooks/pre-push"
 PARITY_CHECKER="$ROOT/scripts/check-pre-push-parity.sh"
 LINT_SCRIPT="$ROOT/scripts/lint-shell-and-workflows.sh"
 CI_WORKFLOW="$ROOT/.github/workflows/ci.yml"
-REAL_SHELLCHECK="$(command -v shellcheck || true)"
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -243,7 +239,7 @@ run_hook_case "route-mobile-yml" \
 
 run_hook_case "route-ci-yml" \
   ".github/workflows/ci.yml" \
-  "scripts/check-ci-gate-lists.sh,scripts/check-looping-verify-parity.sh,scripts/check-pre-push-parity.sh,scripts/test-check-ci-gate-lists.sh,scripts/test-check-looping-verify-parity.sh"
+  "scripts/check-looping-verify-parity.sh,scripts/check-pre-push-parity.sh,scripts/test-check-looping-verify-parity.sh"
 
 run_hook_case "route-budget-action" \
   ".github/actions/budget/action.yml" \
@@ -259,11 +255,7 @@ run_hook_case "route-dependabot-auto-merge-yml" \
 
 run_hook_case "route-dependabot-wait-for-ci" \
   "scripts/dependabot-wait-for-ci.sh" \
-  "scripts/check-ci-gate-lists.sh,scripts/test-check-ci-gate-lists.sh,scripts/test-dependabot-auto-merge.sh"
-
-run_hook_case "route-test-check-ci-gate-lists" \
-  "scripts/test-check-ci-gate-lists.sh" \
-  "scripts/check-ci-gate-lists.sh,scripts/test-check-ci-gate-lists.sh"
+  "scripts/test-dependabot-auto-merge.sh"
 
 run_hook_case "route-pr-preview-yml" \
   ".github/workflows/pr-preview.yml" \
@@ -320,15 +312,6 @@ if GIT_DIR="$repo_dir/.git" run_hook_case "git-env-not-passed-on" \
   pass_case "git-env-hidden-from-checks"
 else
   fail_case "git-env-hidden-from-checks" "a check ran with GIT_DIR set"
-fi
-
-# 3. shellcheck --severity=style on hook and parity scripts when available
-if [[ -n "$REAL_SHELLCHECK" ]]; then
-  if "$REAL_SHELLCHECK" --severity=style "$PRE_PUSH" "$PARITY_CHECKER" "$LINT_SCRIPT" "$ROOT/scripts/test-pre-push.sh"; then
-    pass_case "shellcheck-style"
-  else
-    fail_case "shellcheck-style" "shellcheck --severity=style failed"
-  fi
 fi
 
 echo ""

@@ -16,7 +16,7 @@ public class StuckItemsAndRebuildTests
         var dbName = Guid.NewGuid().ToString("N");
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MaxLibraryBuildAttempts = 3 });
 
-        await using (var seed = CreateDb(dbName))
+        await using (var seed = NewContext(dbName))
         {
             var failed = NewSong("Failed Song", "Artist A", EnrichmentStatus.Failed);
             failed.EnrichmentError = "MusicBrainz rate limit exceeded (503)";
@@ -33,7 +33,7 @@ public class StuckItemsAndRebuildTests
             await seed.SaveChangesAsync();
         }
 
-        await using var db = CreateDb(dbName);
+        await using var db = NewContext(dbName);
         var result = await EnrichmentEndpoints.GetStuckItems(db, opts, CancellationToken.None);
         var ok = Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<StuckItemsResponse>>(result);
         var payload = ok.Value!;
@@ -55,10 +55,10 @@ public class StuckItemsAndRebuildTests
     {
         var dbName = Guid.NewGuid().ToString("N");
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MaxLibraryBuildAttempts = 3 });
-        var availability = new AlwaysAvailableDirectories();
+        var availability = new FakeDirectoryAvailability();
         int q1Id, q2Id, healthyId;
 
-        await using (var seed = CreateDb(dbName))
+        await using (var seed = NewContext(dbName))
         {
             var q1 = NewSong("Q1", "Artist 1", EnrichmentStatus.Matched);
             q1.LibraryBuildStatus = LibraryBuildStatus.Failed;
@@ -82,19 +82,18 @@ public class StuckItemsAndRebuildTests
 
         // First: rebuild only q1
         var jobs1 = new JobManager();
-        await using (var db = CreateDb(dbName))
+        await using (var db = NewContext(dbName))
         {
-            var result = await EnrichmentEndpoints.RebuildQuarantined(
+            await EnrichmentEndpoints.RebuildQuarantined(
                 new RebuildQuarantinedRequest([q1Id]),
                 db,
                 availability,
                 jobs1,
                 opts,
                 CancellationToken.None);
-            Assert.NotNull(result);
         }
 
-        await using (var verify = CreateDb(dbName))
+        await using (var verify = NewContext(dbName))
         {
             var s1 = await verify.Songs.FirstAsync(s => s.Id == q1Id);
             var s2 = await verify.Songs.FirstAsync(s => s.Id == q2Id);
@@ -110,19 +109,18 @@ public class StuckItemsAndRebuildTests
 
         // Second: rebuild all remaining quarantined (q2)
         var jobs2 = new JobManager();
-        await using (var db = CreateDb(dbName))
+        await using (var db = NewContext(dbName))
         {
-            var result = await EnrichmentEndpoints.RebuildQuarantined(
+            await EnrichmentEndpoints.RebuildQuarantined(
                 request: null,
                 db,
                 availability,
                 jobs2,
                 opts,
                 CancellationToken.None);
-            Assert.NotNull(result);
         }
 
-        await using (var verify = CreateDb(dbName))
+        await using (var verify = NewContext(dbName))
         {
             var s2 = await verify.Songs.FirstAsync(s => s.Id == q2Id);
             Assert.Equal(LibraryBuildStatus.Pending, s2.LibraryBuildStatus);
@@ -131,14 +129,6 @@ public class StuckItemsAndRebuildTests
         }
 
         Assert.Equal("Running", jobs2.GetStepSnapshot(JobType.Build).Status);
-    }
-
-    private static MusicHoarderDbContext CreateDb(string name)
-    {
-        var opts = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name)
-            .Options;
-        return new MusicHoarderDbContext(opts);
     }
 
     private static SongMetadata NewSong(string title, string artist, EnrichmentStatus status) => new()
@@ -155,10 +145,4 @@ public class StuckItemsAndRebuildTests
         EnrichmentStatus = status,
         LibraryBuildStatus = LibraryBuildStatus.Pending,
     };
-
-    private sealed class AlwaysAvailableDirectories : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current => new(true, true, "/src", "/dest", DateTime.UtcNow);
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default) => Task.FromResult(Current);
-    }
 }

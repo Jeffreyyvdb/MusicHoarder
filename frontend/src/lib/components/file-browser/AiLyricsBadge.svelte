@@ -32,10 +32,9 @@
      * to the theme (muted grey on the page colour) — the old white/70 read at 1.8:1 in light.
      */
     variant?: 'panel' | 'theater';
-    class?: string;
   };
 
-  const { provenance, variant = 'panel', class: className }: Props = $props();
+  const { provenance, variant = 'panel' }: Props = $props();
 
   const copy = $derived(provenance && provenance !== 'Human' ? AI_LYRICS_COPY[provenance] : null);
 </script>
@@ -59,8 +58,7 @@
       'gap-1',
       variant === 'theater'
         ? 'border-border bg-background/70 text-muted-foreground'
-        : 'text-muted-foreground',
-      className
+        : 'text-muted-foreground'
     )}
   >
     <Sparkles aria-hidden="true" />

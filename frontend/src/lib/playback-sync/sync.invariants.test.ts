@@ -110,16 +110,13 @@ const STARTS: [string, (fixes?: Fixes) => World][] = [
   ['A holds it, paused', (f) => initialWorld(DEVICES, 'A', false, f)]
 ];
 
-const BOTH: Fixes = { ignoreOlderSnapshot: true, claimAnsweredOnce: true, dropStaleCommands: true };
+const ALL: Fixes = { ignoreOlderSnapshot: true, claimAnsweredOnce: true, dropStaleCommands: true };
 
-function run(
-  fixes: Fixes | undefined,
-  depth = DEPTH
-): { states: number; found: Map<string, string> } {
+function run(fixes: Fixes | undefined): { states: number; found: Map<string, string> } {
   const found = new Map<string, string>();
   let states = 0;
   for (const [name, start] of STARTS) {
-    const r = explore(start(fixes), depth, USER_BUDGET);
+    const r = explore(start(fixes), DEPTH, USER_BUDGET);
     states += r.states;
     if (import.meta.env.SYNC_DEPTH)
       console.info(`${JSON.stringify(fixes ?? {})} ${name}: ${r.states} states`);
@@ -203,14 +200,14 @@ describe(`playback sync, every interleaving to depth ${DEPTH} with at most ${USE
   });
 
   it('keeps every invariant with the three suggested fixes', () => {
-    const { states, found } = run(BOTH);
+    const { states, found } = run(ALL);
     expect([...found.values()], `violations in ${states} states`).toEqual([]);
   });
 
   for (const [kind, trace] of COUNTEREXAMPLES) {
     it(`pins the counterexample, and that the suggested fixes close it: ${kind}`, () => {
       expect(replay(trace)).toContain(kind);
-      expect(replay(trace, BOTH)).toEqual([]);
+      expect(replay(trace, ALL)).toEqual([]);
     });
   }
 });

@@ -3,10 +3,6 @@ using MusicHoarder.Api.Enrichment.Providers;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
-/// <summary>
-/// Exercises the shared catalog search-query plan in isolation — the concrete payoff of pulling the
-/// query-selection decision out of the Deezer / Apple Music providers into one place.
-/// </summary>
 public class CatalogSearchPlannerTests
 {
     [Fact]

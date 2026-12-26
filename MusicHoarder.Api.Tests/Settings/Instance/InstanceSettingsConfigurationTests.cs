@@ -216,63 +216,19 @@ public class InstanceSettingsConfigurationTests
         public IConfigurationProvider Build(IConfigurationBuilder builder) => provider;
     }
 
-    private sealed class ReloadableProvider : IConfigurationProvider
+    /// <summary>In-memory settings that report a change on every write.</summary>
+    private sealed class ReloadableProvider : ConfigurationProvider
     {
-        private readonly Dictionary<string, string?> _data;
-        private TrackingToken _token = new();
-
         public ReloadableProvider(Dictionary<string, string?> initial) =>
-            _data = new Dictionary<string, string?>(initial, StringComparer.OrdinalIgnoreCase);
+            Data = new Dictionary<string, string?>(initial, StringComparer.OrdinalIgnoreCase);
 
-        public int LiveChangeTokenCallbacks => _token.ActiveCallbacks;
-
-        public void Set(string key, string? value)
+        public override void Set(string key, string? value)
         {
-            if (value is null) _data.Remove(key);
-            else _data[key] = value;
-
-            var previous = Interlocked.Exchange(ref _token, new TrackingToken());
-            previous.Trigger();
+            if (value is null) Data.Remove(key);
+            else Data[key] = value;
+            OnReload();
         }
 
-        public bool TryGet(string key, out string? value) => _data.TryGetValue(key, out value);
-        public void Set(string key, string? value, bool _) => Set(key, value);
-        void IConfigurationProvider.Set(string key, string? value) => _data[key] = value;
-        public Microsoft.Extensions.Primitives.IChangeToken GetReloadToken() => _token;
-        public void Load() { }
-        public IEnumerable<string> GetChildKeys(IEnumerable<string> earlierKeys, string? parentPath) => earlierKeys;
-
-        private sealed class TrackingToken : Microsoft.Extensions.Primitives.IChangeToken
-        {
-            private readonly CancellationTokenSource _cts = new();
-            private int _active;
-
-            public int ActiveCallbacks => Volatile.Read(ref _active);
-            public bool HasChanged => _cts.IsCancellationRequested;
-            public bool ActiveChangeCallbacks => true;
-
-            public IDisposable RegisterChangeCallback(Action<object?> callback, object? state)
-            {
-                Interlocked.Increment(ref _active);
-                var reg = _cts.Token.Register(callback, state);
-                return new TrackedRegistration(this, reg);
-            }
-
-            public void Trigger() => _cts.Cancel();
-
-            private sealed class TrackedRegistration(TrackingToken owner, CancellationTokenRegistration inner) : IDisposable
-            {
-                private int _disposed;
-                public void Dispose()
-                {
-                    if (Interlocked.Exchange(ref _disposed, 1) == 0)
-                    {
-                        inner.Dispose();
-                        Interlocked.Decrement(ref owner._active);
-                    }
-                }
-            }
-        }
     }
 
     /// <summary>WebApplication wants a server to exist; nothing here listens.</summary>

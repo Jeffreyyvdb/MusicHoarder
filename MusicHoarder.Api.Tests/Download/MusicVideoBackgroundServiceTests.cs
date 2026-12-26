@@ -14,26 +14,11 @@ namespace MusicHoarder.Api.Tests.Download;
 /// </summary>
 public class MusicVideoBackgroundServiceTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private static SongMetadata Song(int id, Guid owner) => new()
-    {
-        Id = id,
-        OwnerUserId = owner,
-        SourcePath = $"/src/{id}.opus",
-        FileName = $"{id}.opus",
-        Extension = ".opus",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = "Artist",
-        Title = "Title",
-    };
+    private static SongMetadata Song(int id, Guid owner) =>
+        TestSongs.New($"/src/{id}.opus", "Title", "Artist", owner, id);
 
     private static MusicVideoBackgroundService Worker(MusicHoarderDbContext db, MusicVideoChannel channel) =>
-        new(new SingleContextScopeFactory(db), channel, downloader: null!, fileAnalyzer: null!, httpClientFactory: null!,
+        new(new FixedScopeFactory(db), channel, downloader: null!, fileAnalyzer: null!, httpClientFactory: null!,
             NullLogger<MusicVideoBackgroundService>.Instance);
 
     [Fact]
@@ -111,21 +96,5 @@ public class MusicVideoBackgroundServiceTests
         await db.SaveChangesAsync();
 
         Assert.True(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, default));
-    }
-
-    private sealed class SingleContextScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
     }
 }

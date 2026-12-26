@@ -31,7 +31,6 @@ export type AsyncResourceOptions = {
 };
 
 export interface AsyncResource<T, Args extends unknown[] = []> {
-  readonly state: AsyncResourceState<T>;
   readonly status: AsyncResourceState<T>['status'];
   readonly data: T | undefined;
   readonly error: string | null;
@@ -82,9 +81,6 @@ export function createAsyncResource<T, Args extends unknown[] = []>(
   }
 
   return {
-    get state() {
-      return state;
-    },
     get status() {
       return state.status;
     },

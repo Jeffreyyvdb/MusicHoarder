@@ -1,11 +1,11 @@
 using System.Collections;
-using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -136,23 +136,7 @@ public class SongOriginTests
         db.Songs.AddRange(downloaded, owned);
         await db.SaveChangesAsync();
 
-        db.WishlistSources.Add(new WishlistSource
-        {
-            Id = 1,
-            OwnerUserId = WellKnownUsers.OwnerId,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-        });
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSourceId = 1,
-            Title = "Gorgeous",
-            Artist = "Kanye West",
-            SpotifyAddedAtUtc = saved,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = downloaded.Id,
-        });
+        AddWishlistLink(db, downloaded.Id, saved);
         await db.SaveChangesAsync();
 
         var result = await ListSongsCaller.Invoke(db, DownloadDir, SyncedDir);
@@ -181,23 +165,7 @@ public class SongOriginTests
         db.Songs.Add(owned);
         await db.SaveChangesAsync();
 
-        db.WishlistSources.Add(new WishlistSource
-        {
-            Id = 1,
-            OwnerUserId = WellKnownUsers.OwnerId,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-        });
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSourceId = 1,
-            Title = "Track",
-            Artist = "Artist",
-            SpotifyAddedAtUtc = saved,
-            Status = WishlistItemStatus.SkippedOwned,
-            DownloadedSongId = owned.Id,
-        });
+        AddWishlistLink(db, owned.Id, saved, status: WishlistItemStatus.SkippedOwned);
         await db.SaveChangesAsync();
 
         var result = await ListSongsCaller.Invoke(db, DownloadDir, SyncedDir);
@@ -243,23 +211,7 @@ public class SongOriginTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        db.WishlistSources.Add(new WishlistSource
-        {
-            Id = 1,
-            OwnerUserId = WellKnownUsers.OwnerId,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-        });
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSourceId = 1,
-            Title = "Track",
-            Artist = "Artist",
-            SpotifyAddedAtUtc = wishlistDate,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = song.Id,
-        });
+        AddWishlistLink(db, song.Id, wishlistDate);
         db.SpotifyTrackLibraryMatches.Add(NewMatch("sp-2", song.Id, likedDate, SpotifyLibraryComparisonService.SourceLikedSync));
         await db.SaveChangesAsync();
 
@@ -328,24 +280,7 @@ public class SongOriginTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        db.WishlistSources.Add(new WishlistSource
-        {
-            Id = 1,
-            OwnerUserId = WellKnownUsers.OwnerId,
-            SourceType = WishlistSourceType.Playlist,
-            Name = "Late Night",
-            SpotifyPlaylistId = "pl-1",
-        });
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSourceId = 1,
-            Title = "Track",
-            Artist = "Artist",
-            SpotifyAddedAtUtc = playlisted,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = song.Id,
-        });
+        AddWishlistLink(db, song.Id, playlisted, type: WishlistSourceType.Playlist);
         await db.SaveChangesAsync();
 
         var result = await ListSongsCaller.Invoke(db, DownloadDir, SyncedDir);
@@ -368,23 +303,7 @@ public class SongOriginTests
         db.Songs.AddRange(viaLink, viaCache);
         await db.SaveChangesAsync();
 
-        db.WishlistSources.Add(new WishlistSource
-        {
-            Id = 1,
-            OwnerUserId = WellKnownUsers.OwnerId,
-            SourceType = WishlistSourceType.LikedSongs,
-            Name = "Liked Songs",
-        });
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            WishlistSourceId = 1,
-            Title = "Linked",
-            Artist = "Artist",
-            SpotifyAddedAtUtc = linkedDate,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = viaLink.Id,
-        });
+        AddWishlistLink(db, viaLink.Id, linkedDate);
         db.SpotifyTrackLibraryMatches.Add(
             NewMatch("sp-cached", viaCache.Id, cachedDate, SpotifyLibraryComparisonService.SourceLikedSync));
         await db.SaveChangesAsync();
@@ -479,29 +398,32 @@ public class SongOriginTests
         return songs.Cast<object>();
     }
 
-    private static T GetProperty<T>(object obj, string name)
+    private static void AddWishlistLink(
+        MusicHoarderDbContext db,
+        int songId,
+        DateTime savedAt,
+        WishlistSourceType type = WishlistSourceType.LikedSongs,
+        WishlistItemStatus status = WishlistItemStatus.Downloaded)
     {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T)prop.GetValue(obj)!;
+        db.WishlistSources.Add(new WishlistSource
+        {
+            Id = 1,
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourceType = type,
+            Name = type.ToString(),
+        });
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSourceId = 1,
+            Title = "Track",
+            Artist = "Artist",
+            SpotifyAddedAtUtc = savedAt,
+            Status = status,
+            DownloadedSongId = songId,
+        });
     }
 
-    private static SongMetadata NewSong(string sourcePath) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
-
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
+    private static SongMetadata NewSong(string sourcePath) =>
+        TestSongs.New(sourcePath);
 }

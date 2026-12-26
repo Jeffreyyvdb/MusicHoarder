@@ -332,7 +332,6 @@
             'The catalog could not list this artist’s releases just now. Try again in a moment.'}
           onRetry={load.refresh}
           retrying={load.refreshing}
-          announceChannel="catalog-artist-releases-error"
         />
       {:else if sections.length === 0 && topTracks.length === 0}
         {#if load.refreshError}
@@ -342,7 +341,6 @@
             detail={load.refreshError}
             onRetry={load.refresh}
             retrying={load.refreshing}
-            announceChannel="catalog-artist-refresh-error"
           />
         {/if}
         <EmptyState

@@ -34,6 +34,8 @@ public record TranscriptionResult(
     string? SyncedLyrics, string? PlainLyrics, string Model, bool AlignedToReference = false, int? ReferenceLrclibId = null,
     LyricsLineTiming? LineTiming = null);
 
+public sealed class TranscriptionUnavailableException(string message) : InvalidOperationException(message);
+
 /// <summary>
 /// The provider is rate-limiting us, or a local slot never came free. Deliberately its own type: this means
 /// <b>we never got an answer</b>, which is categorically different from a transcription that came back and
@@ -41,8 +43,6 @@ public record TranscriptionResult(
 /// "inconclusive" here would burn a song's probe attempts on our own throttling.
 /// </summary>
 /// <param name="retryAfter">How long until asking again could succeed, when anyone knows.</param>
-public sealed class TranscriptionUnavailableException(string message) : InvalidOperationException(message);
-
 public sealed class TranscriptionRateLimitedException(string message, TimeSpan? retryAfter = null) : Exception(message)
 {
     public TimeSpan? RetryAfter { get; } = retryAfter;
@@ -239,9 +239,6 @@ public sealed class LyricsTranscriptionService(
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("Audio file not found on disk.", audioFilePath);
 
-        if (lengthSeconds <= 0)
-            return Array.Empty<TimedWord>();
-
         var start = Math.Max(0, startSeconds);
         var tempMp3 = Path.Combine(Path.GetTempPath(), $"mh-stt-clip-{Guid.NewGuid():N}.mp3");
         try
@@ -380,7 +377,7 @@ public sealed class LyricsTranscriptionService(
             {
                 var stderr = errorTask.Result.Trim();
                 throw new InvalidOperationException(
-                    $"ffmpeg transcode failed (exit {process.ExitCode}): {Truncate(stderr, 400)}");
+                    $"ffmpeg transcode failed (exit {process.ExitCode}): {stderr.Truncate(400)}");
             }
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception)
@@ -487,7 +484,7 @@ public sealed class LyricsTranscriptionService(
 
                 var body = await resp.Content.ReadAsStringAsync(cts.Token);
                 // Never log the Authorization header; the URL/body here carry no secret.
-                logger.LogWarning("Transcription failed: {Status} {Body}", (int)resp.StatusCode, Truncate(body, 512));
+                logger.LogWarning("Transcription failed: {Status} {Body}", (int)resp.StatusCode, body.Truncate(512));
 
                 var retryAfter = RetryAfterHeader.Read(resp, DateTimeOffset.UtcNow);
                 if (resp.StatusCode == HttpStatusCode.TooManyRequests)
@@ -501,7 +498,7 @@ public sealed class LyricsTranscriptionService(
                     if (retryAfter > TimeSpan.FromSeconds(opts.RateLimitMaxWaitSeconds))
                     {
                         throw new TranscriptionRateLimitedException(
-                            $"Transcription API is rate-limiting us: {Truncate(body, 300)}", retryAfter);
+                            $"Transcription API is rate-limiting us: {body.Truncate(300)}", retryAfter);
                     }
                 }
 
@@ -515,7 +512,7 @@ public sealed class LyricsTranscriptionService(
                 if (resp.StatusCode == HttpStatusCode.TooManyRequests)
                 {
                     throw new TranscriptionRateLimitedException(
-                        $"Transcription API is rate-limiting us: {Truncate(body, 300)}", retryAfter);
+                        $"Transcription API is rate-limiting us: {body.Truncate(300)}", retryAfter);
                 }
 
                 // Not about this song: a wrong key or a provider that is down fails every song alike.
@@ -523,10 +520,10 @@ public sealed class LyricsTranscriptionService(
                     || (int)resp.StatusCode >= 500)
                 {
                     throw new TranscriptionRateLimitedException(
-                        $"Transcription API returned {(int)resp.StatusCode}: {Truncate(body, 300)}", TimeSpan.FromHours(1));
+                        $"Transcription API returned {(int)resp.StatusCode}: {body.Truncate(300)}", TimeSpan.FromHours(1));
                 }
                 throw new HttpRequestException(
-                    $"Transcription API returned {(int)resp.StatusCode}: {Truncate(body, 300)}", null, resp.StatusCode);
+                    $"Transcription API returned {(int)resp.StatusCode}: {body.Truncate(300)}", null, resp.StatusCode);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -570,20 +567,12 @@ public sealed class LyricsTranscriptionService(
         catch { /* best-effort temp cleanup */ }
     }
 
-    internal static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
-
     // --- verbose_json DTOs (OpenAI Whisper) ---
 
     public sealed class WhisperVerboseResponse
     {
         [JsonPropertyName("text")]
         public string? Text { get; set; }
-
-        [JsonPropertyName("language")]
-        public string? Language { get; set; }
-
-        [JsonPropertyName("duration")]
-        public double? Duration { get; set; }
 
         [JsonPropertyName("segments")]
         public List<WhisperSegment>? Segments { get; set; }
@@ -596,9 +585,6 @@ public sealed class LyricsTranscriptionService(
     {
         [JsonPropertyName("start")]
         public double Start { get; set; }
-
-        [JsonPropertyName("end")]
-        public double End { get; set; }
 
         [JsonPropertyName("text")]
         public string? Text { get; set; }

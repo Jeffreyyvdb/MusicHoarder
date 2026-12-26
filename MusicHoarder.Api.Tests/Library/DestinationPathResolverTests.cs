@@ -77,11 +77,9 @@ public class DestinationPathResolverTests
         var relativePath = Path.GetRelativePath(DestinationRoot, path);
         var segments = relativePath.Split(Path.DirectorySeparatorChar);
 
-        Assert.Equal(60, segments[0].Length);
-        Assert.Equal(60, segments[1].Length);
         Assert.Equal(new string('A', 60), segments[0]);
         Assert.Equal(new string('B', 60), segments[1]);
-        Assert.StartsWith(new string('C', 60), Path.GetFileNameWithoutExtension(segments[2]));
+        Assert.Equal(new string('C', 60) + ".mp3", segments[2]);
     }
 
     [Fact]

@@ -26,7 +26,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Sweep_PicksBuiltTracksWithoutStateRow_SkipsIneligibleSongs()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(BuiltSong(1));
         var notBuilt = BuiltSong(2);
         notBuilt.ResetLibraryBuild();
@@ -53,7 +53,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Sweep_SkipsSyncedRows_ReArmsOnFingerprintChange()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var unchanged = BuiltSong(1, fingerprint: "FP1");
         var upgraded = BuiltSong(2, fingerprint: "FP2-new");
         db.Songs.AddRange(unchanged, upgraded);
@@ -70,7 +70,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Sweep_RetriesFailedAfterBackoff_ParksAfterMaxAttempts()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(BuiltSong(1), BuiltSong(2), BuiltSong(3));
         db.TrackSyncStates.AddRange(
             FailedState(1, attempts: 2, nextAttempt: DateTime.UtcNow.AddMinutes(-1)),  // retryable
@@ -88,7 +88,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_RemoteSameOrBetter_SkipsWithoutUploading()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(BuiltSong(1, fingerprint: "FP1", destinationPath: MakeTempFile()));
         await db.SaveChangesAsync();
         var client = new FakePushClient
@@ -108,7 +108,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_NotPresent_UploadsDestinationFileAndMarksSynced()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var dest = MakeTempFile();
         db.Songs.Add(BuiltSong(1, fingerprint: "FP1", destinationPath: dest));
         await db.SaveChangesAsync();
@@ -131,7 +131,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_TransportFailure_MarksFailedWithBackoff()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(BuiltSong(1, destinationPath: MakeTempFile()));
         await db.SaveChangesAsync();
         var client = new FakePushClient { Throw = new HttpRequestException("remote unreachable") };
@@ -148,7 +148,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_MissingFilesOnDisk_FailsWithoutCalling()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(BuiltSong(1, destinationPath: "/nonexistent/dest.flac", sourcePath: "/nonexistent/src.flac"));
         await db.SaveChangesAsync();
         var client = new FakePushClient();
@@ -163,7 +163,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_SongNoLongerEligible_NoOp()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = BuiltSong(1);
         song.SoftDelete();
         db.Songs.Add(song);
@@ -177,7 +177,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_CheckCarriesUploadFileByteSize()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(BuiltSong(1, fingerprint: "FP1", destinationPath: MakeTempFile())); // 32 bytes on disk
         await db.SaveChangesAsync();
         var client = new FakePushClient
@@ -196,7 +196,7 @@ public class TrackSyncProcessorTests : IDisposable
     {
         // PresentDifferentBytes = the remote holds this fingerprint but with the wrong bytes
         // (stale/corrupted managed copy) — treat like a missing track and re-upload.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(BuiltSong(1, fingerprint: "FP1", destinationPath: MakeTempFile()));
         await db.SaveChangesAsync();
         var client = new FakePushClient
@@ -216,7 +216,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Requeue_ReArmsSettledRow_AndSweepPicksItUp()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(BuiltSong(1, fingerprint: "FP"));
         var state = SyncedState(1, "FP"); // fingerprint unchanged → the sweep would never re-arm this
         db.TrackSyncStates.Add(state);
@@ -237,7 +237,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Sweep_ReArmsSyncedRow_WhenLikeChanged()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var liked = BuiltSong(1, fingerprint: "FP");
         liked.LikedAtUtc = DateTime.UtcNow;              // liked now, but state says not-synced-liked
         var unchanged = BuiltSong(2, fingerprint: "FP");  // not liked, state says not-synced-liked
@@ -255,7 +255,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_FilePresent_LikeChanged_PushesLikeOnly_NoUpload()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = BuiltSong(1, destinationPath: MakeTempFile());
         song.LikedAtUtc = DateTime.UtcNow;
         db.Songs.Add(song);
@@ -275,7 +275,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_FilePresent_LikeUnchanged_DoesNotPushLike()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(BuiltSong(1, destinationPath: MakeTempFile())); // not liked
         var state = SyncedState(1, "FP");
         state.SyncedLiked = false;  // matches "not liked"
@@ -291,7 +291,7 @@ public class TrackSyncProcessorTests : IDisposable
     [Fact]
     public async Task Process_Upload_CarriesLike_AndRecordsSyncedLiked()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var dest = MakeTempFile();
         var song = BuiltSong(1, destinationPath: dest);
         song.LikedAtUtc = DateTime.UtcNow;
@@ -316,7 +316,7 @@ public class TrackSyncProcessorTests : IDisposable
         // Wishlist rows never cross the wire, so this column is the only way the receiver can tell an
         // album-fill track from one the owner asked for — without it, the remote's "My music" view
         // would quietly swallow every filled track.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var dest = MakeTempFile();
         var song = BuiltSong(1, destinationPath: dest);
         song.AcquisitionIntent = SongAcquisitionIntent.AlbumFill;
@@ -336,21 +336,13 @@ public class TrackSyncProcessorTests : IDisposable
     // ── Enqueuer gate ───────────────────────────────────────────────────────
 
     [Fact]
-    public void Enqueuer_DropsDemoAndUnconfigured()
+    public void Enqueuer_DropsUnconfigured()
     {
         var channel = new TrackSyncChannel();
 
         var off = new TrackSyncEnqueuer(channel, StaticOptions(new SyncOptions { Mode = SyncMode.Off }));
         off.TryEnqueue(1, Owner);
         Assert.False(channel.Reader.TryRead(out _));
-
-        var on = new TrackSyncEnqueuer(channel, StaticOptions(PushOptions()));
-        on.TryEnqueue(2, WellKnownUsers.DemoId);
-        Assert.False(channel.Reader.TryRead(out _));
-
-        on.TryEnqueue(3, Owner);
-        Assert.True(channel.Reader.TryRead(out var id));
-        Assert.Equal(3, id);
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────
@@ -399,7 +391,7 @@ public class TrackSyncProcessorTests : IDisposable
         UpdatedAtUtc = DateTime.UtcNow,
     };
 
-    private static SyncOptions PushOptions() => new()
+    internal static SyncOptions PushOptions() => new()
     {
         Mode = SyncMode.Push,
         ApiKey = new string('k', 40),
@@ -420,23 +412,8 @@ public class TrackSyncProcessorTests : IDisposable
         new(db, client, new OwnerLookupService(), StaticOptions(PushOptions()),
             NullLogger<TrackSyncProcessor>.Instance);
 
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     private static IOptionsMonitor<SyncOptions> StaticOptions(SyncOptions value) =>
-        new StaticOptionsMonitor<SyncOptions>(value);
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
+        new MutableOptionsMonitor<SyncOptions>(value);
 
     private sealed class FakePushClient : ISyncPushClient
     {

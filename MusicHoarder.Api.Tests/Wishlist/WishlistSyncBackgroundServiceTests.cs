@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -108,21 +109,13 @@ public class WishlistSyncBackgroundServiceTests
         var jobManager = new JobManager();
         var deezer = new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService();
         deezer.Playlists["pl1"] = new MusicHoarder.Api.Deezer.DeezerPlaylistSummary(
-            "pl1", "RapCaviar", null, null, 1, null, "chk-1");
+            "pl1", "RapCaviar", null, 1, "chk-1");
         deezer.PlaylistTracks["pl1"] =
             [new MusicHoarder.Api.Deezer.DeezerPlaylistTrack("d1", "Song One", "Artist A", null, 200_000, null)];
 
         var (svc, db) = BuildService(jobManager, enableDownloads: false, autoDownload: false,
             liked: [], spotifyConnected: false, deezer: deezer,
-            seedExtra: ctx => ctx.WishlistSources.Add(new WishlistSource
-            {
-                OwnerUserId = Owner,
-                SourceType = WishlistSourceType.DeezerPlaylist,
-                DeezerPlaylistId = "pl1",
-                Name = "RapCaviar",
-                AutoSync = true,
-                CreatedAtUtc = DateTime.UtcNow,
-            }));
+            seedExtra: ctx => ctx.WishlistSources.Add(Source(Owner, WishlistSourceType.DeezerPlaylist, s => s.DeezerPlaylistId = "pl1")));
 
         var added = await svc.SyncOnceAsync(full: true, CancellationToken.None);
 
@@ -134,15 +127,7 @@ public class WishlistSyncBackgroundServiceTests
     public async Task SyncOnce_NeverTouchesAnImportedList_EvenWithAutoSyncSetOnIt()
     {
         var (svc, db) = BuildService(new JobManager(), enableDownloads: false, autoDownload: false, liked: [],
-            seedExtra: ctx => ctx.WishlistSources.Add(new WishlistSource
-            {
-                OwnerUserId = Owner,
-                SourceType = WishlistSourceType.ImportedList,
-                ImportKey = "key",
-                Name = "Road Trip",
-                AutoSync = true,
-                CreatedAtUtc = DateTime.UtcNow,
-            }));
+            seedExtra: ctx => ctx.WishlistSources.Add(Source(Owner, WishlistSourceType.ImportedList, s => s.ImportKey = "key")));
 
         await svc.SyncOnceAsync(full: true, CancellationToken.None);
 
@@ -162,15 +147,7 @@ public class WishlistSyncBackgroundServiceTests
 
         var (svc, db) = BuildService(jobManager, enableDownloads: true, autoDownload: true,
             liked: [], spotifyConnected: false, youTube: youTube,
-            seedExtra: ctx => ctx.WishlistSources.Add(new WishlistSource
-            {
-                OwnerUserId = Owner,
-                SourceType = WishlistSourceType.YouTubePlaylist,
-                YouTubePlaylistId = "PLcool",
-                Name = "Cool music",
-                AutoSync = true,
-                CreatedAtUtc = DateTime.UtcNow,
-            }));
+            seedExtra: ctx => ctx.WishlistSources.Add(Source(Owner, WishlistSourceType.YouTubePlaylist, s => s.YouTubePlaylistId = "PLcool")));
 
         var added = await svc.SyncOnceAsync(full: true, CancellationToken.None);
 
@@ -203,9 +180,9 @@ public class WishlistSyncBackgroundServiceTests
                 ctx.Users.Add(MusicHoarder.Api.Tests.Persistence.DownloadOwnersTests.Account(
                     member, UserRole.Member, Capability.DownloadMusic));
                 ctx.WishlistSources.AddRange(
-                    Source(WishlistSourceType.YouTubePlaylist, s => s.YouTubePlaylistId = "PLtheirs"),
-                    Source(WishlistSourceType.LikedSongs, _ => { }),
-                    Source(WishlistSourceType.Playlist, s => s.SpotifyPlaylistId = "sp1"));
+                    Source(member, WishlistSourceType.YouTubePlaylist, s => s.YouTubePlaylistId = "PLtheirs"),
+                    Source(member, WishlistSourceType.LikedSongs),
+                    Source(member, WishlistSourceType.Playlist, s => s.SpotifyPlaylistId = "sp1"));
             });
 
         var added = await svc.SyncOnceAsync(full: true, CancellationToken.None);
@@ -219,20 +196,6 @@ public class WishlistSyncBackgroundServiceTests
         Assert.All(spotifySources, s => Assert.Null(s.LastSyncedAtUtc));
         // Another account's new items never start the Download job: that would clear the pause.
         Assert.True(jobManager.IsStepPaused(JobType.Download));
-
-        WishlistSource Source(WishlistSourceType type, Action<WishlistSource> configure)
-        {
-            var source = new WishlistSource
-            {
-                OwnerUserId = member,
-                SourceType = type,
-                Name = type.ToString(),
-                AutoSync = true,
-                CreatedAtUtc = DateTime.UtcNow,
-            };
-            configure(source);
-            return source;
-        }
     }
 
     [Fact]
@@ -246,15 +209,7 @@ public class WishlistSyncBackgroundServiceTests
 
         var (svc, _) = BuildService(jobManager, enableDownloads: false, autoDownload: false,
             liked: [], youTube: youTube,
-            seedExtra: ctx => ctx.WishlistSources.Add(new WishlistSource
-            {
-                OwnerUserId = Owner,
-                SourceType = WishlistSourceType.YouTubePlaylist,
-                YouTubePlaylistId = "PLcool",
-                Name = "Cool music",
-                AutoSync = true,
-                CreatedAtUtc = DateTime.UtcNow,
-            }));
+            seedExtra: ctx => ctx.WishlistSources.Add(Source(Owner, WishlistSourceType.YouTubePlaylist, s => s.YouTubePlaylistId = "PLcool")));
 
         var added = await svc.SyncOnceAsync(full: false, CancellationToken.None);
 
@@ -284,15 +239,7 @@ public class WishlistSyncBackgroundServiceTests
             {
                 ctx.Users.Add(MusicHoarder.Api.Tests.Persistence.DownloadOwnersTests.Account(
                     member, UserRole.Member, Capability.DownloadMusic));
-                ctx.WishlistSources.Add(new WishlistSource
-                {
-                    OwnerUserId = member,
-                    SourceType = WishlistSourceType.YouTubePlaylist,
-                    YouTubePlaylistId = "PLonce",
-                    Name = "Once",
-                    AutoSync = false,
-                    CreatedAtUtc = DateTime.UtcNow,
-                });
+                ctx.WishlistSources.Add(Source(member, WishlistSourceType.YouTubePlaylist, s => { s.YouTubePlaylistId = "PLonce"; s.AutoSync = false; }));
             });
         var snapshot = new WishlistService(db, new FakeSpotifyApi(), new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService(),
             new MusicHoarder.Api.Tests.Discover.FakeSpotifyPlaylistArchive(), new MusicHoarder.Api.Tests.Deezer.FakeSpotifyIsrcResolver(),
@@ -331,7 +278,7 @@ public class WishlistSyncBackgroundServiceTests
 
         var deezer = new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService();
         deezer.Playlists["pl-fast"] = new MusicHoarder.Api.Deezer.DeezerPlaylistSummary(
-            "pl-fast", "Fast Deezer", null, null, 1, null, "chk-fast");
+            "pl-fast", "Fast Deezer", null, 1, "chk-fast");
         deezer.PlaylistTracks["pl-fast"] =
             [new MusicHoarder.Api.Deezer.DeezerPlaylistTrack("dfast1", "Fast Song", "Artist", null, 200_000, null)];
 
@@ -347,24 +294,8 @@ public class WishlistSyncBackgroundServiceTests
             seedExtra: ctx =>
             {
                 ctx.WishlistSources.AddRange(
-                    new WishlistSource
-                    {
-                        OwnerUserId = Owner,
-                        SourceType = WishlistSourceType.YouTubePlaylist,
-                        YouTubePlaylistId = "PLslow",
-                        Name = "Slow YouTube",
-                        AutoSync = true,
-                        CreatedAtUtc = DateTime.UtcNow,
-                    },
-                    new WishlistSource
-                    {
-                        OwnerUserId = Owner,
-                        SourceType = WishlistSourceType.DeezerPlaylist,
-                        DeezerPlaylistId = "pl-fast",
-                        Name = "Fast Deezer",
-                        AutoSync = true,
-                        CreatedAtUtc = DateTime.UtcNow,
-                    });
+                    Source(Owner, WishlistSourceType.YouTubePlaylist, s => s.YouTubePlaylistId = "PLslow"),
+                    Source(Owner, WishlistSourceType.DeezerPlaylist, s => s.DeezerPlaylistId = "pl-fast"));
             });
 
         var sweepTask = svc.SyncOnceAsync(full: true, CancellationToken.None);
@@ -419,6 +350,20 @@ public class WishlistSyncBackgroundServiceTests
         await db.SaveChangesAsync();
     }
 
+    private static WishlistSource Source(Guid owner, WishlistSourceType type, Action<WishlistSource>? configure = null)
+    {
+        var source = new WishlistSource
+        {
+            OwnerUserId = owner,
+            SourceType = type,
+            Name = type.ToString(),
+            AutoSync = true,
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        configure?.Invoke(source);
+        return source;
+    }
+
     private static (WishlistSyncBackgroundService Svc, MusicHoarderDbContext Db) BuildService(
         JobManager jobManager, bool enableDownloads, bool autoDownload, List<SpotifyTrackItem> liked,
         ICurrentUserAccessor? scopeUser = null, bool spotifyConnected = true,
@@ -452,14 +397,7 @@ public class WishlistSyncBackgroundServiceTests
                     AccessToken = "access",
                     RefreshToken = "refresh",
                 });
-            seed.WishlistSources.Add(new WishlistSource
-            {
-                OwnerUserId = Owner,
-                SourceType = WishlistSourceType.LikedSongs,
-                Name = "Liked Songs",
-                AutoSync = true,
-                CreatedAtUtc = DateTime.UtcNow,
-            });
+            seed.WishlistSources.Add(Source(Owner, WishlistSourceType.LikedSongs));
             seedExtra?.Invoke(seed);
             seed.SaveChanges();
         }
@@ -489,7 +427,7 @@ public class WishlistSyncBackgroundServiceTests
             jobManager,
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             Microsoft.Extensions.Options.Options.Create(enricherOptions),
-            new StubRuntimeSettings(autoDownload),
+            new FakeRuntimeSettings { AutoDownloadWishlist = autoDownload, QualityGradingEnabled = true },
             NullLogger<WishlistSyncBackgroundService>.Instance);
 
         return (svc, new MusicHoarderDbContext(dbOptions));
@@ -497,27 +435,6 @@ public class WishlistSyncBackgroundServiceTests
 
     private static SpotifyTrackItem Track(string id, string title) =>
         new(id, title, "Artist", "Album", null, 200_000, DateTime.UtcNow, null);
-
-    private sealed class StubRuntimeSettings(bool autoDownload) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective = new(
-            EnableAcoustIdProvider: true,
-            EnableMusicBrainzWebProvider: true,
-            EnableSpotifyApiProvider: true,
-            EnableTrackerProvider: true,
-            EnableDeezerProvider: true,
-            EnableAppleMusicProvider: true,
-            QualityGradingEnabled: true,
-            AutoDownloadWishlist: autoDownload,
-            AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false,
-            UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) =>
-            Task.FromResult(_effective);
-    }
 
     private sealed class FakeSpotifyApi : ISpotifyApiService
     {

@@ -20,7 +20,6 @@ public sealed class AlbumIdentityReconciler : IAlbumIdentityReconciler
 {
     public AlbumIdentity Reconcile(IReadOnlyList<SongMetadata> albumMembers)
     {
-        ArgumentNullException.ThrowIfNull(albumMembers);
         if (albumMembers.Count == 1)
         {
             return AlbumIdentity.FromSong(albumMembers[0]);

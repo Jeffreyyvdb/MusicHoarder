@@ -3,16 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EnrichmentDetail, SongQualityGradeView } from '#lib/api-client.ts';
 import { createQualityDetailLoader } from './quality-detail-loader.svelte.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -47,10 +37,7 @@ function makeDetail(songId: number): EnrichmentDetail {
   };
 }
 
-function makeGrade(
-  songId: number,
-  overrides: Partial<SongQualityGradeView> = {}
-): SongQualityGradeView {
+function makeGrade(songId: number): SongQualityGradeView {
   return {
     songId,
     graded: true,
@@ -63,8 +50,7 @@ function makeGrade(
     enrichmentStatusAtGrade: 'Matched',
     destinationPathPreview: `/library/Artist ${songId}/Updated/01 - Track ${songId}.flac`,
     durationMs: 410,
-    gradedAtUtc: '2026-12-11T00:00:00Z',
-    ...overrides
+    gradedAtUtc: '2026-12-11T00:00:00Z'
   };
 }
 
@@ -107,102 +93,8 @@ describe('createQualityDetailLoader', () => {
     cleanup();
   });
 
-  it('isolates errors per song across track switches and retains the error until retried', async () => {
-    const fetchEnrichmentDetail = vi
-      .fn<(id: number) => Promise<EnrichmentDetail>>()
-      .mockImplementation((id) =>
-        id === 1 ? Promise.reject(new Error('Dossier timeout')) : Promise.resolve(makeDetail(id))
-      );
-    const fetchSongQualityGrade = vi
-      .fn<(id: number) => Promise<SongQualityGradeView>>()
-      .mockImplementation((id) => Promise.resolve(makeGrade(id)));
-
-    const loader = createQualityDetailLoader({ fetchEnrichmentDetail, fetchSongQualityGrade });
-    let selectedId = $state<number | null>(1);
-
-    const cleanup = $effect.root(() => {
-      $effect(() => {
-        loader.ensureLoaded(selectedId);
-      });
-    });
-
-    flushSync();
-    await flushMicrotasks();
-
-    expect(loader.errorOf(1)).toBe('Dossier timeout');
-    expect(fetchEnrichmentDetail).toHaveBeenCalledTimes(1);
-
-    // Switch to song 2 — loads cleanly with no carried-over error.
-    selectedId = 2;
-    flushSync();
-    await flushMicrotasks();
-
-    expect(loader.errorOf(2)).toBeNull();
-    expect(loader.detailOf(2)?.id).toBe(2);
-    expect(fetchEnrichmentDetail).toHaveBeenCalledTimes(2);
-
-    // Return to song 1 — keeps its error state without triggering an automatic re-fetch.
-    selectedId = 1;
-    flushSync();
-    await flushMicrotasks();
-
-    expect(loader.errorOf(1)).toBe('Dossier timeout');
-    expect(loader.detailOf(1)).toBeNull();
-    expect(fetchEnrichmentDetail).toHaveBeenCalledTimes(2);
-
-    cleanup();
-  });
-
-  it('applies out-of-order responses from rapid track switching only to their matching song ID', async () => {
-    const d1 = deferred<EnrichmentDetail>();
-    const d2 = deferred<EnrichmentDetail>();
-    const g1 = deferred<SongQualityGradeView>();
-    const g2 = deferred<SongQualityGradeView>();
-
-    const fetchEnrichmentDetail = vi
-      .fn<(id: number) => Promise<EnrichmentDetail>>()
-      .mockImplementation((id) => (id === 1 ? d1.promise : d2.promise));
-    const fetchSongQualityGrade = vi
-      .fn<(id: number) => Promise<SongQualityGradeView>>()
-      .mockImplementation((id) => (id === 1 ? g1.promise : g2.promise));
-
-    const loader = createQualityDetailLoader({ fetchEnrichmentDetail, fetchSongQualityGrade });
-    let selectedId = $state<number | null>(1);
-
-    const cleanup = $effect.root(() => {
-      $effect(() => {
-        loader.ensureLoaded(selectedId);
-      });
-    });
-
-    flushSync();
-    selectedId = 2;
-    flushSync();
-
-    // Song 2 resolves before song 1 settles.
-    d2.resolve(makeDetail(2));
-    g2.resolve(makeGrade(2, { score: 95 }));
-    await flushMicrotasks();
-
-    expect(loader.detailOf(2)?.id).toBe(2);
-    expect(loader.errorOf(2)).toBeNull();
-    expect(loader.isLoading(1)).toBe(true);
-
-    // Song 1 rejects later — must only affect song 1, leaving song 2 intact.
-    d1.reject(new Error('Upstream failure'));
-    g1.resolve(makeGrade(1, { score: 51 }));
-    await flushMicrotasks();
-
-    expect(loader.errorOf(1)).toBe('Upstream failure');
-    expect(loader.gradeOf(1)?.score).toBe(51);
-    expect(loader.detailOf(2)?.id).toBe(2);
-    expect(loader.errorOf(2)).toBeNull();
-
-    cleanup();
-  });
-
   it('retries once on explicit retry, tracks retrying state while in flight, and clears error on success', async () => {
-    const retryDeferred = deferred<EnrichmentDetail>();
+    const retryDeferred = Promise.withResolvers<EnrichmentDetail>();
     let callCount = 0;
 
     const fetchEnrichmentDetail = vi

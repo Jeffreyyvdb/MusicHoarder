@@ -1,10 +1,10 @@
 """
 Proof that every random draw in the player's shuffles lands inside its range.
 
-Transcribed lines (each is Math.floor(r * k) for r = rng() in [0, 1), a JS double):
-  frontend/src/lib/player-shuffle.ts:14     const j = Math.floor(rng() * (i + 1));          k = i + 1 >= 2
-  frontend/src/lib/player-shuffle.ts:36     const drawn = index ?? Math.floor(rng() * list.length);   k >= 1
-  frontend/src/lib/stores/player.svelte.ts:1189  index = Math.floor(Math.random() * contextQueue.length); k >= 1
+Transcribed lines, under frontend/src/lib (each is Math.floor(r * k) for r = rng() in [0, 1), a JS double):
+  player-shuffle.ts shuffled         const j = Math.floor(rng() * (i + 1));          k = i + 1 >= 2
+  player-shuffle.ts startShuffled    const drawn = index ?? Math.floor(rng() * list.length);   k >= 1
+  stores/player.svelte.ts startQueue  index = Math.floor(Math.random() * contextQueue.length); k >= 1
 
 Claim: for every IEEE-754 double r with 0 <= r < 1 and every integer 1 <= k <= 2^32,
   0 <= floor(fl(r * k)) <= k - 1,

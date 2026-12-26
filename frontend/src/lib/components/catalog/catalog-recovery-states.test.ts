@@ -24,20 +24,10 @@ vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
   replaceState: vi.fn()
 }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/catalog/artist/399'),
-    data: {
-      user: {
-        id: 'u1',
-        email: 'owner@example.com',
-        role: 'Admin',
-        isAdmin: true,
-        capabilities: ['DownloadMusic']
-      }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/catalog/artist/399') };
+});
 vi.mock('#lib/catalog-page.svelte.ts', () => ({
   loadCatalog: () => mockLoadState
 }));
@@ -84,15 +74,13 @@ const sampleAlbum: CatalogAlbum = {
   tracks: []
 };
 
-describe('CatalogArtistPage recovery actions', () => {
-  beforeEach(() => {
-    mockLoadState.state = { status: 'loading' };
-    mockLoadState.refreshing = false;
-    mockLoadState.refreshError = null;
-    mockLoadState.retry.mockReset();
-    mockLoadState.refresh.mockReset();
-  });
+beforeEach(() => {
+  mockLoadState.state = { status: 'loading' };
+  mockLoadState.refreshing = false;
+  mockLoadState.refreshError = null;
+});
 
+describe('CatalogArtistPage recovery actions', () => {
   it('renders LoadErrorState banner for releasesUnavailable while keeping hero and Popular mounted', () => {
     mockLoadState.state = { status: 'ready', data: sampleArtist };
     mockLoadState.refreshing = true;
@@ -107,19 +95,12 @@ describe('CatalogArtistPage recovery actions', () => {
     expect(body).toContain('Could not load releases');
     expect(body).toContain('The catalog is not answering right now.');
     expect(body).toContain('Retry');
-    expect(body).toContain('disabled');
+    const retry = body.match(/<button\b[^>]*>(?=(?:(?!<\/button>)[\s\S])*Retry)/)?.[0];
+    expect(retry).toContain('aria-busy="true"');
   });
 });
 
 describe('CatalogAlbumPage recovery actions', () => {
-  beforeEach(() => {
-    mockLoadState.state = { status: 'loading' };
-    mockLoadState.refreshing = false;
-    mockLoadState.refreshError = null;
-    mockLoadState.retry.mockReset();
-    mockLoadState.refresh.mockReset();
-  });
-
   it('offers Retry and Browse Discover without View artist when artistId is missing', () => {
     mockLoadState.state = { status: 'ready', data: { ...sampleAlbum, artistId: null } };
 

@@ -1,7 +1,6 @@
 package com.musichoarder.nativeaudio;
 
 import androidx.annotation.Nullable;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -54,9 +53,7 @@ final class DownloadStore {
         final List<DownloadManifest.Collection> collections;
         final long readyBytes;
         final boolean waitsForWifi;
-        final Map<String, File> readyAudioByUrl;
         final Map<String, File> artByCoverUrl;
-        final boolean hasReadySongs;
         final int version;
 
         Snapshot(
@@ -65,9 +62,7 @@ final class DownloadStore {
             List<DownloadManifest.Collection> collections,
             long readyBytes,
             boolean waitsForWifi,
-            Map<String, File> readyAudioByUrl,
             Map<String, File> artByCoverUrl,
-            boolean hasReadySongs,
             int version
         ) {
             this.owner = owner;
@@ -75,9 +70,7 @@ final class DownloadStore {
             this.collections = collections;
             this.readyBytes = readyBytes;
             this.waitsForWifi = waitsForWifi;
-            this.readyAudioByUrl = readyAudioByUrl;
             this.artByCoverUrl = artByCoverUrl;
-            this.hasReadySongs = hasReadySongs;
             this.version = version;
         }
 
@@ -89,27 +82,12 @@ final class DownloadStore {
                 0L,
                 false,
                 Collections.emptyMap(),
-                Collections.emptyMap(),
-                false,
                 version
             );
         }
 
         boolean belongsToServerOrigin(@Nullable String serverUrl) {
             return owner != null && DownloadStore.ownerMatchesServerOrigin(owner, serverUrl);
-        }
-    }
-
-    static final class LookupIndex {
-
-        final String owner;
-        final Map<String, File> readyAudioByUrl;
-        final Map<String, File> artByCoverUrl;
-
-        LookupIndex(String owner, Map<String, File> readyAudioByUrl, Map<String, File> artByCoverUrl) {
-            this.owner = owner;
-            this.readyAudioByUrl = readyAudioByUrl;
-            this.artByCoverUrl = artByCoverUrl;
         }
     }
 
@@ -150,7 +128,7 @@ final class DownloadStore {
             for (File file : leftovers) file.delete();
         }
 
-        this.manifest = DownloadManifest.fromJson(readText(new File(root, "manifest.json")));
+        this.manifest = DownloadManifest.fromJson(WidgetStore.read(new File(root, "manifest.json")));
 
         String[] artNames = artDir.list();
         if (artNames != null) {
@@ -204,10 +182,6 @@ final class DownloadStore {
         return new File(audioDir, song.fileName());
     }
 
-    File artFile(String coverUrl) {
-        return new File(artDir, cachedArtName(coverUrl));
-    }
-
     @Nullable
     File localAudio(String url) {
         return readyAudioByUrl.get(url);
@@ -233,16 +207,9 @@ final class DownloadStore {
         return null;
     }
 
-    Set<String> missingArt() {
-        Set<String> missing = new HashSet<>();
-        for (String cover : namedArtCounts.keySet()) {
-            if (!artByCoverUrl.containsKey(cover)) missing.add(cover);
-        }
-        return missing;
-    }
-
-    LookupIndex lookupIndex() {
-        return new LookupIndex(owner, new HashMap<>(readyAudioByUrl), new HashMap<>(artByCoverUrl));
+    void copyLookupTo(Map<String, File> audio, Map<String, File> art) {
+        audio.putAll(readyAudioByUrl);
+        art.putAll(artByCoverUrl);
     }
 
     Snapshot snapshot(boolean waitsForWifi, int version) {
@@ -260,9 +227,7 @@ final class DownloadStore {
             collectionsCopy,
             readyBytes,
             waitsForWifi,
-            new HashMap<>(readyAudioByUrl),
             new HashMap<>(artByCoverUrl),
-            !readyAudioByUrl.isEmpty(),
             version
         );
     }
@@ -594,20 +559,6 @@ final class DownloadStore {
     private static void ensureDir(File dir) throws IOException {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("Could not create directory: " + dir.getAbsolutePath());
-        }
-    }
-
-    @Nullable
-    private static String readText(File file) {
-        if (!file.isFile()) return null;
-        try (InputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
-            return out.toString(StandardCharsets.UTF_8.name());
-        } catch (IOException e) {
-            return null;
         }
     }
 

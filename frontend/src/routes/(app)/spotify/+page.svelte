@@ -586,28 +586,26 @@
 <!-- The Liked songs view's one prominent action. On a phone it is an icon in the bar's capsule
      (named in full for VoiceOver); a desktop bar has room for words. -->
 {#snippet likedActions()}
-  {#if spotifyTab === 'liked'}
-    {#if compact}
-      <Button
-        size="icon"
-        onclick={addLikedToWishlist}
-        busy={addingLiked}
-        aria-label="Add liked songs to the wishlist"
-      >
-        {#if addingLiked}<Loader2 class="animate-spin" />{:else}<Gift />{/if}
-      </Button>
-    {:else}
-      <Button
-        size="sm"
-        class="h-8 gap-1.5 rounded-full px-3"
-        onclick={addLikedToWishlist}
-        busy={addingLiked}
-        title="Add liked songs to the wishlist"
-      >
-        {#if addingLiked}<Loader2 class="animate-spin" />{:else}<Gift />{/if}
-        Add to wishlist
-      </Button>
-    {/if}
+  {#if compact}
+    <Button
+      size="icon"
+      onclick={addLikedToWishlist}
+      busy={addingLiked}
+      aria-label="Add liked songs to the wishlist"
+    >
+      {#if addingLiked}<Loader2 class="animate-spin" />{:else}<Gift />{/if}
+    </Button>
+  {:else}
+    <Button
+      size="sm"
+      class="h-8 gap-1.5 rounded-full px-3"
+      onclick={addLikedToWishlist}
+      busy={addingLiked}
+      title="Add liked songs to the wishlist"
+    >
+      {#if addingLiked}<Loader2 class="animate-spin" />{:else}<Gift />{/if}
+      Add to wishlist
+    </Button>
   {/if}
 {/snippet}
 
@@ -766,7 +764,6 @@
             title="Couldn't load playlist"
             detail={playlistsError}
             retrying={isLoadingPlaylists}
-            announceChannel="spotify-playlists-error"
             onRetry={loadPlaylists}
           />
         {:else}
@@ -844,7 +841,6 @@
               title="Couldn't load liked songs"
               detail={likedError}
               retrying={isLoadingLiked}
-              announceChannel="spotify-liked-error"
               onRetry={() => loadLikedSongs(requestedLikedOffset)}
             />
           {:else if isLoadingLiked}
@@ -917,7 +913,6 @@
             title="Couldn't load playlists"
             detail={playlistsError}
             retrying={isLoadingPlaylists}
-            announceChannel="spotify-playlists-error"
             onRetry={loadPlaylists}
           />
         {:else if isLoadingPlaylists}

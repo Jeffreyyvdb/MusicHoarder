@@ -18,8 +18,11 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.AppleMusic;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.CleanEdits;
+using MusicHoarder.Api.Tests.Download;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Providers;
 
@@ -300,9 +303,9 @@ public class ProviderModulesIntegrationTests
         var processor = new WishlistDownloadProcessor(
             [spotiflac, slskd, ytdlp],
             new DownloadProgressTracker(),
-            new NoopMusicVideoDownloader(),
+            new FakeMusicVideoDownloader(),
             new MusicVideoChannel(),
-            new NoopArtworkEmbedder(),
+            new FakeDownloadArtworkEmbedder(),
             new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
             MusicHoarder.Api.Tests.Download.TestDownloadedSongRows.Create(),
             options,
@@ -388,21 +391,7 @@ public class ProviderModulesIntegrationTests
         });
         await db.SaveChangesAsync();
 
-        var service = new QualityUpgradeService(
-            db,
-            [spotiflac, slskd],
-            [],
-            new JobManager(),
-            new FixedOwnerLookup(Owner),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-            {
-                SourceDirectory = "/src",
-                DestinationDirectory = "/dst",
-                DownloadDirectory = Path.GetTempPath(),
-            }),
-            new AcceptingVerifier(),
-            NullLogger<QualityUpgradeService>.Instance,
-            registry);
+        var service = UpgradeService(db, registry, spotiflac, slskd);
 
         // Reorder slskd ahead of spotiflac and verify slskd is tried first.
         await registry.ReorderCategoryAsync(
@@ -425,12 +414,21 @@ public class ProviderModulesIntegrationTests
         db.UpgradeRequests.Add(new UpgradeRequest { Id = 10, OwnerUserId = Owner, SongId = 1, CreatedAtUtc = DateTime.UtcNow });
         await db.SaveChangesAsync();
 
-        var service = new QualityUpgradeService(
+        var service = UpgradeService(db, registry,
+            new FakeUpgradeProvider("yt-dlp", _ => throw new InvalidOperationException("must not run")) { OnlyReplacesCleanEdits = true });
+
+        Assert.False(await service.ProcessRequestAsync(10, CancellationToken.None));
+        Assert.Equal(UpgradeRequestStatus.Queued, (await db.UpgradeRequests.IgnoreQueryFilters().SingleAsync()).Status);
+    }
+
+    private static QualityUpgradeService UpgradeService(
+        MusicHoarderDbContext db, IProviderRegistry registry, params IUpgradeProvider[] providers) =>
+        new(
             db,
-            [new FakeUpgradeProvider("yt-dlp", _ => throw new InvalidOperationException("must not run")) { OnlyReplacesCleanEdits = true }],
+            providers,
             [],
             new JobManager(),
-            new FixedOwnerLookup(Owner),
+            new TestOwnerLookupService(),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
@@ -440,10 +438,6 @@ public class ProviderModulesIntegrationTests
             new AcceptingVerifier(),
             NullLogger<QualityUpgradeService>.Instance,
             registry);
-
-        Assert.False(await service.ProcessRequestAsync(10, CancellationToken.None));
-        Assert.Equal(UpgradeRequestStatus.Queued, (await db.UpgradeRequests.IgnoreQueryFilters().SingleAsync()).Status);
-    }
 
     // ── Clean-Edit References ──────────────────────────────────────────────────
 
@@ -457,7 +451,7 @@ public class ProviderModulesIntegrationTests
         ]);
 
         var requestedHosts = new List<string>();
-        using var http = new HttpClient(new StubHttpHandler(req =>
+        using var http = new HttpClient(new FakeHandler(req =>
         {
             requestedHosts.Add(req.RequestUri!.Host);
             var json = req.RequestUri.Host.Contains("deezer", StringComparison.OrdinalIgnoreCase)
@@ -527,7 +521,7 @@ public class ProviderModulesIntegrationTests
         var providerCalls = 0;
         var provider = new FakeTracklistProvider(() => Interlocked.Increment(ref providerCalls));
         var svc = new CanonicalAlbumFetchService(
-            new DbNameScopeFactory(dbName),
+            new PerScopeInMemoryDbFactory(dbName),
             [provider],
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
@@ -586,7 +580,6 @@ public class ProviderModulesIntegrationTests
         : ILyricsProvider
     {
         public string ModuleId => moduleId;
-        public string Name => moduleId;
         public bool SupportsSyncedLyrics => supportsSynced;
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
             => Task.FromResult(onFetch(song));
@@ -650,33 +643,6 @@ public class ProviderModulesIntegrationTests
             => Task.FromResult(fn(req));
     }
 
-    private sealed class NoopMusicVideoDownloader : IMusicVideoDownloader
-    {
-        public Task<MusicVideoDownloadResult> DownloadAsync(MusicVideoFetchRequest request, CancellationToken ct)
-            => Task.FromResult(MusicVideoDownloadResult.Failed("noop"));
-        public Task<IReadOnlyList<MusicVideoCandidate>> SuggestAsync(MusicVideoFetchRequest request, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<MusicVideoCandidate>>([]);
-        public string ResolveVideoDirectory() => "";
-    }
-
-    private sealed class NoopArtworkEmbedder : IDownloadArtworkEmbedder
-    {
-        public Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default)
-            => Task.FromResult(false);
-    }
-
-    private sealed class FixedOwnerLookup(Guid ownerId) : IOwnerLookupService
-    {
-        public Guid OwnerUserId => ownerId;
-        public Task<Guid> GetOwnerUserIdAsync(CancellationToken ct = default) => Task.FromResult(ownerId);
-    }
-
-    private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(responder(request));
-    }
-
     private sealed class FakeTracklistProvider(Action onFetch) : IAlbumTracklistProvider
     {
         public EnrichmentProvider Source => EnrichmentProvider.MusicBrainzWeb;
@@ -685,21 +651,6 @@ public class ProviderModulesIntegrationTests
         {
             onFetch();
             return Task.FromResult<AlbumTracklistCandidate?>(null);
-        }
-    }
-
-    private sealed class DbNameScopeFactory(string dbName) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(CreateDb(dbName));
-        private sealed class Scope(MusicHoarderDbContext db) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = new Provider(db);
-            public void Dispose() => db.Dispose();
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
         }
     }
 }

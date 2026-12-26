@@ -88,32 +88,6 @@ public class ExponentialCooldownGatePropertyTests
     }
 
     [Fact]
-    public void Keep_counter_doubles_on_a_single_failed_probe_after_expiry()
-    {
-        Gen.Select(Gen.Int[1, 8], Gen.Int[0, 10])
-            .Sample((threshold, inFlightFailures) =>
-            {
-                var first = TimeSpan.FromHours(1);
-                var max = TimeSpan.FromHours(24);
-                var gate = new ExponentialCooldownGate(threshold, first, max, resetCounterOnTrip: false);
-
-                for (var i = 0; i < threshold - 1; i++)
-                    Assert.Null(gate.Failed(Now));
-                var firstTrip = gate.Failed(Now);
-                Assert.NotNull(firstTrip);
-                Assert.Equal(Now + first, firstTrip.Value.Until);
-
-                for (var i = 0; i < inFlightFailures; i++)
-                    Assert.Null(gate.Failed(Now.AddSeconds(1)));
-
-                var afterExpiry = firstTrip.Value.Until;
-                var secondTrip = gate.Failed(afterExpiry);
-                Assert.NotNull(secondTrip);
-                Assert.Equal(afterExpiry + TimeSpan.FromHours(2), secondTrip.Value.Until);
-            });
-    }
-
-    [Fact]
     public void RetryAfter_is_always_clamped_to_zero_and_maxCooldown()
     {
         Gen.Select(Gen.Int[-3600, 200_000], Gen.Bool)

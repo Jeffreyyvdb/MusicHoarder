@@ -251,7 +251,7 @@ public class AccountSwitchServiceTests
             services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
             var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
-            var authOptions = new TestOptionsMonitor<AuthOptions>(new AuthOptions
+            var authOptions = new MutableOptionsMonitor<AuthOptions>(new AuthOptions
             {
                 OwnerEmail = "owner@example.com",
                 DemoUserEmail = "demo@example.com",
@@ -376,20 +376,5 @@ public class AccountSwitchServiceTests
                 else _cookies[name] = value;
             }
         }
-    }
-
-    private sealed class TestHostEnvironment(string env) : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = env;
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

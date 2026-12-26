@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SLEEP_GAP_MS, WAKE_GUARD_MS } from '#lib/wake-guard.ts';
 
@@ -16,15 +16,12 @@ vi.mock('svelte-sonner', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() })
 }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: (url: string | null | undefined) => url ?? null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
-  toPlayerSong: vi.fn()
+  reportSongPlayed: vi.fn(async () => {})
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte', () => ({ artistOf: () => '' }));
 
 class FakeAudio {
   src = '';
@@ -463,9 +460,13 @@ describe('repeat mode', () => {
 
     // Out-of-bounds indices are ignored.
     const beforeId = player.currentSong?.id;
-    player.skipToRepeatLoop(-1);
-    player.skipToRepeatLoop(player.repeatLoop.length);
-    expect(player.currentSong?.id).toBe(beforeId);
+    for (const index of [-1, player.repeatLoop.length]) {
+      player.seek(45);
+      player.skipToRepeatLoop(index);
+      await settle();
+      expect(player.currentSong?.id).toBe(beforeId);
+      expect(player.currentTime).toBe(45);
+    }
 
     // Jumping to index 0 plays the first track in the queue and preserves shuffle & queuedBlock.
     const expectedFirstId = player.repeatLoop[0].id;
@@ -480,6 +481,7 @@ describe('repeat mode', () => {
     // Turning shuffle off still restores the original unshuffled order cleanly.
     player.toggleShuffle();
     expect(player.shuffle).toBe(false);
+    expect(player.upNext.map((s) => s.id)).toEqual([99, 2, 3]);
   });
 
   it('restarts a single-track queue via skipToRepeatLoop(0) and ignores calls outside Repeat All', async () => {
@@ -488,13 +490,15 @@ describe('repeat mode', () => {
     await settle();
 
     // Repeat Off: skipToRepeatLoop is a no-op.
+    player.seek(45);
     player.skipToRepeatLoop(0);
     await settle();
     expect(player.currentSong?.id).toBe(1);
+    expect(player.currentTime).toBe(45);
 
     player.cycleRepeat(); // all
     expect(player.repeatLoop.map((s) => s.id)).toEqual([1]);
-    audio.currentTime = 45;
+    player.seek(45);
     player.skipToRepeatLoop(0);
     await settle();
     expect(player.currentSong?.id).toBe(1);
@@ -503,88 +507,78 @@ describe('repeat mode', () => {
 });
 
 describe('sleep timer', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('counts down and pauses local playback when the duration expires', async () => {
     vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-      const player = await freshStore();
-      await player.startQueue(QUEUE, 0);
-      audio.emit('playing');
-      expect(audio.paused).toBe(false);
-      expect(player.sleepTimerAvailable).toBe(true);
-      expect(player.sleepTimerMode).toBe('off');
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 0);
+    audio.emit('playing');
+    expect(audio.paused).toBe(false);
+    expect(player.sleepTimerAvailable).toBe(true);
+    expect(player.sleepTimerMode).toBe('off');
 
-      player.setSleepTimer(15);
-      expect(player.sleepTimerMode).toBe('duration');
-      expect(player.sleepTimerRemainingSeconds).toBe(15 * 60);
-      expect(player.sleepTimerEndsAt).toBe(Date.now() + 15 * 60_000);
+    player.setSleepTimer(15);
+    expect(player.sleepTimerMode).toBe('duration');
+    expect(player.sleepTimerRemainingSeconds).toBe(15 * 60);
+    expect(player.sleepTimerEndsAt).toBe(Date.now() + 15 * 60_000);
 
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(player.sleepTimerRemainingSeconds).toBe(14 * 60);
-      expect(audio.paused).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(player.sleepTimerRemainingSeconds).toBe(14 * 60);
+    expect(audio.paused).toBe(false);
 
-      await vi.advanceTimersByTimeAsync(14 * 60_000);
-      expect(audio.paused).toBe(true);
-      expect(player.isPlaying).toBe(false);
-      expect(player.sleepTimerMode).toBe('off');
-      expect(player.sleepTimerRemainingSeconds).toBe(0);
-      expect(player.sleepTimerEndsAt).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    await vi.advanceTimersByTimeAsync(14 * 60_000);
+    expect(audio.paused).toBe(true);
+    expect(player.isPlaying).toBe(false);
+    expect(player.sleepTimerMode).toBe('off');
+    expect(player.sleepTimerRemainingSeconds).toBe(0);
+    expect(player.sleepTimerEndsAt).toBeNull();
   });
 
   it('adjusts remaining minutes with plus/minus steps and clears when adjusted to zero or below', async () => {
     vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-      const player = await freshStore();
-      await player.startQueue(QUEUE, 0);
-      audio.emit('playing');
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 0);
+    audio.emit('playing');
 
-      player.setSleepTimer(10);
-      expect(player.sleepTimerRemainingSeconds).toBe(600);
+    player.setSleepTimer(10);
+    expect(player.sleepTimerRemainingSeconds).toBe(600);
 
-      player.adjustSleepTimer(5);
-      expect(player.sleepTimerRemainingSeconds).toBe(900);
+    player.adjustSleepTimer(5);
+    expect(player.sleepTimerRemainingSeconds).toBe(900);
 
-      player.adjustSleepTimer(-10);
-      expect(player.sleepTimerRemainingSeconds).toBe(300);
+    player.adjustSleepTimer(-10);
+    expect(player.sleepTimerRemainingSeconds).toBe(300);
 
-      // Subtracting to zero or below clears the timer without pausing playback.
-      player.adjustSleepTimer(-5);
-      expect(player.sleepTimerMode).toBe('off');
-      expect(player.sleepTimerEndsAt).toBeNull();
-      expect(player.sleepTimerRemainingSeconds).toBe(0);
-      expect(audio.paused).toBe(false);
+    // Subtracting to zero or below clears the timer without pausing playback.
+    player.adjustSleepTimer(-5);
+    expect(player.sleepTimerMode).toBe('off');
+    expect(player.sleepTimerEndsAt).toBeNull();
+    expect(player.sleepTimerRemainingSeconds).toBe(0);
+    expect(audio.paused).toBe(false);
 
-      // Advancing past the old deadline does not pause.
-      await vi.advanceTimersByTimeAsync(20 * 60_000);
-      expect(audio.paused).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+    // Advancing past the old deadline does not pause.
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(audio.paused).toBe(false);
   });
 
   it('cancels an active timer without pausing playback', async () => {
     vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-      const player = await freshStore();
-      await player.startQueue(QUEUE, 0);
-      audio.emit('playing');
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 0);
+    audio.emit('playing');
 
-      player.setSleepTimer(5);
-      player.cancelSleepTimer();
-      expect(player.sleepTimerMode).toBe('off');
-      expect(player.sleepTimerEndsAt).toBeNull();
-      expect(player.sleepTimerRemainingSeconds).toBe(0);
+    player.setSleepTimer(5);
+    player.cancelSleepTimer();
+    expect(player.sleepTimerMode).toBe('off');
+    expect(player.sleepTimerEndsAt).toBeNull();
+    expect(player.sleepTimerRemainingSeconds).toBe(0);
 
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(audio.paused).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(audio.paused).toBe(false);
   });
 
   it('pauses at end of track without advancing when end_of_track is active', async () => {
@@ -633,20 +627,16 @@ describe('sleep timer', () => {
 
   it('clears an active sleep timer when playback stops', async () => {
     vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-      const player = await freshStore();
-      await player.startQueue(QUEUE, 0);
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 0);
 
-      player.setSleepTimer(5);
-      expect(player.sleepTimerMode).toBe('duration');
+    player.setSleepTimer(5);
+    expect(player.sleepTimerMode).toBe('duration');
 
-      player.stop();
-      expect(player.sleepTimerMode).toBe('off');
-      expect(player.sleepTimerEndsAt).toBeNull();
-      expect(player.sleepTimerRemainingSeconds).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
+    player.stop();
+    expect(player.sleepTimerMode).toBe('off');
+    expect(player.sleepTimerEndsAt).toBeNull();
+    expect(player.sleepTimerRemainingSeconds).toBe(0);
   });
 });

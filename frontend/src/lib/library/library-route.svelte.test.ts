@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmptyLibraryAudience } from '#lib/library/empty-library-actions.ts';
+import { ADMIN, DEMO, MEMBER, REQUESTER } from '#lib/testing/test-page.ts';
 
 type ScanResult = { ok: true } | { ok: false; message: string };
 
@@ -15,12 +16,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-
-vi.mock('$app/navigation', () => ({
-  afterNavigate: vi.fn(),
-  goto: vi.fn(),
-  replaceState: vi.fn()
-}));
 
 vi.mock('$app/state', () => ({
   page: {
@@ -66,44 +61,9 @@ vi.mock('#lib/stores/add-link-dialog.svelte.ts', () => ({
 import {
   clearBrowseFilter,
   createEmptyLibraryController,
-  createLibraryScanController,
   createLibrarySearchQuery,
   formatLibraryDesktopMeta
 } from './library-route.svelte.ts';
-
-const ADMIN: EmptyLibraryAudience = {
-  role: 'Admin',
-  isAdmin: true,
-  capabilities: ['DownloadMusic']
-};
-
-const REQUESTER: EmptyLibraryAudience = {
-  role: 'Member',
-  isAdmin: false,
-  capabilities: ['DownloadMusic']
-};
-
-const MEMBER: EmptyLibraryAudience = {
-  role: 'Member',
-  isAdmin: false,
-  capabilities: []
-};
-
-const DEMO: EmptyLibraryAudience = {
-  role: 'Demo',
-  isAdmin: false,
-  capabilities: []
-};
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((_resolve, _reject) => {
-    resolve = _resolve;
-    reject = _reject;
-  });
-  return { promise, resolve, reject };
-}
 
 describe('createEmptyLibraryController', () => {
   let currentUser: EmptyLibraryAudience = ADMIN;
@@ -118,7 +78,7 @@ describe('createEmptyLibraryController', () => {
   });
 
   it('updates handlers.scanning reactively while a scan is in flight and guards concurrent scans', async () => {
-    const pending = deferred<ScanResult>();
+    const pending = Promise.withResolvers<ScanResult>();
     mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
 
     const controller = createEmptyLibraryController('overview');
@@ -216,7 +176,7 @@ describe('createEmptyLibraryController', () => {
     vi.stubGlobal('document', doc);
 
     try {
-      const pending = deferred<ScanResult>();
+      const pending = Promise.withResolvers<ScanResult>();
       mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
 
       const controller = createEmptyLibraryController('overview');
@@ -256,33 +216,6 @@ describe('createEmptyLibraryController', () => {
 
     expect(mocks.triggerEnrichmentScan).toHaveBeenCalledTimes(2);
     expect(mocks.setPipelineOpen).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('createLibraryScanController', () => {
-  beforeEach(() => {
-    mocks.triggerEnrichmentScan.mockReset();
-    mocks.setPipelineOpen.mockReset();
-    mocks.toastError.mockReset();
-  });
-
-  it('triggers enrichment scan and opens pipelineOverlay on success', async () => {
-    const pending = deferred<ScanResult>();
-    mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
-
-    const scanController = createLibraryScanController();
-    expect(scanController.scanning).toBe(false);
-
-    scanController.scan();
-    expect(scanController.scanning).toBe(true);
-    expect(mocks.triggerEnrichmentScan).toHaveBeenCalledTimes(1);
-
-    pending.resolve({ ok: true });
-    await pending.promise;
-    await Promise.resolve();
-
-    expect(scanController.scanning).toBe(false);
-    expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true, { opener: null });
   });
 });
 

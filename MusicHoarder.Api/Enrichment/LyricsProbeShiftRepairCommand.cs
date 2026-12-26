@@ -81,21 +81,9 @@ public static class LyricsProbeShiftRepairCommand
         return await RunAsync(services, args, Console.Out, stop.Token);
     }
 
-    /// <param name="probeShiftVersion">The timing probe this build runs; a parameter only so a test can pick it.</param>
     public static async Task<int> RunAsync(
-        IServiceProvider services, Arguments args, TextWriter output, CancellationToken ct,
-        int probeShiftVersion = LyricsTimingProbe.ShiftVersion)
+        IServiceProvider services, Arguments args, TextWriter output, CancellationToken ct)
     {
-        // The songs the repair queues for a new check would be probed, and shifted, by this build's probe.
-        if (args.Apply && probeShiftVersion < LyricsProbeShiftRepair.FirstSoundProbeVersion)
-        {
-            output.WriteLine(
-                $"refusing to --apply: this build's timing probe (version {probeShiftVersion}) is the one whose shifts "
-                + "this repair takes back, and it would shift the repaired songs again. Deploy a build with version "
-                + $"{LyricsProbeShiftRepair.FirstSoundProbeVersion} or later first; a dry run works now.");
-            return 3;
-        }
-
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
         var lrclib = scope.ServiceProvider.GetRequiredService<ILrcLibEntryReader>();

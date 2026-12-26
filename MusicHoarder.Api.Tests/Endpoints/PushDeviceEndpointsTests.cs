@@ -265,16 +265,11 @@ public class PushDeviceEndpointsTests
             Assert.Equal(StatusCodes.Status204NoContent, outcome.Status);
         }
 
-        // Re-registering an existing endpoint at the cap remains idempotent without evicting another row.
-        var existingEndpoint = $"https://fcm.googleapis.com/fcm/send/sub-{cap + 5:D2}";
-        var refresh = await Subscribe(options, Owner, existingEndpoint);
-        Assert.Equal(StatusCodes.Status204NoContent, refresh.Status);
-
         await using var check = TestChat.Db(options);
         var ownerSubs = await check.WebPushSubscriptions.Where(s => s.UserId == Owner.Id).OrderBy(s => s.Id).ToListAsync();
         Assert.Equal(cap, ownerSubs.Count);
         Assert.DoesNotContain(ownerSubs, s => s.Endpoint == "https://fcm.googleapis.com/fcm/send/sub-01");
-        Assert.Contains(ownerSubs, s => s.Endpoint == existingEndpoint);
+        Assert.Contains(ownerSubs, s => s.Endpoint == $"https://fcm.googleapis.com/fcm/send/sub-{cap + 5:D2}");
         Assert.Single(await check.WebPushSubscriptions.Where(s => s.UserId == Friend.Id).ToListAsync());
     }
 

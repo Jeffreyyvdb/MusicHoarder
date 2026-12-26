@@ -9,18 +9,13 @@ namespace MusicHoarder.Api.Tests.History;
 
 /// <summary>
 /// Covers the derived half of the History feed: each source turning rows the pipeline already wrote
-/// into feed entries. These also pin that every query actually translates — the sources run against a
-/// real provider in production and the in-memory one here.
+/// into feed entries.
 /// </summary>
 public class ActivitySourceTests
 {
     private static readonly Guid Owner = Api.Auth.WellKnownUsers.OwnerId;
     private static readonly DateTime Now = new(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
     private static readonly ActivityWindow Window = new(Now.AddDays(-7), Now.AddDays(1), 4000);
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static SongMetadata AddSong(
         MusicHoarderDbContext db, int n, string title, string album = "Album", string artist = "Artist")
@@ -418,7 +413,7 @@ public class ActivitySourceTests
         });
         db.SaveChanges();
 
-        var entries = await new CurationActivitySource(db, new NoDedupHistory()).CollectAsync(Window, default);
+        var entries = await new CurationActivitySource(db, new CurationDedupActionTests.StubDedupHistory()).CollectAsync(Window, default);
 
         Assert.Contains(entries, e => e.Kind == "track-removed");
         Assert.Contains(entries, e => e.Kind == "graded");
@@ -613,16 +608,5 @@ public class ActivitySourceTests
             e => e.Kind == "built");
         Assert.Contains("Built 1 track", entry.Headline);
         Assert.Equal(ActivityCategory.Written, entry.Category);
-    }
-
-    private sealed class NoDedupHistory : IDedupActionHistory
-    {
-        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
-            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<DedupActionSummary>>([]);
-
-        public Task<DedupActionRevertResult> RevertAsync(
-            Guid ownerUserId, string source, long batchTicks, CancellationToken ct = default)
-            => throw new NotSupportedException();
     }
 }

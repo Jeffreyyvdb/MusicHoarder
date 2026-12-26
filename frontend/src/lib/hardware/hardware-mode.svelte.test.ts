@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 import { createKonamiMatcher, isSecretPhrase } from './hardware-mode.svelte.ts';
 
 const { install } = vi.hoisted(() => ({ install: vi.fn() }));
@@ -52,20 +53,6 @@ describe('isSecretPhrase', () => {
     expect(isSecretPhrase(q)).toBe(false)
   );
 });
-
-function memoryStorage(): Storage {
-  const data = new Map<string, string>();
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (k) => data.get(k) ?? null,
-    key: (i) => [...data.keys()][i] ?? null,
-    removeItem: (k) => void data.delete(k),
-    setItem: (k, v) => void data.set(k, String(v))
-  };
-}
 
 type FakeLink = { rel: string; href: string; attrs: Record<string, string> };
 

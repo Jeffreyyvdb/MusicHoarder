@@ -9,6 +9,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -28,7 +29,7 @@ public class AlbumArtistOscillationTests
     public async Task SplitSpelling_FirstBuildElectsOneFolder_AndBothWritersAgree()
     {
         var fileSystem = SourceFiles(6);
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         SeedSplitAlbum(db, LibraryBuildStatus.Pending, destinationPath: null);
         await db.SaveChangesAsync();
 
@@ -63,7 +64,7 @@ public class AlbumArtistOscillationTests
     {
         // The state prod was actually in: the album already on disk under both spellings.
         var fileSystem = SourceFiles(6);
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         SeedSplitAlbum(db, LibraryBuildStatus.Done, destinationPath: "per-spelling");
         await db.SaveChangesAsync();
 
@@ -163,7 +164,7 @@ public class AlbumArtistOscillationTests
         var options = Microsoft.Extensions.Options.Options.Create(BuildOptions());
         var coverWriter = new AlbumCoverWriter(
             fileSystem,
-            new CoverArtResolver(fileSystem, new NoPictureReader()),
+            new CoverArtResolver(fileSystem, new FixedEmbeddedPictureReader()),
             new StubExternalCoverArtFetcher(),
             new CoverResolutionCache(),
             new StubCoverThumbnailService(),
@@ -171,7 +172,7 @@ public class AlbumArtistOscillationTests
             NullLogger<AlbumCoverWriter>.Instance);
 
         return new LibraryBuilderService(
-            new SingleScopeFactory(db, tagWriter),
+            new FixedScopeFactory(db, tagWriter),
             new DestinationPathResolver(options),
             fileSystem,
             new LibraryDestinationCleaner(fileSystem),
@@ -181,7 +182,7 @@ public class AlbumArtistOscillationTests
             new AlbumIdentityReconciler(),
             options,
             TestPipelineMetrics.Create(),
-            new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);
     }
 
@@ -196,11 +197,6 @@ public class AlbumArtistOscillationTests
             NullLogger<AlbumSplitHealer>.Instance);
     }
 
-    private static MusicHoarderDbContext CreateDbContext() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     private sealed class RecordingTagWriter : ILibraryTagWriter
     {
         public List<string> Paths { get; } = [];
@@ -212,41 +208,6 @@ public class AlbumArtistOscillationTests
             Paths.Add(path);
             IdentityBySource[song.SourcePath] = albumIdentity;
             return Task.CompletedTask;
-        }
-    }
-
-    private sealed class NoPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => null;
-    }
-
-    private sealed class NoOpTrackSyncEnqueuer : MusicHoarder.Api.Sync.ITrackSyncEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
-
-    private sealed class SingleScopeFactory(MusicHoarderDbContext db, ILibraryTagWriter tagWriter)
-        : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SingleScope(new SingleScopeProvider(db, tagWriter));
-    }
-
-    private sealed class SingleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-
-        public void Dispose()
-        {
-        }
-    }
-
-    private sealed class SingleScopeProvider(MusicHoarderDbContext db, ILibraryTagWriter tagWriter) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            if (serviceType == typeof(ILibraryTagWriter)) return tagWriter;
-            return null;
         }
     }
 }

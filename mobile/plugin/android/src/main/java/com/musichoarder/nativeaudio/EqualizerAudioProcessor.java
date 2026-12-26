@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * Media3 AudioProcessor implementing a 10-band ISO graphic equalizer (31 Hz – 16 kHz) using
  * Audio EQ Cookbook biquad filters in Transposed Direct Form II.
  *
- * Lock-free and allocation-free in {@link #queueInput(ByteBuffer)}: configuration updates publish
- * an immutable {@link Config} snapshot via a volatile reference, and per-channel filter state is
- * pre-allocated in {@link #onConfigure(AudioFormat)}.
+ * Lock-free in {@link #queueInput(ByteBuffer)} and allocation-free except when settings change:
+ * configuration updates publish an immutable {@link Config} snapshot via a volatile reference, and
+ * per-channel filter state is pre-allocated in {@link #onConfigure(AudioFormat)}.
  */
 @OptIn(markerClass = UnstableApi.class)
 final class EqualizerAudioProcessor extends BaseAudioProcessor {
@@ -229,66 +229,14 @@ final class EqualizerAudioProcessor extends BaseAudioProcessor {
         double fs = configuredSampleRate;
         for (int i = 0; i < BAND_COUNT; i++) {
             double gainDb = cfg.bands[i];
-            if (Math.abs(gainDb) >= 0.01 && FREQUENCIES[i] < fs * 0.5) {
-                computeCoefficientsInPlace(i, FILTER_TYPES[i], FREQUENCIES[i], fs, gainDb);
-                bandActive[i] = true;
-            } else {
-                b0[i] = 1.0;
-                b1[i] = 0.0;
-                b2[i] = 0.0;
-                a1[i] = 0.0;
-                a2[i] = 0.0;
-                bandActive[i] = false;
-            }
+            double[] coefficients = computeBiquadCoefficients(FILTER_TYPES[i], FREQUENCIES[i], fs, gainDb);
+            b0[i] = coefficients[0];
+            b1[i] = coefficients[1];
+            b2[i] = coefficients[2];
+            a1[i] = coefficients[3];
+            a2[i] = coefficients[4];
+            bandActive[i] = Math.abs(gainDb) >= 0.01 && FREQUENCIES[i] < fs * 0.5;
         }
-    }
-
-    private void computeCoefficientsInPlace(int band, int type, double freqHz, double sampleRateHz, double gainDb) {
-        double a = Math.pow(10.0, gainDb / 40.0);
-        double w0 = (2.0 * Math.PI * freqHz) / sampleRateHz;
-        double cosW0 = Math.cos(w0);
-        double sinW0 = Math.sin(w0);
-
-        double cb0;
-        double cb1;
-        double cb2;
-        double ca0;
-        double ca1;
-        double ca2;
-
-        if (type == TYPE_PEAKING) {
-            double alpha = sinW0 / (2.0 * PEAKING_Q);
-            cb0 = 1.0 + alpha * a;
-            cb1 = -2.0 * cosW0;
-            cb2 = 1.0 - alpha * a;
-            ca0 = 1.0 + alpha / a;
-            ca1 = -2.0 * cosW0;
-            ca2 = 1.0 - alpha / a;
-        } else if (type == TYPE_LOW_SHELF) {
-            double alpha = sinW0 / Math.sqrt(2.0);
-            double twoSqrtAAlpha = 2.0 * Math.sqrt(a) * alpha;
-            cb0 = a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha);
-            cb1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0);
-            cb2 = a * ((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha);
-            ca0 = (a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha;
-            ca1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0);
-            ca2 = (a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha;
-        } else {
-            double alpha = sinW0 / Math.sqrt(2.0);
-            double twoSqrtAAlpha = 2.0 * Math.sqrt(a) * alpha;
-            cb0 = a * ((a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha);
-            cb1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0);
-            cb2 = a * ((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha);
-            ca0 = (a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha;
-            ca1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0);
-            ca2 = (a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha;
-        }
-
-        b0[band] = cb0 / ca0;
-        b1[band] = cb1 / ca0;
-        b2[band] = cb2 / ca0;
-        a1[band] = ca1 / ca0;
-        a2[band] = ca2 / ca0;
     }
 
     private double processSample(double x, int channel) {
@@ -338,7 +286,7 @@ final class EqualizerAudioProcessor extends BaseAudioProcessor {
                 if (ch == channels) ch = 0;
             }
             inputBuffer.position(limit);
-        } else if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+        } else {
             int limit = inputBuffer.limit();
             int pos = inputBuffer.position();
             int ch = 0;
@@ -353,8 +301,6 @@ final class EqualizerAudioProcessor extends BaseAudioProcessor {
                 if (ch == channels) ch = 0;
             }
             inputBuffer.position(limit);
-        } else {
-            outputBuffer.put(inputBuffer);
         }
 
         outputBuffer.flip();

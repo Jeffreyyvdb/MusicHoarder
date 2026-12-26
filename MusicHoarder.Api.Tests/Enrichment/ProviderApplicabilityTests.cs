@@ -3,7 +3,6 @@ using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
 using MusicHoarder.Api.Jobs;
@@ -27,7 +26,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task EnqueueMissing_SkipsSong_WhoseOnlyMissingProviderCannotHandleIt()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Matched);
         AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
         await db.SaveChangesAsync();
@@ -58,7 +57,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task Worker_RecordsNoTerminalOutcome_ForASongItLeavesUnchanged()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         // Due for a retry, so SpotifyAPI runs again, finds nothing again, and the song is saved
         // with the status it already had.
@@ -75,7 +74,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task RetrySweep_AdvancesApplicableAttemptOnce_AndDoesNotReenqueueOverStaleInapplicableAttempt()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.NeedsReview);
         // Both attempts are due: SpotifyAPI can handle the song, YeTracker cannot.
         AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.NoMatch, retryDue: true);
@@ -101,7 +100,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task RetrySweep_SkipsDeletedSyntheticAndDemoSongs()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var deleted = AddSong(db, EnrichmentStatus.NeedsReview);
         deleted.DeletedAtUtc = DateTime.UtcNow.AddHours(-1);
         AddAttempt(deleted, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.NoMatch, retryDue: true);
@@ -125,7 +124,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task StartupBackfill_SkipsRetryableAttemptsFromDisabledOrInapplicableProviders()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var disabledAttemptSong = AddSong(db, EnrichmentStatus.Matched);
         AddAttempt(disabledAttemptSong, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
         AddAttempt(disabledAttemptSong, EnrichmentProvider.Deezer, ProviderAttemptStatus.NoMatch, retryDue: true);
@@ -150,7 +149,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task RetryableSongIds_PagesAcrossMultipleBatches_FilteringInapplicableAttempts()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var s1 = AddSong(db, EnrichmentStatus.NeedsReview);
         AddAttempt(s1, EnrichmentProvider.YeTracker, ProviderAttemptStatus.NoMatch, retryDue: true);
 
@@ -178,7 +177,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task Worker_RecordsATerminalOutcome_WhenASongReachesOne()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = AddSong(db, EnrichmentStatus.Pending);
         await db.SaveChangesAsync();
         var pipeline = new Pipeline(db);
@@ -195,7 +194,7 @@ public class ProviderApplicabilityTests
     [Fact]
     public async Task CanHandle_ReadsOnlyCanHandleColumns()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
@@ -252,7 +251,7 @@ public class ProviderApplicabilityTests
 
     /// <summary>
     /// The real orchestrator and background service over SpotifyAPI (handles every song, finds
-    /// nothing), YeTracker (handles none of these songs) and optionally Deezer (handles every song).
+    /// nothing), YeTracker (handles none of these songs) and Deezer (registered but disabled).
     /// </summary>
     private sealed class Pipeline
     {
@@ -260,7 +259,7 @@ public class ProviderApplicabilityTests
             new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
         private readonly JobManager _jobs = new();
 
-        public Pipeline(MusicHoarderDbContext db, bool withDeezer = false)
+        public Pipeline(MusicHoarderDbContext db)
         {
             var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
@@ -273,7 +272,7 @@ public class ProviderApplicabilityTests
                 EnableSpotifyApiProvider = true,
                 EnableTrackerProvider = false,
                 EnableYeTrackerProvider = true,
-                EnableDeezerProvider = withDeezer,
+                EnableDeezerProvider = false,
                 EnableAppleMusicProvider = false,
             });
             IEnrichmentProvider[] providers =
@@ -282,8 +281,7 @@ public class ProviderApplicabilityTests
                 Provider("YeTracker", canHandle: false),
                 Provider("Deezer", canHandle: true),
             ];
-            var scopes = new DbScopeFactory(db);
-            Metrics = new PipelineMetrics(_meterFactory);
+            var scopes = new FixedScopeFactory(db);
             Channel = new EnrichmentPipelineChannel(_jobs, new EnrichmentProgressTracker());
             var registry = new StaticProviderRegistry()
                 .Register(ProviderModuleIds.EnrichmentSpotify, ProviderCategory.Enrichment, 100, options.Value.EnableSpotifyApiProvider)
@@ -293,7 +291,7 @@ public class ProviderApplicabilityTests
                 scopes,
                 providers,
                 options,
-                Metrics,
+                new PipelineMetrics(_meterFactory),
                 NullLogger<EnrichmentOrchestrator>.Instance,
                 registry,
                 new LyricsFetcher([], registry));
@@ -302,7 +300,6 @@ public class ProviderApplicabilityTests
                 NullLogger<EnrichmentBackgroundService>.Instance);
         }
 
-        public PipelineMetrics Metrics { get; }
         public EnrichmentPipelineChannel Channel { get; }
         public EnrichmentOrchestrator Orchestrator { get; }
         public EnrichmentBackgroundService Service { get; }
@@ -375,17 +372,4 @@ public class ProviderApplicabilityTests
                 ? DateTime.UtcNow.AddDays(retryDue ? -1 : 30)
                 : null,
         });
-
-    private static MusicHoarderDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
-    private sealed class DbScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider
-    {
-        public IServiceScope CreateScope() => this;
-        public IServiceProvider ServiceProvider => this;
-        public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        public void Dispose() { }
-    }
 }

@@ -1,12 +1,12 @@
 /**
  * The page's side of the music kept on the phone (`Downloads` plugin, `mobile/plugin`). One protocol
- * with the native side (`DownloadsPlugin.swift`) and with the app's bundled offline page
+ * with the native side (`DownloadsPlugin.swift`, `DownloadsPlugin.java`) and with the app's bundled offline page
  * (`mobile/www/offline.js`): add methods and fields, never rename or remove.
  *
  * Only asking for downloads happens here. Playing one needs nothing from the page: the device's
  * player looks a track's stream address up among the files it has, and plays the file.
  *
- * A browser, Android and an iOS build from before this have no such plugin: {@link downloadsPlugin}
+ * Browsers and app builds from before the plugin have none: {@link downloadsPlugin}
  * is null there, and nothing offers a download.
  */
 

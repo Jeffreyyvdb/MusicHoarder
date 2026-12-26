@@ -66,7 +66,6 @@ public class CanonicalAlbumFetchServiceTests
         var song = MatchedSong("/a.mp3", "Daft Punk", "Discovery");
         song.MusicBrainzReleaseId = "rel-1";
         song.SpotifyId = "track-1";
-        song.Isrc = "USABC1234567";
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
@@ -83,7 +82,6 @@ public class CanonicalAlbumFetchServiceTests
         Assert.Equal("Discovery", seen.Album);
         Assert.Equal("rel-1", seen.MusicBrainzReleaseId);
         Assert.Equal("track-1", seen.SpotifyTrackId);
-        Assert.Contains("USABC1234567", seen.Isrcs);
     }
 
     // The read-only demo library must never spawn fetches, and nor may any library but the library
@@ -367,7 +365,7 @@ public class CanonicalAlbumFetchServiceTests
             DestinationDirectory = "/dest",
         });
         return new CanonicalAlbumFetchService(
-            new SimpleScopeFactory(db), providers, options, NullLogger<CanonicalAlbumFetchService>.Instance);
+            new FixedScopeFactory(db), providers, options, NullLogger<CanonicalAlbumFetchService>.Instance);
     }
 
     private static SongMetadata MatchedSong(
@@ -389,36 +387,11 @@ public class CanonicalAlbumFetchServiceTests
             AcquisitionIntent = intent,
         };
 
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     private sealed class StubProvider(EnrichmentProvider source, Func<AlbumQuery, AlbumTracklistCandidate?> fetch) : IAlbumTracklistProvider
     {
         public EnrichmentProvider Source => source;
         public bool IsEnabled(MusicEnricherOptions options) => true;
         public Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
             => Task.FromResult(fetch(query));
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SimpleScope(new SimpleProvider(db));
-    }
-
-    private sealed class SimpleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class SimpleProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 }

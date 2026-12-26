@@ -5,6 +5,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.History;
 using MusicHoarder.Api.History.Sources;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -259,14 +260,14 @@ public class HistoryFeedBehaviourTests
             AddEvent(seed, null, "Genre", "a", "b", Now, folder: "/dest/demo", album: "DemoAlbum", owner: WellKnownUsers.DemoId);
         }
 
-        using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
         var summary = Assert.Single((await Feed(db)).Summaries);
 
         Assert.Equal("Album", summary.Album);
         Assert.Equal(["Mine", null], summary.Changes.Select(c => c.TrackTitle));
         Assert.Equal(foreignSongId, summary.Changes[1].SongId);
 
-        using var demo = new MusicHoarderDbContext(options, new StubCurrentUser(WellKnownUsers.DemoId));
+        using var demo = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = WellKnownUsers.DemoId }));
         Assert.Equal("DemoAlbum", Assert.Single((await Feed(demo)).Summaries).Album);
     }
 
@@ -434,11 +435,5 @@ public class HistoryFeedBehaviourTests
         public Task<IReadOnlyList<HistorySummary>> CollectAsync(
             MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
             => Task.FromResult(summaries);
-    }
-
-    private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
-    {
-        public CurrentUser? User { get; } = new(userId, "owner@test", UserRole.Admin, "Owner");
-        public Guid UserId => userId;
     }
 }

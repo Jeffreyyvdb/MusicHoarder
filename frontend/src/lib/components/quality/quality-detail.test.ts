@@ -6,32 +6,12 @@ import { createQualityDetailLoader } from './quality-detail-loader.svelte.ts';
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/quality'),
-    data: {
-      user: {
-        id: 'u1',
-        email: 'admin@example.com',
-        role: 'Admin',
-        isAdmin: true,
-        capabilities: []
-      }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/quality', { ...ADMIN, email: 'admin@example.com', capabilities: [] }) };
+});
 
 const { default: QualityDetail } = await import('./QualityDetail.svelte');
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function makeRow(songId: number, overrides: Partial<QualitySongRow> = {}): QualitySongRow {
   return {
@@ -133,7 +113,7 @@ describe('QualityDetail component rendering', () => {
 
   it('disables the Retry button while a dossier retry is in flight', async () => {
     const row = makeRow(88);
-    const pendingRetry = deferred<EnrichmentDetail>();
+    const pendingRetry = Promise.withResolvers<EnrichmentDetail>();
     let attempt = 0;
 
     const loader = createQualityDetailLoader({

@@ -27,12 +27,7 @@ function* sequences(depth: number): Generator<Event[]> {
   for (const head of sequences(depth - 1)) for (const e of EVENTS) yield [...head, e];
 }
 
-function run(
-  start: Visibility,
-  immediate: boolean,
-  events: Event[],
-  brokenCatchUp = false
-): string | null {
+function run(start: Visibility, immediate: boolean, events: Event[]): string | null {
   const doc = Object.assign(new EventTarget(), { visibilityState: start as Visibility });
   vi.stubGlobal('document', doc);
   let calls = 0;
@@ -50,7 +45,6 @@ function run(
     } else {
       doc.visibilityState = e === 'hide' ? 'hidden' : 'visible';
       doc.dispatchEvent(new globalThis.Event('visibilitychange'));
-      if (brokenCatchUp && e === 'again') calls++;
     }
     const made = calls - before;
     let expected: number;

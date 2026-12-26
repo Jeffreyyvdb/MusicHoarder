@@ -628,7 +628,7 @@ public sealed class NavidromeLikeReconciler(
 
     private static LikeMatchKey BuildKey(MhLikeRow row, string sourceDir, string destDir)
         => NavidromeLikeMatcher.BuildKey(
-            row.Id, row.SourcePath, row.DestinationPath, row.MusicBrainzId,
+            row.SourcePath, row.DestinationPath, row.MusicBrainzId,
             row.Artist, row.Title, row.DurationSeconds, sourceDir, destDir);
 
     private static string BuildSearchQuery(MhLikeRow row) => BuildSearchQuery(row.Artist, row.Title);

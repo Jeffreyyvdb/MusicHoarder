@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   filterBySearch,
   indexForSearch,
-  matchesQuery,
   matchesTerms,
   normalizeFields,
   normalizeForSearch,
@@ -10,6 +9,7 @@ import {
   scoreFields,
   searchTerms
 } from './match';
+import { matchesQuery } from './match-query.fixture.ts';
 
 /*
  * Exhaustive bounded checks of what a search query means (one rule,
@@ -144,7 +144,7 @@ describe('matchesTerms over field lists of 0-2 folded fields (each the fold of â
   });
 });
 
-describe('filterBySearch and rankBySearch over every list of 0-3 rows (two fields each from 4 raw strings) and 9 queries', () => {
+describe('filterBySearch and rankBySearch over every list of 0-3 rows (two fields each from 4 raw strings) and every query below', () => {
   const RAW = ['Best Friend', 'best-friend (Remix)', 'BeyoncÃ©', "Girl's 1"];
   const ROW_TYPES = RAW.flatMap((title) => RAW.map((artist) => ({ title, artist })));
   const QUERIES = [

@@ -257,11 +257,9 @@ public sealed class NavidromeSubsonicClient(
                 Id: id,
                 Title: el.StringOrNull("title"),
                 Artist: el.StringOrNull("artist"),
-                Album: el.StringOrNull("album"),
                 Path: el.StringOrNull("path"),
                 MusicBrainzId: el.StringOrNull("musicBrainzId").NullIfBlank(),
-                DurationSeconds: GetInt(el, "duration"),
-                Suffix: el.StringOrNull("suffix")));
+                DurationSeconds: GetInt(el, "duration")));
         }
         return result;
     }

@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artists;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Deezer;
@@ -18,8 +17,7 @@ public class ArtistReleaseQueuerTests
         await using var db = NewContext();
         var deezer = new FakeDeezerCatalogService();
         deezer.Albums["d"] = Album("d", "Discovery", "Daft Punk", "Aerodynamic");
-        var queuer = new ArtistReleaseQueuer(db, deezer, new SpotifyIdentity(),
-            Microsoft.Extensions.Options.Options.Create(EnricherOptions()), NullLogger<ArtistReleaseQueuer>.Instance);
+        var queuer = Queuer(db, deezer, identities: new SpotifyIdentity());
 
         await queuer.QueueAsync(
             Owner, "Daft Punk", ["d"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 100, true, default);

@@ -13,16 +13,10 @@ known-first-party = ["app"]
 "sidecars/spotiflac/test_*.py" = ["S101", "S108"]
 "invariants/**/*.py" = ["S101", "S311"]
 
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
-
 [tool.mypy]
 python_version = "3.13"
 mypy_path = ["sidecars/spotiflac"]
 ignore_missing_imports = true
 check_untyped_defs = true
-no_implicit_optional = true
 warn_redundant_casts = true
 warn_unused_ignores = true
-show_error_codes = true

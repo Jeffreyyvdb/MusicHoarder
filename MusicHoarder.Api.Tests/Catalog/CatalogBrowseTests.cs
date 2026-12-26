@@ -15,10 +15,6 @@ namespace MusicHoarder.Api.Tests.Catalog;
 
 public class CatalogBrowseTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static DeezerAlbumTrackItem Item(string id, int disc, int position, string? artist = null) =>
         new(disc, position, $"Song {id}", 200_000, id, artist, artist is null ? null : "99", HasPreview: true);
 
@@ -26,9 +22,8 @@ public class CatalogBrowseTests
         new("7", "Discovery", "Daft Punk", 2001, "https://cdn/xl.jpg", tracks, ArtistId: "27",
             RecordType: "album", ReleaseDate: new DateOnly(2001, 3, 7), Explicit: true, TrackCount: tracks.Length);
 
-    private static Task<IResult> GetAlbum(string id, FakeDeezerCatalogService deezer, MusicHoarderDbContext db,
-        IProviderRegistry? registry = null) =>
-        CatalogEndpoints.GetAlbum(id, deezer, db, NullLogger<CatalogTrack>.Instance, default, registry);
+    private static Task<IResult> GetAlbum(string id, FakeDeezerCatalogService deezer, MusicHoarderDbContext db) =>
+        CatalogEndpoints.GetAlbum(id, deezer, db, NullLogger<CatalogTrack>.Instance, default);
 
     private static Task<IResult> GetArtist(string id, FakeDeezerCatalogService deezer, MusicHoarderDbContext db,
         TimeProvider? time = null) =>
@@ -47,26 +42,6 @@ public class CatalogBrowseTests
 
     private static string ErrorOf(IResult result) =>
         JsonSerializer.Serialize(((IValueHttpResult)result).Value);
-
-    private sealed class Registry(bool enabled) : IProviderRegistry
-    {
-        public event Action<ProviderCategory>? Changed { add { } remove { } }
-        public Task<bool> IsEnabledAsync(string moduleId, CancellationToken ct = default) => Task.FromResult(enabled);
-        public Task<bool> HasAnyEnabledAsync(ProviderCategory category, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<int> GetPriorityAsync(string moduleId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProviderModuleState>> GetAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProviderModuleState>> GetCategoryAsync(ProviderCategory category, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<T>> GetEnabledAsync<T>(ProviderCategory category, IEnumerable<T> candidates, Func<T, string> moduleIdOf, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ProviderModuleState?> SetEnabledAsync(string moduleId, bool? enabled, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProviderModuleState>> ReorderCategoryAsync(ProviderCategory category, IReadOnlyList<string> orderedModuleIds, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProviderModuleState>> ResetCategoryAsync(ProviderCategory category, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> WaitForChangeOrDelayAsync(ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null) => throw new NotSupportedException();
-    }
-
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
 
     // --- Search ---
 
@@ -145,7 +120,7 @@ public class CatalogBrowseTests
         await using var db = NewContext();
 
         var result = await CatalogEndpoints.Search("daft punk", new FakeDeezerCatalogService(), db,
-            NullLogger<CatalogTrack>.Instance, default, new Registry(enabled: false));
+            NullLogger<CatalogTrack>.Instance, default, new StaticProviderRegistry().Register(ProviderModuleIds.CatalogDeezer, ProviderCategory.Catalog, defaultEnabled: false));
 
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, Status(result));
         Assert.Contains("provider_disabled", ErrorOf(result));
@@ -254,7 +229,7 @@ public class CatalogBrowseTests
         ];
 
         var ok = Assert.IsType<Ok<CatalogArtist>>(await GetArtist("27", deezer, db,
-            new FixedClock(new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero))));
+            new ManualTimeProvider(new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero))));
 
         var artist = ok.Value!;
         Assert.Equal(("27", "Daft Punk", "https://cdn/large.jpg", 5_000_000, 39, false),
@@ -273,7 +248,7 @@ public class CatalogBrowseTests
         deezer.ArtistReleases["27"] = [Release("1", "Old", "album", "2001-03-07"), Release("2", "Soon", "ep", "2027-01-01")];
 
         var ok = Assert.IsType<Ok<CatalogArtist>>(await GetArtist("27", deezer, db,
-            new FixedClock(new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero))));
+            new ManualTimeProvider(new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero))));
 
         Assert.Equal([("Soon", true), ("Old", false)], ok.Value!.Releases.Select(r => (r.Title, r.Upcoming)));
     }

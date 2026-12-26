@@ -10,11 +10,9 @@ public sealed record NavidromeSong(
     string Id,
     string? Title,
     string? Artist,
-    string? Album,
     string? Path,
     string? MusicBrainzId,
-    int? DurationSeconds,
-    string? Suffix);
+    int? DurationSeconds);
 
 /// <summary>Thrown when Navidrome returns a Subsonic <c>failed</c> envelope (auth error, bad id, …).</summary>
 public sealed class NavidromeApiException(int code, string message)

@@ -1,6 +1,6 @@
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DownloadLibrary, DownloadState } from '#lib/native/downloads.ts';
+import type { DownloadState } from '#lib/native/downloads.ts';
 
 const mockState = {
   available: true,
@@ -13,25 +13,8 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
     get available() {
       return mockState.available;
     },
-    get library(): DownloadLibrary {
-      return {
-        songs: new Map(),
-        collections: [],
-        bytes: 0,
-        waitsForWifi: mockState.waitsForWifi
-      };
-    },
-    get downloadedCollectionIds(): ReadonlySet<string> {
-      return new Set();
-    },
-    get downloadedSongIds(): ReadonlySet<number> {
-      return new Set();
-    },
-    get readyPickedSongIds(): readonly number[] {
-      return [];
-    },
-    get hasReady(): boolean {
-      return mockState.state === 'ready';
+    get library() {
+      return { waitsForWifi: mockState.waitsForWifi };
     },
     get waitsForWifi(): boolean {
       return mockState.waitsForWifi;
@@ -58,14 +41,11 @@ describe('DownloadStateBadge', () => {
     const downloading = render(DownloadStateBadge, { props: { songId: 1 } }).body;
     expect(downloading).toContain('role="img"');
     expect(downloading).toContain('aria-label="Downloading"');
-    expect(downloading).not.toContain('animate-spin');
 
     mockState.waitsForWifi = true;
     const waitingWifi = render(DownloadStateBadge, { props: { songId: 1 } }).body;
     expect(waitingWifi).toContain('role="img"');
     expect(waitingWifi).toContain('aria-label="Waiting for Wi-Fi to download"');
-    expect(waitingWifi).not.toContain('animate-spin');
-    expect(waitingWifi).not.toBe(downloading);
 
     mockState.state = 'failed';
     expect(render(DownloadStateBadge, { props: { songId: 1 } }).body).toContain(

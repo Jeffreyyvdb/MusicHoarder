@@ -48,7 +48,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
 
         Assert.False(result.Success);
-        Assert.False(result.NotFound); // Failed
+        Assert.False(result.FallsThrough); // Failed
     }
 
     [Theory]
@@ -96,7 +96,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
 
         Assert.False(result.Success);
-        Assert.False(result.NotFound); // Failed — transport-level
+        Assert.False(result.FallsThrough); // Failed — transport-level
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
 
         Assert.False(result.Success);
-        Assert.False(result.NotFound); // Failed, not silently Downloaded
+        Assert.False(result.FallsThrough); // Failed, not silently Downloaded
     }
 
     [Fact]
@@ -317,7 +317,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         bool preferExplicit = true)
     {
         var httpClient = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-        var options = new TestOptionsMonitor<StreamingFlacOptions>(
+        var options = new MutableOptionsMonitor<StreamingFlacOptions>(
             new StreamingFlacOptions { SidecarUrl = sidecarUrl, PreferExplicit = preferExplicit });
         var client = new StreamingFlacSidecarClient(httpClient, options, NullLogger<StreamingFlacSidecarClient>.Instance);
         return new StreamingFlacDownloadProvider(
@@ -352,8 +352,6 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         public Func<string, string>? AcquireResponder { get; set; }
         /// <summary>Thrown from the transport instead of answering — models an unreachable sidecar.</summary>
         public Exception? AcquireThrows { get; set; }
-        public HttpStatusCode HealthStatusCode { get; set; } = HttpStatusCode.OK;
-        public string HealthBody { get; set; } = "{\"status\":\"ok\",\"providers\":[\"qobuz\"]}";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -369,11 +367,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
             }
 
-            // /health or anything else
-            return new HttpResponseMessage(HealthStatusCode)
-            {
-                Content = new StringContent(HealthBody, Encoding.UTF8, "application/json")
-            };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
     }
 
@@ -421,12 +415,5 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         public Task<IReadOnlyList<SpotifyAlbumCandidate>> SearchAlbumCandidatesAsync(string clientId, string clientSecret, string artist, string album, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<SpotifyAlbumCandidate>>([]);
         public Task<IReadOnlyList<SpotifyArtistCandidate>> SearchArtistCandidatesAsync(string clientId, string clientSecret, string name, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<SpotifyArtistCandidate>>([]);
         public Task<SpotifyAlbumDetail?> GetAlbumAsync(string clientId, string clientSecret, string albumId, CancellationToken ct = default) => Task.FromResult<SpotifyAlbumDetail?>(null);
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

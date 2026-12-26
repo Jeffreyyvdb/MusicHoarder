@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerSong } from './player.svelte';
+import { playerSong as song } from '#lib/testing/fake-audio.ts';
 
 /**
  * Explicit-state checks of the real player store against a fake audio element: every sequence of
@@ -8,8 +8,7 @@ import type { PlayerSong } from './player.svelte';
  * (invariants/player/run-deep.sh); the default keeps the file within a few seconds.
  *
  * A fresh module per sequence costs ~30 ms, so sequences run on one store reset between them
- * (`stop()`, cleared timers, a fresh pick). `the reset is a fresh store` replays a sample of
- * sequences on freshly imported stores and requires identical traces, which closes that gap.
+ * (`stop()`, cleared timers, a fresh pick).
  */
 
 vi.mock('$app/env', () => ({ browser: true }));
@@ -17,15 +16,12 @@ vi.mock('svelte-sonner', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() })
 }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
-  toPlayerSong: vi.fn()
+  reportSongPlayed: vi.fn(async () => {})
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
 // eslint-disable-next-line node/no-process-env -- the deep run (invariants/player/run-deep.sh) sets the depth
 const DEPTH = Number(process.env.PLAYER_INVARIANT_DEPTH ?? 0);
@@ -104,13 +100,6 @@ class FakeAudio extends EventTarget {
     }
   }
 }
-
-const song = (id: number): PlayerSong => ({
-  id,
-  title: `Track ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
 
 async function flush() {
   for (let k = 0; k < 8; k++) await Promise.resolve();
@@ -194,11 +183,10 @@ async function loopStart(b: Booted, hidden: boolean) {
  * a song end moves on by exactly one (or stays at the tail, the station being empty), Next moves
  * on by one, Previous follows `previousAction`, and nothing else moves the queue.
  */
-async function runLoop(b: Booted, seq: readonly LoopEvent[], hidden: boolean): Promise<string[]> {
+async function runLoop(b: Booted, seq: readonly LoopEvent[], hidden: boolean): Promise<void> {
   await loopStart(b, hidden);
   const { audio, player, local } = b;
   let model = 0;
-  const trace: string[] = [];
   for (const [step, e] of seq.entries()) {
     const atEnd =
       !audio.paused && !audio.error && audio.readyState >= 1 && audio.currentTime >= SONG_END;
@@ -247,11 +235,7 @@ async function runLoop(b: Booted, seq: readonly LoopEvent[], hidden: boolean): P
     expect(player.currentSong?.id, `${where}: the element holds the model's track`).toBe(
       LOOP_QUEUE[model].id
     );
-    trace.push(
-      `${state?.queueIndex}:${player.currentSong?.id}:${audio.currentTime}:${audio.paused}`
-    );
   }
-  return trace;
 }
 
 describe('the loop hand-off (cameRoundToStart / songFinished)', () => {
@@ -364,14 +348,12 @@ async function recoveryStart(b: Booted) {
  * itself until the listener presses Play. A retry that fires after the page slept is one of those
  * give-ups: the step that wakes it loads and plays nothing.
  */
-async function runRecovery(b: Booted, seq: readonly RecoveryEvent[]): Promise<string[]> {
+async function runRecovery(b: Booted, seq: readonly RecoveryEvent[]): Promise<void> {
   await recoveryStart(b);
   const { audio, player, toast } = b;
   let reloadsSinceFlow = 0;
   let skipsSinceFlow = 0;
   let quiet = false;
-  const base = { plays: audio.plays, loads: audio.loads };
-  const trace: string[] = [];
   for (const [step, e] of seq.entries()) {
     const where = `[${seq.slice(0, step + 1).join(' ')}]`;
     const before = { plays: audio.plays, loads: audio.loads, id: player.currentSong?.id };
@@ -450,11 +432,7 @@ async function runRecovery(b: Booted, seq: readonly RecoveryEvent[]): Promise<st
       expect(audio.paused, `${where}: gave up paused`).toBe(true);
       expect(player.isPlaying, `${where}: gave up, not playing`).toBe(false);
     }
-    trace.push(
-      `${player.currentSong?.id}:${audio.loads - base.loads}:${audio.plays - base.plays}:${audio.paused}:${audio.currentTime}:${failedNow}`
-    );
   }
-  return trace;
 }
 
 describe('stream recovery', () => {

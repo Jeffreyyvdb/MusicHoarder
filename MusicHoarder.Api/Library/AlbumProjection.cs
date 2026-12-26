@@ -42,8 +42,7 @@ internal sealed record AlbumTrackRow(
 
 /// <summary>
 /// Groups tracks into album cards. This is the single definition of what an album <i>is</i> in this
-/// app; it used to live twice, in full, in <c>frontend/src/lib/api-client.ts</c> and
-/// <c>android/…/data/AlbumGrouping.kt</c>, and the two had drifted.
+/// app.
 ///
 /// <para>
 /// <b>Do not reach for <see cref="AlbumGroupKey"/> here.</b> That key is the pipeline's
@@ -60,9 +59,8 @@ internal static class AlbumProjection
     internal const string UnknownArtist = "Unknown Artist";
 
     /// <summary>
-    /// Names are ordered the way both clients order them — JavaScript's <c>localeCompare</c> and the
-    /// JVM's root <c>Collator</c>. An ordinal comparison is NOT equivalent: it files every lowercase
-    /// name after every uppercase one, and "Ólafur" past "Z".
+    /// Names order like JavaScript's <c>localeCompare</c>, never ordinal. An ordinal comparison
+    /// files every lowercase name after every uppercase one, and "Ólafur" past "Z".
     /// </summary>
     private static readonly StringComparer Names = StringComparer.InvariantCulture;
     private static readonly StringComparer NamesIgnoreCase = StringComparer.InvariantCultureIgnoreCase;

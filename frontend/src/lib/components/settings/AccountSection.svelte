@@ -61,9 +61,6 @@
   const user = $derived(page.data.user);
   const displayName = $derived(user ? user.displayName?.trim() || user.email : '');
 
-  async function handleSignOut(allSessions = false) {
-    await accountActions.signOutWithFeedback(allSessions);
-  }
   let signOutEverywhereOpen = $state(false);
 
   // ── accounts on this browser (account switcher) ────────────────────────────────
@@ -71,12 +68,8 @@
     untrack(() => settingsState.account.browserAccounts)
   );
   let accountsFailed = $state(untrack(() => settingsState.account.accountsFailed));
-  // Not reactive on purpose: it only guards against a second request while one is in flight.
-  let accountsInFlight = false;
 
   function loadBrowserAccounts() {
-    if (accountsInFlight) return;
-    accountsInFlight = true;
     void (async () => {
       try {
         const list = await listAccounts();
@@ -86,8 +79,6 @@
       } catch {
         accountsFailed = true;
         settingsState.account.accountsFailed = true;
-      } finally {
-        accountsInFlight = false;
       }
     })();
   }
@@ -318,10 +309,6 @@
 
   function openPasswordEditor() {
     const handoff = captureFocusHandoff(passwordSectionEl);
-    currentPassword = '';
-    newPassword = '';
-    confirmPassword = '';
-    revokeOtherSessions = false;
     showCurrentPassword = false;
     showNewPassword = false;
     passwordError = null;
@@ -457,7 +444,6 @@
         </p>
       {/if}
       {#if admin}
-        <!-- Was a Privacy section holding one "Soon" row; the news fits in a sentence. -->
         <p>
           MusicHoarder sends nothing about you or your library back to its maker. An opt-in for
           anonymous pipeline-performance stats is coming.
@@ -1011,7 +997,7 @@
     footer="Sign out ends this account’s session here; if another account is remembered on this device you switch to it. Sign out everywhere ends all of this account’s sessions — the MusicHoarder app on your phones included — and forgets the other accounts remembered here."
   >
     <GroupedList.Row
-      onclick={() => handleSignOut(false)}
+      onclick={() => accountActions.signOutWithFeedback(false)}
       label="Sign out"
       destructive
       busy={accountActions.busy}
@@ -1057,7 +1043,7 @@
           busy={accountActions.busy}
           onclick={() => {
             signOutEverywhereOpen = false;
-            void handleSignOut(true);
+            void accountActions.signOutWithFeedback(true);
           }}
         >
           Sign out everywhere

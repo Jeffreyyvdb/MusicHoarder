@@ -54,20 +54,6 @@ final class DownloadResponse {
 
     private DownloadResponse() {}
 
-    /**
-     * Classifies an HTTP status code and Content-Type / MIME type for a song transfer.
-     *
-     * <ul>
-     *   <li>200 or 206 with {@code audio/*} or {@code application/octet-stream} → {@code ACCEPT}
-     *   <li>200 or 206 with an HTML page (a proxy's sign-in page) → {@code FAIL(AUTH)}, which the
-     *       next sign-in puts back in the queue
-     *   <li>401 → {@code WAIT} (keep waiting for re-authentication)
-     *   <li>429, 502, 503 or 504 while {@code attempt < MAX_BUSY_RETRIES} → {@code RETRY}
-     *   <li>any other 5xx while {@code attempt < maxServerRetries} → {@code RETRY}
-     *   <li>403 or 404 → {@code FAIL(GONE)}
-     *   <li>Anything else (including other non-audio 200 responses) → {@code FAIL(SERVER)}
-     * </ul>
-     */
     static SongDisposition classifySong(int status, @Nullable String mimeType, int attempt, int maxServerRetries) {
         String type = normalizeMime(mimeType);
         if (status == 200 || status == 206) {

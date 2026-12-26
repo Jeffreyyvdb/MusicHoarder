@@ -48,8 +48,6 @@ export function providerLabel(name: string | null | undefined): string {
       return 'Apple Music';
     case 'Tracker':
       return 'Community Tracker';
-    case 'AcoustID':
-    case 'Deezer':
     default:
       return name ?? 'Unknown';
   }
@@ -64,8 +62,6 @@ export interface ReviewCandidate {
   artist: string;
   album: string;
   year: string;
-  /** Fields applied to the metadata form when this candidate is picked. */
-  fields: { title: string; artist: string; album: string; year: string };
 }
 
 /**
@@ -95,8 +91,7 @@ export function candidatesFromDetail(
         title,
         artist,
         album,
-        year,
-        fields: { title, artist, album, year }
+        year
       } satisfies ReviewCandidate;
     })
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
@@ -216,15 +211,12 @@ export function providerColor(name: string | null | undefined): string {
       return '#fa243c';
     case 'Community Tracker':
       return '#4a9a6a';
+    case 'Discogs':
+      return '#5b5b5b';
+    case 'Deezer':
+      return '#ff5500';
     default:
-      switch (name) {
-        case 'Discogs':
-          return '#5b5b5b';
-        case 'Deezer':
-          return '#ff5500';
-        default:
-          return '#9a9a9a';
-      }
+      return '#9a9a9a';
   }
 }
 
@@ -250,8 +242,6 @@ export function providerSearchUrl(
       return `https://musicbrainz.org/search?query=${q}&type=recording&method=indexed`;
     case 'Tracker':
       return `https://juicewrldapi.com/juicewrld/songs/?format=json&search=${q}`;
-    case 'AcoustID':
-    case 'YeTracker':
     default:
       return null;
   }
@@ -316,8 +306,6 @@ export interface BestGuess {
   title: string;
   /** "Artist · Album" subtitle. */
   subtitle: string;
-  /** True while the match is still unconfirmed (NeedsReview) — render "(best guess)". */
-  isGuess: boolean;
 }
 
 /** Header title + subtitle, from the top candidate or the current metadata. */
@@ -332,8 +320,7 @@ export function bestGuess(
   const artist = top?.artist || cur?.artist || track.artist || '';
   const album = top?.album || cur?.album || track.album || '';
   const subtitle = [artist, album].filter(Boolean).join(' · ');
-  const isGuess = (detail?.enrichmentStatus ?? '').toLowerCase() === 'needsreview';
-  return { title, subtitle, isGuess };
+  return { title, subtitle };
 }
 
 export interface OriginalInfo {
@@ -556,8 +543,6 @@ export interface TimelineEvent {
   searchQuery?: string | null;
   /** Public search URL to verify the query on the provider, if linkable. */
   searchUrl?: string | null;
-  /** ms since the previous event. */
-  deltaMs: number | null;
 }
 
 /** Reconstruct what the pipeline did, oldest-first, from stored timestamps + attempts. */
@@ -568,7 +553,7 @@ export function buildTimeline(
   // The pipeline stamps come with the track's detail; the library list does not carry them.
   const indexedAtUtc = detail?.indexedAtUtc ?? null;
   const libraryBuiltAtUtc = detail?.libraryBuiltAtUtc ?? null;
-  const events: Omit<TimelineEvent, 'deltaMs'>[] = [];
+  const events: TimelineEvent[] = [];
   const attempts = detail?.providerAttempts ?? [];
   const firstAttempt = attempts
     .map((a) => new Date(a.attemptedAtUtc).getTime())
@@ -679,16 +664,7 @@ export function buildTimeline(
     });
   }
 
-  // Sort and compute deltas.
-  const sorted = events
-    .map((e) => ({ ...e, t: new Date(e.time).getTime() }))
-    .sort((a, b) => a.t - b.t);
-  let prev: number | null = null;
-  return sorted.map(({ t, ...e }) => {
-    const deltaMs = prev != null && Number.isFinite(t) ? Math.max(0, t - prev) : null;
-    prev = Number.isFinite(t) ? t : prev;
-    return { ...e, deltaMs } satisfies TimelineEvent;
-  });
+  return events.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
 }
 
 /* ----- Origin matrix ----- */
@@ -697,7 +673,6 @@ export interface MatrixColumn {
   key: string;
   label: string;
   color: string;
-  isEmbedded: boolean;
 }
 
 export interface MatrixCell {
@@ -739,12 +714,11 @@ export function buildOriginMatrix(detail: EnrichmentDetail | null | undefined): 
   const contributors = detail.providerAttempts.filter((a) => a.candidate != null);
 
   const columns: MatrixColumn[] = [
-    { key: '__embedded', label: 'Embedded tags', color: providerColor(null), isEmbedded: true },
+    { key: '__embedded', label: 'Embedded tags', color: providerColor(null) },
     ...contributors.map((a) => ({
       key: a.provider,
       label: providerLabel(a.candidate?.matchedBy ?? a.provider),
-      color: providerColor(a.candidate?.matchedBy ?? a.provider),
-      isEmbedded: false
+      color: providerColor(a.candidate?.matchedBy ?? a.provider)
     }))
   ];
 

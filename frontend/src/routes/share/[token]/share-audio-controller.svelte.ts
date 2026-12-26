@@ -29,8 +29,6 @@ export interface ShareAudioControllerOptions {
 export interface ShareAudioController extends SharePlaybackBridge {
   readonly currentSong: ShareAudioTrack | null;
   readonly loadingSongId: number | null;
-  readonly queue: readonly ShareAudioTrack[];
-  readonly queueIndex: number;
   readonly upNext: readonly ShareAudioTrack[];
   readonly shuffle: boolean;
   readonly shuffleAvailable: boolean;
@@ -678,12 +676,6 @@ export function createShareAudioController(
     },
     get volume() {
       return volume;
-    },
-    get queue() {
-      return queue;
-    },
-    get queueIndex() {
-      return queueIndex;
     },
     get upNext() {
       return queueIndex >= 0 ? queue.slice(queueIndex + 1) : [];

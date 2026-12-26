@@ -23,9 +23,6 @@ public class DiscoverResolveTests
         public Task<SpotifyPlaylistTracksResponse> GetPlaylistTracksAsync(string playlistId, int offset = 0, int limit = 50, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static T Get<T>(object obj, string name) => (T)obj.GetType().GetProperty(name)!.GetValue(obj)!;
 
     private static object Value(IResult result) => result.GetType().GetProperty("Value")!.GetValue(result)!;

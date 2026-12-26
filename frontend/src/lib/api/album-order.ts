@@ -57,11 +57,6 @@ export function sortAlbums(albums: AlbumSummary[], key: AlbumSortKey): AlbumSumm
 }
 
 // ── Overview shelf ordering ──────────────────────────────────────────────────
-// LibraryOverviewV2's shelves used to call their key function from inside the sort comparator —
-// hashing a ~100-character key or parsing a date on every one of a comparator's ~n·log n calls,
-// when the key is really a property of the item, computed once. These decorate (map to item +
-// key), sort on the key, then undecorate; `Array.prototype.sort` is stable, so the order is
-// exactly what calling the key function from the comparator gave, just without redoing the work.
 
 /**
  * Shared 32-bit Murmur3-finalized djb2 hash used by {@link seededOrder} and

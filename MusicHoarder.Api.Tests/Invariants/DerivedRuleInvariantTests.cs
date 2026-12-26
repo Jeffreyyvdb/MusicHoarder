@@ -19,7 +19,8 @@ public class DerivedRuleInvariantTests
             [WishlistItemOrigin.UserRequested, WishlistItemOrigin.AlbumCompletion, WishlistItemOrigin.ArtistRequest, WishlistItemOrigin.ArtistMonitor],
             origins);
 
-        var rank = origins.ToDictionary(o => o, WishlistItemOrigins.ClaimPriority);
+        var rankOrder = WishlistItemOrigins.ClaimOrder.Compile();
+        var rank = origins.ToDictionary(o => o, o => rankOrder(new WishlistItem { Origin = o }));
         Assert.Equal(rank[WishlistItemOrigin.UserRequested], rank[WishlistItemOrigin.ArtistRequest]);
         Assert.True(rank[WishlistItemOrigin.ArtistRequest] < rank[WishlistItemOrigin.ArtistMonitor]);
         Assert.True(rank[WishlistItemOrigin.ArtistMonitor] < rank[WishlistItemOrigin.AlbumCompletion]);

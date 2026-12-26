@@ -138,8 +138,6 @@ None of these were made. Gains are estimates unless they say otherwise. Biggest 
 
 Not made, because they change answers.
 
-- **`GET /songs` sends 15 MB of JSON** (uncompressed, 10,000 songs) after any change to one song.
-  `?since=<version>` returning only what changed would make that a few kilobytes. Biggest by far.
 - Let `GET /songs` take a list of fields, for screens that need only some of them.
 - Name a cover by its picture, not its song, so the songs of an album share one download.
 - Leave the audio fingerprint out of `enrichment-detail` unless asked for.

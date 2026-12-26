@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PushConfig, PushDevice } from '#lib/api-client.ts';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 const api = vi.hoisted(() => ({
   fetchPushConfig: vi.fn<() => Promise<PushConfig>>(),
@@ -24,14 +25,6 @@ import { onPushOpened, parseOpened } from './push.ts';
 const USER = 'user-1';
 const TOKEN = 'ab'.repeat(32);
 const BUNDLE = 'com.musichoarder.app';
-
-function makeStorage(initial: Record<string, string> = {}) {
-  const store = new Map(Object.entries(initial));
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => void store.set(key, value)
-  };
-}
 
 interface Phone {
   permission: 'prompt' | 'granted' | 'denied';
@@ -105,7 +98,7 @@ function iphoneApp(start: Partial<Phone> = {}, storage: Record<string, string> =
       visibility.splice(visibility.indexOf(cb), 1);
     }
   });
-  vi.stubGlobal('localStorage', makeStorage(storage));
+  vi.stubGlobal('localStorage', memoryStorage(storage));
   return {
     phone,
     calls,
@@ -311,7 +304,7 @@ describe('a shell without the Push plugin (Android, an older iPhone build)', () 
       }
     });
     vi.stubGlobal('navigator', { userAgent: 'Android' });
-    vi.stubGlobal('localStorage', makeStorage({ 'mh:push:user-1': 'on' }));
+    vi.stubGlobal('localStorage', memoryStorage({ 'mh:push:user-1': 'on' }));
 
     expect(await pushState(USER)).toBe('unsupported');
     await syncPush(USER);

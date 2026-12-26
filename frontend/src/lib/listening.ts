@@ -115,8 +115,7 @@ export type ActivityBucket = { key: string; label: string; streams: number };
 export function activityBuckets(
   days: readonly ListeningDay[],
   range: ListeningRange,
-  todayKey: string,
-  firstDayKey?: string
+  todayKey: string
 ): ActivityBucket[] {
   const byDay = new Map(days.map((d) => [d.date, d.streams]));
   const today = dayMs(todayKey);
@@ -141,7 +140,7 @@ export function activityBuckets(
   }
 
   const [ty, tm] = todayKey.split('-').map(Number);
-  const first = firstDayKey ?? days[0]?.date ?? todayKey;
+  const first = days[0]?.date ?? todayKey;
   const [fy, fm] = first.split('-').map(Number);
   const spanMonths = (ty - fy) * 12 + (tm - fm) + 1;
   const yearly = range === 'all' && spanMonths > 36;

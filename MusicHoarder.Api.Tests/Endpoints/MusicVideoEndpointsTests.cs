@@ -14,23 +14,8 @@ public class MusicVideoEndpointsTests
 {
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
 
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private static SongMetadata Song(int id) => new()
-    {
-        Id = id,
-        OwnerUserId = Owner,
-        SourcePath = $"/src/{id}.opus",
-        FileName = $"{id}.opus",
-        Extension = ".opus",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = "Artist",
-        Title = "Title",
-    };
+    private static SongMetadata Song(int id) =>
+        TestSongs.New($"/src/{id}.opus", "Title", "Artist", Owner, id);
 
     private static SongMusicVideo ReadyVideo(int songId, int offsetMs = 0) => new()
     {

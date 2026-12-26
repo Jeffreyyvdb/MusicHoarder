@@ -34,7 +34,7 @@ public static class ArtistsEndpoints
         // for the background prefetcher. The ETag makes repeat visits a 304.
         app.MapGet("/api/artists/images", GetArtistImages)
             .WithName("GetArtistImages")
-            .WithSummary("Bulk cached artist portraits: ?names=a,b,c → { name: { url, large } | null }. Missing/stale known artists are enqueued for background refresh.")
+            .WithSummary("Bulk cached artist portraits: ?names= takes newline-separated (%0A) names → { name: { url, large } | null }. Missing/stale known artists are enqueued for background refresh.")
             .WithTags("Library");
 
         return app;

@@ -46,9 +46,7 @@ public sealed record RadioTrackRow(
 ///
 /// <para>
 /// This is the single definition of what "similar" means in this app, deliberately server-side.
-/// Album grouping taught the lesson: a rule ported into <c>frontend/</c> and <c>android/</c>
-/// becomes two rules that drift. Both clients call <c>GET /api/radio</c> and append what comes
-/// back, so a station is identical on the phone and in the browser.
+/// Callers use <c>GET /api/radio</c> and append what comes back.
 /// </para>
 ///
 /// <para>
@@ -93,7 +91,7 @@ public static class RadioRanker
     /// Tie-break spread. Scores collide constantly (same artist, same genre, same era all land on
     /// the same number), and without this a station would be the same handful of tracks in id
     /// order forever. It is a stable hash of (seed, candidate) rather than a random number, so one
-    /// seed always yields the same station — across restarts, across the two clients, and in tests.
+    /// seed always yields the same station — across restarts and in tests.
     /// </summary>
     private const double JitterMax = 6;
 

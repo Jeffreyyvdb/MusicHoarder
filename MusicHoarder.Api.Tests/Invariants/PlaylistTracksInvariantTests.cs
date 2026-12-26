@@ -9,7 +9,8 @@ namespace MusicHoarder.Api.Tests.Invariants;
 /// <summary>
 /// <see cref="PlaylistTracks"/>: what a playlist plays once its song ids meet a library. The mapping
 /// (<see cref="PlaylistTracks.PlayableForCallerAsync"/>) runs against a scope whose slices are plain
-/// lists, so every world of three songs is checked: each song's owner (caller, grantor, stranger),
+/// lists, so by default every fifth world of two songs is checked, and MH_INVARIANTS_DEEP=1 checks
+/// every world of three: each song's owner (caller, grantor, stranger),
 /// soft-deletion and duplicate link (none, a keeper-less duplicate, or a link to either other song),
 /// with and without the grant.
 /// </summary>

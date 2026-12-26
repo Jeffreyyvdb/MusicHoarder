@@ -7,8 +7,6 @@ export type GrantScope = 'album' | 'artist' | 'library';
 export type FieldRowContext = {
   describedBy: string | undefined;
   invalid: true | undefined;
-  hintId: string;
-  errorId: string;
 };
 
 /** Joins non-empty element IDs into an `aria-describedby` value, or `undefined` when empty. */

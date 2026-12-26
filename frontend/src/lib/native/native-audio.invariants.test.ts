@@ -12,8 +12,7 @@ import type { PlayerSong } from '#lib/stores/player.svelte.ts';
  *  • each track the device moved on to is counted as a listen exactly once, in order;
  *  • nothing is loaded, played or paused on the device for a track it is already on.
  *
- * Sequences share one store, reset by `stop()` and a fresh pick; a sample is replayed on freshly
- * imported modules and must give identical traces.
+ * Sequences share one store, reset by `stop()` and a fresh pick.
  */
 
 vi.mock('$app/env', () => ({ browser: true }));
@@ -112,7 +111,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function run(b: Booted, seq: readonly DeviceEvent[]): Promise<string[]> {
+async function run(b: Booted, seq: readonly DeviceEvent[]): Promise<void> {
   device.calls.splice(0);
   b.player.stop();
   await flush();
@@ -128,7 +127,6 @@ async function run(b: Booted, seq: readonly DeviceEvent[]): Promise<string[]> {
   let ended = false;
   let lastReport: Record<string, unknown> | null = null;
   let storeIndex = 0;
-  const trace: string[] = [];
   const report = (index: number, st: 'playing' | 'paused', end: boolean) => {
     const seq = Math.max(0, ...device.calls.map((c) => Number(c.options.seq ?? 0)));
     const data = {
@@ -198,9 +196,7 @@ async function run(b: Booted, seq: readonly DeviceEvent[]): Promise<string[]> {
         `${where}: no ${m} for a track the device is on`
       ).toEqual([]);
     }
-    trace.push(`${at}:${b.player.isPlaying}:${b.reported.mock.calls.length}`);
   }
-  return trace;
 }
 
 describe('the store walking along the device trail', () => {

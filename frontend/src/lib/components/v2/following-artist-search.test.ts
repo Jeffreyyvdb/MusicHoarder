@@ -1,22 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, searchCatalogArtists, type CatalogArtist } from '#lib/api-client.ts';
-import { liveAnnouncer, type LivePoliteness } from '#lib/stores/live-announcer.svelte.ts';
+import type { LivePoliteness } from '#lib/stores/live-announcer.svelte.ts';
 import {
   classifyFollowingSearchError,
   createFollowingArtistSearchRunner,
   FOLLOWING_SEARCH_DEBOUNCE_MS,
   type FollowingArtistSearchError
 } from './following-artist-search.ts';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((_resolve, _reject) => {
-    resolve = _resolve;
-    reject = _reject;
-  });
-  return { promise, resolve, reject };
-}
 
 function makeArtist(id: string, name: string): CatalogArtist {
   return {
@@ -67,12 +57,10 @@ describe('classifyFollowingSearchError', () => {
 describe('createFollowingArtistSearchRunner', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    liveAnnouncer.reset();
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    liveAnnouncer.reset();
   });
 
   function setup(search: (q: string, signal: AbortSignal) => Promise<CatalogArtist[]>) {
@@ -94,10 +82,6 @@ describe('createFollowingArtistSearchRunner', () => {
       },
       onAnnounce: (message, politeness) => {
         announcements.push({ message, politeness });
-        liveAnnouncer.announce(message, {
-          politeness,
-          channel: 'following-artist-search'
-        });
       }
     });
 
@@ -133,8 +117,6 @@ describe('createFollowingArtistSearchRunner', () => {
       retryable: true
     });
     expect(harness.announcements).toEqual([{ message: 'Network down', politeness: 'assertive' }]);
-    expect(liveAnnouncer.assertiveMessage).toBe('Network down');
-    expect(liveAnnouncer.politeMessage).toBe('');
   });
 
   it('surfaces 503 provider_disabled as non-retryable with the server message and assertive announcement', async () => {
@@ -152,7 +134,6 @@ describe('createFollowingArtistSearchRunner', () => {
       retryable: false
     });
     expect(harness.announcements).toEqual([{ message: serverMessage, politeness: 'assertive' }]);
-    expect(liveAnnouncer.assertiveMessage).toBe(serverMessage);
   });
 
   it('re-executes on retry, clears stale searchError, and recovers with results', async () => {
@@ -183,8 +164,8 @@ describe('createFollowingArtistSearchRunner', () => {
   });
 
   it('aborts in-flight requests and ignores late rejections on rapid typing or short queries', async () => {
-    const first = deferred<CatalogArtist[]>();
-    const second = deferred<CatalogArtist[]>();
+    const first = Promise.withResolvers<CatalogArtist[]>();
+    const second = Promise.withResolvers<CatalogArtist[]>();
     const signals: AbortSignal[] = [];
 
     const search = vi.fn((q: string, signal: AbortSignal) => {
@@ -238,7 +219,5 @@ describe('createFollowingArtistSearchRunner', () => {
     expect(harness.announcements).toEqual([
       { message: 'No artist called “NoSuchArtistXYZ”.', politeness: 'polite' }
     ]);
-    expect(liveAnnouncer.politeMessage).toBe('No artist called “NoSuchArtistXYZ”.');
-    expect(liveAnnouncer.assertiveMessage).toBe('');
   });
 });

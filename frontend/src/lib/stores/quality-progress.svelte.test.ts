@@ -1,15 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { QualityProgress } from '#lib/api-client.ts';
+import { useFakeVisibility } from '#lib/testing/fake-visibility.ts';
 import { createQualityProgressStore, DISABLED_INTERVAL_MS } from './quality-progress.svelte.ts';
 
-type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
-
-let doc: FakeDocument;
-
-function setVisibility(state: 'visible' | 'hidden') {
-  doc.visibilityState = state;
-  doc.dispatchEvent(new Event('visibilitychange'));
-}
+const setVisibility = useFakeVisibility();
 
 function makeProgress(overrides: Partial<QualityProgress> = {}): QualityProgress {
   return {
@@ -20,17 +14,6 @@ function makeProgress(overrides: Partial<QualityProgress> = {}): QualityProgress
     ...overrides
   };
 }
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as const });
-  vi.stubGlobal('document', doc);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
 
 describe('createQualityProgressStore', () => {
   it('checks every 5 minutes while AI grading is off, and notices it switched on elsewhere', async () => {
@@ -43,8 +26,7 @@ describe('createQualityProgressStore', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(store.loaded).toBe(true);
-    expect(store.aiGradingEnabled).toBe(false);
+    expect(store.data?.aiGradingEnabled).toBe(false);
 
     await vi.advanceTimersByTimeAsync(DISABLED_INTERVAL_MS - 1_000);
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -53,7 +35,7 @@ describe('createQualityProgressStore', () => {
     fetcher.mockResolvedValue(makeProgress({ aiGradingEnabled: true }));
     await vi.advanceTimersByTimeAsync(1_000);
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(store.aiGradingEnabled).toBe(true);
+    expect(store.data?.aiGradingEnabled).toBe(true);
 
     // Unconfigured slows down too.
     fetcher.mockResolvedValue(makeProgress({ aiGradingConfigured: false }));

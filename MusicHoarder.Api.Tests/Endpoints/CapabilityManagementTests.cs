@@ -19,7 +19,6 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 public class CapabilityManagementTests
 {
     private static readonly Guid SecondAdminId = new("22222222-2222-2222-2222-222222222222");
-    private static readonly Guid ThirdAdminId = new("33333333-3333-3333-3333-333333333333");
 
     [Fact]
     public async Task Granting_a_capability_stores_it_and_echoes_the_effective_set()
@@ -147,28 +146,16 @@ public class CapabilityManagementTests
     [Fact]
     public async Task The_last_admin_cannot_be_demoted()
     {
-        // Seed a second admin, demote them, then try to demote... there is no one left to demote
-        // except the caller, so verify via a third account promoted and then demoted while the
-        // caller is the only other admin — the guard only fires when NO other admin would remain.
         var options = NewOptions();
-        await SeedUsers(options, secondAdmin: true);
+        await SeedUsers(options);
 
-        // Remove the caller's admin role directly, leaving SecondAdmin as the only admin, and have
-        // SecondAdmin be the one the (now sole) caller tries to demote.
-        await using (var edit = new MusicHoarderDbContext(options))
-        {
-            var caller = await edit.Users.SingleAsync(u => u.Id == TestUsers.OwnerId);
-            caller.Role = UserRole.Member;
-            await edit.SaveChangesAsync();
-        }
-
-        var result = await Invoke(options, SecondAdminId, ["TrackListening"]);
+        var result = await Invoke(options, TestUsers.OwnerId, ["TrackListening"], caller: SecondAdminId);
 
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(result));
         Assert.Equal("last_admin", ErrorOf(result));
 
         await using var verify = new MusicHoarderDbContext(options);
-        Assert.Equal(UserRole.Admin, (await verify.Users.SingleAsync(u => u.Id == SecondAdminId)).Role);
+        Assert.Equal(UserRole.Admin, (await verify.Users.SingleAsync(u => u.Id == TestUsers.OwnerId)).Role);
     }
 
     [Fact]
@@ -193,20 +180,7 @@ public class CapabilityManagementTests
         var options = NewOptions();
         await SeedUsers(options, secondAdmin: true, disableSecondAdmin: true);
 
-        await using (var edit = new MusicHoarderDbContext(options))
-        {
-            // Make the caller demotable by someone else: a third admin issues the request.
-            edit.Users.Add(User(ThirdAdminId, "third@test.local", UserRole.Admin));
-            await edit.SaveChangesAsync();
-        }
-
-        // Third admin demotes the caller; only the DISABLED second admin would remain besides
-        // the third — so this must succeed. Then the third demotes itself-equivalent target.
-        var demoteCaller = await Invoke(options, TestUsers.OwnerId, [], caller: ThirdAdminId);
-        Assert.Equal(StatusCodes.Status200OK, StatusOf(demoteCaller));
-
-        // Now only the third admin is active (second is disabled). Demoting it must be refused.
-        var result = await Invoke(options, ThirdAdminId, [], caller: TestUsers.OwnerId);
+        var result = await Invoke(options, TestUsers.OwnerId, ["TrackListening"], caller: SecondAdminId);
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(result));
         Assert.Equal("last_admin", ErrorOf(result));
     }

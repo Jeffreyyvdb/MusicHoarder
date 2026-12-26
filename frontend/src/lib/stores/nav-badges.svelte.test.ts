@@ -2,29 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The shell shows two numbers for the Inbox's name queues. It used to fetch the three reports
- * behind them and count the rows; it now asks the server for the two numbers. Only the api-client
- * and the songs store are faked; each test gets a fresh store.
+ * behind them and count the rows; it now asks the server for the two numbers. Only the overview
+ * calls and the songs store are faked; each test gets a fresh store.
  */
 
 const fetchInboxDecisionCounts = vi.fn();
-const fetchDuplicates = vi.fn();
-const fetchQualityOverview = vi.fn();
 const fetchInboxNameCounts = vi.fn();
-const fetchArtistDuplicates = vi.fn();
-const fetchAlbumDuplicates = vi.fn();
-const fetchSplitAlbums = vi.fn();
 vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
   fetchInboxDecisionCounts: () => fetchInboxDecisionCounts(),
   fetchInboxNameCounts: () => fetchInboxNameCounts()
-}));
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
-  fetchDuplicates: () => fetchDuplicates(),
-  fetchQualityOverview: () => fetchQualityOverview(),
-  fetchArtistDuplicates: () => fetchArtistDuplicates(),
-  fetchAlbumDuplicates: () => fetchAlbumDuplicates(),
-  fetchSplitAlbums: () => fetchSplitAlbums()
 }));
 const songsFake = vi.hoisted(() => ({
   songs: [] as unknown[],
@@ -39,16 +26,8 @@ beforeEach(() => {
   songsFake.enrichmentStatusCounts = {};
   // The store does nothing during server rendering; any window will do.
   vi.stubGlobal('window', {});
-  for (const mock of [
-    fetchInboxDecisionCounts,
-    fetchDuplicates,
-    fetchQualityOverview,
-    fetchInboxNameCounts,
-    fetchArtistDuplicates,
-    fetchAlbumDuplicates,
-    fetchSplitAlbums
-  ])
-    mock.mockReset();
+  fetchInboxDecisionCounts.mockReset();
+  fetchInboxNameCounts.mockReset();
 });
 
 afterEach(() => {
@@ -58,7 +37,7 @@ afterEach(() => {
 const freshStore = () => import('./nav-badges.svelte');
 
 describe('refreshInboxNameCounts', () => {
-  it('fills both name rows from one request, and never asks for a report', async () => {
+  it('fills both name rows from one request', async () => {
     fetchInboxNameCounts.mockResolvedValue({ artists: 6, albums: 825 });
     const store = await freshStore();
     expect(store.inboxCounts()).toMatchObject({ artists: null, albums: null });
@@ -67,9 +46,6 @@ describe('refreshInboxNameCounts', () => {
 
     expect(store.inboxCounts()).toMatchObject({ artists: 6, albums: 825 });
     expect(fetchInboxNameCounts).toHaveBeenCalledTimes(1);
-    expect(fetchArtistDuplicates).not.toHaveBeenCalled();
-    expect(fetchAlbumDuplicates).not.toHaveBeenCalled();
-    expect(fetchSplitAlbums).not.toHaveBeenCalled();
   });
 
   it('leaves the name rows out of the badge', async () => {
@@ -118,7 +94,7 @@ describe('refreshInboxNameCounts', () => {
 });
 
 describe('refreshInboxQueueCounts', () => {
-  it('fills both decision rows from one lightweight request, without fetching duplicates or quality overview', async () => {
+  it('fills both decision rows from one lightweight request', async () => {
     fetchInboxDecisionCounts.mockResolvedValue({ dupes: 4, ai: 9 });
     const store = await freshStore();
 
@@ -127,8 +103,6 @@ describe('refreshInboxQueueCounts', () => {
     expect(store.inboxCounts()).toMatchObject({ dupes: 4, ai: 9, total: 13 });
     expect(store.inboxBadgeCount()).toBe(13);
     expect(fetchInboxDecisionCounts).toHaveBeenCalledTimes(1);
-    expect(fetchDuplicates).not.toHaveBeenCalled();
-    expect(fetchQualityOverview).not.toHaveBeenCalled();
   });
 });
 

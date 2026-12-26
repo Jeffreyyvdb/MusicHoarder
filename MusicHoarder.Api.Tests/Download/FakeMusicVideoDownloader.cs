@@ -31,3 +31,10 @@ public sealed class FakeMusicVideoDownloader : IMusicVideoDownloader
 
     public string ResolveVideoDirectory() => "/downloads/videos";
 }
+
+internal sealed class InstantProbe : IMusicVideoProbe
+{
+    public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct) =>
+        Task.FromResult(new MusicVideoProbeResult(videoIdOrUrl, $"probed {videoIdOrUrl}", "Channel", 200,
+            MusicVideoMotion.RealVideo, 50_000_000, false, null));
+}

@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.AppleMusic;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
@@ -14,7 +13,7 @@ public class AppleMusicEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_StrongMatch_ReturnsMatched()
     {
-        var track = new AppleMusicCatalogTrack("12345", "Lucid Dreams", "Juice WRLD", "Goodbye & Good Riddance", 2018, 6, 239_000, null);
+        var track = new AppleMusicCatalogTrack("12345", "Lucid Dreams", "Juice WRLD", "Goodbye & Good Riddance", 2018, 6, 239_000);
         var catalog = new StubAppleCatalog { OnSearch = _ => [track] };
         var provider = CreateProvider(catalog);
         var song = Song(artist: "Juice WRLD", title: "Lucid Dreams", durationSec: 239);
@@ -34,7 +33,7 @@ public class AppleMusicEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_DurationMismatch_BlocksMatched_GoesNeedsReview()
     {
-        var track = new AppleMusicCatalogTrack("12345", "Lucid Dreams", "Juice WRLD", "Album", 2018, 1, 60_000, null);
+        var track = new AppleMusicCatalogTrack("12345", "Lucid Dreams", "Juice WRLD", "Album", 2018, 1, 60_000);
         var catalog = new StubAppleCatalog { OnSearch = _ => [track] };
         var provider = CreateProvider(catalog);
         var song = Song(artist: "Juice WRLD", title: "Lucid Dreams", durationSec: 239);
@@ -49,7 +48,7 @@ public class AppleMusicEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_SymbolOnlyArtist_WrongCandidate_NotCleanMatch()
     {
-        var track = new AppleMusicCatalogTrack("wrong-id", "FIELD TRIP", "RAREKID", "FIELD TRIP", 2024, 1, 318_000, null);
+        var track = new AppleMusicCatalogTrack("wrong-id", "FIELD TRIP", "RAREKID", "FIELD TRIP", 2024, 1, 318_000);
         var catalog = new StubAppleCatalog { OnSearch = _ => [track] };
         var provider = CreateProvider(catalog);
         var song = Song(artist: "¥$", title: "Field Trip", durationSec: 318);
@@ -70,7 +69,7 @@ public class AppleMusicEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_UntaggedFile_DerivesQueryFromPath_Matches()
     {
-        var track = new AppleMusicCatalogTrack("12345", "Lucid Dreams", "Juice WRLD", "Goodbye & Good Riddance", 2018, 5, 239_000, null);
+        var track = new AppleMusicCatalogTrack("12345", "Lucid Dreams", "Juice WRLD", "Goodbye & Good Riddance", 2018, 5, 239_000);
         string? seenQuery = null;
         var catalog = new StubAppleCatalog { OnSearch = q => { seenQuery = q; return [track]; } };
         var provider = CreateProvider(catalog);
@@ -191,7 +190,7 @@ public class AppleMusicEnrichmentProviderTests
         // An unreleased album: iTunes answers the album search with something else entirely. That
         // must not be scored as the album, and the miss is remembered so the album's other tracks
         // don't search for it again.
-        var track = new AppleMusicCatalogTrack("9", "Father Stretch My Hands, Pt. 1", "Kanye West", "The Life of Pablo", 2016, 2, 135_000, null);
+        var track = new AppleMusicCatalogTrack("9", "Father Stretch My Hands, Pt. 1", "Kanye West", "The Life of Pablo", 2016, 2, 135_000);
         var catalog = new StubAppleCatalog
         {
             OnAlbumSearch = (_, _) => [new AppleAlbumCandidate("1065946325", "Baby Lullaby: Relaxing Piano Lullabies", "Baby Lullaby Academy")],
@@ -228,7 +227,7 @@ public class AppleMusicEnrichmentProviderTests
     [Fact]
     public async Task TryEnrichAsync_TrackTheAlbumDoesNotHold_FallsBackToTheTrackSearch()
     {
-        var single = new AppleMusicCatalogTrack("55", "Righteous", "Juice WRLD", "Righteous - Single", 2020, 1, 241_000, null);
+        var single = new AppleMusicCatalogTrack("55", "Righteous", "Juice WRLD", "Righteous - Single", 2020, 1, 241_000);
         var catalog = GoodbyeCatalog(onSearch: _ => [single]);
         var provider = CreateProvider(catalog);
 
@@ -246,7 +245,7 @@ public class AppleMusicEnrichmentProviderTests
         // clean match, so the track is searched too, and the better candidate wins.
         var shortCut = new AppleAlbumDetail("1440", "Goodbye & Good Riddance", "Juice WRLD", 2018, null,
             [new AppleAlbumTrackItem(1, 6, "Lucid Dreams", 120_000, "102")]);
-        var full = new AppleMusicCatalogTrack("12345", "Lucid Dreams", "Juice WRLD", "Goodbye & Good Riddance", 2018, 6, 239_000, null);
+        var full = new AppleMusicCatalogTrack("12345", "Lucid Dreams", "Juice WRLD", "Goodbye & Good Riddance", 2018, 6, 239_000);
         var catalog = new StubAppleCatalog
         {
             OnAlbumSearch = (_, _) => [new AppleAlbumCandidate("1440", "Goodbye & Good Riddance", "Juice WRLD")],
@@ -286,10 +285,9 @@ public class AppleMusicEnrichmentProviderTests
         Assert.Equal(0, catalog.SearchCalls);
     }
 
-    private static AppleMusicEnrichmentProvider CreateProvider(
-        IAppleMusicCatalogService catalog, IOptions<MusicEnricherOptions>? opts = null)
+    private static AppleMusicEnrichmentProvider CreateProvider(IAppleMusicCatalogService catalog)
     {
-        opts ??= Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
+        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
         var albumIndex = new AppleMusicAlbumIndex(
             catalog, new MemoryCache(new MemoryCacheOptions()), opts, NullLogger<AppleMusicAlbumIndex>.Instance);
         return new AppleMusicEnrichmentProvider(catalog, albumIndex, opts, NullLogger<AppleMusicEnrichmentProvider>.Instance);

@@ -2,26 +2,18 @@
   import type { Snippet } from 'svelte';
   import { formatDuration } from '#lib/formatters.ts';
   import type { ShareAudioController } from './share-audio-controller.svelte.ts';
+  import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
   import ShareVolumeControl from './ShareVolumeControl.svelte';
-
-  export interface ShareQueuePreviewEntry {
-    id: number;
-    title: string;
-    artist: string;
-    durationSeconds?: number | null;
-    onSelect: () => void;
-  }
 
   type Props = {
     controller: ShareAudioController;
-    wide: boolean;
     trackTitle: string;
     isCurrentlyLoaded: boolean;
     isCurrentlyPlaying: boolean;
     durationSeconds?: number | null;
     metaLine?: string;
     showQueuePreview?: boolean;
-    queuePreview?: readonly ShareQueuePreviewEntry[];
+    queuePreview?: readonly QueuePreviewEntry[];
     volumeClass: string;
     art: Snippet;
     titleBlock: Snippet;
@@ -30,7 +22,6 @@
 
   const {
     controller,
-    wide,
     trackTitle,
     isCurrentlyLoaded,
     isCurrentlyPlaying,
@@ -49,7 +40,6 @@
       ? formatDuration(controller.currentTime)
       : '0:00'
   );
-  const upcoming = $derived(queuePreview.slice(0, wide ? 5 : 3));
 </script>
 
 <section data-mh-console aria-label="MH-1 Player">
@@ -82,7 +72,7 @@
         <li aria-current="true">
           <span>01</span><span>{trackTitle}</span><span>{formatDuration(durationSeconds)}</span>
         </li>
-        {#each upcoming as entry, index (`${entry.id}:${index}`)}
+        {#each queuePreview as entry, index (`${entry.id}:${index}`)}
           <li>
             <button
               type="button"

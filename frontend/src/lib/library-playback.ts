@@ -59,7 +59,7 @@ function songMatchesArtist(song: ApiSong, keyLower: string, labelLower: string):
  * - playlists: `playlist:<id>`
  * - pinned collections, Spotify Liked, and artists: `library`
  */
-export function shuffleScopeForLibraryItem(item: LibraryFeedItem): ShuffleScope {
+function shuffleScopeForLibraryItem(item: LibraryFeedItem): ShuffleScope {
   switch (item.kind) {
     case 'album':
       return shuffleScopes.album(item.album.key);

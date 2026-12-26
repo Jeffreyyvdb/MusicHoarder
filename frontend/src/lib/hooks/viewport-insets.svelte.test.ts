@@ -1,37 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installBottomInsetTracker } from './viewport-insets.svelte';
 
-/**
- * The tracker exists for browser bottom chrome (Chrome Android's address bar). Installed as a
- * home-screen app there is none, so it must publish nothing and leave `env(safe-area-inset-bottom)`
- * in charge — whatever the visual viewport happens to report. These pin that the browser-tab path
- * still measures and that both installed-app signals make it a no-op.
- */
-function stubBrowser({
-  innerHeight,
-  visualHeight,
-  offsetTop = 0,
-  standaloneMedia = false,
-  iosStandalone
-}: {
-  innerHeight: number;
-  visualHeight: number;
-  offsetTop?: number;
-  standaloneMedia?: boolean;
-  iosStandalone?: boolean;
-}) {
-  const vv = Object.assign(new EventTarget(), { height: visualHeight, offsetTop });
+/** The tracker exists for browser bottom chrome (Chrome Android's address bar). */
+function stubBrowser({ innerHeight, visualHeight }: { innerHeight: number; visualHeight: number }) {
+  const vv = Object.assign(new EventTarget(), { height: visualHeight, offsetTop: 0 });
   const setProperty = vi.fn();
   const removeProperty = vi.fn();
-  const matchMedia = vi.fn((query: string) => ({
-    matches: standaloneMedia && query.includes('display-mode'),
-    media: query
-  }));
-  const win = Object.assign(new EventTarget(), { innerHeight, visualViewport: vv, matchMedia });
+  const win = Object.assign(new EventTarget(), { innerHeight, visualViewport: vv });
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', { documentElement: { style: { setProperty, removeProperty } } });
-  vi.stubGlobal('navigator', iosStandalone === undefined ? {} : { standalone: iosStandalone });
-  return { vv, win, setProperty, removeProperty, matchMedia };
+  vi.stubGlobal('navigator', {});
+  return { vv, win, setProperty, removeProperty };
 }
 
 afterEach(() => vi.unstubAllGlobals());

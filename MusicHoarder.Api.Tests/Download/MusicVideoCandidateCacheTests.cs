@@ -17,12 +17,6 @@ public class MusicVideoCandidateCacheTests
     private static readonly Guid Admin = WellKnownUsers.OwnerId;
     private static readonly Guid Member = new("11111111-2222-3333-4444-555555555555");
 
-    private sealed class Clock(DateTime now) : TimeProvider
-    {
-        public DateTime Now { get; set; } = now;
-        public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
-    }
-
     private sealed class FakeProbe : IMusicVideoProbe
     {
         public List<string> Calls { get; } = [];
@@ -36,11 +30,11 @@ public class MusicVideoCandidateCacheTests
     }
 
     private static MusicVideoProbeResult Measured(string id, MusicVideoMotion motion) =>
-        new(id, $"probed {id}", "Channel", 200, motion, 50_000_000, 30, 40, false, "https://i.ytimg.com/x.jpg");
+        new(id, $"probed {id}", "Channel", 200, motion, 50_000_000, false, "https://i.ytimg.com/x.jpg");
 
     private static readonly DateTime Now = new(2026, 11, 14, 12, 0, 0, DateTimeKind.Utc);
 
-    private readonly Clock _clock = new(Now);
+    private readonly ManualTimeProvider _clock = new(Now);
     private readonly FakeMusicVideoDownloader _downloader = new()
     {
         OnSuggest = _ =>
@@ -83,10 +77,6 @@ public class MusicVideoCandidateCacheTests
             items.Add(item);
         return items;
     }
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static async Task SeedUsersAsync(MusicHoarderDbContext db, bool withAVideo = true)
     {
@@ -202,11 +192,11 @@ public class MusicVideoCandidateCacheTests
         var next = (await db.SongVideoCandidateSets.SingleAsync()).NextSearchAtUtc;
         Assert.Equal(Now.AddDays(180), next); // an older song with a confident pick
 
-        _clock.Now = Now.AddDays(179);
+        _clock.Advance(TimeSpan.FromDays(179));
         Assert.Equal(0, await Prefetch(db).RunAsync(default));
         Assert.Single(_downloader.SuggestCalls);
 
-        _clock.Now = Now.AddDays(180);
+        _clock.Advance(TimeSpan.FromDays(1));
         Assert.Equal(1, await Prefetch(db).RunAsync(default));
         Assert.Equal(2, _downloader.SuggestCalls.Count);
     }
@@ -311,7 +301,7 @@ public class MusicVideoCandidateCacheTests
         await db.SaveChangesAsync();
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
-        _clock.Now = Now.AddDays(_options.MusicVideoCandidateCacheDays + 1);
+        _clock.Advance(TimeSpan.FromDays(_options.MusicVideoCandidateCacheDays + 1));
         Assert.Null(await Cache().GetAsync(db, song, default));
     }
 
@@ -332,7 +322,7 @@ public class MusicVideoCandidateCacheTests
         await Prefetch(db).RunAsync(default);
         Assert.Single(_downloader.SuggestCalls);
 
-        _clock.Now = Now.AddDays(1).AddMinutes(1);
+        _clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
         await Prefetch(db).RunAsync(default);
         Assert.Equal(2, _downloader.SuggestCalls.Count);
     }
@@ -355,7 +345,7 @@ public class MusicVideoCandidateCacheTests
             Assert.Equal(0, await Prefetch(db).RunAsync(default));
 
         _downloader.OnSuggest = answers;
-        _clock.Now = Now.AddDays(1).AddMinutes(1);
+        _clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
         await using (var db = BackgroundScope())
             Assert.Equal(1, await Prefetch(db).RunAsync(default));
 
@@ -414,7 +404,7 @@ public class MusicVideoCandidateCacheTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
         _probe.OnProbe = id => new MusicVideoProbeResult(
-            id, "", "", null, MusicVideoMotion.Unknown, null, null, null, false, null, Error: "timed out");
+            id, "", "", null, MusicVideoMotion.Unknown, null, false, null, Error: "timed out");
 
         await Cache().SearchAsync(db, song, null, probeTop: true, default);
 
@@ -626,7 +616,7 @@ public class MusicVideoCandidateCacheTests
         Assert.Equal(Now.AddDays(days), (await db.SongVideoCandidateSets.AsNoTracking().SingleAsync()).NextSearchAtUtc);
         Assert.Empty(Queued());
 
-        _clock.Now = Now.AddDays(days);
+        _clock.Advance(TimeSpan.FromDays(days));
         _probe.OnProbe = null;
         await Prefetch(db).RunAsync(default);
         Assert.Equal([1], Queued().Select(w => w.SongId));
@@ -703,14 +693,14 @@ public class MusicVideoCandidateCacheTests
         await db.SaveChangesAsync();
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
-        _clock.Now = Now.AddDays(8);
+        _clock.Advance(TimeSpan.FromDays(8));
         _downloader.OnSuggest = _ => [];
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
         var set = await db.SongVideoCandidateSets.AsNoTracking().SingleAsync();
         Assert.Null(set.Error);
         Assert.Equal(1, set.EmptySearches);
-        Assert.Equal(_clock.Now.AddDays(1), set.NextSearchAtUtc);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime.AddDays(1), set.NextSearchAtUtc);
         Assert.Equal(4, (await Cache().GetAsync(db, song, default))!.Candidates.Count);
     }
     [Fact]
@@ -843,26 +833,17 @@ public class MusicVideoCandidateCacheTests
         DateTime acquired,
         string? sourcePath = null,
         SongAcquisitionIntent intent = SongAcquisitionIntent.Explicit,
-        DateTime? likedAt = null) => new()
-        {
-            Id = id,
-            OwnerUserId = Admin,
-            SourcePath = sourcePath ?? $"/src/{id}.opus",
-            DestinationPath = $"/dst/Artist/Album/{id}.opus",
-            LibraryBuildStatus = LibraryBuildStatus.Done,
-            FileName = $"{id}.opus",
-            Extension = ".opus",
-            FileSizeBytes = 1,
-            LastModifiedUtc = Now,
-            IndexedAtUtc = acquired,
-            AcquiredAtUtc = acquired,
-            EnrichmentStatus = EnrichmentStatus.Matched,
-            AcquisitionIntent = intent,
-            LikedAtUtc = likedAt,
-            Artist = "Artist",
-            Title = $"Title {id}",
-            DurationSeconds = 200,
-        };
+        DateTime? likedAt = null)
+    {
+        var song = Song(id, acquired: acquired);
+        song.SourcePath = sourcePath ?? $"/src/{id}.opus";
+        song.DestinationPath = $"/dst/Artist/Album/{id}.opus";
+        song.LibraryBuildStatus = LibraryBuildStatus.Done;
+        song.IndexedAtUtc = acquired;
+        song.AcquisitionIntent = intent;
+        song.LikedAtUtc = likedAt;
+        return song;
+    }
 
     private static SongVideoCandidateSet StoredConfidentSet(
         SongMetadata song, DateTime searchedAt, DateTime nextSearchAt, long estimatedBytes = 50_000_000) => new()
@@ -1295,7 +1276,7 @@ public class MusicVideoCandidateCacheTests
 
         _settings.AutoDownloadMusicVideos = true;
 
-        // Pass 1: neither is confident yet; both NoClip verdicts are remembered in the shared memo.
+        // Pass 1: neither is confident yet; both verdicts (Unmeasured and NoClip) are remembered in the shared memo.
         Assert.Equal(0, await Prefetch(db).RunAsync(default));
         Assert.Empty(Queued());
 

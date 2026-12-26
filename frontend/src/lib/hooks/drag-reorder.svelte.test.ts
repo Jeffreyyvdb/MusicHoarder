@@ -23,14 +23,7 @@ function createFakeScroller(opts: FakeScrollerOptions = {}) {
     },
     getBoundingClientRect: () => ({
       top,
-      bottom,
-      left: 0,
-      right: 320,
-      width: 320,
-      height: bottom - top,
-      x: 0,
-      y: top,
-      toJSON: () => ({})
+      bottom
     })
   };
 
@@ -107,7 +100,6 @@ function createFakeRaf() {
   vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame);
 
   return {
-    requestAnimationFrame,
     cancelAnimationFrame,
     pendingCount: () => callbacks.size,
     flushOne() {
@@ -307,9 +299,7 @@ describe('createDragReorder', () => {
     const onCommit = vi.fn();
     const reorder = createDragReorder({
       getScroller: () => scroller,
-      onCommit,
-      edgeZone: 50,
-      edgeSpeed: 10
+      onCommit
     });
     const { handle } = createFakeHandle({ rowHeight: 20 });
 
@@ -319,7 +309,7 @@ describe('createDragReorder', () => {
       { start: 0, end: 10 }
     );
 
-    // Move inside bottom edge zone (clientY 360 > 400 - 50 = 350).
+    // Move inside bottom edge zone (clientY 360 > 400 - 56 = 344).
     reorder.move(createPointerEvent({ type: 'pointermove', pointerId: 5, clientY: 360 }).event);
     expect(raf.pendingCount()).toBe(1);
 
@@ -344,7 +334,7 @@ describe('createDragReorder', () => {
     expect(scroller.scrollTop).toBe(70);
     expect(raf.pendingCount()).toBe(0);
 
-    // Move into top edge zone (clientY 120 < 100 + 50 = 150) to scroll back up.
+    // Move into top edge zone (clientY 120 < 100 + 56 = 156) to scroll back up.
     reorder.move(createPointerEvent({ type: 'pointermove', pointerId: 5, clientY: 120 }).event);
     expect(raf.pendingCount()).toBe(1);
     expect(raf.flushOne()).toBe(true);

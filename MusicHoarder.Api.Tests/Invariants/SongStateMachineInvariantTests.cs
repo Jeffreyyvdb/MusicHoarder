@@ -7,8 +7,15 @@ namespace MusicHoarder.Api.Tests.Invariants;
 
 /// <summary>
 /// Explicit-state model check of <see cref="SongMetadata"/>'s status fields. Breadth-first from a
-/// freshly indexed row over every public lifecycle mutator (plus the two direct writes production
-/// makes: linking an asset and adding a provider attempt), deduplicating on an abstraction of the
+/// freshly indexed row over the listed mutators (plus the two direct writes production
+/// makes: linking an asset and adding a provider attempt). Left out: MarkFingerprintFailed,
+/// ClearFingerprintFailure, SetLiked, MarkLikeSynced, RecordEnrichmentAttempt, CaptureOriginalMetadata,
+/// RestoreOriginalMetadata, ApplyCanonicalCorrection, ApplyIdentityCorrection, YieldDestinationPath,
+/// ResetLibraryBuildAfterReview, RequeueForLyricsRetag, ClearSourceRelease, SetOfficialLyricsText,
+/// RecordLyricsAttempt, TryApplyLyricsUpgrade, ResetLyrics, MarkTranscriptionFailed, ResetLyricsSyncCheck,
+/// ApplyLyricsSyncVerdict, RevertLyricsSyncOffset, RecordLyricsSyncProbeAttempt,
+/// ApplyLyricsTranslationResult, MarkLyricsTranslationFailed, ResetLyricsTranslation and
+/// RefreshNormalizedAlbumKeys. Deduplicating on an abstraction of the
 /// status-bearing fields, until no new abstract state appears. Every reachable state is checked
 /// against the predicates consumers read, and every transition against the lifecycle rules.
 /// </summary>
@@ -153,10 +160,6 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
     {
         if (s.IsBuilt && s.LibraryBuildStatus != LibraryBuildStatus.Done)
             yield return "IsBuilt without Done";
-        if (s.IsReadyForBuild && (s.IsDeleted || s.IsDuplicate || s.EnrichmentStatus != EnrichmentStatus.Matched || s.LibraryBuildStatus == LibraryBuildStatus.Done))
-            yield return "IsReadyForBuild on a deleted/duplicate/unmatched/done row";
-        if (s.IsReadyForEnrichment && (s.IsDeleted || s.EnrichmentStatus != EnrichmentStatus.Pending))
-            yield return "IsReadyForEnrichment off Pending";
         if (s.IsReadyForLyricsFetch && (s.LyricsStatus != LyricsStatus.NotFetched || s.EnrichmentStatus is not (EnrichmentStatus.Matched or EnrichmentStatus.NeedsReview)))
             yield return "IsReadyForLyricsFetch off NotFetched or before a match";
         foreach (var text in new[] { s.SyncedLyrics, s.PlainLyrics, s.TranscribedSyncedLyrics, s.TranscribedPlainLyrics })
@@ -171,7 +174,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
     private static IEnumerable<string> DoneButNotBuilt(SongMetadata s)
     {
         if (s.LibraryBuildStatus == LibraryBuildStatus.Done && !s.IsBuilt)
-            yield return "Done but neither a destination copy nor an asset (invisible, and IsReadyForBuild skips Done)";
+            yield return "Done but neither a destination copy nor an asset (invisible, and LibraryBuildQuery skips Done)";
     }
 
     private static IEnumerable<string> InstrumentalCarriesWords(SongMetadata s)
@@ -231,7 +234,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
             yield return "heal stamp set by something other than the heal";
     }
 
-    private sealed record Exploration(int States, int Transitions, int Depth, List<string> Violations, List<string> Witnesses);
+    private sealed record Exploration(int States, int Transitions, int Depth, List<string> Violations);
 
     private static Exploration Explore(
         Machine machine,
@@ -281,7 +284,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
         }
 
         Assert.True(frontier.Count == 0, $"the {machine.Name} state space saturates within {maxDepth} steps");
-        return new Exploration(seen.Count, transitions, depth, violations, []);
+        return new Exploration(seen.Count, transitions, depth, violations);
     }
 
     [Fact]
@@ -319,7 +322,6 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
         hosted.ApplySourceUpgrade("/src/b.flac", 1, "b.flac", ".flac", DateTime.UtcNow, null, "fp2", null, null);
         Assert.Equal(LibraryBuildStatus.Done, hosted.LibraryBuildStatus);
         Assert.False(hosted.IsBuilt);
-        Assert.False(hosted.IsReadyForBuild);
 
         var linkless = Fresh();
         linkless.MarkBuiltInPlace();
@@ -332,7 +334,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
             "without the two unguarded entry points Done always means built:\n" + string.Join("\n", guarded.Violations.Take(5)));
     }
 
-    [Fact(Skip = "counterexample: ApplyLyricsSyncOffset writes SyncedLyrics on an LRCLIB-instrumental row; its one caller (LyricsTimingCheckService.ApplyProbeResult) shifts the existing SyncedLyrics and skips when ShiftLrc(null) returns null (see the pinned test)")]
+    [Fact(Skip = "counterexample: ApplyLyricsSyncOffset writes SyncedLyrics on an LRCLIB-instrumental row; its one caller (LyricsTimingCheckService.ApplyProbeResult) shifts the existing SyncedLyrics (see the pinned test)")]
     public void An_instrumental_row_never_carries_official_words()
     {
         var result = Explore(Lyrics, InstrumentalCarriesWords, checkTransitions: false);

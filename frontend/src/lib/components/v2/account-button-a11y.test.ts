@@ -2,7 +2,6 @@ import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
-let mobileFlag = false;
 let boundTriggerRef: HTMLElement | null = null;
 const captured: {
   changeServerDialogs?: unknown;
@@ -10,9 +9,6 @@ const captured: {
   alertDialogClose?: (event: Event) => void;
 } = {};
 
-vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/state', () => ({
   page: {
     data: {
@@ -31,9 +27,7 @@ vi.mock('$app/state', () => ({
 
 vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
   IsMobile: class {
-    get current() {
-      return mobileFlag;
-    }
+    current = false;
   }
 }));
 
@@ -82,30 +76,6 @@ vi.mock('#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte', () => ({
     props?.trigger?.(renderer, { props: {} });
   }
 }));
-
-vi.mock('#lib/components/ui/bottom-sheet/index.ts', () => {
-  const PassThrough = (renderer: unknown, props?: { children?: (r: unknown) => void }) => {
-    props?.children?.(renderer);
-  };
-  return { Root: PassThrough, Action: PassThrough };
-});
-
-vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => {
-  const PassThrough = (renderer: unknown, props?: { children?: (r: unknown) => void }) => {
-    props?.children?.(renderer);
-  };
-  return {
-    Root: PassThrough,
-    Trigger: (
-      renderer: unknown,
-      props?: { ref?: HTMLElement | null; children?: (r: unknown) => void }
-    ) => {
-      if (props && props.ref !== boundTriggerRef) props.ref = boundTriggerRef;
-      props?.children?.(renderer);
-    },
-    Content: PassThrough
-  };
-});
 
 vi.mock('#lib/components/ui/dialog/index.ts', () => {
   const PassThrough = (renderer: unknown, props?: { children?: (r: unknown) => void }) => {
@@ -185,10 +155,6 @@ function makeFakeTrigger(isConnected: boolean) {
 }
 
 beforeEach(() => {
-  mobileFlag = false;
-  boundTriggerRef = null;
-  captured.dialogClose = undefined;
-  captured.alertDialogClose = undefined;
   liveAnnouncer.reset();
 });
 

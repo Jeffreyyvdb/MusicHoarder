@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  MARKDOWN_PATHS,
-  canonicalizePath,
-  isMarkdownUrl,
-  markdownFor,
-  markdownSiblingPath
-} from './site-markdown';
+import { prosePages } from './prose-pages';
+import { canonicalizePath, isMarkdownUrl, markdownFor, markdownSiblingPath } from './site-markdown';
 
 const SITE = 'https://musichoarder.app';
 
@@ -34,7 +29,7 @@ describe('isMarkdownUrl', () => {
 
 describe('markdownFor', () => {
   it('serves a body for every negotiable path, by canonical and .md URL alike', () => {
-    for (const path of MARKDOWN_PATHS) {
+    for (const path of ['/', ...prosePages.map((page) => page.path)]) {
       expect(markdownFor(path, SITE), path).toBeTruthy();
       expect(markdownFor(markdownSiblingPath(path), SITE), path).toBe(markdownFor(path, SITE));
     }

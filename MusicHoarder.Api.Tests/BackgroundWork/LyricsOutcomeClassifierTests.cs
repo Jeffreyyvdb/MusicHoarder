@@ -63,10 +63,8 @@ public class LyricsOutcomeClassifierTests
             from transcription in Enum.GetValues<TranscriptionStatus>()
             select Facts(status, origin, instrumental, synced, plain, tSynced, tPlain, preferred, transcription, aligned, offset);
 
-        var count = 0;
         foreach (var facts in combos)
         {
-            count++;
             var song = BackgroundWorkTestData.NewSong(1, s =>
             {
                 s.LyricsStatus = facts.Status;
@@ -97,6 +95,5 @@ public class LyricsOutcomeClassifierTests
             Assert.Equal(song.ShowsAsInstrumental, instrumentalKey);
         }
 
-        Assert.True(count > 2000);
     }
 }

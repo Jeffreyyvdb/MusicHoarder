@@ -20,8 +20,6 @@ export type PlaylistTrackViewResult = {
   songs: ApiSong[];
   /** True when the user has typed any non-whitespace search query. */
   isFiltered: boolean;
-  /** True when Custom order is active. */
-  isCustomOrder: boolean;
   /** Reordering (drag, keyboard, Added here divider) is only valid in unfiltered Custom order. */
   canReorder: boolean;
 };
@@ -89,7 +87,6 @@ export function applyPlaylistTrackView(
   return {
     songs: sorted,
     isFiltered,
-    isCustomOrder,
     canReorder: !isFiltered && isCustomOrder
   };
 }

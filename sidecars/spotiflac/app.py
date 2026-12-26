@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import functools
 import logging
 import os
 import re
@@ -77,9 +78,6 @@ _URL_REDACT_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 # in worker threads, each with its own event loop whose tasks inherit the thread's context.
 _sent_isrc: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar("sent_isrc", default=None)
 
-_module_hooks_lock = threading.Lock()
-_isrc_hook_installed = False
-
 # Serializes ExtensionManager syncs so concurrent requests never race extracting extension archives.
 _ext_sync_lock = threading.Lock()
 _ext_last_sync_at: float = 0.0
@@ -106,8 +104,6 @@ _TRACK_NOT_AVAILABLE_PREFIX_RE = re.compile(r"^\s*track\s+not\s+available\s*:\s*
 # Mornye's core/http.py converts EVERY HTTP 404 (including a dead relay or mirror URL) into
 # TrackNotFoundError(provider, str(resp.url)), formatted as "Track not found for: https://...".
 # Treat raw URL 404s as upstream/relay failures, never as confirmed catalog misses.
-_URL_404_RE = re.compile(r"\btrack\s+not\s+found\s+for\s*:\s*https?://", re.IGNORECASE)
-
 # Any of these patterns in a provider failure means an upstream outage, auth/session failure, network
 # fault, rate limit, or broken configuration — NEVER a confirmed absence of the track.
 # Patterns are anchored to transport/protocol terms so song titles like "500 Miles" don't false-match.
@@ -226,7 +222,6 @@ class AcquireRequest(BaseModel):
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    _apply_registry_env()
     try:
         await asyncio.wait_for(
             run_in_threadpool(_ensure_extensions_synced, True),
@@ -245,19 +240,11 @@ def _redact_urls(text: str) -> str:
     return _URL_REDACT_RE.sub("[url]", text or "")
 
 
-def _configured_registries() -> list[str]:
-    """Extension registry URLs to sync from (SPOTIFLAC_REGISTRIES -> MORNYE_REGISTRIES -> default)."""
+def _apply_registry_env() -> None:
+    """Ensure MORNYE_REGISTRIES is populated so mornye's ExtensionManager and utilities find the registry."""
     raw = os.environ.get("SPOTIFLAC_REGISTRIES") or os.environ.get("MORNYE_REGISTRIES") or DEFAULT_REGISTRY_URL
     urls = [u.strip() for u in raw.split(",") if u.strip()]
-    return urls or [DEFAULT_REGISTRY_URL]
-
-
-def _apply_registry_env() -> list[str]:
-    """Ensure MORNYE_REGISTRIES is populated so mornye's ExtensionManager and utilities find the registry."""
-    registries = _configured_registries()
-    if os.environ.get("SPOTIFLAC_REGISTRIES") or not os.environ.get("MORNYE_REGISTRIES"):
-        os.environ["MORNYE_REGISTRIES"] = ",".join(registries)
-    return registries
+    os.environ["MORNYE_REGISTRIES"] = ",".join(urls or [DEFAULT_REGISTRY_URL])
 
 
 def _normalize_service_name(name: str) -> str:
@@ -506,23 +493,22 @@ async def _health_snapshot() -> _HealthSnapshot:
             snapshot = await asyncio.wait_for(_probe_providers(), timeout=_PROBE_DEADLINE_S)
         except TimeoutError:
             logger.warning("health probe exceeded overall deadline of %.1fs", _PROBE_DEADLINE_S)
-            snapshot = _HealthSnapshot(
-                probed_at=time.monotonic(),
-                providers=[],
-                unhealthy_providers={svc: "timeout" for svc in DEFAULT_SERVICES},
-                error="health probe timed out",
-            )
+            snapshot = _all_unhealthy("timeout", "health probe timed out")
         except Exception:
             logger.warning("health probe failed unexpectedly", exc_info=True)
-            snapshot = _HealthSnapshot(
-                probed_at=time.monotonic(),
-                providers=[],
-                unhealthy_providers={svc: "unavailable" for svc in DEFAULT_SERVICES},
-                error="health probe failed",
-            )
+            snapshot = _all_unhealthy("unavailable", "health probe failed")
 
         _probe_cache = snapshot
         return snapshot
+
+
+def _all_unhealthy(reason: str, error: str) -> _HealthSnapshot:
+    return _HealthSnapshot(
+        probed_at=time.monotonic(),
+        providers=[],
+        unhealthy_providers={svc: reason for svc in DEFAULT_SERVICES},
+        error=error,
+    )
 
 
 def _cached_health() -> _HealthSnapshot | None:
@@ -538,12 +524,7 @@ async def _probe_providers() -> _HealthSnapshot:
     deadline = time.monotonic() + _PROBE_DEADLINE_S
 
     if shutil.which("node") is None:
-        return _HealthSnapshot(
-            probed_at=time.monotonic(),
-            providers=[],
-            unhealthy_providers={svc: "node runtime missing" for svc in DEFAULT_SERVICES},
-            error="node runtime not available",
-        )
+        return _all_unhealthy("node runtime missing", "node runtime not available")
 
     utilities_ok, installed_map = await run_in_threadpool(_installed_service_extensions)
     # Sync if anything required is missing, or periodically once the sync TTL has elapsed.
@@ -560,21 +541,11 @@ async def _probe_providers() -> _HealthSnapshot:
         utilities_ok, installed_map = await run_in_threadpool(_installed_service_extensions)
 
     if not utilities_ok:
-        return _HealthSnapshot(
-            probed_at=time.monotonic(),
-            providers=[],
-            unhealthy_providers={svc: "utilities extension not installed" for svc in DEFAULT_SERVICES},
-            error="utilities extension not installed",
-        )
+        return _all_unhealthy("utilities extension not installed", "utilities extension not installed")
 
     installed_services = [svc for svc in DEFAULT_SERVICES if svc in installed_map]
     if not installed_services:
-        return _HealthSnapshot(
-            probed_at=time.monotonic(),
-            providers=[],
-            unhealthy_providers={svc: "not installed" for svc in DEFAULT_SERVICES},
-            error="no lossless extensions installed",
-        )
+        return _all_unhealthy("not installed", "no lossless extensions installed")
 
     # Probe custom endpoints (when configured) and default extension serviceHealth concurrently
     # within the shared probe deadline.
@@ -705,7 +676,7 @@ async def acquire(req: AcquireRequest):
         logger.warning("acquire failed unexpectedly for %s", _redact_urls(canonical_url), exc_info=True)
         return {"status": "error", "error": "acquisition failed"}
 
-    if outcome.ok and await run_in_threadpool(_is_nonempty_file, output_path):
+    if outcome.ok:
         provider = outcome.provider or services[0]
         if _custom_endpoint_for(provider) is None:
             _gateway_session_broken = False
@@ -853,7 +824,7 @@ def _is_upstream_or_infra_error(message: str) -> bool:
     cleaned = _TRACK_NOT_AVAILABLE_PREFIX_RE.sub("", (message or "").strip())
     if _is_wrong_track(cleaned):
         return False
-    return bool(_URL_404_RE.search(cleaned) or _UPSTREAM_OR_INFRA_RE.search(cleaned))
+    return bool(_UPSTREAM_OR_INFRA_RE.search(cleaned))
 
 
 def _is_confirmed_not_found(message: str) -> bool:
@@ -863,14 +834,13 @@ def _is_confirmed_not_found(message: str) -> bool:
         return False
     if _is_wrong_track(cleaned):
         return True
-    if _URL_404_RE.search(cleaned) or _UPSTREAM_OR_INFRA_RE.search(cleaned):
+    if _UPSTREAM_OR_INFRA_RE.search(cleaned):
         return False
     return bool(_CONFIRMED_NOT_FOUND_RE.search(cleaned))
 
 
 def _run_mornye(req: AcquireRequest, services: list[str], output_path: str) -> _AcquireOutcome:
-    _apply_registry_env()
-    _install_module_hooks()
+    _hook_isrc_lookup()
     token = _sent_isrc.set(_sent_isrc_for(req.spotify_url, req.isrc))
     try:
         return asyncio.run(_download_async(req, services, output_path))
@@ -903,6 +873,14 @@ async def _download_async(req: AcquireRequest, services: list[str], output_path:
     quality = (req.quality or "LOSSLESS").strip() or "LOSSLESS"
     recorded_failures: list[_ProviderFailure] = []
     hook_attached = False
+
+    def outcome(**extra: Any) -> _AcquireOutcome:
+        return _AcquireOutcome(
+            failures=recorded_failures,
+            hook_attached=hook_attached,
+            services_count=len(services),
+            **extra,
+        )
 
     # Stage inside a per-request private directory under the already-validated output directory so
     # failed/concurrent acquires can never touch pre-existing files or collide on partial artifacts,
@@ -983,12 +961,7 @@ async def _download_async(req: AcquireRequest, services: list[str], output_path:
         matching_success = await asyncio.to_thread(_promote_staged_output, report, staged_output_path, output_path)
         if matching_success is not None:
             winner = _normalize_service_name(getattr(matching_success, "provider", "") or services[0]) or services[0]
-            return _AcquireOutcome(
-                ok=True,
-                provider=winner,
-                hook_attached=hook_attached,
-                services_count=len(services),
-            )
+            return outcome(ok=True, provider=winner)
 
         if not recorded_failures and getattr(report, "failed", None):
             for failure in report.failed:
@@ -1000,50 +973,17 @@ async def _download_async(req: AcquireRequest, services: list[str], output_path:
                     )
                 )
 
-        return _AcquireOutcome(
-            ok=False,
-            failures=recorded_failures,
-            hook_attached=hook_attached,
-            services_count=len(services),
-        )
+        return outcome(ok=False)
     except TimeoutError:
-        return _AcquireOutcome(
-            ok=False,
-            failures=recorded_failures,
-            unexpected_error="acquisition timed out",
-            hook_attached=hook_attached,
-            services_count=len(services),
-        )
+        return outcome(ok=False, unexpected_error="acquisition timed out")
     except MornyeError as exc:
         if exc.kind == ErrorKind.TRACK_NOT_FOUND and not _is_upstream_or_infra_error(str(exc)):
-            return _AcquireOutcome(
-                ok=False,
-                failures=recorded_failures,
-                track_not_found_exception=True,
-                hook_attached=hook_attached,
-                services_count=len(services),
-            )
-        return _AcquireOutcome(
-            ok=False,
-            failures=recorded_failures,
-            unexpected_error=str(exc),
-            hook_attached=hook_attached,
-            services_count=len(services),
-        )
+            return outcome(ok=False, track_not_found_exception=True)
+        return outcome(ok=False, unexpected_error=str(exc))
     except Exception as exc:
-        return _AcquireOutcome(
-            ok=False,
-            failures=recorded_failures,
-            unexpected_error=str(exc) or type(exc).__name__,
-            hook_attached=hook_attached,
-            services_count=len(services),
-        )
+        return outcome(ok=False, unexpected_error=str(exc) or type(exc).__name__)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
-
-
-def _is_nonempty_file(path: str) -> bool:
-    return os.path.exists(path) and os.path.getsize(path) > 0
 
 
 def _promote_staged_output(report: Any, staged_output_path: str, output_path: str) -> Any:
@@ -1070,23 +1010,13 @@ def _sent_isrc_for(spotify_url: str, isrc: str | None) -> tuple[str, str] | None
     return match.group(1), normalized
 
 
-def _install_module_hooks() -> None:
-    """
-    Install runtime corrections to the pinned `mornye` module:
-
-    - ISRC lookup answers with the ISRC MusicHoarder sent for that Spotify id. The module's own
-      third-party ISRC lookup can come back empty and fall back to title search, which can pick the
-      clean edition of an explicit track.
-    """
-    global _isrc_hook_installed
-    with _module_hooks_lock:
-        if _isrc_hook_installed:
-            return
-        _isrc_hook_installed = True
-        _hook_isrc_lookup()
-
-
+@functools.cache
 def _hook_isrc_lookup() -> None:
+    """
+    ISRC lookup answers with the ISRC MusicHoarder sent for that Spotify id. The module's own
+    third-party ISRC lookup can come back empty and fall back to title search, which can pick the
+    clean edition of an explicit track.
+    """
     try:
         from mornye.core.isrc_helper import IsrcHelper
 

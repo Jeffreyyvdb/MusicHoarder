@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +22,7 @@ public class StagedSourceReleaseServiceTests
     public async Task Release_DeletesVerifiedStagedSource_AndStampsRow()
     {
         var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built());
         await db.SaveChangesAsync();
         var (service, tracker) = Create(db, fs);
@@ -48,7 +47,7 @@ public class StagedSourceReleaseServiceTests
     public async Task Release_KeepsAFileAnotherLibrarysSongPlaysFrom()
     {
         var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         var theirs = Built(destination: "/dest/unused.flac");
         theirs.OwnerUserId = Tests.Auth.TestUsers.FriendId;
         theirs.ResetLibraryBuild();
@@ -69,7 +68,7 @@ public class StagedSourceReleaseServiceTests
     public async Task Release_KeepsAFileBackedByAnActiveAudioAsset()
     {
         var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built());
         db.AudioAssets.Add(new AudioAsset
         {
@@ -95,7 +94,7 @@ public class StagedSourceReleaseServiceTests
     {
         const string nested = "/downloads/Artist/Album/track.flac";
         var fs = Fs((nested, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(source: nested));
         await db.SaveChangesAsync();
         var (service, _) = Create(db, fs);
@@ -111,7 +110,7 @@ public class StagedSourceReleaseServiceTests
     public async Task Preview_CountsEligibleRowsAndBytes_WithoutTouchingAnything()
     {
         var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built());
         db.Songs.Add(Built(source: "/downloads/other.flac", destination: "/dest/A/B/02.flac", released: true));
         await db.SaveChangesAsync();
@@ -142,7 +141,7 @@ public class StagedSourceReleaseServiceTests
     public async Task Release_SkipsIneligibleRows(string variant)
     {
         var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"), ("/source/lib.flac", "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         var song = Built();
         switch (variant)
         {
@@ -174,7 +173,7 @@ public class StagedSourceReleaseServiceTests
     {
         const string synced = "/downloads/synced/track.flac";
         var fs = Fs((synced, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(source: synced));
         await db.SaveChangesAsync();
         var (service, _) = Create(db, fs, sync: new SyncOptions
@@ -207,7 +206,7 @@ public class StagedSourceReleaseServiceTests
             "duration-mismatch" => new AudioProbeResult(120_000),
             _ => new AudioProbeResult(180_000),
         });
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built());
         await db.SaveChangesAsync();
         var (service, tracker) = Create(db, fs, probe);
@@ -227,7 +226,7 @@ public class StagedSourceReleaseServiceTests
     {
         // A re-tag rewrites only the tag block; the destination may be a little smaller than the source.
         var fs = Fs((SourcePath, new string('x', 100)), (DestinationPath, new string('x', 95)));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(size: 100));
         await db.SaveChangesAsync();
         var (service, _) = Create(db, fs);
@@ -242,7 +241,7 @@ public class StagedSourceReleaseServiceTests
     {
         var inner = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
         var fs = new DeleteThrowingFileSystem(inner);
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built());
         await db.SaveChangesAsync();
         var (service, _) = Create(db, fs);
@@ -260,7 +259,7 @@ public class StagedSourceReleaseServiceTests
     {
         // The stamp is exactly what saves such a row from the next scan's deletion sweep.
         var fs = Fs((DestinationPath, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built());
         await db.SaveChangesAsync();
         var (service, _) = Create(db, fs);
@@ -276,14 +275,14 @@ public class StagedSourceReleaseServiceTests
     {
         var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
         var dbName = Guid.NewGuid().ToString("N");
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
         db.Songs.Add(Built());
         await db.SaveChangesAsync();
         // Simulate a re-tag landing between the candidate query and the per-row stamp: the probe is
         // the last thing the service calls before loading the tracked row, so mutate the row there.
         var probe = new FakeProbe(_ =>
         {
-            using var other = NewDb(dbName);
+            using var other = NewContext(dbName);
             var row = other.Songs.IgnoreQueryFilters().Single();
             row.RequeueForRetag();
             other.SaveChanges();
@@ -308,7 +307,7 @@ public class StagedSourceReleaseServiceTests
         // a destination that merely shares the root's prefix.
         const string outside = "/dest-old/Artist/01.flac";
         var fs = Fs((SourcePath, "audio-bytes-1"), (outside, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(destination: outside));
         await db.SaveChangesAsync();
         var (service, _) = Create(db, fs);
@@ -326,7 +325,7 @@ public class StagedSourceReleaseServiceTests
     public async Task Release_IsIdle_WhenTheFeatureCannotRunSafely(string reason)
     {
         var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built());
         await db.SaveChangesAsync();
         var opts = Options(reason switch
@@ -354,7 +353,7 @@ public class StagedSourceReleaseServiceTests
             ("/downloads/a.flac", "audio-bytes-1"),
             ("/downloads/b.flac", "audio-bytes-1"),
             ("/downloads/c.flac", "audio-bytes-1"), ("/dest/C/C/03.flac", "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(source: "/downloads/a.flac", destination: "/dest/A/A/01.flac"));
         db.Songs.Add(Built(source: "/downloads/b.flac", destination: "/dest/B/B/02.flac"));
         db.Songs.Add(Built(source: "/downloads/c.flac", destination: "/dest/C/C/03.flac"));
@@ -398,7 +397,7 @@ public class StagedSourceReleaseServiceTests
     {
         const int trackCount = 8;
         var files = new List<(string Path, string Content)>();
-        await using var db = NewDb();
+        await using var db = NewContext();
         for (var i = 0; i < trackCount; i++)
         {
             var src = $"/downloads/track-{i}.flac";
@@ -441,7 +440,7 @@ public class StagedSourceReleaseServiceTests
         var fs = Fs(
             ("/downloads/a.flac", "audio-bytes-1"), ("/dest/A/A/01.flac", "audio-bytes-1"),
             ("/downloads/b.flac", "audio-bytes-1"), ("/dest/B/B/02.flac", "audio-bytes-1"));
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(source: "/downloads/a.flac", destination: "/dest/A/A/01.flac"));
         db.Songs.Add(Built(source: "/downloads/b.flac", destination: "/dest/B/B/02.flac"));
         await db.SaveChangesAsync();
@@ -459,12 +458,8 @@ public class StagedSourceReleaseServiceTests
         var releaseTask = service.ReleaseAsync(WellKnownUsers.OwnerId, cts.Token);
         await probeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        var sw = Stopwatch.StartNew();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => releaseTask);
-        sw.Stop();
-
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"Expected prompt cancellation, took {sw.Elapsed}");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => releaseTask.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.True(fs.File.Exists("/downloads/a.flac"));
         Assert.True(fs.File.Exists("/downloads/b.flac"));
     }
@@ -480,7 +475,7 @@ public class StagedSourceReleaseServiceTests
         using var allowPruneDir = new ManualResetEventSlim(false);
         var fs = new PausingDeleteFileSystem(inner, enteredFileDelete, allowFileDelete, enteredPruneDir, allowPruneDir);
 
-        await using var db = NewDb();
+        await using var db = NewContext();
         db.Songs.Add(Built(source: nested));
         await db.SaveChangesAsync();
         var (service, _) = Create(db, fs);
@@ -580,21 +575,13 @@ public class StagedSourceReleaseServiceTests
             fs,
             probe ?? new FakeProbe(_ => new AudioProbeResult(180_000)),
             options ?? Options(),
-            new TestOptionsMonitor<SyncOptions>(sync ?? new SyncOptions()),
+            new MutableOptionsMonitor<SyncOptions>(sync ?? new SyncOptions()),
             tracker,
             NullLogger<StagedSourceReleaseService>.Instance);
         return (service, tracker);
     }
 
     /// <summary>A fresh in-memory database, or a second context over the same one when a name is given.</summary>
-    private static MusicHoarderDbContext NewDb(string? name = null)
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name ?? Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     private sealed class FakeProbe(Func<string, AudioProbeResult?> probe) : IAudioFileProbe
     {
         public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
@@ -606,27 +593,10 @@ public class StagedSourceReleaseServiceTests
         public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default) => probe(path, ct);
     }
 
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
     /// <summary>Delegates everything to the inner mock filesystem except File.Delete, which throws.</summary>
-    private sealed class DeleteThrowingFileSystem(MockFileSystem inner) : IFileSystem
+    private sealed class DeleteThrowingFileSystem(MockFileSystem inner)
+        : DelegatingFileSystem(inner, new DeleteThrowingFile(inner))
     {
-        public IFile File { get; } = new DeleteThrowingFile(inner);
-        public IDirectory Directory => inner.Directory;
-        public IFileInfoFactory FileInfo => inner.FileInfo;
-        public IFileStreamFactory FileStream => inner.FileStream;
-        public IPath Path => inner.Path;
-        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public IRandomAccess RandomAccess => inner.RandomAccess;
-
         private sealed class DeleteThrowingFile(MockFileSystem inner) : MockFile(inner)
         {
             public override void Delete(string path) => throw new IOException("simulated locked file");
@@ -639,19 +609,12 @@ public class StagedSourceReleaseServiceTests
         TaskCompletionSource enteredFileDelete,
         ManualResetEventSlim allowFileDelete,
         TaskCompletionSource enteredPruneDir,
-        ManualResetEventSlim allowPruneDir) : IFileSystem
+        ManualResetEventSlim allowPruneDir)
+        : DelegatingFileSystem(
+            inner,
+            new PausingFile(inner, enteredFileDelete, allowFileDelete),
+            new PausingDirectory(inner, enteredPruneDir, allowPruneDir))
     {
-        public IFile File { get; } = new PausingFile(inner, enteredFileDelete, allowFileDelete);
-        public IDirectory Directory { get; } = new PausingDirectory(inner, enteredPruneDir, allowPruneDir);
-        public IFileInfoFactory FileInfo => inner.FileInfo;
-        public IFileStreamFactory FileStream => inner.FileStream;
-        public IPath Path => inner.Path;
-        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public IRandomAccess RandomAccess => inner.RandomAccess;
-
         private sealed class PausingFile(
             MockFileSystem inner,
             TaskCompletionSource entered,

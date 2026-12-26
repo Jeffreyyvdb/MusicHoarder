@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 import {
   DEVICE_ID_KEY,
   claimTabDeviceId,
@@ -9,16 +10,6 @@ import {
   readOrCreateId,
   type ChannelLike
 } from './device';
-
-class MemoryStorage {
-  data = new Map<string, string>();
-  getItem(key: string) {
-    return this.data.get(key) ?? null;
-  }
-  setItem(key: string, value: string) {
-    this.data.set(key, value);
-  }
-}
 
 const throwingStorage = {
   getItem(): string | null {
@@ -40,7 +31,7 @@ describe('device ids', () => {
   });
 
   it('keeps a stored id and stores a new one', () => {
-    const storage = new MemoryStorage();
+    const storage = memoryStorage();
     const first = readOrCreateId(storage, 'k', () => 'created-0001');
     expect(first).toBe('created-0001');
     expect(storage.getItem('k')).toBe('created-0001');
@@ -48,7 +39,7 @@ describe('device ids', () => {
   });
 
   it('replaces a stored value that is not an id', () => {
-    const storage = new MemoryStorage();
+    const storage = memoryStorage();
     storage.setItem('k', 'nope');
     expect(readOrCreateId(storage, 'k', () => 'created-0003')).toBe('created-0003');
   });
@@ -108,7 +99,7 @@ describe('claimTabDeviceId', () => {
   it('draws a new id when a duplicated tab finds its id taken', async () => {
     const bus = new Bus();
     const timers = manualTimers();
-    const originalStorage = new MemoryStorage();
+    const originalStorage = memoryStorage();
     originalStorage.setItem(DEVICE_ID_KEY, 'tab-a-0001');
     const original = claimTabDeviceId({
       storage: originalStorage,
@@ -120,7 +111,7 @@ describe('claimTabDeviceId', () => {
     await original.ready;
 
     // Duplicating a tab copies its sessionStorage, id included.
-    const copyStorage = new MemoryStorage();
+    const copyStorage = memoryStorage();
     copyStorage.setItem(DEVICE_ID_KEY, 'tab-a-0001');
     const copy = claimTabDeviceId({
       storage: copyStorage,
@@ -141,7 +132,7 @@ describe('claimTabDeviceId', () => {
   it('stops answering once disposed', async () => {
     const bus = new Bus();
     const timers = manualTimers();
-    const storage = new MemoryStorage();
+    const storage = memoryStorage();
     storage.setItem(DEVICE_ID_KEY, 'tab-b-0001');
     const first = claimTabDeviceId({
       storage,
@@ -166,8 +157,8 @@ describe('claimTabDeviceId', () => {
   it('a second window of the installed app draws its own id, and the first keeps its own', async () => {
     const bus = new Bus();
     const timers = manualTimers();
-    const appStorage = new MemoryStorage();
-    const open = async (storage: MemoryStorage) => {
+    const appStorage = memoryStorage();
+    const open = async (storage: ReturnType<typeof memoryStorage>) => {
       const tab = claimTabDeviceId({
         storage,
         appStorage,
@@ -179,9 +170,9 @@ describe('claimTabDeviceId', () => {
       await tab.ready;
       return tab;
     };
-    const firstStorage = new MemoryStorage();
+    const firstStorage = memoryStorage();
     const first = await open(firstStorage);
-    const second = await open(new MemoryStorage());
+    const second = await open(memoryStorage());
     expect(second.deviceId).not.toBe(first.deviceId);
 
     first.dispose();
@@ -190,7 +181,7 @@ describe('claimTabDeviceId', () => {
   });
 
   it('settles at once without a channel', async () => {
-    const storage = new MemoryStorage();
+    const storage = memoryStorage();
     storage.setItem(DEVICE_ID_KEY, 'tab-c-0001');
     const tab = claimTabDeviceId({ storage, channel: null, create });
     await expect(tab.ready).resolves.toBe('tab-c-0001');
@@ -239,9 +230,13 @@ describe('describeDevice', () => {
     [UA.androidTablet, 'Chrome on Android tablet', 'tablet'],
     [UA.samsung, 'Samsung Internet on Android', 'phone'],
     [UA.chromebook, 'Chrome on ChromeOS', 'computer'],
-    ['curl/8.0', 'Browser', 'unknown']
+    ['curl/8.0', 'Browser', 'unknown'],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Something/1.0', 'Browser on Mac', 'computer']
   ])('%s → %s', (ua, name, kind) => {
     expect(describeDevice(ua)).toEqual({ name, kind });
+    const platform = name.split(' on ')[1] ?? null;
+    expect(devicePlatform(name)).toBe(platform);
+    expect(devicePlatform(describeDevice(ua, { installed: true }).name)).toBe(platform);
   });
 
   it('names the installed app after the app, not a browser', () => {
@@ -258,23 +253,5 @@ describe('describeDevice', () => {
       kind: 'tablet'
     });
     expect(describeDevice(UA.macSafari, { maxTouchPoints: 0 }).kind).toBe('computer');
-  });
-});
-
-describe('devicePlatform', () => {
-  it('reads back the platform from every name describeDevice makes', () => {
-    const agents = [
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
-      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/131.0.0.0 Mobile Safari/537.36',
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0',
-      'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0',
-      'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Something/1.0'
-    ];
-    const platforms = ['iPhone', 'Android', 'Windows', 'Linux', 'ChromeOS', 'Mac'];
-    agents.forEach((ua, i) => {
-      expect(devicePlatform(describeDevice(ua).name)).toBe(platforms[i]);
-      expect(devicePlatform(describeDevice(ua, { installed: true }).name)).toBe(platforms[i]);
-    });
   });
 });

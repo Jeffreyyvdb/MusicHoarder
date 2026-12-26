@@ -7,8 +7,8 @@ namespace MusicHoarder.Api.Tests.Auth;
 
 /// <summary>
 /// The demo account is strictly read-only: <see cref="DemoReadOnlyMiddleware"/> denies every unsafe
-/// HTTP method for a demo session (deny-by-default), allowing only safe reads and the two auth POSTs
-/// the demo needs. Owners and anonymous requests pass through untouched.
+/// HTTP method for a demo session (deny-by-default), allowing only safe reads and an allowlist of
+/// sign-in POSTs and share beacons. Owners and anonymous requests pass through untouched.
 /// </summary>
 public class DemoReadOnlyMiddlewareTests
 {
@@ -26,6 +26,8 @@ public class DemoReadOnlyMiddlewareTests
     [InlineData("PUT", "/api/share/tok/visit")]
     [InlineData("POST", "/api/playlists/import/preview")]
     [InlineData("POST", "/api/playlists/import")]
+    [InlineData("POST", "/api/auth/webauthn/register/begin")] // demo never enrols a passkey
+    [InlineData("POST", "/api/auth/webauthn/register/complete")]
     public async Task demo_unsafe_request_is_rejected_with_403(string method, string path)
     {
         var (ctx, nextCalled) = await InvokeAsync(Demo(), method, path);
@@ -102,18 +104,6 @@ public class DemoReadOnlyMiddlewareTests
     }
 
     [Theory]
-    [InlineData("/api/auth/webauthn/register/begin")]
-    [InlineData("/api/auth/webauthn/register/complete")]
-    public async Task demo_may_not_post_to_owner_only_passkey_enrollment(string path)
-    {
-        var (ctx, nextCalled) = await InvokeAsync(Demo(), "POST", path);
-
-        Assert.False(nextCalled());
-        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
-        Assert.Equal("demo_read_only", await ReadErrorAsync(ctx));
-    }
-
-    [Theory]
     [InlineData("/api/auth/logout", "?all=true")]
     [InlineData("/api/auth/logout", "?all=True")]
     [InlineData("/api/auth/logout", "?ALL=TRUE")]
@@ -181,7 +171,7 @@ public class DemoReadOnlyMiddlewareTests
             return Task.CompletedTask;
         });
 
-        await middleware.InvokeAsync(ctx, new StubCurrentUserAccessor(user));
+        await middleware.InvokeAsync(ctx, new TestCurrentUserAccessor(user));
         return (ctx, () => called);
     }
 
@@ -190,11 +180,5 @@ public class DemoReadOnlyMiddlewareTests
         ctx.Response.Body.Position = 0;
         using var doc = await JsonDocument.ParseAsync(ctx.Response.Body);
         return doc.RootElement.GetProperty("error").GetString();
-    }
-
-    private sealed class StubCurrentUserAccessor(CurrentUser? user) : ICurrentUserAccessor
-    {
-        public CurrentUser? User { get; } = user;
-        public Guid UserId => User?.Id ?? Guid.Empty;
     }
 }

@@ -155,7 +155,7 @@ public class AlbumCompletionSweepTests
     }
 
     [Fact]
-    public async Task Sweep_MinOwnedTracksNotMet_IsSkipped()
+    public async Task Sweep_TooFewCanonicalTracks_IsSkipped()
     {
         await using var db = NewContext();
         AddCanonicalAlbum(db, Artist, Album, "One", "Two", "Three");
@@ -330,7 +330,7 @@ public class AlbumCompletionSweepTests
     [InlineData(WishlistItemStatus.SkippedOwned)]
     public async Task Sweep_TerminalItemForTrack_IsNotRequeued(WishlistItemStatus status)
     {
-        // Failed/NotFound are terminal — nothing resets them — so they double as permanent tombstones.
+        // A row of any status stops the sweep creating another row for this album's track.
         await using var db = NewContext();
         var canonical = AddCanonicalAlbum(db, Artist, Album, "One", "Two");
         db.Songs.Add(Song("/a.mp3", Artist, Album, title: "One", track: 1));
@@ -350,22 +350,6 @@ public class AlbumCompletionSweepTests
         await db.SaveChangesAsync();
 
         Assert.Equal(0, (await CreateSweep(db).SweepAsync(CancellationToken.None)).TracksQueued);
-    }
-
-    [Fact]
-    public async Task Sweep_SkippedAlbum_GetsNoRevisitTimer()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, "Various Artists", "Now 42", "One", "Two", "Three");
-        var song = Song("/a.mp3", "Various Artists", "Now 42", title: "One", track: 1);
-        song.IsCompilation = true;
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        await CreateSweep(db).SweepAsync(CancellationToken.None);
-
-        var marker = await db.AlbumCompletionStates.IgnoreQueryFilters().SingleAsync();
-        Assert.Null(marker.NextSweepAfterUtc);
     }
 
     [Fact]
@@ -431,12 +415,6 @@ public class AlbumCompletionSweepTests
             UpdatedAtUtc = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
-
-        var queued = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.Status == WishlistItemStatus.Pending)
-            .ToListAsync();
-        Assert.Empty(queued);
 
         await CreateSweep(db).SweepAsync(CancellationToken.None);
 
@@ -625,6 +603,7 @@ public class AlbumCompletionSweepTests
         var marker = await db.AlbumCompletionStates.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(AlbumCompletionStatus.Skipped, marker.Status);
         Assert.Equal(reason, marker.SkipReason);
+        Assert.Null(marker.NextSweepAfterUtc);
         Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
     }
 
@@ -691,19 +670,11 @@ public class AlbumCompletionSweepTests
         return new AlbumCompletionSweep(
             db,
             new TestOwnerLookupService(),
-            new StubRuntimeSettings(runtimeEnabled && opts.EnableAlbumCompletion),
+            new FakeRuntimeSettings { AlbumCompletionEnabled = runtimeEnabled && opts.EnableAlbumCompletion, AutoDownloadWishlist = true },
             identityResolver ?? new StubIdentityResolver(),
             Microsoft.Extensions.Options.Options.Create(opts),
             Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
             NullLogger<AlbumCompletionSweep>.Instance);
-    }
-
-    internal static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     /// <summary>Identifies canonical tracks by title, standing in for the Spotify album lookup.</summary>
@@ -719,26 +690,5 @@ public class AlbumCompletionSweepTests
                 .ToDictionary(t => t.Id, t => byTitle[t.Title!]);
             return Task.FromResult<IReadOnlyDictionary<int, string>>(resolved);
         }
-    }
-
-    private sealed class StubRuntimeSettings(bool albumCompletionEnabled) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective = new(
-            EnableAcoustIdProvider: true,
-            EnableMusicBrainzWebProvider: true,
-            EnableSpotifyApiProvider: true,
-            EnableTrackerProvider: true,
-            EnableDeezerProvider: true,
-            EnableAppleMusicProvider: true,
-            QualityGradingEnabled: true,
-            AutoDownloadWishlist: true,
-            AlbumCompletionEnabled: albumCompletionEnabled,
-            ReleaseStagedSourcesEnabled: false,
-            UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) =>
-            Task.FromResult(_effective);
     }
 }

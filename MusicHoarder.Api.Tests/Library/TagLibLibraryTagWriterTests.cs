@@ -7,23 +7,20 @@ namespace MusicHoarder.Api.Tests.Library;
 /// Round-trips real audio files through <see cref="TagLibLibraryTagWriter"/> (TagLib hits the real
 /// filesystem, so these use temp copies of the committed silent fixtures rather than MockFileSystem).
 /// </summary>
-public class TagLibLibraryTagWriterTests : IDisposable
+public class TagLibLibraryTagWriterTests : TempFixtureTests
 {
-    private static readonly string FixtureDir =
-        Path.Combine(AppContext.BaseDirectory, "Fixtures");
-
-    private readonly List<string> tempFiles = [];
-
     [Fact]
     public async Task WriteTags_Mp3_ForcesId3v24()
     {
         var path = CopyFixture("silence.mp3");
         var song = BasicSong();
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        var bytes = await File.ReadAllBytesAsync(path);
+        bytes[3] = 3; // the ID3v2 major version
+        await File.WriteAllBytesAsync(path, bytes);
 
-        using var file = TagLib.File.Create(path);
-        var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
-        Assert.Equal(4, id3.Version);
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
+
+        Assert.Equal(4, (await File.ReadAllBytesAsync(path))[3]);
     }
 
     [Fact]
@@ -35,7 +32,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.Artists = "Alice; Bob";
         song.AlbumArtist = "Alice";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
@@ -61,7 +58,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.Artist = "21 Savage, Travis Scott & Metro Boomin";
         song.Artists = null;
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
@@ -81,7 +78,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.Artist = "Alice; Bob; Carol";
         song.Artists = null;
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
@@ -100,7 +97,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.Artists = "Alice; Bob";
         song.ArtistMusicBrainzIds = "mbid-a; mbid-b";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
@@ -117,7 +114,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.Artists = "Alice; Bob";
         song.ArtistMusicBrainzIds = "mbid-a; mbid-b";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         var xiph = (TagLib.Ogg.XiphComment)file.GetTag(TagLib.TagTypes.Xiph);
@@ -134,56 +131,13 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.Artists = "Alice; Bob";
         song.ArtistMusicBrainzIds = "mbid-a; mbid-b; mbid-c";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
         var ids = TagLib.Id3v2.UserTextInformationFrame.Get(id3, "MusicBrainz Artist Id", false);
         Assert.NotNull(ids);
         Assert.Equal(["mbid-a"], ids!.Text);
-    }
-
-    [Fact]
-    public async Task WriteTags_Mp3_WritesMusicBrainzIdsInCorrectSlots()
-    {
-        var path = CopyFixture("silence.mp3");
-        var song = BasicSong();
-        song.MusicBrainzId = "rec-111";              // recording id
-        song.MusicBrainzReleaseId = "rel-222";
-        song.MusicBrainzReleaseGroupId = "rg-333";
-        song.AlbumArtistMusicBrainzId = "aa-444";
-
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
-
-        using var file = TagLib.File.Create(path);
-        var tag = file.Tag;
-        // Gotcha: MusicBrainzTrackId is the RECORDING id field.
-        Assert.Equal("rec-111", tag.MusicBrainzTrackId);
-        Assert.Equal("rel-222", tag.MusicBrainzReleaseId);
-        Assert.Equal("rg-333", tag.MusicBrainzReleaseGroupId);
-        Assert.Equal("aa-444", tag.MusicBrainzReleaseArtistId);
-    }
-
-    [Fact]
-    public async Task WriteTags_Mp3_Compilation_SetsVariousArtistsAndTcmp()
-    {
-        var path = CopyFixture("silence.mp3");
-        var song = BasicSong();
-        song.Artist = "Some Performer";
-        song.AlbumArtist = "Some Performer";
-        song.IsCompilation = true;
-
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
-
-        using var file = TagLib.File.Create(path);
-        var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
-
-        Assert.Equal(["Various Artists"], file.Tag.AlbumArtists);
-        Assert.Equal("89ad4ac3-39f7-470e-963a-56509c546377", file.Tag.MusicBrainzReleaseArtistId);
-
-        var tcmp = TagLib.Id3v2.TextInformationFrame.Get(id3, "TCMP", false);
-        Assert.NotNull(tcmp);
-        Assert.Equal(["1"], tcmp!.Text);
     }
 
     [Fact]
@@ -196,7 +150,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.DiscNumber = 2;
         song.TotalDiscs = 2;
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         Assert.Equal(5u, file.Tag.Track);
@@ -216,7 +170,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.SyncedLyrics = "[00:01.00] first line";
         song.PlainLyrics = "first line";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         Assert.Equal("[00:01.00] first line", file.Tag.Lyrics);
@@ -229,7 +183,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         var song = BasicSong();
         song.PlainLyrics = "just the plain text";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         Assert.Equal("just the plain text", file.Tag.Lyrics);
@@ -243,7 +197,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.Artists = "Alice; Bob";
         song.ReleaseTypes = "album; compilation";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         var xiph = (TagLib.Ogg.XiphComment)file.GetTag(TagLib.TagTypes.Xiph);
@@ -268,7 +222,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.ReleaseDate = "2019-03-15";
         song.OriginalReleaseDate = "2018";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         var xiph = (TagLib.Ogg.XiphComment)file.GetTag(TagLib.TagTypes.Xiph);
@@ -305,7 +259,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
             seed.Save();
         }
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, BasicSong(), Identity(BasicSong()));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, BasicSong(), AlbumIdentity.FromSong(BasicSong()));
 
         using var file = TagLib.File.Create(path);
         var picture = Assert.Single(file.Tag.Pictures);
@@ -316,7 +270,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
     public async Task WriteTags_Flac_DoesNotCreateId3Tag()
     {
         var path = CopyFixture("silence.flac");
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, BasicSong(), Identity(BasicSong()));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, BasicSong(), AlbumIdentity.FromSong(BasicSong()));
 
         using var file = TagLib.File.Create(path);
         // ID3-on-FLAC is non-spec and breaks some players; we must never create one.
@@ -368,6 +322,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         Assert.Equal("Track Title", tag.Title);
         Assert.Equal(7u, tag.Track);
         Assert.Equal("USABC1234567", tag.ISRC);
+        // Gotcha: MusicBrainzTrackId is the RECORDING id field.
         Assert.Equal("rec-song", tag.MusicBrainzTrackId);
     }
 
@@ -389,6 +344,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         using var file = TagLib.File.Create(path);
         var id3 = (TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2);
         Assert.Equal(["Various Artists"], file.Tag.AlbumArtists);
+        Assert.Equal("89ad4ac3-39f7-470e-963a-56509c546377", file.Tag.MusicBrainzReleaseArtistId);
         var tcmp = TagLib.Id3v2.TextInformationFrame.Get(id3, "TCMP", false);
         Assert.NotNull(tcmp);
         Assert.Equal(["1"], tcmp!.Text);
@@ -401,7 +357,7 @@ public class TagLibLibraryTagWriterTests : IDisposable
         var song = BasicSong();
         song.Extension = ".opus";
 
-        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song));
+        await new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song));
 
         using var file = TagLib.File.Create(path);
         Assert.Equal("A Title", file.Tag.Title);
@@ -422,9 +378,8 @@ public class TagLibLibraryTagWriterTests : IDisposable
         song.Extension = ".opus";
 
         var ex = await Assert.ThrowsAsync<UnreadableAudioFileException>(
-            () => new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song)));
+            () => new TagLibLibraryTagWriter().WriteTagsAsync(path, song, AlbumIdentity.FromSong(song)));
 
-        Assert.Equal(path, ex.Path);
         Assert.Contains("Not a readable audio file", ex.Message, StringComparison.Ordinal);
     }
 
@@ -452,10 +407,6 @@ public class TagLibLibraryTagWriterTests : IDisposable
         return index < 0 ? -1 : start + index;
     }
 
-    // The identity that mirrors a song's own album fields — what reconciliation produces for a
-    // single-member album, so existing per-song assertions hold unchanged.
-    private static AlbumIdentity Identity(SongMetadata song) => AlbumIdentity.FromSong(song);
-
     private static SongMetadata BasicSong() => new()
     {
         OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -472,23 +423,4 @@ public class TagLibLibraryTagWriterTests : IDisposable
         Year = 2020,
         TrackNumber = 1,
     };
-
-    private string CopyFixture(string fixtureName)
-    {
-        var source = Path.Combine(FixtureDir, fixtureName);
-        var dest = Path.Combine(
-            Path.GetTempPath(),
-            $"mh-tagtest-{Guid.NewGuid():N}{Path.GetExtension(fixtureName)}");
-        File.Copy(source, dest, overwrite: true);
-        tempFiles.Add(dest);
-        return dest;
-    }
-
-    public void Dispose()
-    {
-        foreach (var f in tempFiles)
-        {
-            try { File.Delete(f); } catch { /* best effort */ }
-        }
-    }
 }

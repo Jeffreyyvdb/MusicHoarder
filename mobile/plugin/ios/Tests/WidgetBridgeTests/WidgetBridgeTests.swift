@@ -117,9 +117,7 @@ final class WidgetBridgeTests: XCTestCase {
 
         store.pruneArt(keeping: [kept])
 
-        XCTAssertTrue(store.hasArt(named))
-        XCTAssertTrue(store.hasArt(kept))
-        XCTAssertFalse(store.hasArt(stale))
+        XCTAssertEqual(store.storedArt(), Set([named, kept]))
     }
 
     func test_store_clearLeavesNothing() throws {
@@ -129,7 +127,7 @@ final class WidgetBridgeTests: XCTestCase {
         store.write(track(.needsApp))
         store.clear()
         XCTAssertEqual(store.readNowPlaying(), .nothing)
-        XCTAssertFalse(store.hasArt(file))
+        XCTAssertTrue(store.storedArt().isEmpty)
     }
 
     // MARK: - The timeline

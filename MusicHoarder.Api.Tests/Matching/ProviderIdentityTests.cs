@@ -20,7 +20,7 @@ public class ProviderIdentityTests
     public void Agrees_WhenSharedIsrc_EvenWithDifferentNames()
     {
         var a = Id(artist: "The Beatles", title: "Hey Jude", isrc: "GBAYE6800001");
-        var b = Id(artist: "Beatles", title: "Hey Jude (typo)", isrc: "GB-AYE-68-00001");
+        var b = Id(artist: "Someone Else", title: "Another Song", isrc: "GB-AYE-68-00001");
         Assert.True(a.AgreesWith(b, Opts));
     }
 

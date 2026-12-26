@@ -45,7 +45,7 @@ public class YouTubeCookieCheckerTests
     [Fact]
     public async Task Check_SignedIn_ReadsTheAccount()
     {
-        var handler = new StubHandler(request => request.Method == HttpMethod.Get
+        var handler = new FakeHandler(request => request.Method == HttpMethod.Get
             ? Html("""{"LOGGED_IN":true,"INNERTUBE_API_KEY":"fake-key","INNERTUBE_CLIENT_VERSION":"2.1"}""")
             : Json("""{"x":{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Fake Person"}}}}"""));
 
@@ -61,7 +61,7 @@ public class YouTubeCookieCheckerTests
     [Fact]
     public async Task Check_SignedIn_SurvivesAFailedAccountLookup()
     {
-        var handler = new StubHandler(request => request.Method == HttpMethod.Get
+        var handler = new FakeHandler(request => request.Method == HttpMethod.Get
             ? Html("""{"LOGGED_IN":true,"INNERTUBE_CLIENT_VERSION":"2.1"}""")
             : new HttpResponseMessage(HttpStatusCode.InternalServerError));
 
@@ -74,7 +74,7 @@ public class YouTubeCookieCheckerTests
     [Fact]
     public async Task Check_SignedOut_DoesNotLookUpAnAccount()
     {
-        var handler = new StubHandler(_ => Html("""{"LOGGED_IN":false}"""));
+        var handler = new FakeHandler(_ => Html("""{"LOGGED_IN":false}"""));
 
         var check = await CreateChecker(handler).CheckAsync(SignedInCookies, force: false, CancellationToken.None);
 
@@ -85,7 +85,7 @@ public class YouTubeCookieCheckerTests
     [Fact]
     public async Task Check_IsUnknownOnHttpFailureWithoutLeakingCookieValues()
     {
-        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        var handler = new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
 
         var check = await CreateChecker(handler).CheckAsync(SignedInCookies, force: false, CancellationToken.None);
 
@@ -97,7 +97,7 @@ public class YouTubeCookieCheckerTests
     [Fact]
     public async Task Check_AnswersFromTheCacheUntilForced()
     {
-        var handler = new StubHandler(_ => Html("""{"LOGGED_IN":false}"""));
+        var handler = new FakeHandler(_ => Html("""{"LOGGED_IN":false}"""));
         var checker = CreateChecker(handler);
 
         await checker.CheckAsync(SignedInCookies, force: false, CancellationToken.None);
@@ -108,33 +108,16 @@ public class YouTubeCookieCheckerTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
-    private static YouTubeCookieChecker CreateChecker(StubHandler handler) =>
-        new(new StubFactory(handler), new FixedClock(Now), NullLogger<YouTubeCookieChecker>.Instance);
+    private static YouTubeCookieChecker CreateChecker(FakeHandler handler) =>
+        new(new StubFactory(handler), new ManualTimeProvider(Now), NullLogger<YouTubeCookieChecker>.Instance);
 
     private static HttpResponseMessage Html(string body) =>
         new(HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "text/html") };
 
-    private static HttpResponseMessage Json(string body) =>
-        new(HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
-
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        public List<HttpRequestMessage> Requests { get; } = [];
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Requests.Add(request);
-            return Task.FromResult(respond(request));
-        }
-    }
+    private static HttpResponseMessage Json(string body) => FakeHandler.Json(body);
 
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
-
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
     }
 }

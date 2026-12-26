@@ -2,7 +2,6 @@ export interface Summary {
   n: number;
   min: number;
   median: number;
-  mean: number;
   p95: number;
   max: number;
 }
@@ -17,12 +16,11 @@ export function percentile(values: number[], p: number): number {
 
 export function summarize(values: number[]): Summary {
   const n = values.length;
-  if (n === 0) return { n: 0, min: NaN, median: NaN, mean: NaN, p95: NaN, max: NaN };
+  if (n === 0) return { n: 0, min: NaN, median: NaN, p95: NaN, max: NaN };
   return {
     n,
     min: Math.min(...values),
     median: percentile(values, 50),
-    mean: values.reduce((a, b) => a + b, 0) / n,
     p95: percentile(values, 95),
     max: Math.max(...values)
   };

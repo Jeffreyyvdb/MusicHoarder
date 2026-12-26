@@ -69,8 +69,7 @@
       provider: e.provider
         ? { label: providerLabel(e.provider), color: providerColor(e.provider), pct: e.pct ?? null }
         : null,
-      description: e.description,
-      deltaMs: null
+      description: e.description
     };
   }
 
@@ -91,19 +90,13 @@
   {/snippet}
 
   {#if loading}
-    <SheetStatusNotice
-      kind="loading"
-      message="Loading timeline…"
-      announce={open}
-      announceChannel="album-timeline-loading"
-    />
+    <SheetStatusNotice kind="loading" message="Loading timeline…" announce={open} />
   {:else if loadError}
     <LoadErrorState
       variant="banner"
       class="mx-0"
       title="Couldn't load the album timeline"
       detail={loadError}
-      announceChannel="album-timeline-error"
       onRetry={retry}
     />
   {:else if events.length === 0}
@@ -111,7 +104,6 @@
       kind="empty"
       message="No events recorded for this album yet."
       announce={open}
-      announceChannel="album-timeline-empty"
     />
   {:else}
     <TimelineList {events} showDate />

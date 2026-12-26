@@ -5,19 +5,6 @@ using MusicHoarder.Api.Download;
 
 namespace MusicHoarder.Api.Tests.Catalog;
 
-internal sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-{
-    public List<HttpRequestMessage> Requests { get; } = [];
-
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        Requests.Add(request);
-        return Task.FromResult(respond(request));
-    }
-
-    public static CatalogHttpClient Client(FakeHandler handler) => new(new HttpClient(handler));
-}
-
 internal sealed class FakeLocator(Func<DownloadRequest, ResolvedAudio> locate) : ICatalogAudioLocator
 {
     private int calls;

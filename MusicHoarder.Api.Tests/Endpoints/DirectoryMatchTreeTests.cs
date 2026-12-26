@@ -66,8 +66,10 @@ public class DirectoryMatchTreeTests
         Assert.Equal(1, node.Failed);
     }
 
-    [Fact]
-    public void BuildMatchTree_HandlesTrailingSlashAndBackslashesInSourceRoot()
+    [Theory]
+    [InlineData("/music/")]
+    [InlineData(@"\music\")]
+    public void BuildMatchTree_HandlesTrailingSlashAndBackslashesInSourceRoot(string sourceRoot)
     {
         var rows = new[]
         {
@@ -75,7 +77,7 @@ public class DirectoryMatchTreeTests
         };
 
         // Trailing slash on the configured root must not leak an empty leading segment.
-        var root = DashboardEndpoints.BuildMatchTree(rows, "/music/");
+        var root = DashboardEndpoints.BuildMatchTree(rows, sourceRoot);
 
         var a = Assert.Single(root.Children);
         Assert.Equal("A", a.Name);

@@ -1,8 +1,6 @@
 using System.Net;
-using System.Text;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Options;
+using static MusicHoarder.Api.Tests.Enrichment.MusicBrainzTestService;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
@@ -14,7 +12,7 @@ public class MusicBrainzRecordingLookupTests
         // A recording payload carrying every descriptive field the mapper reads: genres, label-info
         // (label + catalog-number), release barcode, release-group first-release-date, and artist
         // sort-names.
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "id": "rec-1",
               "title": "N.Y. State of Mind",
@@ -47,7 +45,7 @@ public class MusicBrainzRecordingLookupTests
                 }
               ]
             }
-            """);
+            """));
 
         var rec = await CreateService(handler).LookupByRecordingIdAsync("rec-1");
 
@@ -65,7 +63,7 @@ public class MusicBrainzRecordingLookupTests
     [Fact]
     public async Task LookupByRecordingId_FallsBackToTagsForGenre_AndBuildsMultiArtistSort()
     {
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "id": "rec-2",
               "title": "Song",
@@ -79,7 +77,7 @@ public class MusicBrainzRecordingLookupTests
               "tags": [ { "name": "rock", "count": 3 } ],
               "releases": []
             }
-            """);
+            """));
 
         var rec = await CreateService(handler).LookupByRecordingIdAsync("rec-2");
 
@@ -92,7 +90,7 @@ public class MusicBrainzRecordingLookupTests
     [Fact]
     public async Task Search_TakesOnlyTheTagsThatNameAGenre()
     {
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "recordings": [
                 { "id": "rec-1", "title": "Charted", "tags": [
@@ -102,7 +100,7 @@ public class MusicBrainzRecordingLookupTests
                 { "id": "rec-2", "title": "Only charts", "tags": [ { "name": "offizielle charts", "count": 1 } ] }
               ]
             }
-            """);
+            """));
 
         var results = await CreateService(handler).SearchAsync("Artist", "Charted", 5);
 
@@ -114,7 +112,7 @@ public class MusicBrainzRecordingLookupTests
     {
         // The isrc resource answers 400 to any inc it does not know (release-groups, genres, labels)
         // and leaves releases out even when asked, so the release data comes from a recording lookup.
-        var handler = new RoutingHandler(new()
+        var bodies = new Dictionary<string, string>
         {
             ["/ws/2/isrc/USXXX0000001?fmt=json"] = """
                 { "isrc": "USXXX0000001", "recordings": [ { "id": "rec-1", "title": "N.Y. State of Mind" }, { "id": "rec-2" } ] }
@@ -128,7 +126,10 @@ public class MusicBrainzRecordingLookupTests
                     "release-group": { "id": "rg-1", "primary-type": "Album" } } ]
                 }
                 """,
-        });
+        };
+        var handler = new FakeHandler(request => bodies.TryGetValue(request.RequestUri!.PathAndQuery, out var json)
+            ? FakeHandler.Json(json)
+            : new HttpResponseMessage(HttpStatusCode.BadRequest));
 
         var rec = await CreateService(handler).LookupByIsrcAsync(" us-xxx-00-00001 ");
 
@@ -138,39 +139,5 @@ public class MusicBrainzRecordingLookupTests
         Assert.Equal("rg-1", rec.ReleaseGroupId);
         Assert.Equal("USXXX0000001", rec.Isrc);
         Assert.Equal(2, rec.CandidateCount);
-    }
-
-    private static MusicBrainzWebService CreateService(HttpMessageHandler handler)
-    {
-        var httpClient = new HttpClient(handler)
-        {
-            BaseAddress = new Uri("https://musicbrainz.org/ws/2/"),
-        };
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-        });
-        return new MusicBrainzWebService(httpClient, options, NullLogger<MusicBrainzWebService>.Instance);
-    }
-
-    private sealed class StubHandler(string json, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(status)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json"),
-            });
-    }
-
-    private sealed class RoutingHandler(Dictionary<string, string> bodiesByPathAndQuery) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(bodiesByPathAndQuery.TryGetValue(request.RequestUri!.PathAndQuery, out var json)
-                ? new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
-                }
-                : new HttpResponseMessage(HttpStatusCode.BadRequest));
     }
 }

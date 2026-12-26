@@ -90,50 +90,26 @@ public class MemberWriteGuardMiddlewareTests
     // --- Account self-management, inherent to holding an account ------------------------------
 
     [Theory]
-    [InlineData("/api/auth/logout")]
-    [InlineData("/api/auth/switch")]
-    [InlineData("/api/auth/webauthn/authenticate/begin")]
-    [InlineData("/api/auth/webauthn/authenticate/complete")]
-    [InlineData("/api/auth/webauthn/register/begin")]
-    [InlineData("/api/auth/webauthn/register/complete")]
-    [InlineData("/api/invite/accept")]
-    [InlineData("/api/auth/request-link")] // "Add an account" by email
-    [InlineData("/api/auth/consume")]
-    public async Task Member_may_manage_their_own_session_without_any_capability(string path)
+    [InlineData("POST", "/api/auth/logout")]
+    [InlineData("POST", "/api/auth/switch")]
+    [InlineData("POST", "/api/auth/webauthn/authenticate/begin")]
+    [InlineData("POST", "/api/auth/webauthn/authenticate/complete")]
+    [InlineData("POST", "/api/auth/webauthn/register/begin")]
+    [InlineData("POST", "/api/auth/webauthn/register/complete")]
+    [InlineData("POST", "/api/invite/accept")]
+    [InlineData("POST", "/api/auth/request-link")] // "Add an account" by email
+    [InlineData("POST", "/api/auth/consume")]
+    [InlineData("DELETE", "/api/auth/webauthn/credentials/11111111-1111-1111-1111-111111111111")] // own passkey
+    [InlineData("PUT", "/api/auth/password")]
+    [InlineData("DELETE", "/api/auth/password")]
+    [InlineData("POST", "/api/auth/deletion-request")] // ask for the account to be deleted
+    [InlineData("DELETE", "/api/auth/deletion-request")] // take that request back
+    public async Task Member_may_manage_their_own_session_without_any_capability(string method, string path)
     {
         // These need no granted capability: they end the caller's own session or enrol a passkey
         // on the caller's own account. Revoking every capability
         // must not lock someone out of their own login.
-        var (_, nextCalled) = await InvokeAsync(NoCapabilities, "POST", path);
-
-        Assert.True(nextCalled());
-    }
-
-    [Fact]
-    public async Task Member_may_delete_their_own_passkey()
-    {
-        var (_, nextCalled) = await InvokeAsync(
-            NoCapabilities, "DELETE", $"/api/auth/webauthn/credentials/{Guid.NewGuid()}");
-
-        Assert.True(nextCalled());
-    }
-
-    [Theory]
-    [InlineData("PUT", "/api/auth/password")]
-    [InlineData("DELETE", "/api/auth/password")]
-    public async Task Member_may_manage_their_own_password_without_any_capability(string method, string path)
-    {
         var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, path);
-
-        Assert.True(nextCalled());
-    }
-
-    [Theory]
-    [InlineData("POST")]
-    [InlineData("DELETE")]
-    public async Task Member_may_ask_for_their_own_account_to_be_deleted_and_take_it_back(string method)
-    {
-        var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, "/api/auth/deletion-request");
 
         Assert.True(nextCalled());
     }

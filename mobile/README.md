@@ -47,11 +47,12 @@ Run `bun run sync` again after a fresh clone, and whenever a plugin or `www/` ch
 `node_modules/@capacitor/ios` (through `ios/App/CapApp-SPM/symlinks/`), so Xcode resolves them only
 after `bun install`.
 
-The app asks for the server on its first start: the address the browser uses, with `https` (both
-systems refuse plain `http`). The `ShellServer` plugin checks it natively before taking it: it must
-answer over `https`, and its `/manifest.webmanifest` must name MusicHoarder, so a typo that happens
-to load cannot leave the app on a page with no way back. **Change server** in the account menu, or
-"Use another server" on the "can't reach" page, asks again.
+The app asks for the server on its first start: the address the browser uses, with `https`, or
+plain `http` for a server on a private network, after a notice. The `ShellServer` plugin checks it
+natively before taking it: the check asks the manifest over that same address, and its
+`/manifest.webmanifest` must name MusicHoarder, so a typo that happens to load cannot leave the app
+on a page with no way back. **Change server** in the account menu, or "Use another server" on the
+"can't reach" page, asks again.
 
 A build of your own can open on one server straight away instead:
 `MH_SERVER_URL=https://music.example.com bun run sync`. It is written into generated, untracked
@@ -216,6 +217,8 @@ gh attestation verify musichoarder-<version>.aab --owner Jeffreyyvdb
   The app takes that hand-over only for a link asked for inside it, within 20 minutes: anything
   on the phone can open a `musichoarder://` link, and one carrying somebody else's token would
   sign the app in to their account. A link asked for elsewhere says it did not work.
+- **Pairing link.** A `musichoarder://pair` link from the server's page opens the app and offers
+  that server, after the same notice as a typed private-network `http` address.
 - **Demo.** Works as on the web.
 - **No passkeys in the app.** A web view gets a site's passkeys only when the app vouches for the
   site. On iOS that means listing the domain in the app's Associated Domains entitlement at build
@@ -328,8 +331,9 @@ call to a method a build lacks never answers.
 
 On an iPhone, an album, a playlist or the favourites can be kept on the phone with the round arrow
 button beside Play and Shuffle, and one song from its row menu. What is kept plays without a
-connection. **Settings**, under your account, shows how much there is and removes it all. A browser and the Android app
-have no `Downloads` plugin, so the web app offers no downloads there.
+connection. **Settings**, under your account, shows how much there is and removes it all. A browser
+has no `Downloads` plugin, so the web app offers no downloads there. Android has a `Downloads`
+plugin since #1399.
 
 | Part | Does |
 | --- | --- |
@@ -337,7 +341,7 @@ have no `Downloads` plugin, so the web app offers no downloads there.
 | `DownloadsPlugin`, `DownloadCenter` | Fetch the files in a background `URLSession`, which carries on with the phone locked. Wi-Fi only: the files are often lossless originals. |
 | `Sources/OfflineMusic` | The manifest (which songs, in which collections, in what state) and the folder it lives in. Its tests run in the `Mobile` workflow. |
 | `AudioEngine` | Looks each track's stream address up among the downloads and plays the file instead. The page does not know the difference, and neither does the lock screen. |
-| `www/offline.js`, `www/offline-player.js` | The list and the player on the bundled page, for a start without a connection. |
+| `www/offline.js`, `www/offline-player.js` | The offline library on iOS, with the list as fallback, and the player on the bundled page, for a start without a connection. |
 
 **Where it is kept.** `Application Support/downloads/<hash>/`, one folder per account per server,
 left out of the phone's backups. A song in two collections is stored once, and goes when the last
@@ -363,14 +367,15 @@ turns into "Download the missing songs". A song whose file was replaced in the l
 old download.
 
 **Starting without a connection.** The web app comes from the server, so it cannot load. Capacitor
-shows the bundled page instead (`errorPath`), and that page lists the downloads. On a network that
-leads nowhere (a plane's Wi-Fi before paying) the first page would hang for a minute, so the plugin
-stops it after 10 seconds when there is something to play. While the app is already open, the
-downloaded songs of the current queue keep playing, also those that arrived after it was queued, but
-a page that was not loaded yet cannot open.
+shows the bundled page instead (`errorPath`). On iOS that page opens the offline library, and falls
+back to the list of downloads. On a network that leads nowhere (a plane's Wi-Fi before paying) the
+first page would hang for a minute, so the plugin stops it after 10 seconds when there is something
+to play. While the app is already open, the downloaded songs of the current queue keep playing, also
+those that arrived after it was queued, but a page that was not loaded yet cannot open.
 
-**What is missing offline.** Listens and skips are not counted, there are no lyrics or videos, and
-the queue of the bundled page is its own: opening the library again stops the music.
+**What is missing offline.** Listens and skips are not counted. Lyrics and videos of kept songs are
+kept offline too. The queue of the bundled page is its own: opening the library again stops the
+music.
 
 ### What only an iPhone proves about downloads
 
@@ -504,7 +509,7 @@ the native app installed:
 
 - They sign in once more. The native app held a bearer token, which the server no longer accepts;
   the shell signs in through its web view and asks for the server's address first.
-- They lose what only the native client had: QR pairing, several servers on one phone at once
+- They lose what only the native client had: several servers on one phone at once
   (Change server switches between them instead), `https` share and invite links opening in the app,
   and in-app passkeys.
 - An install that does not update stops working against a server that has the change: its bearer

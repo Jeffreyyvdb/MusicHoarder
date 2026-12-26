@@ -146,7 +146,6 @@ export interface PlaylistImportMatchedTrack {
 export interface PlaylistImportUnmatchedEntry {
   sourceIndex: number;
   displayText: string;
-  rawLocation: string;
 }
 
 /** `matched` and `unmatched` hold the first rows only; the counts cover the whole file. */
@@ -193,27 +192,24 @@ export async function fetchPlaylists(): Promise<PlaylistsResponse> {
 
 export async function createPlaylist(
   name: string,
-  songIds: number[] = [],
-  description?: string | null
+  songIds: number[] = []
 ): Promise<LibraryPlaylist> {
   return requestJson<LibraryPlaylist>('/api/playlists', {
     method: 'POST',
     body: JSON.stringify({
       name,
-      songIds,
-      ...(description !== undefined ? { description } : {})
+      songIds
     })
   });
 }
 
 export async function createSmartPlaylist(
   name: string,
-  rules: SmartPlaylistRules,
-  exportToLibrary?: boolean
+  rules: SmartPlaylistRules
 ): Promise<LibraryPlaylist> {
   return requestJson<LibraryPlaylist>('/api/playlists/smart', {
     method: 'POST',
-    body: JSON.stringify({ name, rules, exportToLibrary })
+    body: JSON.stringify({ name, rules })
   });
 }
 

@@ -10,6 +10,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -25,7 +26,7 @@ public class LibraryBuilderServicePropertyTests
             .Sample((statuses, buildNeedsReview) =>
             {
                 var fileSystem = new MockFileSystem();
-                using var db = CreateDb();
+                using var db = NewContext();
                 for (var i = 0; i < statuses.Length; i++)
                     db.Songs.Add(Track(fileSystem, i, statuses[i], size: 5));
                 db.SaveChanges();
@@ -81,7 +82,7 @@ public class LibraryBuilderServicePropertyTests
         });
         var coverWriter = new AlbumCoverWriter(
             fileSystem,
-            new CoverArtResolver(fileSystem, new NoPictureReader()),
+            new CoverArtResolver(fileSystem, new FixedEmbeddedPictureReader()),
             new StubExternalCoverArtFetcher(),
             new CoverResolutionCache(),
             new StubCoverThumbnailService(),
@@ -89,7 +90,7 @@ public class LibraryBuilderServicePropertyTests
             NullLogger<AlbumCoverWriter>.Instance);
 
         return new LibraryBuilderService(
-            new SingleScopeFactory(db, tagWriter),
+            new FixedScopeFactory(db, tagWriter),
             new DestinationPathResolver(options),
             fileSystem,
             new LibraryDestinationCleaner(fileSystem),
@@ -99,14 +100,9 @@ public class LibraryBuilderServicePropertyTests
             new AlbumIdentityReconciler(),
             options,
             TestPipelineMetrics.Create(),
-            new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);
     }
-
-    private static MusicHoarderDbContext CreateDb() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 
     private sealed class CountingTagWriter : ILibraryTagWriter
     {
@@ -118,40 +114,6 @@ public class LibraryBuilderServicePropertyTests
         {
             Interlocked.Increment(ref _writes);
             return Task.CompletedTask;
-        }
-    }
-
-    private sealed class NoPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => null;
-    }
-
-    private sealed class NoOpTrackSyncEnqueuer : MusicHoarder.Api.Sync.ITrackSyncEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
-
-    private sealed class SingleScopeFactory(MusicHoarderDbContext db, ILibraryTagWriter tagWriter) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SingleScope(new SingleScopeProvider(db, tagWriter));
-    }
-
-    private sealed class SingleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-
-        public void Dispose()
-        {
-        }
-    }
-
-    private sealed class SingleScopeProvider(MusicHoarderDbContext db, ILibraryTagWriter tagWriter) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            if (serviceType == typeof(ILibraryTagWriter)) return tagWriter;
-            return null;
         }
     }
 
@@ -182,7 +144,7 @@ public class LibraryBuilderServicePropertyTests
         {
             const string source = "/source/track.mp3";
             var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData> { [source] = new("abcde") });
-            await using var db = LibraryBuilderServiceTests.CreateDbContext();
+            await using var db = TestDb.NewContext();
             var song = LibraryBuilderServiceTests.CreateMatchedSong(source, 5);
             db.Songs.Add(song);
             await db.SaveChangesAsync();

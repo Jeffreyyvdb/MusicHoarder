@@ -209,15 +209,14 @@ public class LyricsTranslationServiceTests
     private static string Reply(string language, IEnumerable<object> lines) =>
         JsonSerializer.Serialize(new { language, lines });
 
-    private static LyricsTranslationService CreateService(
-        ScriptedChatHandler handler, string apiKey = "test-key", bool enabled = true, string model = "test/model")
+    private static LyricsTranslationService CreateService(ScriptedChatHandler handler)
     {
-        var grading = new QualityGradingOptions { ApiKey = apiKey, BaseUrl = "https://openrouter.test/api/v1" };
-        var translation = new LyricsTranslationOptions { Enabled = enabled, Model = model, ChunkSize = 60 };
+        var grading = new QualityGradingOptions { ApiKey = "test-key", BaseUrl = "https://openrouter.test/api/v1" };
+        var translation = new LyricsTranslationOptions { Enabled = true, Model = "test/model", ChunkSize = 60 };
         return new LyricsTranslationService(
             new HttpClient(handler),
-            new TestOptionsMonitor<QualityGradingOptions>(grading),
-            new TestOptionsMonitor<LyricsTranslationOptions>(translation),
+            new MutableOptionsMonitor<QualityGradingOptions>(grading),
+            new MutableOptionsMonitor<LyricsTranslationOptions>(translation),
             NullLogger<LyricsTranslationService>.Instance);
     }
 
@@ -248,12 +247,5 @@ public class LyricsTranslationServiceTests
             var user = doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString() ?? "";
             return respond(user);
         }
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

@@ -52,7 +52,7 @@ internal static class TrialTestKit
             ["identity_changed"] = new("choice", Choice: "none", Probabilities: new Dictionary<string, double> { ["none"] = 0.9 }),
             ["single_source"] = new("noul", Noul: 0.1),
         },
-            "typesafe/jev-1.14-20261014", "TypeSafe", 6000, 70, cost);
+            6000, 70, cost);
 
     public static SongQualityGrade Grade(int songId, string fingerprint, SongQualityVerdict verdict = SongQualityVerdict.Good, Guid? owner = null) => new()
     {
@@ -68,27 +68,6 @@ internal static class TrialTestKit
         RawResponseJson = """{"score":80,"verdict":"good"}""",
         GradedAtUtc = DateTime.UtcNow,
     };
-
-    public sealed class Monitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
-    public sealed class ScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
-    }
 
     public sealed class FixedResolver : IDestinationPathResolver
     {

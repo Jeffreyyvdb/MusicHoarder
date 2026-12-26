@@ -1,8 +1,8 @@
-using System.Reflection;
 using System.Text.Json;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Persistence;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -136,13 +136,5 @@ public class EnrichmentDetailHelperTests
         Assert.Equal(field, GetProperty<string>(entry, "field"));
         Assert.Equal(expectedSource, GetProperty<object?>(entry, "source"));
         Assert.Equal(expectedCurrent, GetProperty<object?>(entry, "current"));
-    }
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        var value = prop.GetValue(obj);
-        return (T)value!;
     }
 }

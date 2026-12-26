@@ -1,18 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DownloadLibrary } from '#lib/native/downloads.ts';
 
 const gotoMock = vi.fn();
 const toastFn = vi.fn();
 const toastError = vi.fn();
 const fetchCurrentUserMock = vi.fn();
 const openMock = vi.fn();
-
-let mockLibrary: DownloadLibrary = {
-  songs: new Map(),
-  collections: [],
-  bytes: 0,
-  waitsForWifi: false
-};
 
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => gotoMock(...args) }));
 vi.mock('svelte-sonner', () => ({
@@ -25,9 +17,7 @@ vi.mock('#lib/api/auth.ts', () => ({
 }));
 vi.mock('#lib/stores/downloads.svelte.ts', () => ({
   downloadsStore: {
-    get library() {
-      return mockLibrary;
-    },
+    library: { waitsForWifi: false },
     open: (...args: unknown[]) => openMock(...args)
   }
 }));
@@ -40,7 +30,6 @@ beforeEach(() => {
   toastError.mockReset();
   fetchCurrentUserMock.mockReset();
   openMock.mockReset();
-  mockLibrary = { songs: new Map(), collections: [], bytes: 0, waitsForWifi: false };
 });
 
 describe('recoverDownloadAuth', () => {
@@ -53,9 +42,8 @@ describe('recoverDownloadAuth', () => {
     });
     openMock.mockResolvedValue(undefined);
 
-    const result = await recoverDownloadAuth();
+    await recoverDownloadAuth();
 
-    expect(result).toBe('resumed');
     expect(openMock).toHaveBeenCalledWith('user-1', { force: true });
     expect(gotoMock).not.toHaveBeenCalled();
     expect(toastFn).toHaveBeenCalledWith('Resuming downloads', {
@@ -68,9 +56,8 @@ describe('recoverDownloadAuth', () => {
     fetchCurrentUserMock.mockResolvedValue(null);
     gotoMock.mockResolvedValue(undefined);
 
-    const result = await recoverDownloadAuth();
+    await recoverDownloadAuth();
 
-    expect(result).toBe('login');
     expect(gotoMock).toHaveBeenCalledWith('/login?reauth=1');
     expect(openMock).not.toHaveBeenCalled();
     expect(toastFn).not.toHaveBeenCalled();
@@ -80,9 +67,8 @@ describe('recoverDownloadAuth', () => {
   it('shows a plain-language error toast when the session probe fails', async () => {
     fetchCurrentUserMock.mockRejectedValue(new Error('502 Bad Gateway'));
 
-    const result = await recoverDownloadAuth();
+    await recoverDownloadAuth();
 
-    expect(result).toBe('error');
     expect(openMock).not.toHaveBeenCalled();
     expect(gotoMock).not.toHaveBeenCalled();
     expect(toastFn).not.toHaveBeenCalled();

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 const fetchPushConfig = vi.fn();
 const savePushSubscription = vi.fn();
@@ -19,26 +20,6 @@ import {
   isPushAskDismissed
 } from './web-push.ts';
 
-function makeStorage(initial: Record<string, string> = {}) {
-  const store = new Map(Object.entries(initial));
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value);
-    },
-    removeItem: (key: string) => {
-      store.delete(key);
-    },
-    clear: () => {
-      store.clear();
-    },
-    key: (i: number) => [...store.keys()][i] ?? null,
-    get length() {
-      return store.size;
-    }
-  };
-}
-
 describe('disablePush', () => {
   const prefKey = 'mh:push:user-1';
 
@@ -46,7 +27,7 @@ describe('disablePush', () => {
     removePushSubscription.mockReset();
     vi.stubGlobal('window', { PushManager: function PushManager() {}, Notification: {} });
     vi.stubGlobal('Notification', { permission: 'granted' });
-    vi.stubGlobal('localStorage', makeStorage({ [prefKey]: 'on' }));
+    vi.stubGlobal('localStorage', memoryStorage({ [prefKey]: 'on' }));
     vi.stubGlobal('navigator', {
       serviceWorker: {
         ready: Promise.resolve({
@@ -97,7 +78,7 @@ describe('push ask dismissal and enablePush', () => {
       permission: 'default',
       requestPermission: vi.fn().mockResolvedValue('granted')
     });
-    vi.stubGlobal('localStorage', makeStorage({ [dismissKey]: 'user-1' }));
+    vi.stubGlobal('localStorage', memoryStorage({ [dismissKey]: 'user-1' }));
     vi.stubGlobal('navigator', {
       serviceWorker: {
         ready: Promise.resolve({

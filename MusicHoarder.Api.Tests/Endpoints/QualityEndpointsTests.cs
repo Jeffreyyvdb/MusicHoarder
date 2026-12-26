@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -17,22 +18,15 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 
 public class QualityEndpointsTests
 {
-    private static MusicHoarderDbContext NewContext() =>
+    private static MusicHoarderDbContext NewContext(string? dbName = null, InMemoryDatabaseRoot? root = null) =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
+            .UseInMemoryDatabase(dbName ?? Guid.NewGuid().ToString("N"), root).Options);
 
     // The current (non-outdated) model used by the endpoints under test.
     private const string CurrentModel = "openai/gpt-4o-mini";
 
     private static IOptionsMonitor<QualityGradingOptions> Opts(string model = CurrentModel) =>
-        new TestOptionsMonitor(new QualityGradingOptions { Model = model });
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = model });
 
     private static SongMetadata AddSong(
         MusicHoarderDbContext db, int n, EnrichmentStatus status, string directory = "/root/music")
@@ -287,8 +281,6 @@ public class QualityEndpointsTests
         var result = await QualityEndpoints.GetOverview(db, Opts(), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
-        var worst = Read<List<object>>(result, "worstOffenders");
-        Assert.Equal(2, worst.Count);
     }
     // Grading is the library owner's to pay for: a manual enqueue counts and queues only their songs,
     // so the count it reports is what the worker will grade.
@@ -303,7 +295,7 @@ public class QualityEndpointsTests
         AddGrade(db, owners.Id, SongQualityVerdict.Good, 80, "Matched", model: "old/model");
         AddGrade(db, others.Id, SongQualityVerdict.Good, 80, "Matched", model: "old/model");
         var opts = ConfiguredOpts();
-        var settings = new GradingOnSettings();
+        var settings = new FakeRuntimeSettings { QualityGradingEnabled = true };
 
         foreach (var enqueue in new Func<QualityGradingChannel, Task<IResult>>[]
                  {
@@ -333,7 +325,7 @@ public class QualityEndpointsTests
         db.SaveChanges();
 
         var result = await QualityEndpoints.GradeSong(
-            song.Id, db, new NeverGrades(), ConfiguredOpts(), new GradingOnSettings(), CancellationToken.None);
+            song.Id, db, new NeverGrades(), ConfiguredOpts(), new FakeRuntimeSettings { QualityGradingEnabled = true }, CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
     }
@@ -735,16 +727,6 @@ public class QualityEndpointsTests
         }
     }
 
-    private static MusicHoarderDbContext NewContext(string dbName, InMemoryDatabaseRoot? root = null)
-    {
-        var builder = new DbContextOptionsBuilder<MusicHoarderDbContext>();
-        if (root is not null)
-            builder.UseInMemoryDatabase(dbName, root);
-        else
-            builder.UseInMemoryDatabase(dbName);
-        return new(builder.Options);
-    }
-
     private static MusicHoarderDbContext NewLoggedContext(string dbName, InMemoryDatabaseRoot root, Action onQuery) =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(dbName, root)
@@ -814,7 +796,7 @@ public class QualityEndpointsTests
         tracker.RecordError("rate_limit", "429 Too Many Requests");
 
         var result = await QualityEndpoints.GetProgress(
-            tracker, ConfiguredOpts(), new GradingSettings(enabled: false), CancellationToken.None);
+            tracker, ConfiguredOpts(), new FakeRuntimeSettings { QualityGradingEnabled = false }, CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
         Assert.False(Read<bool>(result, "active"));
@@ -1030,23 +1012,10 @@ public class QualityEndpointsTests
     }
 
     private static IOptionsMonitor<QualityGradingOptions> ConfiguredOpts() =>
-        new TestOptionsMonitor(new QualityGradingOptions
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
         {
             Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
         });
-
-    private sealed class GradingOnSettings() : GradingSettings(enabled: true);
-
-    private class GradingSettings(bool enabled) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _settings = new(
-            true, true, true, true, true, true,
-            QualityGradingEnabled: enabled, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_settings);
-    }
 
     private sealed class NeverGrades : IQualityGradingService
     {

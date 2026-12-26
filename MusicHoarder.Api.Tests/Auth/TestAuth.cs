@@ -1,4 +1,10 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Auth;
 
@@ -42,4 +48,69 @@ internal sealed class TestCurrentUserAccessor : ICurrentUserAccessor
 
     public static CurrentUser FriendUser =>
         new(TestUsers.FriendId, "friend@test.local", UserRole.Member, "Friend");
+}
+
+internal sealed class TestHostEnvironment(string env = "Development") : IHostEnvironment
+{
+    public string EnvironmentName { get; set; } = env;
+    public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
+    public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+    public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+}
+
+internal static class TestAuthService
+{
+    public static (AuthService Service, DbContextOptions<MusicHoarderDbContext> Options) Create(
+        Action<AuthOptions>? configure = null, params User[] extraUsers)
+    {
+        var authOptions = new AuthOptions();
+        configure?.Invoke(authOptions);
+
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        using (var seed = new MusicHoarderDbContext(options))
+        {
+            var ownerEmail = string.IsNullOrWhiteSpace(authOptions.OwnerEmail)
+                ? "owner@example.com"
+                : authOptions.OwnerEmail;
+            seed.Users.AddRange(
+                new User
+                {
+                    Id = WellKnownUsers.OwnerId,
+                    Email = ownerEmail,
+                    EmailNormalized = User.Normalize(ownerEmail),
+                    DisplayName = "Owner",
+                    Role = UserRole.Admin,
+                    CreatedAtUtc = DateTime.UtcNow,
+                },
+                new User
+                {
+                    Id = WellKnownUsers.DemoId,
+                    Email = "demo@example.com",
+                    EmailNormalized = User.Normalize("demo@example.com"),
+                    DisplayName = "Demo",
+                    Role = UserRole.Demo,
+                    CreatedAtUtc = DateTime.UtcNow,
+                });
+            if (extraUsers.Length > 0)
+                seed.Users.AddRange(extraUsers);
+            seed.SaveChanges();
+        }
+
+        var services = new ServiceCollection();
+        services.AddSingleton(options);
+        services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
+        var sp = services.BuildServiceProvider();
+
+        var auth = new AuthService(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
+            new TestHostEnvironment(),
+            new MutableOptionsMonitor<AuthOptions>(authOptions),
+            NullLogger<AuthService>.Instance);
+
+        return (auth, options);
+    }
 }

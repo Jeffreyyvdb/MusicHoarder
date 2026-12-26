@@ -106,8 +106,7 @@ public sealed class SlskdClient(
     {
         var body = JsonSerializer.Serialize(new[] { new { filename, size } }, JsonOpts);
         var json = await SendAsync(
-            HttpMethod.Post, $"/api/v0/transfers/downloads/{Uri.EscapeDataString(username)}", body, ct,
-            treatBodyAsOptional: true);
+            HttpMethod.Post, $"/api/v0/transfers/downloads/{Uri.EscapeDataString(username)}", body, ct);
         return json is not null;
     }
 
@@ -135,7 +134,7 @@ public sealed class SlskdClient(
         await SendAsync(
             HttpMethod.Delete,
             $"/api/v0/transfers/downloads/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(transferId)}?remove={(remove ? "true" : "false")}",
-            null, ct, treatBodyAsOptional: true);
+            null, ct);
     }
 
     public async Task<SlskdApplicationState?> GetApplicationStateAsync(CancellationToken ct)
@@ -165,12 +164,11 @@ public sealed class SlskdClient(
     /// <summary>
     /// One request against the configured base URL. Returns the response body, or null when the
     /// integration is unconfigured, the request failed, or slskd answered non-2xx.
-    /// <paramref name="treatBodyAsOptional"/> makes an empty 2xx body count as success ("").
     /// <paramref name="throwOnFailure"/> throws instead of returning null, for a search: "slskd is down"
     /// must not read as "nobody shares this song".
     /// </summary>
     private async Task<string?> SendAsync(
-        HttpMethod method, string path, string? jsonBody, CancellationToken ct, bool treatBodyAsOptional = false,
+        HttpMethod method, string path, string? jsonBody, CancellationToken ct,
         bool throwOnFailure = false)
     {
         var opts = options.CurrentValue;
@@ -190,12 +188,12 @@ public sealed class SlskdClient(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("slskd {Method} {Path} returned {Status}: {Body}",
-                    method, path, (int)response.StatusCode, LogSanitizer.ForLog(Truncate(body)));
+                    method, path, (int)response.StatusCode, LogSanitizer.ForLog(body.Truncate(300)));
                 if (throwOnFailure)
                     throw new HttpRequestException($"slskd answered HTTP {(int)response.StatusCode}", null, response.StatusCode);
                 return null;
             }
-            return string.IsNullOrEmpty(body) && treatBodyAsOptional ? "" : body;
+            return body;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -220,10 +218,7 @@ public sealed class SlskdClient(
                 return null;
             return new SlskdSearchState(
                 id,
-                root.StringOrNull("state"),
-                root.StringOrNull("searchText"),
-                (int?)GetLong(root, "responseCount") ?? 0,
-                (int?)GetLong(root, "fileCount") ?? 0);
+                root.StringOrNull("state"));
         }
         catch (JsonException)
         {
@@ -244,7 +239,6 @@ public sealed class SlskdClient(
         {
             if (group.ValueKind != JsonValueKind.Object)
                 continue;
-            var username = group.StringOrNull("username") ?? "";
             if (!group.TryGetProperty("directories", out var dirs) || dirs.ValueKind != JsonValueKind.Array)
                 continue;
             foreach (var dir in dirs.EnumerateArray())
@@ -259,11 +253,8 @@ public sealed class SlskdClient(
                         continue;
                     transfers.Add(new SlskdTransfer(
                         id,
-                        f.StringOrNull("username") ?? username,
                         filename,
-                        GetLong(f, "size") ?? 0,
-                        f.StringOrNull("state"),
-                        GetLong(f, "bytesTransferred") ?? 0));
+                        f.StringOrNull("state")));
                 }
             }
         }
@@ -275,6 +266,4 @@ public sealed class SlskdClient(
 
     private static bool GetBool(JsonElement el, string name) =>
         el.TryGetProperty(name, out var p) && p.ValueKind is JsonValueKind.True;
-
-    private static string Truncate(string s) => s.Length <= 300 ? s : s[..300];
 }

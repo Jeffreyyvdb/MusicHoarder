@@ -54,7 +54,7 @@ public class WidgetsPlugin extends Plugin {
     }
 
     /**
-     * `items`: at most 8 of `{ id, title, subtitle, artwork: absoluteUrl | null, path }`. Resolves
+     * `items`: at most 4 of `{ id, title, subtitle, artwork: absoluteUrl | null, path }`. Resolves
      * once accepted; the covers download afterwards and the widget redraws when they are in.
      */
     @PluginMethod

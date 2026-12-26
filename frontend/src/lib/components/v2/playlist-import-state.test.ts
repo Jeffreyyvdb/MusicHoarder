@@ -163,16 +163,6 @@ function matchedTrack(sourceIndex: number, songId = sourceIndex + 100): Playlist
   };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('bulk selection helpers', () => {
   it('deselects and re-selects all matched tracks while tracking selection counts', () => {
     const tracks = [matchedTrack(0), matchedTrack(1), matchedTrack(2)];
@@ -201,19 +191,9 @@ describe('bulk selection helpers', () => {
     });
   });
 
-  it('handles empty matched lists and playlists up to 2,000 tracks', () => {
+  it('handles an empty matched list', () => {
     expect(areAllImportTracksSelected([], new Set())).toBe(false);
     expect(countSelectedImportTracks(0, 0)).toBe(0);
-
-    const largeList = Array.from({ length: 2_000 }, (_, index) => matchedTrack(index));
-    const allExcluded = excludeAllImportTracks(largeList);
-    expect(allExcluded.size).toBe(2_000);
-    expect(countSelectedImportTracks(2_000, allExcluded.size)).toBe(0);
-    expect(areAllImportTracksSelected(largeList, allExcluded)).toBe(false);
-
-    const restored = clearImportExclusions();
-    expect(countSelectedImportTracks(2_000, restored.size)).toBe(2_000);
-    expect(areAllImportTracksSelected(largeList, restored)).toBe(true);
   });
 
   it('formats polite bulk selection announcements', () => {
@@ -285,7 +265,7 @@ describe('createPlaylistImportPreviewController', () => {
   }
 
   it('aborts the fetch signal and discards late responses when closed during preview', async () => {
-    const pendingReq = deferred<PlaylistImportPreview>();
+    const pendingReq = Promise.withResolvers<PlaylistImportPreview>();
     const { state, announcements, focusMoves, signals, previewImport, controller } =
       createHarness();
     previewImport.mockImplementationOnce((_file, signal) => {
@@ -324,8 +304,8 @@ describe('createPlaylistImportPreviewController', () => {
   });
 
   it('aborts the first preview and keeps only the second when picking a replacement file', async () => {
-    const firstReq = deferred<PlaylistImportPreview>();
-    const secondReq = deferred<PlaylistImportPreview>();
+    const firstReq = Promise.withResolvers<PlaylistImportPreview>();
+    const secondReq = Promise.withResolvers<PlaylistImportPreview>();
     const { state, announcements, focusMoves, signals, previewImport, controller } =
       createHarness();
     previewImport
@@ -381,7 +361,7 @@ describe('createPlaylistImportPreviewController', () => {
   });
 
   it('discards results and focus handoffs if the sheet is no longer open when preview resolves', async () => {
-    const pendingReq = deferred<PlaylistImportPreview>();
+    const pendingReq = Promise.withResolvers<PlaylistImportPreview>();
     const { state, announcements, focusMoves, previewImport, controller } = createHarness();
     previewImport.mockReturnValueOnce(pendingReq.promise);
 

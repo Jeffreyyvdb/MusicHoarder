@@ -18,7 +18,7 @@ const RESTART_AFTER_S = 3;
  * @typedef {{ loadId: number, seq: number, index: number, status: string, position: number,
  *   duration?: number, ended?: boolean, held?: boolean, trail?: string[], upcoming?: string[] }} PlayerState
  * @typedef {{ loadId: number, index: number }} PlaybackError
- * @typedef {{ kind: 'skipped' | 'stopped', song: Song, message: string }} PlaybackNotice
+ * @typedef {{ kind: 'skipped' | 'stopped', message: string }} PlaybackNotice
  * @typedef {{ id: number, command: string, time?: number }} RemotePress
  */
 
@@ -198,30 +198,24 @@ export class OfflinePlayer {
    */
   #failed(error) {
     if (error?.loadId !== this.#loadId || this.#base + error.index !== this.index) return;
-    const failed = this.current;
+    const failed = /** @type {Song} */ (this.current);
     this.#failures += 1;
     if (this.hasNext && this.#failures < this.queue.length) {
-      this.error = failed
-        ? {
-            kind: 'skipped',
-            song: failed,
-            message: `Skipped ${failed.title}. File could not be played.`
-          }
-        : null;
+      this.error = {
+        kind: 'skipped',
+        message: `Skipped ${failed.title}. File could not be played.`
+      };
       this.#load(this.index + 1, this.playing);
       return;
     }
     this.playing = false;
-    this.error = failed
-      ? {
-          kind: 'stopped',
-          song: failed,
-          message:
-            this.#failures > 1
-              ? 'Playback stopped. Downloaded tracks could not be played.'
-              : `Couldn’t play ${failed.title}. File could not be played.`
-        }
-      : null;
+    this.error = {
+      kind: 'stopped',
+      message:
+        this.#failures > 1
+          ? 'Playback stopped. Downloaded tracks could not be played.'
+          : `Couldn’t play ${failed.title}. File could not be played.`
+    };
     this.#send('pause', { seq: ++this.#seq });
     this.#onchange();
   }

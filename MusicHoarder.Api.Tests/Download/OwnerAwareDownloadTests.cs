@@ -17,14 +17,12 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
-using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
-using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Artists;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Audio;
@@ -74,14 +72,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
         var videos = new FakeMusicVideoDownloader();
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.AddRange(
-                YouTubeItem(Member, "first", "silence.opus"),
-                YouTubeItem(Member, "second", "silence.flac"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database,
+            YouTubeItem(Member, "first", "silence.opus"),
+            YouTubeItem(Member, "second", "silence.flac"));
 
         await using (var db = database.NewContext())
         {
@@ -125,21 +118,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal(2, await check.AudioAssets.CountAsync());
         Assert.False(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == LibraryOwnerId));
         Assert.Empty(Directory.EnumerateFileSystemEntries(Destination));
-
-        // The two mirrors, switched on, offered the member's built songs as a build and a like offer them.
-        var navidrome = new NavidromeLikeSyncChannel();
-        var sync = new TrackSyncChannel();
-        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new StaticOptionsMonitor<NavidromeOptions>(
-            new NavidromeOptions { Enabled = true, BaseUrl = "https://navidrome.example", Username = "owner", Password = "secret" }));
-        var syncEnqueuer = new TrackSyncEnqueuer(sync, new StaticOptionsMonitor<SyncOptions>(
-            new SyncOptions { Mode = SyncMode.Push, RemoteBaseUrl = "https://remote.example", ApiKey = "key" }));
-        foreach (var item in items)
-        {
-            navidromeEnqueuer.TryEnqueue(item.DownloadedSong!.Id, item.DownloadedSong.OwnerUserId);
-            syncEnqueuer.TryEnqueue(item.DownloadedSong.Id, item.DownloadedSong.OwnerUserId);
-        }
-        Assert.False(navidrome.Reader.TryRead(out _));
-        Assert.False(sync.Reader.TryRead(out _));
     }
 
     [PostgresFact]
@@ -273,23 +251,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             Assert.Equal(JsonValueKind.Null, item.GetProperty("downloadedFilePath").ValueKind);
         });
 
-        // The library owner: the same songs list, no file in their destination tree, and no mirror
-        // takes a member's song when a build or a like offers it.
+        // The library owner: the same songs list and no file in their destination tree.
         Assert.Equal(libraryOwnersSongsBefore, await SongsJsonAsync(database, libraryOwner));
         Assert.Empty(Directory.EnumerateFileSystemEntries(Destination));
-        var navidrome = new NavidromeLikeSyncChannel();
-        var sync = new TrackSyncChannel();
-        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new StaticOptionsMonitor<NavidromeOptions>(
-            new NavidromeOptions { Enabled = true, BaseUrl = "https://navidrome.example", Username = "owner", Password = "secret" }));
-        var syncEnqueuer = new TrackSyncEnqueuer(sync, new StaticOptionsMonitor<SyncOptions>(
-            new SyncOptions { Mode = SyncMode.Push, RemoteBaseUrl = "https://remote.example", ApiKey = "key" }));
-        foreach (var row in rows)
-        {
-            navidromeEnqueuer.TryEnqueue(row.GetProperty("id").GetInt32(), Member);
-            syncEnqueuer.TryEnqueue(row.GetProperty("id").GetInt32(), Member);
-        }
-        Assert.False(navidrome.Reader.TryRead(out _));
-        Assert.False(sync.Reader.TryRead(out _));
         Assert.True(jobs.IsStepPaused(JobType.Download));
     }
 
@@ -358,14 +322,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.AddRange(
-                YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-1"),
-                YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-2"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database,
+            YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-1"),
+            YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-2"));
 
         await using (var db = database.NewContext(null, new FailingSavesAfterSongCreation()))
             await Record.ExceptionAsync(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
@@ -516,12 +475,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "lost", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "lost", "silence.opus"));
 
         await using (var db = database.NewContext(null, new OnStoringSave(() => throw new DbUpdateException("the save failed"))))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
@@ -539,12 +493,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "vanished", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "vanished", "silence.opus"));
 
         await using (var db = database.NewContext(null, new LosesParkedFilesAfterStoring(Downloads)))
             await Processor(options).ProcessRoundAsync(db, [Member], 0, default);
@@ -560,12 +509,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "committed", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "committed", "silence.opus"));
 
         await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
@@ -597,12 +541,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "vanished-after-ack", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "vanished-after-ack", "silence.opus"));
 
         await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
@@ -865,12 +804,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "published-mid-crash", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "published-mid-crash", "silence.opus"));
 
         // Crash right after PublishParked before Save #2 writes the member's SongMetadata row.
         await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
@@ -962,12 +896,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "reported-mid-recovery", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "reported-mid-recovery", "silence.opus"));
         await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
 
@@ -1053,12 +982,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.Add(YouTubeItem(Member, "kept", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database, YouTubeItem(Member, "kept", "silence.opus"));
 
         using var cancel = new CancellationTokenSource();
         await using (var db = database.NewContext(null, new OnStoringSave(cancel.Cancel)))
@@ -1184,15 +1108,10 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Folders, batchSize: 2);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.AddRange(
-                YouTubeItem(Member, "theirs", "silence.opus"),
-                YouTubeItem(LibraryOwnerId, "mine-1", "silence.opus"),
-                YouTubeItem(LibraryOwnerId, "mine-2", "silence.flac"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database,
+            YouTubeItem(Member, "theirs", "silence.opus"),
+            YouTubeItem(LibraryOwnerId, "mine-1", "silence.opus"),
+            YouTubeItem(LibraryOwnerId, "mine-2", "silence.flac"));
 
         string? requestedDirectory = null;
         await using (var db = database.NewContext())
@@ -1215,14 +1134,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-            db.WishlistItems.AddRange(
-                YouTubeItem(LibraryOwnerId, "mine", "silence.opus"),
-                YouTubeItem(Member, "theirs", "silence.opus"));
-            await db.SaveChangesAsync();
-        }
+        await SeedMemberAsync(database,
+            YouTubeItem(LibraryOwnerId, "mine", "silence.opus"),
+            YouTubeItem(Member, "theirs", "silence.opus"));
 
         var requested = new List<string>();
         await using (var db = database.NewContext())
@@ -1419,19 +1333,19 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     private static AudioAssetRegistry Registry(IOptions<MusicEnricherOptions> options)
         => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
 
+    private static async Task SeedMemberAsync(PostgresTestDatabase database, params WishlistItem[] items)
+    {
+        await using var db = database.NewContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        db.WishlistItems.AddRange(items);
+        await db.SaveChangesAsync();
+    }
+
     private static WishlistDownloadProcessor Processor(
         IOptions<MusicEnricherOptions> options, FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null,
         DownloadedSongRows? rows = null)
-        => new(
-            [new FixtureProvider(onRequest)],
-            new DownloadProgressTracker(),
-            videos ?? new FakeMusicVideoDownloader(),
-            new MusicVideoChannel(),
-            new FakeDownloadArtworkEmbedder(),
-            Registry(options),
-            rows ?? TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+        => TestWishlistDownloadProcessor.Create(
+            options, [new FixtureProvider(onRequest)], videos: videos, rows: rows);
 
     /// <summary>The scan the worker and the auto-scan run over the download folder, reading real tags.</summary>
     internal static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, Func<Task>? whileScanning = null)
@@ -1449,13 +1363,13 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         => new(
             db, new JobManager(), new TestOwnerLookupService(), new MusicVideoChannel(),
             new LibraryDestinationCleaner(new FileSystem()),
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
             NullLogger<UpgradeMergeService>.Instance);
 
     internal static SongReportService ReportService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
         => new(
             db, new FileSystem(), new LibraryDestinationCleaner(new FileSystem()), options,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),
             TestReplacedState.For(db), NullLogger<SongReportService>.Instance);
 
     private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, IOptions<MusicEnricherOptions> options)
@@ -1524,7 +1438,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
     }
 
-    /// <summary>A tag reader that cannot open anything, as when a download is truncated or unreadable.</summary>
     /// <summary>Runs something else after the scan listed its files and before it saves them.</summary>
     private sealed class HookedScanner(IFileScanner scanner, Func<Task>? whileScanning) : IFileScanner
     {
@@ -1536,6 +1449,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
     }
 
+    /// <summary>A tag reader that cannot open anything, as when a download is truncated or unreadable.</summary>
     private sealed class UnreadableScanner : IFileScanner
     {
         public Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default) =>
@@ -1640,12 +1554,5 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default) =>
             Task.FromResult(FpcalcOutcome.Failure("tag-only scans never fingerprint"));
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

@@ -191,8 +191,7 @@ final class DownloadCenter {
     }
 
     /**
-     * Verifies the active or persisted download owner against the attached WebView's server
-     * origin, opening the persisted store only when it matches and detaching any mismatch.
+     * Checks the open store against the web view's server and detaches on a mismatch.
      */
     void attach(@Nullable String serverUrl) {
         io.execute(() -> {
@@ -202,21 +201,6 @@ final class DownloadCenter {
                 } else {
                     scheduleIfNeeded(false);
                 }
-                return;
-            }
-            String savedOwner = preferences().getString(KEY_OWNER, null);
-            if (savedOwner == null || savedOwner.isEmpty()) return;
-            if (DownloadStore.ownerMatchesServerOrigin(savedOwner, serverUrl)) {
-                store = new DownloadStore(downloadsParent, savedOwner);
-                flushQuietly();
-                deltaAccumulator.recordFullSync();
-                syncLookupIndex();
-                lastReportedWaitsForWifi = computeWaitsForWifi();
-                postFilesChanged(true);
-                notifyChange();
-                scheduleIfNeeded(false);
-            } else {
-                detachOnIo();
             }
         });
     }
@@ -273,8 +257,7 @@ final class DownloadCenter {
             syncLookupIndex();
             if (anotherStore) postFilesChanged(true); // the player looks the files up in the index
             lastReportedWaitsForWifi = computeWaitsForWifi();
-            DownloadStore.Snapshot snap = makeSnapshot();
-            deltaAccumulator.markSynced();
+            DownloadStore.Snapshot snap = syncedSnapshot();
             scheduleIfNeeded(true);
             callback.onSnapshot(snap);
         });
@@ -282,9 +265,7 @@ final class DownloadCenter {
 
     void library(SnapshotCallback callback) {
         io.execute(() -> {
-            DownloadStore.Snapshot snap = makeSnapshot();
-            deltaAccumulator.markSynced();
-            callback.onSnapshot(snap);
+            callback.onSnapshot(syncedSnapshot());
         });
     }
 
@@ -305,9 +286,7 @@ final class DownloadCenter {
     ) {
         io.execute(() -> {
             if (store == null) {
-                DownloadStore.Snapshot snap = makeSnapshot();
-                deltaAccumulator.markSynced();
-                callback.onSuccess(snap);
+                callback.onSuccess(syncedSnapshot());
                 return;
             }
             Set<Integer> previousIds = new HashSet<>(store.manifest().songs().keySet());
@@ -328,12 +307,11 @@ final class DownloadCenter {
             for (DownloadManifest.Song song : songs) {
                 if (currentIds.contains(song.id)) changed.add(song.id);
             }
-            deltaAccumulator.recordStructuralChange(changed, removed, true);
+            deltaAccumulator.recordStructuralChange(changed, removed);
             syncLookupIndex();
             if (!removed.isEmpty()) postFilesChanged(true); // the player may have one of them queued
             lastReportedWaitsForWifi = computeWaitsForWifi();
-            DownloadStore.Snapshot snap = makeSnapshot();
-            deltaAccumulator.markSynced();
+            DownloadStore.Snapshot snap = syncedSnapshot();
             scheduleIfNeeded(false);
             callback.onSuccess(snap);
         });
@@ -342,9 +320,7 @@ final class DownloadCenter {
     void retryFailed(List<DownloadManifest.Song> wanted, ResultCallback callback) {
         io.execute(() -> {
             if (store == null) {
-                DownloadStore.Snapshot snap = makeSnapshot();
-                deltaAccumulator.markSynced();
-                callback.onSuccess(snap);
+                callback.onSuccess(syncedSnapshot());
                 return;
             }
             List<Integer> failedIds = new ArrayList<>();
@@ -364,66 +340,41 @@ final class DownloadCenter {
                 deltaAccumulator.recordSongsChanged(failedIds);
             }
             lastReportedWaitsForWifi = computeWaitsForWifi();
-            DownloadStore.Snapshot snap = makeSnapshot();
-            deltaAccumulator.markSynced();
+            DownloadStore.Snapshot snap = syncedSnapshot();
             scheduleIfNeeded(true);
             callback.onSuccess(snap);
         });
     }
 
     void removeCollection(String id, ResultCallback callback) {
-        io.execute(() -> {
-            if (store == null) {
-                DownloadStore.Snapshot snap = makeSnapshot();
-                deltaAccumulator.markSynced();
-                callback.onSuccess(snap);
-                return;
-            }
-            Set<Integer> previousIds = new HashSet<>(store.manifest().songs().keySet());
-            IOException saveError = null;
-            try {
-                store.removeCollection(id);
-            } catch (IOException e) {
-                saveError = e;
-            }
-            Set<Integer> currentIds = store.manifest().songs().keySet();
-            Set<Integer> removed = new HashSet<>(previousIds);
-            removed.removeAll(currentIds);
-            deltaAccumulator.recordStructuralChange(Collections.emptySet(), removed, true);
-            syncLookupIndex();
-            lastReportedWaitsForWifi = computeWaitsForWifi();
-            if (!hasPendingWork()) cancelWork();
-            postFilesChanged(true);
-            if (saveError != null) {
-                notifyChange();
-                callback.onError(saveError);
-            } else {
-                DownloadStore.Snapshot snap = makeSnapshot();
-                deltaAccumulator.markSynced();
-                callback.onSuccess(snap);
-            }
-        });
+        remove(store -> store.removeCollection(id), callback);
     }
 
     void removeSong(int id, ResultCallback callback) {
+        remove(store -> store.removeSong(id), callback);
+    }
+
+    private interface StoreChange {
+        void apply(DownloadStore store) throws IOException;
+    }
+
+    private void remove(StoreChange change, ResultCallback callback) {
         io.execute(() -> {
             if (store == null) {
-                DownloadStore.Snapshot snap = makeSnapshot();
-                deltaAccumulator.markSynced();
-                callback.onSuccess(snap);
+                callback.onSuccess(syncedSnapshot());
                 return;
             }
             Set<Integer> previousIds = new HashSet<>(store.manifest().songs().keySet());
             IOException saveError = null;
             try {
-                store.removeSong(id);
+                change.apply(store);
             } catch (IOException e) {
                 saveError = e;
             }
             Set<Integer> currentIds = store.manifest().songs().keySet();
             Set<Integer> removed = new HashSet<>(previousIds);
             removed.removeAll(currentIds);
-            deltaAccumulator.recordStructuralChange(Collections.emptySet(), removed, true);
+            deltaAccumulator.recordStructuralChange(Collections.emptySet(), removed);
             syncLookupIndex();
             lastReportedWaitsForWifi = computeWaitsForWifi();
             if (!hasPendingWork()) cancelWork();
@@ -432,9 +383,7 @@ final class DownloadCenter {
                 notifyChange();
                 callback.onError(saveError);
             } else {
-                DownloadStore.Snapshot snap = makeSnapshot();
-                deltaAccumulator.markSynced();
-                callback.onSuccess(snap);
+                callback.onSuccess(syncedSnapshot());
             }
         });
     }
@@ -442,9 +391,7 @@ final class DownloadCenter {
     void removeAll(ResultCallback callback) {
         io.execute(() -> {
             if (store == null) {
-                DownloadStore.Snapshot snap = makeSnapshot();
-                deltaAccumulator.markSynced();
-                callback.onSuccess(snap);
+                callback.onSuccess(syncedSnapshot());
                 return;
             }
             IOException removeError = null;
@@ -462,9 +409,7 @@ final class DownloadCenter {
                 notifyChange();
                 callback.onError(removeError);
             } else {
-                DownloadStore.Snapshot snap = makeSnapshot();
-                deltaAccumulator.markSynced();
-                callback.onSuccess(snap);
+                callback.onSuccess(syncedSnapshot());
             }
         });
     }
@@ -726,17 +671,11 @@ final class DownloadCenter {
     }
 
     private void syncLookupIndex() {
-        DownloadStore.LookupIndex index = store == null ? null : store.lookupIndex();
         synchronized (indexLock) {
             indexedReadyAudioByUrl.clear();
             indexedArtByCoverUrl.clear();
-            if (index == null) {
-                indexedOwner = null;
-            } else {
-                indexedOwner = index.owner;
-                indexedReadyAudioByUrl.putAll(index.readyAudioByUrl);
-                indexedArtByCoverUrl.putAll(index.artByCoverUrl);
-            }
+            indexedOwner = store == null ? null : store.owner();
+            if (store != null) store.copyLookupTo(indexedReadyAudioByUrl, indexedArtByCoverUrl);
         }
     }
 
@@ -756,6 +695,12 @@ final class DownloadCenter {
         int version = deltaAccumulator.version();
         boolean waits = computeWaitsForWifi();
         return store == null ? DownloadStore.Snapshot.empty(version) : store.snapshot(waits, version);
+    }
+
+    private DownloadStore.Snapshot syncedSnapshot() {
+        DownloadStore.Snapshot snap = makeSnapshot();
+        deltaAccumulator.markSynced();
+        return snap;
     }
 
     private void notifyChange() {

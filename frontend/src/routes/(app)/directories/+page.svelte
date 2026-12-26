@@ -537,7 +537,6 @@
         <SheetStatusNotice
           kind="loading"
           message="Loading directory tree…"
-          announceChannel="directories-tree-loading"
           class="text-body min-h-[40vh] py-0 md:text-sm"
         />
       {:else if error}

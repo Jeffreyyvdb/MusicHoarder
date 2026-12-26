@@ -5,6 +5,7 @@ using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Artwork;
 
@@ -20,7 +21,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task LargePrefersTheHeroUrlAndFallsBackToTheGridUrl()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -51,7 +52,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task MissingRowEnqueuesAKnownArtistAndReturnsNullUntilTheWorkerLands()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, prefetcher, deezer, spotify) = CreateService(db);
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg", "https://i.scdn.example/dp-xl.jpg")];
@@ -78,7 +79,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task StaleRowIsServedImmediatelyAndEnqueuedForRefresh()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -107,7 +108,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task BulkMapReturnsCachedRowsAndEnqueuesTheMissingKnownOnes()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         SeedLibraryArtist(db, "Drake");
         db.ArtistImages.Add(new ArtistImage
@@ -134,7 +135,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_VerifiedSpotifyHitWinsOverDeezerAndIsCached()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db);
         deezer.Candidates = [new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg")];
@@ -157,7 +158,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_UnverifiedSpotifyHitFallsThroughToDeezer()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Drake");
         var (service, _, deezer, spotify) = CreateService(db);
         spotify.Candidates = [new SpotifyArtistCandidate("Drake Bell", "https://i.scdn.example/wrong.jpg")];
@@ -174,7 +175,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_SpotifyIsSkippedWithoutCredentialsAndFallsBackToDeezer()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Drake");
         var (service, _, deezer, spotify) = CreateService(db, hasSpotifyCredentials: false);
         spotify.Candidates = [new SpotifyArtistCandidate("Drake", "https://i.scdn.example/drake.jpg")];
@@ -192,7 +193,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_InvalidatedDeezerRowUpgradesToSpotifyEvenWhenPeriodicRefreshIsDisabled()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -220,7 +221,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_SpotifyRateLimitKeepsInvalidatedDeezerRowEligibleForUpgrade()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -255,7 +256,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_SpotifyRateLimitOnUncachedArtistServesDeezerAndUpgradesOnceCleared()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db);
         spotify.RateLimited = true;
@@ -279,7 +280,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_NotFoundIsNegativeCachedUntilRetryWindow()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Garage Band Nobody Heard");
         var (service, _, deezer, spotify) = CreateService(db);
 
@@ -307,7 +308,7 @@ public class ArtistImageServiceTests
     {
         // A provider search for "Unknown Artist" answers with whoever is called that, and every
         // untagged song in the library then wore a stranger's face.
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Unknown Artist");
         SeedLibraryArtist(db, "Various Artists");
         var (service, _, deezer, spotify) = CreateService(db);
@@ -327,7 +328,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_ThatFindsNothingKeepsTheOldUrl()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         db.ArtistImages.Add(new ArtistImage
         {
@@ -351,7 +352,7 @@ public class ArtistImageServiceTests
     [Fact]
     public async Task Refresh_DisabledFeatureDoesNothing()
     {
-        using var db = CreateDbContext();
+        using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db, configure: o => o.EnableArtistImages = false);
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg")];
@@ -363,6 +364,80 @@ public class ArtistImageServiceTests
         Assert.Equal(0, spotify.SearchCalls);
         Assert.Equal(0, deezer.SearchCalls);
         Assert.Empty(db.ArtistImages);
+    }
+
+    // Which names may trigger a provider lookup at all: the in-memory IKnownArtistIndex the prefetch
+    // worker reloads, which holds every artist in any library on the instance (the portrait cache is
+    // catalog data with no tenant scope, so a name is either "someone's artist here" or not) plus every
+    // followed artist. Anything else gets a 404 and is never enqueued nor fetched.
+
+    [Fact]
+    public async Task NamesOutsideTheLibraryGetNoProviderLookupAndNoRow()
+    {
+        using var db = NewContext();
+        var (service, prefetcher, deezer, spotify) = CreateService(db);
+
+        for (var i = 0; i < 5; i++)
+            Assert.Null((await service.LookupAsync($"zz made up artist {i:000}")).Url);
+
+        Assert.Equal(0, prefetcher.PendingCount);
+        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, spotify.SearchCalls);
+        Assert.Empty(db.ArtistImages);
+
+        // Even a direct worker pass refuses them.
+        await service.RefreshAsync("zz made up artist 000");
+        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, spotify.SearchCalls);
+        Assert.Empty(db.ArtistImages);
+    }
+
+    [Fact]
+    public async Task OverlongNamesAreRejectedEvenWhenInTheLibrary()
+    {
+        using var db = NewContext();
+        var longName = new string('a', 500);
+        SeedLibraryArtist(db, longName);
+        var (service, prefetcher, deezer, _) = CreateService(db);
+
+        Assert.Null((await service.LookupAsync(longName)).Url);
+
+        Assert.Equal(0, prefetcher.PendingCount);
+        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Empty(db.ArtistImages);
+    }
+
+    [Fact]
+    public async Task FollowedArtistsGetALookupEvenWithoutOwnedSongs()
+    {
+        using var db = NewContext();
+        db.FollowedArtists.Add(new FollowedArtist
+        {
+            OwnerUserId = TestUsers.OwnerId,
+            DeezerArtistId = "27",
+            Name = "Daft Punk",
+            ArtistKey = "daft punk",
+            FollowedAtUtc = DateTime.UtcNow,
+        });
+        db.FollowedArtists.Add(new FollowedArtist
+        {
+            OwnerUserId = TestUsers.FriendId,
+            DeezerArtistId = "99",
+            Name = "Someone Else",
+            ArtistKey = "someone else",
+            FollowedAtUtc = DateTime.UtcNow,
+        });
+        db.SaveChanges();
+        var (service, _, _, spotify) = CreateService(db);
+
+        await service.LookupAsync("Daft Punk");
+        await service.LookupAsync("Someone Else");
+
+        await service.RefreshAsync("Daft Punk");
+        await service.RefreshAsync("Someone Else");
+
+        Assert.Equal(2, spotify.SearchCalls);
+        Assert.Equal(2, db.ArtistImages.Count());
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────
@@ -413,11 +488,6 @@ public class ArtistImageServiceTests
         return (service, prefetcher, deezer, spotify);
     }
 
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     private sealed class StubCredentials(bool hasCredentials) : ISpotifyAppCredentialsProvider
     {
         public Task<(string? ClientId, string? ClientSecret)> ResolveAsync(CancellationToken ct = default)
@@ -456,7 +526,7 @@ public class ArtistImageServiceTests
         public Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default)
             => Task.FromResult<DeezerPlaylistSummary?>(null);
 
-        public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default)
+        public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default)
             => Task.FromResult(new DeezerPlaylistTracksResult([], IsComplete: true));
     }
 

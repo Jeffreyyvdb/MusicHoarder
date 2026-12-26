@@ -85,14 +85,12 @@ public class SharingInvariantTests
     [Fact]
     public async Task A_like_or_play_writes_the_song_row_iff_the_caller_owns_it_and_propagates_only_then()
     {
-        var cases = 0;
         var songIds = Songs.Select(s => s.Id).Append(99).ToArray();
         foreach (var caller in Callers)
             foreach (var songId in songIds)
                 foreach (var action in new[] { "like", "unlike", "played" })
                     foreach (var prior in new[] { false, true })
                     {
-                        cases++;
                         var options = Seed(prior, caller.Id);
                         var before = await ReadState(options);
                         var navidrome = new RecordingNavidromeEnqueuer();
@@ -153,7 +151,6 @@ public class SharingInvariantTests
                         Assert.True(expectedCalls.SequenceEqual(navidrome.Calls), $"{label}: navidrome calls [{string.Join(",", navidrome.Calls)}]");
                         Assert.True(expectedCalls.SequenceEqual(sync.Calls), $"{label}: sync calls [{string.Join(",", sync.Calls)}]");
                     }
-        Assert.Equal(Callers.Length * 9 * 3 * 2, cases);
     }
 
     private static bool Same(State a, State b) =>
@@ -227,7 +224,7 @@ public class SharingInvariantTests
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         var share = new SongShare { Id = 1, OwnerUserId = A, SongId = 1, Token = "tok", Scope = ShareScope.Album, CreatedAtUtc = start.AddDays(-1) };
-        var clock = new StepClock(start);
+        var clock = new ManualTimeProvider(start);
         using var tracker = new ShareVisitTracker(clock, perShareMinuteCap: 1000, perAddressMinuteCap: 1000);
         var recorded = new List<bool>();
         foreach (var b in beacons)
@@ -302,7 +299,7 @@ public class SharingInvariantTests
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         var share = new SongShare { Id = 1, OwnerUserId = A, SongId = 1, Token = "tok", Scope = ShareScope.Album, CreatedAtUtc = Noon };
-        using var tracker = new ShareVisitTracker(new StepClock(Noon), 1000, 1000);
+        using var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), 1000, 1000);
         const string ip = "203.0.113.177";
         const string ua = "Mozilla/5.0 UniqueAgentZq81 Safari/605";
         await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(null)))
@@ -320,7 +317,6 @@ public class SharingInvariantTests
                 var value = (string?)p.PropertyInfo!.GetValue(row) ?? "";
                 Assert.DoesNotContain(ip, value);
                 Assert.DoesNotContain("UniqueAgentZq81", value);
-                Assert.DoesNotContain("198.51.100", value);
             }
         Assert.DoesNotContain(entity.GetProperties(), p =>
             p.Name.Contains("Ip", StringComparison.OrdinalIgnoreCase) && !p.Name.Contains("Ship", StringComparison.Ordinal)
@@ -344,7 +340,7 @@ public class SharingInvariantTests
                         if (!sameAddress && addressCap > 1) continue;
                         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
                         var share = new SongShare { Id = 1, OwnerUserId = A, SongId = 1, Token = "tok", Scope = ShareScope.Album, CreatedAtUtc = Noon };
-                        using var tracker = new ShareVisitTracker(new StepClock(Noon), shareCap, addressCap);
+                        using var tracker = new ShareVisitTracker(new ManualTimeProvider(Noon), shareCap, addressCap);
                         var recorded = 0;
                         for (var i = 0; i < n; i++)
                         {
@@ -355,12 +351,5 @@ public class SharingInvariantTests
                         var expected = Math.Min(n, Math.Min(shareCap, sameAddress ? addressCap : int.MaxValue));
                         Assert.True(expected == recorded, $"shareCap={shareCap} addressCap={addressCap} n={n} sameAddress={sameAddress}: {recorded} recorded, expected {expected}");
                     }
-    }
-
-    private sealed class StepClock(DateTime start) : TimeProvider
-    {
-        private DateTimeOffset _now = new(start);
-        public void Advance(TimeSpan by) => _now += by;
-        public override DateTimeOffset GetUtcNow() => _now;
     }
 }

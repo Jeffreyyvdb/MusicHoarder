@@ -867,7 +867,6 @@
         title="Couldn't load playlist"
         detail={playlistsStore.error}
         retrying={playlistsStore.isLoading}
-        announceChannel="playlist-detail-error"
         onRetry={() => playlistsStore.load()}
       />
     {:else if isLoadingPlaylist}

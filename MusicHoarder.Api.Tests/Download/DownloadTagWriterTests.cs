@@ -8,11 +8,8 @@ namespace MusicHoarder.Api.Tests.Download;
 /// replaces the downloader's poisoned YouTube tags with the known Spotify identity before the scanner
 /// reads them.
 /// </summary>
-public class DownloadTagWriterTests : IDisposable
+public class DownloadTagWriterTests : TempFixtureTests
 {
-    private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
-    private readonly List<string> tempFiles = [];
-
     [Fact]
     public void Stamp_OverwritesArtistTitleAlbumAndIsrc()
     {
@@ -59,24 +56,5 @@ public class DownloadTagWriterTests : IDisposable
         var ok = DownloadTagWriter.Stamp(path, "Artist", "Title", "Album", null);
 
         Assert.False(ok);
-    }
-
-    private string CopyFixture(string fixtureName)
-    {
-        var source = Path.Combine(FixtureDir, fixtureName);
-        var dest = Path.Combine(
-            Path.GetTempPath(),
-            $"mh-downloadtag-{Guid.NewGuid():N}{Path.GetExtension(fixtureName)}");
-        File.Copy(source, dest, overwrite: true);
-        tempFiles.Add(dest);
-        return dest;
-    }
-
-    public void Dispose()
-    {
-        foreach (var f in tempFiles)
-        {
-            try { File.Delete(f); } catch { /* best effort */ }
-        }
     }
 }

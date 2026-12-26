@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlbumDetailResult } from '#lib/api-client.ts';
 import {
   albumSheetStatusValue,
@@ -42,16 +42,6 @@ vi.mock('$app/state', () => ({
 vi.mock('@lucide/svelte', () => stubModuleProxy(() => null));
 vi.mock('bits-ui', () => stubModuleProxy(stubModuleProxy(() => null)));
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -62,7 +52,6 @@ describe('AlbumPage provider status presentation', () => {
   it('formats status line across pending, error, localOnly, and linked states', () => {
     expect(
       formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'pending',
         sourceLabels: [],
         completeness: null
@@ -71,26 +60,14 @@ describe('AlbumPage provider status presentation', () => {
 
     expect(
       formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'error',
         sourceLabels: [],
         completeness: null
       })
     ).toBe('Could not check providers');
 
-    // loadingDetail takes precedence over error while a retry is in flight.
     expect(
       formatAlbumStatusLine({
-        loadingDetail: true,
-        linkStatus: 'error',
-        sourceLabels: [],
-        completeness: null
-      })
-    ).toBe('Checking providers…');
-
-    expect(
-      formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'localOnly',
         sourceLabels: [],
         completeness: null
@@ -99,7 +76,6 @@ describe('AlbumPage provider status presentation', () => {
 
     expect(
       formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'linked',
         sourceLabels: ['Spotify', 'Deezer'],
         completeness: { owned: 8, total: 10 }
@@ -108,7 +84,6 @@ describe('AlbumPage provider status presentation', () => {
 
     expect(
       formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'linked',
         sourceLabels: [],
         completeness: null
@@ -118,119 +93,69 @@ describe('AlbumPage provider status presentation', () => {
 });
 
 describe('runAlbumDetailLoad transitions', () => {
-  it('transitions pending -> error on failure, then retries into linked', async () => {
-    let loadingDetail = false;
-    let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
+  let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
 
-    const first = deferred<AlbumDetailResult>();
-    runAlbumDetailLoad({
-      fetchDetail: () => first.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
+  beforeEach(() => {
+    linkStatus = 'pending';
+  });
+
+  function start(promise: Promise<AlbumDetailResult>) {
+    return runAlbumDetailLoad({
+      fetchDetail: () => promise,
       onSuccess: (d: AlbumDetailResult) => {
         linkStatus = d.status;
       },
       onError: () => {
         linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
       }
     });
+  }
 
-    expect(loadingDetail).toBe(true);
+  it('transitions pending -> error on failure, then retries into linked', async () => {
+    const first = Promise.withResolvers<AlbumDetailResult>();
+    start(first.promise);
+
     expect(linkStatus).toBe('pending');
 
     first.reject(new Error('500 Internal Server Error'));
     await flushMicrotasks();
 
-    expect(loadingDetail).toBe(false);
     expect(linkStatus).toBe('error');
-    expect(albumSheetStatusValue(loadingDetail, linkStatus)).toBe('Could not check providers');
+    expect(albumSheetStatusValue(linkStatus)).toBe('Could not check providers');
 
-    // Retry resets to pending and enters loadingDetail before fetching again.
+    // Retry resets to pending before fetching again.
     linkStatus = 'pending';
-    const retry = deferred<AlbumDetailResult>();
-    runAlbumDetailLoad({
-      fetchDetail: () => retry.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
-      onSuccess: (d: AlbumDetailResult) => {
-        linkStatus = d.status;
-      },
-      onError: () => {
-        linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
-      }
-    });
+    const retry = Promise.withResolvers<AlbumDetailResult>();
+    start(retry.promise);
 
-    expect(loadingDetail).toBe(true);
     expect(linkStatus).toBe('pending');
-    expect(albumSheetStatusValue(loadingDetail, linkStatus)).toBe('Checking providers…');
+    expect(albumSheetStatusValue(linkStatus)).toBe('Checking providers…');
 
     retry.resolve({ status: 'linked', tracklist: null, grade: { graded: false } });
     await flushMicrotasks();
 
-    expect(loadingDetail).toBe(false);
     expect(linkStatus).toBe('linked');
   });
 
   it('drops stale success, error, and finally callbacks when cancelled on navigation', async () => {
-    let loadingDetail = false;
-    let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
-
-    const staleReq = deferred<AlbumDetailResult>();
-    const cancelStale = runAlbumDetailLoad({
-      fetchDetail: () => staleReq.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
-      onSuccess: (d: AlbumDetailResult) => {
-        linkStatus = d.status;
-      },
-      onError: () => {
-        linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
-      }
-    });
+    const staleReq = Promise.withResolvers<AlbumDetailResult>();
+    const cancelStale = start(staleReq.promise);
 
     // Navigate to another album while the previous request is still in flight.
     cancelStale();
     linkStatus = 'pending';
-    const nextReq = deferred<AlbumDetailResult>();
-    runAlbumDetailLoad({
-      fetchDetail: () => nextReq.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
-      onSuccess: (d: AlbumDetailResult) => {
-        linkStatus = d.status;
-      },
-      onError: () => {
-        linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
-      }
-    });
+    const nextReq = Promise.withResolvers<AlbumDetailResult>();
+    start(nextReq.promise);
 
-    // Stale request rejects while the new request is still in flight — must not set error or clear loadingDetail.
+    // Stale request rejects while the new request is still in flight — must not set error.
     staleReq.reject(new Error('stale failure'));
     await flushMicrotasks();
 
-    expect(loadingDetail).toBe(true);
     expect(linkStatus).toBe('pending');
 
     nextReq.resolve({ status: 'linked', tracklist: null, grade: { graded: false } });
     await flushMicrotasks();
 
-    expect(loadingDetail).toBe(false);
     expect(linkStatus).toBe('linked');
   });
 });

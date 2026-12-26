@@ -117,7 +117,7 @@ public class AlbumDuplicateDetectorTests
         await using var db = NewContext();
         db.Songs.AddRange(
             Song("/a/1.mp3", album: "The Blueprint 3", track: 1),
-            Song("/b/1.mp3", album: "The Blueprint 3 (Deluxe)", track: 1));
+            Song("/b/1.mp3", album: "Blueprint 3 (Deluxe)", track: 1));
         await db.SaveChangesAsync();
 
         var pairs = await Detector(db).DetectAsync(Owner);
@@ -234,14 +234,6 @@ public class AlbumDuplicateDetectorTests
     private static AlbumDuplicateDetector Detector(MusicHoarderDbContext db) => new(
         db,
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()));
-
-    private static MusicHoarderDbContext NewContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 
     private static SongMetadata Song(
         string sourcePath,

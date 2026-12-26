@@ -16,7 +16,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task GetAuthorizationUrl_WithCredentials_ReturnsValidUrl()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(new SpotifySettings
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -42,7 +42,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task GetAuthorizationUrl_WithSigningKeyAndReturnOrigin_EmitsSignedState()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var spotifyOpts = Microsoft.Extensions.Options.Options.Create(new SpotifyOptions
         {
             ClientId = "id",
@@ -63,7 +63,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task GetAuthorizationUrl_WithoutSigningKey_SignsStateWithTheProcessKey()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var options = new SpotifyOptions { ClientId = "id", ClientSecret = "secret" };
         var service = CreateService(db, spotifyOptions: Microsoft.Extensions.Options.Options.Create(options));
 
@@ -80,7 +80,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task GetAuthorizationUrl_WithoutCredentials_ThrowsInvalidOperationException()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var service = CreateService(db, spotifyOptions: Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -90,7 +90,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task GetStatus_NoSettings_ReturnsDisconnected()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var service = CreateService(db);
 
         var status = await service.GetStatusAsync();
@@ -104,17 +104,8 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task GetStatus_ExpiredToken_ReturnsTokenExpired()
     {
-        await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            ClientId = "client-id",
-            ClientSecret = "client-secret",
-            AccessToken = "access-token",
-            RefreshToken = "refresh-token",
-            TokenExpiresAtUtc = DateTime.UtcNow.AddMinutes(-5),
-            ConnectedAtUtc = DateTime.UtcNow.AddHours(-1),
-        });
+        await using var db = NewContext();
+        db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
@@ -127,17 +118,8 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task Disconnect_ClearsTokens()
     {
-        await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            ClientId = "client-id",
-            ClientSecret = "client-secret",
-            AccessToken = "access-token",
-            RefreshToken = "refresh-token",
-            TokenExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            ConnectedAtUtc = DateTime.UtcNow,
-        });
+        await using var db = NewContext();
+        db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
@@ -155,7 +137,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task SaveCredentials_StoresValues()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var service = CreateService(db);
 
         await service.SaveCredentialsAsync("my-client-id", "my-client-secret");
@@ -168,7 +150,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task SaveCredentials_UpdatesExisting()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(new SpotifySettings
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -188,7 +170,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task ExchangeCode_WithoutCredentials_ReturnsFailed()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var service = CreateService(db);
 
         var result = await service.ExchangeCodeAsync("code", "http://localhost/callback");
@@ -200,7 +182,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task ExchangeCode_SuccessfulResponse_StoresTokens()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(new SpotifySettings
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -218,7 +200,7 @@ public class SpotifyOAuthServiceTests
             refresh_token = "new-refresh-token",
         };
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, JsonSerializer.Serialize(tokenResponse));
+        var handler = new FakeHandler(_ => FakeHandler.Json(JsonSerializer.Serialize(tokenResponse)));
         var service = CreateService(db, handler);
 
         var result = await service.ExchangeCodeAsync("auth-code", "http://localhost/callback");
@@ -235,16 +217,11 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task ExchangeCode_FailedResponse_ReturnsError()
     {
-        await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            ClientId = "client-id",
-            ClientSecret = "client-secret",
-        });
+        await using var db = NewContext();
+        db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var handler = new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}");
+        var handler = new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest));
         var service = CreateService(db, handler);
 
         var result = await service.ExchangeCodeAsync("bad-code", "http://localhost/callback");
@@ -256,16 +233,11 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task ExchangeCode_FailedResponseNonJsonBody_ReturnsStatusFallback()
     {
-        await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            ClientId = "client-id",
-            ClientSecret = "client-secret",
-        });
+        await using var db = NewContext();
+        db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var handler = new FakeHttpHandler(HttpStatusCode.ServiceUnavailable, "upstream down");
+        var handler = new FakeHandler(_ => FakeHandler.Json("upstream down", HttpStatusCode.ServiceUnavailable));
         var service = CreateService(db, handler);
 
         var result = await service.ExchangeCodeAsync("auth-code", "http://localhost/callback");
@@ -277,7 +249,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task RefreshAccessToken_WithoutRefreshToken_ReturnsFailed()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(new SpotifySettings
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -297,17 +269,8 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task RefreshAccessToken_SuccessfulResponse_UpdatesToken()
     {
-        await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            ClientId = "client-id",
-            ClientSecret = "client-secret",
-            AccessToken = "old-access",
-            RefreshToken = "existing-refresh",
-            TokenExpiresAtUtc = DateTime.UtcNow.AddMinutes(-5),
-            ConnectedAtUtc = DateTime.UtcNow.AddHours(-1),
-        });
+        await using var db = NewContext();
+        db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
         var tokenResponse = new
@@ -318,7 +281,7 @@ public class SpotifyOAuthServiceTests
             expires_in = 3600,
         };
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, JsonSerializer.Serialize(tokenResponse));
+        var handler = new FakeHandler(_ => FakeHandler.Json(JsonSerializer.Serialize(tokenResponse)));
         var service = CreateService(db, handler);
 
         var result = await service.RefreshAccessTokenAsync();
@@ -327,14 +290,14 @@ public class SpotifyOAuthServiceTests
 
         var settings = await db.SpotifySettings.FirstAsync();
         Assert.Equal("refreshed-access-token", settings.AccessToken);
-        Assert.Equal("existing-refresh", settings.RefreshToken);
+        Assert.Equal("old-refresh", settings.RefreshToken);
         Assert.True(settings.TokenExpiresAtUtc > DateTime.UtcNow);
     }
 
     [Fact]
     public async Task RefreshAccessToken_WithoutCredentials_ReturnsFailed()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(new SpotifySettings
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -343,7 +306,11 @@ public class SpotifyOAuthServiceTests
         await db.SaveChangesAsync();
 
         var callCount = 0;
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, "{}", () => callCount++);
+        var handler = new FakeHandler(_ =>
+        {
+            callCount++;
+            return FakeHandler.Json("{}");
+        });
         var service = CreateService(db, handler);
 
         var result = await service.RefreshAccessTokenAsync();
@@ -356,17 +323,11 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task RefreshAccessToken_NullJsonPayload_ReturnsParseError()
     {
-        await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            ClientId = "client-id",
-            ClientSecret = "client-secret",
-            RefreshToken = "existing-refresh",
-        });
+        await using var db = NewContext();
+        db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, "null");
+        var handler = new FakeHandler(_ => FakeHandler.Json("null"));
         var service = CreateService(db, handler);
 
         var result = await service.RefreshAccessTokenAsync();
@@ -378,7 +339,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task RefreshAccessToken_CallerGivesUp_StillStoresTheRotatedToken()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
@@ -413,7 +374,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task EnsureValidToken_ConcurrentCallers_RefreshOnce()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
@@ -443,21 +404,18 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task EnsureValidToken_TokenNotExpiringSoon_DoesNotRefresh()
     {
-        await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            ClientId = "client-id",
-            ClientSecret = "client-secret",
-            AccessToken = "access",
-            RefreshToken = "refresh",
-            TokenExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            ConnectedAtUtc = DateTime.UtcNow,
-        });
+        await using var db = NewContext();
+        var settings = ConnectedSettings();
+        settings.TokenExpiresAtUtc = DateTime.UtcNow.AddHours(1);
+        db.SpotifySettings.Add(settings);
         await db.SaveChangesAsync();
 
         var callCount = 0;
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, "{}", () => callCount++);
+        var handler = new FakeHandler(_ =>
+        {
+            callCount++;
+            return FakeHandler.Json("{}");
+        });
         var service = CreateService(db, handler);
 
         await service.EnsureValidTokenAsync();
@@ -468,12 +426,16 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task RefreshAccessToken_InvalidGrant_DropsTheTokensAndIsNotRetried()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
         var callCount = 0;
-        var handler = new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}", () => callCount++);
+        var handler = new FakeHandler(_ =>
+        {
+            callCount++;
+            return FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest);
+        });
         var service = CreateService(db, handler);
 
         await service.EnsureValidTokenAsync();
@@ -490,7 +452,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task RefreshAccessToken_InvalidGrant_KeepsSyncedData()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var settings = ConnectedSettings();
         settings.SpotifyLikedMatchTotal = 12;
         db.SpotifySettings.Add(settings);
@@ -508,7 +470,7 @@ public class SpotifyOAuthServiceTests
         });
         await db.SaveChangesAsync();
 
-        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        var service = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)));
         await service.RefreshAccessTokenAsync();
 
         Assert.False((await db.SpotifySettings.FirstAsync()).IsConnected);
@@ -529,11 +491,11 @@ public class SpotifyOAuthServiceTests
     [InlineData(HttpStatusCode.ServiceUnavailable, "upstream down")]
     public async Task RefreshAccessToken_OtherFailures_KeepTheConnection(HttpStatusCode statusCode, string body)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var service = CreateService(db, new FakeHttpHandler(statusCode, body));
+        var service = CreateService(db, new FakeHandler(_ => FakeHandler.Json(body, statusCode)));
         var result = await service.RefreshAccessTokenAsync();
 
         Assert.False(result.Success);
@@ -547,7 +509,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task RefreshAccessToken_NetworkFailure_KeepsTheConnection()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
@@ -563,7 +525,7 @@ public class SpotifyOAuthServiceTests
     [InlineData(HttpStatusCode.OK, "{\"access_token\":\"late-access\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"late-refresh\"}")]
     public async Task RefreshAccessToken_AnswerForATokenReplacedMeanwhile_LeavesTheNewLoginAlone(HttpStatusCode statusCode, string body)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
@@ -586,7 +548,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task RefreshAccessToken_ConcurrentCalls_NeverSendAnAlreadyRotatedToken()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
@@ -624,22 +586,20 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task GetStatus_AfterInvalidGrant_NeedsReconnectUntilTheUserAuthorizesAgain()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        await CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"))
+        await CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)))
             .RefreshAccessTokenAsync();
 
-        var refusedCode = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        var refusedCode = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)));
         await refusedCode.ExchangeCodeAsync("bad-code", "http://localhost/callback");
         var ended = await refusedCode.GetStatusAsync();
         Assert.False(ended.Connected);
         Assert.True(ended.ReconnectNeeded);
 
-        var granted = CreateService(db, new FakeHttpHandler(
-            HttpStatusCode.OK,
-            "{\"access_token\":\"a\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"r\"}"));
+        var granted = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"access_token\":\"a\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"r\"}")));
         var before = DateTime.UtcNow;
         await granted.ExchangeCodeAsync("good-code", "http://localhost/callback");
 
@@ -654,11 +614,11 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task ExchangeCode_RefusedCodeWhileConnected_KeepsTheConnection()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        var service = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)));
         await service.ExchangeCodeAsync("bad-code", "http://localhost/callback");
 
         var status = await service.GetStatusAsync();
@@ -669,7 +629,7 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task GetStatus_ConnectionFromBeforeAuthorizationTimesWereRecorded_ClaimsNoExpiry()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var settings = ConnectedSettings();
         settings.ConnectedAtUtc = DateTime.UtcNow.AddYears(-2);
         settings.TokenExpiresAtUtc = DateTime.UtcNow.AddHours(1);
@@ -690,7 +650,7 @@ public class SpotifyOAuthServiceTests
     [InlineData(200, true)] // Past the date but still working: a warning, never a dropped login.
     public async Task GetStatus_KnownAuthorizationTime_WarnsShortlyBeforeTheEnd(int daysAgo, bool warns)
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var settings = ConnectedSettings();
         settings.AuthorizedAtUtc = DateTime.UtcNow.AddDays(-daysAgo);
         db.SpotifySettings.Add(settings);
@@ -706,10 +666,10 @@ public class SpotifyOAuthServiceTests
     [Fact]
     public async Task Disconnect_AfterInvalidGrant_NoLongerNeedsReconnect()
     {
-        await using var db = CreateDb();
+        await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
-        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        var service = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)));
         await service.RefreshAccessTokenAsync();
 
         await service.DisconnectAsync();
@@ -728,39 +688,16 @@ public class SpotifyOAuthServiceTests
         ConnectedAtUtc = DateTime.UtcNow.AddMonths(-6),
     };
 
-    private static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
     private static SpotifyOAuthService CreateService(
         MusicHoarderDbContext db,
         HttpMessageHandler? handler = null,
         IOptions<SpotifyOptions>? spotifyOptions = null)
     {
-        var scopeFactory = new SpotifyScopeFactory(db);
-        var httpClient = new HttpClient(handler ?? new FakeHttpHandler(HttpStatusCode.OK, "{}"));
+        var scopeFactory = new FixedScopeFactory(db);
+        var httpClient = new HttpClient(handler ?? new FakeHandler(_ => FakeHandler.Json("{}")));
         var logger = NullLogger<SpotifyOAuthService>.Instance;
         spotifyOptions ??= Microsoft.Extensions.Options.Options.Create(new SpotifyOptions());
         return new SpotifyOAuthService(scopeFactory, httpClient, new TestOwnerLookupService(), spotifyOptions, logger);
-    }
-
-    private sealed class FakeHttpHandler(
-        HttpStatusCode statusCode,
-        string responseBody,
-        Action? onSend = null) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            onSend?.Invoke();
-            return Task.FromResult(new HttpResponseMessage(statusCode)
-            {
-                Content = new StringContent(responseBody, System.Text.Encoding.UTF8, "application/json"),
-            });
-        }
     }
 
     private sealed class DelegateHttpHandler(
@@ -768,25 +705,5 @@ public class SpotifyOAuthServiceTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => sendAsync(request, cancellationToken);
-    }
-
-    private sealed class SpotifyScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SimpleScope(new SimpleServiceProvider(db));
-    }
-
-    private sealed class SimpleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class SimpleServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(MusicHoarderDbContext)) return db;
-            return null;
-        }
     }
 }

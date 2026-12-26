@@ -10,10 +10,11 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Persistence;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
-using System.Reflection;
 using System.Text.Json;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -30,7 +31,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("12345")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -45,6 +46,8 @@ public class LibraryBuilderServiceTests
         Assert.Equal(LibraryBuildStatus.Done, song.LibraryBuildStatus);
         Assert.Null(song.LibraryBuildError);
         Assert.Empty(tagWriter.Paths);
+        Assert.Empty(await db.LibraryWriteEvents.ToListAsync());
+        Assert.Null(song.LastWrittenTagsJson);
     }
 
     [Fact]
@@ -57,7 +60,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -85,7 +88,7 @@ public class LibraryBuilderServiceTests
             [goodSource] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(goodSource, 5, "Good Track"));
         db.Songs.Add(CreateMatchedSong(missingSource, 5, "Missing Track"));
         await db.SaveChangesAsync();
@@ -113,7 +116,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("different")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -141,7 +144,7 @@ public class LibraryBuilderServiceTests
             [unknownPath] = new("keep me")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(
             sourcePath,
             5,
@@ -175,7 +178,7 @@ public class LibraryBuilderServiceTests
             [legacyPath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5, libraryBuildStatus: LibraryBuildStatus.Done);
         song.Title = null;
         db.Songs.Add(song);
@@ -200,11 +203,11 @@ public class LibraryBuilderServiceTests
         {
             [sourcePath] = new("abcde")
         });
-        var fileSystem = new DeleteThrowingFileSystem(
+        var fileSystem = new DelegatingFileSystem(
             innerFileSystem,
-            path => path.Contains(".tmp.", StringComparison.Ordinal));
+            new DeleteThrowingFile(innerFileSystem, path => path.Contains(".tmp.", StringComparison.Ordinal)));
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -234,11 +237,10 @@ public class LibraryBuilderServiceTests
         var destinationDirectory = "/dest/Artist/2026 - Album";
         var destinationPath = $"{destinationDirectory}/01 - Track.mp3";
         using var cts = new CancellationTokenSource();
-        var fileSystem = new CancelMidCopyFileSystem(
-            new MockFileSystem(new Dictionary<string, MockFileData> { [sourcePath] = new("abcde") }),
-            cts);
+        var innerFileSystem = new MockFileSystem(new Dictionary<string, MockFileData> { [sourcePath] = new("abcde") });
+        var fileSystem = new CancelMidCopyFileSystem(innerFileSystem, cts);
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -287,7 +289,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -330,7 +332,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("built")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5, libraryBuildStatus: LibraryBuildStatus.Done);
         song.DestinationPath = destinationPath;
         song.RequeueForRetag();
@@ -366,7 +368,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -403,7 +405,7 @@ public class LibraryBuilderServiceTests
             [sourcePath2] = new("fghij")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath1, 5, title: "Unknown Title", artist: "Artist", albumArtist: "Artist"));
         db.Songs.Add(CreateMatchedSong(sourcePath2, 5, title: "Unknown Title", artist: "Artist", albumArtist: "Artist"));
         await db.SaveChangesAsync();
@@ -441,7 +443,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("xxxxx") // same size -> skip-copy would fire without the force-signal
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5, libraryBuildStatus: LibraryBuildStatus.Done);
         song.DestinationPath = destinationPath;
         db.Songs.Add(song);
@@ -479,10 +481,10 @@ public class LibraryBuilderServiceTests
             [sourceC] = new("ccccc")
         });
 
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-keep", totalTracks: 12));
-        db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-keep", totalTracks: 12));
-        db.Songs.Add(CreateMatchedSong(sourceC, 5, title: "T3", trackNumber: 3, musicBrainzReleaseId: "rel-stray", totalTracks: 3));
+        await using var db = NewContext();
+        db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-keep"));
+        db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-keep"));
+        db.Songs.Add(CreateMatchedSong(sourceC, 5, title: "T3", trackNumber: 3, musicBrainzReleaseId: "rel-stray"));
         await db.SaveChangesAsync();
 
         var tagWriter = new RecordingTagWriter();
@@ -559,7 +561,7 @@ public class LibraryBuilderServiceTests
             [demoE] = new("eeeee")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-owner"));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-owner"));
         db.Songs.Add(CreateMatchedSong(demoC, 5, title: "T3", trackNumber: 3, musicBrainzReleaseId: "rel-demo",
@@ -596,7 +598,7 @@ public class LibraryBuilderServiceTests
             [sourceB] = new("bbbbb")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-aaa"));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-bbb"));
         await db.SaveChangesAsync();
@@ -621,13 +623,13 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new StubEmbeddedPictureReader(new EmbeddedPicture(pngBytes, "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture(pngBytes)));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 
@@ -648,7 +650,7 @@ public class LibraryBuilderServiceTests
             [sourceCover] = new(jpgBytes)
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -672,13 +674,13 @@ public class LibraryBuilderServiceTests
             [existingCover] = new("user-provided")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new StubEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47])));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 
@@ -696,13 +698,13 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5, isUnreleased: true));
         await db.SaveChangesAsync();
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new StubEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47])));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 
@@ -724,7 +726,7 @@ public class LibraryBuilderServiceTests
             [legacyCover] = new("stale cover")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(
             sourcePath,
             5,
@@ -745,8 +747,6 @@ public class LibraryBuilderServiceTests
         Assert.False(fileSystem.Directory.Exists("/dest/Artist A; Artist B/2026 - Album"));
     }
 
-    // --- Destination-write history capture (LibraryWriteEvent) ---
-
     [Fact]
     public async Task ProcessNextBatchAsync_RecordsWriteEvent_DiffedAgainstOriginal_OnFirstBuild()
     {
@@ -756,7 +756,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5);
         song.CaptureOriginalMetadata();   // originals = current (Album = "Album")
         song.Album = "Greatest Hits";     // an enrichment correction the first build will write
@@ -781,30 +781,6 @@ public class LibraryBuilderServiceTests
     }
 
     [Fact]
-    public async Task ProcessNextBatchAsync_RecordsNoWriteEvents_OnSameSizeSkip()
-    {
-        var sourcePath = "/source/track.mp3";
-        var destinationPath = "/dest/Artist/2026 - Album/01 - Track.mp3";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("12345"),
-            [destinationPath] = new("12345")
-        });
-
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(sourcePath, 5));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, fileSystem, new RecordingTagWriter());
-
-        await service.ProcessNextBatchAsync(Guid.NewGuid());
-
-        Assert.Empty(await db.LibraryWriteEvents.ToListAsync());
-        var song = await db.Songs.SingleAsync();
-        Assert.Null(song.LastWrittenTagsJson); // untouched — nothing was rewritten
-    }
-
-    [Fact]
     public async Task ProcessNextBatchAsync_RecordsNoNewWriteEvents_OnNoOpRetag()
     {
         var sourcePath = "/source/track.mp3";
@@ -813,7 +789,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 5);
         song.CaptureOriginalMetadata();
         song.Album = "Greatest Hits";
@@ -851,7 +827,7 @@ public class LibraryBuilderServiceTests
             [sourceC] = new("ccccc")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-keep"));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-keep"));
 
@@ -893,7 +869,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5, musicBrainzReleaseId: "rel-1"));
         await db.SaveChangesAsync();
 
@@ -927,7 +903,7 @@ public class LibraryBuilderServiceTests
             ["/dest/Artist/2026 - Album/01 - Completely Different Song.flac"] = new("flac-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/old.flac", 10, title: "Completely Different Song", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.Extension = ".flac";
         occupant.DestinationPath = "/dest/Artist/2026 - Album/01 - Completely Different Song.flac";
@@ -954,7 +930,7 @@ public class LibraryBuilderServiceTests
             ["/source/track.opus"] = new("opus-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var flac = CreateMatchedSong("/source/track.flac", 10);
         flac.Extension = ".flac";
         var opus = CreateMatchedSong("/source/track.opus", 5);
@@ -994,7 +970,7 @@ public class LibraryBuilderServiceTests
             ["/source/c-new.mp3"] = new("mp3-c"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupantA = CreateMatchedSong("/source/a-old.flac", 10, artist: "Artist A", albumArtist: "Artist A", album: "Album A", libraryBuildStatus: LibraryBuildStatus.Done);
         occupantA.Extension = ".flac";
         occupantA.DestinationPath = "/dest/Artist A/2026 - Album A/01 - Track.flac";
@@ -1051,7 +1027,7 @@ public class LibraryBuilderServiceTests
             ["/source/nested.opus"] = new("opus-nested"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var nestedOccupant = CreateMatchedSong("/source/nested-old.flac", 10, libraryBuildStatus: LibraryBuildStatus.Done);
         nestedOccupant.Extension = ".flac";
         nestedOccupant.DestinationPath = nestedOccupantPath;
@@ -1207,32 +1183,15 @@ public class LibraryBuilderServiceTests
             Assert.DoesNotContain(wideCol, pathSelectClause, StringComparison.Ordinal);
 
         // Verify EXPLAIN plans use IX_Songs_DestinationPath without a Seq Scan.
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        var conn = explainDb.Database.GetDbConnection();
-
         foreach (var captured in new[] { positionQuery, pathQuery })
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "EXPLAIN (FORMAT JSON) " + captured.Sql;
-            foreach (var (name, value) in captured.Parameters)
-            {
-                var p = cmd.CreateParameter();
-                p.ParameterName = name;
-                p.Value = value ?? DBNull.Value;
-                cmd.Parameters.Add(p);
-            }
-
-            var json = (string)(await cmd.ExecuteScalarAsync())!;
-            var (nodeTypes, indexNames) = CollectPlanDetails(json);
+            var (nodeTypes, indexNames, _, _) = await ExplainAsync(pg, captured, analyze: false);
 
             Assert.DoesNotContain("Seq Scan", nodeTypes);
             Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
             Assert.Contains("IX_Songs_DestinationPath", indexNames);
         }
     }
-
-    // --- Deterministic album folder from elected identity (build hot-loop / split fix) ---
 
     [Fact]
     public async Task ProcessNextBatchAsync_ConsolidatesYearDriftedAlbum_IntoOneFolder_AndStaysDone()
@@ -1250,7 +1209,7 @@ public class LibraryBuilderServiceTests
             [sourceB] = new("bbbbb")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, year: 2011));
         db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, year: 2012));
         await db.SaveChangesAsync();
@@ -1274,8 +1233,6 @@ public class LibraryBuilderServiceTests
         Assert.All(reloaded, s => Assert.Null(s.PreviousDestinationPath));
     }
 
-    // --- Post-selection race: a candidate flips to non-Matched before build (#330) ---
-
     [Fact]
     public async Task ProcessNextBatchAsync_TwoCopiesResolveToSameDestinationPath_RetiresLoserInSameSweep()
     {
@@ -1285,7 +1242,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/track.mp3"] = new("much-bigger-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         // Same tags + same extension => byte-identical destination path, but two different source files
         // (a re-download from another folder). Different encodings never share a fingerprint, so the
         // fingerprint duplicate pass misses them and both reach the builder claiming the same file.
@@ -1323,7 +1280,7 @@ public class LibraryBuilderServiceTests
             [sourcePath] = new("abcde")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
         await db.SaveChangesAsync();
 
@@ -1377,7 +1334,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/Track.mp3"] = new("BBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/a/occupant.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.TrackNumber = null;
         occupant.DestinationPath = occupantDestination;
@@ -1414,7 +1371,7 @@ public class LibraryBuilderServiceTests
             [sharedDestination] = new("BBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var retagged = CreateMatchedSong("/source/a/track.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         retagged.TrackNumber = null;
         retagged.DestinationPath = sharedDestination;
@@ -1456,7 +1413,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/other.mp3"] = new("BBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/a/occupant.mp3", 10, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.TrackNumber = null;
         occupant.DestinationPath = occupantDestination;
@@ -1487,7 +1444,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/other.mp3"] = new("BBBBBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/a/occupant.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.TrackNumber = null;
         occupant.DestinationPath = occupantDestination;
@@ -1529,7 +1486,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/keeper.mp3"] = new("BBBBBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var keeper = CreateMatchedSong("/source/b/keeper.mp3", 10, title: "Track");
         keeper.TrackNumber = null;
         db.Songs.Add(keeper);
@@ -1568,7 +1525,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/keeper.mp3"] = new("BBBBBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var keeper = CreateMatchedSong("/source/b/keeper.mp3", 10, title: "Track");
         keeper.TrackNumber = null;
         db.Songs.Add(keeper);
@@ -1608,7 +1565,7 @@ public class LibraryBuilderServiceTests
             ["/source/b/other.mp3"] = new("BBBBBBBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var occupant = CreateMatchedSong("/source/a/occupant.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         occupant.TrackNumber = null;
         occupant.DestinationPath = occupantDestination;
@@ -1653,7 +1610,7 @@ public class LibraryBuilderServiceTests
             ["/staging/upgrade.mp3"] = new("abcdefghij"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var target = CreateMatchedSong("/source/track.mp3", 5);
         var provisional = CreateMatchedSong("/staging/upgrade.mp3", 10);
         db.Songs.AddRange(target, provisional);
@@ -1696,7 +1653,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("library-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 13);
         song.MarkBuildDone(destinationPath);
         song.MarkSourceReleased();
@@ -1731,7 +1688,7 @@ public class LibraryBuilderServiceTests
             [oldDestination] = new("library-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 13);
         song.MarkBuildDone(oldDestination);
         song.MarkSourceReleased();
@@ -1767,7 +1724,7 @@ public class LibraryBuilderServiceTests
             [sharedDestination] = new("BBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var mover = CreateMatchedSong("/source/a/track.mp3", 5);
         mover.MarkBuildDone(sharedDestination);
         mover.ResetLibraryBuild();   // e.g. artist credit healed → new folder
@@ -1800,7 +1757,7 @@ public class LibraryBuilderServiceTests
             [sharedDestination] = new("BBBBB"),
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var mover = CreateMatchedSong("/source/a/track.mp3", 5);
         mover.MarkBuildDone(sharedDestination);
         mover.ResetLibraryBuild();
@@ -1832,7 +1789,7 @@ public class LibraryBuilderServiceTests
             ["/source/a/track.mp3"] = new("AAAAA"),
             [oldDestination] = new("BBBBB"),
         });
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var asset = new AudioAsset { Sha256 = "a", StoragePath = oldDestination, SizeBytes = 5, Container = "mp3" };
         db.AudioAssets.Add(asset);
         var mover = CreateMatchedSong("/source/a/track.mp3", 5);
@@ -1869,7 +1826,7 @@ public class LibraryBuilderServiceTests
         var sourcePath = "/downloads/track.mp3";
         var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>());
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 13);
         song.MarkBuildDone("/dest/Artist/2026 - Album/01 - Track.mp3");
         song.MarkSourceReleased();
@@ -1901,7 +1858,7 @@ public class LibraryBuilderServiceTests
             [destinationPath] = new("library-bytes")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = CreateMatchedSong(sourcePath, 14);
         song.MarkBuildDone(destinationPath);
         song.MarkSourceReleased();
@@ -1934,7 +1891,7 @@ public class LibraryBuilderServiceTests
             [normalSource] = new("fghij")
         });
 
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(escapingSource, 5, title: "Escape", trackNumber: 1));
         db.Songs.Add(CreateMatchedSong(normalSource, 5, title: "Track", trackNumber: 1));
         await db.SaveChangesAsync();
@@ -1942,7 +1899,7 @@ public class LibraryBuilderServiceTests
         // Whatever the tags said, the resolver hands back a path outside /dest for one song; the builder
         // is the last line of defence before a directory or file is created.
         var service = CreateService(db, fileSystem, new RecordingTagWriter(),
-            wrapPathResolver: real => new EscapingPathResolver(real, escapingSource, escapingPath));
+            wrapPathResolver: real => new OverridePathResolver(real, new Dictionary<string, string> { [escapingSource] = escapingPath }));
         var pathsBefore = fileSystem.AllPaths.ToHashSet(StringComparer.Ordinal);
 
         var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
@@ -1964,19 +1921,6 @@ public class LibraryBuilderServiceTests
             Assert.True(path == "/dest" || path.StartsWith("/dest/", StringComparison.Ordinal), $"Created outside the library root: {path}"));
         Assert.False(fileSystem.Directory.Exists("/outside"));
         Assert.False(fileSystem.Directory.Exists("/dest-sibling"));
-    }
-
-    private sealed class EscapingPathResolver(
-        IDestinationPathResolver inner, string sourcePath, string escapingPath) : IDestinationPathResolver
-    {
-        public string ResolvePath(SongMetadata song) =>
-            song.SourcePath == sourcePath ? escapingPath : inner.ResolvePath(song);
-
-        public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity) =>
-            song.SourcePath == sourcePath ? escapingPath : inner.ResolvePath(song, albumIdentity);
-
-        public string ResolveLegacyPath(SongMetadata song) =>
-            song.SourcePath == sourcePath ? escapingPath : inner.ResolveLegacyPath(song);
     }
 
     private sealed class OverridePathResolver(
@@ -2009,55 +1953,11 @@ public class LibraryBuilderServiceTests
         }
     }
 
-    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<CapturedQuery> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            var parameters = new List<(string, object?)>();
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedQuery(command.CommandText, parameters));
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
-
     private static string ExtractSelectClause(string sql)
     {
         var fromIndex = sql.IndexOf("FROM ", StringComparison.OrdinalIgnoreCase);
         Assert.True(fromIndex > 0, $"Expected FROM clause in SQL: {sql}");
         return sql[..fromIndex];
-    }
-
-    private static (List<string> NodeTypes, List<string> IndexNames) CollectPlanDetails(string explainJson)
-    {
-        var nodeTypes = new List<string>();
-        var indexNames = new List<string>();
-        using var doc = JsonDocument.Parse(explainJson);
-        foreach (var root in doc.RootElement.EnumerateArray())
-        {
-            if (root.TryGetProperty("Plan", out var plan))
-                Walk(plan, nodeTypes, indexNames);
-        }
-        return (nodeTypes, indexNames);
-
-        static void Walk(JsonElement node, List<string> types, List<string> indexes)
-        {
-            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
-                types.Add(t);
-            if (node.TryGetProperty("Index Name", out var indexProp) && indexProp.GetString() is { } idx)
-                indexes.Add(idx);
-            if (node.TryGetProperty("Plans", out var children))
-            {
-                foreach (var child in children.EnumerateArray())
-                    Walk(child, types, indexes);
-            }
-        }
     }
 
     internal static LibraryBuilderService CreateService(
@@ -2078,7 +1978,6 @@ public class LibraryBuilderServiceTests
             DestinationDirectory = "/dest",
             LibraryBuilderBatchSize = batchSize,
             LibraryBuilderWorkerConcurrency = 1,
-            LibraryBuilderIdleDelaySeconds = 20,
             EnableAlbumIdentityReconciliation = enableAlbumIdentityReconciliation,
             EnableBuildNeedsReview = enableBuildNeedsReview
         });
@@ -2086,13 +1985,13 @@ public class LibraryBuilderServiceTests
         IDestinationPathResolver pathResolver = new DestinationPathResolver(options);
         if (wrapPathResolver is not null)
             pathResolver = wrapPathResolver(pathResolver);
-        var scopeFactory = scopeFactoryOverride ?? new SingleScopeFactory(db, tagWriter);
+        var scopeFactory = scopeFactoryOverride ?? new FixedScopeFactory(db, tagWriter);
 
         var cleaner = new LibraryDestinationCleaner(fileSystem);
 
         // Use the real resolver/writer over the mock filesystem so folder-image detection/writing is
         // exercised end-to-end; the embedded-picture reader (which would touch TagLib) is faked.
-        var coverResolver = new CoverArtResolver(fileSystem, embeddedReader ?? new StubEmbeddedPictureReader());
+        var coverResolver = new CoverArtResolver(fileSystem, embeddedReader ?? new FixedEmbeddedPictureReader());
         var coverWriter = new AlbumCoverWriter(
             fileSystem, coverResolver, externalFetcher ?? new StubExternalCoverArtFetcher(),
             new CoverResolutionCache(), new StubCoverThumbnailService(), options,
@@ -2109,7 +2008,7 @@ public class LibraryBuilderServiceTests
             new AlbumIdentityReconciler(),
             options,
             TestPipelineMetrics.Create(),
-            new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);
     }
 
@@ -2123,8 +2022,6 @@ public class LibraryBuilderServiceTests
         bool isUnreleased = false,
         int trackNumber = 1,
         string? musicBrainzReleaseId = null,
-        int? totalTracks = null,
-        int? totalDiscs = null,
         Guid? owner = null,
         string album = "Album",
         int? year = 2026,
@@ -2146,20 +2043,10 @@ public class LibraryBuilderServiceTests
             Year = year,
             TrackNumber = trackNumber,
             MusicBrainzReleaseId = musicBrainzReleaseId,
-            TotalTracks = totalTracks,
-            TotalDiscs = totalDiscs,
             IsUnreleased = isUnreleased,
             EnrichmentStatus = enrichmentStatus,
             LibraryBuildStatus = libraryBuildStatus
         };
-    }
-
-    internal static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     internal sealed class RecordingTagWriter : ILibraryTagWriter
@@ -2179,11 +2066,6 @@ public class LibraryBuilderServiceTests
 
     // Stands in for the TagLib-backed reader (which would hit the real disk). Returns a fixed
     // embedded picture for every file, or null to model files with no embedded art.
-    private sealed class StubEmbeddedPictureReader(EmbeddedPicture? picture = null) : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => picture;
-    }
-
     private sealed class RecordingThrowingTagWriter : ILibraryTagWriter
     {
         public List<string> Paths { get; } = [];
@@ -2213,30 +2095,10 @@ public class LibraryBuilderServiceTests
     // Models Stop / Pause landing mid-copy: the first write into a builder temp file lands its bytes on
     // disk, then cancels the job token and surfaces it from that write, as a real copy observes the
     // token between chunks. It fires once, so a follow-up build runs clean.
-    private sealed class CancelMidCopyFileSystem : IFileSystem
+    private class DelegatingFileSystem(MockFileSystem inner, IFile file) : IFileSystem
     {
-        private readonly IFileSystem inner;
-
-        public CancelMidCopyFileSystem(IFileSystem inner, CancellationTokenSource cts)
-        {
-            this.inner = inner;
-            var proxy = DispatchProxy.Create<IFile, CancelMidCopyFileProxy>();
-            var typedProxy = (CancelMidCopyFileProxy)(object)proxy;
-            typedProxy.Inner = inner.File;
-            typedProxy.OnTempWritten = path =>
-            {
-                CancelledTempPath = path;
-                TempExistedAtCancel = inner.File.Exists(path);
-                cts.Cancel();
-            };
-            File = proxy;
-        }
-
-        public string? CancelledTempPath { get; private set; }
-        public bool TempExistedAtCancel { get; private set; }
-
         public IDirectory Directory => inner.Directory;
-        public IFile File { get; }
+        public IFile File { get; } = file;
         public IFileInfoFactory FileInfo => inner.FileInfo;
         public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
         public IRandomAccess RandomAccess => inner.RandomAccess;
@@ -2247,41 +2109,38 @@ public class LibraryBuilderServiceTests
         public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
     }
 
-    private class CancelMidCopyFileProxy : DispatchProxy
+    private sealed class CancelMidCopyFileSystem : DelegatingFileSystem
+    {
+        public CancelMidCopyFileSystem(MockFileSystem inner, CancellationTokenSource cts)
+            : base(inner, new CancelMidCopyFile(inner))
+        {
+            ((CancelMidCopyFile)File).OnTempWritten = path =>
+            {
+                CancelledTempPath = path;
+                TempExistedAtCancel = inner.File.Exists(path);
+                cts.Cancel();
+            };
+        }
+
+        public string? CancelledTempPath { get; private set; }
+        public bool TempExistedAtCancel { get; private set; }
+    }
+
+    private sealed class CancelMidCopyFile(MockFileSystem inner) : MockFile(inner)
     {
         private bool fired;
-
-        public IFile Inner { get; set; } = default!;
         public Action<string> OnTempWritten { get; set; } = _ => { };
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        public override FileSystemStream Open(string path, FileMode mode, FileAccess access, FileShare share)
         {
-            if (targetMethod is null)
-            {
-                throw new InvalidOperationException("Proxy method metadata is missing.");
-            }
-
-            object? result;
-            try
-            {
-                result = targetMethod.Invoke(Inner, args);
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException is not null)
-            {
-                throw ex.InnerException;
-            }
-
-            if (!fired
-                && targetMethod.Name == nameof(IFile.Open)
-                && args is [string path, ..]
-                && path.Contains(".tmp.", StringComparison.Ordinal)
-                && result is FileSystemStream stream)
+            var stream = base.Open(path, mode, access, share);
+            if (!fired && path.Contains(".tmp.", StringComparison.Ordinal))
             {
                 fired = true;
                 return new CancelOnWriteStream(stream, path, () => OnTempWritten(path));
             }
 
-            return result;
+            return stream;
         }
     }
 
@@ -2309,71 +2168,18 @@ public class LibraryBuilderServiceTests
         {
             ct.ThrowIfCancellationRequested();
             Paths.Add(path);
-            throw new UnreadableAudioFileException(path, new ArgumentNullException(paramName: null, message: "Simulated unreadable tag data"));
+            throw new UnreadableAudioFileException(new ArgumentNullException(paramName: null, message: "Simulated unreadable tag data"));
         }
     }
 
-    private sealed class DeleteThrowingFileSystem : IFileSystem
+    private sealed class DeleteThrowingFile(MockFileSystem inner, Func<string, bool> shouldThrowDelete) : MockFile(inner)
     {
-        private readonly IFileSystem inner;
-
-        public DeleteThrowingFileSystem(IFileSystem inner, Func<string, bool> shouldThrowDelete)
+        public override void Delete(string path)
         {
-            this.inner = inner;
-            var proxy = DispatchProxy.Create<IFile, DeleteThrowingFileProxy>();
-            var typedProxy = (DeleteThrowingFileProxy)(object)proxy;
-            typedProxy.Inner = inner.File;
-            typedProxy.ShouldThrowDelete = shouldThrowDelete;
-            File = proxy;
-        }
-
-        public IDirectory Directory => inner.Directory;
-        public IFile File { get; }
-        public IFileInfoFactory FileInfo => inner.FileInfo;
-        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public IRandomAccess RandomAccess => inner.RandomAccess;
-        public IPath Path => inner.Path;
-        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public IFileStreamFactory FileStream => inner.FileStream;
-        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-    }
-
-    private class DeleteThrowingFileProxy : DispatchProxy
-    {
-        public IFile Inner { get; set; } = default!;
-        public Func<string, bool> ShouldThrowDelete { get; set; } = _ => false;
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (targetMethod is null)
-            {
-                throw new InvalidOperationException("Proxy method metadata is missing.");
-            }
-
-            if (targetMethod.Name == nameof(IFile.Delete)
-                && args is [{ } firstArg, ..]
-                && firstArg is string path
-                && ShouldThrowDelete(path))
-            {
+            if (shouldThrowDelete(path))
                 throw new IOException($"Resource busy : '{path}'");
-            }
-
-            try
-            {
-                return targetMethod.Invoke(Inner, args);
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException is not null)
-            {
-                throw ex.InnerException;
-            }
+            base.Delete(path);
         }
-    }
-
-    private sealed class SingleScopeFactory(MusicHoarderDbContext db, ILibraryTagWriter tagWriter)
-        : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new SingleScope(new SingleScopeProvider(db, tagWriter));
     }
 
     // Hands out the shared context, but from the SECOND scope onward first applies a mutation —
@@ -2391,16 +2197,7 @@ public class LibraryBuilderServiceTests
             {
                 mutate(db);
             }
-            return new SingleScope(new SingleScopeProvider(db, tagWriter));
-        }
-    }
-
-    private sealed class SingleScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-
-        public void Dispose()
-        {
+            return new FixedScopeFactory(db, tagWriter);
         }
     }
 
@@ -2412,10 +2209,5 @@ public class LibraryBuilderServiceTests
             if (serviceType == typeof(ILibraryTagWriter)) return tagWriter;
             return null;
         }
-    }
-
-    private sealed class NoOpTrackSyncEnqueuer : MusicHoarder.Api.Sync.ITrackSyncEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
     }
 }

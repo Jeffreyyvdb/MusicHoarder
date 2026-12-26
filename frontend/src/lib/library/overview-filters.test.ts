@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isPathAllowedFor } from '#lib/nav.ts';
-import type { EmptyLibraryAudience } from '#lib/library/empty-library-actions.ts';
+import { ADMIN, DEMO, MEMBER, REQUESTER } from '#lib/testing/test-page.ts';
 import {
   overviewFilterEmptyState,
   overviewFilterHref,
@@ -8,30 +8,6 @@ import {
   resolveOverviewFilterBodyState,
   type OverviewFilterBodyInput
 } from './overview-filters.ts';
-
-const ADMIN: EmptyLibraryAudience = {
-  role: 'Admin',
-  isAdmin: true,
-  capabilities: ['DownloadMusic']
-};
-
-const REQUESTER: EmptyLibraryAudience = {
-  role: 'Member',
-  isAdmin: false,
-  capabilities: ['DownloadMusic']
-};
-
-const MEMBER: EmptyLibraryAudience = {
-  role: 'Member',
-  isAdmin: false,
-  capabilities: []
-};
-
-const DEMO: EmptyLibraryAudience = {
-  role: 'Demo',
-  isAdmin: false,
-  capabilities: []
-};
 
 function pathnameOf(href: string): string {
   return href.split(/[?#]/)[0];

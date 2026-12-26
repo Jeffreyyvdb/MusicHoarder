@@ -1,4 +1,4 @@
-import { ApiError, knownErrorMessage, type FriendInviteView } from '#lib/api-client.ts';
+import { type FriendInviteView } from '#lib/api-client.ts';
 
 export type InviteToastOutcome = {
   tone: 'warning' | 'success' | 'info';
@@ -18,11 +18,6 @@ export function validateInviteEmail(rawEmail: string): string | null {
  * {@link ApiError.code} values rather than searching formatted text.
  */
 export function describePeopleError(err: unknown, fallback: string): string {
-  if (err instanceof ApiError) {
-    const mapped = knownErrorMessage(err.code);
-    if (mapped) return mapped;
-    return err.message || fallback;
-  }
   if (err instanceof Error) return err.message || fallback;
   return fallback;
 }

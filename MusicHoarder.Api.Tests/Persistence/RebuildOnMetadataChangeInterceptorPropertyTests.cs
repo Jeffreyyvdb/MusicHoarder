@@ -72,7 +72,7 @@ public class RebuildOnMetadataChangeInterceptorPropertyTests
 
     private static MusicHoarderDbContext NewContext()
     {
-        var interceptor = new RebuildOnMetadataChangeInterceptor(new StaticOptionsMonitor(new MusicEnricherOptions
+        var interceptor = new RebuildOnMetadataChangeInterceptor(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",
@@ -82,12 +82,5 @@ public class RebuildOnMetadataChangeInterceptorPropertyTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .AddInterceptors(interceptor)
             .Options);
-    }
-
-    private sealed class StaticOptionsMonitor(MusicEnricherOptions value) : IOptionsMonitor<MusicEnricherOptions>
-    {
-        public MusicEnricherOptions CurrentValue => value;
-        public MusicEnricherOptions Get(string? name) => value;
-        public IDisposable? OnChange(Action<MusicEnricherOptions, string?> listener) => null;
     }
 }

@@ -97,12 +97,9 @@ describe('fetchSharePayload and error classification', () => {
   it('classifies HTTP 404 and 410 as not_found', async () => {
     for (const status of [404, 410]) {
       const fetchFn = vi.fn(async () => new Response(null, { status }));
-      let caught: unknown;
-      try {
-        await fetchSharePayload(fetchFn as unknown as typeof fetch, 'gone');
-      } catch (err) {
-        caught = err;
-      }
+      const caught = await fetchSharePayload(fetchFn as unknown as typeof fetch, 'gone').catch(
+        (e: unknown) => e
+      );
       expect(caught).toBeInstanceOf(ShareLoadError);
       expect(classifyShareLoadError(caught)).toBe('not_found');
     }
@@ -111,12 +108,9 @@ describe('fetchSharePayload and error classification', () => {
   it('classifies HTTP 5xx and network rejections as transient', async () => {
     for (const status of [500, 502, 503]) {
       const fetchFn = vi.fn(async () => new Response(null, { status }));
-      let caught: unknown;
-      try {
-        await fetchSharePayload(fetchFn as unknown as typeof fetch, 'outage');
-      } catch (err) {
-        caught = err;
-      }
+      const caught = await fetchSharePayload(fetchFn as unknown as typeof fetch, 'outage').catch(
+        (e: unknown) => e
+      );
       expect(caught).toBeInstanceOf(ShareLoadError);
       expect(classifyShareLoadError(caught)).toBe('transient');
     }
@@ -124,12 +118,10 @@ describe('fetchSharePayload and error classification', () => {
     const offlineFetch = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
     });
-    let caught: unknown;
-    try {
-      await fetchSharePayload(offlineFetch as unknown as typeof fetch, 'offline');
-    } catch (err) {
-      caught = err;
-    }
+    const caught = await fetchSharePayload(
+      offlineFetch as unknown as typeof fetch,
+      'offline'
+    ).catch((e: unknown) => e);
     expect(caught).toBeInstanceOf(ShareLoadError);
     expect(classifyShareLoadError(caught)).toBe('transient');
   });

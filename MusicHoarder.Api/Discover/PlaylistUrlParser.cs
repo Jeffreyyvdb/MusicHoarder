@@ -33,7 +33,7 @@ public static partial class PlaylistUrlParser
             return true;
         }
 
-        // open.spotify.com/playlist/{id}[?...]  (also spotify.link short hosts resolve to this form)
+        // open.spotify.com/playlist/{id}[?...]
         var spWeb = SpotifyWebRegex().Match(s);
         if (spWeb.Success)
         {

@@ -10,9 +10,11 @@ using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
+using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Audio;
 using MusicHoarder.Api.Tests.Chat;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -365,7 +367,7 @@ public class SharesEndpointsTests
             }
 
             var resolver = new CountingCoverResolver(new ResolvedCover { FilePath = cover1, ContentType = "image/jpeg" });
-            var thumbs = new StubShareThumbnails();
+            var thumbs = new StubCoverThumbnailService();
             var cache = new CoverResolutionCache();
 
             // Cold request resolves and populates the cache.
@@ -444,14 +446,13 @@ public class SharesEndpointsTests
                 IdentityStamp: File.GetLastWriteTimeUtc(videoThumb).Ticks,
                 VideoThumbnailPath: videoThumb,
                 Version: version,
-                ResolvedAtUtc: DateTime.UtcNow,
                 LastStatAtUtc: DateTime.UtcNow));
 
             var resolver = new CountingCoverResolver(null);
             await using var db = AnonymousContext(options);
 
             var result = await SharesEndpoints.GetSharedSongCover(
-                "tok", 1, db, resolver, new StubShareThumbnails(), cache, new DefaultHttpContext(), null, CancellationToken.None);
+                "tok", 1, db, resolver, new StubCoverThumbnailService(), cache, new DefaultHttpContext(), null, CancellationToken.None);
 
             Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
             // The authenticated cover cache entry must remain intact for GetSongCover.
@@ -509,12 +510,13 @@ public class SharesEndpointsTests
             {
                 seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "One More Time", trackNumber: 1, sourcePath: audio1, syncedLyrics: "[00:01.00] one"));
                 seed.Songs.Add(Song(2, TestUsers.OwnerId, "discovery", "daft punk", title: "Aerodynamic", trackNumber: 2, sourcePath: audio2, syncedLyrics: "[00:02.00] aero"));
-                seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Dup", trackNumber: 3, duplicate: true, syncedLyrics: "[00:03.00] dup"));
-                seed.Songs.Add(Song(4, TestUsers.OwnerId, "Homework", "Daft Punk", title: "Da Funk", trackNumber: 1, syncedLyrics: "[00:04.00] funk"));
-                seed.Songs.Add(Song(5, OtherOwnerId, "Discovery", "Daft Punk", title: "Other", trackNumber: 1, syncedLyrics: "[00:05.00] other"));
+                seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Dup", trackNumber: 3, duplicate: true, sourcePath: audio2, syncedLyrics: "[00:03.00] dup"));
+                seed.Songs.Add(Song(4, TestUsers.OwnerId, "Homework", "Daft Punk", title: "Da Funk", trackNumber: 1, sourcePath: audio2, syncedLyrics: "[00:04.00] funk"));
+                seed.Songs.Add(Song(5, OtherOwnerId, "Discovery", "Daft Punk", title: "Other", trackNumber: 1, sourcePath: audio2, syncedLyrics: "[00:05.00] other"));
                 seed.Songs.Add(Song(6, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Anchor", sourcePath: audio1, syncedLyrics: "[00:06.00] blank"));
                 seed.Songs.Add(Song(7, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Other", sourcePath: audio2, syncedLyrics: "[00:07.00] blank2"));
-                seed.SongMusicVideos.Add(new SongMusicVideo { SongId = 2, Status = MusicVideoStatus.Ready, FilePath = video2 });
+                foreach (var songId in new[] { 2, 3, 4, 5 })
+                    seed.SongMusicVideos.Add(new SongMusicVideo { SongId = songId, Status = MusicVideoStatus.Ready, FilePath = video2 });
                 seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "album-tok"));
                 seed.SongShares.Add(Share(2, songId: 1, ShareScope.Song, "song-tok"));
                 seed.SongShares.Add(Share(3, songId: 6, ShareScope.Album, "blank-album-tok"));
@@ -744,7 +746,7 @@ public class SharesEndpointsTests
         Assert.DoesNotContain(", s.\"TranscribedSyncedLyrics\"", tracklistSql, StringComparison.Ordinal);
         Assert.DoesNotContain(", s.\"TranscribedPlainLyrics\"", tracklistSql, StringComparison.Ordinal);
 
-        // 2. Stream point lookup projects only DestinationPath and SourcePath and filters by s.Id.
+        // 2. Stream point lookup projects only paths, extension and bitrate, and filters by s.Id.
         var streamSql = SharesEndpoints.ProjectStreamPaths(albumQuery.Where(s => s.Id == 42)).ToQueryString();
         Assert.Contains("\"DestinationPath\"", streamSql, StringComparison.Ordinal);
         Assert.Contains("\"SourcePath\"", streamSql, StringComparison.Ordinal);
@@ -802,15 +804,23 @@ public class SharesEndpointsTests
         var accessor = new TestCurrentUserAccessor(user: null);
         using var tracker = new ShareVisitTracker();
 
-        var result = await SharesEndpoints.RecordShareVisit(
+        Task<IResult> Visit(string forwardedFor) => SharesEndpoints.RecordShareVisit(
             "tok", new SharesEndpoints.ShareVisitRequest("https://www.tiktok.com/"),
-            Http(forwardedFor: "203.0.113.9, 10.0.0.2"), db, accessor, tracker,
+            Http(forwardedFor), db, accessor, tracker,
             TestChat.Service(db), NullLogger<ChatService>.Instance, CancellationToken.None);
 
-        Assert.IsType<NoContent>(result);
-        var visit = Assert.Single(await db.ShareVisits.IgnoreQueryFilters().ToListAsync());
-        Assert.Equal(ShareVisitKind.View, visit.Kind);
-        Assert.Equal("TikTok", visit.Source);
+        Assert.IsType<NoContent>(await Visit("203.0.113.9, 10.0.0.2"));
+        await Visit("203.0.113.9, 10.0.0.3");
+        await Visit("203.0.113.10, 10.0.0.2");
+
+        var visits = await db.ShareVisits.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(2, visits.Select(v => v.VisitorKey).Distinct().Count());
+        Assert.Equal(2, visits.Count);
+        Assert.All(visits, visit =>
+        {
+            Assert.Equal(ShareVisitKind.View, visit.Kind);
+            Assert.Equal("TikTok", visit.Source);
+        });
     }
 
     [Fact]
@@ -879,11 +889,7 @@ public class SharesEndpointsTests
             seed.Songs.Add(Song(3, OtherOwnerId, "Else", "Someone"));
             seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "live", createdAtUtc: now.AddDays(-1)));
             seed.SongShares.Add(Share(2, songId: 2, ShareScope.Album, "dead", revoked: true, createdAtUtc: now.AddDays(-5)));
-            seed.SongShares.Add(new SongShare
-            {
-                Id = 3, OwnerUserId = OtherOwnerId, SongId = 3, Scope = ShareScope.Song, Token = "theirs",
-                CreatedAtUtc = now,
-            });
+            seed.SongShares.Add(Share(3, songId: 3, ShareScope.Song, "theirs", createdAtUtc: now, owner: OtherOwnerId));
             seed.ShareVisits.AddRange(
                 Visit(1, ShareVisitKind.View, "a", now.AddHours(-3)),
                 Visit(1, ShareVisitKind.View, "a", now.AddHours(-1)),
@@ -988,11 +994,7 @@ public class SharesEndpointsTests
         await using (var seed = new MusicHoarderDbContext(options))
         {
             seed.Songs.Add(Song(1, OtherOwnerId, "Else", "Someone"));
-            seed.SongShares.Add(new SongShare
-            {
-                Id = 1, OwnerUserId = OtherOwnerId, SongId = 1, Scope = ShareScope.Song, Token = "theirs",
-                CreatedAtUtc = DateTime.UtcNow,
-            });
+            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "theirs", owner: OtherOwnerId));
             await seed.SaveChangesAsync();
         }
 
@@ -1086,7 +1088,6 @@ public class SharesEndpointsTests
         var forbidden = await SharesEndpoints.CreateShare(
             new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 20),
             db, accessor, CancellationToken.None);
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(forbidden);
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)forbidden).StatusCode);
 
         // A smart playlist gets no public link.
@@ -1247,6 +1248,8 @@ public class SharesEndpointsTests
                     Song(1, TestUsers.OwnerId, "Album A", "Artist A", title: "In Playlist", sourcePath: tempFile, syncedLyrics: "[00:01.00] hello"),
                     Song(2, TestUsers.OwnerId, "Album B", "Artist B", title: "Not In Playlist", sourcePath: tempFile, syncedLyrics: "[00:01.00] nope"),
                     Song(3, OtherOwnerId, "Album C", "Artist C", title: "Other Owner Song", sourcePath: tempFile, syncedLyrics: "[00:01.00] foreign"));
+                foreach (var songId in new[] { 1, 2, 3 })
+                    seed.SongMusicVideos.Add(new SongMusicVideo { SongId = songId, Status = MusicVideoStatus.Ready, FilePath = tempFile });
 
                 seed.Playlists.Add(new Playlist
                 {
@@ -1369,10 +1372,11 @@ public class SharesEndpointsTests
         ShareScope scope,
         string token,
         bool revoked = false,
-        DateTime? createdAtUtc = null) => new()
+        DateTime? createdAtUtc = null,
+        Guid? owner = null) => new()
         {
             Id = id,
-            OwnerUserId = TestUsers.OwnerId,
+            OwnerUserId = owner ?? TestUsers.OwnerId,
             SongId = songId,
             Scope = scope,
             Token = token,
@@ -1410,16 +1414,6 @@ public class SharesEndpointsTests
     private static List<object> Tracks(object payload) =>
         ((IEnumerable)GetProperty<object>(payload, "Tracks")).Cast<object>().ToList();
 
-    private static object Value(IResult result)
-        => result.GetType().GetProperty("Value")!.GetValue(result)!;
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T)prop.GetValue(obj)!;
-    }
-
     private sealed class CountingCoverResolver(ResolvedCover? cover) : ICoverArtResolver
     {
         public ResolvedCover? Cover { get; set; } = cover;
@@ -1432,15 +1426,5 @@ public class SharesEndpointsTests
         }
 
         public bool DirectoryHasCoverImage(string? directory) => false;
-    }
-
-    private sealed class StubShareThumbnails : ICoverThumbnailService
-    {
-        public string CacheDirectory => "/cache";
-        public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
-        public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => null;
-        public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default) =>
-            Task.FromResult<ResolvedCover?>(null);
-        public void Prewarm(ResolvedCover source, string identityPath) { }
     }
 }

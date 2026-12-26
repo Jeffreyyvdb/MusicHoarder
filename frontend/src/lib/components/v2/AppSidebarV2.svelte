@@ -111,7 +111,6 @@
         })
       : []
   );
-  const sidebarTotalCount = $derived(sidebarPinned.length + sidebarItems.length);
   const SIDEBAR_ROW_CAP = 40;
   const visibleRows = $derived(sidebarItems.slice(0, SIDEBAR_ROW_CAP));
 
@@ -183,12 +182,6 @@
       ro.disconnect();
       el.removeEventListener('scroll', measureEdge);
     };
-  });
-  $effect(() => {
-    if (sidebar.isMobile) return;
-    void libraryFilter;
-    void sidebarTotalCount;
-    requestAnimationFrame(measureEdge);
   });
   type NavLinkDensity = 'primary' | 'sub' | 'footer';
 
@@ -509,34 +502,7 @@
                 dprCap={2}
                 class="shrink-0"
               />
-            {:else if item.kind === 'downloaded-songs'}
-              <span
-                aria-hidden="true"
-                class="bg-primary/15 text-primary grid size-10 shrink-0 place-items-center rounded-[5px]"
-              >
-                <Download class="size-4" />
-              </span>
-            {:else if item.kind === 'genre'}
-              <Cover
-                artist={item.genre.coverArtist}
-                title={item.genre.coverTitle}
-                coverUrl={item.genre.coverUrl}
-                size={40}
-                corner={5}
-                dprCap={2}
-                class="shrink-0"
-              />
-            {:else if item.kind === 'decade'}
-              <Cover
-                artist={item.decade.coverArtist}
-                title={item.decade.coverTitle}
-                coverUrl={item.decade.coverUrl}
-                size={40}
-                corner={5}
-                dprCap={2}
-                class="shrink-0"
-              />
-            {:else}
+            {:else if item.kind === 'artist'}
               <Cover
                 artist={item.artist.coverArtist}
                 title={item.artist.coverTitle}

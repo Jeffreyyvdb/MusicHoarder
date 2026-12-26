@@ -6,11 +6,9 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
-    clearPushAskDismissed,
     dismissPushAsk,
     enablePush,
     isPushAskDismissed,
-    pushState,
     pushUnblockHint,
     type PushState
   } from '#lib/push/web-push.ts';
@@ -21,49 +19,32 @@
   // to add the app to the Home Screen first — web push only exists there.
   type Props = {
     userId: string;
-    status?: PushState | null;
+    status: PushState | null;
     onchange?: (state: PushState) => void;
     /** Invoked when focus was inside this banner right before dismissal or completion unmounts it. */
     onFocusLeave?: () => void;
   };
-  const { userId, status: externalStatus = undefined, onchange, onFocusLeave }: Props = $props();
+  const { userId, status, onchange, onFocusLeave }: Props = $props();
 
   // Blocked notifications are unblocked where they were blocked: the phone's settings for the
   // app, the browser's for a site.
   const unblockHint = pushUnblockHint(isNativeShell());
 
-  let localStatus = $state<PushState | null>(null);
   let working = $state(false);
   let dismissed = $state(false);
   let sectionRef = $state<HTMLDivElement | null>(null);
 
-  const effectiveStatus = $derived(externalStatus !== undefined ? externalStatus : localStatus);
-
   function hasFocusWithin(): boolean {
     return Boolean(
-      typeof document !== 'undefined' &&
-      sectionRef &&
-      document.activeElement &&
-      sectionRef.contains(document.activeElement)
+      sectionRef && document.activeElement && sectionRef.contains(document.activeElement)
     );
   }
 
   $effect(() => {
-    // Re-read dismissal whenever userId or effectiveStatus changes (e.g. after re-enabling
+    // Re-read dismissal whenever userId or status changes (e.g. after re-enabling
     // from the More menu or Settings clears mh:push-ask-dismissed).
-    void effectiveStatus;
+    void status;
     dismissed = isPushAskDismissed(userId);
-  });
-
-  $effect(() => {
-    if (externalStatus !== undefined) return;
-    let cancelled = false;
-    void pushState(userId).then((s) => {
-      if (!cancelled) localStatus = s;
-    });
-    return () => {
-      cancelled = true;
-    };
   });
 
   async function turnOn() {
@@ -72,9 +53,7 @@
     try {
       const next = await enablePush(userId);
       const shouldMoveFocus = hasFocusWithin();
-      if (externalStatus === undefined) localStatus = next;
       if (next === 'on') {
-        clearPushAskDismissed(userId);
         dismissed = false;
       }
       onchange?.(next);
@@ -106,7 +85,7 @@
   }
 </script>
 
-{#if effectiveStatus === 'off' && !dismissed}
+{#if status === 'off' && !dismissed}
   <GroupedList.Section
     bind:ref={sectionRef}
     footer="MusicHoarder tells you when someone sends you a message or a song."
@@ -129,7 +108,7 @@
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>
-{:else if effectiveStatus === 'install' && !dismissed}
+{:else if status === 'install' && !dismissed}
   <GroupedList.Section bind:ref={sectionRef}>
     <GroupedList.Row
       icon={Share}
@@ -143,7 +122,7 @@
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>
-{:else if effectiveStatus === 'denied' && !dismissed}
+{:else if status === 'denied' && !dismissed}
   <GroupedList.Section bind:ref={sectionRef}>
     <GroupedList.Row icon={BellOff} label="Notifications are blocked" sublabel={unblockHint}>
       {#snippet trailing()}

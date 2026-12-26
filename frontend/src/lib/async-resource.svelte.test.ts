@@ -6,16 +6,6 @@ import {
   formatAsyncError
 } from '#lib/async-resource.svelte.ts';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -24,8 +14,8 @@ async function flushMicrotasks(): Promise<void> {
 
 describe('createAsyncResource', () => {
   it('cancels stale requests when a newer load starts', async () => {
-    const first = deferred<string>();
-    const second = deferred<string>();
+    const first = Promise.withResolvers<string>();
+    const second = Promise.withResolvers<string>();
     const fetcher = vi
       .fn<(id: number) => Promise<string>>()
       .mockReturnValueOnce(first.promise)
@@ -48,8 +38,8 @@ describe('createAsyncResource', () => {
   });
 
   it('ignores a stale rejection after a newer request succeeds', async () => {
-    const first = deferred<string>();
-    const second = deferred<string>();
+    const first = Promise.withResolvers<string>();
+    const second = Promise.withResolvers<string>();
     const fetcher = vi
       .fn<(id: number) => Promise<string>>()
       .mockReturnValueOnce(first.promise)
@@ -72,7 +62,7 @@ describe('createAsyncResource', () => {
   });
 
   it('recovers via retry() with the previous arguments', async () => {
-    const retryReq = deferred<string[]>();
+    const retryReq = Promise.withResolvers<string[]>();
     const fetcher = vi
       .fn<(filter: string) => Promise<string[]>>()
       .mockRejectedValueOnce(new Error('Network error'))
@@ -99,7 +89,7 @@ describe('createAsyncResource', () => {
   });
 
   it('supports cancel(), reset(), and setData()', async () => {
-    const req = deferred<number[]>();
+    const req = Promise.withResolvers<number[]>();
     const resource = createAsyncResource(() => req.promise);
 
     const pending = resource.load();
@@ -173,8 +163,8 @@ describe('createKeyedAsyncCache', () => {
   });
 
   it('isolates out-of-order responses and errors per key across selection switches', async () => {
-    const first = deferred<string>();
-    const second = deferred<string>();
+    const first = Promise.withResolvers<string>();
+    const second = Promise.withResolvers<string>();
     const fetcher = vi
       .fn<(key: string) => Promise<string>>()
       .mockImplementation((key) => (key === 'a' ? first.promise : second.promise));
@@ -226,7 +216,7 @@ describe('createKeyedAsyncCache', () => {
   });
 
   it('deduplicates concurrent retry() calls and clears prior errors on success', async () => {
-    const retryDeferred = deferred<string>();
+    const retryDeferred = Promise.withResolvers<string>();
     let calls = 0;
     const fetcher = vi.fn<(key: number) => Promise<string>>().mockImplementation(() => {
       calls += 1;
@@ -261,9 +251,9 @@ describe('createKeyedAsyncCache', () => {
   });
 
   it('clears state on reset() and ignores stale in-flight resolutions and rejections', async () => {
-    const staleSuccess = deferred<string>();
-    const staleFailure = deferred<string>();
-    const freshSuccess = deferred<string>();
+    const staleSuccess = Promise.withResolvers<string>();
+    const staleFailure = Promise.withResolvers<string>();
+    const freshSuccess = Promise.withResolvers<string>();
     const fetcher = vi
       .fn<(key: number) => Promise<string>>()
       .mockReturnValueOnce(staleSuccess.promise)

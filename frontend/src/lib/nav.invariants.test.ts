@@ -61,8 +61,8 @@ const AUDIENCES: NavAudience[] = [
 ];
 
 /**
- * nav.ts reads an audience only through navGroupsFor and allowedPathPrefixesFor (nav.ts:461-469,
- * 510-513), i.e. through isAdmin, isDemo and canRequestMusic; tabsFor, rootTabOf, tabFor, backFor and the guard
+ * nav.ts reads an audience only through navGroupsFor and allowedPathPrefixesFor,
+ * i.e. through isAdmin, isDemo and canRequestMusic; tabsFor, rootTabOf, tabFor, backFor and the guard
  * read it through those two alone. So audiences with equal (navGroupsFor, tabsFor,
  * allowedPathPrefixesFor, hiddenPathPrefixesFor) behave identically everywhere, and the
  * per-URL checks run once per class. The first test proves the partition over all 257.
@@ -180,7 +180,7 @@ describe('the route guard and the nav it is derived from', () => {
     for (const user of AUDIENCES) {
       const groups = navGroupsFor(user);
       const hrefs = [
-        ...groups.flatMap((g) => [g.href, g.hub, ...g.items.map((i) => i.href)]),
+        ...groups.flatMap((g) => [g.hub, ...g.items.map((i) => i.href)]),
         ...tabsFor(user).map((t) => t.root)
       ];
       for (const href of hrefs) if (!allowed(u(href), user)) failures.push(`${show(user)} ${href}`);
@@ -232,18 +232,7 @@ describe('the route guard and the nav it is derived from', () => {
 
   it('files every allowed page under a tab the audience has, whatever tab is active', () => {
     const failures: string[] = [];
-    const ids = [
-      null,
-      'home',
-      'library',
-      'discover',
-      'chats',
-      'listen',
-      'inbox',
-      'add',
-      'manage',
-      'nope'
-    ];
+    const ids = [null, 'home', 'library', 'discover', 'chats', 'nope'];
     for (const user of CLASSES) {
       const tabs = tabsFor(user);
       for (const url of URLS) {
@@ -267,12 +256,9 @@ describe('the route guard and the nav it is derived from', () => {
     expect(failures.slice(0, 20), `${failures.length} tab filing failures`).toEqual([]);
   });
 
-  it('keeps group ids and item ids disjoint and unique, which findTab relies on', () => {
-    const ids = [
-      ...NAV_GROUPS.map((g) => g.id),
-      ...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id))
-    ];
-    expect(new Set(ids).size, 'group and item ids are one unique namespace').toBe(ids.length);
+  it('keeps item ids unique, because the hidden-item sets are keyed by them', () => {
+    const ids = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+    expect(new Set(ids).size, 'item ids are unique').toBe(ids.length);
   });
 });
 

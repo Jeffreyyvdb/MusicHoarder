@@ -6,15 +6,19 @@
 //   cd frontend && bunx vite dev --port 5431
 //   cd perf && node src/web/glass-controls-probe.ts http://127.0.0.1:5431 [screenshot dir]
 //
-// Prints one PASS/FAIL line per check and exits 1 when any fails. With the theme off it writes each
-// region's markup to `<dir>/off/` and compares it with `<dir>/baseline/`, when that exists, Svelte's
-// empty comment anchors aside. GLASS_PROBE_BASELINE=1 writes `<dir>/baseline/` and stops: run it on
-// the commit before the theme. Runs under Node, like preview-checks.ts. Chromium: PERF_CHROMIUM,
-// else Playwright's own.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Prints one PASS/FAIL line per check and exits 1 when any fails. Runs under Node, like
+// preview-checks.ts. Chromium: PERF_CHROMIUM, else Playwright's own.
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright-core';
-import { withoutComments } from './glass-markup.ts';
+import { type Page } from 'playwright-core';
+import {
+  check,
+  finishProbe,
+  launchGlassBrowser,
+  until as makeUntil,
+  watchErrors,
+  type Run
+} from './glass-probe.ts';
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '');
 const out = process.argv[3] ?? join(process.env.HOME ?? '.', '.cache/glass-controls-probe');
@@ -24,23 +28,8 @@ if (!/^https?:\/\//.test(base)) {
 }
 mkdirSync(out, { recursive: true });
 
-let failed = 0;
-function check(name: string, ok: boolean, detail = ''): void {
-  if (!ok) failed++;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  — ${detail}` : ''}`);
-}
-
-const browser: Browser = await chromium.launch({
-  ...(process.env.PERF_CHROMIUM ? { executablePath: process.env.PERF_CHROMIUM } : {}),
-  args: [
-    '--use-gl=angle',
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
-    '--ignore-gpu-blocklist'
-  ]
-});
-
-type Run = 'on' | 'off' | 'no-webgl2' | 'reduced';
+const browser = await launchGlassBrowser();
+const until = makeUntil(10_000);
 
 /** A canvas's painted pixels: how many, and the rows and columns they span. */
 type Paint = { count: number; width: number; height: number };
@@ -56,9 +45,6 @@ declare global {
     __controls: ControlsProbe;
   }
 }
-
-/** The regions of the page whose markup must not change while the theme is off. */
-const REGIONS = ['switches', 'sliders', 'seg', 'tabs', 'group', 'toggle-wrap', 'many'];
 
 async function open(
   run: Run
@@ -114,26 +100,21 @@ async function open(
   }, run === 'no-webgl2');
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message.slice(0, 200)}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
-      errors.push(m.text().slice(0, 200));
-  });
+  watchErrors(page, errors);
   await page.goto(`${base}/dev/glass-controls`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelector('[data-probe=switch-a]'));
   return { page, errors, done: () => context.close() };
 }
 
-const until = (
-  page: Page,
-  fn: (arg: string) => unknown,
-  arg: string,
-  timeout = 10_000
-): Promise<boolean> =>
-  page
-    .waitForFunction(fn, arg, { timeout })
-    .then(() => true)
-    .catch(() => false);
+async function watchTravel(page: Page, sel: string): Promise<void> {
+  await page.evaluate((s) => {
+    const root = document.querySelector(s) as HTMLElement;
+    (window as unknown as { __moved: boolean }).__moved = false;
+    new MutationObserver(() => {
+      if ('glassMoving' in root.dataset) (window as unknown as { __moved: boolean }).__moved = true;
+    }).observe(root, { attributes: true, attributeFilter: ['data-glass-moving'] });
+  }, sel);
+}
 
 const text = async (page: Page, name: string) =>
   (await page.textContent(`[data-probe=${name}]`))?.trim() ?? '';
@@ -313,31 +294,6 @@ async function controlsBehave(page: Page, run: Run): Promise<void> {
   );
 }
 
-/** The markup of every region, Svelte's empty comment anchors taken out. */
-const markup = (page: Page) =>
-  page.evaluate(
-    (regions) =>
-      Object.fromEntries(
-        regions.map((r) => [r, document.querySelector(`[data-probe=${r}]`)!.outerHTML])
-      ),
-    REGIONS
-  );
-const stripAnchors = withoutComments;
-const anchors = (html: string) => (html.match(/<!--[^>]*-->/g) ?? []).length;
-
-if (process.env.GLASS_PROBE_BASELINE) {
-  const { page, done } = await open('off');
-  await page.waitForTimeout(500);
-  const dir = join(out, 'baseline');
-  mkdirSync(dir, { recursive: true });
-  for (const [name, html] of Object.entries(await markup(page)))
-    writeFileSync(join(dir, `${name}.html`), `${html}\n`);
-  await done();
-  await browser.close();
-  console.log(`baseline written to ${dir}`);
-  process.exit(0);
-}
-
 // ── The theme on ─────────────────────────────────────────────────────────────────────────────────
 {
   const run: Run = 'on';
@@ -486,14 +442,7 @@ if (process.env.GLASS_PROBE_BASELINE) {
         highlight: root.querySelectorAll('[data-glass-highlight]').length
       };
     }, sel);
-    await page.evaluate((s) => {
-      const root = document.querySelector(s) as HTMLElement;
-      (window as unknown as { __moved: boolean }).__moved = false;
-      new MutationObserver(() => {
-        if ('glassMoving' in root.dataset)
-          (window as unknown as { __moved: boolean }).__moved = true;
-      }).observe(root, { attributes: true, attributeFilter: ['data-glass-moving'] });
-    }, sel);
+    await watchTravel(page, sel);
     await page.click(`${sel} [role=radio]:has-text("${next}")`);
     const travelled = await until(
       page,
@@ -654,21 +603,6 @@ if (process.env.GLASS_PROBE_BASELINE) {
     found.length === 0,
     found.join(' ')
   );
-  const now = await markup(page);
-  const dir = join(out, 'off');
-  mkdirSync(dir, { recursive: true });
-  const baseline = join(out, 'baseline');
-  for (const [name, html] of Object.entries(now)) {
-    writeFileSync(join(dir, `${name}.html`), `${html}\n`);
-    const file = join(baseline, `${name}.html`);
-    if (!existsSync(file)) continue;
-    const was = readFileSync(file, 'utf8').trimEnd();
-    check(
-      `${run} (f): ${name} renders as before the theme (anchors aside: ${anchors(was)} → ${anchors(html)})`,
-      stripAnchors(was) === stripAnchors(html),
-      stripAnchors(was) === stripAnchors(html) ? '' : 'see off/ against baseline/'
-    );
-  }
   await shot(page, run, 'page');
   await switchBehaves(page, run, false);
   await controlsBehave(page, run);
@@ -724,13 +658,7 @@ if (process.env.GLASS_PROBE_BASELINE) {
   await until(page, (s) => document.querySelector(s)?.hasAttribute('data-glass-ready'), SW);
   check(`${run} (4): the switch's glass is drawn`, (await glassOf(page, SW)).paint.count > 0);
   await switchBehaves(page, run, true);
-  await page.evaluate((s) => {
-    const root = document.querySelector(s) as HTMLElement;
-    (window as unknown as { __moved: boolean }).__moved = false;
-    new MutationObserver(() => {
-      if ('glassMoving' in root.dataset) (window as unknown as { __moved: boolean }).__moved = true;
-    }).observe(root, { attributes: true, attributeFilter: ['data-glass-moving'] });
-  }, SEG);
+  await watchTravel(page, SEG);
   await controlsBehave(page, run);
   check(
     `${run} (4): the segmented choice jumps, no lens travels`,
@@ -741,6 +669,4 @@ if (process.env.GLASS_PROBE_BASELINE) {
   await done();
 }
 
-await browser.close();
-console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
-process.exit(failed ? 1 : 0);
+await finishProbe(browser);

@@ -8,6 +8,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Artwork;
 
 namespace MusicHoarder.Api.Tests.Scanner;
 
@@ -28,7 +29,7 @@ public class ScanTagNulCharacterTests : IDisposable
             .Options);
         var index = new IndexService(
             Scanner(), db, new ScanProgressTracker(), new TestOwnerLookupService(),
-            new CoverArtResolver(new FileSystem(), new NoPictures()),
+            new CoverArtResolver(new FileSystem(), new FixedEmbeddedPictureReader()),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/source", DestinationDirectory = "/dest", ScanSettleSeconds = 0,
@@ -76,11 +77,6 @@ public class ScanTagNulCharacterTests : IDisposable
                         throw new DbUpdateException($"PostgreSQL text cannot contain NUL in {property.Metadata.Name}");
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
-    }
-
-    private sealed class NoPictures : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => null;
     }
 
     private sealed class NoFingerprint : IFpcalcService

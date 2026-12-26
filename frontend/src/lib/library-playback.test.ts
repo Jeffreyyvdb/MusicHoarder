@@ -1,86 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { AlbumSummary, ApiSong, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
+import type { ApiSong } from '#lib/api-client.ts';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
 import {
   hasPlayableLibraryTracks,
   resolveLibraryPlayback,
-  shuffleScopeForLibraryItem,
   type LibraryPlaybackContext
 } from '#lib/library-playback.ts';
 import { shuffleScopes } from '#lib/shuffle-prefs.ts';
+import { album, artist, playlist, song } from '#lib/testing/library-fixtures.ts';
 
-function song(overrides: Partial<ApiSong> & { id: number }): ApiSong {
-  return {
-    sourcePath: `/music/source/${overrides.id}.flac`,
-    destinationPath: `/music/library/${overrides.id}.flac`,
-    isBuilt: true,
-    fileName: `${overrides.id}.flac`,
-    fileSizeBytes: 10_000_000,
-    artist: 'Daft Punk',
-    albumArtist: 'Daft Punk',
-    album: 'Discovery',
-    title: `Track ${overrides.id}`,
-    enrichmentStatus: 'Enriched',
-    originKind: 'Downloaded',
-    originSource: 'DirectUrl',
-    ...overrides
-  };
-}
-
-function album(
-  overrides: Partial<AlbumSummary> & { key: string; title: string; artist: string }
-): AlbumSummary {
-  const songs = overrides.songs ?? [];
-  return {
-    folderKeys: [overrides.key],
-    nameKey: `${overrides.artist.toLowerCase()}::${overrides.title.toLowerCase()}`,
-    year: 2001,
-    trackCount: songs.length,
-    durationSeconds: songs.length * 200,
-    byteSize: songs.length * 10_000_000,
-    genre: null,
-    label: null,
-    catalogNumber: null,
-    upc: null,
-    releaseDate: null,
-    musicBrainzReleaseId: null,
-    coverSongId: songs[0]?.id ?? null,
-    addedAtUtc: '2026-01-10T00:00:00Z',
-    playCount: 0,
-    trackIds: songs.map((s) => s.id),
-    coverUrl: null,
-    songs,
-    ...overrides
-  };
-}
-
-function artist(overrides: Partial<GroupSummary> & { key: string; label: string }): GroupSummary {
-  return {
-    albumCount: 1,
-    trackCount: 2,
-    durationSeconds: 400,
-    byteSize: 20_000_000,
-    coverArtist: overrides.label,
-    coverTitle: 'Discovery',
-    coverUrl: null,
-    ...overrides
-  };
-}
-
-function playlist(
-  overrides: Partial<LibraryPlaylist> & { id: number; name: string }
-): LibraryPlaylist {
-  return {
-    source: null,
-    songIds: [],
-    addedSongIds: [],
-    missingCount: 0,
-    exportToLibrary: false,
-    createdAtUtc: '2026-01-01T00:00:00Z',
-    updatedAtUtc: '2026-01-05T00:00:00Z',
-    ...overrides
-  };
-}
+const UNREAD = { isSynced: false, hasLocal: false, lastPlayedAtMs: 0, addedAtMs: 0 } as const;
 
 function contextFor(
   songs: ApiSong[],
@@ -137,11 +66,9 @@ describe('library-playback', () => {
       subtitle: 'Playlist · 1 song',
       href: '/tracks?f=mh-liked',
       trackCount: 1,
-      pinned: true,
       searchTerms: ['Liked Songs']
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.library);
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -171,11 +98,9 @@ describe('library-playback', () => {
       href: '/tracks?f=local',
       trackCount: 1,
       needsReviewCount: 1,
-      pinned: true,
       searchTerms: ['Local Files']
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.library);
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -197,14 +122,10 @@ describe('library-playback', () => {
       subtitle: 'Playlist · You',
       href: '/playlists/42',
       playlist: pl,
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: [pl.name]
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.playlist(42));
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -225,14 +146,11 @@ describe('library-playback', () => {
       subtitle: 'Playlist · Synced · 1 song',
       href: '/tracks?f=spotify-liked',
       trackCount: 1,
+      ...UNREAD,
       isSynced: true,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
       searchTerms: ['Spotify Liked']
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.library);
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -260,14 +178,10 @@ describe('library-playback', () => {
       subtitle: `Album · ${alb.artist}`,
       href: `/library?album=${encodeURIComponent(alb.key)}`,
       album: alb,
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: [alb.title, alb.artist]
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.album('daft-punk/discovery'));
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -289,14 +203,10 @@ describe('library-playback', () => {
       subtitle: 'Artist · 1 album',
       href: '/library?artist=Daft%20Punk',
       artist: artist({ key: 'Daft Punk', label: 'Daft Punk', trackCount: 3 }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Daft Punk']
     };
 
-    expect(shuffleScopeForLibraryItem(daftItem)).toBe(shuffleScopes.library);
     expect(hasPlayableLibraryTracks(daftItem, ctx)).toBe(true);
 
     const daftResolved = resolveLibraryPlayback(daftItem, ctx);
@@ -315,10 +225,7 @@ describe('library-playback', () => {
       subtitle: 'Artist · 1 album',
       href: '/library?artist=Julian%20Casablancas',
       artist: artist({ key: 'Julian Casablancas', label: 'Julian Casablancas', trackCount: 1 }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Julian Casablancas']
     };
     const featuredResolved = resolveLibraryPlayback(featuredItem, ctx);
@@ -335,7 +242,6 @@ describe('library-playback', () => {
       subtitle: 'Playlist · 0 songs',
       href: '/tracks?f=mh-liked',
       trackCount: 0,
-      pinned: true,
       searchTerms: ['Liked Songs']
     };
     const emptyLocal: LibraryPinnedItem = {
@@ -346,7 +252,6 @@ describe('library-playback', () => {
       href: '/tracks?f=local',
       trackCount: 0,
       needsReviewCount: 0,
-      pinned: true,
       searchTerms: ['Local Files']
     };
     const emptyPlaylist: LibraryCollectionItem = {
@@ -356,10 +261,7 @@ describe('library-playback', () => {
       subtitle: 'Playlist · You',
       href: '/playlists/7',
       playlist: playlist({ id: 7, name: 'Empty Mix', songIds: [999] }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Empty Mix']
     };
     const emptySpotify: LibraryCollectionItem = {
@@ -369,10 +271,8 @@ describe('library-playback', () => {
       subtitle: 'Playlist · Synced · 0 songs',
       href: '/tracks?f=spotify-liked',
       trackCount: 0,
+      ...UNREAD,
       isSynced: true,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
       searchTerms: ['Spotify Liked']
     };
     const emptyAlbum: LibraryCollectionItem = {
@@ -382,10 +282,7 @@ describe('library-playback', () => {
       subtitle: 'Album · Nobody',
       href: '/library?album=empty',
       album: album({ key: 'empty', title: 'Empty Album', artist: 'Nobody', songs: [] }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Empty Album']
     };
     const emptyArtist: LibraryCollectionItem = {
@@ -395,10 +292,7 @@ describe('library-playback', () => {
       subtitle: 'Artist · 0 albums',
       href: '/library?artist=Nobody',
       artist: artist({ key: 'Nobody', label: 'Nobody', trackCount: 0, albumCount: 0 }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Nobody']
     };
 
@@ -426,10 +320,7 @@ describe('library-playback', () => {
       href: '/tracks?f=downloaded',
       trackCount: 2,
       songIds: [2, 1],
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Downloaded Songs']
     };
     const ctx = {

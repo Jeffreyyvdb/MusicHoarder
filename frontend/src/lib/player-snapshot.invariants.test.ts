@@ -17,7 +17,7 @@ import type { PlayerSong } from './stores/player.svelte.ts';
  *    values per field (including every boundary the parser tests) covers its every branch.
  * 2. Write sequences: every sequence of writes (the same queue array, a new one, a copy of the
  *    same songs, null), reloads, a storage that fills up and frees, and a tab killed after 0..3
- *    storage mutations of a write, to depth 5. After every step a reload reads either nothing or
+ *    storage mutations of a write, to depth 3 (deeper with invariants/player/run-deep.sh). After every step a reload reads either nothing or
  *    the last snapshot written, never a mix of two writes; a write of the array already stored
  *    never writes the queue entry.
  */

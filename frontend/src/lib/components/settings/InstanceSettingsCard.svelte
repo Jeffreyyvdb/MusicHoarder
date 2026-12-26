@@ -509,7 +509,6 @@
     detail={loadError}
     onRetry={loadSettings}
     retrying={loading}
-    announceChannel="instance-settings-load-error"
   />
 {:else if !data}
   <div class="flex justify-center py-12">

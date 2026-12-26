@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -268,7 +269,7 @@ public class AlbumTimelineEndpointTests
             await seed.SaveChangesAsync();
         }
 
-        await using var dbB = new MusicHoarderDbContext(options, new StubCurrentUser(OwnerB));
+        await using var dbB = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser with { Id = OwnerB }));
         var result = await AlbumsEndpoints.GetAlbumTimeline("Daft Punk", "Discovery", dbB, CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
@@ -327,14 +328,4 @@ public class AlbumTimelineEndpointTests
             NewValue = newValue,
             IsAlbumIdentityField = true,
         };
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
-    private sealed class StubCurrentUser(Guid userId) : Api.Auth.ICurrentUserAccessor
-    {
-        public Api.Auth.CurrentUser? User { get; } = new(userId, "owner@test", Api.Auth.UserRole.Admin, "Owner");
-        public Guid UserId => userId;
-    }
 }

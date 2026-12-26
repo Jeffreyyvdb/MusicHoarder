@@ -15,10 +15,6 @@ namespace MusicHoarder.Api.Tests.Catalog;
 
 public class ImportDeezerTrackTests
 {
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     private static FakeDeezerCatalogService DeezerWith(string id = "3135556", string? isrc = "GBDUW0000059")
     {
         var deezer = new FakeDeezerCatalogService();
@@ -255,7 +251,7 @@ public class ImportDeezerTrackTests
     {
         await using var db = NewContext();
 
-        var result = await Import(Body("3135556"), db, DeezerWith(), downloads: false);
+        var result = await Import(Body("3135556"), db, new FakeDeezerCatalogService { LookupFailure = new InvalidOperationException("must not be called") }, downloads: false);
 
         Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)result).StatusCode);
     }

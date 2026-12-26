@@ -8,7 +8,6 @@ export interface ChatThreadActionDeps {
   getMessages: () => ChatMessage[];
   setMessages: (messages: ChatMessage[]) => void;
   setHasMore: (hasMore: boolean) => void;
-  isLoadingOlder: () => boolean;
   setLoadingOlder: (loadingOlder: boolean) => void;
   isSending: () => boolean;
   setSending: (sending: boolean) => void;
@@ -33,26 +32,21 @@ export interface ChatThreadActionDeps {
 
 /**
  * Thread-scoped async handlers (`loadOlder` and `send`) for ChatThread.
- * Captures `conversationId` before awaiting network calls so switching threads mid-flight never
- * merges messages into the wrong conversation, clears the new thread's composer, or shows a stale
- * error toast, while still refreshing conversation summaries after a successful send.
+ * One instance serves one conversation. Captures `conversationId` before awaiting network calls
+ * so a late response never merges messages into the wrong conversation, clears the composer, or
+ * shows a stale error toast, while still refreshing conversation summaries after a successful send.
  */
 export function createChatThreadActions(deps: ChatThreadActionDeps) {
-  let olderSeq = 0;
-  let inFlightOlder: { id: string; seq: number; promise: Promise<void> } | null = null;
+  let inFlightOlder: Promise<void> | null = null;
 
   async function loadOlder(): Promise<void> {
+    if (inFlightOlder) return inFlightOlder;
     const id = deps.getConversationId();
     const first = deps.getMessages()[0]?.id;
     if (first == null) return;
-    if (deps.isLoadingOlder()) {
-      if (inFlightOlder?.id === id) return inFlightOlder.promise;
-      return;
-    }
     deps.setLoadingOlder(true);
     const el = deps.getScroller();
     const fromBottom = el ? el.scrollHeight - el.scrollTop : 0;
-    const seq = ++olderSeq;
     const promise = (async () => {
       try {
         const older = await deps.fetchMessages(id, { before: first });
@@ -67,11 +61,11 @@ export function createChatThreadActions(deps: ChatThreadActionDeps) {
         if (id !== deps.getConversationId()) return;
         deps.toastError('Could not load earlier messages.');
       } finally {
-        if (inFlightOlder?.seq === seq) inFlightOlder = null;
+        inFlightOlder = null;
         if (id === deps.getConversationId()) deps.setLoadingOlder(false);
       }
     })();
-    inFlightOlder = { id, seq, promise };
+    inFlightOlder = promise;
     return promise;
   }
 

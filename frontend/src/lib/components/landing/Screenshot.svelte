@@ -1,14 +1,10 @@
 <script lang="ts">
-  import { clsx } from 'clsx';
-
   /**
    * A screenshot from `static/screenshots/` (the same files the README embeds). Every image there
-   * has a `-1200` sibling, so the browser picks the smaller one on a phone or a 1x screen. `dark`
-   * names a variant shown instead in dark mode: both are lazy, and an image that is not displayed
-   * is not fetched, so only the one for the current theme loads.
+   * has a `-1200` sibling, so the browser picks the smaller one on a phone or a 1x screen. Images are
+   * lazy, except the one with `dark`, a variant shown instead in dark mode.
    *
-   * `priority` is for the one screenshot that is the page's largest paint (the hero): it loads at
-   * once, at high priority. Lazy loading cannot pick the theme's file there, so a `<picture>` picks
+   * That is the hero, the page's largest paint: it loads at once, at high priority. Lazy loading cannot pick the theme's file there, so a `<picture>` picks
    * it from the system scheme, which is what the page follows unless an app theme was set against
    * it. Only then is the other file shown — lazily, so the common case fetches one image. The
    * first view waits for that one image, so it also comes as AVIF (a third smaller) and in a `-900`
@@ -23,8 +19,6 @@
     height: number;
     dark?: string;
     sizes?: string;
-    priority?: boolean;
-    class?: string;
   };
   const {
     name,
@@ -32,9 +26,7 @@
     width,
     height,
     dark,
-    sizes = '(min-width: 1200px) 1200px, 100vw',
-    priority = false,
-    class: className = ''
+    sizes = '(min-width: 1200px) 1200px, 100vw'
   }: Props = $props();
 
   const src = (file: string) => `/screenshots/${file}.webp`;
@@ -44,7 +36,7 @@
     `/screenshots/${file}-900.${format} 900w, /screenshots/${file}-1200.${format} 1200w, /screenshots/${file}.${format} ${width}w`;
 </script>
 
-{#if priority && dark}
+{#if dark}
   <picture class="mh-shot-system block">
     <source
       media="(prefers-color-scheme: dark)"
@@ -62,7 +54,7 @@
       {width}
       {height}
       fetchpriority="high"
-      class={clsx('h-auto w-full', className)}
+      class="h-auto w-full"
     />
   </picture>
   <!-- An app theme set against the system scheme: the other file, fetched only when shown. -->
@@ -75,7 +67,7 @@
     {height}
     loading="lazy"
     decoding="async"
-    class={clsx('mh-shot-override-light hidden h-auto w-full', className)}
+    class="mh-shot-override-light hidden h-auto w-full"
   />
   <img
     src={src(dark)}
@@ -86,18 +78,7 @@
     {height}
     loading="lazy"
     decoding="async"
-    class={clsx('mh-shot-override-dark hidden h-auto w-full', className)}
-  />
-{:else if priority}
-  <img
-    src={src(name)}
-    srcset={srcset(name)}
-    {sizes}
-    {alt}
-    {width}
-    {height}
-    fetchpriority="high"
-    class={clsx('h-auto w-full', className)}
+    class="mh-shot-override-dark hidden h-auto w-full"
   />
 {:else}
   <img
@@ -109,21 +90,8 @@
     {height}
     loading="lazy"
     decoding="async"
-    class={clsx('h-auto w-full', dark && 'dark:hidden', className)}
+    class="h-auto w-full"
   />
-  {#if dark}
-    <img
-      src={src(dark)}
-      srcset={srcset(dark)}
-      {sizes}
-      {alt}
-      {width}
-      {height}
-      loading="lazy"
-      decoding="async"
-      class={clsx('hidden h-auto w-full dark:block', className)}
-    />
-  {/if}
 {/if}
 
 <style>

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { LibraryPlaylist } from '#lib/api-client.ts';
+import { ADMIN } from '#lib/testing/test-page.ts';
 
 const mockSongsState = {
   songs: [] as unknown[],
@@ -47,18 +48,10 @@ const mockLibraryFeedState = {
   })
 };
 
-const mockPage = {
-  url: new URL('http://localhost/overview'),
-  data: {
-    user: {
-      id: 'u1',
-      email: 'owner@example.com',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: ['DownloadMusic']
-    }
-  }
-};
+const mockPage = await vi.hoisted(async () => {
+  const { testPage } = await import('#lib/testing/test-page.ts');
+  return testPage('/overview');
+});
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
@@ -98,13 +91,7 @@ const SAMPLE_PLAYLIST: LibraryPlaylist = {
 describe('LibraryOverviewV2 URL filters and per-filter states', () => {
   beforeEach(() => {
     mockPage.url = new URL('http://localhost/overview');
-    mockPage.data.user = {
-      id: 'u1',
-      email: 'owner@example.com',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: ['DownloadMusic']
-    };
+    mockPage.data.user = ADMIN;
     mockSongsState.builtSongs = [];
     mockSongsState.albums = [];
     mockSongsState.leadArtistGroups = [];
@@ -164,6 +151,7 @@ describe('LibraryOverviewV2 URL filters and per-filter states', () => {
     mockPage.data.user = {
       id: 'u2',
       email: 'friend@example.com',
+      displayName: null,
       role: 'Member',
       isAdmin: false,
       capabilities: []

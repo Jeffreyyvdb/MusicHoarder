@@ -20,8 +20,8 @@
  *
  * It plugs into the player (`setPlaybackSync`) so every component that reads `playerStore` shows
  * the session wherever it plays. It never starts for the demo account (strangers share it) and is
- * never started by the anonymous share page; there the player is exactly what it always was. The
- * rules themselves are in `#lib/playback-sync/*`, pure and tested, and ported by the Android client.
+ * never started for a song played from a chat share link; there the player is exactly what it
+ * always was. The rules themselves are in `#lib/playback-sync/*`, pure and tested.
  */
 
 import { toast } from 'svelte-sonner';
@@ -228,7 +228,7 @@ const effective = $derived(
 );
 const mode = $derived<PlaybackMode>(deriveMode(effective, deviceId, enabled));
 /**
- * A share link's track loaded here (still playing after a soft navigation into the app) is what
+ * A song played from a chat share link (still playing after a soft navigation into the app) is what
  * is heard, and nobody's session: the player keeps showing it until something is started from the
  * library.
  */
@@ -627,8 +627,8 @@ async function flushReport(): Promise<void> {
   const claim = request.claim || claimPending;
   const claimNumber = claimCount;
   let report: PlaybackStateReport;
-  // Nothing loaded here: nothing to claim with. A share page's track (still playing after a soft
-  // navigation into the app) streams through its share token — it is nobody's session.
+  // Nothing loaded here: nothing to claim with. A song played from a chat share link (still
+  // playing after a soft navigation into the app) streams through its share token — nobody's session.
   if (!state || !isSessionTrack(state.song)) {
     queuedReport = null;
     claimPending = false;
@@ -820,8 +820,7 @@ function restoreGate(): Promise<boolean> {
  * the same task as the tap; the claim goes out alongside it. Null when nothing could start.
  */
 function adoptHere(s: PlaybackSession, step: StepAction): Promise<PlayOutcome> | null {
-  // Every `/songs` row this tab holds, built or not — Android resolves against its whole `/songs`
-  // dump too, so a session one client can pick up, the other can.
+  // Every `/songs` row this tab holds, built or not.
   const rows = songsStore.songsById;
   const resolved = resolveAdoptQueue(
     s,

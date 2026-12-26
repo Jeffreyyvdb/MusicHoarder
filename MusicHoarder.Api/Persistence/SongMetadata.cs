@@ -399,7 +399,7 @@ public class SongMetadata
 
     public void MarkFingerprintFailed(string? reason)
     {
-        FingerprintError = Truncate(string.IsNullOrWhiteSpace(reason) ? "fpcalc failed" : reason, MaxErrorLength);
+        FingerprintError = string.IsNullOrWhiteSpace(reason) ? "fpcalc failed" : reason.Truncate(MaxErrorLength);
         FingerprintFailedFileSizeBytes = FileSizeBytes;
         FingerprintFailedLastModifiedUtc = LastModifiedUtc;
     }
@@ -708,7 +708,7 @@ public class SongMetadata
     public bool? IsInstrumental { get; set; }
     public LyricsStatus LyricsStatus { get; set; } = LyricsStatus.NotFetched;
 
-    /// <summary>When LRCLIB was last queried for this song (any outcome). Diagnostics only.</summary>
+    /// <summary>When LRCLIB was last queried for this song (any outcome). The re-check sweep compares it with the last change of lyrics sources, and the History feed reads it.</summary>
     public DateTime? LyricsLastAttemptedAtUtc { get; set; }
 
     /// <summary>
@@ -993,26 +993,6 @@ public class SongMetadata
 
     public bool IsDeleted => DeletedAtUtc.HasValue;
 
-    public bool IsReadyForEnrichment =>
-        !IsDeleted
-        && EnrichmentStatus == EnrichmentStatus.Pending
-        && (
-            (!string.IsNullOrWhiteSpace(Fingerprint) && DurationSeconds is not null)
-            || (!string.IsNullOrWhiteSpace(Artist) && !string.IsNullOrWhiteSpace(Title))
-            || !string.IsNullOrWhiteSpace(Isrc));
-
-    public bool IsReadyForBuild =>
-        !IsDeleted
-        && !IsDuplicate
-        && EnrichmentStatus == EnrichmentStatus.Matched
-        && LibraryBuildStatus != LibraryBuildStatus.Done
-        // Hold a fresh build until the lyrics fetch has resolved, so the file is tagged with lyrics in
-        // one pass (enrichment commits Matched before the lyrics fetch returns). Tracks that can't be
-        // searched for lyrics (no title/artist) aren't held. The builder additionally bounds this wait
-        // by time (LyricsBeforeBuildWaitMinutes) so a never-fetched match — e.g. a manual approval —
-        // still builds; that time relaxation lives in LibraryBuildQuery, not this pure predicate.
-        && (LyricsStatus != LyricsStatus.NotFetched || !IsReadyForLyricsFetch);
-
     public string TrackLabel => FormatTrackLabel(Artist, Title, FileName);
 
     internal static string FormatTrackLabel(string? artist, string? title, string fileName)
@@ -1129,19 +1109,6 @@ public class SongMetadata
     }
 
     /// <summary>
-    /// Persists a reconciler-elected <see cref="Library.AlbumIdentity"/> to this row so all tracks
-    /// of one logical album carry the same album-level fields — and therefore resolve to the same
-    /// destination folder and the same release id on disk (what keeps Navidrome from splitting the
-    /// album). Album-level fields only: track-level fields (title, track/disc number, recording id,
-    /// ISRC, artists) are never touched — the same guarantee <see cref="Library.AlbumIdentity"/>
-    /// encodes at compile time. Only sets a field when the elected value is present and differs, so
-    /// it never clears a member's value and repeated application converges to zero changes.
-    /// Reversible — captures originals first. Deliberately does NOT touch
-    /// <see cref="EnrichmentStatus"/>, <see cref="EnrichedAtUtc"/>, <see cref="MatchConfidence"/>
-    /// or any grade, so it never triggers re-enrichment or an auto-regrade (grade staleness stays
-    /// opt-in). Returns the field-level changes (empty when nothing changed) for the change log.
-    /// </summary>
-    /// <summary>
     /// The heal: <see cref="ApplyIdentityCorrection"/>, and when it changed anything, the album is marked
     /// as the healer's (<see cref="AlbumIdentityHealedAtUtc"/>).
     /// </summary>
@@ -1154,6 +1121,19 @@ public class SongMetadata
         return changes;
     }
 
+    /// <summary>
+    /// Persists a reconciler-elected <see cref="Library.AlbumIdentity"/> to this row so all tracks
+    /// of one logical album carry the same album-level fields — and therefore resolve to the same
+    /// destination folder and the same release id on disk (what keeps Navidrome from splitting the
+    /// album). Album-level fields only: track-level fields (title, track/disc number, recording id,
+    /// ISRC, artists) are never touched — the same guarantee <see cref="Library.AlbumIdentity"/>
+    /// encodes at compile time. Only sets a field when the elected value is present and differs, so
+    /// it never clears a member's value and repeated application converges to zero changes.
+    /// Reversible — captures originals first. Deliberately does NOT touch
+    /// <see cref="EnrichmentStatus"/>, <see cref="EnrichedAtUtc"/>, <see cref="MatchConfidence"/>
+    /// or any grade, so it never triggers re-enrichment or an auto-regrade (grade staleness stays
+    /// opt-in). Returns the field-level changes (empty when nothing changed) for the change log.
+    /// </summary>
     public IReadOnlyList<(string Field, string? OldValue, string? NewValue)> ApplyIdentityCorrection(
         Library.AlbumIdentity identity)
     {
@@ -1311,7 +1291,7 @@ public class SongMetadata
     {
         var now = DateTime.UtcNow;
         EnrichmentStatus = EnrichmentStatus.Failed;
-        EnrichmentError = Truncate(error, MaxErrorLength);
+        EnrichmentError = error.Truncate(MaxErrorLength);
         EnrichmentLastAttemptedAtUtc = now;
         EnrichedAtUtc = now;
     }
@@ -1392,8 +1372,9 @@ public class SongMetadata
     /// <summary>
     /// Derives the summary <see cref="EnrichmentStatus"/> from the set of
     /// <see cref="ProviderAttempts"/> for this song and the list of enabled providers.
-    /// Delegates to <see cref="Enrichment.ConsensusEvaluator"/> so a single (unreliable)
-    /// AcoustID hit can no longer mark a song Matched on its own — corroboration is required.
+    /// Delegates to <see cref="Enrichment.ConsensusEvaluator"/>: a lone fingerprint match stands
+    /// only when unambiguous, uncontradicted and every applicable provider has answered; otherwise
+    /// it needs review.
     /// </summary>
     public EnrichmentStatus ComputeSummaryStatus(IReadOnlySet<EnrichmentProvider> enabledProviders)
         => Enrichment.ConsensusEvaluator
@@ -1483,7 +1464,7 @@ public class SongMetadata
     public void MarkBuildFailed(string error)
     {
         LibraryBuildStatus = LibraryBuildStatus.Failed;
-        LibraryBuildError = Truncate(error, MaxErrorLength);
+        LibraryBuildError = error.Truncate(MaxErrorLength);
         // LibraryBuiltAtUtc is left alone: it is the first-build ("added to library") time, which a
         // failed attempt does not undo. A track that never built still has none, and a failed re-tag
         // must keep the old one, or MarkBuildDone's ??= stamps the retry as a fresh addition (#332).
@@ -1875,7 +1856,7 @@ public class SongMetadata
     public void MarkTranscriptionFailed(string error)
     {
         TranscriptionStatus = TranscriptionStatus.Failed;
-        TranscriptionError = Truncate(error, MaxErrorLength);
+        TranscriptionError = error.Truncate(MaxErrorLength);
         TranscribedAtUtc = DateTime.UtcNow;
         TranscriptionWordsStampUtc = LyricsTextChangedAtUtc;
     }
@@ -1899,7 +1880,7 @@ public class SongMetadata
     internal static string? NormalizeLyricsSyncIssue(LyricsSyncStatus status, string? issue) =>
         status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected or LyricsSyncStatus.Plausible || issue is null
             ? null
-            : Truncate(issue, MaxErrorLength);
+            : issue.Truncate(MaxErrorLength);
 
     /// <summary>Records a verdict from the free (arithmetic) checks or from the AI probe.</summary>
     public void ApplyLyricsSyncVerdict(LyricsSyncStatus status, string? issue, double? confidence = null)
@@ -1987,7 +1968,7 @@ public class SongMetadata
     public void MarkLyricsTranslationFailed(string error)
     {
         LyricsTranslationStatus = LyricsTranslationStatus.Failed;
-        LyricsTranslationError = Truncate(error, MaxErrorLength);
+        LyricsTranslationError = error.Truncate(MaxErrorLength);
         LyricsTranslatedAtUtc = DateTime.UtcNow;
     }
 
@@ -2011,9 +1992,6 @@ public class SongMetadata
     {
         DeletedAtUtc = DateTime.UtcNow;
     }
-
-    private static string Truncate(string value, int maxLength)
-        => value.Length <= maxLength ? value : value[..maxLength];
 }
 
 public enum EnrichmentStatus
@@ -2092,7 +2070,7 @@ public enum LyricsSyncStatus
     Plausible = 5,
 }
 
-/// <summary>How much of the lyrics the app is currently displaying came from an AI. DB contract — never renumber.</summary>
+/// <summary>How much of the lyrics the app is currently displaying came from an AI. The names are sent to clients, so never rename them.</summary>
 public enum LyricsProvenance
 {
     /// <summary>Human-contributed LRCLIB lyrics, timing untouched.</summary>

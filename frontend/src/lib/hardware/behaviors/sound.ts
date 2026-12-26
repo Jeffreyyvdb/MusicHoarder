@@ -5,9 +5,7 @@
 //
 // - Keys sound in two parts, as a switch does: a thock as the key goes down
 //   (on the press, so nothing lags) and a lighter click as it comes back up
-//   (on the click). A primary key is deeper. Latches are quieter: one soft
-//   catch going down, where the key stays; going up, a light push and a
-//   faint spring as it releases.
+//   (on the click). A primary key is deeper.
 // - Detents, wheel rows and switch positions tick: short and bright.
 // - Anything on a screen (a list row, a screen tab, an LCD) blips like a
 //   piezo instead, since it's electronics rather than mechanics.
@@ -16,7 +14,6 @@
 //   bar and heavier for Enter and Backspace; a held key's repeats only tick.
 // - A popup opening (a menu, a list, a calendar, a context menu) flips open
 //   with a soft pop, unless the press that opened it already clicked.
-// - Outcomes chime: copied, done, or an error.
 //
 // Sound follows the haptics: `haptic(kind)` plays the matching sound, so
 // every press, tick and drag that buzzes also clicks. It can be muted, and
@@ -29,18 +26,13 @@ type Voice =
   | 'down'
   | 'down-primary'
   | 'up'
-  | 'latch-down'
-  | 'latch-up'
   | 'tick'
   | 'blip'
   | 'type'
   | 'type-space'
   | 'type-big'
   | 'type-up'
-  | 'open'
-  | 'success'
-  | 'warning'
-  | 'error';
+  | 'open';
 
 const storageKey = 'spec01:sound';
 // MusicHoarder: off unless turned on. A second Web Audio context clicking over the music could
@@ -53,11 +45,6 @@ let enabled = (() => {
     return false;
   }
 })();
-const listeners = new Set<(on: boolean) => void>();
-
-function soundEnabled() {
-  return enabled;
-}
 
 function setSoundEnabled(on: boolean) {
   enabled = on;
@@ -66,12 +53,6 @@ function setSoundEnabled(on: boolean) {
   } catch {
     // Storage blocked (private mode): the choice lasts this page only.
   }
-  listeners.forEach((listener) => listener(on));
-}
-
-function onSoundChange(listener: (on: boolean) => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
 }
 
 // One context for the page, made on the first sound: browsers only let a
@@ -204,17 +185,6 @@ const voices: Record<Voice, (at: number) => void> = {
     burst(at, { freq: 3900, q: 1.2, level: 0.16, decay: 0.012 });
     tone(at, { freq: 300, to: 240, level: 0.1, decay: 0.018 });
   },
-  // A latch catching: a soft, low clack with a faint spring behind it.
-  'latch-down': (at) => {
-    burst(at, { freq: 2000, q: 0.8, level: 0.18, decay: 0.018 });
-    tone(at, { freq: 160, to: 110, level: 0.2, decay: 0.045 });
-    burst(at + 0.004, { freq: 1150, q: 14, level: 0.035, decay: 0.05 });
-  },
-  // A latch releasing: a light snap and a fainter, brighter ring.
-  'latch-up': (at) => {
-    burst(at, { freq: 3200, q: 1, level: 0.11, decay: 0.012 });
-    burst(at + 0.003, { freq: 1600, q: 12, level: 0.03, decay: 0.04 });
-  },
   // A detent: a tiny, bright click.
   tick: (at) => {
     burst(at, { type: 'highpass', freq: 3200, q: 0.7, level: 0.2, decay: 0.006 });
@@ -248,18 +218,6 @@ const voices: Record<Voice, (at: number) => void> = {
   open: (at) => {
     burst(at, { freq: 2600, q: 1, level: 0.1, decay: 0.012 });
     tone(at, { freq: 520, to: 820, level: 0.045, decay: 0.06, attack: 0.003 });
-  },
-  success: (at) => {
-    tone(at, { freq: 1318, level: 0.07, decay: 0.09, attack: 0.004 });
-    tone(at + 0.075, { freq: 1760, level: 0.07, decay: 0.16, attack: 0.004 });
-  },
-  warning: (at) => {
-    tone(at, { type: 'triangle', freq: 880, level: 0.08, decay: 0.08 });
-    tone(at + 0.11, { type: 'triangle', freq: 880, level: 0.08, decay: 0.08 });
-  },
-  error: (at) => {
-    tone(at, { type: 'square', freq: 220, level: 0.04, decay: 0.09 });
-    tone(at + 0.12, { type: 'square', freq: 196, level: 0.04, decay: 0.14 });
   }
 };
 
@@ -352,8 +310,7 @@ function watchPopups() {
 
 // Where the interaction is happening: the pressed element, or the focused
 // one for the keyboard. Selections on a screen blip instead of ticking.
-const screen =
-  '[data-kit="item-list"], [data-kit="lcd"], [data-kit="date-lcd"], [data-kit="hover-lcd"], [data-kit="display-screen"]';
+const screen = '[data-kit="lcd"], [data-kit="display-screen"]';
 let pointerTarget: Element | null = null;
 let pointerAt = 0;
 // The key whose down-stroke already sounded, so its click plays the
@@ -362,7 +319,7 @@ let downKey: Element | null = null;
 
 // MusicHoarder: plus the app's own buttons and switches (see haptics.ts).
 const keyLike =
-  '[data-kit="button"], [data-kit="code-copy"], [data-kit="check"], [data-kit="checkbox"], [data-kit="dpad-zone"], [data-kit="rocker-part"], [data-kit="jog-center"], [data-slot="button"], [data-slot="filter-chip"], [data-slot="switch"]';
+  '[data-kit="rocker-part"], [data-slot="button"], [data-slot="filter-chip"], [data-slot="switch"]';
 
 function context() {
   return performance.now() - pointerAt < 1500 ? pointerTarget : document.activeElement;
@@ -375,8 +332,7 @@ function soundFor(kind: Haptic) {
     case 'selection':
       return play(el?.closest(screen) ? 'blip' : 'tick');
     case 'light':
-    case 'medium':
-    case 'heavy': {
+    case 'medium': {
       const key = el?.closest(keyLike);
       if (key && key === downKey) {
         downKey = null;
@@ -384,19 +340,6 @@ function soundFor(kind: Haptic) {
       }
       return play(kind === 'light' ? 'down' : 'down-primary');
     }
-    case 'rigid':
-    case 'soft': {
-      const key = el?.closest(keyLike);
-      if (key && key === downKey) {
-        downKey = null;
-        // Latching, the press already caught and the key stays down, so
-        // there's nothing more; releasing, its spring lets go now.
-        return kind === 'rigid' ? undefined : play('latch-up');
-      }
-      return play(kind === 'rigid' ? 'latch-down' : 'latch-up');
-    }
-    default:
-      return play(kind);
   }
 }
 
@@ -454,21 +397,10 @@ function installSound() {
       const key = (event.target as Element | null)?.closest?.(keyLike);
       if (!key || key.matches(':disabled, [aria-disabled="true"], [data-disabled]')) return;
       downKey = key;
-      const latch =
-        key.matches('[data-kit="check"], [data-kit="checkbox"]') ||
-        key.querySelector('[data-kit="checkbox"]');
-      if (latch) {
-        const box = key.matches('[data-kit="checkbox"]')
-          ? key
-          : key.querySelector('[data-kit="checkbox"]');
-        // Going down catches; coming up, the press is just a light push.
-        play(box?.hasAttribute('data-checked') ? 'up' : 'latch-down');
-      } else {
-        play(key.matches('[data-tone="primary"]') ? 'down-primary' : 'down');
-      }
+      play(key.matches('[data-tone="primary"]') ? 'down-primary' : 'down');
     },
     true
   );
 }
 
-export { installSound, onSoundChange, setSoundEnabled, soundEnabled, soundFor };
+export { installSound, setSoundEnabled, soundFor };

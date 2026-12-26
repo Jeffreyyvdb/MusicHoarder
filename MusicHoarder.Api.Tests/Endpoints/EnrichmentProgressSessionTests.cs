@@ -109,7 +109,7 @@ public sealed class EnrichmentProgressSessionTests
             jobs.TryStartJob(JobType.Scan, out _, out _);
             host.Scan.Start(Guid.NewGuid(), CountAtConnect);
 
-            var authOptions = new FixedOptions<AuthOptions>(new AuthOptions
+            var authOptions = new MutableOptionsMonitor<AuthOptions>(new AuthOptions
             {
                 OwnerEmail = "owner@example.com",
                 DemoUserEmail = "demo@example.com",
@@ -266,12 +266,5 @@ public sealed class EnrichmentProgressSessionTests
         bool IServiceProviderIsService.IsService(Type serviceType) =>
             serviceType.IsInterface || (serviceType.IsClass && serviceType != typeof(string) && !serviceType.IsArray
                 && !serviceType.Name.EndsWith("Request", StringComparison.Ordinal));
-    }
-
-    private sealed class FixedOptions<T>(T value) : IOptionsMonitor<T> where T : class
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

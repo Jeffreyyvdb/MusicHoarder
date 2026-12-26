@@ -45,8 +45,6 @@ public class OpenRouterDecisionsClientTests
         Assert.Equal(0.84, result.Answers["team"].Probabilities!["payments"]);
         Assert.Equal(1.99, result.Answers["urgency"].Score);
         Assert.Equal(0.99, result.Answers["urgency"].Probabilities!["2"]);
-        Assert.Equal("typesafe/jev-1.13-20260917", result.Model);
-        Assert.Equal("TypeSafe", result.Provider);
         Assert.Equal(476, result.InputTokens);
         Assert.Equal(70, result.OutputTokens);
         Assert.Equal(0.000019992m, result.CostUsd);
@@ -107,8 +105,8 @@ public class OpenRouterDecisionsClientTests
     public void Is_off_without_the_quality_grading_key()
     {
         var client = new OpenRouterDecisionsClient(new HttpClient(),
-            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions()),
-            new TrialTestKit.Monitor<QualityGradingOptions>(new QualityGradingOptions { ApiKey = "" }),
+            new MutableOptionsMonitor<JevGradingOptions>(new JevGradingOptions()),
+            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { ApiKey = "" }),
             NullLogger<OpenRouterDecisionsClient>.Instance);
 
         Assert.False(client.IsConfigured);
@@ -134,7 +132,7 @@ public class OpenRouterDecisionsClientTests
 
     private static OpenRouterDecisionsClient Create(HttpMessageHandler handler) => new(
         new HttpClient(handler),
-        new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { MaxRetries = 2 }),
-        new TrialTestKit.Monitor<QualityGradingOptions>(new QualityGradingOptions { ApiKey = "sk-test" }),
+        new MutableOptionsMonitor<JevGradingOptions>(new JevGradingOptions { MaxRetries = 2 }),
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { ApiKey = "sk-test" }),
         NullLogger<OpenRouterDecisionsClient>.Instance);
 }

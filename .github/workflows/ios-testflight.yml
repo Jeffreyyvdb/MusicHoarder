@@ -160,10 +160,6 @@ jobs:
         if: steps.preflight.outputs.ok == 'true'
         timeout-minutes: 15
         uses: ./.github/actions/run-ios-plugin-tests
-        with:
-          working-directory: mobile/plugin
-          derived-data-path: ${{ runner.temp }}/plugin-derived
-          result-bundle-path: ${{ runner.temp }}/plugin-tests.xcresult
 
       - name: Upload iOS plugin test result bundle on failure
         if: failure() && steps.preflight.outputs.ok == 'true'
@@ -192,8 +188,6 @@ jobs:
       - name: Archive
         if: steps.preflight.outputs.ok == 'true'
         env:
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'com.musichoarder.app' }}
           VERSION: ${{ steps.version.outputs.version }}

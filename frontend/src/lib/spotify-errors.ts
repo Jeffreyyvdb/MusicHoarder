@@ -10,7 +10,6 @@ export const SPOTIFY_CALLBACK_ERROR_FALLBACK =
 
 export const SPOTIFY_CALLBACK_ERRORS: Record<string, string> = {
   access_denied: 'Spotify authorization was cancelled. Try connecting again when you are ready.',
-  denied: 'Spotify authorization was cancelled. Try connecting again when you are ready.',
   invalid_client:
     'Spotify connection settings appear to be invalid. Check your client ID and secret.',
   invalid_scope: 'Spotify did not grant the required permissions. Try connecting again.',
@@ -18,11 +17,8 @@ export const SPOTIFY_CALLBACK_ERRORS: Record<string, string> = {
   temporarily_unavailable: 'Spotify is temporarily unavailable. Try again in a moment.',
   'Authorization code missing.':
     'Spotify did not return an authorization code. Try connecting again.',
-  missing_code: 'Spotify did not return an authorization code. Try connecting again.',
   'Invalid or expired OAuth state.':
-    'Your Spotify connection session expired. Try connecting again.',
-  invalid_state: 'Your Spotify connection session expired. Try connecting again.',
-  'Could not complete Spotify connection.': SPOTIFY_CALLBACK_ERROR_FALLBACK
+    'Your Spotify connection session expired. Try connecting again.'
 };
 
 export function mapSpotifyCallbackError(code: string | null | undefined): string {

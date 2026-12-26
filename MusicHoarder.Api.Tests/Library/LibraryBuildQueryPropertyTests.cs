@@ -105,7 +105,14 @@ public class LibraryBuildQueryPropertyTests
     {
         Gen.Select(OwnedPath.Array[1, 6], Request.Array[0, 6]).Sample((songs, requests) =>
         {
-            var rows = songs.Select((s, i) => Row(i + 1, s.Owner, s.Path)).ToList();
+            var rows = songs.Select((s, i) =>
+            {
+                var song = Song(EnrichmentStatus.Matched, i + 1);
+                song.Id = i + 1;
+                song.OwnerUserId = s.Owner;
+                song.SourcePath = s.Path;
+                return song;
+            }).ToList();
             var upgradeRequests = requests.Select(r => new UpgradeRequest
             {
                 OwnerUserId = r.Owner,
@@ -126,20 +133,4 @@ public class LibraryBuildQueryPropertyTests
             }
         });
     }
-
-    private static SongMetadata Row(int id, Guid owner, string sourcePath) => new()
-    {
-        Id = id,
-        OwnerUserId = owner,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = ".flac",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = "Artist",
-        Title = "Title",
-        EnrichmentStatus = EnrichmentStatus.Matched,
-        LibraryBuildStatus = LibraryBuildStatus.Pending,
-    };
 }

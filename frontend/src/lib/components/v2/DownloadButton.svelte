@@ -42,7 +42,7 @@
 
   // Keeps an album, a playlist or the favourites on the phone. One button for the whole life of a
   // download: ask, watch, inspect status/failures, retry or bring up to date, remove. Draws
-  // nothing where there is no device to keep music on (a browser, Android).
+  // nothing where there is no device to keep music on (a browser, an older app build).
   type Props = { collection: DownloadCollection; songs: readonly ApiSong[] };
   const { collection, songs }: Props = $props();
 

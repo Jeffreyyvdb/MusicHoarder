@@ -361,7 +361,7 @@
         />
       {/if}
       {#if loading && !list && !error}
-        <SkeletonRegion label="Loading clean edit check…" announceChannel="clean-edits-loading">
+        <SkeletonRegion label="Loading clean edit check…">
           <GroupedList.Section>
             {#each Array(5) as _, i (i)}
               <div class="flex items-center justify-between px-4 py-3">

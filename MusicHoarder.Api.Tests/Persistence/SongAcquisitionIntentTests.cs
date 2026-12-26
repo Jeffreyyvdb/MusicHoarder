@@ -4,9 +4,7 @@ using MusicHoarder.Api.Persistence;
 namespace MusicHoarder.Api.Tests.Persistence;
 
 /// <summary>
-/// The acquisition intent is what "My music" filters on, so it must behave like the other user
-/// signals (<c>LikedAtUtc</c>, play counts): survive every enrichment and build operation, and default
-/// to "the owner wanted this" for anything that never went through the wishlist.
+/// The acquisition intent is a user signal, like LikedAtUtc, so re-enrichment must not clear it.
 /// </summary>
 public class SongAcquisitionIntentTests
 {

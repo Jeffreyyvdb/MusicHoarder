@@ -18,7 +18,6 @@ function makeDoc(
     hasSynced: () => Boolean(opts.synced),
     hasPlain: () => Boolean(opts.plain),
     status: () => 'Fetched',
-    fetchable: false,
     source: opts.load
       ? {
           answer: () =>

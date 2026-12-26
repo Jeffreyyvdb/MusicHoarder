@@ -347,12 +347,12 @@ public static class ArtistDiscographyEndpoints
         {
             OwnerUserId = currentUser.UserId,
             DeezerArtistId = deezerId,
-            Name = Truncate(artist.Name!, 512),
+            Name = artist.Name!.Truncate(512),
             // The page the follow was made from finds it by its own spelling of the name.
-            ArtistKey = Truncate(TitleNormalizer.NormalizeForSearch(
-                string.IsNullOrWhiteSpace(body.Artist) ? artist.Name : body.Artist), 512),
+            ArtistKey = TitleNormalizer.NormalizeForSearch(
+                string.IsNullOrWhiteSpace(body.Artist) ? artist.Name : body.Artist).Truncate(512),
             // The artist page's hero falls back to this picture, so keep the large one.
-            PictureUrl = (artist.PictureUrlLarge ?? artist.PictureUrl) is { } picture ? Truncate(picture, 1024) : null,
+            PictureUrl = (artist.PictureUrlLarge ?? artist.PictureUrl).Truncate(1024),
             ReleaseKinds = kinds == ArtistReleaseKinds.None ? ArtistReleaseKinds.Album | ArtistReleaseKinds.Ep : kinds,
             AutoDownload = body.AutoDownload ?? true,
             FollowedAtUtc = DateTime.UtcNow,
@@ -440,6 +440,4 @@ public static class ArtistDiscographyEndpoints
         FollowedReleaseDecision.Failed => "failed",
         _ => "baseline",
     };
-
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

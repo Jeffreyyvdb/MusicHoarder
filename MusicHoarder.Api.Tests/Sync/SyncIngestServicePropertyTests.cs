@@ -28,7 +28,7 @@ public class SyncIngestServicePropertyTests
         Gen.Select(Gen.Enum<Rung>(), Copy.Array[1, 5], Gen.OneOf(".mp3", ".opus", ".flac"), Gen.OneOf(128, 320, 900))
             .Sample((rung, copies, extension, bitrate) =>
             {
-                using var db = CreateDb();
+                using var db = NewContext();
                 for (var i = 0; i < copies.Length; i++)
                     db.Songs.Add(Song(i + 1, copies[i]));
                 db.SaveChanges();
@@ -74,28 +74,16 @@ public class SyncIngestServicePropertyTests
         DuplicateOfId = copy.IsDuplicate ? 999 : null,
     };
 
-    private static SyncIngestService Service(MusicHoarderDbContext db) => new(
+    internal static SyncIngestService Service(MusicHoarderDbContext db, string syncedDir = SyncedDir) => new(
         db, new OwnerLookupService(), new JobManager(),
-        new StaticOptionsMonitor<SyncOptions>(new SyncOptions
+        new MutableOptionsMonitor<SyncOptions>(new SyncOptions
         {
             Mode = SyncMode.Receive,
             ApiKey = new string('k', 40),
-            SyncedSourceDirectory = "/synced",
+            SyncedSourceDirectory = syncedDir,
             DurationToleranceMs = 3000,
         }),
         NullLogger<SyncIngestService>.Instance);
-
-    private static MusicHoarderDbContext CreateDb() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 
     private const string SyncedDir = "/synced";
 
@@ -111,16 +99,7 @@ public class SyncIngestServicePropertyTests
             for (var i = 0; i < localSizes.Length; i++)
                 db.Songs.Add(LocalSong(i + 1, localSizes[i]));
             await db.SaveChangesAsync();
-            var service = new SyncIngestService(
-                db, new OwnerLookupService(), new JobManager(),
-                new StaticOptionsMonitor<SyncOptions>(new SyncOptions
-                {
-                    Mode = SyncMode.Receive,
-                    ApiKey = new string('k', 40),
-                    SyncedSourceDirectory = SyncedDir,
-                    DurationToleranceMs = 3000,
-                }),
-                NullLogger<SyncIngestService>.Instance);
+            var service = Service(db);
 
             var check = await service.CheckAsync(
                 new SyncCheckRequest("FP1", null, null, null, null, null, ".opus", 128, FileSizeBytes: offeredSize), default);
@@ -172,23 +151,14 @@ public class SyncIngestServicePropertyTests
                 Directory.CreateDirectory(synced);
                 try
                 {
-                    await using var db = CreateDb();
-                    var service = new SyncIngestService(
-                        db, new OwnerLookupService(), new JobManager(),
-                        new StaticOptionsMonitor<SyncOptions>(new SyncOptions
-                        {
-                            Mode = SyncMode.Receive,
-                            ApiKey = new string('k', 40),
-                            SyncedSourceDirectory = synced,
-                            DurationToleranceMs = 3000,
-                        }),
-                        NullLogger<SyncIngestService>.Instance);
+                    await using var db = NewContext();
+                    var service = Service(db, synced);
 
                     try
                     {
                         await service.IngestAsync(Upload(extension, artist, fileName), new MemoryStream(new byte[32]), default);
                     }
-                    catch (Exception) { }
+                    catch (InvalidDataException) { }
 
                     var outside = Directory.EnumerateFiles(baseDir, "*", SearchOption.AllDirectories)
                         .Where(f => !f.StartsWith(synced + Path.DirectorySeparatorChar, StringComparison.Ordinal));
@@ -202,7 +172,7 @@ public class SyncIngestServicePropertyTests
                 }
             }, iter: 60);
 
-    private static SyncTrackPayload Upload(string extension, string albumArtist, string fileName) => new(
+    internal static SyncTrackPayload Upload(string extension, string albumArtist, string fileName) => new(
         FileName: fileName, Extension: extension, FileSizeBytes: 32, Bitrate: 900,
         DurationSeconds: 200, DurationMs: 200_000, Fingerprint: "FP-sync-upload",
         Isrc: null, MusicBrainzId: null, MusicBrainzReleaseId: null, MusicBrainzReleaseGroupId: null,

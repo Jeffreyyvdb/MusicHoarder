@@ -48,7 +48,7 @@ public sealed class PipelineMetrics
         _terminal.Add(count, new KeyValuePair<string, object?>("outcome", outcome));
     }
 
-    /// <summary>Record the wall-clock duration of one stage cycle (e.g. stage=build, stage=enrich).</summary>
+    /// <summary>Record the wall-clock duration of one stage cycle (e.g. stage=build).</summary>
     public void RecordStageDuration(string stage, double seconds) =>
         _stageDuration.Record(seconds, new KeyValuePair<string, object?>("stage", stage));
 }

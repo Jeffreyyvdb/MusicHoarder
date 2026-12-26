@@ -25,9 +25,9 @@ public enum UserRole
 
     /// <summary>
     /// A real, invited account. What a member may do is decided by the <see cref="Capability"/>
-    /// flags an admin grants them, not by this role. Members own no
-    /// <see cref="Persistence.SongMetadata"/> rows; they read an admin's music through the
-    /// ordinary endpoints, scoped from their <see cref="Persistence.LibraryShareGrant"/> rows.
+    /// flags an admin grants them, not by this role. Members read an admin's music through
+    /// <see cref="Persistence.LibraryShareGrant"/> rows and, with hosted storage, also own the
+    /// songs they asked for.
     /// </summary>
     Member = 2,
 }

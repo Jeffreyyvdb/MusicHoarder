@@ -18,7 +18,6 @@ namespace MusicHoarder.Api.Endpoints;
 /// Every route is <c>RequireNonDemo</c>, the GET included: strangers share the demo account, and
 /// they would otherwise see and pause each other. Members may use it — it only ever coordinates
 /// the caller's own devices — which is why <c>MemberWriteGuardMiddleware</c> allows the two POSTs.
-/// Shipped Android builds never call any of this, and nothing here needs a new header.
 /// </para>
 /// </summary>
 public static class PlaybackEndpoints

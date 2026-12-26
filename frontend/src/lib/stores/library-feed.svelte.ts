@@ -12,9 +12,9 @@ import { songsStore } from '#lib/stores/songs.svelte.ts';
 
 /**
  * Per-role slice of the shared Library feed. Structural collection metadata (`base`), live play
- * recency (`items`), and liked counts / pinned rows (`likedCount`, `pinned`) are separate
+ * recency (`items`), and pinned rows (`pinned`) are separate
  * `$derived`s behind stable getters so:
- * - standard heart taps update only `likedCount` and `pinned` without rebuilding `base` or
+ * - standard heart taps update only `pinned` without rebuilding `base` or
  *   invalidating `items`;
  * - track plays update only the indexed collection items in O(|playStats|) without rebuilding
  *   `base` or invalidating `pinned`.
@@ -53,9 +53,6 @@ function createLibraryFeedSlice(isAdmin: boolean): {
       },
       get localNeedsReviewCount(): number {
         return base.localNeedsReviewCount;
-      },
-      get likedCount(): number {
-        return likedCount;
       },
       get hasSynced(): boolean {
         return base.hasSynced;

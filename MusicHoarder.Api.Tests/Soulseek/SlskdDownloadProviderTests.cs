@@ -44,21 +44,6 @@ public class SlskdDownloadProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task DownloadBetterAsync_WhenUnconfigured_ReturnsMissingWithoutSearching()
-    {
-        var client = new FakeSlskdClient();
-        var provider = CreateProvider(client, new SlskdOptions());
-        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192), 200_000);
-
-        var result = await provider.DownloadBetterAsync(Request(), floor, CancellationToken.None);
-
-        Assert.False(result.Success);
-        Assert.True(result.NotFound);
-        Assert.Equal("slskd not configured", result.Error);
-        Assert.Empty(client.SearchQueries);
-    }
-
-    [Fact]
     public async Task DownloadAsync_AlbumFallback_SearchesAlbumWhenPrimaryYieldsNoCandidates()
     {
         var client = new FakeSlskdClient();
@@ -111,7 +96,7 @@ public class SlskdDownloadProviderTests : IDisposable
 
         var logger = new RecordingLogger<SlskdDownloadProvider>();
         var provider = CreateProvider(client, ConfiguredOptions(), logger);
-        var flacFloor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 900), 200_000);
+        var flacFloor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 900));
 
         var result = await provider.DownloadBetterAsync(Request(), flacFloor, CancellationToken.None);
 
@@ -142,7 +127,7 @@ public class SlskdDownloadProviderTests : IDisposable
 
         var logger = new RecordingLogger<SlskdDownloadProvider>();
         var provider = CreateProvider(client, ConfiguredOptions(), logger);
-        var lossyFloor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 320), 200_000);
+        var lossyFloor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 320));
 
         var result = await provider.DownloadBetterAsync(Request(), lossyFloor, CancellationToken.None);
 
@@ -209,7 +194,7 @@ public class SlskdDownloadProviderTests : IDisposable
             SearchException = new OperationCanceledException("canceled"),
         };
         var provider = CreateProvider(client, ConfiguredOptions());
-        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192), 200_000);
+        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192));
 
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => provider.DownloadAsync(Request(), new CancellationToken(canceled: true)));
@@ -226,7 +211,7 @@ public class SlskdDownloadProviderTests : IDisposable
         };
         var logger = new RecordingLogger<SlskdDownloadProvider>();
         var provider = CreateProvider(client, ConfiguredOptions(), logger);
-        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192), 200_000);
+        var floor = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 192));
 
         var downloadResult = await provider.DownloadAsync(Request(), CancellationToken.None);
         var upgradeResult = await provider.DownloadBetterAsync(Request(), floor, CancellationToken.None);
@@ -254,7 +239,7 @@ public class SlskdDownloadProviderTests : IDisposable
         const string unlabelled = @"music\Album\Song.flac";
         const string labelledExplicit = @"music\Album [Explicit]\Song.flac";
         var client = new FakeSlskdClient();
-        client.SearchResponsesByQuery[SlskdDownloadProvider.BuildSearchQuery("Artist", "Song")] =
+        client.SearchResponsesByQuery[SoulseekSearchQuery.Build("Artist", "Song")] =
         [
             Response("peer-clean", RemoteFile(labelledClean, 3_000, 1_411)),
             Response("peer-plain", RemoteFile(unlabelled, 2_000, 1_000)),
@@ -267,7 +252,7 @@ public class SlskdDownloadProviderTests : IDisposable
         };
         var provider = CreateProvider(client, ConfiguredOptions());
         var checkedFiles = new List<string>();
-        var floor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 1_200), 200_000,
+        var floor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 1_200),
             (path, _) =>
             {
                 checkedFiles.Add(path);
@@ -286,7 +271,7 @@ public class SlskdDownloadProviderTests : IDisposable
         SlskdOptions options,
         ILogger<SlskdDownloadProvider>? logger = null)
     {
-        var monitor = new StaticMonitor<SlskdOptions>(options);
+        var monitor = new MutableOptionsMonitor<SlskdOptions>(options);
         var fetcher = new SlskdFileFetcher(client, monitor, NullLogger<SlskdFileFetcher>.Instance);
         return new SlskdDownloadProvider(fetcher, monitor, logger ?? NullLogger<SlskdDownloadProvider>.Instance);
     }
@@ -306,16 +291,14 @@ public class SlskdDownloadProviderTests : IDisposable
     private DownloadRequest Request(string artist = "Artist", string title = "Song", string? album = "Album") =>
         new(artist, title, album, Isrc: null, DurationMs: 200_000, DestinationDirectory: _destinationDir);
 
-    private static SlskdFile RemoteFile(string filename, long size, int? bitRate, int? length = 200) =>
-        new(filename, size, bitRate, length, Extension: null);
+    private static SlskdFile RemoteFile(string filename, long size, int? bitRate) =>
+        new(filename, size, bitRate, 200, Extension: null);
 
     private static SlskdSearchResponse Response(
         string username,
         SlskdFile file,
-        bool hasFreeSlot = true,
-        int queueLength = 0,
         long uploadSpeed = 100) =>
-        new(username, hasFreeSlot, queueLength, uploadSpeed, [file]);
+        new(username, true, 0, uploadSpeed, [file]);
 
     private void WriteCompletedFile(string remotePath, long size)
     {
@@ -346,14 +329,13 @@ public class SlskdDownloadProviderTests : IDisposable
             SearchQueries.Add(searchText);
             var id = Guid.NewGuid();
             _queriesById[id] = searchText;
-            return Task.FromResult<SlskdSearchState?>(new SlskdSearchState(id, "Completed", searchText, 1, 1));
+            return Task.FromResult<SlskdSearchState?>(new SlskdSearchState(id, "Completed"));
         }
 
         public Task<SlskdSearchState?> GetSearchAsync(Guid searchId, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var query = _queriesById.GetValueOrDefault(searchId);
-            return Task.FromResult<SlskdSearchState?>(new SlskdSearchState(searchId, "Completed", query, 1, 1));
+            return Task.FromResult<SlskdSearchState?>(new SlskdSearchState(searchId, "Completed"));
         }
 
         public Task<IReadOnlyList<SlskdSearchResponse>> GetSearchResponsesAsync(Guid searchId, CancellationToken ct)
@@ -375,7 +357,7 @@ public class SlskdDownloadProviderTests : IDisposable
                     list = [];
                     _transfersByUser[username] = list;
                 }
-                list.Add(new SlskdTransfer(Guid.NewGuid().ToString("N"), username, filename, size, "Completed, Succeeded", size));
+                list.Add(new SlskdTransfer(Guid.NewGuid().ToString("N"), filename, "Completed, Succeeded"));
             }
             return Task.FromResult(accepted);
         }
@@ -408,12 +390,5 @@ public class SlskdDownloadProviderTests : IDisposable
             Exception? exception,
             Func<TState, Exception?, string> formatter) =>
             Entries.Add((logLevel, formatter(state, exception)));
-    }
-
-    private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

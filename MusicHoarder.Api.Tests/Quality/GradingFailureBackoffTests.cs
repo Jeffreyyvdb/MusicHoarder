@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Download;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -168,52 +169,22 @@ public class GradingFailureBackoffTests
         }
     }
 
-    [Fact]
-    public async Task AlbumGrading_FailedRegradeOfABlankGradeOutsideTheWindow_IsSkippedWhileBackingOff()
-    {
-        using var db = NewContext();
-        var blank = AddFetchedAlbum(db, 1);
-        AddAlbumGrade(db, blank.Id, SongQualityVerdict.Ungradeable, raw: "{ }");
-        var newer = AddFetchedAlbum(db, 2); // the only album in the window, up to date
-        newer.FetchedAtUtc = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
-        db.SaveChanges();
-        AddAlbumGrade(db, newer.Id, SongQualityVerdict.Good);
-
-        var tracker = new AlbumGradingProgressTracker();
-        var channel = new AlbumGradingChannel(tracker);
-        var opts = new QualityGradingOptions { FailureBackoffSeconds = 3600, BatchSize = 2 };
-        var sut = NewAlbumService(db, channel, tracker, new ScriptedAlbumGrader(GradeOutcome.Failed), opts);
-
-        await sut.StartAsync(CancellationToken.None);
-        try
-        {
-            Assert.Equal(1, await sut.EnqueueUngradedAsync(opts, CancellationToken.None)); // the blank grade
-            await WaitForCycleAsync(tracker);
-
-            Assert.Equal(0, await sut.EnqueueUngradedAsync(opts, CancellationToken.None));
-        }
-        finally
-        {
-            await sut.StopAsync(CancellationToken.None);
-        }
-    }
-
     // ── fixtures ────────────────────────────────────────────────────────────────────────────────
 
     private static QualityGradingBackgroundService NewSongService(
         MusicHoarderDbContext db, QualityGradingChannel channel, QualityGradingProgressTracker tracker,
         IQualityGradingService grader, QualityGradingOptions opts) =>
         new(
-            new SimpleScopeFactory(db), channel, tracker, grader,
-            new StubRuntimeSettings(), new OwnerLookupService(),
-            new TestOptionsMonitor(opts), NullLogger<QualityGradingBackgroundService>.Instance);
+            new FixedScopeFactory(db), channel, tracker, grader,
+            new FakeRuntimeSettings { QualityGradingEnabled = true }, new OwnerLookupService(),
+            new MutableOptionsMonitor<QualityGradingOptions>(opts), NullLogger<QualityGradingBackgroundService>.Instance);
 
     private static AlbumGradingBackgroundService NewAlbumService(
         MusicHoarderDbContext db, AlbumGradingChannel channel, AlbumGradingProgressTracker tracker,
         IAlbumGradingService grader, QualityGradingOptions opts) =>
         new(
-            new SimpleScopeFactory(db), channel, tracker, grader,
-            new StubRuntimeSettings(), new TestOptionsMonitor(opts),
+            new FixedScopeFactory(db), channel, tracker, grader,
+            new FakeRuntimeSettings { QualityGradingEnabled = true }, new MutableOptionsMonitor<QualityGradingOptions>(opts),
             NullLogger<AlbumGradingBackgroundService>.Instance);
 
     /// <summary>Waits for the worker to drain the current grading cycle (the channel completes it on the last item).</summary>
@@ -280,24 +251,6 @@ public class GradingFailureBackoffTests
         db.SaveChanges();
     }
 
-    private static void AddAlbumGrade(MusicHoarderDbContext db, int albumId, SongQualityVerdict verdict, string? raw = null)
-    {
-        db.CanonicalAlbumQualityGrades.Add(new CanonicalAlbumQualityGrade
-        {
-            CanonicalAlbumId = albumId,
-            OwnerUserId = WellKnownUsers.OwnerId,
-            Verdict = verdict,
-            PromptVersion = AlbumGradingPrompt.Version,
-            RawResponseJson = raw,
-            GradedAtUtc = GradedAt,
-        });
-        db.SaveChanges();
-    }
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
     /// <summary>Returns the scripted outcomes in order, repeating the last one once the script runs out.</summary>
     private sealed class ScriptedSongGrader(params GradeOutcome[] outcomes) : IQualityGradingService
     {
@@ -330,45 +283,10 @@ public class GradingFailureBackoffTests
             => Task.FromResult<AlbumGradingDossier?>(null);
     }
 
-    private sealed class StubRuntimeSettings : IRuntimeSettingsService
-    {
-        private static readonly EffectiveSettings Settings = new(
-            true, true, true, true, true, true,
-            QualityGradingEnabled: true, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(Settings);
-    }
-
     /// <summary>The song worker captures a timeline snapshot when a run drains; nothing to persist here.</summary>
     private sealed class NoOpSnapshotService : IEnrichmentSnapshotService
     {
         public Task<EnrichmentSnapshot?> CaptureAsync(Guid ownerId, SnapshotTrigger trigger, string? triggerLabel, CancellationToken ct = default)
             => Task.FromResult<EnrichmentSnapshot?>(null);
-    }
-
-    private sealed class TestOptionsMonitor(QualityGradingOptions value) : IOptionsMonitor<QualityGradingOptions>
-    {
-        public QualityGradingOptions CurrentValue { get; } = value;
-        public QualityGradingOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<QualityGradingOptions, string?> listener) => null;
-    }
-
-    private sealed class SimpleScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(db));
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db
-                : serviceType == typeof(IEnrichmentSnapshotService) ? new NoOpSnapshotService()
-                : null;
-        }
     }
 }

@@ -18,7 +18,7 @@ namespace MusicHoarder.Api.Tests.Invariants;
 /// all nine at once, existing value {null, "", "   ", a good value, a placeholder the heuristics call
 /// low quality} (ints: {null, 1999}) x incoming {null, the same, a different value, the same value
 /// cased differently} (ints: {null, 1999, 2024}) x agreeing providers {1, 2} x confidence {0.5, 0.99}
-/// x corroborated fields {null, none, all} x healed {yes, no}. The merger treats each field
+/// x corroborated fields {null, none, all}. The merger treats each field
 /// independently and compares only these value classes (blank, equal, normalized-equal, low quality,
 /// different), so other strings add no case shapes.
 /// </summary>
@@ -92,27 +92,24 @@ public class AlbumHealInvariantTests
             foreach (var agreeing in new[] { 1, 2 })
                 foreach (var confidence in new[] { 0.5, 0.99 })
                     foreach (var corroborated in new IReadOnlySet<string>?[] { null, new HashSet<string>(), new HashSet<string>(TextFields.Concat(IntFields)) })
-                        foreach (var healed in new[] { true, false })
+                    {
+                        cases++;
+                        var song = NewSong(healed: true);
+                        foreach (var (field, existing, _) in assignment)
+                            SongProp(field).SetValue(song, existing);
+                        var winner = Winner(assignment.ToDictionary(a => a.Field, a => a.Incoming));
+
+                        MetadataMerger.ApplyMatch(song, winner, confidence, agreeing, 0.9, null, corroborated);
+
+                        foreach (var (field, existing, incoming) in assignment)
                         {
-                            cases++;
-                            var song = NewSong(healed);
-                            foreach (var (field, existing, _) in assignment)
-                                SongProp(field).SetValue(song, existing);
-                            var winner = Winner(assignment.ToDictionary(a => a.Field, a => a.Incoming));
-
-                            MetadataMerger.ApplyMatch(song, winner, confidence, agreeing, 0.9, null, corroborated);
-
-                            if (!healed)
-                                continue;
-                            foreach (var (field, existing, incoming) in assignment)
-                            {
-                                var after = SongProp(field).GetValue(song);
-                                if (Present(existing) && !Equals(after, existing))
-                                    violations.Add($"{field}: healed '{existing}' overwritten by '{after}' (agreeing {agreeing}, conf {confidence}, corroborated {(corroborated is null ? "null" : corroborated.Count.ToString())})");
-                                if (!Present(existing) && Present(incoming) && !Equals(after, incoming))
-                                    violations.Add($"{field}: empty healed field '{existing}' not filled with '{incoming}' (got '{after}')");
-                            }
+                            var after = SongProp(field).GetValue(song);
+                            if (Present(existing) && !Equals(after, existing))
+                                violations.Add($"{field}: healed '{existing}' overwritten by '{after}' (agreeing {agreeing}, conf {confidence}, corroborated {(corroborated is null ? "null" : corroborated.Count.ToString())})");
+                            if (!Present(existing) && Present(incoming) && !Equals(after, incoming))
+                                violations.Add($"{field}: empty healed field '{existing}' not filled with '{incoming}' (got '{after}')");
                         }
+                    }
 
         Assert.True(cases > 10_000, $"{cases} cases");
         Assert.True(violations.Count == 0,

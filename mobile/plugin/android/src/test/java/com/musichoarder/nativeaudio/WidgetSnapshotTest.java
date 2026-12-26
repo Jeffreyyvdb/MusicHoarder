@@ -104,15 +104,18 @@ public class WidgetSnapshotTest {
     }
 
     @Test
-    public void the_shelf_round_trips_and_keeps_at_most_eight() {
+    public void the_shelf_round_trips_and_keeps_at_most_four() {
         List<WidgetSnapshot.ShelfItem> items = new ArrayList<>();
         for (int i = 0; i < 11; i++) items.add(new WidgetSnapshot.ShelfItem("a" + i, "T" + i, "S" + i, i == 0 ? ART : null, "/albums/" + i));
 
         List<WidgetSnapshot.ShelfItem> parsed = WidgetSnapshot.shelfFromJson(WidgetSnapshot.shelfToJson(items));
 
-        assertEquals(8, parsed.size());
-        assertEquals(items.get(0), parsed.get(0));
-        assertEquals("/albums/7", parsed.get(7).path);
+        assertEquals(4, parsed.size());
+        assertEquals(items.get(0).id, parsed.get(0).id);
+        assertEquals(items.get(0).title, parsed.get(0).title);
+        assertEquals(items.get(0).subtitle, parsed.get(0).subtitle);
+        assertEquals(items.get(0).art, parsed.get(0).art);
+        assertEquals("/albums/3", parsed.get(3).path);
     }
 
     @Test

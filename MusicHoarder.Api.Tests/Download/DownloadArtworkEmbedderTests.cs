@@ -3,8 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
-using MusicHoarder.Api.Auth;
-using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -14,14 +12,10 @@ namespace MusicHoarder.Api.Tests.Download;
 /// yt-dlp download — which embeds no artwork of its own — a cover the scanner and the destination
 /// cover writer can carry forward.
 /// </summary>
-public class DownloadArtworkEmbedderTests : IDisposable
+public class DownloadArtworkEmbedderTests : TempFixtureTests
 {
-    private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
     private const string ImageUrl = "https://i.ytimg.com/vi/abc/maxresdefault.jpg";
     private const string CdnImageUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
-    private static readonly Guid LibraryOwnerId = WellKnownUsers.OwnerId;
-    private static readonly Guid Member = TestUsers.FriendId;
-    private readonly List<string> tempFiles = [];
 
     // opus is what yt-dlp produces by default, so its Xiph picture block is the case that matters
     // most here; mp3/flac cover the providers that hand back other containers.
@@ -34,7 +28,7 @@ public class DownloadArtworkEmbedderTests : IDisposable
         var path = CopyFixture(fixture);
         var handler = new StubHandler { [ImageUrl] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-        var embedded = await CreateEmbedder(handler).EmbedAsync(path, ImageUrl, LibraryOwnerId);
+        var embedded = await CreateEmbedder(handler).EmbedAsync(path, ImageUrl);
 
         Assert.True(embedded);
         using var file = TagLib.File.Create(path);
@@ -63,7 +57,7 @@ public class DownloadArtworkEmbedderTests : IDisposable
 
         var handler = new StubHandler { [ImageUrl] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, ImageUrl, LibraryOwnerId));
+        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, ImageUrl));
         Assert.Empty(handler.RequestedUrls);
         using var file = TagLib.File.Create(path);
         Assert.Equal(existing.Length, Assert.Single(file.Tag.Pictures).Data.Count);
@@ -81,9 +75,9 @@ public class DownloadArtworkEmbedderTests : IDisposable
         };
         var embedder = CreateEmbedder(handler);
 
-        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/tiny/hqdefault.jpg", LibraryOwnerId));
-        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/html/hqdefault.jpg", LibraryOwnerId));
-        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/missing/hqdefault.jpg", LibraryOwnerId));
+        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/tiny/hqdefault.jpg"));
+        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/html/hqdefault.jpg"));
+        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/missing/hqdefault.jpg"));
 
         using var file = TagLib.File.Create(path);
         Assert.Empty(file.Tag.Pictures);
@@ -95,7 +89,7 @@ public class DownloadArtworkEmbedderTests : IDisposable
         var path = Path.Combine(Path.GetTempPath(), $"mh-missing-{Guid.NewGuid():N}.opus");
         var handler = new StubHandler { [ImageUrl] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, ImageUrl, LibraryOwnerId));
+        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, ImageUrl));
     }
 
     [Theory]
@@ -106,16 +100,13 @@ public class DownloadArtworkEmbedderTests : IDisposable
     [InlineData("https://i.ytimg.com:8443/vi/abc/hqdefault.jpg")]
     [InlineData("https://intranet.local/cover.jpg")]
     [InlineData("https://dzcdn.net.attacker.example/cover.jpg")]
-    public async Task Embed_FetchesNothingOutsideTheArtworkCdns_ForOwnerAndMembers(string url)
+    public async Task Embed_FetchesNothingOutsideTheArtworkCdns(string url)
     {
-        foreach (var caller in new[] { LibraryOwnerId, Member })
-        {
-            var path = CopyFixture("silence.mp3");
-            var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
+        var path = CopyFixture("silence.mp3");
+        var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-            Assert.False(await CreateEmbedder(cdn).EmbedAsync(path, url, caller));
-            Assert.Empty(cdn.RequestedUrls);
-        }
+        Assert.False(await CreateEmbedder(cdn).EmbedAsync(path, url));
+        Assert.Empty(cdn.RequestedUrls);
     }
 
     [Theory]
@@ -124,31 +115,25 @@ public class DownloadArtworkEmbedderTests : IDisposable
     [InlineData("https://e-cdns-images.dzcdn.net/images/cover/x/1000x1000.jpg")]
     [InlineData("https://yt3.ggpht.com/a/photo.jpg")]
     [InlineData("https://lh3.googleusercontent.com/a/photo.jpg")]
-    public async Task Embed_FetchesAnArtworkCdnThroughTheRestrictedClient_ForOwnerAndMembers(string url)
+    public async Task Embed_FetchesAnArtworkCdnThroughTheRestrictedClient(string url)
     {
-        foreach (var caller in new[] { LibraryOwnerId, Member })
-        {
-            var path = CopyFixture("silence.mp3");
-            var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
+        var path = CopyFixture("silence.mp3");
+        var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-            Assert.True(await CreateEmbedder(cdn).EmbedAsync(path, url, caller));
-            Assert.Equal([url], cdn.RequestedUrls);
-        }
+        Assert.True(await CreateEmbedder(cdn).EmbedAsync(path, url));
+        Assert.Equal([url], cdn.RequestedUrls);
     }
 
     [Fact]
-    public async Task Embed_RefusesAnImageAboveTheCap_ForOwnerAndMembers()
+    public async Task Embed_RefusesAnImageAboveTheCap()
     {
-        foreach (var caller in new[] { LibraryOwnerId, Member })
-        {
-            var path = CopyFixture("silence.mp3");
-            var cdn = new StubHandler { [CdnImageUrl] = (HttpStatusCode.OK, Jpeg(DownloadArtworkEmbedder.MaxArtworkBytes + 1)) };
+        var path = CopyFixture("silence.mp3");
+        var cdn = new StubHandler { [CdnImageUrl] = (HttpStatusCode.OK, Jpeg(DownloadArtworkEmbedder.MaxArtworkBytes + 1)) };
 
-            Assert.False(await CreateEmbedder(cdn).EmbedAsync(path, CdnImageUrl, caller));
+        Assert.False(await CreateEmbedder(cdn).EmbedAsync(path, CdnImageUrl));
 
-            using var file = TagLib.File.Create(path);
-            Assert.Empty(file.Tag.Pictures);
-        }
+        using var file = TagLib.File.Create(path);
+        Assert.Empty(file.Tag.Pictures);
     }
 
     private static DownloadArtworkEmbedder CreateEmbedder(StubHandler handler) =>
@@ -168,25 +153,6 @@ public class DownloadArtworkEmbedderTests : IDisposable
         bytes[1] = 0xD8;
         bytes[2] = 0xFF;
         return bytes;
-    }
-
-    private string CopyFixture(string fixtureName)
-    {
-        var source = Path.Combine(FixtureDir, fixtureName);
-        var dest = Path.Combine(
-            Path.GetTempPath(),
-            $"mh-downloadart-{Guid.NewGuid():N}{Path.GetExtension(fixtureName)}");
-        File.Copy(source, dest, overwrite: true);
-        tempFiles.Add(dest);
-        return dest;
-    }
-
-    public void Dispose()
-    {
-        foreach (var f in tempFiles)
-        {
-            try { File.Delete(f); } catch { /* best effort */ }
-        }
     }
 
     private sealed class StubHandler : HttpMessageHandler

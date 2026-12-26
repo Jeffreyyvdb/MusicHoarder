@@ -109,12 +109,6 @@ public sealed class ChatService(
     public async Task<ChatConversationDto?> GetConversationAsync(CurrentUser me, Guid id, CancellationToken ct) =>
         (await LoadConversationsAsync(me, id, includeEmpty: true, ct)).FirstOrDefault();
 
-    public async Task<ChatUnreadDto> GetUnreadAsync(CurrentUser me, CancellationToken ct)
-    {
-        var counts = await UnreadCountsAsync(me.Id, conversationIds: null, ct);
-        return new ChatUnreadDto(counts.Values.Sum(), counts.Count(c => c.Value > 0));
-    }
-
     private async Task<List<ChatConversationDto>> LoadConversationsAsync(
         CurrentUser me, Guid? onlyId, bool includeEmpty, CancellationToken ct)
     {
@@ -168,15 +162,14 @@ public sealed class ChatService(
     }
 
     /// <summary>Unread messages per conversation: others' messages the viewer can see, after their read mark.</summary>
-    private async Task<Dictionary<Guid, int>> UnreadCountsAsync(Guid me, IReadOnlyList<Guid>? conversationIds, CancellationToken ct)
+    private async Task<Dictionary<Guid, int>> UnreadCountsAsync(Guid me, IReadOnlyList<Guid> conversationIds, CancellationToken ct)
     {
         var query =
             from m in VisibleMessages(me)
             join p in db.ChatParticipants.AsNoTracking() on m.ConversationId equals p.ConversationId
             where p.UserId == me && m.SenderUserId != me && (p.LastReadAtUtc == null || m.CreatedAtUtc > p.LastReadAtUtc)
             select m.ConversationId;
-        if (conversationIds is not null)
-            query = query.Where(id => conversationIds.Contains(id));
+        query = query.Where(id => conversationIds.Contains(id));
 
         return await query
             .GroupBy(id => id)
@@ -465,8 +458,7 @@ public sealed class ChatService(
 
         if (songId is { } id)
         {
-            // The query filter scopes songs to the caller, so this is also the ownership check: you
-            // can send what is in your own library, and nobody else's.
+            // You can send what is in your own library, and nobody else's.
             var owned = await db.Songs.IgnoreQueryFilters().AsNoTracking()
                 .AnyAsync(s => s.Id == id && s.OwnerUserId == me.Id && s.DeletedAtUtc == null, ct);
             if (!owned) return ChatError.NotFound("Song");
@@ -556,7 +548,7 @@ public sealed class ChatService(
                 .Where(s => shareIds.Contains(s.Id))
                 .Select(s => new ShareRow(
                     s.Id, s.Token, s.Scope, s.SongId, s.OwnerUserId, s.ExpiresAtUtc, s.RevokedAtUtc,
-                    s.Song != null ? (s.Song.Title ?? s.Song.FileName) : (s.Playlist != null ? s.Playlist.Name : ""),
+                    s.Song != null ? (s.Song.Title ?? s.Song.FileName) : "",
                     s.Song != null ? s.Song.Artist : null,
                     s.Song != null ? s.Song.AlbumArtist : null,
                     s.Song != null ? s.Song.Album : null,

@@ -1,14 +1,13 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Enrichment;
 using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Tests.Sync;
 
@@ -33,7 +32,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ladder_FingerprintBeatsAcoustIdBeatsMbidBeatsFuzzy()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var byFingerprint = Song(1, "/lib/a.mp3", fingerprint: "FP1", acoustId: "AC-other", mbid: "MB-other");
         var byAcoustId = Song(2, "/lib/b.mp3", fingerprint: "FP-other", acoustId: "AC1", mbid: "MB-other2");
         var byMbid = Song(3, "/lib/c.mp3", fingerprint: null, acoustId: null, mbid: "MB1");
@@ -62,7 +61,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ladder_FuzzyRespectsDurationTolerance()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/lib/a.mp3", artist: "Artist", title: "Song", durationMs: 200_000));
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -77,7 +76,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ladder_IgnoresDeletedSyntheticAndDemoRows()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var deleted = Song(1, "/lib/a.mp3", fingerprint: "FP1");
         deleted.SoftDelete();
         var synthetic = Song(2, "/lib/b.mp3", fingerprint: "FP1");
@@ -97,7 +96,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Check_NotPresent_LowerQuality_SameOrBetter()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/lib/a.opus", extension: ".opus", bitrate: 128, fingerprint: "FP1"));
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -123,7 +122,7 @@ public class SyncIngestServiceTests : IDisposable
         // Same fingerprint + same quality but different byte size on a MANAGED synced row means the
         // local copy is stale/corrupted (the shared-destination-path bug shipped one file's bytes
         // under many songs' metadata) — ask the pusher to re-upload.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var managed = Song(1, $"{syncedDir.Replace('\\', '/')}/Artist/track [aaaa].flac",
             extension: ".flac", bitrate: 900, fingerprint: "FP1");
         db.Songs.Add(managed); // FileSizeBytes = 1000
@@ -148,9 +147,8 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_ReTaggedFile_WhoseBytesAnotherCopyAlreadyHolds_SkipsInsteadOfReplacing()
     {
-        // The upload-side twin: the oscillating pusher must not rewrite the row's source either, so
-        // the source file, its path and the build state all survive the flip untouched.
-        await using var db = CreateDbContext();
+        // Re-tagging the same audio changes the file size, so size alone must not trigger a replace.
+        await using var db = NewContext();
         var pathA = Path.Combine(syncedDir, "Marvin Gaye", "track [aaaa].opus");
         Directory.CreateDirectory(Path.GetDirectoryName(pathA)!);
         await File.WriteAllBytesAsync(pathA, new byte[16]);
@@ -180,7 +178,7 @@ public class SyncIngestServiceTests : IDisposable
     {
         // A duplicate row is never built or served, so there is nothing to upgrade or byte-repair.
         // Answering "present" is what settles the pusher's outbox instead of it re-offering forever.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var duplicate = Song(1, $"{syncedDir.Replace('\\', '/')}/Artist/track [aaaa].opus",
             extension: ".opus", bitrate: 128, fingerprint: "FP1");
         duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
@@ -204,7 +202,7 @@ public class SyncIngestServiceTests : IDisposable
     {
         // A locally-scanned original legitimately differs in size from the pusher's artifact
         // (different encode of the same audio) — sync must never "repair" those away.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/lib/a.flac", extension: ".flac", bitrate: 900, fingerprint: "FP1"));
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -220,7 +218,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_NewTrack_CreatesMatchedLockedRowAndWritesFile()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var service = CreateService(db);
         var payload = Payload(fingerprint: "FP-new", extension: ".flac", bitrate: 900);
 
@@ -247,7 +245,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_IdenticalFingerprint_SkipsWithoutWriting()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/lib/a.flac", extension: ".flac", bitrate: 900, fingerprint: "FP1"));
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -266,7 +264,7 @@ public class SyncIngestServiceTests : IDisposable
         // The runaway-loop regression test: an upload whose only local match is duplicate-flagged
         // must NOT create a new row + file — the builder would flag that copy as a duplicate too,
         // making the next push miss again. One track reached 1,347 copies this way.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var duplicate = Song(1, "/lib/a.opus", extension: ".opus", bitrate: 128, fingerprint: "FP1");
         duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         db.Songs.Add(duplicate);
@@ -285,7 +283,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_WorseQuality_SkipsSameOrBetter()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/lib/a.flac", extension: ".flac", bitrate: 900, fingerprint: "FP1", acoustId: "AC1"));
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -302,7 +300,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_BetterQuality_ReplacesInPlacePreservingIdEnrichmentAndBuildSignal()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var existing = Song(7, "/lib/a.opus", extension: ".opus", bitrate: 128,
             fingerprint: "FP-old", acoustId: "AC1", artist: "Old Artist", title: "Old Title", durationMs: 200_000);
         existing.MarkBuildDone("/dest/Old Artist/song.opus");
@@ -333,7 +331,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_Replace_MovesTheRequestThatFetchedTheOldFileToTheNewOne()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(7, "/lib/a.opus", extension: ".opus", bitrate: 128,
             fingerprint: "FP-old", acoustId: "AC1", durationMs: 200_000));
         db.WishlistItems.Add(new WishlistItem
@@ -498,7 +496,7 @@ public class SyncIngestServiceTests : IDisposable
         // The upload-side twin of the PresentDifferentBytes verdict: equal quality would normally
         // skip as identical, but a managed synced row whose bytes diverged gets replaced in place —
         // new file (named from the pushed FileName), old managed file deleted, same row id.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var oldManagedPath = Path.Combine(syncedDir, "Artist", "Unknown Title [aaaa].flac");
         Directory.CreateDirectory(Path.GetDirectoryName(oldManagedPath)!);
         await File.WriteAllBytesAsync(oldManagedPath, new byte[16]);
@@ -522,7 +520,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_Replace_DeletesOldFileOnlyInsideManagedDir()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
 
         // Old source INSIDE the managed synced dir → deleted after replace.
         var oldManagedPath = Path.Combine(syncedDir, "Artist", "old [aaaa].opus");
@@ -553,12 +551,10 @@ public class SyncIngestServiceTests : IDisposable
         }
     }
 
-    // ── Helpers ─────────────────────────────────────────────────────────────
-
     [Fact]
     public async Task ApplyLike_MatchesByFingerprint_SetsLikedAtUtc()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, "/lib/a.flac", fingerprint: "FP-1"));
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -575,7 +571,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task ApplyLike_Unlike_ClearsLikedAtUtc()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = Song(1, "/lib/a.flac", mbid: "MB-1");
         song.LikedAtUtc = DateTime.UtcNow;
         db.Songs.Add(song);
@@ -592,7 +588,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task ApplyLike_NoMatch_ReturnsMatchedFalse()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var service = CreateService(db);
 
         var response = await service.ApplyLikeAsync(
@@ -605,7 +601,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_Create_AppliesPayloadLike()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var service = CreateService(db);
         var likedAt = new DateTime(2026, 7, 6, 9, 0, 0, DateTimeKind.Utc);
 
@@ -617,7 +613,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_Create_AppliesPayloadAcquisitionIntent()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var service = CreateService(db);
 
         await service.IngestAsync(
@@ -626,6 +622,8 @@ public class SyncIngestServiceTests : IDisposable
 
         Assert.Equal(SongAcquisitionIntent.AlbumFill, (await db.Songs.SingleAsync()).AcquisitionIntent);
     }
+
+    // ── Helpers ─────────────────────────────────────────────────────────────
 
     private static SongMetadata Song(
         int id, string path, string extension = ".mp3", int? bitrate = 320, string? fingerprint = null,
@@ -699,31 +697,5 @@ public class SyncIngestServiceTests : IDisposable
     private static MemoryStream Bytes(int count) => new(Enumerable.Repeat((byte)7, count).ToArray());
 
     private SyncIngestService CreateService(MusicHoarderDbContext db)
-    {
-        var options = new StaticOptionsMonitor<SyncOptions>(new SyncOptions
-        {
-            Mode = SyncMode.Receive,
-            ApiKey = new string('k', 40),
-            SyncedSourceDirectory = syncedDir,
-            DurationToleranceMs = 3000,
-        });
-        return new SyncIngestService(
-            db, new OwnerLookupService(), new JobManager(), options,
-            NullLogger<SyncIngestService>.Instance);
-    }
-
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
+        => SyncIngestServicePropertyTests.Service(db, syncedDir);
 }

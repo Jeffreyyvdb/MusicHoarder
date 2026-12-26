@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPlaybackSnapshotStore } from '#lib/player-snapshot.ts';
-import type { PlaybackSyncHooks, PlayerRemote, PlayerSong, PlayOutcome } from './player.svelte';
+import type { PlayerSong } from './player.svelte';
+import { fakeSync } from '#lib/testing/fake-audio.ts';
 
 /**
  * The player's side of the account's playback session: what it tells the session (a play intent,
  * a change), what it shows while the session plays elsewhere (the getters and the transport follow
  * a `PlayerRemote`), how it picks a session up (`localPlayback.adopt`), and the reload gate. The
- * sync store itself is replaced by a hand-driven fake here; without one plugged in, the other two
- * player suites pin that nothing changed.
+ * sync store itself is replaced by a hand-driven fake here.
  */
 
 vi.mock('$app/env', () => ({ browser: true }));
@@ -24,11 +24,9 @@ vi.mock('#lib/media-urls.ts', () => ({
   coverThumbUrl: (url: string | null | undefined) => url ?? null,
   toPlayerSong: vi.fn()
 }));
-const notePlayed = vi.fn();
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
-  songsStore: { notePlayed: (id: number) => notePlayed(id), songsById: new Map() }
+  songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte', () => ({ artistOf: () => '' }));
 
 class FakeAudio {
   src = '';
@@ -40,7 +38,6 @@ class FakeAudio {
   defaultPlaybackRate = 1;
   preservesPitch = true;
   preload = '';
-  playResult: 'ok' | 'blocked' = 'ok';
   /** Set by a failed source; as on the real element, only a new load clears it (not `paused`). */
   error: { code: number } | null = null;
   readyState = 0;
@@ -74,9 +71,6 @@ class FakeAudio {
     this.dispatch('seeking');
   }
   play = vi.fn(() => {
-    if (this.playResult === 'blocked') {
-      return Promise.reject(new DOMException('no gesture', 'NotAllowedError'));
-    }
     this.paused = false;
     return Promise.resolve();
   });
@@ -102,7 +96,6 @@ beforeEach(() => {
   vi.resetModules();
   audio = undefined;
   reportSongPlayed.mockClear();
-  notePlayed.mockClear();
   handlers = new Map();
   session = new Map();
   vi.stubGlobal(
@@ -154,32 +147,6 @@ const QUEUE = [song(1), song(2), song(3)];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** A hand-driven stand-in for the sync store. */
-function fakeSync(overrides: Partial<PlayerRemote> = {}) {
-  const remote = {
-    active: false,
-    heldByReachableDevice: true,
-    song: song(9) as PlayerSong | null,
-    isPlaying: true,
-    currentTime: 42,
-    duration: 180,
-    hasNext: true,
-    pause: vi.fn(),
-    resume: vi.fn(),
-    next: vi.fn(),
-    previous: vi.fn(),
-    seek: vi.fn(),
-    ...overrides
-  };
-  const hooks = {
-    remote,
-    playIntent: vi.fn(),
-    changed: vi.fn(),
-    restoreGate: vi.fn(async () => true),
-    playHere: vi.fn(() => Promise.resolve<PlayOutcome>('played'))
-  } satisfies PlaybackSyncHooks;
-  return hooks;
-}
-
 async function load() {
   const mod = await import('./player.svelte');
   await mod.preloadPlayerLibraryDeps();
@@ -221,6 +188,8 @@ describe('play intents', () => {
 
     playerStore.pause();
     element().dispatch('pause');
+    expect(sync.changed).toHaveBeenCalled();
+    sync.changed.mockClear();
     playerStore.seek(30);
     expect(sync.playIntent).not.toHaveBeenCalled();
     expect(sync.changed).toHaveBeenCalled();
@@ -432,7 +401,7 @@ describe('localPlayback.adopt', () => {
 
 describe('the reload restore', () => {
   /** What the document before the reload left in the tab's storage. */
-  function storeSnapshot(savedAt = Date.now()) {
+  function storeSnapshot() {
     createPlaybackSnapshotStore(window.sessionStorage).write({
       userId: 'u1',
       queue: QUEUE,
@@ -445,7 +414,7 @@ describe('the reload restore', () => {
       shuffle: false,
       repeat: 'off',
       miniPlayerDismissed: false,
-      savedAt
+      savedAt: Date.now()
     });
   }
 

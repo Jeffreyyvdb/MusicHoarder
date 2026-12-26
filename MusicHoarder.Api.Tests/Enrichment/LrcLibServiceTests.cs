@@ -17,7 +17,7 @@ public class LrcLibServiceTests
     public async Task FetchLyricsAsync_SoloArtist_ResolvesViaExactGetWithoutFallback()
     {
         var getCalls = 0;
-        var handler = new RoutingHandler(req =>
+        var handler = new FakeHandler(req =>
         {
             if (req.RequestUri!.AbsolutePath.EndsWith("/get"))
             {
@@ -55,7 +55,7 @@ public class LrcLibServiceTests
     public async Task FetchLyricsAsync_SearchHitForADifferentLengthRecording_IsRejected()
     {
         // The only hit is a 5:20 live version of our 2:54 track. Its lyrics are right and its timing is not.
-        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
+        var handler = new FakeHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
             ? Json($"[{Entry(1, 320, "[00:01.00] live version")}]")
             : NotFound());
 
@@ -66,7 +66,7 @@ public class LrcLibServiceTests
     public async Task FetchLyricsAsync_SearchPrefersTheEntryClosestToOurLength()
     {
         // A remix, our recording, and a radio edit all come back. Only one was timed against our audio.
-        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
+        var handler = new FakeHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
             ? Json($"[{Entry(1, 320, "[00:01.00] remix")},{Entry(2, 175, "[00:01.00] ours")},{Entry(3, 140, "[00:01.00] radio edit")}]")
             : NotFound());
 
@@ -82,7 +82,7 @@ public class LrcLibServiceTests
     {
         // Absence of evidence is not evidence: an entry that simply omits the field must not be discarded
         // over it. The stored-lyrics timing check downstream still gets its say.
-        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
+        var handler = new FakeHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
             ? Json($"[{LyricsJson}]")
             : NotFound());
 
@@ -101,7 +101,7 @@ public class LrcLibServiceTests
     public async Task FetchLyricsAsync_ASearchEntryWithNullDuration_DoesNotDiscardTheOthers()
     {
         // LRCLIB answers "duration": null on some entries. One of those must not sink the whole list.
-        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
+        var handler = new FakeHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
             ? Json($"[{NullDurationEntry},{Entry(2, 175, "[00:01.00] ours")}]")
             : NotFound());
 
@@ -114,7 +114,7 @@ public class LrcLibServiceTests
     [Fact]
     public async Task GetEntryAsync_AnEntryWithNullDurationIsRead()
     {
-        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath == "/api/get/7" ? Json(NullDurationEntry) : NotFound());
+        var handler = new FakeHandler(req => req.RequestUri!.AbsolutePath == "/api/get/7" ? Json(NullDurationEntry) : NotFound());
 
         var entry = await CreateService(handler).GetEntryAsync(7);
 
@@ -125,7 +125,7 @@ public class LrcLibServiceTests
     [Fact]
     public async Task FetchLyricsAsync_CarriesTheMatchedEntrysDurationForTheTimingCheck()
     {
-        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/get")
+        var handler = new FakeHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/get")
             ? Json(Entry(9, 174.5, "[00:01.00] ours"))
             : Json("[]"));
 
@@ -149,14 +149,14 @@ public class LrcLibServiceTests
 
     [Fact]
     public async Task GetEntryAsync_AnEntryLrclibNoLongerHasIsNull()
-        => Assert.Null(await CreateService(new RoutingHandler(_ => NotFound())).GetEntryAsync(1));
+        => Assert.Null(await CreateService(new FakeHandler(_ => NotFound())).GetEntryAsync(1));
 
     [Fact]
     public async Task GetEntryAsync_ARateLimitSaysHowLongToWait()
     {
-        var delta = new RoutingHandler(_ => RateLimited(r => r.Headers.RetryAfter = new(TimeSpan.FromSeconds(7))));
-        var date = new RoutingHandler(_ => RateLimited(r => r.Headers.RetryAfter = new(DateTimeOffset.UtcNow.AddSeconds(90))));
-        var none = new RoutingHandler(_ => RateLimited(_ => { }));
+        var delta = new FakeHandler(_ => RateLimited(r => r.Headers.RetryAfter = new(TimeSpan.FromSeconds(7))));
+        var date = new FakeHandler(_ => RateLimited(r => r.Headers.RetryAfter = new(DateTimeOffset.UtcNow.AddSeconds(90))));
+        var none = new FakeHandler(_ => RateLimited(_ => { }));
 
         var byDelta = await Assert.ThrowsAsync<LrcLibRateLimitedException>(() => CreateService(delta).GetEntryAsync(1));
         var byDate = await Assert.ThrowsAsync<LrcLibRateLimitedException>(() => CreateService(date).GetEntryAsync(1));
@@ -175,7 +175,7 @@ public class LrcLibServiceTests
     [InlineData(HttpStatusCode.OK, "{\"id\": 999, \"syncedLyrics\": \"[00:01.00] someone else's\"}")]
     public async Task GetEntryAsync_AnAnswerThatIsNotTheEntryIsAnHttpError(HttpStatusCode status, string body)
     {
-        var handler = new RoutingHandler(_ => new HttpResponseMessage(status)
+        var handler = new FakeHandler(_ => new HttpResponseMessage(status)
         {
             Content = new StringContent(body, Encoding.UTF8, body.StartsWith('<') ? "text/html" : "application/json"),
         });
@@ -190,22 +190,13 @@ public class LrcLibServiceTests
         return response;
     }
 
-    private static LrcLibService CreateService(RoutingHandler handler)
+    private static LrcLibService CreateService(FakeHandler handler)
     {
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://lrclib.net/") };
         return new LrcLibService(httpClient, NullLogger<LrcLibService>.Instance);
     }
 
-    private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK)
-    {
-        Content = new StringContent(json, Encoding.UTF8, "application/json"),
-    };
+    private static HttpResponseMessage Json(string json) => FakeHandler.Json(json);
 
     private static HttpResponseMessage NotFound() => new(HttpStatusCode.NotFound);
-
-    private sealed class RoutingHandler(Func<HttpRequestMessage, HttpResponseMessage> route) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(route(request));
-    }
 }

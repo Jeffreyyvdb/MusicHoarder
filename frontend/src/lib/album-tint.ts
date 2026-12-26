@@ -13,8 +13,6 @@ export type AlbumTint = {
   from: string;
   /** Bottom-right / end of the gradient — lighter complement. */
   to: string;
-  /** Hash-derived hue in degrees, useful for accents. */
-  hue: number;
 };
 
 const FROM_L_MIN = 0.3;
@@ -24,10 +22,10 @@ const TO_L_MAX = 0.7;
 const C_MIN = 0.1;
 const C_MAX = 0.18;
 
-/** 32-bit string hash. Compact + collision-resistant enough for this use. */
-function cyrb53(str: string, seed = 0): number {
-  let h1 = 0xdeadbeef ^ seed;
-  let h2 = 0x41c6ce57 ^ seed;
+/** 53-bit string hash. Compact + collision-resistant enough for this use. */
+function cyrb53(str: string): number {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
   for (let i = 0, ch; i < str.length; i++) {
     ch = str.charCodeAt(i);
     h1 = Math.imul(h1 ^ ch, 2654435761);
@@ -55,8 +53,7 @@ export function albumTint(artist: string, title: string): AlbumTint {
   const hueTo = (hue + 40) % 360;
   return {
     from: `oklch(${lightnessFrom.toFixed(3)} ${chroma.toFixed(3)} ${hue})`,
-    to: `oklch(${lightnessTo.toFixed(3)} ${chroma.toFixed(3)} ${hueTo})`,
-    hue
+    to: `oklch(${lightnessTo.toFixed(3)} ${chroma.toFixed(3)} ${hueTo})`
   };
 }
 

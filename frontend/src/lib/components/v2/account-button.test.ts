@@ -2,22 +2,12 @@ import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 let mobileFlag = false;
-let canSetServerFlag = true;
 let pipelineRunningFlag = false;
-let inboxCountFlag = 0;
 
 type CapturedOverlay = {
   active: boolean;
-  keepMounted?: boolean;
   load: () => Promise<unknown>;
-  onError?: (err: unknown) => void;
   children?: (renderer: unknown, component: unknown) => void;
-  fallback?: (renderer: unknown) => void;
-  error?: (
-    renderer: unknown,
-    retry: () => void,
-    info: { error: unknown; isChunkError: boolean; reload: () => void }
-  ) => void;
 };
 
 type CapturedPanelProps = {
@@ -43,9 +33,7 @@ type CapturedLazyDropdownProps = {
 let capturedOverlays: CapturedOverlay[] = [];
 let capturedOnCloseAutoFocus: ((event: Event) => void) | undefined;
 let capturedPanelProps: CapturedPanelProps | undefined;
-let capturedDesktopTriggerProps: Record<string, unknown> | undefined;
 let renderPanelInOverlay = false;
-let renderFallbackInOverlay = false;
 let renderDesktopMenuError = false;
 let desktopMenuIsChunkError = false;
 let storageDialogOpen = false;
@@ -74,11 +62,11 @@ vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
 }));
 
 vi.mock('#lib/native/shell.ts', () => ({
-  canSetServer: () => canSetServerFlag
+  canSetServer: () => true
 }));
 
 vi.mock('#lib/stores/nav-badges.svelte.ts', () => ({
-  inboxBadgeCount: () => inboxCountFlag
+  inboxBadgeCount: () => 0
 }));
 
 vi.mock('#lib/stores/pipeline-overlay.svelte.ts', () => ({
@@ -100,33 +88,7 @@ vi.mock('#lib/stores/storage-usage.svelte.ts', () => ({
   }
 }));
 
-vi.mock('#lib/components/ui/bottom-sheet/index.ts', () => ({
-  Root: (
-    renderer: unknown,
-    props?: {
-      onCloseAutoFocus?: (event: Event) => void;
-      children?: (r: unknown) => void;
-    }
-  ) => {
-    capturedOnCloseAutoFocus = props?.onCloseAutoFocus;
-    props?.children?.(renderer);
-  },
-  Action: () => {}
-}));
-
 const mockDropdownMenu = {
-  Root: (renderer: unknown, props?: { children?: (r: unknown) => void }) => {
-    props?.children?.(renderer);
-  },
-  Trigger: (
-    renderer: unknown,
-    props?: { 'aria-label'?: string; children?: (r: unknown) => void }
-  ) => {
-    const out = renderer as { push: (s: string) => void };
-    out.push(`<button type="button" aria-label="${props?.['aria-label'] ?? ''}">`);
-    props?.children?.(renderer);
-    out.push('</button>');
-  },
   Content: (
     renderer: unknown,
     props?: {
@@ -139,8 +101,6 @@ const mockDropdownMenu = {
   }
 };
 
-vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => mockDropdownMenu);
-
 vi.mock('#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte', () => ({
   default: (renderer: unknown, props: CapturedLazyDropdownProps) => {
     const triggerProps: Record<string, unknown> = {
@@ -149,7 +109,6 @@ vi.mock('#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte', () => ({
       onclick: vi.fn(),
       onkeydown: vi.fn()
     };
-    capturedDesktopTriggerProps = triggerProps;
     if (renderDesktopMenuError) {
       props.error?.(
         renderer,
@@ -172,15 +131,10 @@ vi.mock('#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte', () => ({
 vi.mock('#lib/components/LazyOverlay.svelte', () => ({
   default: (renderer: unknown, props: CapturedOverlay) => {
     capturedOverlays.push(props);
-    const loadSource = String(props.load);
-    if (loadSource.includes('AccountPanel')) {
-      if (renderPanelInOverlay) {
-        props.children?.(renderer, (_r: unknown, panelProps: CapturedPanelProps) => {
-          capturedPanelProps = panelProps;
-        });
-      } else if (renderFallbackInOverlay) {
-        props.fallback?.(renderer);
-      }
+    if (renderPanelInOverlay && String(props.load).includes('AccountPanel')) {
+      props.children?.(renderer, (_r: unknown, panelProps: CapturedPanelProps) => {
+        capturedPanelProps = panelProps;
+      });
     }
   }
 }));
@@ -201,18 +155,14 @@ describe('AccountAvatar', () => {
 describe('AccountButton lazy overlay boundaries and focus handoff', () => {
   beforeEach(() => {
     mobileFlag = false;
-    canSetServerFlag = true;
     pipelineRunningFlag = false;
-    inboxCountFlag = 0;
     storageDialogOpen = false;
     renderPanelInOverlay = false;
-    renderFallbackInOverlay = false;
     renderDesktopMenuError = false;
     desktopMenuIsChunkError = false;
     capturedOverlays = [];
     capturedOnCloseAutoFocus = undefined;
     capturedPanelProps = undefined;
-    capturedDesktopTriggerProps = undefined;
   });
 
   it('renders the desktop avatar button through LazyDropdownMenu with menu ARIA attributes', () => {
@@ -222,7 +172,6 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     expect(body).toContain('aria-haspopup="menu"');
     expect(body).toContain('aria-expanded="false"');
     expect(body).toContain('>AL</span>');
-    expect(capturedDesktopTriggerProps).toBeDefined();
   });
 
   it('keeps the desktop avatar button mounted on LazyDropdownMenu load failure and surfaces Reload app for chunk errors', () => {

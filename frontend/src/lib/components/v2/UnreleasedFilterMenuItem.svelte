@@ -26,7 +26,6 @@
   {#if separator}
     <DropdownMenu.Separator />
   {/if}
-  <!-- The two confidence tiers used to live in a hover tooltip; they are a resting footnote now. -->
   <DropdownMenu.CheckboxItem {checked} {onCheckedChange} closeOnSelect={false}>
     <span class="flex min-w-0 flex-1 flex-col">
       <span>Unreleased only</span>

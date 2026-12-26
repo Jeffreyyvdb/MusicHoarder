@@ -32,7 +32,6 @@ public sealed class DuplicatePairConfirmer(IFingerprintSimilarityGate fingerprin
         IReadOnlyDictionary<int, SongMetadata> songsById,
         MusicEnricherOptions opts)
     {
-        // Decode each fingerprint at most once per run — the pairwise-compare cost control.
         var decodeCache = new Dictionary<int, uint[]?>();
         uint[]? Frames(SongMetadata song)
         {
@@ -65,20 +64,13 @@ public sealed class DuplicatePairConfirmer(IFingerprintSimilarityGate fingerprin
                     verdicts[pair] = new DuplicatePairVerdict(
                         reasons | DuplicateMatchReason.FingerprintSimilarity, DuplicateConfidence.Confirmed, similarity);
                 }
-                else if (similarity < opts.DuplicateFingerprintRejectSimilarity)
-                {
-                    // Decodable fingerprints that strongly disagree are affirmative evidence of
-                    // different recordings — don't surface the pair at all.
-                }
-                else
+                else if (similarity >= opts.DuplicateFingerprintRejectSimilarity)
                 {
                     verdicts[pair] = new DuplicatePairVerdict(reasons, DuplicateConfidence.Suspected, similarity);
                 }
             }
             else
             {
-                // No audio evidence available: metadata/identifier agreement alone is never enough
-                // to auto-flag, but it's worth a human look.
                 verdicts[pair] = new DuplicatePairVerdict(reasons, DuplicateConfidence.Suspected, null);
             }
         }

@@ -4,7 +4,6 @@ import {
   collectionKey,
   collectionSubtitle,
   createPlaylistExportPoller,
-  dedupeCollections,
   PLAYLIST_SYNC_POLL_INTERVAL_MS,
   PLAYLIST_SYNC_POLL_TIMEOUT_MS,
   upsertCollectionSorted
@@ -84,12 +83,6 @@ describe('playlist-sync-state helpers', () => {
     expect(updated.filter((c) => collectionKey(c) === collectionKey(beta))).toEqual([updatedBeta]);
   });
 
-  it('dedupes collections by (kind, spotifyPlaylistId)', () => {
-    const first = makeCollection({ id: 1, spotifyPlaylistId: 'dup', name: 'First' });
-    const second = makeCollection({ id: 2, spotifyPlaylistId: 'dup', name: 'Second' });
-    expect(dedupeCollections([first, second])).toEqual([first]);
-  });
-
   it('does not show Generating… when Spotify is disconnected', () => {
     const pending = makeCollection({ subscribed: true, lastGeneratedAtUtc: null });
     expect(collectionSubtitle(pending, true)).toBe('Generating…');
@@ -111,6 +104,34 @@ describe('createPlaylistExportPoller', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+
+  function startPoller(
+    getCollections: () => PlaylistCollection[],
+    opts: {
+      tick?: () => Promise<boolean>;
+      mode?: 'subscribe' | 'regenerate';
+      requestedAtUtc?: string;
+    } = {}
+  ) {
+    const tick = vi.fn(opts.tick ?? (async () => true));
+    const onComplete = vi.fn();
+    const onTimeout = vi.fn();
+    const poller = createPlaylistExportPoller({
+      tick,
+      getCollections,
+      isSpotifyConnected: () => true,
+      onComplete,
+      onTimeout
+    });
+    const collections = getCollections();
+    poller.start({
+      targetKeys: [collectionKey(collections[0])],
+      requestedAtUtc: opts.requestedAtUtc ?? new Date().toISOString(),
+      mode: opts.mode ?? 'subscribe',
+      existingCollections: collections
+    });
+    return { poller, tick, onComplete, onTimeout };
+  }
 
   it('polls past 12 seconds and stops early once targeted playlists report a newer timestamp', async () => {
     const triggerMs = Date.now();
@@ -140,21 +161,9 @@ describe('createPlaylistExportPoller', () => {
       return true;
     });
 
-    const onComplete = vi.fn();
-    const onTimeout = vi.fn();
-    const poller = createPlaylistExportPoller({
+    const { poller, onComplete, onTimeout } = startPoller(() => collections, {
       tick,
-      getCollections: () => collections,
-      isSpotifyConnected: () => true,
-      onComplete,
-      onTimeout
-    });
-
-    poller.start({
-      targetKeys: [collectionKey(collections[0])],
-      requestedAtUtc: new Date(triggerMs).toISOString(),
-      mode: 'subscribe',
-      existingCollections: collections
+      requestedAtUtc: new Date(triggerMs).toISOString()
     });
 
     expect(poller.isPolling()).toBe(true);
@@ -180,19 +189,8 @@ describe('createPlaylistExportPoller', () => {
   it('goes by the server clock when the browser runs ten minutes fast', async () => {
     const serverNow = Date.now() - 10 * 60_000;
     let collections = [makeCollection({ spotifyPlaylistId: 'pl', lastGeneratedAtUtc: null })];
-    const onComplete = vi.fn();
-    const poller = createPlaylistExportPoller({
-      tick: async () => true,
-      getCollections: () => collections,
-      isSpotifyConnected: () => true,
-      onComplete,
-      onTimeout: vi.fn()
-    });
-    poller.start({
-      targetKeys: [collectionKey(collections[0])],
-      requestedAtUtc: new Date(serverNow).toISOString(),
-      mode: 'subscribe',
-      existingCollections: collections
+    const { onComplete } = startPoller(() => collections, {
+      requestedAtUtc: new Date(serverNow).toISOString()
     });
 
     collections = [
@@ -208,23 +206,9 @@ describe('createPlaylistExportPoller', () => {
   it('pauses polling while hidden and catches up when visible again', async () => {
     const triggerMs = Date.now();
     let collections = [makeCollection({ spotifyPlaylistId: 'pl-vis', lastGeneratedAtUtc: null })];
-    const tick = vi.fn(async () => true);
-    const onComplete = vi.fn();
-    const onTimeout = vi.fn();
-
-    const poller = createPlaylistExportPoller({
-      tick,
-      getCollections: () => collections,
-      isSpotifyConnected: () => true,
-      onComplete,
-      onTimeout
-    });
-
-    poller.start({
-      targetKeys: [collectionKey(collections[0])],
-      requestedAtUtc: new Date(triggerMs).toISOString(),
+    const { poller, tick, onComplete } = startPoller(() => collections, {
       mode: 'regenerate',
-      existingCollections: collections
+      requestedAtUtc: new Date(triggerMs).toISOString()
     });
 
     await vi.advanceTimersByTimeAsync(PLAYLIST_SYNC_POLL_INTERVAL_MS);
@@ -257,23 +241,9 @@ describe('createPlaylistExportPoller', () => {
         lastGeneratedAtUtc: new Date(triggerMs - 60_000).toISOString()
       })
     ];
-    const tick = vi.fn(async () => true);
-    const onComplete = vi.fn();
-    const onTimeout = vi.fn();
-
-    const poller = createPlaylistExportPoller({
-      tick,
-      getCollections: () => collections,
-      isSpotifyConnected: () => true,
-      onComplete,
-      onTimeout
-    });
-
-    poller.start({
-      targetKeys: [collectionKey(collections[0])],
-      requestedAtUtc: new Date(triggerMs).toISOString(),
+    const { poller, tick, onComplete, onTimeout } = startPoller(() => collections, {
       mode: 'regenerate',
-      existingCollections: collections
+      requestedAtUtc: new Date(triggerMs).toISOString()
     });
 
     await vi.advanceTimersByTimeAsync(
@@ -296,21 +266,7 @@ describe('createPlaylistExportPoller', () => {
     const collections = [
       makeCollection({ spotifyPlaylistId: 'pl-unmount', lastGeneratedAtUtc: null })
     ];
-    const tick = vi.fn(async () => true);
-    const poller = createPlaylistExportPoller({
-      tick,
-      getCollections: () => collections,
-      isSpotifyConnected: () => true,
-      onComplete: vi.fn(),
-      onTimeout: vi.fn()
-    });
-
-    poller.start({
-      targetKeys: [collectionKey(collections[0])],
-      requestedAtUtc: new Date().toISOString(),
-      mode: 'subscribe',
-      existingCollections: collections
-    });
+    const { poller, tick } = startPoller(() => collections);
 
     expect(fakeDoc.listenerCount()).toBe(1);
     poller.destroy();
@@ -326,22 +282,8 @@ describe('createPlaylistExportPoller', () => {
     let collections = [
       makeCollection({ spotifyPlaylistId: 'pl-manual', lastGeneratedAtUtc: null })
     ];
-    const tick = vi.fn(async () => true);
-    const onComplete = vi.fn();
-
-    const poller = createPlaylistExportPoller({
-      tick,
-      getCollections: () => collections,
-      isSpotifyConnected: () => true,
-      onComplete,
-      onTimeout: vi.fn()
-    });
-
-    poller.start({
-      targetKeys: [collectionKey(collections[0])],
-      requestedAtUtc: new Date(triggerMs).toISOString(),
-      mode: 'subscribe',
-      existingCollections: collections
+    const { poller, tick, onComplete } = startPoller(() => collections, {
+      requestedAtUtc: new Date(triggerMs).toISOString()
     });
 
     // Simulate manual Refresh before the first 5s tick fires.

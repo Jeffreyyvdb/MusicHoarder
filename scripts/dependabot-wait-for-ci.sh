@@ -12,9 +12,7 @@
 #
 # Behavior:
 #   - Reads required check contexts from `.github/rulesets/main.json` (`ci-gate`,
-#     `conventional-commit`) and combines them with the full required CI job list from `ci.yml`
-#     (`compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `dotnet`, `frontend`,
-#     `spotiflac`, `perf`, `docker-builds-gate`).
+#     `conventional-commit`) and combines them with REQUIRED_CHECKS_JSON below.
 #   - Selects the latest check run (highest `id`) per check name to handle re-runs.
 #   - Fails fast (exit 1) if:
 #       * Any required check finishes with a conclusion other than `success` (including `skipped`,
@@ -93,10 +91,6 @@ while [ "$#" -gt 0 ]; do
       PR_FILE="$2"
       shift 2
       ;;
-    -h|--help)
-      sed -n '2,40p' "$0"
-      exit 0
-      ;;
     *)
       echo "error: unknown argument '$1'" >&2
       exit 2
@@ -120,21 +114,9 @@ if [ -z "$CHECK_RUNS_FILE" ]; then
   fi
 fi
 
-# Baseline required CI jobs from .github/workflows/ci.yml (`ci-gate.needs`), plus any required
-# status checks declared in .github/rulesets/main.json (`ci-gate`, `conventional-commit`).
-REQUIRED_CHECKS_JSON='[
-  "ci-gate",
-  "conventional-commit",
-  "compose-drift",
-  "workflow-permissions",
-  "shell-and-workflow-lint",
-  "dotnet",
-  "frontend",
-  "spotiflac",
-  "perf",
-  "docker-builds-gate",
-  "semantic-release-dry-run-gate"
-]'
+# `ci-gate` succeeds only when every required job of ci.yml does. Any other required status check
+# declared in .github/rulesets/main.json is added.
+REQUIRED_CHECKS_JSON='["ci-gate", "conventional-commit"]'
 
 if [ -f "$RULESET_FILE" ]; then
   ruleset_checks="$(jq -c '[.rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context]' "$RULESET_FILE")"

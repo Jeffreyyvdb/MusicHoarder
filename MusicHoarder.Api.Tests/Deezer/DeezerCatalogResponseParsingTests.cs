@@ -132,30 +132,39 @@ public class DeezerCatalogResponseParsingTests
     }
 
     [Fact]
-    public void ParseAlbum_DefaultsDiscAndPositionAndFallsBackToTheBigCover()
+    public void ParseAlbum_FallsBackToTheBigCover()
     {
         var album = DeezerCatalogJson.ParseAlbum("""
             { "id": "77", "title": "Album", "release_date": "not a date",
               "cover_xl": 5, "cover_big": "https://c/big.jpg",
-              "artist": { "name": 1 },
-              "tracks": { "data": [
-                  { "id": "a", "title": "First", "duration": 61 },
-                  "skipped and not counted",
-                  { "id": 2, "title": "Second", "duration": 62, "disk_number": 2, "track_position": 9 },
-                  { "title": "Third", "disk_number": "2", "track_position": "3", "duration": "63" }
-              ] } }
+              "artist": { "name": 1 } }
             """);
 
         Assert.NotNull(album);
         Assert.Equal(("77", "Album", (string?)null, (int?)null, "https://c/big.jpg"),
             (album!.Id, album.Title, album.Artist, album.Year, album.CoverUrl));
+    }
+
+    [Fact]
+    public void ParseAlbumTracksPage_DefaultsDiscAndPositionAndSkipsNonObjects()
+    {
+        var page = DeezerCatalogJson.ParseAlbumTracksPage("""
+            { "data": [
+                  { "id": "a", "title": "First", "duration": 61 },
+                  "skipped and not counted",
+                  { "id": 2, "title": "Second", "duration": 62, "disk_number": 2, "track_position": 9 },
+                  { "title": "Third", "disk_number": "2", "track_position": "3", "duration": "63" }
+              ] }
+            """);
+
+        Assert.NotNull(page);
         Assert.Equal(
             [
                 new DeezerAlbumTrackItem(1, 1, "First", 61_000, "a"),
                 new DeezerAlbumTrackItem(2, 9, "Second", 62_000, "2"),
                 new DeezerAlbumTrackItem(1, 3, "Third", 0, null),
             ],
-            album.Tracks);
+            page!.Value.Tracks);
     }
 
     [Fact]
@@ -236,32 +245,19 @@ public class DeezerCatalogResponseParsingTests
     // --- discover ---
 
     [Fact]
-    public async Task GetPlaylist_ReadsTheSummary_WithCreatorAndDescriptionRules()
+    public async Task GetPlaylist_ReadsTheSummary()
     {
         var stub = new RoutingStub(_ => Json("""
-            { "id": 908622995, "title": "Rap Bangers", "description": "   ",
+            { "id": 908622995, "title": "Rap Bangers",
               "picture_xl": "", "picture_big": "https://p/big.jpg", "picture": "https://p/plain.jpg",
-              "nb_tracks": 60, "checksum": "c0ffee",
-              "user": { "id": 1 }, "creator": { "name": "Deezer Editor" } }
+              "nb_tracks": 60, "checksum": "c0ffee" }
             """));
 
         var playlist = await CreateService(stub).GetPlaylistAsync("908622995");
 
         Assert.Equal(
-            new DeezerPlaylistSummary("908622995", "Rap Bangers", null, "https://p/big.jpg", 60, "Deezer Editor", "c0ffee"),
+            new DeezerPlaylistSummary("908622995", "Rap Bangers", "https://p/big.jpg", 60, "c0ffee"),
             playlist);
-    }
-
-    [Fact]
-    public async Task GetPlaylist_UserNameBeatsCreator_AndMissingFieldsDefault()
-    {
-        var stub = new RoutingStub(_ => Json("""
-            { "id": "pl", "description": "Fresh", "user": { "name": "Owner" }, "creator": { "name": "Ignored" } }
-            """));
-
-        var playlist = await CreateService(stub).GetPlaylistAsync("pl");
-
-        Assert.Equal(new DeezerPlaylistSummary("pl", "", "Fresh", null, 0, "Owner", null), playlist);
     }
 
     [Theory]
@@ -342,18 +338,6 @@ public class DeezerCatalogResponseParsingTests
         Assert.Equal(100, result.Tracks.Count);
     }
 
-    [Fact]
-    public async Task GetPlaylistTracks_Capped_IsTrimmedAndIncomplete()
-    {
-        var stub = new RoutingStub(_ => Json(TracksPage(1, 100, next: "more")));
-
-        var result = await CreateService(stub).GetPlaylistTracksAsync("pl", maxTracks: 30);
-
-        Assert.False(result.IsComplete);
-        Assert.Equal(30, result.Tracks.Count);
-        Assert.Single(stub.Requests);
-    }
-
     // --- quota body ---
 
     [Fact]
@@ -411,7 +395,10 @@ public class DeezerCatalogResponseParsingTests
             DestinationDirectory = "/d",
             DeezerApiRequestsPerSecond = 20,
         });
-        return new DeezerCatalogService(httpClient, new MemoryCache(new MemoryCacheOptions()), opts, NullLogger<DeezerCatalogService>.Instance);
+        return new DeezerCatalogService(httpClient, new MemoryCache(new MemoryCacheOptions()), opts, NullLogger<DeezerCatalogService>.Instance)
+        {
+            RateLimitDefaultDelay = TimeSpan.Zero,
+        };
     }
 
     private sealed class RoutingStub(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

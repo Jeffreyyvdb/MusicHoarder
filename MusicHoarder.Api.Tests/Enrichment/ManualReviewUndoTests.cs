@@ -1,9 +1,7 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Contracts;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
@@ -21,7 +19,7 @@ public class ManualReviewUndoTests
     {
         // The snapshot means "the file's own tags", not "whatever the row said last": a song that was
         // matched once and later reset without restoring must still undo to the file's tags.
-        await using var db = CreateDb(Guid.NewGuid().ToString("N"));
+        await using var db = NewContext(Guid.NewGuid().ToString("N"));
         var song = NeedsReviewSong();
         song.CaptureOriginalMetadata();
         song.Title = "MITSUBISHI (a provider's spelling)";
@@ -53,12 +51,4 @@ public class ManualReviewUndoTests
         MatchedBy = "SpotifyAPI",
         MatchConfidence = 0.6,
     };
-
-    private static MusicHoarderDbContext CreateDb(string name)
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name)
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 }

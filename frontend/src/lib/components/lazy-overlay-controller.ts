@@ -22,8 +22,6 @@ export type LazyOverlayControllerOptions<T> = {
   isOnline?: () => boolean;
   /** Asked once retries run out, before the failure is shown, so the first message is the right one. */
   isNewBuildLive?: () => Promise<boolean>;
-  schedule?: (fn: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
-  cancelSchedule?: (id: ReturnType<typeof setTimeout>) => void;
   onLoadStart?: () => void;
   onLoaded: (component: T) => void;
   onStateChange: (state: LazyOverlayState) => void;
@@ -48,8 +46,6 @@ export function createLazyOverlayController<T>(
   const retryDelayMs = Math.max(0, options.retryDelayMs ?? 400);
   const isOnline =
     options.isOnline ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine));
-  const schedule = options.schedule ?? ((fn, delay) => setTimeout(fn, delay));
-  const cancelSchedule = options.cancelSchedule ?? ((id) => clearTimeout(id));
 
   let active = false;
   let loaded = false;
@@ -74,7 +70,7 @@ export function createLazyOverlayController<T>(
 
   function clearRetryTimer() {
     if (retryTimer !== null) {
-      cancelSchedule(retryTimer);
+      clearTimeout(retryTimer);
       retryTimer = null;
     }
   }
@@ -109,7 +105,7 @@ export function createLazyOverlayController<T>(
           loading = false;
           autoRetryCount += 1;
           const delay = retryDelayMs * autoRetryCount;
-          retryTimer = schedule(() => {
+          retryTimer = setTimeout(() => {
             retryTimer = null;
             if (!destroyed && active && !loaded && !failed) {
               startLoad(true);

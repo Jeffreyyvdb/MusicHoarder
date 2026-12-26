@@ -9,7 +9,6 @@ namespace MusicHoarder.Api.Enrichment;
 public interface ILyricsProvider
 {
     string ModuleId { get; }
-    string Name { get; }
 
     /// <summary>
     /// True when this provider can supply time-synced lyrics or an instrumental verdict (e.g. LRCLIB).

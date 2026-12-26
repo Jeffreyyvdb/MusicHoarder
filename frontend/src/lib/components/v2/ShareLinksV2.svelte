@@ -171,7 +171,7 @@
             retrying={loading}
           />
         {:else if !loaded}
-          <SkeletonRegion label="Loading share links…" announceChannel="share-links-loading">
+          <SkeletonRegion label="Loading share links…">
             <GroupedList.Section>
               {#each Array(4) as _, i (i)}
                 <div class="flex items-center gap-3 px-4 py-2.5">

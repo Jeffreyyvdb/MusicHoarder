@@ -1,39 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
+import { ADMIN, MEMBER } from '#lib/testing/test-page.ts';
 
-const pageState = vi.hoisted(() => ({
-  url: new URL('http://localhost/inbox'),
-  data: {
-    user: {
-      id: 'admin-1',
-      email: 'admin@example.com',
-      displayName: 'Admin',
-      role: 'Admin',
-      isAdmin: true,
-      capabilities: []
-    } as Record<string, unknown>,
-    appVersion: '2.5.0'
-  }
-}));
+const pageState = await vi.hoisted(async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  const page = testPage('/inbox', {
+    ...ADMIN,
+    id: 'admin-1',
+    email: 'admin@example.com',
+    displayName: 'Admin',
+    capabilities: []
+  });
+  return { ...page, data: { ...page.data, appVersion: '2.5.0' } };
+});
 
 const badgeMocks = vi.hoisted(() => ({
-  publishInboxQueueCount: vi.fn(),
-  refreshInboxNameCounts: vi.fn(),
-  inboxCounts: vi.fn(() => ({
-    review: null,
-    dupes: null,
-    ai: null,
-    artists: null,
-    albums: null
-  }))
+  publishInboxQueueCount: vi.fn()
 }));
 
-type LazyRenderMode = 'none' | 'loaded' | 'fallback' | 'error';
+type LazyRenderMode = 'none' | 'loaded' | 'error';
 
 const lazyState = vi.hoisted(() => ({
   mode: 'none' as LazyRenderMode,
   reportedCount: 7 as number | null,
-  retrySpy: vi.fn(),
   calls: [] as Array<{
     active: boolean;
     keepMounted?: boolean;
@@ -51,9 +40,7 @@ vi.mock('$app/state', () => ({
   page: pageState
 }));
 vi.mock('#lib/stores/nav-badges.svelte.ts', () => ({
-  publishInboxQueueCount: badgeMocks.publishInboxQueueCount,
-  refreshInboxNameCounts: badgeMocks.refreshInboxNameCounts,
-  inboxCounts: badgeMocks.inboxCounts
+  publishInboxQueueCount: badgeMocks.publishInboxQueueCount
 }));
 vi.mock('#lib/components/v2/GroupHubV2.svelte', () => ({
   default: (renderer: { push: (s: string) => void }, props: { group: string }) => {
@@ -93,10 +80,8 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
         r.push('<div data-testid="loaded-queue"></div>');
       };
       props.children(renderer, StubQueue as never);
-    } else if (lazyState.mode === 'fallback' && props.fallback) {
-      props.fallback(renderer);
     } else if (lazyState.mode === 'error' && props.error) {
-      props.error(renderer, lazyState.retrySpy);
+      props.error(renderer, () => {});
     }
   }
 }));
@@ -105,19 +90,16 @@ const { default: InboxV2 } = await import('#lib/components/v2/InboxV2.svelte');
 
 function resetAllMocks() {
   badgeMocks.publishInboxQueueCount.mockReset();
-  badgeMocks.refreshInboxNameCounts.mockReset();
   lazyState.mode = 'none';
   lazyState.reportedCount = 7;
-  lazyState.retrySpy.mockReset();
   lazyState.calls.length = 0;
   hubRenderCount.count = 0;
   pageState.url = new URL('http://localhost/inbox');
   pageState.data.user = {
+    ...ADMIN,
     id: 'admin-1',
     email: 'admin@example.com',
     displayName: 'Admin',
-    role: 'Admin',
-    isAdmin: true,
     capabilities: []
   };
 }
@@ -179,12 +161,10 @@ describe('InboxV2 lazy queue loading and bundle boundaries', () => {
     lazyState.mode = 'loaded';
     lazyState.reportedCount = 4;
     pageState.data.user = {
+      ...MEMBER,
       id: 'member-1',
       email: 'member@example.com',
-      displayName: 'Member',
-      role: 'Member',
-      isAdmin: false,
-      capabilities: []
+      displayName: 'Member'
     };
     pageState.url = new URL('http://localhost/inbox?tab=albums');
 

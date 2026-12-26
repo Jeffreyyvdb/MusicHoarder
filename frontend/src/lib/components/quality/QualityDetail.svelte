@@ -199,8 +199,7 @@
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
   }
-  // The eyebrow is a status label in sentence case and the system font (it used to be a mono
-  // uppercase console tag); its tone is the bucket's status colour.
+  // The eyebrow's tone is the bucket's status colour.
   const eyebrow = $derived(
     bucket === 'flagged'
       ? 'Flagged for review'
@@ -378,7 +377,6 @@
       {#if issues.length > 0}
         <ul class="mt-2.5 flex flex-col gap-1.5">
           {#each issues as issue, i (i)}
-            <!-- The detail used to be a hover tooltip; a finger never hovers, so it is text. -->
             <li class="text-subheadline md:text-xs">
               <span
                 class="bg-muted text-foreground md:text-nav-xs rounded-full px-2 py-0.5 text-xs"
@@ -449,7 +447,6 @@
       title="Couldn't load provenance dossier"
       detail={detailError}
       retrying={loading}
-      announceChannel="quality-dossier-error"
       onRetry={() => (row ? loader.retry(row.songId) : undefined)}
     />
   {:else if loading}

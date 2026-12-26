@@ -18,7 +18,7 @@ public class UnifiedLikeAndPlayTests
     [Fact]
     public async Task Member_like_writes_their_own_state_and_never_the_owners_row()
     {
-        // L5. Getting this backwards writes a guest's taste into the admin's library.
+        // Getting this backwards writes a guest's taste into the admin's library.
         var options = NewOptions();
         await Seed(options);
 
@@ -48,7 +48,7 @@ public class UnifiedLikeAndPlayTests
     [Fact]
     public async Task Member_like_never_reaches_navidrome_or_instance_sync()
     {
-        // L6. These mirror the LIBRARY OWNER's taste to their own servers. A guest's like arriving
+        // These mirror the LIBRARY OWNER's taste to their own servers. A guest's like arriving
         // there would star tracks in someone else's Navidrome that they never liked.
         var options = NewOptions();
         await Seed(options);

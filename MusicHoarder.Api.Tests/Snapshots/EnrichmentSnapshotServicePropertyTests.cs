@@ -43,7 +43,7 @@ public class EnrichmentSnapshotServicePropertyTests
                     .Options);
                 var enricher = new MusicEnricherOptions();
                 var service = new EnrichmentSnapshotService(
-                    db, new Monitor<MusicEnricherOptions>(enricher), new Monitor<QualityGradingOptions>(new QualityGradingOptions()),
+                    db, new MutableOptionsMonitor<MusicEnricherOptions>(enricher), new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
                     NullLogger<EnrichmentSnapshotService>.Instance);
                 var capturedConfigs = new HashSet<bool>();
 
@@ -81,13 +81,6 @@ public class EnrichmentSnapshotServicePropertyTests
         Artist = "Artist",
         EnrichmentStatus = status,
     };
-
-    private sealed class Monitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 
     [Fact]
     [Trait("Regression", "f53c9e9a")]

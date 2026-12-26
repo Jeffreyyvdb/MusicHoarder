@@ -711,7 +711,7 @@ public sealed class AccountEraserTests : IAsyncLifetime
 
     private static string ErasePath => $"/api/people/{TestUsers.FriendId}/erase";
 
-    private static StaticOptionsMonitor<AuthOptions> Settings { get; } = new(new AuthOptions
+    private static MutableOptionsMonitor<AuthOptions> Settings { get; } = new(new AuthOptions
     {
         OwnerEmail = "owner@test.local", DemoUserEmail = "demo@test.local", SessionLifetimeDays = 30,
     });
@@ -840,25 +840,8 @@ public sealed class AccountEraserTests : IAsyncLifetime
             Messages = [.. messages.Select(m => new ChatMessage { SenderUserId = m.Sender, Text = m.Text, CreatedAtUtc = When })],
         });
 
-    private static SongMetadata Song(Guid owner, string title) => new()
-    {
-        OwnerUserId = owner,
-        Title = title,
-        SourcePath = $"/srv/music/{title}.flac",
-        FileName = $"{title}.flac",
-        Extension = ".flac",
-        FileSizeBytes = 1,
-        LastModifiedUtc = When,
-        IndexedAtUtc = When,
-    };
-
-    private sealed class TestHostEnvironment : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Development";
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
+    private static SongMetadata Song(Guid owner, string title) =>
+        TestSongs.New($"/srv/music/{title}.flac", title, owner: owner, at: When);
 
     private sealed class RecordingSender : IMagicLinkSender
     {

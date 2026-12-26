@@ -10,7 +10,7 @@ This repo is public. Never commit secrets, personal data (emails, hostnames, IPs
 - In `frontend/`, `mobile/` and `perf/`: `bun run check`, `bun run lint`, `bun run test`.
 - In `sidecars/spotiflac/`: `ruff check sidecars/spotiflac`, `ruff format --check sidecars/spotiflac`, `mypy sidecars/spotiflac`, `python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v`.
 - The `invariants`, `z3-invariants` and `mobile.yml` jobs do not block a merge. Run them yourself when you touch what they cover (`invariants/README.md`, `.github/workflows/mobile.yml`).
-- `ci-gate` checks a fixed list of results: a new required job goes in its `needs`, in that list, and in `scripts/dependabot-wait-for-ci.sh`. `scripts/check-ci-gate-lists.sh` fails when those three copies differ.
+- `ci-gate` is the merge gate: a new required job goes in its `needs`.
 - Only a maintainer runs `scripts/sync-main-ruleset.sh --apply`: it rewrites the live branch protection.
 
 ## How rules are kept here

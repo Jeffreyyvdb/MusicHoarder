@@ -258,7 +258,6 @@ public sealed class AudioAssetRegistry(
         AudioFileFacts facts)
     {
         knownAssets.TryGetValue(facts.Sha256, out var asset);
-        var storageKnownPresent = true;
         if (asset is { PurgedAtUtc: null, Id: > 0 })
         {
             // If verifiedStorage has a result for this asset's storage path, honor it without touching
@@ -275,7 +274,7 @@ public sealed class AudioAssetRegistry(
             knownAssets[facts.Sha256] = asset;
         }
 
-        Link(song, asset, facts.Path, storageKnownPresent);
+        Link(song, asset, facts.Path, storageKnownPresent: true);
         return asset;
     }
 

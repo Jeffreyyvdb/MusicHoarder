@@ -1,12 +1,4 @@
-using System.Net;
-using System.Net.Http.Headers;
-using System.Text;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.AppleMusic;
-using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Tests.AppleMusic;
 
@@ -30,7 +22,7 @@ public sealed class ITunesThrottleCollection : ICollectionFixture<ITunesThrottle
 [Collection(ITunesThrottleCollection.Name)]
 public class AppleMusicCatalogServiceTests
 {
-    public AppleMusicCatalogServiceTests() => AppleMusicCatalogService.ResetBackoffForTests();
+    public AppleMusicCatalogServiceTests() => ITunesThrottle.ResetBackoffForTests();
 
     [Fact]
     public async Task GetAlbumAsync_KeepsEachTracksOwnArtist()
@@ -43,43 +35,12 @@ public class AppleMusicCatalogServiceTests
               {"wrapperType":"track","trackId":2,"trackName":"Two","discNumber":1,"trackNumber":2,"trackTimeMillis":180000}
             ]}
             """;
-        var handler = new FakeHttpHandler();
-        handler.AlwaysRespond(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
+        var handler = new FakeHandler(_ => FakeHandler.Json(json));
 
-        var album = await CreateService(handler).GetAlbumAsync("42", CancellationToken.None);
+        var album = await AppleMusicCatalogServicePropertyTests.Service(handler).GetAlbumAsync("42", CancellationToken.None);
 
         Assert.NotNull(album);
         Assert.Equal(["Artist A", null], album!.Tracks.Select(t => t.Artist));
         Assert.Equal(2020, album.Year);
-    }
-
-    private static AppleMusicCatalogService CreateService(FakeHttpHandler handler)
-    {
-        var cache = new MemoryCache(new MemoryCacheOptions());
-        var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/s",
-            DestinationDirectory = "/d",
-            AppleMusicApiRequestsPerMinute = 60,
-            AppleMusicApiSearchLimit = 10,
-            AppleMusicApiSearchCacheMinutes = 60,
-        });
-        return new AppleMusicCatalogService(httpClient, cache, opts, NullLogger<AppleMusicCatalogService>.Instance);
-    }
-
-    private sealed class FakeHttpHandler : HttpMessageHandler
-    {
-        private Func<HttpResponseMessage>? _factory;
-
-        public int SendCount { get; private set; }
-
-        public void AlwaysRespond(Func<HttpResponseMessage> factory) => _factory = factory;
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            SendCount++;
-            return Task.FromResult(_factory!());
-        }
     }
 }

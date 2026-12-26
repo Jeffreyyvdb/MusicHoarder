@@ -42,14 +42,8 @@ public class LibraryDestinationCleaner(
         PruneEmptyDirectories(fileSystem.Path.GetDirectoryName(path), rootFullPath);
     }
 
-    private void PruneEmptyDirectories(string? startDirectory, string rootFullPath)
+    private void PruneEmptyDirectories(string? current, string rootFullPath)
     {
-        if (string.IsNullOrWhiteSpace(startDirectory))
-        {
-            return;
-        }
-
-        var current = startDirectory;
         // Strictly below the root: the root itself is never pruned, even when it ends up empty.
         while (!string.IsNullOrWhiteSpace(current) && IsUnderRoot(current, rootFullPath))
         {

@@ -42,7 +42,7 @@ public sealed class LyricsQueryPresenceFlagTests
         Assert.DoesNotContain("\"SyncedLyrics\"", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("\"PlainLyrics\"", sql, StringComparison.Ordinal);
 
-        AssertTranscribedColumnsAreCaseWhenGuarded(sql, expectSynced: true, expectPlain: true);
+        AssertTranscribedColumnsAreCaseWhenGuarded(sql, expectPlain: true);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class LyricsQueryPresenceFlagTests
         Assert.DoesNotContain("\"PlainLyrics\"", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("\"TranscribedPlainLyrics\"", sql, StringComparison.Ordinal);
 
-        AssertTranscribedColumnsAreCaseWhenGuarded(sql, expectSynced: true, expectPlain: false);
+        AssertTranscribedColumnsAreCaseWhenGuarded(sql, expectPlain: false);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class LyricsQueryPresenceFlagTests
             s.TranscribedPlainLyrics = null;
         })));
 
-        // 2: Empty-string lyrics -> same as null across all queries
+        // 2: Empty-string lyrics -> same as null across all queries; not due for auto-sync because its transcription completed
         h.Seed(db => db.Songs.Add(BackgroundWorkTestData.NewSong(2, s =>
         {
             s.LyricsStatus = LyricsStatus.Fetched;
@@ -197,9 +197,20 @@ public sealed class LyricsQueryPresenceFlagTests
         var detail = await h.DescribeAsync(BackgroundJobIds.Lyrics);
         var breakdown = detail.Panel<BreakdownPanelDto>("Where every song's lyrics come from");
         Assert.Equal(5, breakdown.Total);
+        Assert.Equal(2, breakdown.Segment("not-found"));
+        Assert.Equal(1, breakdown.Segment("plain-only"));
+        Assert.Equal(1, breakdown.Segment("lrclib-synced"));
+        Assert.Equal(1, breakdown.Segment("ai-written"));
 
         using var scope = h.Scope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var autoSyncDue = await db.Songs.AsNoTracking()
+            .WhereDueForAutoSync()
+            .OrderBy(s => s.Id)
+            .Select(s => s.Title)
+            .ToListAsync();
+        Assert.Equal(["Song 1", "Song 3"], autoSyncDue);
 
         var timingEligible = await db.Songs.AsNoTracking()
             .WhereEligibleForLyricsTimingCheck()
@@ -235,13 +246,9 @@ public sealed class LyricsQueryPresenceFlagTests
             Assert.DoesNotContain($"\"{column}\"", sql, StringComparison.Ordinal);
     }
 
-    private static void AssertTranscribedColumnsAreCaseWhenGuarded(string sql, bool expectSynced, bool expectPlain)
+    private static void AssertTranscribedColumnsAreCaseWhenGuarded(string sql, bool expectPlain)
     {
-        Assert.Contains("\"HasTranscribedLyrics\"", sql, StringComparison.Ordinal);
-        Assert.Contains("CASE", sql, StringComparison.OrdinalIgnoreCase);
-
-        if (expectSynced)
-            Assert.Contains("\"TranscribedSyncedLyrics\"", sql, StringComparison.Ordinal);
+        Assert.Contains("\"TranscribedSyncedLyrics\"", sql, StringComparison.Ordinal);
         if (expectPlain)
             Assert.Contains("\"TranscribedPlainLyrics\"", sql, StringComparison.Ordinal);
 

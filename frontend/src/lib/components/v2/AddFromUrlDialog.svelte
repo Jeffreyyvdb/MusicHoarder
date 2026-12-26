@@ -27,7 +27,7 @@
   } from '#lib/api-client.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { notifyWishlistActivity } from '#lib/wishlist-progress.ts';
-  import { createAddFromUrlController } from './add-from-url-controller.ts';
+  import { createAddFromUrlController, type ImportError } from './add-from-url-controller.ts';
 
   // One BottomSheet at every width: a bottom sheet with a grabber below md (four fields in a
   // vertically-centred box used to end up under the iOS keyboard with nowhere to scroll), a centred
@@ -44,11 +44,6 @@
   let title = $state('');
   let artist = $state('');
   let album = $state('');
-  type ImportError = {
-    kind: 'editorial' | 'generic';
-    message: string;
-    field: 'url' | 'title' | null;
-  };
   let error = $state<ImportError | null>(null);
   const errorId = $props.id();
   let submitting = $state(false);

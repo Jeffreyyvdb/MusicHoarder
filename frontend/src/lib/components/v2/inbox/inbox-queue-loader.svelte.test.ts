@@ -2,19 +2,9 @@ import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { createInboxQueueLoader } from './inbox-queue-loader.svelte';
 
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('createInboxQueueLoader', () => {
   it('sets initial error on first load failure and recovers on retry()', async () => {
-    const retryReq = deferred<string[]>();
+    const retryReq = Promise.withResolvers<string[]>();
     const onSuccess = vi.fn();
     const fetcher = vi
       .fn<() => Promise<string[]>>()
@@ -53,15 +43,13 @@ describe('createInboxQueueLoader', () => {
   });
 
   it('falls back to initial load when refresh() is called before initial load completes', async () => {
-    const req = deferred<number[]>();
+    const req = Promise.withResolvers<number[]>();
     const onSuccess = vi.fn();
     const loader = createInboxQueueLoader({
       fetch: () => req.promise,
-      onSuccess,
-      initialLoading: false
+      onSuccess
     });
 
-    expect(loader.loading).toBe(false);
     expect(loader.hasLoaded).toBe(false);
 
     const pending = loader.refresh();
@@ -79,8 +67,8 @@ describe('createInboxQueueLoader', () => {
 
   it('preserves loaded data during quiet refresh, records refreshError on failure, supports dismiss and retry', async () => {
     let items: string[] = [];
-    const refreshFailReq = deferred<string[]>();
-    const retrySuccessReq = deferred<string[]>();
+    const refreshFailReq = Promise.withResolvers<string[]>();
+    const retrySuccessReq = Promise.withResolvers<string[]>();
     const fetcher = vi
       .fn<() => Promise<string[]>>()
       .mockResolvedValueOnce(['initial-1', 'initial-2'])
@@ -136,7 +124,7 @@ describe('createInboxQueueLoader', () => {
   });
 
   it('keeps refreshError visible while retry is in flight and clears it on success', async () => {
-    const retryReq = deferred<string[]>();
+    const retryReq = Promise.withResolvers<string[]>();
     const fetcher = vi
       .fn<() => Promise<string[]>>()
       .mockResolvedValueOnce(['v1'])
@@ -189,10 +177,10 @@ describe('createInboxQueueLoader', () => {
 
   it('ignores stale responses and stale rejections from overlapping requests', async () => {
     let items: string[] = [];
-    const postDecisionReq = deferred<string[]>();
-    const manualRefreshReq = deferred<string[]>();
-    const staleRejectionReq = deferred<string[]>();
-    const latestSuccessReq = deferred<string[]>();
+    const postDecisionReq = Promise.withResolvers<string[]>();
+    const manualRefreshReq = Promise.withResolvers<string[]>();
+    const staleRejectionReq = Promise.withResolvers<string[]>();
+    const latestSuccessReq = Promise.withResolvers<string[]>();
 
     const fetcher = vi
       .fn<() => Promise<string[]>>()

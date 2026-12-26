@@ -50,7 +50,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         const int HostedSongs = 10;
         var dbName = Guid.NewGuid().ToString("N");
         var opts = CreateOptions(StorageMode.Hosted);
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        var registry = TestAudioAssets.Registry(opts);
         var fixtureBytes = await File.ReadAllBytesAsync(Path.Combine(FixtureDir, "silence.flac"));
 
         // Seed a few unique files for HostedLibraryBuilder, 1 song for slow RestampWishlistDownloadsAsync,
@@ -62,7 +62,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         await File.WriteAllBytesAsync(reportPath, fixtureBytes);
 
         int reportSongId;
-        await using (var seedDb = NewDb(dbName))
+        await using (var seedDb = NewContext(dbName))
         {
             for (var i = 0; i < HostedSongs; i++)
             {
@@ -120,8 +120,8 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             TestPipelineMetrics.Create(),
             NullLogger<HostedLibraryBuilder>.Instance);
 
-        await using var restampDb = NewDb(dbName);
-        await using var reportDb = NewDb(dbName);
+        await using var restampDb = NewContext(dbName);
+        await using var reportDb = NewContext(dbName);
 
         var restampTask = EnrichmentEndpoints.RestampWishlistDownloadsAsync(
             restampDb, Owner, slowEmbedder, _ => { }, NullLogger.Instance, CancellationToken.None, registry);
@@ -138,7 +138,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
                 realFs,
                 new LibraryDestinationCleaner(realFs),
                 opts,
-                new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()),
+                new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()),
                 registry,
                 TestReplacedState.For(reportDb),
                 NullLogger<SongReportService>.Instance);
@@ -179,7 +179,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var fs = new FailingDeleteFileSystem(inner, staged);
 
         var dbName = Guid.NewGuid().ToString("N");
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
         var asset = new AudioAsset
         {
             Sha256 = new string('a', 64),
@@ -227,16 +227,16 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             DestinationDirectory = "/dest",
             DownloadDirectory = "/downloads",
         });
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        var registry = TestAudioAssets.Registry(opts);
         var service = new SongReportService(
             db, fs, new LibraryDestinationCleaner(fs), opts,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), registry, TestReplacedState.For(db),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), registry, TestReplacedState.For(db),
             NullLogger<SongReportService>.Instance);
 
         var result = await service.ReportAsync(Owner, song.Id, SongReportReason.WrongSong, "bad", remove: true, CancellationToken.None);
 
         Assert.Equal(SongReportOutcome.DeleteFailed, result.Outcome);
-        await using var check = NewDb(dbName);
+        await using var check = NewContext(dbName);
         var reloadedAsset = await check.AudioAssets.SingleAsync();
         Assert.Null(reloadedAsset.PurgedAtUtc);
 
@@ -262,7 +262,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
     {
         var dbName = Guid.NewGuid().ToString("N");
         var opts = CreateOptions(StorageMode.Hosted);
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        var registry = TestAudioAssets.Registry(opts);
 
         var reservedPath = Path.Combine(Downloads, "reserved-for-restamp.flac");
         File.Copy(Path.Combine(FixtureDir, "silence.flac"), reservedPath, overwrite: true);
@@ -273,7 +273,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var activeOriginalSha = Sha256Of(activeAssetPath);
 
         int reservedSongId;
-        await using (var db = NewDb(dbName))
+        await using (var db = NewContext(dbName))
         {
             var reservedSong = NewSong(reservedPath);
             reservedSong.EnrichmentStatus = EnrichmentStatus.Matched;
@@ -289,7 +289,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
 
         using (AudioAssetRegistry.ReserveRestampPaths([reservedPath]))
         {
-            await using var adoptDb = NewDb(dbName);
+            await using var adoptDb = NewContext(dbName);
             var adoption = new AudioAssetAdoptionService(
                 adoptDb, registry, opts, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
             var page = await adoption.AdoptNextPageAsync(0, CancellationToken.None);
@@ -302,14 +302,14 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             var build = await builder.ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None);
             Assert.Equal(0, build.Done);
 
-            await using var verifySkipped = NewDb(dbName);
+            await using var verifySkipped = NewContext(dbName);
             var song = await verifySkipped.Songs.SingleAsync(s => s.Id == reservedSongId);
             Assert.Null(song.AudioAssetId);
             Assert.Equal(LibraryBuildStatus.Pending, song.LibraryBuildStatus);
         }
 
         // Once the restamp reservation is released, adoption links it cleanly.
-        await using (var adoptDb = NewDb(dbName))
+        await using (var adoptDb = NewContext(dbName))
         {
             var adoption = new AudioAssetAdoptionService(
                 adoptDb, registry, opts, TimeProvider.System, NullLogger<AudioAssetAdoptionService>.Instance);
@@ -322,7 +322,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         }
 
         // Part B: RestampWishlistDownloadsAsync must never write tags or embed artwork into an active AudioAsset.
-        await using (var db = NewDb(dbName))
+        await using (var db = NewContext(dbName))
         {
             var activeSong = NewSong(activeAssetPath);
             activeSong.Artist = "Wrong Channel";
@@ -360,7 +360,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         }
 
         var embedder = new FakeDownloadArtworkEmbedder();
-        await using (var restampDb = NewDb(dbName))
+        await using (var restampDb = NewContext(dbName))
         {
             var (requeued, fileStamped) = await EnrichmentEndpoints.RestampWishlistDownloadsAsync(
                 restampDb, Owner, embedder, _ => { }, NullLogger.Instance, CancellationToken.None, registry);
@@ -377,7 +377,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
     {
         var dbName = Guid.NewGuid().ToString("N");
         var opts = CreateOptions(StorageMode.Hosted);
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        var registry = TestAudioAssets.Registry(opts);
 
         var rawPath = Path.Combine(Source, "not-a-taglib-file.bin");
         await File.WriteAllTextAsync(rawPath, "plain bytes that TagLib cannot parse");
@@ -392,7 +392,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var localSha = new string('2', 64);
         var missingSha = new string('3', 64);
 
-        await using (var seed = NewDb(dbName))
+        await using (var seed = NewContext(dbName))
         {
             seed.AudioAssets.Add(new AudioAsset
             {
@@ -406,7 +406,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
         var localAsset = new AudioAsset
         {
             Sha256 = localSha,
@@ -439,11 +439,6 @@ public sealed class ClaimLockNarrowingTests : IDisposable
             AudioAssetAdoptionBatchSize = 200,
         });
 
-    private static MusicHoarderDbContext NewDb(string name) => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name)
-            .Options);
-
     private static SongMetadata NewSong(string path)
     {
         var info = File.Exists(path) ? new FileInfo(path) : null;
@@ -470,7 +465,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
 
     private sealed class BlockingArtworkEmbedder(TaskCompletionSource entered, TaskCompletionSource allowFinish) : IDownloadArtworkEmbedder
     {
-        public async Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default)
+        public async Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default)
         {
             entered.TrySetResult();
             await allowFinish.Task.WaitAsync(ct);
@@ -478,26 +473,9 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         }
     }
 
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
+    private sealed class FailingDeleteFileSystem(MockFileSystem inner, string failPath)
+        : DelegatingFileSystem(inner, new FailingFile(inner, failPath))
     {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
-    private sealed class FailingDeleteFileSystem(MockFileSystem inner, string failPath) : FileSystemBase
-    {
-        public override IFile File { get; } = new FailingFile(inner, failPath);
-        public override IDirectory Directory => inner.Directory;
-        public override IFileInfoFactory FileInfo => inner.FileInfo;
-        public override IFileStreamFactory FileStream => inner.FileStream;
-        public override IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public override IPath Path => inner.Path;
-        public override IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public override IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public override IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-        public override IRandomAccess RandomAccess => inner.RandomAccess;
-
         private sealed class FailingFile(MockFileSystem inner, string failPath) : MockFile(inner)
         {
             public override void Delete(string path)

@@ -4,7 +4,6 @@ import type {
   TrackLyricsResponse,
   VerifyLyricsTimingResponse
 } from '#lib/api-client.ts';
-import { isRefusal } from '#lib/refusal.ts';
 import { lyricsSourceLabel, parseLyricsOrigin, type LyricsOrigin } from '#lib/lyrics-source.ts';
 import type { LyricsProvenance, LyricsStatus, LyricsSyncStatus } from '#lib/types.ts';
 
@@ -16,8 +15,6 @@ export type LyricsDocApi = {
   fetchTrackLyrics: (trackId: number) => Promise<TrackLyricsResponse>;
   recheckSongLyrics: (songId: number) => Promise<RecheckLyricsResponse>;
   verifyLyricsTiming: (songId: number) => Promise<VerifyLyricsTimingResponse>;
-  /** The last fetched answer for a track, shown while a fresh fetch replaces it. */
-  lastFetchedTrackLyrics?: (trackId: number) => TrackLyricsResponse | undefined;
   /** Real api-client error helpers, attached lazily so share routes keep api-client out of their static graph. */
   ApiError?: typeof ApiErrorClass;
   isPermissionError?: (err: unknown) => boolean;
@@ -96,7 +93,6 @@ function loadRealApi(): Promise<LyricsDocApi> {
         ApiError: mod.ApiError,
         fetchTrackLyrics: mod.fetchTrackLyrics,
         isPermissionError: mod.isPermissionError,
-        lastFetchedTrackLyrics: mod.lastFetchedTrackLyrics,
         recheckSongLyrics: mod.recheckSongLyrics,
         verifyLyricsTiming: mod.verifyLyricsTiming
       };
@@ -129,18 +125,15 @@ export type LyricsAnswerSource = {
 };
 
 /**
- * One lyrics document on screen: its text (as passed in, or fetched when only the flags are
- * known), the Synced/Plain choice, and the two maintenance actions on the stored LRCLIB copy —
+ * One lyrics document on screen: its text (as passed in, or shown from a source), the
+ * Synced/Plain choice, and the two maintenance actions on the stored LRCLIB copy —
  * "Search for lyrics again" and "Check the timing" — with their results.
  *
- * This used to be LyricsPanel's own state. It moved out so Now Playing can offer those actions
- * from its ⋯ menu and show the timing verdict in the lyrics status row while no panel is mounted
- * (the artwork view), and so a remounted panel (a view change re-keys it) keeps what was loaded.
- * A panel that is handed no document still makes its own from its props — the share page and the
- * compare columns work exactly as before.
+ * The document outlives any panel, so the menu can act on it and a remounted panel
+ * keeps what was loaded.
  *
- * Component-free like `createAiLyrics`: the owner's `$effect`s call `syncToSong()` and
- * `ensureLoaded()`; everything else is getters and actions.
+ * Component-free like `createAiLyrics`: the owner's `$effect`s call `syncToSong()`;
+ * everything else is getters and actions.
  */
 export function createLyricsDoc(opts: {
   songId: () => number | null;
@@ -156,18 +149,6 @@ export function createLyricsDoc(opts: {
   status: () => LyricsStatus | undefined;
   provenance?: () => LyricsProvenance | null | undefined;
   /**
-   * The caller computes provenance for exactly this document (Now Playing's LRCLIB and AI
-   * documents), so it wins over the server's song-level value in the lyrics response — that one
-   * describes whatever the player's default source is, which is the other document half the time.
-   * A timing check's own verdict still wins over both.
-   */
-  trustProvidedProvenance?: boolean;
-  /**
-   * False for a document that is only ever what it was handed (an AI transcription): it must not
-   * fetch, because the lyrics endpoint returns the LRCLIB text, not this document's.
-   */
-  fetchable?: boolean;
-  /**
    * Someone else owns this song's lyrics answer (Now Playing's AI state, which asks the same
    * endpoint): the document shows it instead of fetching its own, so the two can never disagree or
    * race, and Retry asks the source. A re-check or timing check that writes newer lyrics takes over
@@ -179,13 +160,11 @@ export function createLyricsDoc(opts: {
   const injectedApi = opts.api;
   const resolveApi = (): Promise<LyricsDocApi> =>
     injectedApi ? Promise.resolve(injectedApi) : loadRealApi();
-  const fetchable = opts.fetchable ?? true;
   const keyOf = () => (opts.key ? opts.key() : String(opts.songId()));
 
   let showSynced = $state(true);
   let loadedSynced = $state<string | null | undefined>(undefined);
   let loadedPlain = $state<string | null | undefined>(undefined);
-  let loadState = $state<'idle' | 'loading' | 'error'>('idle');
   let loadedProvenance = $state<LyricsProvenance | null>(null);
   let verifiedProvenance = $state<LyricsProvenance | null>(null);
   let loadedSyncStatus = $state<LyricsSyncStatus | null>(null);
@@ -210,15 +189,9 @@ export function createLyricsDoc(opts: {
   let following = $state(true);
   // Plain (non-reactive) guard so the owner's effect can't loop on its own reset.
   let syncedForKey: string | null = null;
-  // Each of the document's own loads takes a ticket, so an older load for the same key (song 1, then
-  // 2, then 1 again) never lands over a newer one. Plain, not $state.
-  let loads = 0;
   let rechecks = 0;
-  // Bumped when a re-check or a timing repair puts new text on screen, so a load already in flight
-  // (older than that write) does not put the previous text back. Plain, not $state.
-  let edits = 0;
 
-  // What the document shows: its source's answer while it follows one, else what it loaded itself.
+  // What the document shows: its source's answer while it follows one, else what it was handed.
   const source = $derived(following ? opts.source : undefined);
   const sourced = $derived(source ? source.answer() : null);
   const shownSynced = $derived(
@@ -226,7 +199,7 @@ export function createLyricsDoc(opts: {
   );
   const shownPlain = $derived(source ? (sourced?.plain ?? undefined) : (loadedPlain ?? undefined));
   const shownLoadState = $derived.by(() => {
-    if (!source) return loadState;
+    if (!source) return 'idle';
     // A remembered answer with words covers both the load and a failure that asking again may fix.
     if (shownSynced || shownPlain) return 'idle';
     const load = source.load();
@@ -254,14 +227,10 @@ export function createLyricsDoc(opts: {
   const hasPlain = $derived(Boolean(shownPlain) || Boolean(opts.hasPlain()));
   const hasAny = $derived(hasSynced || hasPlain);
   const effectiveStatus = $derived(statusOverride ?? opts.status());
-  // The document's own fetch is the richer source (it carries the timing verdict too), so it wins
-  // over the prop once it lands. Before that, the prop is what the caller already had.
+  // The caller computes provenance for this document, so it wins over the source's song-level
+  // value. A timing check's own verdict still wins over both.
   const effectiveProvenance = $derived(
-    verifiedProvenance ??
-      (opts.trustProvidedProvenance
-        ? (opts.provenance?.() ?? shownMeta.provenance)
-        : (shownMeta.provenance ?? opts.provenance?.())) ??
-      null
+    verifiedProvenance ?? opts.provenance?.() ?? shownMeta.provenance ?? null
   );
 
   function applyLyricsMeta(data: {
@@ -284,7 +253,6 @@ export function createLyricsDoc(opts: {
     loadedSynced = sourced?.synced ?? undefined;
     loadedPlain = sourced?.plain ?? undefined;
     applyLyricsMeta(sourced ?? {});
-    loadState = 'idle';
     following = false;
   }
 
@@ -375,7 +343,6 @@ export function createLyricsDoc(opts: {
       loadedSyncIssue = null;
       loadedOrigin = 'lrclib';
       loadedGeniusSongId = null;
-      loadState = 'idle';
       recheckState = 'idle';
       recheckError = null;
       recheckRetryable = false;
@@ -385,76 +352,9 @@ export function createLyricsDoc(opts: {
       statusOverride = null;
     },
 
-    /** Fetch the text when the flags say lyrics exist but none were handed in (or sourced). */
-    ensureLoaded() {
-      const songId = opts.songId();
-      if (opts.source || !fetchable || songId === null) return;
-      if (!hasAny || loadedSynced || loadedPlain || loadState !== 'idle') return;
-      const key = keyOf();
-      const apply = (data: TrackLyricsResponse) => {
-        loadedSynced = data.synced ?? undefined;
-        loadedPlain = data.plain ?? undefined;
-        applyLyricsMeta(data);
-      };
-      // A remembered answer stands in only when it has words to show; one without leaves the load
-      // (and its failure, with a Retry) visible rather than a blank page.
-      const syncApi = injectedApi ?? cachedRealApi;
-      const remembered = syncApi?.lastFetchedTrackLyrics?.(songId);
-      let last = remembered?.synced || remembered?.plain ? remembered : undefined;
-      if (last) apply(last);
-      else loadState = 'loading';
-      const editsBefore = edits;
-      const ticket = ++loads;
-      // Dropped when the song changed, a check wrote newer lyrics, or a newer load started, while
-      // it was in flight.
-      const stillWanted = () => syncedForKey === key && edits === editsBefore && loads === ticket;
-      const runFetch = (api: LyricsDocApi) => {
-        if (!stillWanted()) return;
-        if (!last) {
-          const loadedRemembered = api.lastFetchedTrackLyrics?.(songId);
-          if (loadedRemembered?.synced || loadedRemembered?.plain) {
-            last = loadedRemembered;
-            apply(last);
-          }
-        }
-        void api
-          .fetchTrackLyrics(songId)
-          .then((data) => {
-            if (!stillWanted()) return;
-            apply(data);
-            loadState = 'idle';
-          })
-          .catch((err: unknown) => {
-            if (!stillWanted()) return;
-            // A remembered answer covers a network blip, never a refusal (gone, or access revoked).
-            if (last && !isRefusal(err)) return;
-            loadedSynced = undefined;
-            loadedPlain = undefined;
-            // Nor does anything a remembered answer said about those lyrics (source, timing verdict).
-            applyLyricsMeta({});
-            loadState = 'error';
-          });
-      };
-      if (syncApi) {
-        runFetch(syncApi);
-      } else {
-        void loadRealApi()
-          .then(runFetch)
-          .catch(() => {
-            if (!stillWanted()) return;
-            if (last) return;
-            loadedSynced = undefined;
-            loadedPlain = undefined;
-            applyLyricsMeta({});
-            loadState = 'error';
-          });
-      }
-    },
-
-    /** After a failed load: the source asks again, or back to idle so `ensureLoaded` does. */
+    /** After a failed load: the source asks again. */
     retry() {
       if (source) source.retry();
-      else if (loadState === 'error') loadState = 'idle';
     },
 
     async recheck(): Promise<RecheckLyricsOutcome> {
@@ -479,8 +379,6 @@ export function createLyricsDoc(opts: {
         const lyrics = await api.fetchTrackLyrics(songId);
         if (syncedForKey !== key || rechecks !== ticket) return { status: 'skipped' };
         detach();
-        edits += 1;
-        loadState = 'idle';
         loadedSynced = lyrics.synced ?? undefined;
         loadedPlain = lyrics.plain ?? undefined;
         applyLyricsMeta(lyrics);
@@ -519,8 +417,6 @@ export function createLyricsDoc(opts: {
           // Every timestamp moved, so the text on screen is stale — pull the repaired LRC.
           const lyrics = await api.fetchTrackLyrics(songId);
           if (syncedForKey !== key) return;
-          edits += 1;
-          loadState = 'idle';
           loadedSynced = lyrics.synced ?? undefined;
           loadedPlain = lyrics.plain ?? undefined;
           const shift = Math.round((result.lyricsSyncOffsetMs ?? 0) / 1000);

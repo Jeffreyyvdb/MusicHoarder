@@ -345,14 +345,7 @@ public class TrackEditEndpointsTests
         var writer = CreateCoverWriter(fs);
 
         await using var db = CreateDbContext();
-        var song = MakeSong(
-            sourcePath: "/source/01 Track.flac",
-            destinationPath: $"{destDir}/01 Track.flac",
-            fileName: "01 Track.flac",
-            status: EnrichmentStatus.Matched,
-            buildStatus: LibraryBuildStatus.Done);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
+        var song = await SeedBuiltTrack(db, destDir);
 
         var httpRequest = CreateMultipartFileRequest("art.webp", WebpBytes, "image/webp");
         var result = await SongsEndpoints.UploadSongCover(song.Id, httpRequest, db, writer, fs, default);
@@ -374,14 +367,7 @@ public class TrackEditEndpointsTests
         var writer = CreateCoverWriter(fs);
 
         await using var db = CreateDbContext();
-        var song = MakeSong(
-            sourcePath: "/source/01 Track.flac",
-            destinationPath: $"{destDir}/01 Track.flac",
-            fileName: "01 Track.flac",
-            status: EnrichmentStatus.Matched,
-            buildStatus: LibraryBuildStatus.Done);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
+        var song = await SeedBuiltTrack(db, destDir);
 
         var badBytes = "<html>not an image</html>"u8.ToArray();
         var httpRequest = CreateMultipartFileRequest("evil.jpg", badBytes, "image/jpeg");
@@ -404,14 +390,7 @@ public class TrackEditEndpointsTests
         var writer = CreateCoverWriter(fs);
 
         await using var db = CreateDbContext();
-        var song = MakeSong(
-            sourcePath: "/source/01 Track.flac",
-            destinationPath: $"{destDir}/01 Track.flac",
-            fileName: "01 Track.flac",
-            status: EnrichmentStatus.Matched,
-            buildStatus: LibraryBuildStatus.Done);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
+        var song = await SeedBuiltTrack(db, destDir);
 
         var oversized = new byte[SongsEndpoints.MaxCoverUploadBytes + 1];
         PngBytes.CopyTo(oversized, 0);
@@ -422,6 +401,19 @@ public class TrackEditEndpointsTests
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, status.StatusCode);
         Assert.Equal(JpegBytes, fs.File.ReadAllBytes($"{destDir}/cover.jpg"));
         Assert.False(fs.File.Exists($"{destDir}/cover.png"));
+    }
+
+    private static async Task<SongMetadata> SeedBuiltTrack(MusicHoarderDbContext db, string destDir)
+    {
+        var song = MakeSong(
+            sourcePath: "/source/01 Track.flac",
+            destinationPath: $"{destDir}/01 Track.flac",
+            fileName: "01 Track.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        return song;
     }
 
     private static SongMetadata MakeSong(
@@ -454,7 +446,7 @@ public class TrackEditEndpointsTests
 
         if (withRebuildInterceptor)
         {
-            var opts = new TestOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 AutoStartPipeline = true,
             });
@@ -469,7 +461,7 @@ public class TrackEditEndpointsTests
         ICoverResolutionCache? cache = null,
         ICoverThumbnailService? thumbs = null)
     {
-        var resolver = new CoverArtResolver(fs, new NoopEmbeddedPictureReader());
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader());
         return new AlbumCoverWriter(
             fs,
             resolver,
@@ -494,22 +486,9 @@ public class TrackEditEndpointsTests
         return ctx.Request;
     }
 
-    private sealed class NoopEmbeddedPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string audioFilePath) => null;
-    }
-
-    private sealed class TestOptionsMonitor<T>(T currentValue) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => currentValue;
-        public T Get(string? name) => currentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
     private sealed class RecordingCoverResolutionCache : ICoverResolutionCache
     {
         public List<string> InvalidatedPaths { get; } = [];
-        public TimeSpan StatInterval => TimeSpan.FromMinutes(1);
         public bool TryGet(int songId, out CoverResolutionEntry? entry) { entry = null; return false; }
         public void Store(int songId, CoverResolutionEntry entry) { }
         public void NoteStat(int songId, DateTime nowUtc) { }

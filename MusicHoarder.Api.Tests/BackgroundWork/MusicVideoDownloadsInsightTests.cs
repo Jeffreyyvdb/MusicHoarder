@@ -4,15 +4,13 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Storage;
 using MusicHoarder.Api.Tests.Auth;
 using static MusicHoarder.Api.Tests.BackgroundWork.MusicVideoTestData;
+using static MusicHoarder.Api.Tests.BackgroundWork.BackgroundWorkTestData;
 
 namespace MusicHoarder.Api.Tests.BackgroundWork;
 
 public class MusicVideoDownloadsInsightTests
 {
     private const long Gb = 1024L * 1024 * 1024;
-
-    private static SongMetadata Add(MusicHoarderDbContext db, int n, Action<SongMetadata>? configure = null)
-        => BackgroundWorkTestData.AddSong(db, n, configure);
 
     private static StorageUsageSnapshot SnapshotWithVideos(long bytes, DateTime at) => new(
         at, 0, 0, [], [], [new StorageBucket(CategoryKeys.Videos, bytes, 12)], [],

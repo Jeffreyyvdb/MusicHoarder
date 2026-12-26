@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Spotify;
 using System.Reflection;
 using System.Text;
 using Fido2NetLib;
@@ -40,7 +41,7 @@ public class WebAuthnChallengeSingleUseTests
         using var fixture = new Fixture();
         var cookie = await fixture.BeginAsync();
 
-        ((MemoryCache)fixture.Cache).Compact(1.0); // drop every cached entry, as expiry would
+        fixture.Clock.Advance(TimeSpan.FromMinutes(6));
 
         Assert.Equal(400, await fixture.CompleteAsync(cookie));
         Assert.Equal(0, fixture.Service.CompleteCalls);
@@ -135,13 +136,14 @@ public class WebAuthnChallengeSingleUseTests
 
         public FakeWebAuthn Service { get; } = new();
         public IMemoryCache Cache { get; }
+        public ManualSystemClock Clock { get; } = new();
 
         public Fixture(string publicBaseUrl = "")
         {
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.ConfigureKestrel(k => k.Listen(System.Net.IPAddress.Loopback, 0));
             builder.Logging.ClearProviders();
-            builder.Services.AddMemoryCache();
+            builder.Services.AddMemoryCache(o => o.Clock = Clock);
             builder.Services.AddDataProtection();
             builder.Services.Configure<FrontendOptions>(o => o.PublicBaseUrl = publicBaseUrl);
             builder.Services.AddSingleton<IWebAuthnService>(Service);

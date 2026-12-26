@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
 using MusicHoarder.Api.Options;
@@ -199,12 +198,9 @@ public class MusicBrainzWebEnrichmentProviderTests
             return Task.FromResult(ByIsrc?.Invoke(isrc));
         }
 
-        public string? LastSearchAlbum { get; private set; }
-
         public Task<IReadOnlyList<MusicBrainzRecording>> SearchAsync(string artist, string title, int limit, string? album = null, CancellationToken ct = default)
         {
             SearchCalls++;
-            LastSearchAlbum = album;
             return Task.FromResult(Search?.Invoke(artist, title) ?? []);
         }
 

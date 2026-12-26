@@ -16,19 +16,9 @@ class FakeAudioElement extends EventTarget {
   readyState = 0;
   paused = true;
   error: { code: number } | null = null;
-  attributes = new Map<string, string>();
   canPlayTypeImpl: (mediaType: string) => string = () => 'probably';
-  playCount = 0;
-  pauseCount = 0;
-  loadCount = 0;
-  airPlayPickerCalls = 0;
-
-  setAttribute(name: string, value: string) {
-    this.attributes.set(name, value);
-  }
 
   removeAttribute(name: string) {
-    this.attributes.delete(name);
     if (name === 'src') this.src = '';
   }
 
@@ -37,25 +27,18 @@ class FakeAudioElement extends EventTarget {
   }
 
   load() {
-    this.loadCount += 1;
     this.dispatchEvent(new Event('loadstart'));
   }
 
   play(): Promise<void> {
-    this.playCount += 1;
     this.paused = false;
     this.dispatchEvent(new Event('playing'));
     return Promise.resolve();
   }
 
   pause() {
-    this.pauseCount += 1;
     this.paused = true;
     this.dispatchEvent(new Event('pause'));
-  }
-
-  webkitShowPlaybackTargetPicker() {
-    this.airPlayPickerCalls += 1;
   }
 
   emitMetadata(duration = 180) {
@@ -143,7 +126,6 @@ describe('createShareAudioController', () => {
     // Ended auto-advances to track 2.
     audio.emitEnded();
     expect(controller.currentSong?.id).toBe(2);
-    expect(controller.queueIndex).toBe(1);
 
     // Past 3s: previous restarts track 2 instead of stepping back.
     audio.emitMetadata(180);
@@ -213,9 +195,10 @@ describe('createShareAudioController', () => {
     });
     void controller.playTrack(makeTrack(1), [makeTrack(1)]);
     expect(controller.isPlaying).toBe(false);
+    const pause = vi.spyOn(audio, 'pause');
 
     controller.togglePlay();
-    expect(audio.pauseCount).toBeGreaterThan(0);
+    expect(pause).toHaveBeenCalled();
     expect(controller.playbackStatus).toBe('paused');
     controller.destroy();
   });

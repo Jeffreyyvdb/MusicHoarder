@@ -55,21 +55,6 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
     get library() {
       return { songs: downloadedSongs };
     },
-    get downloadedCollectionIds(): ReadonlySet<string> {
-      return new Set();
-    },
-    get downloadedSongIds(): ReadonlySet<number> {
-      return new Set(downloadedSongs.keys());
-    },
-    get readyPickedSongIds(): readonly number[] {
-      return [];
-    },
-    get hasReady(): boolean {
-      return false;
-    },
-    get waitsForWifi(): boolean {
-      return false;
-    },
     forget: () => forgetDownloadsMock()
   }
 }));
@@ -78,16 +63,6 @@ import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
 import { accountActions } from './account-actions.svelte.ts';
 import { APP_HOME } from '#lib/app-home.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 describe('accountActions', () => {
   let assignMock: ReturnType<typeof vi.fn>;
@@ -120,7 +95,7 @@ describe('accountActions', () => {
   });
 
   it('enforces a single-flight lock across switch and sign-out calls', async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     const fetchMock = vi.fn(() => pending.promise);
     vi.stubGlobal('fetch', fetchMock);
 
@@ -247,7 +222,7 @@ describe('accountActions', () => {
 
   it('clears cached accounts only after server confirms sign-out and before navigating to /login', async () => {
     const order: string[] = [];
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     vi.stubGlobal(
       'fetch',
       vi.fn(() => {

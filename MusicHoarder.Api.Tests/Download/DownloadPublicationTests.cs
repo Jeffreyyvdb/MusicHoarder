@@ -328,16 +328,7 @@ public sealed class DownloadPublicationTests : IDisposable
             DownloadProvider = "fake",
             StorageMode = mode,
         });
-        return new WishlistDownloadProcessor(
-            [provider],
-            new DownloadProgressTracker(),
-            new FakeMusicVideoDownloader(),
-            new MusicVideoChannel(),
-            new FakeDownloadArtworkEmbedder(),
-            new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
-            TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+        return TestWishlistDownloadProcessor.Create(options, [provider]);
     }
 
     private MusicHoarderDbContext NewContext(params IInterceptor[] interceptors)

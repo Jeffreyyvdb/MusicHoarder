@@ -46,15 +46,15 @@ public class NavidromeLikeReconcilerPostgresTests
             switchedBaseOnlyId = switchedBaseOnly.Id;
         }
 
-        var client = new SimpleFakeClient
+        var client = new NavidromeLikeReconcilerTests.FakeClient
         {
             All =
             [
-                new NavidromeSong("nav-pull-like", "Pull Like", "Artist", null, "pull-like.flac", null, 200, null),
-                new NavidromeSong("nav-pull-unlike", "Pull Unlike", "Artist", null, "pull-unlike.flac", null, 200, null),
-                new NavidromeSong("nav-push-star", "Push Star", "Artist", null, "push-star.flac", null, 200, null),
-                new NavidromeSong("nav-push-unstar", "Push Unstar", "Artist", null, "push-unstar.flac", null, 200, null),
-                new NavidromeSong("nav-switched", "Switched", "Artist", null, "switched.flac", null, 200, null),
+                new NavidromeSong("nav-pull-like", "Pull Like", "Artist", "pull-like.flac", null, 200),
+                new NavidromeSong("nav-pull-unlike", "Pull Unlike", "Artist", "pull-unlike.flac", null, 200),
+                new NavidromeSong("nav-push-star", "Push Star", "Artist", "push-star.flac", null, 200),
+                new NavidromeSong("nav-push-unstar", "Push Unstar", "Artist", "push-unstar.flac", null, 200),
+                new NavidromeSong("nav-switched", "Switched", "Artist", "switched.flac", null, 200),
             ],
             Starred = { "nav-pull-like", "nav-push-unstar" },
         };
@@ -113,12 +113,12 @@ public class NavidromeLikeReconcilerPostgresTests
             songId = song.Id;
         }
 
-        var client = new SimpleFakeClient
+        var client = new NavidromeLikeReconcilerTests.FakeClient
         {
             All =
             [
-                new NavidromeSong("nav-copy-1", "Title", "Artist", null, "push-one.flac", null, 200, null),
-                new NavidromeSong("nav-copy-2", "Title", "Artist", null, "push-one.flac", null, 200, null),
+                new NavidromeSong("nav-copy-1", "Title", "Artist", "push-one.flac", null, 200),
+                new NavidromeSong("nav-copy-2", "Title", "Artist", "push-one.flac", null, 200),
             ],
         };
 
@@ -151,8 +151,8 @@ public class NavidromeLikeReconcilerPostgresTests
         var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
         return new NavidromeLikeReconciler(
             db, client, new OwnerLookupService(),
-            new StaticMonitor<NavidromeOptions>(nav),
-            new StaticMonitor<MusicEnricherOptions>(enricher),
+            new MutableOptionsMonitor<NavidromeOptions>(nav),
+            new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);
     }
 
@@ -174,33 +174,4 @@ public class NavidromeLikeReconcilerPostgresTests
         LikeLastSyncedTarget = mergeTarget,
         LibraryBuildStatus = LibraryBuildStatus.Done,
     };
-
-    private sealed class SimpleFakeClient : INavidromeClient
-    {
-        public List<NavidromeSong> All { get; init; } = [];
-        public HashSet<string> Starred { get; init; } = [];
-        public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<NavidromeSong>>(All.Where(s => Starred.Contains(s.Id)).ToList());
-        public Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<NavidromeSong>>(All);
-        public Task StarAsync(string songId, CancellationToken ct) { Starred.Add(songId); return Task.CompletedTask; }
-        public Task UnstarAsync(string songId, CancellationToken ct) { Starred.Remove(songId); return Task.CompletedTask; }
-        public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct)
-        {
-            foreach (var id in songIds) Starred.Add(id);
-            return Task.CompletedTask;
-        }
-        public Task UnstarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct)
-        {
-            foreach (var id in songIds) Starred.Remove(id);
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 }

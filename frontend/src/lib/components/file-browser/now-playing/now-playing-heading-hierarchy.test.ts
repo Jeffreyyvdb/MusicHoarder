@@ -1,4 +1,4 @@
-import { createRawSnippet, type Snippet } from 'svelte';
+import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -14,16 +14,11 @@ const emptySnippet = createRawSnippet(() => ({
   render: () => '<div></div>'
 }));
 
-const queueModeContent = createRawSnippet(() => ({
-  render: () => '<div><h2>Album Title</h2><h3>Up next</h3></div>'
-}));
-
 function renderLayout(
   overrides: {
     wide?: boolean;
     stage?: 'lyrics' | 'video' | 'queue' | null;
     condensedTitleTag?: 'h1' | 'h2';
-    modeContent?: Snippet;
   } = {}
 ) {
   return render(NowPlayingLayout, {
@@ -42,7 +37,7 @@ function renderLayout(
       titleBlock: h1TitleBlock,
       transport: emptySnippet,
       bottomRow: emptySnippet,
-      modeContent: overrides.modeContent ?? emptySnippet
+      modeContent: emptySnippet
     }
   }).body;
 }
@@ -53,8 +48,7 @@ describe('NowPlayingLayout condensedTitleTag heading hierarchy', () => {
       const body = renderLayout({
         wide: false,
         stage,
-        condensedTitleTag: 'h1',
-        modeContent: stage === 'queue' ? queueModeContent : emptySnippet
+        condensedTitleTag: 'h1'
       });
 
       const h1Matches = body.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/g) ?? [];
@@ -70,11 +64,6 @@ describe('NowPlayingLayout condensedTitleTag heading hierarchy', () => {
       for (const button of buttons) {
         expect(button).not.toMatch(/<h[1-6]\b/);
       }
-
-      if (stage === 'queue') {
-        expect(body).toContain('<h2>Album Title</h2>');
-        expect(body).toContain('<h3>Up next</h3>');
-      }
     }
   });
 
@@ -89,8 +78,7 @@ describe('NowPlayingLayout condensedTitleTag heading hierarchy', () => {
     const wideBody = renderLayout({
       wide: true,
       stage: 'queue',
-      condensedTitleTag: 'h1',
-      modeContent: queueModeContent
+      condensedTitleTag: 'h1'
     });
     expect(wideBody.match(/<h1\b/g) ?? []).toHaveLength(1);
   });

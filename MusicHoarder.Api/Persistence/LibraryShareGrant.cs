@@ -17,7 +17,7 @@ public enum ShareGrantScope
 /// grantee's session is the capability, and the ordinary song endpoints (through
 /// <c>ILibraryScopeResolver</c>) resolve the caller's grants and re-scope every song read to the grant's own <see cref="OwnerUserId"/>
 /// plus membership, mirroring the anonymous-share pattern. Membership keys use the exact same
-/// derivation as <c>SharesEndpoints.LoadSongsInScopeAsync</c>: lowercased
+/// derivation as <see cref="Endpoints.SharesEndpoints.WhereInAlbumShare"/>: lowercased
 /// <c>(AlbumArtist ?? Artist, Album)</c>, deliberately not year (per-track enrichment can leave
 /// one album's tracks with inconsistent years). Revoking sets
 /// <see cref="RevokedAtUtc"/>; the friend's view updates on their next fetch.
@@ -52,6 +52,4 @@ public class LibraryShareGrant
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime? RevokedAtUtc { get; set; }
-
-    public bool IsActive => RevokedAtUtc is null;
 }

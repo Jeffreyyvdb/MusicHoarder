@@ -10,6 +10,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Spotify;
 
@@ -400,9 +401,8 @@ public class SpotifyLikeMirrorSafetyTests
 
         public Task ImportLikedSongsAsync(bool autoLike)
         {
-            var enqueuer = new NoEnqueuer();
             var comparison = new SpotifyLibraryComparisonService(
-                _api, _scopes, _owner, enqueuer, enqueuer,
+                _api, _scopes, _owner, new RecordingNavidromeEnqueuer(), new RecordingTrackSyncEnqueuer(),
                 Microsoft.Extensions.Options.Options.Create(new SpotifyOptions { AutoLikeMatchedSongs = autoLike }),
                 NullLogger<SpotifyLibraryComparisonService>.Instance);
             return comparison.SyncLikedSongsMatchesAsync();
@@ -491,10 +491,5 @@ public class SpotifyLikeMirrorSafetyTests
                 _services.Dispose();
             base.Dispose(disposing);
         }
-    }
-
-    private sealed class NoEnqueuer : ITrackSyncEnqueuer, INavidromeLikeEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
     }
 }

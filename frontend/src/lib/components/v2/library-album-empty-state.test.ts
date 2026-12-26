@@ -33,14 +33,12 @@ vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
   replaceState: vi.fn()
 }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: mockUrl,
-    data: {
-      user: { id: 'u1', email: 'owner@example.com', role: 'Admin', isAdmin: true, capabilities: [] }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  const page = testPage('/library?album=missing%3A%3Aalbum', { ...ADMIN, capabilities: [] });
+  page.url = mockUrl;
+  return { page };
+});
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: mockSongsState
 }));

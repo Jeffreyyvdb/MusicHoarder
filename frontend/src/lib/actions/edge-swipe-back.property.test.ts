@@ -20,7 +20,6 @@ class FakeElement extends EventTarget {
   getBoundingClientRect() {
     return { width: WIDTH };
   }
-  setAttribute() {}
   remove() {}
 }
 
@@ -34,9 +33,7 @@ beforeEach(() => {
   vi.stubGlobal('getComputedStyle', () => ({ backgroundColor: 'white' }));
   vi.stubGlobal('navigator', { vibrate: vi.fn() });
   vi.stubGlobal('document', {
-    querySelector: () => null,
-    createElement: () => new FakeElement(),
-    body: { appendChild: () => {} }
+    querySelector: () => null
   });
 });
 

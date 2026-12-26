@@ -1,7 +1,7 @@
 namespace MusicHoarder.Api.Artwork;
 
-/// <summary>Raw bytes + reported mime of a picture embedded in an audio file's tags.</summary>
-public sealed record EmbeddedPicture(byte[] Data, string MimeType);
+/// <summary>Raw bytes of a picture embedded in an audio file's tags.</summary>
+public sealed record EmbeddedPicture(byte[] Data);
 
 /// <summary>
 /// Reads embedded artwork from an audio file. Isolated behind an interface because TagLib reads
@@ -43,7 +43,7 @@ public class TagLibEmbeddedPictureReader(ILogger<TagLibEmbeddedPictureReader> lo
                 return null;
             }
 
-            return new EmbeddedPicture(bytes, picture.MimeType ?? string.Empty);
+            return new EmbeddedPicture(bytes);
         }
         catch (Exception ex)
         {

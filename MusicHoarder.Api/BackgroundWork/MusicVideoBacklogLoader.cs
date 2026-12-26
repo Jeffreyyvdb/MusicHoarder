@@ -24,7 +24,6 @@ public sealed record BacklogSong(
     MusicVideoPick? WorkingVideoPick,
     BacklogSet? Set,
     MusicVideoVerdict? Verdict,
-    bool OutOfDate,
     bool Due,
     bool ReRankOnly,
     int Priority);
@@ -131,8 +130,6 @@ public sealed class MusicVideoBacklogLoader(
             videoBySong.TryGetValue(song.Id, out var video);
             MusicVideoPick? working = video is { Status: not MusicVideoStatus.Failed } ? video.Pick : null;
             var inScope = working is null;
-            var outOfDate = set is not null
-                && set.QueryKey != MusicVideoCandidateCache.QueryKeyFor(song.Artist, song.Title, song.DurationMs, song.DurationSeconds);
             var priority = MusicVideoPrefetchScope.PriorityOf(
                 song.OwnerUserId, song.Id, song.SourcePath, song.SpotifyId, song.LikedAtUtc, song.AcquisitionIntent,
                 song.BuildStatus, song.DestinationPath, song.EnrichmentStatus,
@@ -149,7 +146,7 @@ public sealed class MusicVideoBacklogLoader(
                 song.Id, song.AddedAt, inScope, video is not null, working,
                 set is null ? null : new BacklogSet(set.Id, set.SearchedAtUtc, set.NextSearchAtUtc, set.EmptySearches, set.HasError, set.SearchErrored),
                 set is null ? null : verdicts[set.Id],
-                outOfDate, due, reRankOnly, priority));
+                due, reRankOnly, priority));
         }
         return new MusicVideoBacklog(now, opts, oldestFirst);
     }

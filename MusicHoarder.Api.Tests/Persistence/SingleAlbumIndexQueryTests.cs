@@ -1,8 +1,6 @@
-using System.Data.Common;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -15,6 +13,7 @@ using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Tests.Auth;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -170,7 +169,7 @@ public class SingleAlbumIndexQueryTests
 
                 var result = await EnrichmentEndpoints.RebuildAlbum(
                     "Daft Punk", "Discovery", db, ownerCaller, new JobManager(),
-                    new OnlineAvailability(), consolidator, EnrichOpts(enableCanonical: false),
+                    new FakeDirectoryAvailability(), consolidator, EnrichOpts(enableCanonical: false),
                     CancellationToken.None);
 
                 Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
@@ -215,7 +214,6 @@ public class SingleAlbumIndexQueryTests
         await using var pg = await PostgresTestDatabase.CreateAsync();
 
         int[] queenIds;
-        int[] bowieIds;
         await using (var seed = pg.NewContext())
         {
             var queen = new[]
@@ -244,7 +242,6 @@ public class SingleAlbumIndexQueryTests
             await seed.SaveChangesAsync();
             await seed.Database.ExecuteSqlRawAsync("ANALYZE \"Songs\";");
             queenIds = queen.Select(s => s.Id).OrderBy(id => id).ToArray();
-            bowieIds = bowie.Select(s => s.Id).OrderBy(id => id).ToArray();
         }
 
         // RebuildAlbum: only Queen's 3 songs are loaded as tracked entities; Bowie's 4 are never tracked.
@@ -257,7 +254,7 @@ public class SingleAlbumIndexQueryTests
 
             var result = await EnrichmentEndpoints.RebuildAlbum(
                 "Queen", "Greatest Hits", db, ownerCaller, new JobManager(),
-                new OnlineAvailability(), consolidator, EnrichOpts(enableCanonical: false),
+                new FakeDirectoryAvailability(), consolidator, EnrichOpts(enableCanonical: false),
                 CancellationToken.None);
 
             Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
@@ -274,8 +271,6 @@ public class SingleAlbumIndexQueryTests
             // Phase 2: only the 3 matched Queen IDs are materialized as tracked entities.
             var trackedIds = db.ChangeTracker.Entries<SongMetadata>().Select(e => e.Entity.Id).OrderBy(id => id).ToArray();
             Assert.Equal(queenIds, trackedIds);
-            foreach (var bowieId in bowieIds)
-                Assert.DoesNotContain(bowieId, trackedIds);
         }
 
         // AlbumDedupEndpoints.Merge: same two-phase guarantee.
@@ -299,8 +294,6 @@ public class SingleAlbumIndexQueryTests
 
             var trackedIds = db.ChangeTracker.Entries<SongMetadata>().Select(e => e.Entity.Id).OrderBy(id => id).ToArray();
             Assert.Equal(queenIds, trackedIds);
-            foreach (var bowieId in bowieIds)
-                Assert.DoesNotContain(bowieId, trackedIds);
         }
     }
 
@@ -396,7 +389,7 @@ public class SingleAlbumIndexQueryTests
             EnrichOpts(enableCanonical: false), NullLogger<CanonicalAlbumConsolidator>.Instance);
         var mgRebuild = await EnrichmentEndpoints.RebuildAlbum(
             "Marvin Gaye", "United", db, caller, new JobManager(),
-            new OnlineAvailability(), consolidator, EnrichOpts(enableCanonical: false),
+            new FakeDirectoryAvailability(), consolidator, EnrichOpts(enableCanonical: false),
             CancellationToken.None);
         Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(mgRebuild).StatusCode);
         Assert.Equal(LibraryBuildStatus.Pending, mgSolo.LibraryBuildStatus);
@@ -406,7 +399,7 @@ public class SingleAlbumIndexQueryTests
         // Verify RebuildAlbum catches both VA compilation tracks under "Various Artists".
         var vaRebuild = await EnrichmentEndpoints.RebuildAlbum(
             "Various Artists", "Summer Mix", db, caller, new JobManager(),
-            new OnlineAvailability(), consolidator, EnrichOpts(enableCanonical: false),
+            new FakeDirectoryAvailability(), consolidator, EnrichOpts(enableCanonical: false),
             CancellationToken.None);
         Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(vaRebuild).StatusCode);
         Assert.Equal(LibraryBuildStatus.Pending, va1.LibraryBuildStatus);
@@ -518,7 +511,7 @@ public class SingleAlbumIndexQueryTests
     private static async Task AssertUsesNormalizedKeyIndexAsync(
         PostgresTestDatabase pg, CapturedQuery query, long expectedRows)
     {
-        var (nodeTypes, indexNames, actualRows) = await ExplainAsync(pg, query);
+        var (nodeTypes, indexNames, actualRows, _) = await ExplainAsync(pg, query);
         Assert.DoesNotContain("Seq Scan", nodeTypes);
         Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
         Assert.Contains(indexNames, name => name is ReorderedIndexName or NormalizedArtistIndexName);
@@ -528,7 +521,7 @@ public class SingleAlbumIndexQueryTests
     private static async Task AssertUsesReorderedIndexAsync(
         PostgresTestDatabase pg, CapturedQuery query, long expectedRows)
     {
-        var (nodeTypes, indexNames, actualRows) = await ExplainAsync(pg, query);
+        var (nodeTypes, indexNames, actualRows, _) = await ExplainAsync(pg, query);
         Assert.DoesNotContain("Seq Scan", nodeTypes);
         Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
         Assert.Contains(ReorderedIndexName, indexNames);
@@ -538,62 +531,10 @@ public class SingleAlbumIndexQueryTests
     private static async Task AssertNoSeqScanAsync(
         PostgresTestDatabase pg, CapturedQuery query, long expectedRows)
     {
-        var (nodeTypes, _, actualRows) = await ExplainAsync(pg, query);
+        var (nodeTypes, _, actualRows, _) = await ExplainAsync(pg, query);
         Assert.DoesNotContain("Seq Scan", nodeTypes);
         Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
         Assert.Equal(expectedRows, actualRows);
-    }
-
-    private static async Task<(List<string> NodeTypes, List<string> IndexNames, long ActualRows)> ExplainAsync(
-        PostgresTestDatabase pg, CapturedQuery query)
-    {
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        await using var cmd = explainDb.Database.GetDbConnection().CreateCommand();
-        cmd.CommandText = "EXPLAIN (ANALYZE, FORMAT JSON) " + query.Sql;
-        foreach (var (name, value) in query.Parameters)
-        {
-            var p = cmd.CreateParameter();
-            p.ParameterName = name;
-            p.Value = value ?? DBNull.Value;
-            cmd.Parameters.Add(p);
-        }
-
-        var json = (string)(await cmd.ExecuteScalarAsync())!;
-        return ParseExplainPlan(json);
-    }
-
-    private static (List<string> NodeTypes, List<string> IndexNames, long ActualRows) ParseExplainPlan(string explainJson)
-    {
-        var nodeTypes = new List<string>();
-        var indexNames = new List<string>();
-        long actualRows = 0;
-
-        using var doc = JsonDocument.Parse(explainJson);
-        foreach (var root in doc.RootElement.EnumerateArray())
-        {
-            if (root.TryGetProperty("Plan", out var plan))
-            {
-                if (plan.TryGetProperty("Actual Rows", out var rows))
-                    actualRows = rows.GetInt64();
-                Walk(plan, nodeTypes, indexNames);
-            }
-        }
-
-        return (nodeTypes, indexNames, actualRows);
-
-        static void Walk(JsonElement node, List<string> types, List<string> indexes)
-        {
-            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
-                types.Add(t);
-            if (node.TryGetProperty("Index Name", out var idxProp) && idxProp.GetString() is { } idx)
-                indexes.Add(idx);
-            if (node.TryGetProperty("Plans", out var children))
-            {
-                foreach (var child in children.EnumerateArray())
-                    Walk(child, types, indexes);
-            }
-        }
     }
 
     private static bool IsSongsSelect(string sql) =>
@@ -640,38 +581,5 @@ public class SingleAlbumIndexQueryTests
         });
 
     private static IOptionsMonitor<QualityGradingOptions> GradeOpts() =>
-        new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions());
-
-    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
-    private sealed class OnlineAvailability : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current { get; } =
-            new(true, true, "/src", "/dest", DateTime.UtcNow);
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Current);
-    }
-
-    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<CapturedQuery> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            var parameters = new List<(string, object?)>();
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedQuery(command.CommandText, parameters));
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
+        new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions());
 }

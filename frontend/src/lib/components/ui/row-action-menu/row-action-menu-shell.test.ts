@@ -45,14 +45,4 @@ describe('RowActionMenuShell', () => {
     expect(body).toContain('aria-expanded="false"');
     expect(body).not.toContain('Move up');
   });
-
-  it('wires resting trigger keyboard handling (ArrowDown, ArrowUp, Escape) and triggerRef focus handoff to LazyDropdownMenu', () => {
-    const source = readFileSync(resolve(import.meta.dirname, 'RowActionMenuShell.svelte'), 'utf8');
-
-    expect(source).toContain('handleMenuTriggerKeyDown');
-    expect(source).toContain('isElementFocused(restingTriggerEl)');
-    expect(source).toContain('bind:triggerRef={dropdownTriggerRef}');
-    expect(source).toContain('{initialFocusTarget}');
-    expect(source).toContain('focusElement(dropdownTriggerRef)');
-  });
 });

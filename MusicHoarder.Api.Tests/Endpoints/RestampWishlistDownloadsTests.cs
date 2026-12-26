@@ -22,7 +22,7 @@ public class RestampWishlistDownloadsTests : IDisposable
     [Fact]
     public async Task Restamp_FixesPoisonedSongIdentityFileAndDb_AndRequeues()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var file = CopyFixtureToTemp("silence.mp3");
         using (var seed = TagLib.File.Create(file))
         {
@@ -44,20 +44,7 @@ public class RestampWishlistDownloadsTests : IDisposable
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            SpotifyTrackId = "track-1",
-            Artist = "¥$",
-            Title = "PROBLEMATIC",
-            Album = "VULTURES 1",
-            Isrc = "USUG12400001",
-            DurationMs = 200_000,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = song.Id,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedItem(song.Id, "¥$", "PROBLEMATIC", "VULTURES 1", "USUG12400001"));
         await db.SaveChangesAsync();
 
         var enqueued = new List<int>();
@@ -87,25 +74,14 @@ public class RestampWishlistDownloadsTests : IDisposable
     [Fact]
     public async Task Restamp_MissingFile_StillFixesDbRowAndRequeues()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = NewSong("/data/downloads/gone.opus"); // no such file on disk
         song.Artist = "Channel";
         song.Title = "vid title";
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            SpotifyTrackId = "track-1",
-            Artist = "Amy Macdonald",
-            Title = "This Is the Life",
-            DurationMs = 185_000,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = song.Id,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedItem(song.Id, "Amy Macdonald", "This Is the Life", durationMs: 185_000));
         await db.SaveChangesAsync();
 
         var enqueued = new List<int>();
@@ -125,25 +101,13 @@ public class RestampWishlistDownloadsTests : IDisposable
     {
         // A pasted YouTube video has no album. Left blank it builds into a shared "Unknown Album"
         // folder, so the heal names it after the track — in the file and the DB row alike.
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var file = CopyFixtureToTemp("silence.mp3");
         var song = NewSong(file);
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            SourceUrl = "https://www.youtube.com/watch?v=abc",
-            Artist = "Bedroom Producer",
-            Title = "Untitled Jam",
-            Album = null,
-            DurationMs = 200_000,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = song.Id,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedItem(song.Id, "Bedroom Producer", "Untitled Jam", sourceUrl: "https://www.youtube.com/watch?v=abc"));
         await db.SaveChangesAsync();
 
         await EnrichmentEndpoints.RestampWishlistDownloadsAsync(
@@ -158,24 +122,12 @@ public class RestampWishlistDownloadsTests : IDisposable
     [Fact]
     public async Task Restamp_EmbedsTheItemsCoverArt_IntoArtlessFiles()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = NewSong("/data/downloads/song.opus");
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            SpotifyTrackId = "track-1",
-            Artist = "Artist",
-            Title = "Title",
-            AlbumArt = "https://i.scdn.example/cover.jpg",
-            DurationMs = 200_000,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = song.Id,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedItem(song.Id, "Artist", "Title", albumArt: "https://i.scdn.example/cover.jpg"));
         await db.SaveChangesAsync();
 
         var embedder = new FakeDownloadArtworkEmbedder();
@@ -190,24 +142,13 @@ public class RestampWishlistDownloadsTests : IDisposable
     [Fact]
     public async Task Restamp_SkipsManuallyApprovedSongs()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var song = NewSong("/data/downloads/locked.opus");
         song.LockManualApproval(); // owner approved this match; must not be clobbered
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Owner,
-            SpotifyTrackId = "track-1",
-            Artist = "Real Artist",
-            Title = "Real Title",
-            DurationMs = 200_000,
-            Status = WishlistItemStatus.Downloaded,
-            DownloadedSongId = song.Id,
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
+        db.WishlistItems.Add(DownloadedItem(song.Id, "Real Artist", "Real Title"));
         await db.SaveChangesAsync();
 
         var enqueued = new List<int>();
@@ -219,16 +160,27 @@ public class RestampWishlistDownloadsTests : IDisposable
         Assert.Empty(enqueued);
     }
 
-    private static SongMetadata NewSong(string sourcePath) => new()
-    {
-        OwnerUserId = Owner,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
+    private static WishlistItem DownloadedItem(
+        int songId, string artist, string title, string? album = null, string? isrc = null, string? albumArt = null,
+        string? sourceUrl = null, int durationMs = 200_000) => new()
+        {
+            OwnerUserId = Owner,
+            SpotifyTrackId = sourceUrl is null ? "track-1" : null,
+            SourceUrl = sourceUrl,
+            Artist = artist,
+            Title = title,
+            Album = album,
+            Isrc = isrc,
+            AlbumArt = albumArt,
+            DurationMs = durationMs,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSongId = songId,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        };
+
+    private static SongMetadata NewSong(string sourcePath) =>
+        TestSongs.New(sourcePath, owner: Owner);
 
     private string CopyFixtureToTemp(string fixtureName)
     {
@@ -237,14 +189,6 @@ public class RestampWishlistDownloadsTests : IDisposable
         File.Copy(source, dest, overwrite: true);
         tempFiles.Add(dest);
         return dest;
-    }
-
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     public void Dispose()

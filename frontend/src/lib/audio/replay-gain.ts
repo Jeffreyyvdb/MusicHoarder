@@ -28,15 +28,6 @@ export interface GainComputationContext {
   nextAlbum?: string | null;
 }
 
-export interface ComputedTrackGain {
-  /** Linear amplitude multiplier to apply to audio samples (1.0 = unity / 0 dB). */
-  linearGain: number;
-  /** Effective gain in dB after anti-clipping limiting (0 when disabled). */
-  gainDb: number;
-  /** Which source produced the gain. */
-  source: 'disabled' | 'album' | 'track' | 'fallback';
-}
-
 export const DEFAULT_NORMALIZATION_SETTINGS: PlaybackNormalizationSettings = {
   enabled: false,
   mode: 'auto',
@@ -101,9 +92,9 @@ export function computeTrackGain(
   track: LoudnessMetadata | null | undefined,
   context: GainComputationContext,
   settings: PlaybackNormalizationSettings
-): ComputedTrackGain {
+): number {
   if (!settings.enabled || track == null) {
-    return { linearGain: 1, gainDb: 0, source: 'disabled' };
+    return 1;
   }
 
   const effectiveMode = resolveEffectiveMode(settings.mode, track.album, context);
@@ -121,34 +112,27 @@ export function computeTrackGain(
 
   let chosenGainDb: number;
   let chosenPeak: number | null;
-  let source: ComputedTrackGain['source'];
 
   if (effectiveMode === 'album') {
     if (albumGain != null) {
       chosenGainDb = albumGain;
       chosenPeak = albumPeak ?? trackPeak;
-      source = 'album';
     } else if (trackGain != null) {
       chosenGainDb = trackGain;
       chosenPeak = trackPeak;
-      source = 'track';
     } else {
       chosenGainDb = clampPreampDb(settings.untaggedPreampDb);
       chosenPeak = null;
-      source = 'fallback';
     }
   } else if (trackGain != null) {
     chosenGainDb = trackGain;
     chosenPeak = trackPeak;
-    source = 'track';
   } else if (albumGain != null) {
     chosenGainDb = albumGain;
     chosenPeak = albumPeak;
-    source = 'album';
   } else {
     chosenGainDb = clampPreampDb(settings.untaggedPreampDb);
     chosenPeak = null;
-    source = 'fallback';
   }
 
   let linear = dbToLinear(chosenGainDb);
@@ -157,12 +141,5 @@ export function computeTrackGain(
     if (linear > maxSafeGain) linear = maxSafeGain;
   }
 
-  linear = Math.max(0, Math.min(MAX_LINEAR_GAIN, linear));
-  const effectiveDb = linear > 0 ? 20 * Math.log10(linear) : -Infinity;
-
-  return {
-    linearGain: linear,
-    gainDb: Number.isFinite(effectiveDb) ? Math.round(effectiveDb * 100) / 100 : -Infinity,
-    source
-  };
+  return Math.max(0, Math.min(MAX_LINEAR_GAIN, linear));
 }

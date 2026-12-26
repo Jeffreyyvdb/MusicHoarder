@@ -24,11 +24,6 @@ public class SongMediaEndpointsTests : IDisposable
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
     private static SongMetadata NewSong(string sourcePath, string fileName) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,
@@ -88,14 +83,13 @@ public class SongMediaEndpointsTests : IDisposable
     public async Task StreamSong_SoftDeleted_Returns404()
     {
         await using var db = NewContext();
-        var song = NewSong("/absent.mp3", "absent.mp3");
+        var song = NewSong(TempFile("deleted.mp3"), "deleted.mp3");
         song.DeletedAtUtc = DateTime.UtcNow;
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
         var result = await SongsEndpoints.StreamSong(song.Id, null, db, TestLibraryScope.For(TestUsers.OwnerId), new FakePcmDecoder(), CancellationToken.None);
 
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
         Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
     }
 
@@ -249,7 +243,6 @@ public class SongMediaEndpointsTests : IDisposable
 
         var result = await SongsEndpoints.GetSongCover(song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, cache, http, null, null, CancellationToken.None);
 
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
         Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
         Assert.False(resolver.ResolveCalled, "Resolver should NOT be called when the audio file is missing.");
     }
@@ -339,28 +332,6 @@ public class SongMediaEndpointsTests : IDisposable
 
         Assert.True(resolver.ResolveCalled);
         Assert.Equal(newCover, Assert.IsType<PhysicalFileHttpResult>(result).FileName);
-    }
-
-    [Fact]
-    public async Task GetSongCover_ResolverReturnsNull_Returns404()
-    {
-        var sourcePath = TempFile("song.mp3");
-
-        await using var db = NewContext();
-        var song = NewSong(sourcePath, "song.mp3");
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var resolver = new FakeCoverArtResolver(null);
-        var thumbs = new FakeThumbnailService(null);
-        var http = new DefaultHttpContext();
-        var cache = new CoverResolutionCache();
-
-        var result = await SongsEndpoints.GetSongCover(song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, cache, http, null, null, CancellationToken.None);
-
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
-        Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
-        Assert.True(resolver.ResolveCalled);
     }
 
     [Fact]

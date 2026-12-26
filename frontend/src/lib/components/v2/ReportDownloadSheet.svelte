@@ -1,7 +1,3 @@
-<script lang="ts" module>
-  export { REPORT_REASONS, reportReasonLabel } from '#lib/report-reasons.ts';
-</script>
-
 <script lang="ts">
   import { Check, Loader2 } from '@lucide/svelte';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';

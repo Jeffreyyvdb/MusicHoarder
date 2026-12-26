@@ -349,9 +349,4 @@ public class SongsListContractTests
         IndexedAtUtc = new DateTime(2025, 3, 1, 9, 0, 0, DateTimeKind.Utc),
         AcquiredAtUtc = new DateTime(2025, 3, 1, 8, 0, 0, DateTimeKind.Utc),
     };
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 }

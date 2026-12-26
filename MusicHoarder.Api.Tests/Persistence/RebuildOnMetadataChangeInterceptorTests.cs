@@ -12,11 +12,7 @@ public class RebuildOnMetadataChangeInterceptorTests
 
     [Theory]
     [InlineData(nameof(SongMetadata.PlainLyrics))]
-    [InlineData(nameof(SongMetadata.SyncedLyrics))]
-    [InlineData(nameof(SongMetadata.Title))]
     [InlineData(nameof(SongMetadata.IsCompilation))]
-    [InlineData(nameof(SongMetadata.Genre))]
-    [InlineData(nameof(SongMetadata.Label))]
     public async Task TagRelevantChangeOnBuiltSong_ResetsBuild(string field)
     {
         await using var db = NewContext(autoStartPipeline: true);
@@ -25,11 +21,7 @@ public class RebuildOnMetadataChangeInterceptorTests
         switch (field)
         {
             case nameof(SongMetadata.PlainLyrics): song.PlainLyrics = "new lyrics"; break;
-            case nameof(SongMetadata.SyncedLyrics): song.SyncedLyrics = "[00:01.00] late line"; break;
-            case nameof(SongMetadata.Title): song.Title = "Renamed Title"; break;
             case nameof(SongMetadata.IsCompilation): song.IsCompilation = true; break;
-            case nameof(SongMetadata.Genre): song.Genre = "Jazz"; break;
-            case nameof(SongMetadata.Label): song.Label = "Blue Note"; break;
         }
         await db.SaveChangesAsync();
 
@@ -127,7 +119,7 @@ public class RebuildOnMetadataChangeInterceptorTests
     private static MusicHoarderDbContext NewContext(bool autoStartPipeline)
     {
         var interceptor = new RebuildOnMetadataChangeInterceptor(
-            new TestOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dest",
@@ -140,12 +132,5 @@ public class RebuildOnMetadataChangeInterceptorTests
             .Options;
 
         return new MusicHoarderDbContext(options);
-    }
-
-    private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue { get; } = value;
-        public T Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 }

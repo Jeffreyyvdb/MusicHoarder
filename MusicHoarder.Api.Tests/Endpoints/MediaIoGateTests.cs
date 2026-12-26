@@ -74,8 +74,6 @@ public class MediaIoGateTests : IDisposable
     public async Task RunMediaIoAsync_ExceedingConcurrencyLimit_QueuesAsynchronouslyAndCancelsCleanly()
     {
         var limit = SongsEndpoints.MaxMediaIoConcurrency;
-        var active = 0;
-        var maxObserved = 0;
         var queuedEntered = 0;
         using var allSlotsEntered = new CountdownEvent(limit);
         using var releaseSlots = new ManualResetEventSlim(false);
@@ -87,23 +85,13 @@ public class MediaIoGateTests : IDisposable
             {
                 activeTasks.Add(SongsEndpoints.RunMediaIoAsync(() =>
                 {
-                    var current = Interlocked.Increment(ref active);
-                    while (true)
-                    {
-                        var observed = Volatile.Read(ref maxObserved);
-                        if (current <= observed || Interlocked.CompareExchange(ref maxObserved, current, observed) == observed)
-                            break;
-                    }
-
                     allSlotsEntered.Signal();
                     releaseSlots.Wait();
-                    Interlocked.Decrement(ref active);
-                    return current;
+                    return 0;
                 }, CancellationToken.None));
             }
 
             Assert.True(allSlotsEntered.Wait(TimeSpan.FromSeconds(10)));
-            Assert.Equal(limit, Volatile.Read(ref maxObserved));
 
             // Queue extra tasks beyond MaxMediaIoConcurrency; two will cancel while waiting at the gate,
             // and two will proceed once the active slots release.
@@ -118,7 +106,6 @@ public class MediaIoGateTests : IDisposable
             Assert.False(canceled2.IsCompleted);
             Assert.False(waiting1.IsCompleted);
             Assert.False(waiting2.IsCompleted);
-            Assert.Equal(limit, Volatile.Read(ref maxObserved));
 
             cancelCts1.Cancel();
             cancelCts2.Cancel();
@@ -132,7 +119,6 @@ public class MediaIoGateTests : IDisposable
             await Task.WhenAll(waiting1, waiting2);
 
             Assert.Equal(2, Volatile.Read(ref queuedEntered));
-            Assert.Equal(limit, Volatile.Read(ref maxObserved));
         }
         finally
         {

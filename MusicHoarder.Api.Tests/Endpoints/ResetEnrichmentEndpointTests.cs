@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Contracts;
 using MusicHoarder.Api.Endpoints;
@@ -25,7 +26,7 @@ public class ResetEnrichmentEndpointTests
         var dbName = Guid.NewGuid().ToString("N");
         int songId;
 
-        await using (var seed = CreateDb(dbName))
+        await using (var seed = NewContext(dbName))
         {
             var song = NewSong(EnrichmentStatus.Matched);
             seed.Songs.Add(song);
@@ -38,14 +39,14 @@ public class ResetEnrichmentEndpointTests
 
         // A fresh context is the point: with the seeding context EF's relationship fix-up would
         // populate ProviderAttempts for free and hide the missing Include.
-        var (channel, _, _) = NewChannel();
-        await using (var db = CreateDb(dbName))
+        var channel = NewChannel();
+        await using (var db = NewContext(dbName))
         {
             var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
-            Assert.IsNotType<Microsoft.AspNetCore.Http.HttpResults.NotFound>(result);
+            Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
         }
 
-        await using (var verify = CreateDb(dbName))
+        await using (var verify = NewContext(dbName))
         {
             Assert.Empty(await verify.SongProviderAttempts.Where(a => a.SongId == songId).ToListAsync());
             var song = await verify.Songs.FirstAsync(s => s.Id == songId);
@@ -64,7 +65,7 @@ public class ResetEnrichmentEndpointTests
         var dbName = Guid.NewGuid().ToString("N");
         int songId;
 
-        await using (var seed = CreateDb(dbName))
+        await using (var seed = NewContext(dbName))
         {
             var song = NewSong(EnrichmentStatus.Matched);
             song.LockManualApproval();
@@ -75,11 +76,14 @@ public class ResetEnrichmentEndpointTests
             await seed.SaveChangesAsync();
         }
 
-        var (channel, _, _) = NewChannel();
-        await using (var db = CreateDb(dbName))
-            await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
+        var channel = NewChannel();
+        await using (var db = NewContext(dbName))
+        {
+            var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
+            Assert.Equal(StatusCodes.Status422UnprocessableEntity, ((IStatusCodeHttpResult)result).StatusCode);
+        }
 
-        await using (var verify = CreateDb(dbName))
+        await using (var verify = NewContext(dbName))
         {
             Assert.Single(await verify.SongProviderAttempts.Where(a => a.SongId == songId).ToListAsync());
             Assert.Equal(EnrichmentStatus.Matched, (await verify.Songs.FirstAsync(s => s.Id == songId)).EnrichmentStatus);
@@ -88,12 +92,7 @@ public class ResetEnrichmentEndpointTests
         Assert.Equal(0, channel.InFlight);
     }
 
-    private static (EnrichmentPipelineChannel channel, JobManager jobs, EnrichmentProgressTracker tracker) NewChannel()
-    {
-        var jobs = new JobManager();
-        var tracker = new EnrichmentProgressTracker();
-        return (new EnrichmentPipelineChannel(jobs, tracker), jobs, tracker);
-    }
+    private static EnrichmentPipelineChannel NewChannel() => new(new JobManager(), new EnrichmentProgressTracker());
 
     private static SongProviderAttempt MatchedAttempt(int songId, EnrichmentProvider provider) => new()
     {
@@ -118,12 +117,4 @@ public class ResetEnrichmentEndpointTests
         LibraryBuildStatus = LibraryBuildStatus.Done,
         DestinationPath = "/dest/Saint Levant/2026 - MITSUBISHI/01 - MITSUBISHI.opus",
     };
-
-    private static MusicHoarderDbContext CreateDb(string name)
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name)
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 }

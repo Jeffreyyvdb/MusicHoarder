@@ -1,12 +1,9 @@
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
-using MusicHoarder.Api.BackgroundWork;
-using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Invariants;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -30,8 +27,6 @@ public class DemoReadAccessTests
         "/api/wishlist",
         "/api/wishlist/sources",
     ];
-
-    public static TheoryData<string> DemoReadableRoutes => new(DemoRoutes);
 
     /// <summary>Admin reads: the demo's screens call none of them.</summary>
     public static TheoryData<string> AdminOnlyReads => new()
@@ -75,22 +70,12 @@ public class DemoReadAccessTests
     };
 
     [Theory]
-    [MemberData(nameof(DemoReadableRoutes))]
-    public async Task Demo_may_read_its_own_rows(string route)
-    {
-        var (status, error) = await Invoke(TestCurrentUserAccessor.DemoUser, "GET", route);
-        Assert.False(status == StatusCodes.Status403Forbidden, $"demo got 403 ({error}) on {route}");
-    }
-
-    [Theory]
-    [MemberData(nameof(DemoReadableRoutes))]
     [MemberData(nameof(AdminOnlyReads))]
     public async Task Member_is_still_refused(string route)
     {
         var (status, error) = await Invoke(TestCurrentUserAccessor.FriendUser, "GET", route);
         Assert.Equal(StatusCodes.Status403Forbidden, status);
-        // The wishlist is a member's too, once the admin lets them download.
-        Assert.Equal(route.StartsWith("/api/wishlist", StringComparison.Ordinal) ? "capability_required" : "admin_required", error);
+        Assert.Equal("admin_required", error);
     }
 
     [Theory]
@@ -102,25 +87,17 @@ public class DemoReadAccessTests
         Assert.Equal("admin_required", error);
     }
 
-    [Theory]
-    [MemberData(nameof(DemoReadableRoutes))]
-    public async Task Admin_still_reads(string route)
-    {
-        var (status, _) = await Invoke(TestCurrentUserAccessor.OwnerUser, "GET", route);
-        Assert.NotEqual(StatusCodes.Status403Forbidden, status);
-    }
-
     [Fact]
     public void Only_the_vetted_reads_carry_the_demo_marker()
     {
-        var marked = Endpoints()
-            .Where(e => e.Metadata.GetMetadata<DemoReadable>() is not null)
-            .Select(e => $"{Methods(e)} {Normalize(e.RoutePattern.RawText!)}")
+        var marked = RouteTable.Routes
+            .Where(r => r.Endpoint.Metadata.GetMetadata<DemoReadable>() is not null)
+            .Select(r => $"{string.Join(",", r.Methods)} {r.Pattern}")
             .Order()
             .ToList();
 
         Assert.Equal(
-            DemoRoutes.Select(r => $"GET {Normalize(r)}").Order().ToList(),
+            DemoRoutes.Select(r => $"GET {"/" + r.Trim('/')}").Order().ToList(),
             marked);
     }
 
@@ -131,7 +108,7 @@ public class DemoReadAccessTests
     [InlineData("DELETE")]
     public async Task The_marker_never_admits_a_write(string method)
     {
-        var endpoint = Endpoint("GET", "/api/wishlist");
+        var endpoint = RouteTable.Resolve("GET", "/api/wishlist")!.Endpoint;
         var (status, error) = await RunFilter(TestCurrentUserAccessor.DemoUser, method, endpoint);
         Assert.Equal(StatusCodes.Status403Forbidden, status);
         Assert.Equal("admin_required", error);
@@ -139,65 +116,13 @@ public class DemoReadAccessTests
 
     // --- Helpers -----------------------------------------------------------------------------
 
-    private static string Normalize(string pattern) => pattern.Length > 1 ? pattern.TrimEnd('/') : pattern;
-
-    private static string Methods(RouteEndpoint e) =>
-        string.Join(",", e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []);
-
-    private static List<RouteEndpoint>? _endpoints;
-
-    private static List<RouteEndpoint> Endpoints()
-    {
-        if (_endpoints is not null) return _endpoints;
-        var builder = WebApplication.CreateSlimBuilder();
-        var app = builder.Build();
-        var routes = new TestRouteBuilder(app.Services);
-        routes.MapHistoryEndpoints();
-        routes.MapArtistDedupEndpoints();
-        routes.MapAlbumDedupEndpoints();
-        routes.MapDedupActionsEndpoints();
-        routes.MapSharesEndpoints();
-        routes.MapWishlistEndpoints();
-        routes.MapAlbumQualityEndpoints();
-        routes.MapQualityTrialEndpoints();
-        routes.MapQualityEndpoints();
-        routes.MapCleanEditEndpoints();
-        routes.MapSnapshotsEndpoints();
-        routes.MapPlaylistSyncEndpoints();
-        routes.MapEnrichmentEndpoints();
-        routes.MapInboxCountsEndpoints();
-        routes.MapBackgroundWorkEndpoints();
-        routes.MapInstanceSettingsEndpoints();
-        routes.MapSongsEndpoints();
-        routes.MapAlbumsEndpoints();
-        routes.MapDashboardEndpoints();
-        routes.MapSongReportsEndpoints();
-        return _endpoints = routes.DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
-    }
-
-    private static RouteEndpoint Endpoint(string method, string route) =>
-        Endpoints().SingleOrDefault(e =>
-            Normalize(e.RoutePattern.RawText!) == Normalize(route)
-            && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method))
-        ?? throw new InvalidOperationException($"No {method} {route} in the route table.");
-
     private static async Task<(int? Status, string? Error)> Invoke(CurrentUser caller, string method, string route)
     {
-        var endpoint = Endpoint(method, route);
-        var http = NewContext(caller, method, endpoint);
-        http.Request.RouteValues["id"] = "1";
-        http.Request.QueryString = new QueryString("?path=music");
-        try
-        {
-            await endpoint.RequestDelegate!(http);
-        }
-        catch (Exception)
-        {
-            // The handler ran on dummy services: the filter let the caller through.
-            return (null, null);
-        }
-
-        return (http.Response.StatusCode, ErrorFrom(http));
+        var match = RouteTable.Routes.Single(r =>
+            r.Methods.Contains(method) && r.Pattern == "/" + route.Trim('/'));
+        var outcome = await RouteHarness.EndpointAsync(caller, method, match.SamplePath);
+        if (outcome.Threw) return (null, null);
+        return (outcome.Status, outcome.Error);
     }
 
     private static async Task<(int? Status, string? Error)> RunFilter(CurrentUser caller, string method, Endpoint endpoint)
@@ -222,35 +147,5 @@ public class DemoReadAccessTests
         http.Response.Body = new MemoryStream();
         http.SetEndpoint(endpoint);
         return http;
-    }
-
-    private static string? ErrorFrom(HttpContext http)
-    {
-        var body = (MemoryStream)http.Response.Body;
-        var text = System.Text.Encoding.UTF8.GetString(body.ToArray());
-        if (text.Length == 0) return null;
-        using var doc = System.Text.Json.JsonDocument.Parse(text);
-        return doc.RootElement.TryGetProperty("error", out var e) ? e.GetString() : null;
-    }
-
-    private sealed class TestRouteBuilder(IServiceProvider inner) : IEndpointRouteBuilder
-    {
-        public IServiceProvider ServiceProvider { get; } = new AnyServiceProvider(inner);
-        public ICollection<EndpointDataSource> DataSources { get; } = new List<EndpointDataSource>();
-        public IApplicationBuilder CreateApplicationBuilder() => throw new NotSupportedException();
-    }
-
-    private sealed class AnyServiceProvider(IServiceProvider inner) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(IServiceProviderIsService) ? new AnyServiceIsService() : inner.GetService(serviceType);
-    }
-
-    private sealed class AnyServiceIsService : IServiceProviderIsService
-    {
-        // Classes and interfaces are services; strings, numbers and dates bind from the request.
-        public bool IsService(Type serviceType) =>
-            (serviceType.IsInterface || serviceType.IsClass) && serviceType != typeof(string) && !serviceType.IsArray;
-        public bool IsKeyedService(Type serviceType, object? serviceKey) => true;
     }
 }

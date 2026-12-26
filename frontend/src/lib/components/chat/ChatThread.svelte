@@ -2,7 +2,7 @@
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { barGlass } from '#lib/glass/surfaces.ts';
-  import { tick, untrack } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import { ArrowUp, Loader2, MessageCircle, Reply, X } from '@lucide/svelte';
   import { slide } from 'svelte/transition';
@@ -85,23 +85,13 @@
     if (conversation && tabMemory.titleOf(page.url) !== title) tabMemory.setTitle(page.url, title);
   });
 
-  $effect(() => {
-    const id = conversationId;
-    untrack(() => void openConversation(id));
+  onMount(() => {
+    void openConversation(conversationId);
   });
 
   async function openConversation(id: string) {
-    conversation = null;
-    messages = [];
-    fetchedUpTo = null;
-    hasMore = false;
     loading = true;
-    loadingOlder = false;
-    sending = false;
-    notFound = false;
     error = null;
-    replyTo = null;
-    highlightId = null;
     try {
       const [conv, firstPage] = await Promise.all([
         fetchChatConversation(id),
@@ -208,7 +198,6 @@
     setHasMore: (next) => {
       hasMore = next;
     },
-    isLoadingOlder: () => loadingOlder,
     setLoadingOlder: (next) => {
       loadingOlder = next;
     },
@@ -465,7 +454,6 @@
         detail={error}
         retryLabel="Try again"
         onRetry={() => openConversation(conversationId)}
-        announceChannel="chat-error"
       />
     {:else}
       {#if hasMore}

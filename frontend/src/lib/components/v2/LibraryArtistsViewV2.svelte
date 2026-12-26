@@ -233,7 +233,7 @@
       </div>
     {:else}
       <div class="pb-4 md:px-7 md:py-5">
-        <SkeletonRegion label="Loading artists…" announceChannel="library-artists-loading">
+        <SkeletonRegion label="Loading artists…">
           <LibraryArtistsSkeletonV2 {compact} />
         </SkeletonRegion>
       </div>

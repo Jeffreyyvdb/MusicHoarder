@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.Middleware;
+using MusicHoarder.Api.Tests.Artwork;
 
 namespace MusicHoarder.Api.Tests.Auth;
 
@@ -115,9 +116,9 @@ public class AuthenticationMiddlewareTests
         public void ClearAlts(HttpContext context) { }
     }
 
-    private sealed class FakeAuthService : IAuthService
+    private sealed class FakeAuthService : NoOpAuthService
     {
-        public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct)
+        public override Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct)
         {
             if (sessionId != ActiveSessionId)
                 return Task.FromResult<(Session, User)?>(null);
@@ -139,63 +140,5 @@ public class AuthenticationMiddlewareTests
             };
             return Task.FromResult<(Session, User)?>((session, user));
         }
-
-        public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<(Session, User)>>([]);
-
-        public void InvalidateSession(Guid sessionId) { }
-
-        public void InvalidateUser(Guid userId) { }
-
-        public Task<RequestLinkResult?> RequestLinkAsync(string email, string frontendBaseUrl, string? client, string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<Session?> ConsumeLinkAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<Session?> StartDemoSessionAsync(string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct)
-            => Task.CompletedTask;
-
-        public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<InvitePeekResult?> PeekInviteAsync(string rawToken, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<PairingExchangeResult> ExchangePairingTokenAsync(string rawToken, string? expectedOrigin, string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct)
-            => throw new NotSupportedException();
     }
 }

@@ -63,8 +63,6 @@ const mockPlaylistsState = {
 
 type CapturedMenuProps = {
   groups: RowAction[][];
-  triggerProps?: Record<string, unknown>;
-  onCloseAutoFocus?: (e: Event) => void;
 };
 
 const capturedMenus: CapturedMenuProps[] = [];
@@ -72,30 +70,16 @@ const capturedMenus: CapturedMenuProps[] = [];
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/playlists/42'),
-    data: {
-      user: { id: 'u1', email: 'owner@example.com', role: 'Admin', isAdmin: true, capabilities: [] }
-    }
-  }
-}));
+vi.mock('$app/state', async () => {
+  const { ADMIN, testPage } = await import('#lib/testing/test-page.ts');
+  return { page: testPage('/playlists/42', { ...ADMIN, capabilities: [] }) };
+});
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: mockSongsState
 }));
-vi.mock('#lib/stores/playlists.svelte.ts', () => ({
-  playlistsStore: mockPlaylistsState,
-  playlistSongs: (
-    playlist: Pick<LibraryPlaylist, 'songIds'>,
-    songsById: ReadonlyMap<number, ApiSong>
-  ) => {
-    const out: ApiSong[] = [];
-    for (const songId of playlist.songIds) {
-      const song = songsById.get(songId);
-      if (song) out.push(song);
-    }
-    return out;
-  }
+vi.mock('#lib/stores/playlists.svelte.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/stores/playlists.svelte.ts')>()),
+  playlistsStore: mockPlaylistsState
 }));
 vi.mock('#lib/components/ui/row-action-menu/index.ts', async () => {
   const actual = await vi.importActual<
@@ -109,9 +93,7 @@ vi.mock('#lib/components/ui/row-action-menu/index.ts', async () => {
     ...actual,
     RowActionMenuShell: (renderer: unknown, props: CapturedMenuProps) => {
       capturedMenus.push({
-        groups: props.groups,
-        triggerProps: props.triggerProps,
-        onCloseAutoFocus: props.onCloseAutoFocus
+        groups: props.groups
       });
       return realShell(renderer, props);
     }
@@ -124,7 +106,6 @@ beforeEach(() => {
   capturedMenus.length = 0;
   playlistSortPrefs.init('u1');
   playlistSortPrefs.set(42, { key: 'custom', dir: 'asc' });
-  playlistSortPrefs.set(98, { key: 'custom', dir: 'asc' });
   playlistSortPrefs.set(99, { key: 'custom', dir: 'asc' });
   mockSongsState.songs = [];
   mockSongsState.songsById = new Map();
@@ -209,7 +190,8 @@ describe('PlaylistDetailV2 error state', () => {
     expect(body).toContain('role="alert"');
     expect(body).toContain("Couldn't load playlist");
     expect(body).toContain('Retry');
-    expect(body).toContain('disabled');
+    const retry = body.match(/<button\b[^>]*>(?=(?:(?!<\/button>)[\s\S])*Retry)/)?.[0];
+    expect(retry).toContain('aria-busy="true"');
     expect(body).not.toContain('Loading playlist…');
   });
 
@@ -250,7 +232,8 @@ describe('PlaylistDetailV2 error state', () => {
 
     expect(body).toContain('role="alert"');
     expect(body).toContain('Retry');
-    expect(body).toContain('disabled');
+    const retry = body.match(/<button\b[^>]*>(?=(?:(?!<\/button>)[\s\S])*Retry)/)?.[0];
+    expect(retry).toContain('aria-busy="true"');
   });
 });
 

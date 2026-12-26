@@ -36,7 +36,7 @@ public class MusicVideoCandidateCachePropertyTests
             var cache = new MusicVideoCandidateCache(
                 downloader, new NoProbe(),
                 Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }),
-                new FixedClock(), new MusicVideoOutcomeMemo(), NullLogger<MusicVideoCandidateCache>.Instance);
+                new ManualTimeProvider(Now), new MusicVideoOutcomeMemo(), NullLogger<MusicVideoCandidateCache>.Instance);
 
             int? lastFound = null;
             for (var i = 0; i < searches.Length; i++)
@@ -78,11 +78,6 @@ public class MusicVideoCandidateCachePropertyTests
         DurationSeconds = 200,
     };
 
-    private sealed class FixedClock : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
-    }
-
     private sealed class NoProbe : IMusicVideoProbe
     {
         public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct) =>
@@ -100,20 +95,7 @@ public class MusicVideoCandidateCachePropertyTests
             using (var seed = new MusicHoarderDbContext(dbOptions))
             {
                 seed.Users.Add(new User { Id = WellKnownUsers.OwnerId, Email = "a@example.com", EmailNormalized = "A@EXAMPLE.COM", Role = UserRole.Admin });
-                seed.Songs.Add(new SongMetadata
-                {
-                    Id = 1,
-                    OwnerUserId = WellKnownUsers.OwnerId,
-                    SourcePath = "/src/1.opus",
-                    FileName = "1.opus",
-                    Extension = ".opus",
-                    FileSizeBytes = 1,
-                    LastModifiedUtc = Now,
-                    IndexedAtUtc = Now,
-                    Artist = "Artist",
-                    Title = "Title",
-                    DurationSeconds = 200,
-                });
+                seed.Songs.Add(Song());
                 seed.SaveChanges();
             }
 

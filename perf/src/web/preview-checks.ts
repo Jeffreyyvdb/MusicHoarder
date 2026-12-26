@@ -182,6 +182,16 @@ for (const scheme of ['light', 'dark'] as const) {
     colorScheme: scheme,
     viewport: { width: 1280, height: 900 }
   });
+  await context.addInitScript(() => {
+    // Runs before the page has an <html>, so it watches the document itself.
+    const observer = new MutationObserver(() => {
+      if (!document.body) return;
+      const root = document.documentElement;
+      root.dataset.firstDark = root.classList.contains('dark') ? '1' : '0';
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
   const { page, violations, errors } = await watched(context);
   const heroFiles = new Set<string>();
   page.on('request', (r) => {
@@ -194,7 +204,7 @@ for (const scheme of ['light', 'dark'] as const) {
       ...document.querySelectorAll<HTMLImageElement>('img[src*="/screenshots/hero"]')
     ].find((img) => img.offsetParent !== null);
     return {
-      dark: document.documentElement.classList.contains('dark'),
+      firstDark: document.documentElement.dataset.firstDark ?? null,
       heroFile: hero?.currentSrc.split('/').pop() ?? null,
       fetchpriority: hero?.getAttribute('fetchpriority') ?? null,
       loading: hero?.getAttribute('loading') ?? null
@@ -202,7 +212,7 @@ for (const scheme of ['light', 'dark'] as const) {
   });
   check(
     `[${scheme}] theme class matches the scheme on the first frame`,
-    landing.dark === (scheme === 'dark')
+    landing.firstDark === (scheme === 'dark' ? '1' : '0')
   );
   const heroPattern = scheme === 'dark' ? /^hero-dark/ : /^hero(-\d+)?\.(avif|webp)$/;
   check(
@@ -263,7 +273,7 @@ for (const forcedColors of ['none', 'active'] as const) {
   );
   check(
     `focused button outline, forced colors ${forcedColors}`,
-    focusedSubmit && (forcedColors === 'none' || style !== 'none'),
+    focusedSubmit && style !== 'none',
     `focusedSubmit=${focusedSubmit}, outline-style: ${style}`
   );
   await context.close();

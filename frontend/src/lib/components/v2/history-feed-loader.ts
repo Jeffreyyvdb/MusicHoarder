@@ -4,6 +4,7 @@ import {
   type HistoryFeedResponse,
   type HistorySummary
 } from '#lib/api-client.ts';
+import { isAbortError } from '#lib/utils.ts';
 
 export type HistoryDateWindow = { from?: string; to?: string };
 
@@ -31,10 +32,6 @@ export interface HistoryFeedLoaderDeps {
   onError: (message: string) => void;
   onLoadMoreErrorChange: (message: string | null) => void;
   onAppendPage: (summaries: HistorySummary[], nextCursor: string | null) => void;
-}
-
-function isAbortError(err: unknown): boolean {
-  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
 }
 
 /**
@@ -113,11 +110,10 @@ export function createHistoryFeedLoader(deps: HistoryFeedLoaderDeps) {
       );
       if (seq !== reqSeq || loadMoreInFlight !== controller) return;
       // De-dupe on append. The feed merges ten sources into one timestamp-ordered list, and a
-      // duplicate key in the {#each} below is a white screen, not a cosmetic glitch — this repo has
+      // duplicate key in HistoryV2's keyed {#each} is a white screen, not a cosmetic glitch — this repo has
       // shipped that crash twice.
       const existing = deps.getSummaries();
       const seen = new Set(existing.map((s) => s.id));
-      deps.onLoadMoreErrorChange(null);
       deps.onAppendPage(
         [...existing, ...res.summaries.filter((s) => !seen.has(s.id))],
         res.nextCursor ?? null

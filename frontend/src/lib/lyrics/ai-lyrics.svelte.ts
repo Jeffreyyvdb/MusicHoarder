@@ -54,15 +54,6 @@ export type AiTranslation = {
   at?: string;
 };
 
-/** The lyrics document the big synced viewer should show — AI or LRCLIB, resolved in one place. */
-export type ViewerLyricsDoc = {
-  synced: string | undefined;
-  plain: string | undefined;
-  status: LyricsStatus;
-  hasSynced: boolean;
-  hasPlain: boolean;
-};
-
 /**
  * The server calls this module makes, injectable so the state machine is unit-testable
  * without a network. Production callers omit it and get the real api-client functions.
@@ -181,8 +172,7 @@ function freshState(song: ApiSong | null): SongState {
  * viewer shows, the LRCLIB-vs-AI player default, and the staleness rule that keeps a
  * generated translation aligned with whatever lyrics are on screen.
  *
- * This used to live inline in TrackPanel.svelte, where none of it was reachable from a
- * test. Like `createTrackListView`, it is deliberately component-free: the caller owns
+ * Like `createTrackListView`, it is deliberately component-free: the caller owns
  * the `$effect` that drives `syncToSong()` on song changes, and rendering reads the
  * getters — so the whole decision surface runs under vitest with a stubbed API.
  */
@@ -307,18 +297,6 @@ export function createAiLyrics(opts: {
   // What was fetched, where it was: the library row can be older than the lyrics on screen.
   const hasSynced = $derived(fetched ? Boolean(fetched.synced) : song.hasSyncedLyrics === true);
 
-  // The AI disclosure for whatever the viewer is showing right now. Recomputed locally because the
-  // compare toggle switches sources without a refetch, so the server's value would go stale the
-  // moment the user flips it.
-  const viewerProvenance = $derived(
-    computeLyricsProvenance({
-      showingTranscription: showAiInViewer,
-      alignedToReference: shown.transcription?.alignedToReference === true,
-      hasSyncedLyrics: hasSynced,
-      syncOffsetMs: shown.syncOffsetMs
-    })
-  );
-
   // The compare view shows both versions at once, so each column states its own provenance rather
   // than the viewer default's.
   const lrclibProvenance = $derived<LyricsProvenance>(
@@ -338,35 +316,7 @@ export function createAiLyrics(opts: {
     })
   );
 
-  // The mobile lyrics card / fullscreen overlay present the same source as the big viewer.
-  const expandable = $derived(
-    !confirmedInstrumental &&
-      (showAiInViewer
-        ? Boolean(shown.transcription?.synced || shown.transcription?.plain)
-        : hasLyrics)
-  );
-
-  // Every LyricsPanel showing "the viewer's lyrics" (mobile card, desktop theater, fullscreen
-  // overlay) renders this one resolved document instead of re-deciding AI-vs-LRCLIB inline.
-  const viewerDoc = $derived.by<ViewerLyricsDoc>(() => {
-    if (showAiInViewer) {
-      return {
-        synced: shown.transcription?.synced,
-        plain: shown.transcription?.plain,
-        status: 'Fetched',
-        hasSynced: Boolean(shown.transcription?.synced),
-        hasPlain: Boolean(shown.transcription?.plain)
-      };
-    }
-    return {
-      synced: song.syncedLyrics ?? undefined,
-      plain: song.plainLyrics ?? undefined,
-      status: lyricsStatus,
-      hasSynced: song.hasSyncedLyrics ?? false,
-      hasPlain: song.hasPlainLyrics ?? false
-    };
-  });
-  // {#key} value for those panels: remounts when the shown source (or a fresh transcription's
+  // {#key} value for the panels that show these lyrics: remounts when the shown source (or a fresh transcription's
   // timestamp) changes. Switching the stacked view (original / pronunciation / translation) updates
   // LyricsPanel in place so manual scroll position and follow-mode state are preserved.
   const viewerKey = $derived(showAiInViewer ? `ai-${shown.transcription?.at}` : 'lrclib');
@@ -616,9 +566,6 @@ export function createAiLyrics(opts: {
     get canEnhance() {
       return canEnhance;
     },
-    get hasAiOutput() {
-      return hasAiOutput;
-    },
     get enhanceLabel() {
       return enhanceLabel;
     },
@@ -637,20 +584,11 @@ export function createAiLyrics(opts: {
     get secondaryPlain() {
       return secondaryPlain;
     },
-    get viewerProvenance() {
-      return viewerProvenance;
-    },
     get lrclibProvenance() {
       return lrclibProvenance;
     },
     get aiProvenance() {
       return aiProvenance;
-    },
-    get expandable() {
-      return expandable;
-    },
-    get viewerDoc() {
-      return viewerDoc;
     },
     get viewerKey() {
       return viewerKey;

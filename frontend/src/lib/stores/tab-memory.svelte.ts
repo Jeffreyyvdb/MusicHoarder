@@ -42,14 +42,6 @@ import {
   type TabMemoryState
 } from '#lib/navigation/tab-stacks.ts';
 
-export {
-  reduceTabStacks,
-  decideBack,
-  backTargetFor,
-  normUrl,
-  type TabMemoryState
-} from '#lib/navigation/tab-stacks.ts';
-
 const KEY_PREFIX = 'mh:tab-memory:';
 
 let memory = $state.raw<TabMemoryState>(EMPTY_TAB_MEMORY);
@@ -62,8 +54,6 @@ let loadedFor: string | null | undefined = undefined;
  * for the next, unrelated one.
  */
 let pendingReplace: string | null = null;
-/** markReplace() without a URL: the very next navigation, wherever it goes, is the replace. */
-const NEXT_NAVIGATION = '\0next';
 let pendingTab: { tabId: string; url: string } | null = null;
 
 /**
@@ -153,8 +143,7 @@ function record(nav: { type: string; from: UrlLike; to: UrlLike }, user: NavAudi
 
     const to = urlOf(nav.to);
     const target = to ? normUrl(to) : null;
-    const replace =
-      pendingReplace !== null && (pendingReplace === target || pendingReplace === NEXT_NAVIGATION);
+    const replace = pendingReplace !== null && pendingReplace === target;
     const tabId = pendingTab && pendingTab.url === target ? pendingTab.tabId : null;
     pendingReplace = null;
     pendingTab = null;
@@ -182,12 +171,10 @@ function record(nav: { type: string; from: UrlLike; to: UrlLike }, user: NavAudi
 
 /**
  * Flag the next navigation to `url` as a replace. `replaceUrl` calls this; anything else that
- * navigates with `replace: true` should too, or the stacks will read it as a push. Pass the
- * URL whenever it is known: without one the flag applies to whatever navigation comes next, so a
- * replace that never happens would turn the following push into one.
+ * navigates with `replace: true` should too, or the stacks will read it as a push.
  */
-export function markReplace(url?: string | URL): void {
-  pendingReplace = url === undefined ? NEXT_NAVIGATION : normUrl(url);
+export function markReplace(url: string | URL): void {
+  pendingReplace = normUrl(url);
 }
 
 function clearPending(url: string): void {
@@ -262,7 +249,6 @@ function scrollPageToTop(): void {
 }
 
 function saveScroll(url: ReadonlyURL | string, scrollTop: number): void {
-  if (!Number.isFinite(scrollTop)) return;
   untrack(() => commit(patchEntry(memory, url, { scrollTop: Math.max(0, Math.round(scrollTop)) })));
 }
 

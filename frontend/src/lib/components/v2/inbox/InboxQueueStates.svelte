@@ -8,8 +8,8 @@
   // state that says why the queue is empty. They render inside the queue's scroller, under its nav
   // bar — a phone always keeps Back to the Inbox, whatever the queue is doing.
   type Props =
-    | { state: 'loading'; label: string; rows?: number; compact: boolean }
-    | { state: 'error'; title?: string; message: string; onretry: () => void | Promise<void> }
+    | { state: 'loading'; label: string; compact: boolean }
+    | { state: 'error'; message: string; onretry: () => void | Promise<void> }
     | { state: 'empty'; icon: Component; title: string; children: Snippet };
 
   const props: Props = $props();
@@ -18,7 +18,7 @@
 {#if props.state === 'loading'}
   <div role="status" class="md:p-1.5">
     <span class="sr-only">{props.label}</span>
-    {#each Array(props.rows ?? 6) as _, i (i)}
+    {#each Array(6) as _, i (i)}
       <div
         aria-hidden="true"
         class="flex min-h-[60px] items-center gap-3 pl-4 md:mb-0.5 md:min-h-0 md:gap-2.5 md:py-2 md:pr-2.5 md:pl-2.5"
@@ -34,7 +34,7 @@
 {:else if props.state === 'error'}
   <LoadErrorState
     variant="empty"
-    title={props.title ?? "Couldn't load this queue"}
+    title="Couldn't load this queue"
     detail={props.message}
     onRetry={props.onretry}
     class="py-16"

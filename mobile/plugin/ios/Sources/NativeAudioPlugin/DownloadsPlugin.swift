@@ -335,15 +335,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             return portable
         }
         let songs = snapshot.songs.map { song -> JSValue in
-            var entry: JSObject = [
-                "id": song.id,
-                "title": song.title,
-                "artist": song.artist,
-                "album": song.album,
-                "state": song.state.rawValue,
-                "bytes": Double(song.bytes)
-            ]
-            if let failure = song.failure { entry["failure"] = failure.rawValue }
+            var entry = songEntry(song)
             if !compact {
                 entry["url"] = song.url
                 if let duration = song.duration { entry["duration"] = duration }
@@ -353,12 +345,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             return entry
         }
         let collections = snapshot.collections.map { collection -> JSValue in
-            var entry: JSObject = [
-                "id": collection.id,
-                "title": collection.title,
-                "subtitle": collection.subtitle,
-                "songIds": collection.songIds.map { $0 as JSValue }
-            ]
+            var entry = collectionEntry(collection)
             if let cover = cover(collection.artwork) { entry["cover"] = cover }
             return entry
         }
@@ -375,18 +362,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// Assembles the O(K) delta payload emitted on `"changed"`. Safe to run off `DispatchQueue.main`.
     static func deltaPayload(from delta: DownloadDelta) -> JSObject {
-        let songs = delta.songs.map { song -> JSValue in
-            var entry: JSObject = [
-                "id": song.id,
-                "title": song.title,
-                "artist": song.artist,
-                "album": song.album,
-                "state": song.state.rawValue,
-                "bytes": Double(song.bytes)
-            ]
-            if let failure = song.failure { entry["failure"] = failure.rawValue }
-            return entry
-        }
+        let songs = delta.songs.map { songEntry($0) as JSValue }
         var payload: JSObject = [
             "version": delta.version,
             "baseVersion": delta.baseVersion,
@@ -397,19 +373,34 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             "fullSync": delta.fullSync
         ]
         if let collections = delta.collections {
-            payload["collections"] = collections.map { collection -> JSValue in
-                [
-                    "id": collection.id,
-                    "title": collection.title,
-                    "subtitle": collection.subtitle,
-                    "songIds": collection.songIds.map { $0 as JSValue }
-                ] as JSObject
-            }
+            payload["collections"] = collections.map { collectionEntry($0) as JSValue }
         }
         if delta.coverArrived {
             payload["coverArrived"] = true
         }
         return payload
+    }
+
+    private static func songEntry(_ song: DownloadSong) -> JSObject {
+        var entry: JSObject = [
+            "id": song.id,
+            "title": song.title,
+            "artist": song.artist,
+            "album": song.album,
+            "state": song.state.rawValue,
+            "bytes": Double(song.bytes)
+        ]
+        if let failure = song.failure { entry["failure"] = failure.rawValue }
+        return entry
+    }
+
+    private static func collectionEntry(_ collection: DownloadCollection) -> JSObject {
+        [
+            "id": collection.id,
+            "title": collection.title,
+            "subtitle": collection.subtitle,
+            "songIds": collection.songIds.map { $0 as JSValue }
+        ]
     }
 
     private static func webAddress(_ raw: Any?) -> String? {

@@ -129,7 +129,7 @@ public class InboxCountsEndpointsTests
     public async Task DecisionCounts_counts_active_live_duplicate_clusters_and_latest_ai_flagged_grades()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
 
         var s1 = AddSong(db, 1);
         var s2 = AddSong(db, 2);
@@ -184,7 +184,7 @@ public class InboxCountsEndpointsTests
     public async Task DecisionCounts_excludes_dismissed_ai_flagged_grades()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        await using var db = NewDb(dbName);
+        await using var db = NewContext(dbName);
 
         var s1 = AddSong(db, 1);
         var s2 = AddSong(db, 2);
@@ -209,9 +209,6 @@ public class InboxCountsEndpointsTests
         Assert.Equal(StatusCodes.Status403Forbidden, (await GetDecisionCounts(TestCurrentUserAccessor.FriendUser, dbName)).Status);
         Assert.Equal(StatusCodes.Status401Unauthorized, (await GetDecisionCounts(null, dbName)).Status);
     }
-
-    private static MusicHoarderDbContext NewDb(string name) =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(name).Options);
 
     private static SongMetadata AddSong(MusicHoarderDbContext db, int n, bool deleted = false)
     {
@@ -293,19 +290,8 @@ public class InboxCountsEndpointsTests
         builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
         var app = builder.Build();
         app.MapInboxCountsEndpoints();
-        var endpoint = Assert.Single(
-            ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>(),
-            e => e.RoutePattern.RawText == "/api/inbox/decision-counts");
-        Assert.Equal(["GET"], endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
-
-        using var scope = app.Services.CreateScope();
-        var body = new MemoryStream();
-        var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-        http.Request.Method = HttpMethods.Get;
-        http.Response.Body = body;
-        http.SetEndpoint(endpoint);
-        await endpoint.RequestDelegate!(http);
-        return (http.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+        await using var testApp = new TestApp(app);
+        return await testApp.Send(HttpMethods.Get, "/api/inbox/decision-counts");
     }
 
     /// <summary>Builds a route table without the handlers' services: every class or interface parameter counts as one.</summary>

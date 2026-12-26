@@ -178,45 +178,6 @@ public sealed partial class LyricsTimingCheckService(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-        if (db.Database.IsRelational())
-            return await RunRelationalFreePassAsync(db, ct);
-
-        // Non-relational fallback (in-memory EF Core tests): keep per-song SaveTimingVerdictAsync path.
-        var songs = await db.Songs
-            .IgnoreQueryFilters()
-            .WhereDueForFreeTimingCheck()
-            .OrderByDescending(s => s.Id)
-            .Take(FreePassBatchSize)
-            .ToListAsync(ct);
-
-        if (songs.Count == 0)
-            return false;
-
-        var opts = options.CurrentValue;
-        int judged = 0, suspect = 0;
-        foreach (var song in songs)
-        {
-            var checkedLrc = song.SyncedLyrics;
-            var verdict = LyricsTimingValidator.Check(song);
-            if (!await SaveTimingVerdictAsync(db, song, checkedLrc, verdict, probe: null, opts, ct))
-                continue;
-            judged++;
-            if (verdict.Status == LyricsSyncStatus.Suspect)
-            {
-                suspect++;
-                logger.LogInformation(
-                    "Lyrics timing looks wrong for {Track} (SongId={SongId}): {Issue}",
-                    song.TrackLabel, song.Id, verdict.Issue);
-            }
-        }
-
-        logger.LogInformation(
-            "Lyrics timing free check: judged {Count} song(s), {Suspect} suspect.", judged, suspect);
-        return true;
-    }
-
-    private async Task<bool> RunRelationalFreePassAsync(MusicHoarderDbContext db, CancellationToken ct)
-    {
         // A generous batch: this pass is pure arithmetic over text we already hold.
         // Project only the columns needed for LyricsTimingValidator.Check and suspect logging.
         var candidates = await db.Songs
@@ -710,7 +671,7 @@ public sealed partial class LyricsTimingCheckService(
     /// since <paramref name="checkedLrc"/> was read: the verdict, and any offset the probe would apply, is about
     /// the lines that were checked, and a shift applied to newer lines would move them by an offset nobody
     /// measured for them. Nor is it saved on a song deleted meanwhile. Returns whether it was saved. Every
-    /// timing verdict is saved here: the free pass, the probe sweep and the "verify timing" button.
+    /// timing verdict is saved here: the probe sweep and the "verify timing" button.
     ///
     /// The free checks' verdict never replaces one a probe heard on the same lines, whatever it says: a Plausible
     /// says less than what the audio showed, and a Suspect or Unverifiable from arithmetic alone would undo a
@@ -745,17 +706,9 @@ public sealed partial class LyricsTimingCheckService(
     {
         if (result.Status == LyricsSyncStatus.Corrected)
         {
-            var shifted = LyricsTimingValidator.ShiftLrc(song.SyncedLyrics, result.OffsetSeconds);
-            if (shifted is not null)
-            {
-                song.ApplyLyricsSyncOffset(
-                    shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence, LyricsTimingProbe.ShiftVersion);
-                return;
-            }
-
-            // Nothing to shift after all — record it honestly rather than claiming a repair.
-            song.ApplyLyricsSyncVerdict(
-                LyricsSyncStatus.Unverifiable, "the lyrics could not be re-timed", result.Confidence);
+            var shifted = LyricsTimingValidator.ShiftLrc(song.SyncedLyrics, result.OffsetSeconds)!;
+            song.ApplyLyricsSyncOffset(
+                shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence, LyricsTimingProbe.ShiftVersion);
             return;
         }
 

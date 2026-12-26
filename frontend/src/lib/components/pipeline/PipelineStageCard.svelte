@@ -1,9 +1,6 @@
 <script lang="ts">
-  // NOTE: this card is consumed by ImportPipelineDrawer.svelte (the in-app live-import drawer).
-  // It stays prop-driven with no browser access. It sits on the drawer's card, so its fill is the
-  // sunken-well token rather than a translucent fill with an opacity modifier; an idle card is no
-  // longer dimmed with opacity (that sank its muted text below 4.5:1) — the tint tile, border and
-  // bar carry "active" instead.
+  // Fill is the sunken-well token; an idle card is not dimmed with opacity (that sank muted
+  // text below 4.5:1) — the tint tile, border and bar carry "active" instead.
   import type { Component } from 'svelte';
   import { Loader2, Pause, Play } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -19,9 +16,7 @@
     count: number;
     total: number;
     perSec: number;
-    /** Renders a Pause/Resume control. Omitted on the landing page, which wraps the whole card
-     *  in a button (a nested button is invalid there). */
-    onTogglePause?: () => void;
+    onTogglePause: () => void;
     /** A pause/resume request is in flight. */
     pauseBusy?: boolean;
   };
@@ -45,7 +40,7 @@
   const rateLabel = $derived(perSec >= 10 ? Math.round(perSec).toString() : perSec.toFixed(1));
   // Pause is offered while the step runs; Resume whenever it is paused, running or not (a paused
   // idle step is one auto-triggers skip).
-  const showControl = $derived(onTogglePause != null && (status === 'Running' || isPaused));
+  const showControl = $derived(status === 'Running' || isPaused);
 
   const PAUSE_LABELS = ['Pause', 'Resume'] as const;
 </script>
@@ -79,7 +74,7 @@
       <span>{Math.round(pct)}%</span>
     {/if}
   </div>
-  {#if isPaused || showControl}
+  {#if showControl}
     <div class="mt-1.5 flex min-h-7 items-center justify-between gap-2">
       {#if isPaused}
         <span class="text-warning-text text-nav-xs inline-flex items-center gap-1 font-semibold">
@@ -88,25 +83,23 @@
       {:else}
         <span></span>
       {/if}
-      {#if showControl}
-        <Button
-          variant="bordered"
-          size="sm"
-          onclick={onTogglePause}
-          busy={pauseBusy}
-          aria-label={isPaused ? `Resume ${label.toLowerCase()}` : `Pause ${label.toLowerCase()}`}
-          class="text-nav-xs rounded-md px-2 aria-disabled:opacity-60"
-        >
-          {#if pauseBusy}
-            <Loader2 class="size-3 animate-spin" />
-          {:else if isPaused}
-            <Play class="size-3" />
-          {:else}
-            <Pause class="size-3" />
-          {/if}
-          <StableLabel labels={PAUSE_LABELS} current={isPaused ? 'Resume' : 'Pause'} />
-        </Button>
-      {/if}
+      <Button
+        variant="bordered"
+        size="sm"
+        onclick={onTogglePause}
+        busy={pauseBusy}
+        aria-label={isPaused ? `Resume ${label.toLowerCase()}` : `Pause ${label.toLowerCase()}`}
+        class="text-nav-xs rounded-md px-2 aria-disabled:opacity-60"
+      >
+        {#if pauseBusy}
+          <Loader2 class="size-3 animate-spin" />
+        {:else if isPaused}
+          <Play class="size-3" />
+        {:else}
+          <Pause class="size-3" />
+        {/if}
+        <StableLabel labels={PAUSE_LABELS} current={isPaused ? 'Resume' : 'Pause'} />
+      </Button>
     </div>
   {/if}
 </div>

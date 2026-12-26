@@ -24,7 +24,7 @@ public sealed class DeezerCatalogService(
     ILogger<DeezerCatalogService> logger) : IDeezerCatalogService
 {
     private const string BaseUrl = "https://api.deezer.com";
-    private static readonly TimeSpan RateLimitDefaultDelay = TimeSpan.FromSeconds(5);
+    internal TimeSpan RateLimitDefaultDelay { get; init; } = TimeSpan.FromSeconds(5);
     private const int MaxRetries = 3;
 
     private static readonly ReconfigurableRateLimiter RateLimiter = new();
@@ -42,7 +42,7 @@ public sealed class DeezerCatalogService(
         if (json is null)
             return null; // a failed request is not remembered as "not found"
         var track = DeezerCatalogJson.ParseTrackDetail(json);
-        CacheTrack(cacheKey, track);
+        CacheFor(cacheKey, track, options.Value.DeezerApiSearchCacheMinutes);
         return track;
     }
 
@@ -96,7 +96,7 @@ public sealed class DeezerCatalogService(
         if (json is null)
             return null; // a failed request is not remembered as "not found"
         var track = DeezerCatalogJson.ParseTrackDetail(json);
-        CacheTrack(cacheKey, track);
+        CacheFor(cacheKey, track, options.Value.DeezerApiSearchCacheMinutes);
         return track;
     }
 
@@ -105,7 +105,9 @@ public sealed class DeezerCatalogService(
         if (string.IsNullOrWhiteSpace(album)) return null;
         var query = $"{artist} {album}".Trim();
         var json = await GetAsync($"{BaseUrl}/search/album?q={Uri.EscapeDataString(query)}&limit=5", ct);
-        return json is null ? null : DeezerCatalogJson.ParseFirstAlbumId(json);
+        if (json is null) return null;
+        var candidates = DeezerCatalogJson.ParseAlbumCandidates(json);
+        return candidates.Count > 0 ? candidates[0].Id : null;
     }
 
     public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default) =>
@@ -273,7 +275,7 @@ public sealed class DeezerCatalogService(
         return playlist;
     }
 
-    public async Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default)
+    public async Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(id)) return new DeezerPlaylistTracksResult([], IsComplete: true);
 
@@ -291,15 +293,6 @@ public sealed class DeezerCatalogService(
             if (ParsePlaylistTracksPage(json) is not var (page, hasNext))
                 return new DeezerPlaylistTracksResult(all, IsComplete: false);
             all.AddRange(page);
-
-            // Honor a caller-supplied cap (the detail browse view only previews a bounded slice) so a
-            // huge editorial playlist can't page thousands of tracks in the request path. A capped fetch
-            // is not "complete".
-            if (maxTracks is { } cap && all.Count >= cap)
-            {
-                if (all.Count > cap) all.RemoveRange(cap, all.Count - cap);
-                return new DeezerPlaylistTracksResult(all, IsComplete: false);
-            }
 
             // Follow paging via the presence of a `next` link; fall back to page-size heuristics so a
             // provider that omits `next` still terminates. Guard against runaway loops.
@@ -339,22 +332,11 @@ public sealed class DeezerCatalogService(
         if (string.IsNullOrEmpty(id)) return null;
 
         var title = el.TryGetProperty("title", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() ?? "" : "";
-        string? description = el.TryGetProperty("description", out var dEl) && dEl.ValueKind == JsonValueKind.String
-            ? dEl.GetString().NullIfBlank()
-            : null;
         var cover = FirstString(el, "picture_xl", "picture_big", "picture_medium", "picture");
         var trackCount = el.TryGetProperty("nb_tracks", out var nbEl) && nbEl.ValueKind == JsonValueKind.Number ? nbEl.GetInt32() : 0;
         string? checksum = el.TryGetProperty("checksum", out var cEl) && cEl.ValueKind == JsonValueKind.String ? cEl.GetString() : null;
 
-        string? creator = null;
-        if (el.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object &&
-            user.TryGetProperty("name", out var un) && un.ValueKind == JsonValueKind.String)
-            creator = un.GetString();
-        else if (el.TryGetProperty("creator", out var cr) && cr.ValueKind == JsonValueKind.Object &&
-            cr.TryGetProperty("name", out var crn) && crn.ValueKind == JsonValueKind.String)
-            creator = crn.GetString();
-
-        return new DeezerPlaylistSummary(id, title, description, cover, trackCount, creator, checksum);
+        return new DeezerPlaylistSummary(id, title, cover, trackCount, checksum);
     }
 
     /// <summary>Null when the body is an error or unreadable, which is not an empty page.</summary>
@@ -423,12 +405,6 @@ public sealed class DeezerCatalogService(
         }
         return null;
     }
-
-    private void CacheTrack(string cacheKey, DeezerCatalogTrack? track) =>
-        cache.Set(cacheKey, track, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, options.Value.DeezerApiSearchCacheMinutes)),
-        });
 
     /// <summary>GET with rate limiting + retry; returns the raw JSON body or null on failure.
     /// Throws <see cref="ProviderRateLimitedException"/> when Deezer signals quota exhaustion.

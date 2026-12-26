@@ -26,10 +26,9 @@
     control?: Snippet<[FieldRowContext]>;
     /** Plain content for read-only rows that do not need ARIA wiring. */
     children?: Snippet;
-    class?: string;
   };
 
-  const { label, for: forId, hint, error, control, children, class: className }: Props = $props();
+  const { label, for: forId, hint, error, control, children }: Props = $props();
 
   const generatedId = $props.id();
   const baseId = $derived(forId || generatedId);
@@ -45,8 +44,7 @@
   data-slot="grouped-list-row"
   class={cn(
     'relative flex flex-col gap-1.5 px-4 py-3',
-    'after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden',
-    className
+    'after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden'
   )}
 >
   {#if forId}
@@ -55,7 +53,7 @@
     <span class="text-subheadline text-muted-foreground md:text-xs">{label}</span>
   {/if}
   {#if control}
-    {@render control({ describedBy, invalid, hintId, errorId })}
+    {@render control({ describedBy, invalid })}
   {:else if children}
     {@render children()}
   {/if}

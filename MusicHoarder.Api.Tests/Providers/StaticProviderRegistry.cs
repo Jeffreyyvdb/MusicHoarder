@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace MusicHoarder.Api.Providers;
 
 /// <summary>
@@ -11,9 +9,6 @@ public sealed class StaticProviderRegistry : IProviderRegistry
     private readonly Dictionary<string, IProviderDescriptor> _descriptors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, bool?> _enabledOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int?> _priorityOverrides = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<ProviderCategory, TaskCompletionSource<bool>> _signals = new();
-
-    public event Action<ProviderCategory>? Changed;
 
     public StaticProviderRegistry(IEnumerable<IProviderDescriptor>? descriptors = null)
     {
@@ -28,20 +23,17 @@ public sealed class StaticProviderRegistry : IProviderRegistry
         ProviderCategory category,
         int defaultPriority = 100,
         bool defaultEnabled = true,
-        bool supportsOrdering = true,
-        string? displayName = null,
-        string? description = null,
-        ProviderReadiness? readiness = null)
+        bool supportsOrdering = true)
     {
         _descriptors[id] = new ProviderModuleDescriptor(
             id,
             category,
-            displayName ?? id,
-            description ?? string.Empty,
+            id,
+            string.Empty,
             () => defaultPriority,
             () => defaultEnabled,
             supportsOrdering,
-            readiness is null ? null : _ => Task.FromResult(readiness));
+            checkReadiness: null);
         return this;
     }
 
@@ -72,36 +64,6 @@ public sealed class StaticProviderRegistry : IProviderRegistry
         if (!_descriptors.TryGetValue(moduleId, out var d))
             return Task.FromResult(int.MaxValue);
         return Task.FromResult(ResolvePriority(d));
-    }
-
-    public async Task<IReadOnlyList<ProviderModuleState>> GetAllAsync(CancellationToken ct = default)
-    {
-        var list = _descriptors.Values
-            .OrderBy(d => d.Category)
-            .ThenBy(d => d.SupportsOrdering ? 0 : 1)
-            .ThenBy(ResolvePriority)
-            .ThenBy(d => d.GetDefaultPriority())
-            .ThenBy(d => d.Id, StringComparer.Ordinal)
-            .ToList();
-        var states = new List<ProviderModuleState>(list.Count);
-        foreach (var d in list)
-            states.Add(await BuildStateAsync(d, ct));
-        return states;
-    }
-
-    public async Task<IReadOnlyList<ProviderModuleState>> GetCategoryAsync(ProviderCategory category, CancellationToken ct = default)
-    {
-        var list = _descriptors.Values
-            .Where(d => d.Category == category)
-            .OrderBy(d => d.SupportsOrdering ? 0 : 1)
-            .ThenBy(ResolvePriority)
-            .ThenBy(d => d.GetDefaultPriority())
-            .ThenBy(d => d.Id, StringComparer.Ordinal)
-            .ToList();
-        var states = new List<ProviderModuleState>(list.Count);
-        foreach (var d in list)
-            states.Add(await BuildStateAsync(d, ct));
-        return states;
     }
 
     public Task<IReadOnlyList<T>> GetEnabledAsync<T>(
@@ -135,13 +97,11 @@ public sealed class StaticProviderRegistry : IProviderRegistry
         return Task.FromResult<IReadOnlyList<T>>(enabled.Select(e => e.Item).ToList());
     }
 
-    public async Task<ProviderModuleState?> SetEnabledAsync(string moduleId, bool? enabled, CancellationToken ct = default)
+    public Task<ProviderModuleState?> SetEnabledAsync(string moduleId, bool? enabled, CancellationToken ct = default)
     {
-        if (!_descriptors.TryGetValue(moduleId, out var d))
-            return null;
-        _enabledOverrides[d.Id] = enabled;
-        Notify(d.Category);
-        return await BuildStateAsync(d, ct);
+        if (_descriptors.TryGetValue(moduleId, out var d))
+            _enabledOverrides[d.Id] = enabled;
+        return Task.FromResult<ProviderModuleState?>(null);
     }
 
     public Task<IReadOnlyList<ProviderModuleState>> ReorderCategoryAsync(
@@ -161,61 +121,26 @@ public sealed class StaticProviderRegistry : IProviderRegistry
         full.AddRange(orderable.Where(d => !seen.Contains(d.Id)).OrderBy(ResolvePriority));
         for (var i = 0; i < full.Count; i++)
             _priorityOverrides[full[i].Id] = (i + 1) * 100;
-        Notify(category);
-        return GetCategoryAsync(category, ct);
+        return Task.FromResult<IReadOnlyList<ProviderModuleState>>([]);
     }
 
-    public Task<IReadOnlyList<ProviderModuleState>> ResetCategoryAsync(ProviderCategory category, CancellationToken ct = default)
-    {
-        foreach (var d in _descriptors.Values.Where(x => x.Category == category))
-        {
-            _enabledOverrides.Remove(d.Id);
-            _priorityOverrides.Remove(d.Id);
-        }
-        Notify(category);
-        return GetCategoryAsync(category, ct);
-    }
+    public event Action<ProviderCategory>? Changed { add { } remove { } }
 
-    public async Task<bool> WaitForChangeOrDelayAsync(ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null)
-    {
-        var signal = _signals.GetOrAdd(category, _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
-        try
-        {
-            var delayTask = Task.Delay(delay, ct);
-            var completed = await Task.WhenAny(signal.Task, delayTask).ConfigureAwait(false);
-            if (completed == delayTask)
-                await delayTask.ConfigureAwait(false);
-            return !ct.IsCancellationRequested;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            return false;
-        }
-    }
+    public Task<IReadOnlyList<ProviderModuleState>> GetAllAsync(CancellationToken ct = default) =>
+        throw new NotSupportedException();
 
-    private void Notify(ProviderCategory category)
-    {
-        if (_signals.TryRemove(category, out var previous))
-            previous.TrySetResult(true);
-        Changed?.Invoke(category);
-    }
+    public Task<IReadOnlyList<ProviderModuleState>> GetCategoryAsync(ProviderCategory category, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<ProviderModuleState>> ResetCategoryAsync(ProviderCategory category, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+
+    public Task<bool> WaitForChangeOrDelayAsync(
+        ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null) =>
+        throw new NotSupportedException();
 
     private int ResolvePriority(IProviderDescriptor d) =>
         d.SupportsOrdering && _priorityOverrides.TryGetValue(d.Id, out var p) && p.HasValue
             ? p.Value
             : d.GetDefaultPriority();
-
-    private async Task<ProviderModuleState> BuildStateAsync(IProviderDescriptor d, CancellationToken ct)
-    {
-        _enabledOverrides.TryGetValue(d.Id, out var enOv);
-        _priorityOverrides.TryGetValue(d.Id, out var prOv);
-        var defaultEnabled = d.GetDefaultEnabled();
-        var defaultPriority = d.GetDefaultPriority();
-        return new ProviderModuleState(
-            d.Id, d.Category, d.DisplayName, d.Description,
-            enOv ?? defaultEnabled, defaultEnabled, enOv is not null,
-            d.SupportsOrdering && prOv.HasValue ? prOv.Value : defaultPriority,
-            defaultPriority, d.SupportsOrdering && prOv.HasValue,
-            d.SupportsOrdering, await d.CheckReadinessAsync(ct), null);
-    }
 }

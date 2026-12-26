@@ -12,10 +12,10 @@ using MusicHoarder.Api.Tests.Audio;
 namespace MusicHoarder.Api.Tests.Endpoints;
 
 /// <summary>
-/// <c>GET /songs</c> now serves every account type from one code path, so this is where the
+/// <c>GET /songs</c> serves every account type from one code path, so this is where the
 /// isolation guarantee meets the wire. Covers: a member sees only granted rows and only the
-/// redacted shape; an admin's payload did not change; two admins never see each other; and a
-/// missing song is indistinguishable from an unshared one.
+/// redacted shape; two admins never see each other; and a missing song is
+/// indistinguishable from an unshared one.
 /// </summary>
 public class UnifiedSongsEndpointTests
 {
@@ -45,29 +45,6 @@ public class UnifiedSongsEndpointTests
     }
 
     [Fact]
-    public async Task Member_never_receives_paths_pipeline_state_or_the_owners_spotify_history()
-    {
-        // L1 at the wire, not just at the type: whatever the projection does, these must be gone.
-        var options = NewOptions();
-        await Seed(options, Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time"));
-        await GrantAlbum(options, "daft punk", "discovery");
-
-        var row = Rows(await List(options, Member(TestUsers.FriendId)), "Songs").Single();
-
-        foreach (var forbidden in new[]
-                 {
-                     "DestinationPath", "PreviousDestinationPath", "Fingerprint",
-                     "EnrichmentError", "LibraryBuildError", "MatchWarnings",
-                     "SpotifyAddedAtUtc", "SpotifyLikedAtUtc", "OwnerUserId",
-                 })
-        {
-            Assert.Null(row.GetType().GetProperty(forbidden));
-        }
-
-        Assert.Equal("", Get<string>(row, "SourcePath"));
-    }
-
-    [Fact]
     public async Task Member_with_no_grants_sees_nothing_at_all()
     {
         var options = NewOptions();
@@ -82,7 +59,6 @@ public class UnifiedSongsEndpointTests
     [Fact]
     public async Task One_admin_never_sees_another_admins_rows_through_the_endpoint()
     {
-        // L4.
         var options = NewOptions();
         await Seed(options,
             Song(1, TestUsers.OwnerId, "A", "X", "mine"),
@@ -116,7 +92,7 @@ public class UnifiedSongsEndpointTests
     [Fact]
     public async Task Missing_and_unshared_songs_are_indistinguishable()
     {
-        // L11. Different messages would let a member enumerate a library they were never granted.
+        // Different messages would let a member enumerate a library they were never granted.
         var options = NewOptions();
         await Seed(options,
             Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "granted"),

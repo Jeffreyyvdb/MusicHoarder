@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import { createAttachmentKey } from 'svelte/attachments';
-  import type { LongPressPoint } from '#lib/actions/long-press.ts';
   import { isNewBuildLive, reloadApp } from '#lib/app-update.ts';
   import {
     createLazyOverlayController,
@@ -19,10 +18,6 @@
     type MenuFocusTarget
   } from './lazy-dropdown-menu.ts';
 
-  export type VirtualAnchor = {
-    getBoundingClientRect: () => DOMRect;
-  };
-
   type Props = {
     /** Controlled or uncontrolled open state. */
     open?: boolean;
@@ -36,10 +31,9 @@
      */
     trigger?: Snippet<[{ props: Record<string, unknown> }]>;
     /**
-     * Menu content snippet receiving the dynamically loaded `DropdownMenu` module (and optional
-     * virtual anchor when opened via `openAt`).
+     * Menu content snippet receiving the dynamically loaded `DropdownMenu` module.
      */
-    content: Snippet<[DropdownMenuModule, VirtualAnchor | null]>;
+    content: Snippet<[DropdownMenuModule]>;
     /**
      * Optional inline error snippet rendered after retries are exhausted. Receives `retry`,
      * error metadata (including `isChunkError` and `reload`), and trigger props to spread onto the
@@ -48,16 +42,6 @@
     error?: Snippet<[() => void, LazyOverlayErrorInfo, Record<string, unknown>]>;
     /** Optional initial menu-item focus target when opened externally (e.g. from a resting button). */
     initialFocusTarget?: MenuFocusTarget | null;
-    /** Maximum automatic retries for transient chunk load failures while online. */
-    maxAutoRetries?: number;
-    /** Base delay in ms before automatic retry. */
-    retryDelayMs?: number;
-    /** Optional callback invoked when chunk loading fails after retries are exhausted. */
-    onError?: (err: unknown) => void;
-    /** Toast message shown on exhausted chunk load failure. Pass `null` to suppress the toast. */
-    errorMessage?: string | null;
-    /** Optional loader override (primarily for unit tests). */
-    load?: () => Promise<DropdownMenuModule>;
   };
 
   let {
@@ -67,18 +51,12 @@
     trigger,
     content,
     error,
-    initialFocusTarget = null,
-    maxAutoRetries = 1,
-    retryDelayMs = 400,
-    onError,
-    errorMessage = "Couldn't load that view. Check your connection and try again.",
-    load = loadDropdownMenuModule
+    initialFocusTarget = null
   }: Props = $props();
 
   let Loaded = $state.raw<DropdownMenuModule | null>(null);
   let updateReady = false;
   let failedError = $state<LazyOverlayErrorInfo | null>(null);
-  let anchorPoint = $state<LongPressPoint | null>(null);
 
   const focusCoordinator = createLazyMenuFocusCoordinator();
   const triggerAttachmentKey = createAttachmentKey();
@@ -92,23 +70,16 @@
     };
   }
 
-  const customAnchor = $derived.by<VirtualAnchor | null>(() => {
-    const point = anchorPoint;
-    if (!point) return null;
-    return { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) };
-  });
-
   function setOpen(next: boolean) {
     if (next) {
       failedError = null;
-      if (!Loaded && load === loadDropdownMenuModule) {
+      if (!Loaded) {
         const cached = getCachedDropdownMenuModule();
         if (cached) {
           Loaded = cached;
         }
       }
     } else {
-      anchorPoint = null;
       focusCoordinator.setPendingFocusTarget(null);
     }
     open = next;
@@ -135,18 +106,9 @@
     );
   }
 
-  /** Programmatically open the menu anchored at a viewport coordinate (long-press / right-click). */
-  export function openAt(point: LongPressPoint) {
-    anchorPoint = point;
-    focusCoordinator.setPendingFocusTarget(null);
-    setOpen(true);
-  }
-
   const controller = untrack(() =>
     createLazyOverlayController<DropdownMenuModule>({
-      load: async () => ({ default: await load() }),
-      maxAutoRetries,
-      retryDelayMs,
+      load: async () => ({ default: await loadDropdownMenuModule() }),
       isNewBuildLive,
       onLoaded: (mod) => {
         const hadFocus = isElementFocused(triggerRef);
@@ -170,8 +132,10 @@
           updateReady,
           reload: reloadApp
         };
-        onError?.(err);
-        if (errorMessage) toastLoadFailure(errorMessage, updateReady);
+        toastLoadFailure(
+          "Couldn't load that view. Check your connection and try again.",
+          updateReady
+        );
         setOpen(false);
         void focusCoordinator.restoreTriggerFocus(
           hadFocus,
@@ -188,7 +152,7 @@
     if (isOpen && initialFocusTarget && !focusCoordinator.getPendingFocusTarget()) {
       focusCoordinator.setPendingFocusTarget(initialFocusTarget);
     }
-    if (isOpen && !Loaded && load === loadDropdownMenuModule) {
+    if (isOpen && !Loaded) {
       const cached = getCachedDropdownMenuModule();
       if (cached) {
         Loaded = cached;
@@ -228,7 +192,7 @@
   const placeholderTriggerProps = $derived<Record<string, unknown>>({
     'aria-haspopup': 'menu',
     'aria-expanded': open,
-    ...prefetchOnIntent(load),
+    ...prefetchOnIntent(loadDropdownMenuModule),
     [triggerAttachmentKey]: attachTriggerElement,
     onclick: (e: MouseEvent) => {
       if (e.defaultPrevented) return;
@@ -288,7 +252,7 @@
         {/if}
       {/snippet}
     </Loaded.Trigger>
-    {@render content(Loaded, customAnchor)}
+    {@render content(Loaded)}
   </Loaded.Root>
 {:else if failedError && error}
   {@render error(() => retry(), failedError, errorTriggerProps)}

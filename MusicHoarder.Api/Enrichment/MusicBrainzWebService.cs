@@ -242,10 +242,6 @@ public sealed class MusicBrainzWebService(
             logger.LogWarning(ex, "MusicBrainz request failed for {Url}", relativeUrl);
             return (null, null);
         }
-        catch (TaskCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
     }
 
     private static string EscapeLucene(string value)

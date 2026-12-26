@@ -9,12 +9,8 @@ import type { RequestHandler } from './$types';
  * the token to the API, mirror the resulting Set-Cookie onto the browser, and 303 the user
  * into the app.
  *
- * Why this isn't done via the /api/mh proxy: the proxy uses `redirect: 'follow'` which would
- * swallow any Set-Cookie issued during an intermediate hop. Doing the consume here keeps the
- * cookie write on the same response that lands in the browser.
- *
  * When the link was requested by the native app (`client=app`), the token must NOT be consumed
- * here: the app exchanges it for a bearer token at /api/auth/token, and the token is single-use.
+ * here: it is single-use, and the app's web view spends it through /auth/app.
  * Instead a small handoff page offers the `musichoarder://auth` deep link into the app, with a
  * plain browser sign-in (the consume path, minus `client`) as the fallback.
  *

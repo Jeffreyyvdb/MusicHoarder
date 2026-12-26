@@ -107,7 +107,6 @@
       title="Couldn't load discography"
       detail={page.error}
       retrying={page.loading}
-      announceChannel="artist-discography-error"
       onRetry={() => (page.artist ? page.load(page.artist) : undefined)}
     />
   {:else if data && data.catalog.status === 'unconfirmed'}
@@ -155,7 +154,6 @@
       variant="banner"
       title="The catalog could not be reached just now."
       retrying={page.loading}
-      announceChannel="artist-discography-unavailable"
       onRetry={() => (page.artist ? page.load(page.artist) : undefined)}
     />
   {:else if data && releases.length > 0}

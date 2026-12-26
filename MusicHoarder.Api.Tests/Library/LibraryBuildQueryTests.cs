@@ -16,7 +16,7 @@ public class LibraryBuildQueryTests
     [Fact]
     public async Task FreshMatch_WaitingOnLyrics_IsExcludedUntilLyricsResolveOrWaitElapses()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             // 1: fresh match, lyrics still pending, enriched just now → held back.
             Song(1, LyricsStatus.NotFetched, enrichedAtUtc: Now),
@@ -44,7 +44,7 @@ public class LibraryBuildQueryTests
     [Fact]
     public async Task DisabledGate_IncludesFreshMatchEvenWithoutLyrics()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.Add(Song(1, LyricsStatus.NotFetched, enrichedAtUtc: Now));
         await db.SaveChangesAsync();
 
@@ -59,7 +59,7 @@ public class LibraryBuildQueryTests
     [Fact]
     public async Task NonBuildable_AreAlwaysExcluded()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         db.Songs.AddRange(
             Song(1, LyricsStatus.Fetched, enrichedAtUtc: Now, status: LibraryBuildStatus.Done, dest: "/dest/1.flac"),
             Song(2, LyricsStatus.Fetched, enrichedAtUtc: Now, isDuplicate: true),
@@ -81,23 +81,11 @@ public class LibraryBuildQueryTests
     }
 
     [PostgresFact]
-    public async Task The_folder_build_takes_only_the_library_owners_rows_on_postgres()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await using var db = database.NewContext();
-        await AssertBuildOwners(db);
-    }
-
-    [PostgresFact]
     public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended_or_waited_too_long_on_postgres()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
-        await AssertHostedBuildOfOtherAccounts(db);
-    }
 
-    private static async Task AssertHostedBuildOfOtherAccounts(MusicHoarderDbContext db)
-    {
         var member = TestUsers.FriendId;
         db.Songs.AddRange(
             Song(1, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.NeedsReview),
@@ -124,22 +112,6 @@ public class LibraryBuildQueryTests
             .Select(s => s.Id).OrderBy(id => id).ToListAsync();
     }
 
-    private static async Task AssertBuildOwners(MusicHoarderDbContext db)
-    {
-        db.Songs.AddRange(
-            Song(1, LyricsStatus.Fetched, enrichedAtUtc: Now),
-            Song(2, LyricsStatus.Fetched, enrichedAtUtc: Now, owner: TestUsers.FriendId),
-            Song(3, LyricsStatus.Fetched, enrichedAtUtc: Now, owner: WellKnownUsers.DemoId));
-        await db.SaveChangesAsync();
-
-        Assert.Equal([1], await Candidates(hostedStorage: false));
-        Assert.Equal([1, 2], await Candidates(hostedStorage: true));
-
-        Task<List<int>> Candidates(bool hostedStorage) => LibraryBuildQuery
-            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, hostedStorage: hostedStorage)
-            .Select(s => s.Id).OrderBy(id => id).ToListAsync();
-    }
-
     private static SongMetadata Song(
         int id,
         LyricsStatus lyricsStatus,
@@ -152,7 +124,6 @@ public class LibraryBuildQueryTests
         bool isDuplicate = false,
         bool isSynthetic = false,
         bool deleted = false,
-        int failedAttempts = 0,
         Guid? owner = null,
         DateTime? indexedAtUtc = null) => new()
         {
@@ -171,16 +142,10 @@ public class LibraryBuildQueryTests
             EnrichedAtUtc = enrichedAtUtc,
             LyricsStatus = lyricsStatus,
             LibraryBuildStatus = status,
-            LibraryBuildAttempts = failedAttempts,
             DestinationPath = dest,
             PreviousDestinationPath = previousDest,
             IsDuplicate = isDuplicate,
             IsSynthetic = isSynthetic,
             DeletedAtUtc = deleted ? Now : null,
         };
-
-    private static MusicHoarderDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 }

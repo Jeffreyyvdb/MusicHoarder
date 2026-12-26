@@ -412,15 +412,6 @@ let loadGeneration = 0;
  */
 let pendingLoad = $state.raw<{ gen: number; songId: number } | null>(null);
 /**
- * Initial seek timestamp requested by `playSong` / `startQueue` (e.g. clicking a synced lyric line
- * or scrubbing before first play), applied once `loadedmetadata` arrives for that `loadGeneration`.
- */
-let pendingStartTime: { gen: number; seconds: number } | null = null;
-
-function normalizeStartTime(seconds: number | undefined): number | null {
-  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
-}
-/**
  * The generation of a song put on the element without playing it (see `dropPendingLoad`): its
  * listen is counted when it first plays, not when it loaded. Stale once another load bumps it.
  */
@@ -578,7 +569,7 @@ function trackGainFor(song: PlayerSong, index: number): number {
     song,
     { shuffleOn, previousAlbum, nextAlbum },
     playbackSettingsStore.current
-  ).linearGain;
+  );
 }
 
 function nativeTrack(song: PlayerSong, index = queueIndex): NativeTrack {
@@ -1040,7 +1031,6 @@ function streamSourceFor(song: PlayerSong): {
 /** Point the element at `song`'s source (see `streamSourceFor`) and start loading it. */
 function loadSource(el: PlayerAudio, song: PlayerSong) {
   sourceFinished = false;
-  pendingStartTime = null;
   const source = streamSourceFor(song);
   sourceIsConverted = source.converted;
   suspectedFormat = null;
@@ -1156,9 +1146,7 @@ interface StandbyDeckState {
   queueIndex: number;
   url: string;
   converted: boolean;
-  preflightGen: number;
   preflightPromise?: Promise<Response>;
-  preflightOk: boolean;
   ready: boolean;
   failed: boolean;
 }
@@ -1177,7 +1165,6 @@ interface ActiveCrossfade {
 
 let standbyAudioEl: PlayerAudio | null = null;
 let standby: StandbyDeckState | null = null;
-let standbyPreflightGen = 0;
 let activeCrossfade: ActiveCrossfade | null = null;
 
 function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
@@ -1248,11 +1235,6 @@ function applyEqualizerFilters() {
 }
 
 function applyDeckGain(el: PlayerAudio, baseGain: number, forceWebAudio = false) {
-  if (nativeEl) {
-    el.volume = volumeState;
-    return;
-  }
-
   const eqActive = playbackSettingsStore.equalizerEnabled && !airPlayWireless;
   const eqHeadroom = eqActive
     ? computeEqualizerHeadroomLinear(playbackSettingsStore.equalizerBands, true)
@@ -1292,12 +1274,8 @@ function applyDeckGain(el: PlayerAudio, baseGain: number, forceWebAudio = false)
 
 function applyCrossfadeGains(fade: ActiveCrossfade, progress: number) {
   const { outgoing, incoming } = equalPowerGains(progress);
-  const outgoingTrackGain = !airPlayWireless
-    ? trackGainFor(fade.outgoingSong, fade.outgoingIndex)
-    : 1;
-  const incomingTrackGain = !airPlayWireless
-    ? trackGainFor(fade.incomingSong, fade.incomingIndex)
-    : 1;
+  const outgoingTrackGain = trackGainFor(fade.outgoingSong, fade.outgoingIndex);
+  const incomingTrackGain = trackGainFor(fade.incomingSong, fade.incomingIndex);
   applyDeckGain(fade.outgoingEl, volumeState * outgoingTrackGain * outgoing, true);
   applyDeckGain(fade.incomingEl, volumeState * incomingTrackGain * incoming, true);
 }
@@ -1312,14 +1290,10 @@ function applyCurrentGain() {
   }
 
   if (activeCrossfade) {
-    if (airPlayWireless) {
-      cancelCrossfade();
-    } else {
-      const elapsed = Math.max(0, (Date.now() - activeCrossfade.startedAtMs) / 1000);
-      const progress = Math.min(1, elapsed / activeCrossfade.durationSeconds);
-      applyCrossfadeGains(activeCrossfade, progress);
-      return;
-    }
+    const elapsed = Math.max(0, (Date.now() - activeCrossfade.startedAtMs) / 1000);
+    const progress = Math.min(1, elapsed / activeCrossfade.durationSeconds);
+    applyCrossfadeGains(activeCrossfade, progress);
+    return;
   }
 
   const nextGain = currentSong && !airPlayWireless ? trackGainFor(currentSong, queueIndex) : 1;
@@ -1334,7 +1308,6 @@ function detachDeck(el: PlayerAudio) {
 }
 
 function resetStandbyDeck() {
-  standbyPreflightGen += 1;
   const prev = standby;
   standby = null;
   if (standbyAudioEl && standbyAudioEl !== activeCrossfade?.outgoingEl) {
@@ -1403,29 +1376,25 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
   const source = streamSourceFor(target.song);
   if (isStandbyMatchingTarget(standby, target) && standby.url === source.url) return;
 
-  const preflightGen = ++standbyPreflightGen;
   const nextStandby: StandbyDeckState = {
     el: null,
     song: target.song,
     queueIndex: target.index,
     url: source.url,
     converted: source.converted,
-    preflightGen,
-    preflightOk: false,
     ready: false,
     failed: false
   };
   standby = nextStandby;
 
   const beginLoad = () => {
-    if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+    if (standby !== nextStandby) return;
     const deck = ensureStandbyAudioEl();
     if (!deck) {
       nextStandby.failed = true;
       return;
     }
     nextStandby.el = deck;
-    nextStandby.preflightOk = true;
     deck.preload = 'auto';
     deck.defaultPlaybackRate = playbackRateState;
     deck.playbackRate = playbackRateState;
@@ -1443,7 +1412,7 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
 
   if (isCatalogSong(target.song)) {
     void catalogPreflight(target.song).then((failure) => {
-      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      if (standby !== nextStandby) return;
       if (failure) {
         nextStandby.failed = true;
         return;
@@ -1459,7 +1428,7 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
   nextStandby.preflightPromise = preflightPromise;
   void preflightPromise.then(
     (res) => {
-      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      if (standby !== nextStandby) return;
       if (!res.ok) {
         nextStandby.failed = true;
         return;
@@ -1467,7 +1436,7 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
       beginLoad();
     },
     () => {
-      if (standby !== nextStandby || nextStandby.preflightGen !== standbyPreflightGen) return;
+      if (standby !== nextStandby) return;
       nextStandby.failed = true;
     }
   );
@@ -1492,13 +1461,11 @@ function promoteStandbyDeck(
   }
 
   standby = null;
-  standbyPreflightGen += 1;
   audioEl = incomingEl;
   standbyAudioEl = outgoingEl;
 
   loadGeneration += 1;
   pendingLoad = null;
-  pendingStartTime = null;
   queueIndex = incomingIndex;
   currentSong = incomingSong;
   arrival = { song: currentSong, step: 'next' };
@@ -1568,7 +1535,7 @@ function promoteStandbyDeck(
 function tryGaplessStandbyHandoff(outgoingEl: PlayerAudio): boolean {
   if (nativeEl || activeCrossfade) return false;
   const target = nextQueueTarget();
-  if (!isStandbyMatchingTarget(standby, target) || !standby.preflightOk || !standby.el) {
+  if (!isStandbyMatchingTarget(standby, target) || !standby.el) {
     return false;
   }
   if (!standby.ready && standby.el.readyState < HAVE_METADATA) return false;
@@ -1581,7 +1548,7 @@ function maybeStartCrossfade(activeEl: PlayerAudio) {
   if (sleepTimerMode === 'end_of_track') return; // the next song must not start
   if (!Number.isFinite(activeEl.duration) || activeEl.duration <= 0) return;
   const target = nextQueueTarget();
-  if (!isStandbyMatchingTarget(standby, target) || !standby.preflightOk || !standby.el) return;
+  if (!isStandbyMatchingTarget(standby, target) || !standby.el) return;
   if (!standby.ready && standby.el.readyState < HAVE_METADATA) return;
 
   const effective = resolveCrossfadeSeconds({
@@ -1640,16 +1607,6 @@ function attachDeckListeners(el: PlayerAudio) {
     }
     if (el !== audioEl) return;
     duration = el.duration;
-    if (pendingStartTime && pendingStartTime.gen === loadGeneration) {
-      const target =
-        Number.isFinite(el.duration) && el.duration > 0
-          ? Math.min(pendingStartTime.seconds, el.duration)
-          : pendingStartTime.seconds;
-      pendingStartTime = null;
-      el.currentTime = target;
-      currentTime = target;
-      lastPlayedPosition = target;
-    }
     updatePositionState();
     confirmSuspectedFormat();
     sync?.changed(); // the session learns the track's length
@@ -1925,16 +1882,12 @@ function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
 }
 
 /** Load a fresh song onto the element and start playback (no queue changes). */
-async function loadAndPlay(
-  song: PlayerSong,
-  step?: 'next' | 'previous',
-  startTimeSeconds?: number
-) {
+async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   if (!ensureAudioEl() || !audioEl) return;
 
   const reusedPreflight =
     standby &&
-    !standby.preflightOk &&
+    !standby.el &&
     !standby.failed &&
     standby.preflightPromise &&
     standby.song.streamUrl === song.streamUrl
@@ -1961,7 +1914,7 @@ async function loadAndPlay(
       if (gen !== loadGeneration) return;
       if (failure) {
         toast.error(failure.title, { description: failure.description });
-        if (!moveOnFromUnplayable(song, gen)) preflightFailed(gen);
+        if (!moveOnFromUnplayable(song)) preflightFailed();
         return;
       }
     } else {
@@ -1973,7 +1926,7 @@ async function loadAndPlay(
           toast.error('Unable to play track', {
             description: 'The audio file could not be found on the server.'
           });
-          preflightFailed(gen);
+          preflightFailed();
           return;
         }
       } catch {
@@ -1981,25 +1934,21 @@ async function loadAndPlay(
         toast.error('Unable to play track', {
           description: 'Could not connect to the server.'
         });
-        preflightFailed(gen);
+        preflightFailed();
         return;
       }
     }
   }
 
-  const initialTime = normalizeStartTime(startTimeSeconds);
   pendingLoad = null;
   currentSong = song;
   arrival = step ? { song: currentSong, step } : null;
-  currentTime = initialTime ?? 0;
+  currentTime = 0;
   duration = 0;
   updateMediaMetadata(song);
   applyCurrentGain();
   refreshActionHandlers(); // queue position may have changed (next/prev availability)
   loadSource(audioEl, song);
-  if (initialTime !== null) {
-    pendingStartTime = { gen, seconds: initialTime };
-  }
   void attemptPlay();
   reportPlay(song);
   warmNextCatalogSong();
@@ -2025,8 +1974,7 @@ async function catalogPreflight(
   }
 }
 
-function moveOnFromUnplayable(song: PlayerSong, gen: number): boolean {
-  if (gen !== loadGeneration) return false;
+function moveOnFromUnplayable(song: PlayerSong): boolean {
   if (queue[queueIndex]?.id !== song.id) return false;
   if (skipsInARow >= MAX_SKIPS_IN_A_ROW || !canAdvance()) return false;
   skipsInARow += 1;
@@ -2064,8 +2012,7 @@ function warmNextCatalogSong() {
  * The pick never reached the element: the queue points at it, but what is loaded (and playing, or
  * not) is still the song before it — and that, not the pick, is what the session is told.
  */
-function preflightFailed(gen: number) {
-  if (gen !== loadGeneration) return; // a newer load owns the queue now
+function preflightFailed() {
   pendingLoad = null;
   sync?.changed();
 }
@@ -2084,8 +2031,8 @@ function pendingPick(): PlayerSong | null {
  * arrived.
  *
  * Unless that song has ended (the auto-advance to the next one): going back to it would leave Play
- * replaying it from 0:00. The pick goes on the element instead, paused at its start — where
- * Android's player waits after its own advance — so Resume plays it, and counts it then.
+ * replaying it from 0:00. The pick goes on the element instead, paused at its start, so Resume
+ * plays it, and counts it then.
  */
 function dropPendingLoad() {
   untrack(() => {
@@ -2130,9 +2077,8 @@ function reportPlay(song: PlayerSong) {
     scrobbleTracker.reset();
     return;
   }
-  if (scrobbleTracker.startTrack(song.id, 0)) {
-    dispatchNowPlaying(song.id);
-  }
+  scrobbleTracker.startTrack(song.id);
+  dispatchNowPlaying(song.id);
   if (offlineStore.active) return;
   if (cachedSongsStore && cachedPlayerApi) {
     cachedSongsStore.notePlayed(song.id);
@@ -2271,14 +2217,6 @@ function seedQueue(
   maybePrefetchRadio();
 }
 
-/** Options for {@link playSong} when specifying shuffle or an initial seek timestamp. */
-export interface PlaySongOptions {
-  source?: PlaybackSource | null;
-  shuffle?: boolean;
-  /** Seek to this position (in seconds) once the track's metadata loads. */
-  startTimeSeconds?: number;
-}
-
 /**
  * Play a song, optionally seeding the playback queue it belongs to so the
  * player can auto-advance and offer prev/next. Re-clicking the current song
@@ -2291,25 +2229,16 @@ async function playSong(
   song: PlayerSong,
   contextQueue?: PlayerSong[],
   index?: number,
-  sourceOrOptions?: PlaybackSource | PlaySongOptions
+  source?: PlaybackSource | null
 ) {
   if (!canPlay(song)) return;
-  const opts: PlaySongOptions =
-    sourceOrOptions && 'href' in sourceOrOptions
-      ? { source: sourceOrOptions }
-      : (sourceOrOptions ?? {});
-  const initialTime = normalizeStartTime(opts.startTimeSeconds);
-  const hasExplicitStart = opts.startTimeSeconds !== undefined;
 
   // The session's song on another device toggles THERE, like the glyph on screen promises.
   // Match streamUrl too so starting a public share stream does not toggle an in-app library session
   // that happens to share the same song id.
   const remote = remoteView();
   if (remote && remote.song?.id === song.id && remote.song?.streamUrl === song.streamUrl) {
-    if (hasExplicitStart) {
-      remote.seek(initialTime ?? 0);
-      if (!remote.isPlaying) remote.resume();
-    } else if (remote.isPlaying) {
+    if (remote.isPlaying) {
       remote.pause();
     } else {
       remote.resume();
@@ -2334,21 +2263,11 @@ async function playSong(
       index = playable.index;
     }
     seedQueue(song, contextQueue, index, {
-      source: opts.source ?? null,
-      shuffle: opts.shuffle
+      source: source ?? null
     });
   }
 
   if (toggles) {
-    if (hasExplicitStart) {
-      localSeek(initialTime ?? 0);
-      if (playbackFailed) {
-        retry();
-      } else if (audioEl.paused) {
-        localResume();
-      }
-      return;
-    }
     if (playbackFailed) {
       retry();
     } else if (isPlaying || wantsPlayback || reconnecting || bufferingVisible || !audioEl.paused) {
@@ -2360,7 +2279,7 @@ async function playSong(
   }
 
   sync?.playIntent();
-  await loadAndPlay(song, undefined, opts.startTimeSeconds);
+  await loadAndPlay(song);
 }
 
 /** How {@link startQueue} treats the song it starts at. */
@@ -2380,8 +2299,6 @@ export interface StartQueueOptions {
    * shuffle off in Now Playing carries on in the list's order.
    */
   shuffle?: boolean;
-  /** Seek to this position (in seconds) once the starting track's metadata loads. */
-  startTimeSeconds?: number;
 }
 
 /**
@@ -2393,7 +2310,7 @@ export interface StartQueueOptions {
  * While the account's session is shown from another device (or only remembered), starting a list
  * is a local play intent wherever its first song happens to be: the list becomes the queue and
  * starts here, from the top, and takes the session — a Shuffle that lands on the song the phone is
- * playing included, as Android's Play and Shuffle do. Only `resumeIfLoaded` resumes the session's
+ * playing included. Only `resumeIfLoaded` resumes the session's
  * song instead.
  */
 async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQueueOptions = {}) {
@@ -2436,9 +2353,6 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
     // place that clears this) only runs when paused.
     miniPlayerDismissed = false;
     refreshActionHandlers(); // the new queue decides whether Next is live
-    if (options.startTimeSeconds !== undefined) {
-      localSeek(normalizeStartTime(options.startTimeSeconds) ?? 0);
-    }
     if (audioEl.paused) {
       reloadIfGivenUp();
       void attemptPlay();
@@ -2448,7 +2362,7 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
     return;
   }
 
-  await loadAndPlay(song, undefined, options.startTimeSeconds);
+  await loadAndPlay(song);
 }
 
 function skipToRecord(source: SkipSource): SkipPress | null {
@@ -2814,8 +2728,8 @@ function maybePrefetchRadio() {
  * Append the station's next tracks to the queue, resolving ids against the rows the library
  * already holds.
  *
- * The ranking itself is deliberately not here: it lives in `RadioRanker` on the server so the
- * Android client plays the same station. This end only joins ids and appends.
+ * The ranking itself is deliberately not here: it lives in `RadioRanker` on the server. This end
+ * only joins ids and appends.
  *
  * @returns whether anything was appended.
  */
@@ -2860,7 +2774,7 @@ async function topUpRadio(): Promise<boolean> {
       return true;
     } catch (err) {
       // A failed top-up is not worth a toast: the user asked to play a song, not to run a radio.
-      // A refusal ends the station — the anonymous share viewer has no radio to reach at all, and
+      // A refusal ends the station — a song played from a chat share link has no radio, and
       // a Next button that stays lit and does nothing is worse than one that goes out. Picking
       // another track revives it. A request that could not be made or answered (a redeploy, a
       // dropped connection, a proxy timeout) is only this attempt, though: ending the station on
@@ -2877,7 +2791,7 @@ async function topUpRadio(): Promise<boolean> {
 }
 
 /**
- * Previous, the way every player (and the Android client) does it: a few seconds into a track it
+ * Previous, the way every player does it: a few seconds into a track it
  * restarts the track, otherwise it goes back one item; on the first item it restarts. Reads the
  * element's exact position rather than the 10 Hz mirror, so a press right at the threshold does
  * what the displayed time says. Restarting keeps the play/pause state.
@@ -3041,7 +2955,6 @@ function seek(time: number) {
 }
 
 function localSeek(time: number) {
-  pendingStartTime = null;
   cancelCrossfade();
   if (audioEl) {
     audioEl.currentTime = time;
@@ -3223,7 +3136,6 @@ function restoreMiniPlayer() {
 
 function stop() {
   loadGeneration += 1; // a pick in its pre-flight, or a reload's gated resume, must not land after this
-  pendingStartTime = null;
   stopCrossfade(false);
   resetStandbyDeck();
   if (audioEl) {
@@ -3445,8 +3357,8 @@ function startPersistence() {
 /**
  * Put a snapshot written by this account back onto the store and, when the
  * browser allows a fresh document to start audio, resume where it stopped.
- * Live state wins: a song already loaded (a soft navigation into the app from
- * the share page, say) is never replaced by a stored one.
+ * Live state wins: a song already loaded (played from a chat share link, still
+ * playing after a soft navigation into the app) is never replaced by a stored one.
  */
 function restorePlayback(userId: string) {
   const store = snapshotStore();
@@ -3788,17 +3700,6 @@ export const localPlayback = {
   }
 };
 
-/**
- * Warm up the store-owned audio element for the session. Safe to call multiple
- * times and on the server (no-op until `browser`). Call once from the app
- * layout so `ended`/`error` are wired even before the first play.
- *
- * Passing the signed-in account's id turns on the reload snapshot for that
- * account: the last one is restored (if it was written by the same account)
- * and every change from here on is written back. Callers outside the app
- * shell (the anonymous share page) leave it off — its stream URLs carry a
- * share token and belong to nobody's library.
- */
 let qualityUnsubscribe: (() => void) | null = null;
 
 function ensureQualitySubscription(): void {
@@ -3811,11 +3712,19 @@ function ensureQualitySubscription(): void {
   });
 }
 
+/**
+ * Warm up the store-owned audio element for the session. Safe to call multiple
+ * times and on the server (no-op until `browser`). Call once from the app
+ * layout so listeners are wired even before the first play.
+ *
+ * Passing the signed-in account's id turns on the reload snapshot for that
+ * account: the last one is restored (if it was written by the same account)
+ * and every change from here on is written back.
+ */
 export function initPlayer(userId?: string): void {
   void loadPlayerApi();
   void loadSongsStore();
   ensureAudioEl();
-  ensureQualitySubscription();
   if (!userId || !browser || persistUserId === userId) return;
   persistUserId = userId;
   shufflePrefs.init(userId);

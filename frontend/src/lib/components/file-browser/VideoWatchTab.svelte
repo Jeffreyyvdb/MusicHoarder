@@ -20,7 +20,6 @@
 
 <script lang="ts">
   import { Pause, Play } from '@lucide/svelte';
-  import { videoClipEndedAnnouncement } from '#lib/announcements.ts';
   import { getSongVideoStreamUrl } from '#lib/media-urls.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
@@ -98,8 +97,6 @@
     lyricsOverlay,
     syncedLyrics,
     secondarySynced,
-    captionsUrl,
-    captionsLang,
     onPlayRequest
   }: {
     songId: number;
@@ -135,10 +132,6 @@
     syncedLyrics?: string;
     /** Optional secondary synced LRC (translation/pronunciation) merged into the native captions track. */
     secondarySynced?: string;
-    /** Optional external WebVTT file URL; when provided, takes precedence over the generated LRC track. */
-    captionsUrl?: string;
-    /** Optional BCP 47 language tag for the `<track kind="captions">` element. */
-    captionsLang?: string;
     onPlayRequest: () => void;
   } = $props();
 
@@ -273,26 +266,23 @@
   const isCurrentSong = $derived(isCurrent ?? player.currentSong?.id === songId);
   const isPlaying = $derived(isCurrentSong && player.isPlaying);
 
-  let wasClipOverNotice = false;
   $effect(() => {
-    const showingClipOver = clipOver && isCurrentSong;
-    if (showingClipOver && !wasClipOverNotice) {
-      liveAnnouncer.announce(videoClipEndedAnnouncement(), {
+    if (clipOver && isCurrentSong) {
+      liveAnnouncer.announce('Clip ended — song continues.', {
         politeness: 'polite',
         channel: 'video-clip-ended'
       });
     }
-    wasClipOverNotice = showingClipOver;
   });
   const effectiveDuration = $derived(
     isCurrentSong && player.duration > 0 ? player.duration : fallbackDuration
   );
 
   // ── Native WebVTT captions ─────────────────────────────────────────────────────────────────
-  // Generate a WebVTT Blob URL from synced LRC when no external captionsUrl is supplied so
+  // Generate a WebVTT Blob URL from synced LRC so
   // captions survive Picture-in-Picture and honour OS/browser caption styling (WCAG SC 1.2.2).
   const generatedVtt = $derived(
-    captionsUrl || !syncedLyrics
+    !syncedLyrics
       ? null
       : buildCaptionsVtt(syncedLyrics, {
           offsetMs,
@@ -313,12 +303,11 @@
       URL.revokeObjectURL(url);
     };
   });
-  const activeTrackUrl = $derived(captionsUrl || generatedTrackUrl);
 
   // The lyrics overlay follows the audio clock (it outlives a clip shorter than its song) and
   // moves clear of the control bar; native cues do neither. So the track only takes over where
   // the overlay can't be seen: in Picture-in-Picture, or when the caller passes no overlay.
-  const nativeCaptions = $derived(Boolean(activeTrackUrl) && (pipActive || !lyricsOverlay));
+  const nativeCaptions = $derived(Boolean(generatedTrackUrl) && (pipActive || !lyricsOverlay));
 
   // `'hidden'` rather than `'disabled'` otherwise, so the track stays toggleable (WCAG G87).
   $effect(() => {
@@ -1123,15 +1112,9 @@
       onerror={onVideoError}
       use:releaseMedia
     >
-      {#if activeTrackUrl}
-        {#key activeTrackUrl}
-          <track
-            bind:this={trackEl}
-            kind="captions"
-            label="Captions"
-            srclang={captionsLang}
-            src={activeTrackUrl}
-          />
+      {#if generatedTrackUrl}
+        {#key generatedTrackUrl}
+          <track bind:this={trackEl} kind="captions" label="Captions" src={generatedTrackUrl} />
         {/key}
       {/if}
     </video>

@@ -35,28 +35,19 @@ fail=0
 checked=0
 checked_readonly_checkouts=0
 
-# In-place string helpers (set REPLY to avoid per-line subshell forks).
-trim() {
-  REPLY="$1"
-  REPLY="${REPLY#"${REPLY%%[![:space:]]*}"}"
-  REPLY="${REPLY%"${REPLY##*[![:space:]]}"}"
-}
+# shellcheck source=scripts/lib/yaml-text.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/yaml-text.sh"
 
-leading_spaces() {
-  local s="$1"
-  local rest="${s#"${s%%[^ ]*}"}"
-  REPLY=$(( ${#s} - ${#rest} ))
-}
-
-strip_quotes() {
-  REPLY="$1"
-  if [[ "$REPLY" == \"*\" && "${#REPLY}" -ge 2 ]]; then
-    REPLY="${REPLY#\"}"
-    REPLY="${REPLY%\"}"
-  elif [[ "$REPLY" == \'*\' && "${#REPLY}" -ge 2 ]]; then
-    REPLY="${REPLY#\'}"
-    REPLY="${REPLY%\'}"
-  fi
+split_entry() {
+  local entry="$1"
+  trim "${entry%%:*}"
+  strip_quotes "$REPLY"
+  key="$REPLY"
+  trim "${entry#*:}"
+  val="$REPLY"
+  strip_quotes "$val"
+  val_plain="$REPLY"
 }
 
 check_file() {
@@ -85,8 +76,7 @@ check_file() {
   local job_checkout_findings=()
   local in_block_scalar=0
   local block_scalar_indent=-1
-  local file_fail=0
-  local line stripped indent no_comment rhs inner entry key val after_dash step_label msg
+  local line stripped indent no_comment rhs inner entry key val val_plain after_dash step_label msg
 
   record_with_entry() {
     local wkey="$1"
@@ -101,7 +91,7 @@ check_file() {
     local skey="$1"
     local sval="$2"
     local sindent="$3"
-    local flow_inner flow_entry fkey fval
+    local flow_inner flow_entry
 
     case "$skey" in
       name)
@@ -126,12 +116,8 @@ check_file() {
               flow_entry="$REPLY"
               [ -n "$flow_entry" ] || continue
               [[ "$flow_entry" == *:* ]] || continue
-              trim "${flow_entry%%:*}"
-              strip_quotes "$REPLY"
-              fkey="$REPLY"
-              trim "${flow_entry#*:}"
-              fval="$REPLY"
-              record_with_entry "$fkey" "$fval"
+              split_entry "$flow_entry"
+              record_with_entry "$key" "$val"
             done
           fi
         fi
@@ -171,7 +157,6 @@ check_file() {
 
     in_step=0
     in_with=0
-    with_parent_indent=-1
     step_key_indent=-1
     step_name=""
     step_uses=""
@@ -187,7 +172,7 @@ check_file() {
         for msg in "${job_checkout_findings[@]}"; do
           echo "::error file=${rel}::${msg}"
         done
-        file_fail=1
+        fail=1
       fi
     fi
     current_job=""
@@ -219,7 +204,6 @@ check_file() {
         continue
       fi
       in_block_scalar=0
-      block_scalar_indent=-1
     fi
 
     trim "${stripped%%#*}"
@@ -232,24 +216,20 @@ check_file() {
         entry="$no_comment"
         if [[ "$entry" != *:* ]]; then
           echo "::error file=${rel}::Unparseable top-level permission entry: '${entry}'"
-          file_fail=1
+          fail=1
           continue
         fi
-        trim "${entry%%:*}"
-        key="$REPLY"
-        trim "${entry#*:}"
-        strip_quotes "$REPLY"
-        val="$REPLY"
-        if [ "$val" != "read" ] && [ "$val" != "none" ]; then
-          echo "::error file=${rel}::Top-level permission '${key}: ${val}' is not read-only. Scope write permissions to the specific job that needs them."
-          file_fail=1
+        split_entry "$entry"
+        if [ "$val_plain" != "read" ] && [ "$val_plain" != "none" ]; then
+          echo "::error file=${rel}::Top-level permission '${key}: ${val_plain}' is not read-only. Scope write permissions to the specific job that needs them."
+          fail=1
         fi
         continue
       else
         # Reached the next top-level YAML key.
         if [ "$has_entries" -eq 0 ]; then
           echo "::error file=${rel}::Top-level 'permissions:' block is empty. Use 'permissions: {}' or 'contents: read'."
-          file_fail=1
+          fail=1
         fi
         in_perms=0
       fi
@@ -259,7 +239,6 @@ check_file() {
       if [ "$indent" -eq 0 ]; then
         finalize_job
         in_jobs=0
-        job_indent=-1
       else
         if [ "$job_indent" -eq -1 ]; then
           job_indent="$indent"
@@ -284,13 +263,11 @@ check_file() {
             if [ "$in_steps" -eq 1 ]; then
               finalize_step
               in_steps=0
-              step_indent=-1
             fi
             in_job_perms=0
 
             if [[ "$no_comment" =~ ^steps:[[:space:]]*$ ]]; then
               in_steps=1
-              step_indent=-1
             elif [[ "$no_comment" =~ ^permissions:[[:space:]]*(.*)$ ]]; then
               trim "${BASH_REMATCH[1]}"
               rhs="$REPLY"
@@ -306,13 +283,8 @@ check_file() {
                     entry="$REPLY"
                     [ -n "$entry" ] || continue
                     [[ "$entry" == *:* ]] || continue
-                    trim "${entry%%:*}"
-                    strip_quotes "$REPLY"
-                    key="$REPLY"
-                    trim "${entry#*:}"
-                    strip_quotes "$REPLY"
-                    val="$REPLY"
-                    if [ "$key" = "contents" ] && [ "$val" = "write" ]; then
+                    split_entry "$entry"
+                    if [ "$key" = "contents" ] && [ "$val_plain" = "write" ]; then
                       job_has_contents_write=1
                     fi
                   done
@@ -332,13 +304,8 @@ check_file() {
 
           if [ "$in_job_perms" -eq 1 ]; then
             if [[ "$no_comment" == *:* ]]; then
-              trim "${no_comment%%:*}"
-              strip_quotes "$REPLY"
-              key="$REPLY"
-              trim "${no_comment#*:}"
-              strip_quotes "$REPLY"
-              val="$REPLY"
-              if [ "$key" = "contents" ] && [ "$val" = "write" ]; then
+              split_entry "$no_comment"
+              if [ "$key" = "contents" ] && [ "$val_plain" = "write" ]; then
                 job_has_contents_write=1
               fi
             fi
@@ -356,11 +323,7 @@ check_file() {
               finalize_step
               in_step=1
               if [[ "$after_dash" == *:* ]]; then
-                trim "${after_dash%%:*}"
-                strip_quotes "$REPLY"
-                key="$REPLY"
-                trim "${after_dash#*:}"
-                val="$REPLY"
+                split_entry "$after_dash"
                 if [[ "$val" =~ ^[\|\>][+-]?[0-9]*$ ]]; then
                   in_block_scalar=1
                   block_scalar_indent="$indent"
@@ -375,14 +338,9 @@ check_file() {
               if [ "$in_with" -eq 1 ]; then
                 if [ "$indent" -le "$with_parent_indent" ]; then
                   in_with=0
-                  with_parent_indent=-1
                 else
                   if [[ "$no_comment" == *:* ]]; then
-                    trim "${no_comment%%:*}"
-                    strip_quotes "$REPLY"
-                    key="$REPLY"
-                    trim "${no_comment#*:}"
-                    val="$REPLY"
+                    split_entry "$no_comment"
                     if [[ "$val" =~ ^[\|\>][+-]?[0-9]*$ ]]; then
                       in_block_scalar=1
                       block_scalar_indent="$indent"
@@ -399,11 +357,7 @@ check_file() {
               fi
 
               if [ "$indent" -eq "$step_key_indent" ] && [[ "$no_comment" == *:* ]]; then
-                trim "${no_comment%%:*}"
-                strip_quotes "$REPLY"
-                key="$REPLY"
-                trim "${no_comment#*:}"
-                val="$REPLY"
+                split_entry "$no_comment"
                 if [[ "$val" =~ ^[\|\>][+-]?[0-9]*$ ]]; then
                   in_block_scalar=1
                   block_scalar_indent="$indent"
@@ -433,9 +387,6 @@ check_file() {
       rhs="$REPLY"
       if [ -z "$rhs" ]; then
         in_perms=1
-        has_entries=0
-      elif [ "$rhs" = "{}" ]; then
-        in_perms=0
       elif [[ "$rhs" =~ ^\{(.*)\}$ ]]; then
         trim "${BASH_REMATCH[1]}"
         inner="$REPLY"
@@ -445,20 +396,16 @@ check_file() {
             trim "$entry"
             entry="$REPLY"
             [ -n "$entry" ] || continue
-            trim "${entry%%:*}"
-            key="$REPLY"
-            trim "${entry#*:}"
-            strip_quotes "$REPLY"
-            val="$REPLY"
-            if [ "$val" != "read" ] && [ "$val" != "none" ]; then
-              echo "::error file=${rel}::Top-level permission '${key}: ${val}' is not read-only. Scope write permissions to the specific job that needs them."
-              file_fail=1
+            split_entry "$entry"
+            if [ "$val_plain" != "read" ] && [ "$val_plain" != "none" ]; then
+              echo "::error file=${rel}::Top-level permission '${key}: ${val_plain}' is not read-only. Scope write permissions to the specific job that needs them."
+              fail=1
             fi
           done
         fi
       else
         echo "::error file=${rel}::Top-level 'permissions: ${rhs}' is not allowed. Use 'permissions: {}' or explicit read-only scopes (e.g. 'contents: read')."
-        file_fail=1
+        fail=1
       fi
       continue
     fi
@@ -466,8 +413,6 @@ check_file() {
     # Match top-level `jobs:` at column 0.
     if [ "$indent" -eq 0 ] && [[ "$no_comment" =~ ^jobs:[[:space:]]*$ ]]; then
       in_jobs=1
-      job_indent=-1
-      current_job=""
       continue
     fi
 
@@ -481,17 +426,14 @@ check_file() {
 
   if [ "$in_perms" -eq 1 ] && [ "$has_entries" -eq 0 ]; then
     echo "::error file=${rel}::Top-level 'permissions:' block is empty. Use 'permissions: {}' or 'contents: read'."
-    file_fail=1
+    fail=1
   fi
 
   if [ "$found" -eq 0 ]; then
     echo "::error file=${rel}::Missing top-level 'permissions:' block. Add 'permissions: {}' or 'permissions: { contents: read }'."
-    file_fail=1
-  fi
-
-  if [ "$file_fail" -ne 0 ]; then
     fail=1
   fi
+
   checked=$((checked + 1))
 }
 

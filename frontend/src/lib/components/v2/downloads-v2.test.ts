@@ -13,7 +13,6 @@ let mockLibrary: DownloadLibrary = {
 
 let canRetryFailed = true;
 
-vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/components/v2/PageToolbarV2.svelte', () => ({ default: () => {} }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
@@ -31,24 +30,6 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
     get library() {
       return mockLibrary;
     },
-    get downloadedCollectionIds(): ReadonlySet<string> {
-      return new Set(mockLibrary.collections.map((c) => c.id));
-    },
-    get downloadedSongIds(): ReadonlySet<number> {
-      return new Set(mockLibrary.songs.keys());
-    },
-    get readyPickedSongIds(): readonly number[] {
-      return [];
-    },
-    get hasReady(): boolean {
-      for (const song of mockLibrary.songs.values()) {
-        if (song.state === 'ready') return true;
-      }
-      return false;
-    },
-    get waitsForWifi(): boolean {
-      return mockLibrary.waitsForWifi;
-    },
     get canRetryFailed() {
       return canRetryFailed;
     },
@@ -61,11 +42,7 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
   }
 }));
 
-import {
-  clearUnavailableSongs,
-  executeLibraryRetry,
-  retryLibraryFailures
-} from '#lib/components/v2/download-recovery.ts';
+import { retryLibraryFailures } from '#lib/components/v2/download-recovery.ts';
 import DownloadsV2 from '#lib/components/v2/DownloadsV2.svelte';
 
 const entry = (state: DownloadState, failure: DownloadFailure | null) => ({
@@ -254,27 +231,6 @@ describe('DownloadsV2', () => {
 
     expect(openSizeSheet).not.toHaveBeenCalled();
     expect(callOrder).toEqual(['removeSong:3', 'retryFailed']);
-
-    // Confirming from DownloadSizeSheet also removes gone songs before calling retryFailed.
-    const sheetOrder: string[] = [];
-    await executeLibraryRetry({
-      goneSongIds: [3],
-      songsById,
-      removeSong: async (id) => {
-        sheetOrder.push(`removeSong:${id}`);
-      },
-      retryFailed: async () => {
-        sheetOrder.push('retryFailed');
-      }
-    });
-    expect(sheetOrder).toEqual(['removeSong:3', 'retryFailed']);
-
-    // Clear unavailable songs leaves ready songs untouched.
-    const cleared: number[] = [];
-    await clearUnavailableSongs([3], async (id) => {
-      cleared.push(id);
-    });
-    expect(cleared).toEqual([3]);
   });
 
   it('announces the download status on each collection row icon', () => {

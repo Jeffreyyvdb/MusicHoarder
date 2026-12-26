@@ -60,19 +60,7 @@ public sealed class YouTubeCookieScopeTests
         };
 
         var anon = MusicHoarder.Api.Download.YtDlpProcess.Create(opts, cookiesPath: "/secret/lease.txt", includeThrottle: false, anonymous: true);
-        Assert.Contains("--ignore-config", anon.ArgumentList);
-        Assert.DoesNotContain("--cookies", anon.ArgumentList);
-        Assert.DoesNotContain("/secret/lease.txt", anon.ArgumentList);
-        Assert.DoesNotContain("/secret/c.txt", anon.ArgumentList);
-        Assert.DoesNotContain("--cookies-from-browser", anon.ArgumentList);
-        Assert.DoesNotContain("chrome", anon.ArgumentList);
-        Assert.DoesNotContain("--username=bob", anon.ArgumentList);
-        Assert.DoesNotContain("--password", anon.ArgumentList);
-        Assert.DoesNotContain("pw", anon.ArgumentList);
-        Assert.DoesNotContain("--netrc", anon.ArgumentList);
-        Assert.DoesNotContain("--config-locations", anon.ArgumentList);
-        Assert.DoesNotContain("--extractor-args", anon.ArgumentList);
-        Assert.DoesNotContain("youtube:player_client=web", anon.ArgumentList);
+        Assert.Equal(["--ignore-config", "--no-playlist", "--no-progress"], anon.ArgumentList);
 
         var owner = MusicHoarder.Api.Download.YtDlpProcess.Create(opts, cookiesPath: "/secret/lease.txt", includeThrottle: false);
         Assert.Contains("/secret/lease.txt", owner.ArgumentList);

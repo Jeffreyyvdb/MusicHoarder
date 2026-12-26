@@ -13,26 +13,16 @@
     title: string;
     lead?: string;
     surface?: 'plain' | 'grouped';
-    class?: string;
     children?: Snippet;
   };
-  const {
-    id,
-    eyebrow,
-    title,
-    lead,
-    surface = 'plain',
-    class: className = '',
-    children
-  }: Props = $props();
+  const { id, eyebrow, title, lead, surface = 'plain', children }: Props = $props();
 </script>
 
 <section
   {id}
   class={clsx(
     'scroll-mt-14 px-4 py-20 md:px-10 md:py-28',
-    surface === 'grouped' ? 'bg-background-grouped' : 'bg-background',
-    className
+    surface === 'grouped' ? 'bg-background-grouped' : 'bg-background'
   )}
 >
   <div class="mx-auto max-w-[1200px]">

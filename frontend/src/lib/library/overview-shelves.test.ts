@@ -70,10 +70,6 @@ function makeFixture() {
         likedAtUtc = `2026-01-${String(day).padStart(2, '0')}T12:00:00Z`;
       }
       const isAlbumFill = a % 3 === 0 && t === 2;
-      // Make album 0 have a server-liked AlbumFill song so unliking it tests promotion into newToYou
-      if (a === 0 && t === 2) {
-        likedAtUtc = '2026-02-01T00:00:00Z';
-      }
       const played = a < 10 && t === 0;
       const lastPlayedAtUtc = played
         ? `2026-03-${String(1 + (a % 5)).padStart(2, '0')}T08:00:00Z`
@@ -440,9 +436,9 @@ describe('Overview base + overlay shelf equivalence', () => {
       likeOverrides.set(fillSong.id, '2026-06-02T00:00:00Z');
       assertMatches('like-album-fill');
 
-      // 5. Unlike a server-liked AlbumFill song on an unplayed album (album 12 has id 39 if unplayed,
-      //    or album 0 if unplayed — test unliking fillSong back and also unliking server-liked fill)
+      // 5. Unlike the AlbumFill songs so album 12 is promoted into newToYou.
       likeOverrides.set(fillSong.id, null);
+      likeOverrides.set(39, null);
       assertMatches('unlike-album-fill');
 
       // 6. Track plays: play a song from an unplayed Discover album and a playlist song

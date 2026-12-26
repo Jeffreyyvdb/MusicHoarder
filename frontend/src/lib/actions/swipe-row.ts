@@ -19,10 +19,7 @@ import { EASE_OUT, prefersReducedMotion } from '#lib/motion.ts';
  * A swipe is only ever a shortcut: every row that has one keeps a visible twin (a menu item, a
  * button), because a gesture is never discoverable alone and a screen reader cannot perform it.
  *
- * The gesture never fights the page: shared touch handling in `createHorizontalSwipe` sets
- * `touch-action: pan-y pinch-zoom`, leaves touches in the left-edge strip to `edgeSwipeBack`, locks
- * vertical scrolling once the move reads as sideways, and swallows the click a swipe's lift would
- * otherwise deliver so a swipe never also plays the row.
+ * Touch handling is in `createHorizontalSwipe`.
  *
  * Nothing is added to the row until it is first swiped: lists build one of these per row.
  */
@@ -70,7 +67,6 @@ export function swipeRow(
     node.style.overflow = 'hidden';
     panel = document.createElement('div');
     panel.setAttribute('aria-hidden', 'true');
-    panel.dataset.swipePanel = '';
     Object.assign(panel.style, {
       position: 'absolute',
       top: '0',
@@ -125,7 +121,7 @@ export function swipeRow(
     return Math.max(MIN_COMMIT, width * COMMIT_FRACTION);
   }
 
-  function settle(after?: () => void) {
+  function settle() {
     const reduced = prefersReducedMotion();
     const transition = reduced ? '' : `transform ${SETTLE_MS}ms ${EASE_OUT}`;
     setOffset(0, transition);
@@ -135,7 +131,6 @@ export function swipeRow(
         settleTimer = null;
         for (const child of contentChildren(node, panel)) child.style.transition = '';
         if (panel) panel.style.transition = '';
-        after?.();
       },
       reduced ? 0 : SETTLE_MS
     );

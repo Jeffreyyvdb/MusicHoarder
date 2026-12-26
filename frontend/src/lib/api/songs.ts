@@ -22,8 +22,7 @@ export interface ApiSong {
   /**
    * Server-computed "playable from the built library" — sent for every row. Shared rows have always
    * carried it, because they publish no `destinationPath` for a client to infer it from; own rows
-   * gained it so the definition lives in one place rather than one per client. `isBuiltSong` still
-   * falls back to deriving it, for a server older than the field.
+   * gained it so the definition lives in one place rather than one per client.
    */
   isBuilt?: boolean;
   fileName: string;
@@ -54,7 +53,6 @@ export interface ApiSong {
   genre?: string | null;
   /** Full release date as an ISO string (YYYY-MM-DD or partial); {@link year} is the coarse form. */
   releaseDate?: string | null;
-  /** Original (first) release date of the release-group, ISO string. */
   label?: string | null;
   enrichmentStatus?: string | number | null;
   /** Set on a soft-deleted row, which the list only carries when asked to include them. */
@@ -123,8 +121,6 @@ export interface ApiSong {
   originKind?: SongOriginKind | null;
   /** Which collection asked for it — the wishlist link behind a download. */
   originSource?: SongOriginSource | null;
-  /** Names the specific collection ("Liked Songs", a playlist name, a URL host) when there is one. */
-  originDetail?: string | null;
   /**
    * When the track was saved on Spotify — Spotify's own timestamp, NOT {@link likedAtUtc} (the local
    * heart). Covers any Spotify collection: a playlist you collect contributes the date the track
@@ -317,12 +313,7 @@ export function resetGrantors(): void {
   grantors = [];
 }
 
-export type NormalizedEnrichmentStatus =
-  | 'pending'
-  | 'processing'
-  | 'complete'
-  | 'failed'
-  | 'needsreview';
+export type NormalizedEnrichmentStatus = 'pending' | 'complete' | 'failed' | 'needsreview';
 
 /** True for a song of your own whose match is uncertain: it plays, and waits in Tag review. */
 export function awaitsReview(song: Pick<ApiSong, 'enrichmentStatus' | 'sharedByUserId'>): boolean {
@@ -348,9 +339,6 @@ export function mapEnrichmentStatus(status?: string | number | null): Normalized
     if (normalized === 'failed') return 'failed';
     if (normalized === 'matched' || normalized === 'complete') return 'complete';
     if (normalized === 'needsreview') return 'needsreview';
-    if (normalized === 'running' || normalized === 'processing') {
-      return 'processing';
-    }
   }
 
   return 'pending';
@@ -358,7 +346,6 @@ export function mapEnrichmentStatus(status?: string | number | null): Normalized
 
 const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
   pending: 'Pending',
-  processing: 'Processing',
   complete: 'Matched',
   needsreview: 'Needs review',
   failed: 'Failed'
@@ -582,9 +569,8 @@ export async function fetchAlbumsIfChanged(
 /**
  * Join album cards against the songs already in memory.
  *
- * The songs must be the very objects the songs store holds, not copies: the store mutates a row in
- * place when you tap a heart or play a track, and the album views only see that because they hold
- * the same object. Copying here would make a heart tap look like nothing happened.
+ * Rows are plain objects replaced on refresh. Likes and plays are read through likedAtOf and
+ * playStatsOf, so the join uses the store's rows rather than copies.
  */
 export function hydrateAlbums(
   albums: AlbumSummaryDto[],

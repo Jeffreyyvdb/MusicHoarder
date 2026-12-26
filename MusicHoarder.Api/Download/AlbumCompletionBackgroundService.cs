@@ -6,8 +6,8 @@ namespace MusicHoarder.Api.Download;
 
 /// <summary>
 /// Runs <see cref="AlbumCompletionSweep"/> on a slow interval. Deliberately its own service rather
-/// than a rider on <c>DownloadBackgroundService</c>: that loop ticks every few seconds and backs off
-/// adaptively, which would make this feature's throttle — the whole point of it — unpredictable.
+/// than a rider on <c>DownloadBackgroundService</c>: that loop has its own short idle delay and
+/// wake signals.
 /// <para>
 /// The gating lives inside the sweep, so this loop keeps ticking (cheaply) even when the feature is
 /// off; flipping the runtime toggle takes effect on the next tick with no restart.

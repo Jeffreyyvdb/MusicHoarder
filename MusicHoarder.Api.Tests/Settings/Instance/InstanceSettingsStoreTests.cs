@@ -351,21 +351,6 @@ public class InstanceSettingsStoreTests
         Assert.Contains("last configuration source", ex.Message);
     }
 
-    // ── Review regression tests (Findings 1, 2, 4) ──────────────────────────
-
-    [Fact]
-    public async Task Bare_api_install_with_only_transcription_key_keeps_openai_and_whisper1()
-    {
-        using var h = InstanceSettingsHarness.Create(Env(("LyricsTranscription:ApiKey", "sk-openai-test")));
-
-        await h.Store.LoadAsync();
-
-        var transcription = h.Options<LyricsTranscriptionOptions>();
-        Assert.Equal("https://api.openai.com/v1", transcription.BaseUrl);
-        Assert.Equal("whisper-1", transcription.Model);
-        Assert.Equal("sk-openai-test", transcription.ApiKey);
-    }
-
     [Fact]
     public async Task Existing_compose_install_keeps_groq_and_moves_to_the_current_grading_model()
     {

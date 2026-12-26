@@ -80,9 +80,7 @@ public class EnrichmentRetriesInsightTests
         var series = (await h.DescribeAsync(BackgroundJobIds.EnrichmentRetries)).Panel<SeriesPanelDto>("Provider attempts per hour");
 
         Assert.Equal(48, series.Points.Count);
-        var hour = series.Points[^2].Values;
-        Assert.Equal(8, hour.Sum());
-        Assert.Equal(1, hour[0]);
+        Assert.Equal([1.0, 2, 4, 1, 0], series.Points[^2].Values);
     }
 
     [Fact]

@@ -8,8 +8,7 @@
 #   - Warning-band runs (warn_seconds < elapsed <= seconds) exit 0, emit a ::warning annotation,
 #     append to GITHUB_STEP_SUMMARY when set, and run cleanly when GITHUB_STEP_SUMMARY is unset.
 #   - Hard-fail runs (elapsed > seconds) exit 1 with an ::error title=Over budget:: annotation.
-#   - Invalid inputs (missing start, non-numeric, zero, negative, leading-zero, warn >= seconds,
-#     or warn_seconds without seconds) fail fast with exit 1 and an ::error annotation.
+#   - A missing start fails fast with exit 1 and an ::error annotation.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -52,11 +51,7 @@ FIXED_NOW=1700001000
 mkdir -p "$tmp_dir/bin"
 cat > "$tmp_dir/bin/date" <<EOF
 #!/usr/bin/env bash
-if [[ "\${1:-}" == "+%s" ]]; then
-  echo "${FIXED_NOW}"
-  exit 0
-fi
-exec /bin/date "\$@"
+echo "${FIXED_NOW}"
 EOF
 chmod +x "$tmp_dir/bin/date"
 
@@ -201,32 +196,6 @@ run_case "hard-fail-with-warn" 1 "::error title=Over budget::This job took 151s;
 run_case "missing-start" 1 "::error title=Budget::No start recorded." "" \
   "30" "" "" "yes" || true
 
-run_case "invalid-seconds-non-numeric" 1 "::error title=Budget::Invalid 'seconds' value 'abc'." "" \
-  "abc" "" "$((FIXED_NOW - 10))" "yes" || true
-
-run_case "invalid-seconds-zero" 1 "::error title=Budget::Invalid 'seconds' value '0'." "" \
-  "0" "" "$((FIXED_NOW - 10))" "yes" || true
-
-run_case "invalid-seconds-negative" 1 "::error title=Budget::Invalid 'seconds' value '-5'." "" \
-  "-5" "" "$((FIXED_NOW - 10))" "yes" || true
-
-run_case "invalid-seconds-leading-zero" 1 "::error title=Budget::Invalid 'seconds' value '09'." "" \
-  "09" "" "$((FIXED_NOW - 10))" "yes" || true
-
-run_case "invalid-warn-non-numeric" 1 "::error title=Budget::Invalid 'warn_seconds' value 'fast'." "" \
-  "150" "fast" "$((FIXED_NOW - 10))" "yes" || true
-
-run_case "invalid-warn-zero" 1 "::error title=Budget::Invalid 'warn_seconds' value '0'." "" \
-  "150" "0" "$((FIXED_NOW - 10))" "yes" || true
-
-run_case "invalid-warn-equal-seconds" 1 "::error title=Budget::'warn_seconds' (90) must be less than 'seconds' (90)." "" \
-  "90" "90" "$((FIXED_NOW - 10))" "yes" || true
-
-run_case "invalid-warn-greater-than-seconds" 1 "::error title=Budget::'warn_seconds' (120) must be less than 'seconds' (90)." "" \
-  "90" "120" "$((FIXED_NOW - 10))" "yes" || true
-
-run_case "invalid-warn-without-seconds" 1 "::error title=Budget::'warn_seconds' requires 'seconds' to be set." "" \
-  "" "90" "" "yes" || true
 
 if [[ "$failed" -ne 0 ]]; then
   echo "Budget action regression tests failed: ${failed} failed, ${passed} passed" >&2

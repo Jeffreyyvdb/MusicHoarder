@@ -173,9 +173,7 @@ screen — no Resend API key or terminal log access is required:
 > Whoever opens this screen first becomes the admin. On an instance the internet can reach, create
 > the account before you expose it, or set `OWNER_EMAIL`, which turns the screen off.
 
-1. Open the frontend (`http://<host-ip>:3000` or your reverse-proxy URL).
-2. Enter your admin email, an optional display name, and a local password (at least 12 characters).
-3. Click **Create admin account** to lock first-run setup and sign in immediately.
+Open the frontend at your URL and create the account as in the trial steps above.
 
 On subsequent visits (including over plain HTTP on a local network), `/login` offers an **Email
 link / Password** switcher so both password-based and passwordless accounts can sign in directly.
@@ -256,12 +254,6 @@ so add them under `environment:` on the API service to change them.
 
 ## Optional integrations
 
-Runtime integrations (AcoustID, Resend, AI quality grading, AI lyrics transcription and
-translation, and Navidrome) can be configured live in **Settings → Server → Keys and integrations**
-without restarting containers; Spotify app credentials and YouTube cookies can be configured live
-in **Settings → Sources**. You can also pin any of their environment variables in `.env` if you
-prefer declarative management.
-
 - **AcoustID** — identifies tracks by their actual audio. Get a free key at
   <https://acoustid.org/new-application> and enter it in **Settings → Server → Keys and
   integrations** (or pin `ACOUSTID_API_KEY`). Without it, most tracks land in the review queue
@@ -326,7 +318,7 @@ prefer declarative management.
   set `MusicEnricher__EnableAutomaticExplicitUpgrades=false` on the API to change the default.
 - **Streaming-FLAC acquisition (`spotiflac`)** — *legally grey, off by default.* MusicHoarder can
   fetch true-lossless FLAC for wishlist downloads via an **acquisition sidecar** (a small FastAPI
-  wrapper around the [`SpotiFLAC`](https://pypi.org/project/SpotiFLAC/) module, in
+  wrapper around the [`mornye`](https://pypi.org/project/mornye/) module, in
   [`sidecars/spotiflac/`](../sidecars/spotiflac/)). It relays through third-party servers to pull
   lossless audio without a streaming account, which is against those services' terms — enable it only
   where that's acceptable to you. MusicHoarder never talks to a streaming service directly and nothing

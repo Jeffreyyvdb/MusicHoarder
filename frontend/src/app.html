@@ -44,18 +44,13 @@
           (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         if (dark) {
           document.querySelector('meta[name="theme-color"]').setAttribute('content', '#000000');
-          // The dark tokens hang off `.dark` (app.css), which mode-watcher sets. On an SSR page
-          // its head script does that before the first frame; the (app) pages are ssr = false, so
-          // nothing does until the bundle runs, and their first frame was #ffffff in dark mode —
-          // a white flash on every cold load and hard reload (the app shell's launch, sign-in).
-          document.documentElement.classList.add('dark');
         }
         // Native controls (inputs, scrollbars, <select> popups) follow color-scheme; claim it at
         // first paint too, so they don't render light inside a dark shell until mode-watcher runs.
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-        // The `dark` class mode-watcher's own head script would set. That script is turned off
-        // (`disableHeadScriptInjection` in the root layout) because it is inline without a nonce,
-        // which the Content-Security-Policy refuses; this one carries the nonce.
+        // The dark tokens hang off `.dark` (app.css). The (app) pages are ssr = false, so without
+        // this the first frame was #ffffff in dark mode. mode-watcher's own head script is off
+        // (`disableHeadScriptInjection`) because it is inline without a nonce, which CSP refuses.
         document.documentElement.classList.toggle('dark', dark);
         // The hardware skin (an easter egg, #lib/hardware/hardware-mode.svelte.ts) before the first
         // frame, so a reload never shows the plain skin first. Its paper and graphite are mirrored

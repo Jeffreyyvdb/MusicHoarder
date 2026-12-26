@@ -291,7 +291,6 @@
           detail={error}
           onRetry={load}
           retrying={loading}
-          announceChannel="grader-trial-error"
         />
       {:else if loading && !report}
         <GroupedList.Section>
@@ -310,7 +309,6 @@
             detail={error}
             onRetry={load}
             retrying={loading}
-            announceChannel="grader-trial-error"
           />
         {/if}
         {#if report.comparisons.length === 0}

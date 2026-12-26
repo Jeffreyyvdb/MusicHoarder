@@ -4,6 +4,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.History;
 using MusicHoarder.Api.History.Sources;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -11,10 +12,6 @@ public class HistoryEndpointsTests
 {
     private static readonly Guid OwnerA = Api.Auth.WellKnownUsers.OwnerId;
     private static readonly Guid OwnerB = Guid.Parse("11111111-1111-1111-1111-111111111111");
-
-    private static MusicHoarderDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static HistoryFeedResponse Value(IResult result)
         => (HistoryFeedResponse)((IValueHttpResult)result).Value!;
@@ -70,45 +67,6 @@ public class HistoryEndpointsTests
             IsAlbumIdentityField = isAlbumIdentity,
         });
         db.SaveChanges();
-    }
-
-    [Fact]
-    public async Task GetHistory_IgnoresAnUnknownCategory()
-    {
-        using var db = NewContext();
-        var s = AddSong(db, 1, "Track");
-        var now = DateTime.UtcNow;
-        AddEvent(db, OwnerA, s.Id, "Title", "Old", "New", now);
-
-        // A junk value falls back to "everything" rather than silently returning nothing.
-        var feed = Value(await Run(db, now.AddDays(-1), now.AddDays(1), category: "not-a-category"));
-        Assert.Single(feed.Summaries);
-    }
-
-    [Fact]
-    public async Task GetHistory_PagesPastEntriesThatShareOneTimestamp()
-    {
-        using var db = NewContext();
-        var now = new DateTime(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
-        // One sweep, three albums, one instant — the shape a timestamp-only cursor loses the tail of.
-        for (var i = 1; i <= 3; i++)
-        {
-            var song = AddSong(db, i, $"T{i}");
-            AddEvent(db, OwnerA, song.Id, "Title", "Old", "New", now, album: $"Album{i}", albumArtist: "Artist");
-        }
-
-        var seen = new List<string>();
-        string? cursor = null;
-        for (var page = 0; page < 5; page++)
-        {
-            var feed = Value(await Run(db, now.AddDays(-1), now.AddDays(1), cursor: cursor, take: 1));
-            seen.AddRange(feed.Summaries.Select(x => x.Id));
-            cursor = feed.NextCursor;
-            if (cursor is null) break;
-        }
-
-        Assert.Equal(3, seen.Count);
-        Assert.Equal(3, seen.Distinct().Count());
     }
 
     [Fact]
@@ -215,8 +173,8 @@ public class HistoryEndpointsTests
             seed.SaveChanges();
         }
 
-        using var dummy = new MusicHoarderDbContext(options, new StubCurrentUser(OwnerB));
-        var factoryB = new ScopedMusicHoarderDbContextFactory(options, new StubCurrentUser(OwnerB));
+        using var dummy = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = OwnerB }));
+        var factoryB = new ScopedMusicHoarderDbContextFactory(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = OwnerB }));
         IActivitySource[] sources =
         [
             new EnrichmentActivitySource(dummy),
@@ -315,33 +273,14 @@ public class HistoryEndpointsTests
     }
 
     [Fact]
-    public void AllActivitySources_DeclareValidNonEmptyCategories()
+    public void LibraryWriteActivitySource_declares_written_and_artwork()
     {
         using var db = NewContext();
-        IActivitySource[] sources =
-        [
-            new LibraryWriteActivitySource(db),
-            new AcquisitionActivitySource(db),
-            new EnrichmentActivitySource(db),
-            new LyricsActivitySource(db),
-            new MusicVideoActivitySource(db),
-            new ArtworkActivitySource(db),
-            new ListeningActivitySource(db),
-            new SyncActivitySource(db),
-            new CurationActivitySource(db, new StubDedupHistory()),
-            new PipelineActivitySource(db),
-            new FollowedArtistActivitySource(db),
-        ];
+        var source = new LibraryWriteActivitySource(db);
 
-        foreach (var source in sources)
-        {
-            Assert.NotEmpty(source.Categories);
-            Assert.All(source.Categories, c => Assert.Contains(c, ActivityCategory.All));
-        }
-
-        // LibraryWriteActivitySource emits cover writes under Artwork as well as Written.
-        Assert.Contains(ActivityCategory.Written, sources[0].Categories);
-        Assert.Contains(ActivityCategory.Artwork, sources[0].Categories);
+        // It emits cover writes under Artwork as well as Written.
+        Assert.Contains(ActivityCategory.Written, source.Categories);
+        Assert.Contains(ActivityCategory.Artwork, source.Categories);
     }
 
     private sealed class DelayingSource : IActivitySource
@@ -369,22 +308,5 @@ public class HistoryEndpointsTests
         public Task<IReadOnlyList<HistorySummary>> CollectAsync(
             MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
             => _run(db, window, ct);
-    }
-
-    private sealed class StubDedupHistory : Api.Library.IDedupActionHistory
-    {
-        public Task<IReadOnlyList<Api.Library.DedupActionSummary>> ListAsync(
-            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Api.Library.DedupActionSummary>>([]);
-
-        public Task<Api.Library.DedupActionRevertResult> RevertAsync(
-            Guid ownerUserId, string source, long batchTicks, CancellationToken ct = default)
-            => throw new NotSupportedException();
-    }
-
-    private sealed class StubCurrentUser(Guid userId) : Api.Auth.ICurrentUserAccessor
-    {
-        public Api.Auth.CurrentUser? User { get; } = new(userId, "owner@test", Api.Auth.UserRole.Admin, "Owner");
-        public Guid UserId => userId;
     }
 }

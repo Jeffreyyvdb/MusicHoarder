@@ -18,10 +18,8 @@ public record LyricsTranslationResult(
 
 public interface ILyricsTranslationService
 {
-    bool IsConfigured { get; }
-
     /// <summary>True when credentials + model are present AND the <c>lyrics:ai-translation</c> module is enabled at runtime.</summary>
-    Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
+    Task<bool> IsAvailableAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Generates a per-line pronunciation guide (romanization) and English translation of the given
@@ -49,18 +47,6 @@ public sealed class LyricsTranslationService(
     ILogger<LyricsTranslationService> logger,
     IProviderRegistry? providerRegistry = null) : ILyricsTranslationService
 {
-    public bool IsConfigured
-    {
-        get
-        {
-            var creds = openRouter.CurrentValue;
-            var opts = options.CurrentValue;
-            return opts.Enabled
-                && creds.HasCredentials
-                && !string.IsNullOrWhiteSpace(opts.Model);
-        }
-    }
-
     public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
         IsAvailableForAsync(openRouter.CurrentValue, options.CurrentValue, ct);
 
@@ -213,7 +199,7 @@ public sealed class LyricsTranslationService(
         {
             // Never log the Authorization header; the URL/body carry no secret.
             logger.LogWarning("Lyrics translation LLM ({Model}) failed: {Status} {Body}",
-                opts.Model, (int)result.StatusCode, OpenRouterChatHelper.Truncate(result.ErrorBody ?? string.Empty, 300));
+                opts.Model, (int)result.StatusCode, (result.ErrorBody ?? string.Empty).Truncate(300));
             throw new InvalidOperationException(
                 $"Translation LLM request failed with HTTP {(int)result.StatusCode}.");
         }

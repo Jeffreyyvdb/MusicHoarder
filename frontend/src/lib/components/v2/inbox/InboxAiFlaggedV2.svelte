@@ -13,8 +13,6 @@
     Loader2,
     Pencil
   } from '@lucide/svelte';
-  import { page } from '$app/state';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import {
     fetchAllQualitySongs,
@@ -59,7 +57,6 @@
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
-  const isOwner = $derived(isAdmin(page.data.user));
   let editOpen = $state(false);
 
   let offenders = $state<QualitySongRow[]>([]);
@@ -264,13 +261,13 @@
 
 <!-- One line of text after the dot, so the separators are evenly spaced (a second flex item
      would sit a gap away from the score instead of a space). -->
-{#snippet verdictLine(o: QualitySongRow, outOf = false, after = '')}
+{#snippet verdictLine(o: QualitySongRow, after = '')}
   <span
     class={cn('size-2 shrink-0 rounded-full md:size-1.5', verdictDot(o.verdict))}
     aria-hidden="true"
   ></span>
   <span class="min-w-0 truncate tabular-nums">
-    {o.verdict} · {o.score}{outOf ? '/100' : ''}{after ? ` · ${after}` : ''}
+    {o.verdict} · {o.score}/100{after ? ` · ${after}` : ''}
   </span>
 {/snippet}
 
@@ -289,7 +286,7 @@
       title={o.title ?? o.fileName}
     >
       {#snippet detail()}
-        {@render verdictLine(o, true, o.artist ?? '—')}
+        {@render verdictLine(o, o.artist ?? '—')}
       {/snippet}
     </InboxQueueRow>
   {/each}
@@ -319,11 +316,9 @@
      the item. -->
 {#snippet detailMore()}
   {#if selected}
-    {#if isOwner}
-      <DropdownMenu.Item onSelect={() => (editOpen = true)}>
-        <Pencil /> Edit tags
-      </DropdownMenu.Item>
-    {/if}
+    <DropdownMenu.Item onSelect={() => (editOpen = true)}>
+      <Pencil /> Edit tags
+    </DropdownMenu.Item>
     <InboxTrackDetailMenu songId={selected.songId} />
   {/if}
 {/snippet}
@@ -421,7 +416,7 @@
               <p class="text-subheadline text-muted-foreground truncate">{selected.artist}</p>
             {/if}
             <p class="text-subheadline mt-0.5 flex items-center gap-1.5 tabular-nums">
-              {@render verdictLine(selected, true)}
+              {@render verdictLine(selected)}
             </p>
           </div>
           <InboxPreviewButton song={qualityRowToPlayerSong(selected)} compact />
@@ -515,7 +510,7 @@
             <span
               class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs tabular-nums"
             >
-              {@render verdictLine(selected, true)}
+              {@render verdictLine(selected)}
             </span>
           </div>
           <div class="text-muted-foreground truncate text-xs">
@@ -604,11 +599,9 @@
         <Button variant="outline" href={timelineHref(selected.songId)} class="gap-1.5">
           <History class="size-3.5" /> View timeline
         </Button>
-        {#if isOwner}
-          <Button variant="outline" onclick={() => (editOpen = true)} class="gap-1.5">
-            <Pencil class="size-3.5" /> Edit tags
-          </Button>
-        {/if}
+        <Button variant="outline" onclick={() => (editOpen = true)} class="gap-1.5">
+          <Pencil class="size-3.5" /> Edit tags
+        </Button>
         <Button
           variant="outline"
           busy={dismissing != null || reenriching != null}
@@ -629,7 +622,7 @@
   {/snippet}
 </InboxQueueShell>
 
-{#if isOwner && selected}
+{#if selected}
   <LazyOverlay
     active={editOpen}
     load={() => import('#lib/components/v2/EditTrackSheet.svelte')}

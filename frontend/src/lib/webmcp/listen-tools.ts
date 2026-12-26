@@ -43,7 +43,7 @@ export interface LibraryView {
   albums: readonly AlbumSummary[];
   artists: readonly GroupSummary[];
   /** Live like-timestamp reader (sidecar overlay); defaults to the row's own `likedAtUtc`. */
-  likedAtOf?: (song: ApiSong) => string | null | undefined;
+  likedAtOf: (song: ApiSong) => string | null | undefined;
 }
 
 export interface PlayerPort {
@@ -127,7 +127,7 @@ function leadArtistOf(s: ApiSong): string {
 
 export function songSummary(
   s: ApiSong,
-  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+  likedAtOf: (song: ApiSong) => string | null | undefined
 ): SongSummary {
   return {
     id: s.id,

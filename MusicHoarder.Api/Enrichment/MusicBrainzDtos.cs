@@ -218,9 +218,6 @@ internal sealed class MusicBrainzTrackDto
     [JsonPropertyName("position")]
     public int? Position { get; set; }
 
-    [JsonPropertyName("number")]
-    public string? Number { get; set; }
-
     [JsonPropertyName("title")]
     public string? Title { get; set; }
 

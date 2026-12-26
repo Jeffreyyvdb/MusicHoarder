@@ -92,7 +92,7 @@ public class LibraryListsConditionalGetTests
     /// The production service registrations and the two real route tables, over an in-memory
     /// database holding one built song for the admin.
     /// </summary>
-    private static async Task<WebApplication> NewApp(Func<string?>? stamp, bool useRealStamp = false)
+    private static async Task<WebApplication> NewApp(Func<string?>? stamp)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -105,8 +105,7 @@ public class LibraryListsConditionalGetTests
             new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser));
         var database = Guid.NewGuid().ToString();
         builder.Services.AddDbContext<MusicHoarderDbContext>(options => options.UseInMemoryDatabase(database));
-        if (!useRealStamp)
-            builder.Services.AddSingleton<ILibraryChangeStamp>(new FakeStamp(stamp ?? (() => null)));
+        builder.Services.AddSingleton<ILibraryChangeStamp>(new FakeStamp(stamp ?? (() => null)));
 
         var app = builder.Build();
         app.MapSongsEndpoints();

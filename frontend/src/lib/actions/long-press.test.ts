@@ -29,9 +29,6 @@ class FakeElement extends EventTarget {
   querySelectorAll() {
     return this.images;
   }
-  contains(other: unknown) {
-    return other === this;
-  }
 }
 
 function pointer(

@@ -14,7 +14,7 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
 {
     private static readonly DateTime Today = new(2026, 11, 27, 12, 0, 0, DateTimeKind.Utc);
 
-    private readonly MutableClock _clock = new(Today);
+    private readonly ManualTimeProvider _clock = new(Today);
     private readonly string _database = Guid.NewGuid().ToString("N");
     private readonly List<BackgroundJobSummaryDto> _rows = [];
     private readonly HashSet<string> _broken = [];
@@ -432,12 +432,5 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
             => run(db, ct);
 
         public Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct) => throw new NotSupportedException();
-    }
-
-    private sealed class MutableClock(DateTime now) : TimeProvider
-    {
-        private DateTimeOffset _now = new(now, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => _now;
-        public void Advance(TimeSpan by) => _now += by;
     }
 }

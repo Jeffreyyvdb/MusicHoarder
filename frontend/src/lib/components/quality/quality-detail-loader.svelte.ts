@@ -1,11 +1,7 @@
 import type { EnrichmentDetail, SongQualityGradeView } from '#lib/api-client.ts';
-import { createKeyedAsyncCache, formatAsyncError } from '#lib/async-resource.svelte.ts';
+import { createKeyedAsyncCache } from '#lib/async-resource.svelte.ts';
 
 const DEFAULT_DOSSIER_ERROR = "MusicHoarder couldn't load the provenance dossier for this track.";
-
-export function formatDossierError(reason: unknown): string {
-  return formatAsyncError(reason, DEFAULT_DOSSIER_ERROR);
-}
 
 export interface QualityDetailLoaderOptions {
   fetchEnrichmentDetail: (id: number) => Promise<EnrichmentDetail>;

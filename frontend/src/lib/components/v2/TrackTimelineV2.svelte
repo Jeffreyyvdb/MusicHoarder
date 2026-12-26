@@ -94,7 +94,6 @@
   );
   const loaded = $derived(songsReady && detailLoaded);
   const loadError = $derived(!song && songsStore.error ? songsStore.error : null);
-  const notFound = $derived(songsStore.loaded && !song && !waitingOnMissingCheck);
 
   async function loadDetail(id: number) {
     const seq = ++loadSeq;
@@ -216,11 +215,6 @@
   const sourcePath = $derived(song?.sourcePath ?? '');
   const destinationPath = $derived(song?.destinationPath ?? null);
 
-  function bitrateChip(): string {
-    if (!song) return '—';
-    return formatBitrate(song.bitRate, song.extension);
-  }
-
   // ── timeline (reuses buildTimeline; appends the AI grade as a real event) ────
   const baseTimeline = $derived<TimelineEvent[]>(song ? buildTimeline(song, detail) : []);
 
@@ -242,8 +236,7 @@
           : null,
         description: `Quality grade · ${grade.verdict ?? 'graded'}${
           grade.score != null ? ` (${grade.score}/100)` : ''
-        }${grade.summary ? ` — ${grade.summary}` : ''}`,
-        deltaMs: null
+        }${grade.summary ? ` — ${grade.summary}` : ''}`
       });
     }
     // Re-sort so the grade lands in chronological order with everything else.
@@ -277,7 +270,7 @@
     compact ? undefined : tabMemory.backTarget(page.url, page.data.user)
   );
 
-  // Re-enrich is an admin endpoint; it used to be offered to everyone and fail silently.
+  // Re-enrich is an admin endpoint.
   async function handleReenrich() {
     if (!song || reenriching) return;
     reenriching = true;
@@ -324,25 +317,16 @@
     }
   }
 
-  // Per-track sync state badge (Push deployments only; null otherwise). Token fills; success is a
-  // tint check glyph beside foreground text, never tint text.
-  const syncBadge = $derived.by(() => {
-    const ts = detail?.trackSync;
-    if (!ts) return null;
-    switch (ts.status) {
-      case 'Synced':
-        return { label: 'Synced', cls: 'bg-primary/12 text-foreground', ok: true };
-      case 'Uploading':
-        return { label: 'Uploading', cls: 'bg-secondary text-foreground', ok: false };
-      case 'SkippedRemoteBetter':
-        return { label: 'Remote has better', cls: 'bg-muted text-muted-foreground', ok: false };
-      case 'Failed':
-        return { label: 'Sync failed', cls: 'bg-destructive/10 text-destructive-text', ok: false };
-      default:
-        return { label: 'Sync pending', cls: 'bg-secondary text-foreground', ok: false };
-    }
-  });
-  // The failure reason used to be a hover tooltip; it is a resting line under the badges now.
+  // Per-track sync state badge (Push deployments only; null otherwise). Success is a check glyph
+  // beside foreground text, never tint text.
+  const SYNC_LABEL: Record<string, string> = {
+    Synced: 'Synced',
+    Uploading: 'Uploading',
+    SkippedRemoteBetter: 'Remote has better',
+    Failed: 'Sync failed'
+  };
+  const syncStatus = $derived(detail?.trackSync?.status);
+  const syncLabel = $derived(syncStatus ? (SYNC_LABEL[syncStatus] ?? 'Sync pending') : null);
   const syncError = $derived(
     detail?.trackSync?.status === 'Failed' ? (detail.trackSync.lastError ?? null) : null
   );
@@ -354,7 +338,7 @@
 </script>
 
 <!-- The page is one scroller with the nav bar as its first child, so the large title scrolls away
-     and the bar collapses. Back is the bar's (it replaced a trailing "← Back" pill). It is an info
+     and the bar collapses. Back is the bar's. It is an info
      page on the grouped background — Match, File, Identifiers as inset sections, the way Now
      Playing's Info reads — rather than bordered cards, stat tiles and a paragraph of values. -->
 <ScrollArea class="min-h-0 flex-1">
@@ -482,7 +466,7 @@
         retrying={songsStore.isLoading || !detailLoaded}
         secondaryLink={{ label: 'Back to library', href: '/library' }}
       />
-    {:else if notFound || !song}
+    {:else if !song}
       <div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
         <AlertTriangle class="text-muted-foreground size-7" aria-hidden="true" />
         <h2 class="text-headline">Track not found</h2>
@@ -535,22 +519,20 @@
           />
         {/if}
         <GroupedList.Row label="Processing time" value={wallClock} />
-        {#if syncBadge}
+        {#if syncLabel}
           <GroupedList.Row label="Sync" sublabel={syncError ?? undefined}>
             {#snippet trailing()}
               <span
                 class={cn(
                   'text-body inline-flex items-center gap-1.5 md:text-sm',
-                  syncBadge.label === 'Sync failed'
-                    ? 'text-destructive-text'
-                    : 'text-muted-foreground'
+                  syncStatus === 'Failed' ? 'text-destructive-text' : 'text-muted-foreground'
                 )}
               >
-                {#if syncBadge.ok}<CircleCheck
+                {#if syncStatus === 'Synced'}<CircleCheck
                     class="text-primary size-4"
                     aria-hidden="true"
                   />{/if}
-                {syncBadge.label}
+                {syncLabel}
               </span>
             {/snippet}
           </GroupedList.Row>
@@ -559,7 +541,7 @@
 
       <GroupedList.Section headingLevel={3} header="File">
         <GroupedList.Row label="Duration" value={formatDuration(song.durationSeconds)} />
-        <GroupedList.Row label="Format" value={bitrateChip()} />
+        <GroupedList.Row label="Format" value={formatBitrate(song.bitRate, song.extension)} />
         <GroupedList.Row label="Size" value={formatFileSize(song.fileSizeBytes)} />
       </GroupedList.Section>
 

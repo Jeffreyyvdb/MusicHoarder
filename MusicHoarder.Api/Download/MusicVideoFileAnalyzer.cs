@@ -8,7 +8,6 @@ namespace MusicHoarder.Api.Download;
 public record MusicVideoFileMotion(
     MusicVideoMotion Motion,
     double MedianFrameDelta,
-    double MaxFrameDelta,
     int FramesSampled);
 
 /// <summary>
@@ -150,7 +149,6 @@ public class MusicVideoFileAnalyzer(
         return new MusicVideoFileMotion(
             MusicVideoProbe.Classify(measured.Value.Median, measured.Value.Max),
             measured.Value.Median,
-            measured.Value.Max,
             count);
     }
 

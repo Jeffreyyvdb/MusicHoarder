@@ -27,16 +27,10 @@ function isToastSubtree(el: Element): boolean {
 }
 
 function isVisibleFocusable(el: HTMLElement): boolean {
-  if (!el.matches(FOCUSABLE_SELECTOR)) return false;
   if (el.closest('[aria-hidden="true"], [inert]') !== null) return false;
-  if (typeof getComputedStyle === 'function') {
-    const style = getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden') return false;
-  }
-  if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
-    return false;
-  }
-  return true;
+  const style = getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  return el.getClientRects().length > 0;
 }
 
 /** Returns visible, keyboard-focusable descendants of `container` in DOM order. */

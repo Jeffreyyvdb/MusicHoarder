@@ -24,7 +24,7 @@ public class SongReportServiceTests
             ["/videos/clip.mp4"] = new("video"),
             ["/videos/clip.jpg"] = new("thumb"),
         });
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = Song(Staged);
         song.MarkBuildDone(Library);
         db.Songs.Add(song);
@@ -85,7 +85,7 @@ public class SongReportServiceTests
     public async Task A_released_download_only_has_its_library_copy_to_delete()
     {
         var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Library] = new("library") });
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = Song(Staged);
         song.MarkBuildDone(Library);
         song.SourceReleasedAtUtc = DateTime.UtcNow.AddDays(-1);
@@ -105,7 +105,7 @@ public class SongReportServiceTests
     public async Task A_library_copy_another_song_plays_stays_when_the_released_download_is_removed()
     {
         var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Library] = new("library") });
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var asset = new AudioAsset { Sha256 = "a", StoragePath = Library, SizeBytes = 1, Container = "opus" };
         var song = Song(Staged);
         song.MarkBuildDone(Library);
@@ -136,7 +136,7 @@ public class SongReportServiceTests
             [own] = new("mine"),
             [Library] = new("library"),
         });
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = Song(own);
         song.MarkBuildDone(Library);
         db.Songs.Add(song);
@@ -156,7 +156,7 @@ public class SongReportServiceTests
     public async Task Reporting_without_removing_keeps_the_song()
     {
         var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Staged] = new("staged") });
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var song = Song(Staged);
         db.Songs.Add(song);
         await db.SaveChangesAsync();
@@ -174,7 +174,7 @@ public class SongReportServiceTests
     public async Task Another_owners_or_a_removed_song_is_not_found()
     {
         var fs = new MockFileSystem();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var foreign = Song(Staged);
         foreign.OwnerUserId = Guid.NewGuid();
         var removed = Song("/downloads/gone.opus");
@@ -202,7 +202,7 @@ public class SongReportServiceTests
             fs,
             new LibraryDestinationCleaner(fs),
             options,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()),
+            new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()),
             new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
             TestReplacedState.For(db),
             NullLogger<SongReportService>.Instance);
@@ -222,16 +222,4 @@ public class SongReportServiceTests
         Album = "Single",
         DurationMs = 180_000,
     };
-
-    private static MusicHoarderDbContext CreateDb() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
-
-    private sealed class StaticOptionsMonitor<T>(T value) : Microsoft.Extensions.Options.IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
 }

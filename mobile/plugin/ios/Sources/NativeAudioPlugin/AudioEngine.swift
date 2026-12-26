@@ -16,27 +16,7 @@ struct Track {
     /// The account the skip belongs to, so another account signing in never sends it.
     let accountId: String?
     /// Per-track ReplayGain linear amplitude multiplier (1.0 = unity / disabled).
-    let gain: Float
-
-    init(
-        url: URL,
-        title: String,
-        artist: String,
-        album: String,
-        artworkUrl: URL?,
-        songId: Int?,
-        accountId: String?,
-        gain: Float = 1
-    ) {
-        self.url = url
-        self.title = title
-        self.artist = artist
-        self.album = album
-        self.artworkUrl = artworkUrl
-        self.songId = songId
-        self.accountId = accountId
-        self.gain = gain.isFinite && gain >= 0 ? min(gain, 10) : 1
-    }
+    var gain: Float = 1
 }
 
 /// What the engine tells the web player. Every call arrives on the main thread.
@@ -113,30 +93,18 @@ final class AudioEngine: NSObject {
     private var loadId = 0
     private var seq = 0
     private var wantsPlay = false
-    private enum SleepTimerMode: Equatable {
+    enum SleepTimerMode: Equatable {
         case off
         case endOfTrack
-        case duration(endsAtMs: Double)
+        case duration
     }
 
     private var rate: Float = 1
     private var userVolume: Float = 1
     private var repeatMode: String = "off"
-    private var sleepTimerMode: SleepTimerMode = .off
+    private(set) var sleepTimerMode: SleepTimerMode = .off
     private var sleepTimerWorkItem: DispatchWorkItem?
 
-    var sleepTimerModeName: String {
-        switch sleepTimerMode {
-        case .off: return "off"
-        case .endOfTrack: return "end_of_track"
-        case .duration: return "duration"
-        }
-    }
-
-    var sleepTimerEndsAtMs: Double? {
-        if case .duration(let endsAtMs) = sleepTimerMode { return endsAtMs }
-        return nil
-    }
     private var crossfadeSeconds: Double = 0
     private var preserveAlbumGapless: Bool = true
     private var activeFade: ActiveFade?
@@ -489,7 +457,7 @@ final class AudioEngine: NSObject {
             pauseForSleepTimer()
             return
         }
-        sleepTimerMode = .duration(endsAtMs: endsAtMs)
+        sleepTimerMode = .duration
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.sleepTimerWorkItem = nil
@@ -538,12 +506,9 @@ final class AudioEngine: NSObject {
 
     /// Crossfade overlap and album-gapless preferences forwarded from the web settings store.
     func setTransitionSettings(crossfadeSeconds: Double, preserveAlbumGapless: Bool) {
-        let clamped = crossfadeSeconds.isFinite && crossfadeSeconds > 0
-            ? min(12, max(0, crossfadeSeconds))
-            : 0
-        self.crossfadeSeconds = clamped
+        self.crossfadeSeconds = crossfadeSeconds
         self.preserveAlbumGapless = preserveAlbumGapless
-        if clamped <= 0 {
+        if !(crossfadeSeconds > 0) {
             cancelCrossfade()
         }
     }
@@ -648,7 +613,7 @@ final class AudioEngine: NSObject {
             self.maybeStartCrossfade()
             self.tickCount += 1
             if self.tickCount % 4 == 0 {
-                self.emitTick()
+                self.emitState()
             }
         }
     }
@@ -1065,11 +1030,7 @@ final class AudioEngine: NSObject {
         delegate?.audioEngine(self, didEmit: event, data: data)
     }
 
-    func emitTick() {
-        emitState()
-    }
-
-    private func emitState(includeTrail: Bool = false) {
+    func emitState(includeTrail: Bool = false) {
         guard current != nil, !loadPending else { return }
         emit("state", statePayload(includeTrail: includeTrail, includeUpcoming: false))
     }
@@ -1393,35 +1354,23 @@ final class AudioEngine: NSObject {
     }
 
     private func loadArtwork() {
+        artworkGeneration += 1
+        artworkTask?.cancel()
+        artworkTask = nil
         guard let url = current?.track.artworkUrl else {
-            artworkGeneration += 1
-            artworkTask?.cancel()
-            artworkTask = nil
             artwork = nil
             return
         }
         if artwork?.url == url {
-            artworkGeneration += 1
-            artworkTask?.cancel()
-            artworkTask = nil
             return
         }
-        artworkGeneration += 1
         let generation = artworkGeneration
-        artworkTask?.cancel()
-        artworkTask = nil
         if let localFile = localArtLookup(url) {
             let decode = decodeImage
             artworkQueue.async { [weak self] in
                 guard let image = decode(localFile) else { return }
-                let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 DispatchQueue.main.async {
-                    guard let self,
-                          self.artworkGeneration == generation,
-                          self.current?.track.artworkUrl == url
-                    else { return }
-                    self.artwork = (url, art, image)
-                    self.updateNowPlaying()
+                    self?.showArtwork(image, url: url, generation: generation)
                 }
             }
             return
@@ -1438,18 +1387,19 @@ final class AudioEngine: NSObject {
             }
             let task = URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
                 guard let data, let image = UIImage(data: data) else { return }
-                let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 DispatchQueue.main.async {
-                    guard let self,
-                          self.artworkGeneration == generation,
-                          self.current?.track.artworkUrl == url
-                    else { return }
-                    self.artwork = (url, art, image)
-                    self.updateNowPlaying()
+                    self?.showArtwork(image, url: url, generation: generation)
                 }
             }
             self.artworkTask = task
             task.resume()
         }
+    }
+
+    private func showArtwork(_ image: UIImage, url: URL, generation: Int) {
+        guard artworkGeneration == generation, current?.track.artworkUrl == url else { return }
+        let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        artwork = (url, art, image)
+        updateNowPlaying()
     }
 }

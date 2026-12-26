@@ -3,7 +3,6 @@ import {
   filterBySearch,
   filterRowsBySearch,
   indexForSearch,
-  matchesQuery,
   matchesTerms,
   normalizeFields,
   normalizeForSearch,
@@ -14,11 +13,11 @@ import {
   searchTerms,
   type SearchEntry
 } from './match';
+import { matchesQuery } from './match-query.fixture.ts';
 
 /*
  * The cases here are the bugs that motivated the module — a real library's punctuation, a real
- * person's typing. `android/app/src/test/java/com/musichoarder/app/data/SearchMatchTest.kt` mirrors
- * them so the two clients can never disagree about what a query finds.
+ * person's typing.
  */
 
 describe('normalizeForSearch', () => {

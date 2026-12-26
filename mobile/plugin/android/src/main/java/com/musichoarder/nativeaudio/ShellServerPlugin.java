@@ -57,11 +57,9 @@ public class ShellServerPlugin extends Plugin {
     public void getServer(PluginCall call) {
         String loaded = getBridge().getServerUrl();
         Uri origin = loaded == null ? null : origin(Uri.parse(loaded));
-        boolean chosen = preferences(getContext()).getString(KEY, null) != null;
         network.execute(() -> {
             JSObject result = new JSObject();
             result.put("url", origin == null ? JSONObject.NULL : origin.toString());
-            result.put("chosen", chosen);
             result.put("localNetworkBlocked", origin != null && LocalNetwork.blocks(getContext(), origin.getHost()));
             call.resolve(result);
         });
@@ -119,17 +117,7 @@ public class ShellServerPlugin extends Plugin {
             call.reject("The app may not reach devices on this network.", "local_network");
             return;
         }
-        ParseResult parsed = parse(call.getString("url"));
-        if (!parsed.isValid()) {
-            call.reject(
-                "public_http".equals(parsed.errorCode)
-                    ? "Public server addresses must use https."
-                    : "That is not a web address.",
-                parsed.errorCode
-            );
-            return;
-        }
-        Uri origin = Uri.parse(parsed.origin);
+        Uri origin = Uri.parse(parse(call.getString("url")).origin);
         network.execute(() -> take(call, origin));
     }
 
@@ -331,13 +319,11 @@ public class ShellServerPlugin extends Plugin {
     public static final class PairingLink {
         public final String origin;
         public final String token;
-        public final boolean localHttp;
         public final String errorCode;
 
-        private PairingLink(String origin, String token, boolean localHttp, String errorCode) {
+        private PairingLink(String origin, String token, String errorCode) {
             this.origin = origin;
             this.token = token;
-            this.localHttp = localHttp;
             this.errorCode = errorCode;
         }
 
@@ -345,12 +331,12 @@ public class ShellServerPlugin extends Plugin {
             return origin != null && token != null && errorCode == null;
         }
 
-        static PairingLink valid(String origin, String token, boolean localHttp) {
-            return new PairingLink(origin, token, localHttp, null);
+        static PairingLink valid(String origin, String token) {
+            return new PairingLink(origin, token, null);
         }
 
         static PairingLink error(String errorCode) {
-            return new PairingLink(null, null, false, errorCode);
+            return new PairingLink(null, null, errorCode);
         }
     }
 
@@ -399,8 +385,7 @@ public class ShellServerPlugin extends Plugin {
         if (!parsed.isValid()) {
             return PairingLink.error(parsed.errorCode);
         }
-        boolean localHttp = parsed.origin.startsWith("http://");
-        return PairingLink.valid(parsed.origin, tokenParam.trim(), localHttp);
+        return PairingLink.valid(parsed.origin, tokenParam.trim());
     }
 
     private static String urlDecode(String value) {
@@ -603,12 +588,7 @@ public class ShellServerPlugin extends Plugin {
                 byte[] buffer = new byte[8192];
                 int read;
                 while ((read = in.read(buffer)) != -1 && body.size() < 256 * 1024) body.write(buffer, 0, read);
-                return evaluateManifestResponse(
-                    status,
-                    origin.toString(),
-                    landed.toString(),
-                    body.toString(StandardCharsets.UTF_8.name())
-                );
+                return evaluateManifestResponse(body.toString(StandardCharsets.UTF_8.name()));
             }
         } catch (java.io.IOException e) {
             return "unreachable";
@@ -619,22 +599,8 @@ public class ShellServerPlugin extends Plugin {
         }
     }
 
-    /**
-     * Evaluate a manifest HTTP response into the typed status returned by {@link #checkServer} and
-     * {@link #setServer}. Package-private so plain JUnit tests can verify captive-portal, 5xx,
-     * redirect, and manifest-name handling without Android framework stubs.
-     */
-    static String evaluateManifestResponse(int status, String expectedOrigin, String landedOrigin, String body) {
-        if (
-            status < 200 ||
-            status >= 300 ||
-            expectedOrigin == null ||
-            landedOrigin == null ||
-            !landedOrigin.equals(expectedOrigin) ||
-            body == null
-        ) {
-            return "not_musichoarder";
-        }
+    /** The caller already checked status and origin; this only reads the manifest name. */
+    static String evaluateManifestResponse(String body) {
         try {
             JSONObject manifest = new JSONObject(body);
             return "MusicHoarder".equals(manifest.optString("name")) ? "ok" : "not_musichoarder";

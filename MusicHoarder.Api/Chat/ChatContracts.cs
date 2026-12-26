@@ -88,8 +88,6 @@ public sealed record StartConversationRequest(Guid UserId);
 /// </summary>
 public sealed record ChatShareContextDto(Guid ConversationId, string OwnerName);
 
-public sealed record ChatUnreadDto(int Total, int Conversations);
-
 /// <summary>SSE event names on <c>/api/chat/stream</c>.</summary>
 public static class ChatEventTypes
 {

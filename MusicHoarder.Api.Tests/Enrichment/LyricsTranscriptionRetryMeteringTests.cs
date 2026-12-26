@@ -3,7 +3,6 @@ using System.Net;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -28,7 +27,7 @@ public sealed class LyricsTranscriptionRetryMeteringTests : IDisposable
         MakeSilence(audio, seconds: 2);
 
         var provider = new FailsOnceProvider();
-        var options = new StaticOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
+        var options = new MutableOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
         {
             BaseUrl = "http://stt.test/v1",
             ApiKey = "test-key",
@@ -39,7 +38,7 @@ public sealed class LyricsTranscriptionRetryMeteringTests : IDisposable
             null!,
             new LlmLyricsAligner(
                 new HttpClient(provider),
-                new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
+                new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
                 options,
                 NullLogger<LlmLyricsAligner>.Instance),
             new LyricsTranscriptionRateLimiter(options, NullLogger<LyricsTranscriptionRateLimiter>.Instance),
@@ -83,7 +82,7 @@ public sealed class LyricsTranscriptionRetryMeteringTests : IDisposable
 
     private static (LyricsTranscriptionService, MusicHoarderDbContext, TranscriptionAudioBudget) Wire(HttpMessageHandler provider)
     {
-        var options = new StaticOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
+        var options = new MutableOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
         {
             BaseUrl = "http://stt.test/v1",
             ApiKey = "test-key",
@@ -94,7 +93,7 @@ public sealed class LyricsTranscriptionRetryMeteringTests : IDisposable
             null!,
             new LlmLyricsAligner(
                 new HttpClient(provider),
-                new StaticOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
+                new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
                 options,
                 NullLogger<LlmLyricsAligner>.Instance),
             new LyricsTranscriptionRateLimiter(options, NullLogger<LyricsTranscriptionRateLimiter>.Instance),

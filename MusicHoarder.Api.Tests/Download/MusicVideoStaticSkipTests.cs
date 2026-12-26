@@ -22,7 +22,7 @@ public class MusicVideoStaticSkipTests
             Probed.Add(videoIdOrUrl);
             var motion = Motions.GetValueOrDefault(videoIdOrUrl, MusicVideoMotion.Unknown);
             return Task.FromResult(new MusicVideoProbeResult(
-                videoIdOrUrl, "title", "channel", 200, motion, 10_000_000, null, null, false, null));
+                videoIdOrUrl, "title", "channel", 200, motion, 10_000_000, false, null));
         }
     }
 

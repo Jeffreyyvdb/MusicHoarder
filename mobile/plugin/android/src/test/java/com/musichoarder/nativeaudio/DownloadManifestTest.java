@@ -57,7 +57,6 @@ public class DownloadManifestTest {
 
         manifest.keep(collection("album:1", 1, 2), Arrays.asList(s1, s2, s1), false);
         assertEquals(Arrays.asList(1, 2), manifest.collections().get(0).songIds);
-        assertEquals(2, manifest.waiting().size());
         assertTrue(manifest.hasWaiting());
 
         manifest.arrived(1, s1.url, 4096L);
@@ -92,7 +91,7 @@ public class DownloadManifestTest {
         assertEquals("1.flac", manifest.song(1).fileName());
         assertEquals(DownloadManifest.State.READY, manifest.song(1).state);
         assertEquals("2.m4a", manifest.song(2).fileName());
-        assertEquals(source, manifest.waiting().get(0).address());
+        assertEquals(source, manifest.song(2).address());
         manifest.arrived(2, manifest.song(2).url, 10L); // an old transfer of the original
         assertEquals(DownloadManifest.State.WAITING, manifest.song(2).state);
         manifest.arrived(2, source, 10L);

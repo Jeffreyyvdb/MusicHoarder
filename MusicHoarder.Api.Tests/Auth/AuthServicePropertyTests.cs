@@ -44,7 +44,14 @@ public class AuthServicePropertyTests
                     }));
                     await seed.SaveChangesAsync();
                 }
-                var auth = Service(options, limit);
+                var auth = Service(options, new AuthOptions
+                {
+                    OwnerEmail = Email,
+                    DemoUserEmail = "demo@example.com",
+                    MagicLinkTtlMinutes = 15,
+                    MagicLinkLimitPerWindow = limit,
+                    MagicLinkLimitWindowMinutes = WindowMinutes,
+                });
 
                 var sent = 0;
                 for (var i = 0; i < requests; i++)
@@ -58,38 +65,16 @@ public class AuthServicePropertyTests
                 Assert.True(newest.IsConsumable(DateTime.UtcNow));
             });
 
-    private static AuthService Service(DbContextOptions<MusicHoarderDbContext> options, int limit)
+    private static AuthService Service(DbContextOptions<MusicHoarderDbContext> options, AuthOptions authOptions)
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => new MusicHoarderDbContext(options));
         return new AuthService(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new DevelopmentHost(),
-            new FixedOptions(new AuthOptions
-            {
-                OwnerEmail = Email,
-                DemoUserEmail = "demo@example.com",
-                MagicLinkTtlMinutes = 15,
-                MagicLinkLimitPerWindow = limit,
-                MagicLinkLimitWindowMinutes = WindowMinutes,
-            }),
+            new TestHostEnvironment(),
+            new MutableOptionsMonitor<AuthOptions>(authOptions),
             NullLogger<AuthService>.Instance);
-    }
-
-    private sealed class DevelopmentHost : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Development";
-        public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public IFileProvider ContentRootFileProvider { get; set; } = null!;
-    }
-
-    private sealed class FixedOptions(AuthOptions value) : IOptionsMonitor<AuthOptions>
-    {
-        public AuthOptions CurrentValue { get; } = value;
-        public AuthOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<AuthOptions, string?> listener) => null;
     }
 
     private enum Ended { No, Revoked, Expired }
@@ -133,17 +118,17 @@ public class AuthServicePropertyTests
                     seed.SaveChanges();
                 }
 
-                var created = DemoService(options, limit).StartDemoSessionAsync(null, null, default).GetAwaiter().GetResult()!;
+                var created = Service(options, new AuthOptions { DemoUserEmail = "demo@example.com", DemoSessionLimit = limit }).StartDemoSessionAsync(null, null, default).GetAwaiter().GetResult()!;
 
                 using var db = new MusicHoarderDbContext(options);
                 var demo = db.Sessions.Where(s => s.UserId == WellKnownUsers.DemoId).ToList();
                 Assert.Contains(created.Id, demo.Select(s => s.Id));
-                Assert.True(demo.Count <= limit, $"{demo.Count} demo sessions under a limit of {limit}");
+                var liveBefore = seeded.Where(s => s.RevokedAtUtc is null && s.ExpiresAtUtc > now).ToList();
+                Assert.Equal(Math.Min(limit, liveBefore.Count + 1), demo.Count);
                 Assert.All(demo, s => Assert.True(s.RevokedAtUtc is null && s.ExpiresAtUtc > now, "an ended demo session was kept"));
                 Assert.Contains(ownerSession.Id, db.Sessions.Select(s => s.Id));
 
                 var keptIds = demo.Select(s => s.Id).ToHashSet();
-                var liveBefore = seeded.Where(s => s.RevokedAtUtc is null && s.ExpiresAtUtc > now).ToList();
                 var kept = liveBefore.Where(s => keptIds.Contains(s.Id)).ToList();
                 var dropped = liveBefore.Where(s => !keptIds.Contains(s.Id)).ToList();
                 if (kept.Count > 0 && dropped.Count > 0)
@@ -171,7 +156,7 @@ public class AuthServicePropertyTests
                     await seed.SaveChangesAsync();
                 }
 
-                await DemoService(options, 1).RevokeAsync(session.Id, allForUser, default);
+                await Service(options, new AuthOptions { DemoUserEmail = "demo@example.com", DemoSessionLimit = 1 }).RevokeAsync(session.Id, allForUser, default);
 
                 await using var db = new MusicHoarderDbContext(options);
                 var left = await db.WebPushSubscriptions.IgnoreQueryFilters().ToListAsync();
@@ -188,16 +173,4 @@ public class AuthServicePropertyTests
         Auth = "auth",
         CreatedAtUtc = DateTime.UtcNow,
     };
-
-    private static AuthService DemoService(DbContextOptions<MusicHoarderDbContext> options, int limit)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => new MusicHoarderDbContext(options));
-        return new AuthService(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new DevelopmentHost(),
-            new FixedOptions(new AuthOptions { DemoUserEmail = "demo@example.com", DemoSessionLimit = limit }),
-            NullLogger<AuthService>.Instance);
-    }
 }

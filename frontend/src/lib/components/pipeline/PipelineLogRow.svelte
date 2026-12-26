@@ -12,9 +12,7 @@
   const { activity, older = false }: Props = $props();
 
   // Map the activity kind to the design's "stage tag" abbreviation.
-  // Colour comes from the shared activityTone() so it matches PipelineHomeV2's
-  // Recent activity — this is purely visual sugar, the underlying values
-  // come from /overview. Mono stays here: a log tail is read column by column.
+  // Colour comes from activityTone(). Mono stays here: a log tail is read column by column.
   const TAG: Record<ApiOverviewActivity['kind'], string> = {
     added: 'write',
     matched: 'meta',

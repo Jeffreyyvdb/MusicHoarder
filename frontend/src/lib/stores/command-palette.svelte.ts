@@ -19,9 +19,6 @@ export const commandPalette = {
   get open() {
     return isOpen;
   },
-  set open(value: boolean) {
-    isOpen = value;
-  },
   setOpen,
   toggle
 };

@@ -27,13 +27,12 @@
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = {
-    admin: boolean;
     settingsState: SettingsState;
   };
 
-  const { admin, settingsState }: Props = $props();
+  const { settingsState }: Props = $props();
 
-  let isLoading = $state(untrack(() => admin && !settingsState.output.loaded));
+  let isLoading = $state(untrack(() => !settingsState.output.loaded));
 
   // Purge state
   let purgeSnapshot = $state<PurgeSnapshot | null>(
@@ -60,10 +59,6 @@
   }
 
   $effect(() => {
-    if (!admin) {
-      isLoading = false;
-      return;
-    }
     if (settingsState.output.loaded) {
       isLoading = false;
       return;
@@ -73,7 +68,7 @@
       isLoading = true;
       try {
         const [, purge] = await Promise.all([
-          untrack(() => settingsState.ensureSettings(admin)),
+          untrack(() => settingsState.ensureSettings(true)),
           fetchPurgeStatus().catch(() => null)
         ]);
         if (cancelled) return;
@@ -207,7 +202,7 @@
   <SettingsFailedBanner
     failed={settingsState.settingsFailed}
     retrying={settingsState.settingsLoading}
-    onRetry={() => void settingsState.retrySettings(admin)}
+    onRetry={() => void settingsState.retrySettings(true)}
   />
 
   {#snippet outputFooter()}
@@ -232,7 +227,7 @@
   </GroupedList.Section>
 
   <!-- An API too old to report the setting would ignore the switch, so it is not offered there. -->
-  {#if admin && offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}
+  {#if offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}
     {#snippet musicVideosFooter()}
       <div class="flex flex-col gap-2">
         {#if videoAutoError}
@@ -266,115 +261,113 @@
 
   <!-- Danger zone (real purge actions). Here rather than under Account: both delete what the
        pipeline built — enrichment state and the destination copies — not anything personal. -->
-  {#if admin}
-    {#snippet dangerFooter()}
-      <div class="flex flex-col gap-2">
-        {#if purgeStartError}
-          <StatusLine tone="error">{purgeStartError}</StatusLine>
-        {/if}
-        <p>
-          <span class="text-foreground">Reset enrichment data</span> keeps your scanned files and
-          fingerprints, and clears enrichment results, provider attempts, lyrics, duplicate
-          detection and library-build status for every song.
-          <span class="text-foreground">Purge all data</span> removes every song, provider attempt and
-          cached Spotify match, so the next run re-scans and re-fingerprints from source. Both delete
-          the files copied to the destination folder; source files are never touched — but a download
-          whose staged copy was released has no other copy. Make sure no job is running.
-        </p>
-      </div>
-    {/snippet}
-
-    <GroupedList.Section headingLevel={2} header="Danger zone" footer={dangerFooter}>
-      <ActionRow
-        label="Reset enrichment data…"
-        onclick={() => (resetDialogOpen = true)}
-        destructive
-        disabled={purgeRunning || purgeStarting}
-        busy={purgeRunning && purgeSnapshot?.mode === 'post-fingerprint'}
-      />
-      <ActionRow
-        label="Purge all data…"
-        onclick={() => (purgeAllDialogOpen = true)}
-        destructive
-        disabled={purgeRunning || purgeStarting}
-        busy={purgeRunning && purgeSnapshot?.mode === 'all'}
-      />
-      {#if purgeSnapshot && purgeSnapshot.status !== 'idle'}
-        <PurgeStatusBanner snapshot={purgeSnapshot} />
+  {#snippet dangerFooter()}
+    <div class="flex flex-col gap-2">
+      {#if purgeStartError}
+        <StatusLine tone="error">{purgeStartError}</StatusLine>
       {/if}
-    </GroupedList.Section>
+      <p>
+        <span class="text-foreground">Reset enrichment data</span> keeps your scanned files and
+        fingerprints, and clears enrichment results, provider attempts, lyrics, duplicate detection
+        and library-build status for every song.
+        <span class="text-foreground">Purge all data</span> removes every song, provider attempt and cached
+        Spotify match, so the next run re-scans and re-fingerprints from source. Both delete the files
+        copied to the destination folder; source files are never touched — but a download whose staged
+        copy was released has no other copy. Make sure no job is running.
+      </p>
+    </div>
+  {/snippet}
 
-    <!-- Alert bodies stay one or two sentences (the full consequences are in the footer above),
-         so they never scroll at larger text sizes. -->
-    <AlertDialog.Root bind:open={resetDialogOpen}>
-      <AlertDialog.Content>
-        <AlertDialog.Header>
-          <AlertDialog.Title>Reset enrichment data?</AlertDialog.Title>
-          <AlertDialog.Description>
-            Every song is re-enriched from its fingerprint, and the destination copies are deleted.
-            This cannot be undone.
-          </AlertDialog.Description>
-        </AlertDialog.Header>
-        <AlertDialog.Footer>
-          <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-          <AlertDialog.Action
-            variant="destructive"
-            onclick={() => {
-              resetDialogOpen = false;
-              void handlePurge('post-fingerprint');
-            }}
-          >
-            Reset
-          </AlertDialog.Action>
-        </AlertDialog.Footer>
-      </AlertDialog.Content>
-    </AlertDialog.Root>
+  <GroupedList.Section headingLevel={2} header="Danger zone" footer={dangerFooter}>
+    <ActionRow
+      label="Reset enrichment data…"
+      onclick={() => (resetDialogOpen = true)}
+      destructive
+      disabled={purgeRunning || purgeStarting}
+      busy={purgeRunning && purgeSnapshot?.mode === 'post-fingerprint'}
+    />
+    <ActionRow
+      label="Purge all data…"
+      onclick={() => (purgeAllDialogOpen = true)}
+      destructive
+      disabled={purgeRunning || purgeStarting}
+      busy={purgeRunning && purgeSnapshot?.mode === 'all'}
+    />
+    {#if purgeSnapshot && purgeSnapshot.status !== 'idle'}
+      <PurgeStatusBanner snapshot={purgeSnapshot} />
+    {/if}
+  </GroupedList.Section>
 
-    <AlertDialog.Root bind:open={purgeAllDialogOpen} onOpenChange={onPurgeAllDialogOpenChange}>
-      <AlertDialog.Content>
-        <AlertDialog.Header>
-          <AlertDialog.Title>Purge all data?</AlertDialog.Title>
-          <AlertDialog.Description>
-            Every song record and the destination copies are deleted, and any grading history with
-            them. This cannot be undone.
-          </AlertDialog.Description>
-        </AlertDialog.Header>
-        <div class="flex flex-col gap-1.5">
-          <!-- One span: Label is a flex box, and loose words around a <b> become flex items with the
-               gap on both sides ("Type  DELETE  to confirm"). -->
-          <Label
-            for="purge-all-confirm"
-            class="text-footnote text-muted-foreground font-normal md:text-xs"
-          >
-            <span>
-              Type <b class="text-foreground font-semibold">{PURGE_ALL_CONFIRM_WORD}</b> to confirm
-            </span>
-          </Label>
-          <Input
-            id="purge-all-confirm"
-            autocomplete="off"
-            autocapitalize="characters"
-            autocorrect="off"
-            spellcheck={false}
-            bind:value={purgeAllConfirmText}
-            placeholder={PURGE_ALL_CONFIRM_WORD}
-          />
-        </div>
-        <AlertDialog.Footer>
-          <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-          <!-- Closing also clears the typed word, so the next purge asks for it again. -->
-          <AlertDialog.Action
-            variant="destructive"
-            disabled={!purgeAllConfirmed}
-            onclick={() => {
-              onPurgeAllDialogOpenChange(false);
-              void handlePurge('all');
-            }}
-          >
-            Purge all data
-          </AlertDialog.Action>
-        </AlertDialog.Footer>
-      </AlertDialog.Content>
-    </AlertDialog.Root>
-  {/if}
+  <!-- Alert bodies stay one or two sentences (the full consequences are in the footer above),
+       so they never scroll at larger text sizes. -->
+  <AlertDialog.Root bind:open={resetDialogOpen}>
+    <AlertDialog.Content>
+      <AlertDialog.Header>
+        <AlertDialog.Title>Reset enrichment data?</AlertDialog.Title>
+        <AlertDialog.Description>
+          Every song is re-enriched from its fingerprint, and the destination copies are deleted.
+          This cannot be undone.
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+        <AlertDialog.Action
+          variant="destructive"
+          onclick={() => {
+            resetDialogOpen = false;
+            void handlePurge('post-fingerprint');
+          }}
+        >
+          Reset
+        </AlertDialog.Action>
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
+
+  <AlertDialog.Root bind:open={purgeAllDialogOpen} onOpenChange={onPurgeAllDialogOpenChange}>
+    <AlertDialog.Content>
+      <AlertDialog.Header>
+        <AlertDialog.Title>Purge all data?</AlertDialog.Title>
+        <AlertDialog.Description>
+          Every song record and the destination copies are deleted, and any grading history with
+          them. This cannot be undone.
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <div class="flex flex-col gap-1.5">
+        <!-- One span: Label is a flex box, and loose words around a <b> become flex items with the
+             gap on both sides ("Type  DELETE  to confirm"). -->
+        <Label
+          for="purge-all-confirm"
+          class="text-footnote text-muted-foreground font-normal md:text-xs"
+        >
+          <span>
+            Type <b class="text-foreground font-semibold">{PURGE_ALL_CONFIRM_WORD}</b> to confirm
+          </span>
+        </Label>
+        <Input
+          id="purge-all-confirm"
+          autocomplete="off"
+          autocapitalize="characters"
+          autocorrect="off"
+          spellcheck={false}
+          bind:value={purgeAllConfirmText}
+          placeholder={PURGE_ALL_CONFIRM_WORD}
+        />
+      </div>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+        <!-- Closing also clears the typed word, so the next purge asks for it again. -->
+        <AlertDialog.Action
+          variant="destructive"
+          disabled={!purgeAllConfirmed}
+          onclick={() => {
+            onPurgeAllDialogOpenChange(false);
+            void handlePurge('all');
+          }}
+        >
+          Purge all data
+        </AlertDialog.Action>
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
 {/if}

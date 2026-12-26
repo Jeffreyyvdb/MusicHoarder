@@ -5,20 +5,22 @@ describe('ScrobbleTracker', () => {
   it('sends Now Playing on start and submits no scrobble when skipped at 10 seconds', () => {
     const tracker = new ScrobbleTracker();
     const start = new Date('2026-06-01T12:00:00.000Z');
-    expect(tracker.startTrack(42, 200, start)).toBe(true);
+    tracker.startTrack(42, start);
 
     for (let s = 0; s <= 10; s += 1) {
       expect(tracker.recordProgress(42, s, 200, true)).toBeNull();
     }
 
     // Switching to another track resets accumulated progress
-    expect(tracker.startTrack(43, 200, new Date('2026-06-01T12:00:11.000Z'))).toBe(true);
-    expect(tracker.recordProgress(42, 110, 200, true)).toBeNull();
+    tracker.startTrack(43, new Date('2026-06-01T12:00:11.000Z'));
+    for (let s = 0; s <= 95; s += 1) {
+      expect(tracker.recordProgress(43, s, 200, true)).toBeNull();
+    }
   });
 
   it('never scrobbles tracks shorter than 30 seconds even when played to completion', () => {
     const tracker = new ScrobbleTracker();
-    tracker.startTrack(7, 25, new Date('2026-06-01T12:00:00.000Z'));
+    tracker.startTrack(7, new Date('2026-06-01T12:00:00.000Z'));
 
     for (let s = 0; s <= 25; s += 1) {
       expect(tracker.recordProgress(7, s, 25, true)).toBeNull();
@@ -28,7 +30,7 @@ describe('ScrobbleTracker', () => {
   it('submits exactly one scrobble once 50% of a normal track is played', () => {
     const tracker = new ScrobbleTracker();
     const start = new Date('2026-06-01T12:00:00.000Z');
-    tracker.startTrack(10, 180, start);
+    tracker.startTrack(10, start);
 
     let submitted = null;
     for (let s = 0; s <= 180; s += 1) {
@@ -49,7 +51,7 @@ describe('ScrobbleTracker', () => {
   it('submits at 4 minutes (240s) for a 10-minute track', () => {
     const tracker = new ScrobbleTracker();
     const start = new Date('2026-06-01T12:00:00.000Z');
-    tracker.startTrack(99, 600, start);
+    tracker.startTrack(99, start);
 
     let submittedAt: number | null = null;
     for (let s = 0; s <= 300; s += 1) {
@@ -65,7 +67,7 @@ describe('ScrobbleTracker', () => {
 
   it('ignores large forward seeks when accumulating listened time', () => {
     const tracker = new ScrobbleTracker();
-    tracker.startTrack(5, 200, new Date('2026-06-01T12:00:00.000Z'));
+    tracker.startTrack(5, new Date('2026-06-01T12:00:00.000Z'));
 
     expect(tracker.recordProgress(5, 0, 200, true)).toBeNull();
     expect(tracker.recordProgress(5, 2, 200, true)).toBeNull();

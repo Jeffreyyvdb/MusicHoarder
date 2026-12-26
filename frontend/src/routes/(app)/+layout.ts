@@ -7,7 +7,6 @@ import type { LayoutLoad } from './$types';
 // (HTMLAudioElement, demo-mode boolean evaluated at module load).
 // Disable SSR so those reads don't crash on the server.
 export const ssr = false;
-export const prerender = false;
 
 /**
  * The route guard for client-side navigations. The server load checks the session and the path

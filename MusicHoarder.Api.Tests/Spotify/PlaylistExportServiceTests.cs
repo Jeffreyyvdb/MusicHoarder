@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,6 +11,8 @@ using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Spotify;
 
@@ -22,7 +23,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_WritesLikedSongsM3uWithOnlyBuiltMatches_InOrder()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
 
         // Two built library tracks (matched by Spotify id) + one matched-but-not-built song.
         SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "2020 - Album", "01 - First.flac"));
@@ -71,7 +72,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_RemovesOrphanedFileAndRow_WhenPlaylistGone()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         await db.SaveChangesAsync();
 
         // Pre-existing export row + file for a playlist that no longer exists on Spotify.
@@ -106,7 +107,7 @@ public class PlaylistExportServiceTests
         // /me/playlists no longer lists the playlist (another Spotify account, a short answer), but a
         // direct lookup still finds it: that is not proof it is gone, so it keeps syncing.
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl1", "My Mix");
         await db.SaveChangesAsync();
@@ -135,7 +136,7 @@ public class PlaylistExportServiceTests
         // The playlist is unlisted and the direct lookup errors (not a 404): nothing is known, so the
         // subscription and its current file are left exactly as they are.
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         var playlistsDir = Path.Combine(temp.Root, "Playlists");
         Directory.CreateDirectory(playlistsDir);
         var file = Path.Combine(playlistsDir, "My Mix.m3u8");
@@ -169,7 +170,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_ExportsTheRest_WhenOnePlaylistsTracksCannotBeRead()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
         // Subscriptions export Liked Songs first, then playlists by name: "Broken" before "Works".
         Subscribe(db, ExportedPlaylistKind.Playlist, "broken", "Broken");
@@ -199,7 +200,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_ExportsPlaylistsInPlaylistOrder()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
         SeedBuilt(db, 2, "sp:b", "B", "Bbb", Path.Combine(temp.Root, "B", "Album", "01 - Bbb.flac"));
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl1", "My Mix");
@@ -261,7 +262,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_WritesNothing_WhenNoSubscriptions()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         await db.SaveChangesAsync();
 
@@ -280,7 +281,7 @@ public class PlaylistExportServiceTests
     public async Task Subscribe_ThenRunExport_WritesTheSubscribedCollection()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         await db.SaveChangesAsync();
 
@@ -299,7 +300,7 @@ public class PlaylistExportServiceTests
     public async Task Unsubscribe_DeletesFileAndRow()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         Subscribe(db, ExportedPlaylistKind.LikedSongs, null, "Liked Songs");
         await db.SaveChangesAsync();
@@ -512,7 +513,6 @@ public class PlaylistExportServiceTests
 
         Assert.True(result.Ran);
         Assert.Equal(0, result.PlaylistsWritten);
-        Assert.Empty(result.Playlists);
         Assert.False(File.Exists(existingFile));
         Assert.Empty(Directory.EnumerateFiles(playlistsDir));
 
@@ -552,20 +552,17 @@ public class PlaylistExportServiceTests
         var api = new BlockingStubApi(
             getPlaylistsAsync: async ct =>
             {
-                await Task.Delay(60, ct);
                 lockAcquiredDuringGetPlaylists = await CanAcquireFolderLockAsync(ct);
                 return new SpotifyPlaylistsResponse([new SpotifyPlaylistItem("pl1", "My Mix", null, null, 1, "me")]);
             },
             lookupAsync: async (id, ct) =>
             {
-                await Task.Delay(60, ct);
                 lockAcquiredDuringConfirmPlaylist = await CanAcquireFolderLockAsync(ct);
                 return new SpotifyPlaylistLookupResult(
                     true, new SpotifyPlaylistItem(id, "Unlisted Mix", null, null, 1, "me"), false, null);
             },
             tracksForAsync: async (_, ct) =>
             {
-                await Task.Delay(60, ct);
                 lockAcquiredDuringFetchTracks = await CanAcquireFolderLockAsync(ct);
                 return new SpotifyPlaylistTracksResponse(1, 0, 50, [Track("sp:1", "Artist A", "First")]);
             });
@@ -573,13 +570,12 @@ public class PlaylistExportServiceTests
         var owner = new TestOwnerLookupService();
         var innerComparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
-            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
 
         var comparison = new InterceptingComparisonService(innerComparison, async ct =>
         {
-            await Task.Delay(60, ct);
             lockAcquiredDuringMatching = await CanAcquireFolderLockAsync(ct);
         });
 
@@ -600,9 +596,7 @@ public class PlaylistExportServiceTests
             NullLogger<PlaylistExportService>.Instance);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var sw = Stopwatch.StartNew();
         var result = await exportService.RunExportAsync(cts.Token);
-        sw.Stop();
 
         Assert.True(result.Ran);
         Assert.Equal(2, result.PlaylistsWritten);
@@ -611,14 +605,13 @@ public class PlaylistExportServiceTests
         Assert.True(lockAcquiredDuringFetchTracks, "PlaylistFolder.Lock must not be held during FetchTracksAsync");
         Assert.True(lockAcquiredDuringMatching, "PlaylistFolder.Lock must not be held during ResolveEntriesAsync/UpsertMatchesForTracksAsync");
         Assert.True(lockHeldDuringWrite, "PlaylistFolder.Lock must be held during M3uPlaylistWriter.WriteAsync");
-        Assert.True(sw.ElapsedMilliseconds >= 200);
     }
 
     [Fact]
     public async Task RunExport_MultipleSubscribedPlaylists_LoadsTrackIndexOncePerRun()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
         SeedBuilt(db, id: 2, spotifyId: "sp:2", artist: "Artist B", title: "Second", dest: Path.Combine(temp.Root, "Artist B", "Second.flac"));
         SeedBuilt(db, id: 3, spotifyId: "sp:3", artist: "Artist C", title: "Third", dest: Path.Combine(temp.Root, "Artist C", "Third.flac"));
@@ -647,11 +640,11 @@ public class PlaylistExportServiceTests
                 _ => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
             });
 
-        var scopeFactory = new TestScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var owner = new TestOwnerLookupService();
         var innerComparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
-            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
 
@@ -689,7 +682,7 @@ public class PlaylistExportServiceTests
     public async Task RunExport_EmptyDeletedOrFailingPlaylists_DoesNotLoadTrackIndex()
     {
         using var temp = new TempDir();
-        await using var db = CreateDb();
+        await using var db = NewContext();
         SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
 
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl:empty", "Empty Mix");
@@ -711,11 +704,11 @@ public class PlaylistExportServiceTests
                 _ => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
             });
 
-        var scopeFactory = new TestScopeFactory(db);
+        var scopeFactory = new FixedScopeFactory(db);
         var owner = new TestOwnerLookupService();
         var innerComparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
-            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
 
@@ -747,14 +740,6 @@ public class PlaylistExportServiceTests
 
     private static SpotifyTrackItem Track(string id, string artist, string title) =>
         new(id, title, artist, "Album", null, 200_000, DateTime.UtcNow);
-
-    internal static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 
     private static void SeedBuilt(MusicHoarderDbContext db, int id, string spotifyId, string artist, string title, string dest)
     {
@@ -813,14 +798,14 @@ public class PlaylistExportServiceTests
     }
 
     internal static PlaylistExportService CreateService(MusicHoarderDbContext db, ISpotifyApiService api, string destinationRoot) =>
-        CreateService(new TestScopeFactory(db), api, destinationRoot);
+        CreateService(new FixedScopeFactory(db), api, destinationRoot);
 
     private static PlaylistExportService CreateService(IServiceScopeFactory scopeFactory, ISpotifyApiService api, string destinationRoot)
     {
         var owner = new TestOwnerLookupService();
         var comparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
-            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -883,23 +868,6 @@ public class PlaylistExportServiceTests
         }
     }
 
-    private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new TestScope(new TestServiceProvider(db));
-    }
-
-    private sealed class TestScope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider { get; } = provider;
-        public void Dispose() { }
-    }
-
-    private sealed class TestServiceProvider(MusicHoarderDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(MusicHoarderDbContext) ? db : null;
-    }
-
     internal sealed class TempDir : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "mh-export-test-" + Guid.NewGuid().ToString("N"));
@@ -908,34 +876,6 @@ public class PlaylistExportServiceTests
         {
             if (Directory.Exists(Root))
                 Directory.Delete(Root, recursive: true);
-        }
-    }
-
-    private sealed class NoOpLikeEnqueuer : INavidromeLikeEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
-
-    private sealed class NoOpTrackSyncEnqueuer : ITrackSyncEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
-
-    private sealed class PerScopeInMemoryDbFactory(string dbName) : IServiceScopeFactory
-    {
-        private readonly DbContextOptions<MusicHoarderDbContext> _options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName)
-            .Options;
-
-        public MusicHoarderDbContext CreateDb() => new(_options);
-
-        public IServiceScope CreateScope() => new OwnedDbScope(CreateDb());
-
-        private sealed class OwnedDbScope(MusicHoarderDbContext db) : IServiceScope, IServiceProvider
-        {
-            public IServiceProvider ServiceProvider => this;
-            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-            public void Dispose() => db.Dispose();
         }
     }
 

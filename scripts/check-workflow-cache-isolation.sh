@@ -6,9 +6,6 @@
 #      `github.event.pull_request.head...`):
 #      - `docker/build-push-action` steps must omit `cache-to` or gate it on
 #        `github.event_name == 'pull_request'` with an empty fallback.
-#      - `./.github/actions/setup-bun-cached` and `./.github/actions/setup-dotnet-cached` steps must
-#        set `read-only-cache` to `'true'` (or an expression that evaluates to `'true'` whenever
-#        `github.event_name != 'pull_request'`).
 #      - `actions/cache` and `actions/cache/save` steps must be gated with a positive `if` on
 #        `github.event_name == 'pull_request'` (`actions/cache/restore` is read-only and allowed).
 #      - `actions/setup-node`, `actions/setup-python`, `actions/setup-java`, and `actions/setup-dotnet`
@@ -20,9 +17,6 @@
 #        `github.event_name != 'pull_request'`).
 #   2. Ungated cache writes in `pull_request` workflows (which bloat repository cache usage and
 #      evict warm `main` Docker Buildx, NuGet, Bun, pip, setup-action, and Gradle caches):
-#      - `./.github/actions/setup-bun-cached` and `./.github/actions/setup-dotnet-cached` must set
-#        `read-only-cache` to `'true'` or a non-PR/main-only expression (e.g.
-#        `${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}`).
 #      - `actions/setup-node`, `actions/setup-python`, `actions/setup-java`, and
 #        `actions/setup-dotnet` must not set a non-empty `cache:` value (other than `false`) unless
 #        the step `if:` restricts writes to `push` on `refs/heads/main` (or
@@ -64,29 +58,9 @@ checked_files=0
 checked_pr_jobs=0
 checked_pr_workflows=0
 
-# In-place string helpers (set REPLY to avoid per-line subshell forks).
-trim() {
-  REPLY="$1"
-  REPLY="${REPLY#"${REPLY%%[![:space:]]*}"}"
-  REPLY="${REPLY%"${REPLY##*[![:space:]]}"}"
-}
-
-leading_spaces() {
-  local s="$1"
-  local rest="${s#"${s%%[^ ]*}"}"
-  REPLY=$(( ${#s} - ${#rest} ))
-}
-
-strip_quotes() {
-  REPLY="$1"
-  if [[ "$REPLY" == \"*\" && "${#REPLY}" -ge 2 ]]; then
-    REPLY="${REPLY#\"}"
-    REPLY="${REPLY%\"}"
-  elif [[ "$REPLY" == \'*\' && "${#REPLY}" -ge 2 ]]; then
-    REPLY="${REPLY#\'}"
-    REPLY="${REPLY%\'}"
-  fi
-}
+# shellcheck source=scripts/lib/yaml-text.sh
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/yaml-text.sh"
 
 is_pr_only_if() {
   local cond
@@ -146,8 +120,8 @@ is_non_pr_if() {
   return 1
 }
 
-is_pr_gated_cache_to() {
-  local val inner after_or
+gated_cache_to() {
+  local val inner after_or regex
 
   trim "$1"
   val="$REPLY"
@@ -166,9 +140,12 @@ is_pr_gated_cache_to() {
 
   trim "${BASH_REMATCH[1]}"
   inner="$REPLY"
-  if ! [[ "$inner" =~ github\.event_name[[:space:]]*==[[:space:]]*[\'\"]pull_request[\'\"][[:space:]]*\&\& ]]; then
-    return 1
-  fi
+  shift
+  for regex in "$@"; do
+    if ! [[ "$inner" =~ $regex ]]; then
+      return 1
+    fi
+  done
 
   # If a fallback branch is provided with ||, it must evaluate to an empty string.
   if [[ "$inner" == *"||"* ]]; then
@@ -182,45 +159,15 @@ is_pr_gated_cache_to() {
   return 0
 }
 
+is_pr_gated_cache_to() {
+  gated_cache_to "$1" "github\\.event_name[[:space:]]*==[[:space:]]*['\"]pull_request['\"][[:space:]]*&&"
+}
+
 is_main_push_gated_cache_to() {
-  local val inner after_or
-
-  trim "$1"
-  val="$REPLY"
-  if [ -z "$val" ] || [ "$val" = "''" ] || [ "$val" = '""' ]; then
-    return 0
-  fi
-  if [ "$val" = "<block-scalar>" ]; then
-    return 1
-  fi
-
-  strip_quotes "$val"
-  val="$REPLY"
-  if ! [[ "$val" =~ ^\$\{\{(.*)\}\}$ ]]; then
-    return 1
-  fi
-
-  trim "${BASH_REMATCH[1]}"
-  inner="$REPLY"
-  if ! [[ "$inner" =~ github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"] ]]; then
-    return 1
-  fi
-  if ! [[ "$inner" =~ github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"] ]]; then
-    return 1
-  fi
-  if [[ "$inner" != *"&&"* ]]; then
-    return 1
-  fi
-
-  if [[ "$inner" == *"||"* ]]; then
-    trim "${inner##*\|\|}"
-    after_or="$REPLY"
-    if [ "$after_or" != "''" ] && [ "$after_or" != '""' ]; then
-      return 1
-    fi
-  fi
-
-  return 0
+  gated_cache_to "$1" \
+    "github\\.event_name[[:space:]]*==[[:space:]]*['\"]push['\"]" \
+    "github\\.ref[[:space:]]*==[[:space:]]*['\"]refs/heads/main['\"]" \
+    "&&"
 }
 
 is_main_only_read_only_expr() {
@@ -231,21 +178,11 @@ is_main_only_read_only_expr() {
     return 0
   fi
 
-  # !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-  if [[ "$inner" =~ ^!\([[:space:]]*(github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"][[:space:]]*\&\&[[:space:]]*github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"]|github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"][[:space:]]*\&\&[[:space:]]*github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"])[[:space:]]*\)([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
-    return 0
-  fi
-
-  # github.event_name == 'push' && github.ref == 'refs/heads/main' && 'false' || 'true'
-  if [[ "$inner" =~ ^\(?(github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"][[:space:]]*\&\&[[:space:]]*github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"]|github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"][[:space:]]*\&\&[[:space:]]*github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"])\)?[[:space:]]*\&\&[[:space:]]*[\'\"]?false[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?true[\'\"]?$ ]]; then
-    return 0
-  fi
-
   return 1
 }
 
-is_safe_read_only_cache() {
-  local val unquoted val_lc inner
+safe_read_only_cache() {
+  local val unquoted val_lc inner regex
 
   trim "$1"
   val="$REPLY"
@@ -269,19 +206,20 @@ is_safe_read_only_cache() {
     return 0
   fi
 
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]pull_request[\'\"]$ ]]; then
-    return 0
-  fi
-
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]pull_request[\'\"][[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?$ ]]; then
-    return 0
-  fi
-
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*==[[:space:]]*[\'\"]pull_request[\'\"][[:space:]]*\&\&[[:space:]]*[\'\"]?false[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?true[\'\"]?$ ]]; then
-    return 0
-  fi
+  shift
+  for regex in "$@"; do
+    if [[ "$inner" =~ $regex ]]; then
+      return 0
+    fi
+  done
 
   return 1
+}
+
+is_safe_read_only_cache() {
+  safe_read_only_cache "$1" \
+    "^github\\.event_name[[:space:]]*!=[[:space:]]*['\"]pull_request['\"]$" \
+    "^github\\.event_name[[:space:]]*!=[[:space:]]*['\"]pull_request['\"][[:space:]]*&&[[:space:]]*['\"]?true['\"]?[[:space:]]*\\|\\|[[:space:]]*['\"]?false['\"]?$"
 }
 
 is_yaml_true() {
@@ -312,39 +250,8 @@ is_setup_cache_enabled() {
 }
 
 is_pr_read_only_cache() {
-  local val unquoted val_lc inner
-
-  trim "$1"
-  val="$REPLY"
-  [ -n "$val" ] || return 1
-
-  strip_quotes "$val"
-  unquoted="$REPLY"
-  val_lc="${unquoted,,}"
-  if [ "$val_lc" = "true" ]; then
-    return 0
-  fi
-
-  if ! [[ "$unquoted" =~ ^\$\{\{(.*)\}\}$ ]]; then
-    return 1
-  fi
-
-  trim "${BASH_REMATCH[1]}"
-  inner="$REPLY"
-
-  if is_main_only_read_only_expr "$inner"; then
-    return 0
-  fi
-
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*==[[:space:]]*[\'\"]pull_request[\'\"]([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
-    return 0
-  fi
-
-  if [[ "$inner" =~ ^github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]push[\'\"]([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
-    return 0
-  fi
-
-  return 1
+  safe_read_only_cache "$1" \
+    "^github\\.event_name[[:space:]]*==[[:space:]]*['\"]pull_request['\"]([[:space:]]*&&[[:space:]]*['\"]?true['\"]?[[:space:]]*\\|\\|[[:space:]]*['\"]?false['\"]?)?$"
 }
 
 check_file() {
@@ -372,8 +279,6 @@ check_file() {
   local step_checkout_ref=""
   local step_has_cache_to=0
   local step_cache_to=""
-  local step_has_read_only_cache=0
-  local step_read_only_cache=""
   local step_has_cache=0
   local step_cache=""
   local step_has_cache_disabled=0
@@ -413,10 +318,6 @@ check_file() {
       cache-to)
         step_has_cache_to=1
         step_cache_to="$wval"
-        ;;
-      read-only-cache)
-        step_has_read_only_cache=1
-        step_read_only_cache="$wval"
         ;;
       cache)
         step_has_cache=1
@@ -511,21 +412,6 @@ check_file() {
           fi
         fi
       fi
-    elif [ "$step_uses" = "./.github/actions/setup-bun-cached" ] || [ "$step_uses" = "./.github/actions/setup-dotnet-cached" ]; then
-      if ! is_pr_only_if "$step_if" && ! is_push_if "$step_if"; then
-        if [ "$step_has_read_only_cache" -eq 0 ]; then
-          job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without 'read-only-cache'. Set \"read-only-cache: \${{ github.event_name != 'pull_request' && 'true' || 'false' }}\" (or 'true') so default-branch caches are not poisoned.")
-        elif ! is_safe_read_only_cache "$step_read_only_cache"; then
-          job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with unsafe 'read-only-cache: ${step_read_only_cache}'. Set \"read-only-cache: \${{ github.event_name != 'pull_request' && 'true' || 'false' }}\" (or 'true') so default-branch caches are not poisoned.")
-        fi
-      fi
-      if ! is_non_pr_if "$step_if"; then
-        if [ "$step_has_read_only_cache" -eq 0 ]; then
-          pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without 'read-only-cache'. Set \"read-only-cache: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}\" (or 'true') so pull requests restore caches read-only.")
-        elif ! is_pr_read_only_cache "$step_read_only_cache"; then
-          pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with 'read-only-cache: ${step_read_only_cache}', which allows cache writes on pull requests. Set \"read-only-cache: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}\" (or 'true').")
-        fi
-      fi
     elif [[ "$step_uses" == "actions/cache" || "$step_uses" == actions/cache@* || "$step_uses" == "actions/cache/save" || "$step_uses" == actions/cache/save@* ]]; then
       if ! is_pr_only_if "$step_if"; then
         job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without gating on \"github.event_name == 'pull_request'\". Gate it with \"if: github.event_name == 'pull_request'\" (and use 'actions/cache/restore' for non-pull_request runs) so default-branch caches are not poisoned.")
@@ -585,8 +471,6 @@ check_file() {
     step_checkout_ref=""
     step_has_cache_to=0
     step_cache_to=""
-    step_has_read_only_cache=0
-    step_read_only_cache=""
     step_has_cache=0
     step_cache=""
     step_has_cache_disabled=0

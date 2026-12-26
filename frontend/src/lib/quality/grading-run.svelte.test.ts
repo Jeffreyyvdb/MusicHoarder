@@ -1,70 +1,33 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { QualityProgress } from '#lib/api-client.ts';
 import { createQualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
+import { useFakeVisibility } from '#lib/testing/fake-visibility.ts';
 import { createGradingRunController, type GradingUser } from './grading-run.svelte.ts';
 
-type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
+const setVisibility = useFakeVisibility();
 
-let doc: FakeDocument;
-
-function setVisibility(state: 'visible' | 'hidden') {
-  doc.visibilityState = state;
-  doc.dispatchEvent(new Event('visibilitychange'));
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
+function progress(active: boolean, processed?: number, total?: number): QualityProgress {
+  return {
+    active,
+    ...(processed !== undefined ? { processed } : {}),
+    ...(total !== undefined ? { total } : {}),
+    aiGradingConfigured: true,
+    aiGradingEnabled: true,
+    lastError: null
+  };
 }
 
 const ADMIN_USER: GradingUser = { role: 'Admin', isAdmin: true };
 const DEMO_USER: GradingUser = { role: 'Demo', isAdmin: false };
 const MEMBER_USER: GradingUser = { role: 'Member', isAdmin: false };
 
-beforeEach(() => {
-  vi.useFakeTimers();
-  doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as const });
-  vi.stubGlobal('document', doc);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
-
 describe('createGradingRunController', () => {
   it('hydrates active run on initial load, polls until completion, and calls onComplete', async () => {
     const fetchProgress = vi
       .fn<() => Promise<QualityProgress>>()
-      .mockResolvedValueOnce({
-        active: true,
-        processed: 340,
-        total: 1500,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      })
-      .mockResolvedValueOnce({
-        active: true,
-        processed: 900,
-        total: 1500,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      })
-      .mockResolvedValueOnce({
-        active: false,
-        processed: 1500,
-        total: 1500,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      });
+      .mockResolvedValueOnce(progress(true, 340, 1500))
+      .mockResolvedValueOnce(progress(true, 900, 1500))
+      .mockResolvedValueOnce(progress(false, 1500, 1500));
 
     const onComplete = vi.fn();
     const controller = createGradingRunController({
@@ -114,17 +77,10 @@ describe('createGradingRunController', () => {
   });
 
   it('cancels polling on destroy and ignores in-flight progress responses without calling onComplete', async () => {
-    const inFlightPoll = deferred<QualityProgress>();
+    const inFlightPoll = Promise.withResolvers<QualityProgress>();
     const fetchProgress = vi
       .fn<() => Promise<QualityProgress>>()
-      .mockResolvedValueOnce({
-        active: true,
-        processed: 20,
-        total: 100,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      })
+      .mockResolvedValueOnce(progress(true, 20, 100))
       .mockReturnValueOnce(inFlightPoll.promise);
 
     const onComplete = vi.fn();
@@ -148,14 +104,7 @@ describe('createGradingRunController', () => {
     controller.destroy();
 
     // Late completion payload arrives after unmount: must be ignored.
-    inFlightPoll.resolve({
-      active: false,
-      processed: 100,
-      total: 100,
-      aiGradingConfigured: true,
-      aiGradingEnabled: true,
-      lastError: null
-    });
+    inFlightPoll.resolve(progress(false, 100, 100));
     await Promise.resolve();
     await Promise.resolve();
 
@@ -170,7 +119,7 @@ describe('createGradingRunController', () => {
   });
 
   it('ignores an in-flight initial loadProgress response after destroy', async () => {
-    const initialLoad = deferred<QualityProgress>();
+    const initialLoad = Promise.withResolvers<QualityProgress>();
     const fetchProgress = vi.fn(() => initialLoad.promise);
     const onComplete = vi.fn();
 
@@ -186,14 +135,7 @@ describe('createGradingRunController', () => {
     const loadPromise = controller.loadProgress();
     controller.destroy();
 
-    initialLoad.resolve({
-      active: true,
-      processed: 5,
-      total: 50,
-      aiGradingConfigured: true,
-      aiGradingEnabled: true,
-      lastError: null
-    });
+    initialLoad.resolve(progress(true, 5, 50));
 
     expect(await loadPromise).toBeNull();
     await vi.advanceTimersByTimeAsync(5000);
@@ -202,17 +144,10 @@ describe('createGradingRunController', () => {
   });
 
   it('prevents duplicate triggers while queuing or while a run is active', async () => {
-    const gradeAllReq = deferred<{ enqueued: number }>();
+    const gradeAllReq = Promise.withResolvers<{ enqueued: number }>();
     const gradeAll = vi.fn(() => gradeAllReq.promise);
     const gradeOutdated = vi.fn(async () => ({ enqueued: 10 }));
-    const fetchProgress = vi.fn(async () => ({
-      active: true,
-      processed: 1,
-      total: 42,
-      aiGradingConfigured: true,
-      aiGradingEnabled: true,
-      lastError: null
-    }));
+    const fetchProgress = vi.fn(async () => progress(true, 1, 42));
 
     const controller = createGradingRunController({
       user: () => ADMIN_USER,
@@ -343,36 +278,10 @@ describe('createGradingRunController', () => {
   it('shares one timer with qualityProgressStore during active /quality runs and steps back down on completion', async () => {
     const fetchProgress = vi
       .fn<() => Promise<QualityProgress>>()
-      .mockResolvedValueOnce({
-        active: false,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      })
-      .mockResolvedValueOnce({
-        active: true,
-        processed: 10,
-        total: 50,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      })
-      .mockResolvedValueOnce({
-        active: true,
-        processed: 35,
-        total: 50,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      })
-      .mockResolvedValueOnce({
-        active: false,
-        processed: 50,
-        total: 50,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      });
+      .mockResolvedValueOnce(progress(false))
+      .mockResolvedValueOnce(progress(true, 10, 50))
+      .mockResolvedValueOnce(progress(true, 35, 50))
+      .mockResolvedValueOnce(progress(false, 50, 50));
 
     const store = createQualityProgressStore(fetchProgress);
     // Simulate QualityGradingErrorBanner subscribed at 30s.

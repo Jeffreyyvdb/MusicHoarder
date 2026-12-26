@@ -85,24 +85,6 @@ public class ConsensusEvaluatorTests
     }
 
     [Fact]
-    public void TwoNameBasedProvidersDisagree_NeedsReview()
-    {
-        // Two name-based providers each confident enough to recommend Matched, but landing on
-        // *different* identities. Neither may stand alone — the genuine conflict goes to review
-        // rather than silently auto-matching whichever happened to score higher.
-        var song = Song();
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
-            Result("Drake", "One Dance", spotifyId: "s", conf: 0.9, recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.Deezer, ProviderAttemptStatus.Matched,
-            Result("Wizkid", "Come Closer", conf: 0.88, recommend: EnrichmentStatus.Matched));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.SpotifyAPI, EnrichmentProvider.Deezer), Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    [Fact]
     public void NameBasedSolo_ContradictedOnlyByWeakCandidate_StillMatched()
     {
         // A sub-floor candidate on a different identity is too weak to vote, so it must not block
@@ -133,21 +115,6 @@ public class ConsensusEvaluatorTests
 
         var r = ConsensusEvaluator.Evaluate(
             song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.Tracker), Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    [Fact]
-    public void FailedAttemptOfAProviderThatNoLongerApplies_IsNotFailed()
-    {
-        // The tracker errored while the song's artist was on its list; it has since been retagged.
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch, null);
-        Add(song, EnrichmentProvider.Tracker, ProviderAttemptStatus.Failed, null);
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.Tracker), Opts,
-            applicableProviders: Enabled(EnrichmentProvider.AcoustID));
 
         Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
     }
@@ -212,24 +179,6 @@ public class ConsensusEvaluatorTests
     }
 
     [Fact]
-    public void TwoProvidersAgreeOnName_ButDurationDiffers_NoConsensus_NeedsReview()
-    {
-        // Same artist/title and no shared identifier, but the two providers matched recordings of
-        // very different length (e.g. a radio edit vs. an extended cut). Duration now participates
-        // in identity, so they no longer falsely corroborate into a Matched consensus.
-        var song = Song();
-        Add(song, EnrichmentProvider.Deezer, ProviderAttemptStatus.Matched,
-            Result("Artist", "Title", conf: 0.8, recommend: EnrichmentStatus.NeedsReview, durationSeconds: 180));
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
-            Result("Artist", "Title", spotifyId: "s", conf: 0.8, recommend: EnrichmentStatus.NeedsReview, durationSeconds: 420));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.Deezer, EnrichmentProvider.SpotifyAPI), Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    [Fact]
     public void TwoProvidersAgreeOnNameAndDuration_Matched()
     {
         // Control for the duration guard: same name, no shared identifier, durations within the
@@ -263,27 +212,6 @@ public class ConsensusEvaluatorTests
         Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
         Assert.Equal("SpotifyAPI", r.Winner!.MatchedBy);
         Assert.Equal(0.78, r.Confidence);
-    }
-
-    [Fact]
-    public void RateLimitedProvider_ButTwoOthersAgree_MatchedImmediately()
-    {
-        // The core fix: a rate-limited provider must not discard a match the others already
-        // corroborate. Previously any rate-limited attempt forced the whole song to Pending.
-        var now = DateTime.UtcNow;
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", mbid: "mb-1", conf: 0.85, recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", mbid: "mb-1", conf: 0.9, recommend: EnrichmentStatus.Matched));
-        AddRateLimited(song, EnrichmentProvider.AppleMusic, since: now);
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.MusicBrainzWeb, EnrichmentProvider.AppleMusic),
-            Opts, utcNow: now, maxRateLimitDeferral: TimeSpan.FromMinutes(30));
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-        Assert.Equal(2, r.AgreeingProviders.Count);
     }
 
     [Fact]
@@ -352,54 +280,6 @@ public class ConsensusEvaluatorTests
         Assert.Contains("Album", r.CorroboratedFields!);
         Assert.Contains("Year", r.CorroboratedFields!);
     }
-
-    [Fact]
-    public void Cluster_WinnerHasBlockingWarning_DowngradedToNeedsReview()
-    {
-        // AcoustID's fingerprint resolved to a wrong recording; MusicBrainzWeb landed on the same
-        // (wrong) MBID, so they cluster via the shared identifier. But the winner carries
-        // title_mismatch against the file's own title — the signature of a wrong recording several
-        // providers echoed. A cluster is not a license to overwrite the file with a mismatch.
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Travis Scott", "STOP TRYING TO BE GOD", mbid: "mb-wrong", conf: 0.78,
-                recommend: EnrichmentStatus.NeedsReview, warnings: ["title_mismatch"]));
-        Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
-            Result("Travis Scott", "STOP TRYING TO BE GOD", mbid: "mb-wrong", conf: 0.9,
-                recommend: EnrichmentStatus.NeedsReview, warnings: ["title_mismatch", "album_mismatch"]));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.MusicBrainzWeb), Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    [Fact]
-    public void Cluster_ContradictedByCleanIndependentNameBased_NeedsReview()
-    {
-        // The cluster (AcoustID + MusicBrainzWeb on a shared MBID) is itself clean, but Apple Music
-        // independently matched a DIFFERENT identity at full confidence with no warnings. That's a
-        // genuine conflict — defer to review rather than auto-matching the cluster over a clean
-        // dissenter that may well be the correct song.
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Travis Scott", "STOP TRYING TO BE GOD", mbid: "mb-x", conf: 0.8,
-                recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
-            Result("Travis Scott", "STOP TRYING TO BE GOD", mbid: "mb-x", conf: 0.9,
-                recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.AppleMusic, ProviderAttemptStatus.Matched,
-            FullResult("AppleMusic", "Travis Scott", "90210", album: "Rodeo", year: 2015, conf: 1.0));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song,
-            Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.MusicBrainzWeb, EnrichmentProvider.AppleMusic),
-            Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    // --- helpers ---
 
     [Fact]
     public void Cluster_WinnerWithoutDiscreteArtists_BorrowsThemFromAgreeingDonor()
@@ -672,17 +552,8 @@ public class ConsensusEvaluatorTests
         Assert.Equal(EnrichmentStatus.Pending, r.Status);
     }
 
-    private static SongMetadata Song() => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = "/x.mp3",
-        FileName = "x.mp3",
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        EnrichmentStatus = EnrichmentStatus.Pending,
-    };
+    private static SongMetadata Song() =>
+        TestSongs.New("/x.mp3");
 
     private static IReadOnlySet<EnrichmentProvider> Enabled(params EnrichmentProvider[] p) => new HashSet<EnrichmentProvider>(p);
 

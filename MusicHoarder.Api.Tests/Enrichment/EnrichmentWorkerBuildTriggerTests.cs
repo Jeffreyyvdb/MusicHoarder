@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
@@ -9,13 +8,8 @@ using MusicHoarder.Api.Persistence;
 namespace MusicHoarder.Api.Tests.Enrichment;
 
 /// <summary>
-/// Covers build chaining in <see cref="EnrichmentBackgroundService"/>: the worker does <em>not</em>
-/// trigger a library build per matched song. A per-song trigger caused a build-run storm — a build
-/// that finds no new work completes in milliseconds and flips the Build step back out of Running, so
-/// the "no-op while running" guard almost never held and every match restarted a full run, churning
-/// the DB. The build is instead kicked once per enrichment cycle when the channel drains (covered by
-/// <see cref="EnrichmentPipelineChannelTests"/>); that single run's batch loop sweeps every matched
-/// song. These tests keep a second item in flight to prove no build fires mid-cycle.
+/// No build fires while a second item is in flight; the one build when the channel drains is
+/// covered by <see cref="EnrichmentPipelineChannelPropertyTests"/>.
 /// </summary>
 public class EnrichmentWorkerBuildTriggerTests
 {
@@ -54,7 +48,7 @@ public class EnrichmentWorkerBuildTriggerTests
         });
 
         var service = new EnrichmentBackgroundService(
-            new NullScopeFactory(),
+            null! /* the Matched path never opens a scope */,
             jobs,
             new EnrichmentProgressTracker(),
             channel,
@@ -111,22 +105,5 @@ public class EnrichmentWorkerBuildTriggerTests
 
         public Task<bool> RecheckLyricsForSongAsync(int songId, bool force = false, CancellationToken ct = default)
             => Task.FromResult(false);
-    }
-
-    // The Matched path never opens a DB scope, so a no-op factory is enough for the worker loop.
-    private sealed class NullScopeFactory : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new NullScope();
-
-        private sealed class NullScope : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = new NullProvider();
-            public void Dispose() { }
-
-            private sealed class NullProvider : IServiceProvider
-            {
-                public object? GetService(Type serviceType) => null;
-            }
-        }
     }
 }

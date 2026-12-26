@@ -4,21 +4,11 @@ using MusicHoarder.Api.Library;
 namespace MusicHoarder.Api.Tests.Library;
 
 /// <summary>
-/// The album grouping rules, pinned by the cases that used to pin them in each client:
-/// <c>frontend/src/lib/album-grouping.test.ts</c> and
-/// <c>android/…/data/AlbumGroupingTest.kt</c>. Both had their own copy of the implementation and
-/// their own copy of these tests, and the two had drifted; this is the one that decides now.
-///
-/// <para>
-/// Album <i>ordering</i> is deliberately not here. The clients still sort — the server settles what
-/// an album is, they settle how the grid is arranged — so <c>sortAlbums</c> stays pinned in their
-/// suites. What is here is the canonical artist-then-title order every one of those sorts falls
-/// back to.
-/// </para>
+/// The album grouping rules live here. Card sorting is tested in frontend album-grouping.test.ts.
 /// </summary>
 public class AlbumProjectionTests
 {
-    // ── buildAlbumsFromSongs / buildAlbums ────────────────────────────────────
+    // ── grouping ────────────────────────────────────
 
     [Fact]
     public void Splits_one_album_name_across_destination_folders()
@@ -55,7 +45,7 @@ public class AlbumProjectionTests
         Assert.Equal("/loose.flac", albums[0].Key);
     }
 
-    // ── mergeAlbumsByName ─────────────────────────────────────────────────────
+    // ── merging ─────────────────────────────────────────────────────
 
     [Fact]
     public void Folds_one_album_name_split_across_folders_into_a_single_card()
@@ -185,7 +175,7 @@ public class AlbumProjectionTests
         Assert.Equal(Utc(2024, 1, 1), merged.Single().AddedAtUtc);
     }
 
-    // ── aggregates the clients never tested ───────────────────────────────────
+    // ── aggregates ───────────────────────────────────
 
     [Fact]
     public void Numeric_fields_are_summed_across_the_album()
@@ -316,10 +306,8 @@ public class AlbumProjectionTests
     /// </summary>
     private static AlbumTrackRow Song(
         int id = 0,
-        string fileName = "track.flac",
         string? artist = "Kanye West",
         string? albumArtist = "Kanye West",
-        string? artists = null,
         string? album = "My Beautiful Dark Twisted Fantasy",
         string? title = null,
         string? destinationPath = null,
@@ -337,15 +325,13 @@ public class AlbumProjectionTests
         int playCount = 0,
         DateTime? likedAtUtc = null,
         bool isAlbumFill = false,
-        bool isBuilt = true,
-        bool isUnreleased = false,
         DateTime? spotifyAddedAtUtc = null,
         DateTime? acquiredAtUtc = null,
         DateTime? libraryBuiltAtUtc = null,
         DateTime? indexedAtUtc = null) =>
-        new(id, fileName, destinationPath, album, albumArtist, artist, artists, title, trackNumber,
+        new(id, "track.flac", destinationPath, album, albumArtist, artist, null, title, trackNumber,
             year, durationSeconds, fileSizeBytes, genre, label, catalogNumber, upc, releaseDate,
-            musicBrainzReleaseId, hasCoverArt, playCount, likedAtUtc, isAlbumFill, isBuilt,
-            isUnreleased, spotifyAddedAtUtc, acquiredAtUtc, libraryBuiltAtUtc,
+            musicBrainzReleaseId, hasCoverArt, playCount, likedAtUtc, isAlbumFill, true,
+            false, spotifyAddedAtUtc, acquiredAtUtc, libraryBuiltAtUtc,
             indexedAtUtc ?? new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc));
 }

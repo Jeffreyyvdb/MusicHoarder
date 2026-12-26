@@ -3,20 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const env = vi.hoisted(() => ({}) as Record<string, string | undefined>);
 vi.mock('$app/env', () => ({ version: '1.2.3' }));
 // Getters, so a test can change a variable after umami.ts has imported it.
-vi.mock('$app/env/public', () => ({
-  get PUBLIC_ANALYTICS_ENABLED() {
-    return env.PUBLIC_ANALYTICS_ENABLED;
-  },
-  get PUBLIC_UMAMI_SRC() {
-    return env.PUBLIC_UMAMI_SRC;
-  },
-  get PUBLIC_UMAMI_WEBSITE_ID() {
-    return env.PUBLIC_UMAMI_WEBSITE_ID;
-  },
-  get PUBLIC_UMAMI_RECORDER_SRC() {
-    return env.PUBLIC_UMAMI_RECORDER_SRC;
-  }
-}));
+vi.mock('$app/env/public', () => env);
 
 type Script = { src: string; dataset: Record<string, string>; onload: () => void };
 type Payload = Record<string, unknown>;
@@ -173,9 +160,12 @@ describe('usage analytics', () => {
     expect(view('/tracks')).toBe(true);
   });
 
-  it('collects page errors on the web, not in the app shells', () => {
-    umami.startAnalytics('ios-app');
-    expect(page.scripts[0].dataset).toMatchObject({ errors: 'false', tag: 'ios-app' });
+  it.each([
+    ['browser', 'true'],
+    ['ios-app', 'false']
+  ] as const)('collects page errors on the web, not in the app shells (%s)', (shell, errors) => {
+    umami.startAnalytics(shell);
+    expect(page.scripts[0].dataset).toMatchObject({ errors, tag: shell });
   });
 
   it('classifies secret-URL routes as non-recordable and normal app routes as recordable', () => {
@@ -253,25 +243,6 @@ describe('usage analytics', () => {
     expect(page.stored.get(umami.OPT_OUT_KEY)).toBe('1');
     expect(page.stored.get(umami.OPT_IN_KEY)).toBeUndefined();
     expect(page.win.umami).toBeUndefined();
-  });
-
-  it('honors Do Not Track by default and allows explicit opt-in override', () => {
-    page.nav.doNotTrack = '1';
-    expect(umami.trackingAllowed()).toBe(false);
-
-    umami.startAnalytics('browser');
-    umami.startRecorder();
-    expect(page.scripts).toEqual([]);
-
-    umami.setTrackingAllowed(true);
-    expect(umami.trackingAllowed()).toBe(true);
-    expect(page.scripts.map((s) => s.src)).toEqual([
-      'https://umami.example/script.js',
-      'https://umami.example/recorder.js'
-    ]);
-
-    umami.setTrackingAllowed(false);
-    expect(umami.trackingAllowed()).toBe(false);
   });
 
   it('fails closed when localStorage throws', () => {

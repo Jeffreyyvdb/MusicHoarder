@@ -10,11 +10,12 @@ public class ResendOptions
     /// </summary>
     public string ApiKey { get; set; } = string.Empty;
 
+    public const string PlaceholderAddress = "noreply@musichoarder.local";
+
     /// <summary>
     /// "From" address (e.g. <c>auth@yourdomain.com</c>). Must be on a domain you've verified
     /// in the Resend dashboard.
     /// </summary>
-    public const string PlaceholderAddress = "noreply@musichoarder.local";
     public string FromAddress { get; set; } = PlaceholderAddress;
 
     public static bool IsValidSender(string? value)

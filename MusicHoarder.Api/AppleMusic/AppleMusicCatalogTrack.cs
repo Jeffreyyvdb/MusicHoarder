@@ -2,7 +2,7 @@ namespace MusicHoarder.Api.AppleMusic;
 
 /// <summary>
 /// Parsed iTunes Search API song result (no auth). Shaped like <c>SpotifyCatalogTrack</c> so
-/// provider scoring is identical; iTunes carries no ISRC, so <see cref="Isrc"/> is always null.
+/// provider scoring is identical; iTunes carries no ISRC.
 /// </summary>
 public record AppleMusicCatalogTrack(
     string Id,
@@ -11,8 +11,7 @@ public record AppleMusicCatalogTrack(
     string AlbumName,
     int? ReleaseYear,
     int? TrackNumber,
-    int DurationMs,
-    string? Isrc);
+    int DurationMs);
 
 /// <summary>An album search hit (<c>entity=album</c>) carrying enough identity to verify the match.</summary>
 public record AppleAlbumCandidate(string CollectionId, string? CollectionName, string? ArtistName);

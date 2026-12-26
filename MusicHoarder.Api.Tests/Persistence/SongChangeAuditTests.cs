@@ -47,9 +47,4 @@ public class SongChangeAuditTests
     [InlineData(SongChangeAudit.ArtistAliasRepair, "artist-alias-repair")]
     public void Sources_KeepTheirPersistedSpelling(string source, string persisted) =>
         Assert.Equal(persisted, source);
-
-    private static MusicHoarderDbContext NewContext() => new(
-        new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options);
 }

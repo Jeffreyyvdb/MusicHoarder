@@ -1,9 +1,7 @@
-using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
@@ -13,6 +11,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Tests.Auth;
+using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -46,10 +45,7 @@ public class DashboardQueryConsolidationPostgresTests
         Assert.Equal(2, directSongQueries);
 
         // Compare against EF Core InMemory on the exact same dataset.
-        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
-            await SeedParityLibraryAsync(seedMem);
+        var inMemOptions = await SeededInMemoryOptionsAsync();
 
         JsonObject memPayload;
         await using (var memDb = new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(Owner)))
@@ -98,10 +94,7 @@ public class DashboardQueryConsolidationPostgresTests
         Assert.DoesNotContain("IS NULL OR", cteQuery.Sql, StringComparison.OrdinalIgnoreCase);
 
         // Compare against an unscoped EF Core InMemory context on the exact same dataset.
-        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
-            await SeedParityLibraryAsync(seedMem);
+        var inMemOptions = await SeededInMemoryOptionsAsync();
 
         JsonObject memPayload;
         await using (var memDb = new MusicHoarderDbContext(inMemOptions))
@@ -137,10 +130,7 @@ public class DashboardQueryConsolidationPostgresTests
         Assert.Contains("FROM \"Songs\"", interceptor.Captured[0].Sql, StringComparison.Ordinal);
 
         // Compare against EF Core InMemory on the exact same dataset.
-        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
-            await SeedParityLibraryAsync(seedMem);
+        var inMemOptions = await SeededInMemoryOptionsAsync();
 
         JsonObject memPayload;
         await using (var memDb = new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(Owner)))
@@ -172,24 +162,9 @@ public class DashboardQueryConsolidationPostgresTests
         Assert.NotEmpty(pgEvents);
         Assert.Equal(6, interceptor.Captured.Count);
 
-        await using var explainDb = pg.NewContext();
-        await explainDb.Database.OpenConnectionAsync();
-        var conn = explainDb.Database.GetDbConnection();
-
         foreach (var captured in interceptor.Captured)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "EXPLAIN (ANALYZE, FORMAT JSON) " + captured.Sql;
-            foreach (var (name, value) in captured.Parameters)
-            {
-                var p = cmd.CreateParameter();
-                p.ParameterName = name;
-                p.Value = value ?? DBNull.Value;
-                cmd.Parameters.Add(p);
-            }
-
-            var json = (string)(await cmd.ExecuteScalarAsync())!;
-            var nodeTypes = CollectPlanNodeTypes(json);
+            var (nodeTypes, _, _, json) = await ExplainAsync(pg, captured);
 
             Assert.True(!nodeTypes.Contains("Seq Scan"), $"Unexpected Seq Scan for SQL:\n{captured.Sql}\nPlan: {string.Join(", ", nodeTypes)}\n{json}");
             Assert.True(!nodeTypes.Contains("Sort"), $"Unexpected Sort for SQL:\n{captured.Sql}\nPlan: {string.Join(", ", nodeTypes)}\n{json}");
@@ -203,10 +178,7 @@ public class DashboardQueryConsolidationPostgresTests
         await using var pg = await PostgresTestDatabase.CreateAsync();
         await SeedParityLibraryAsync(pg);
 
-        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
-            await SeedParityLibraryAsync(seedMem);
+        var inMemOptions = await SeededInMemoryOptionsAsync();
 
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -435,44 +407,12 @@ public class DashboardQueryConsolidationPostgresTests
         await db.Database.ExecuteSqlRawAsync("ANALYZE \"Songs\";");
     }
 
-    private static List<string> CollectPlanNodeTypes(string explainJson)
+    private static async Task<DbContextOptions<MusicHoarderDbContext>> SeededInMemoryOptionsAsync()
     {
-        var result = new List<string>();
-        using var doc = JsonDocument.Parse(explainJson);
-        foreach (var root in doc.RootElement.EnumerateArray())
-        {
-            if (root.TryGetProperty("Plan", out var plan))
-                Walk(plan, result);
-        }
-        return result;
-
-        static void Walk(JsonElement node, List<string> acc)
-        {
-            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
-                acc.Add(t);
-            if (node.TryGetProperty("Plans", out var children))
-            {
-                foreach (var child in children.EnumerateArray())
-                    Walk(child, acc);
-            }
-        }
-    }
-
-    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
-
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<CapturedQuery> Captured { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            var parameters = new List<(string, object?)>();
-            foreach (DbParameter p in command.Parameters)
-                parameters.Add((p.ParameterName, p.Value));
-            Captured.Add(new CapturedQuery(command.CommandText, parameters));
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+        await using var seedMem = new MusicHoarderDbContext(options);
+        await SeedParityLibraryAsync(seedMem);
+        return options;
     }
 }

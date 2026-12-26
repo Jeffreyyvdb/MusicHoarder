@@ -1,8 +1,7 @@
 // Dependency-free media URL helpers and minimal song-to-player mappers.
 // Kept separate from api-client.ts so public routes (like /share/[token]) and shared media
-// components (Cover, VideoBackdrop, playerStore) never pull the 6,700-line authenticated API
-// client into their initial JavaScript closure. All helpers here are also re-exported from
-// api-client.ts so existing callers keep working without changes.
+// components (Cover, VideoBackdrop, playerStore) never pull the authenticated API
+// client into their initial JavaScript closure.
 
 import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { formatOf } from '#lib/audio-formats.ts';
@@ -16,18 +15,8 @@ export function getSongStreamUrl(songId: number): string {
   return `${API_PREFIX}/songs/${songId}/stream`;
 }
 
-export interface SongDownloadOptions {
-  format?: 'aac' | 'opus' | 'mp3';
-  bitrate?: 128 | 192 | 256 | 320;
-}
-
-export function getSongDownloadUrl(songId: number, options?: SongDownloadOptions): string {
-  const base = `${API_PREFIX}/songs/${songId}/download`;
-  const params = new URLSearchParams();
-  if (options?.format) params.set('format', options.format);
-  if (options?.bitrate) params.set('bitrate', String(options.bitrate));
-  const qs = params.size > 0 ? `?${params.toString()}` : '';
-  return `${base}${qs}`;
+export function getSongDownloadUrl(songId: number): string {
+  return `${API_PREFIX}/songs/${songId}/download`;
 }
 
 export function getAlbumDownloadUrl(albumKey: string): string {

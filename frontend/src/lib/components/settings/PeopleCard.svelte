@@ -686,7 +686,6 @@
           detail={loadError}
           retryLabel="Try again"
           retrying={isRetrying}
-          announceChannel="people-load-error"
           onRetry={() => refresh({ retrying: true })}
         />
       {:else if hasLoaded}
@@ -865,7 +864,7 @@
               <AlertDialog.Description>{grantRevokeCopy.description}</AlertDialog.Description>
             </AlertDialog.Header>
             <AlertDialog.Footer>
-              <AlertDialog.Cancel>{grantRevokeCopy.cancelLabel}</AlertDialog.Cancel>
+              <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
               <AlertDialog.Action
                 variant="destructive"
                 onclick={() => {
@@ -1105,7 +1104,7 @@
           <AlertDialog.Description>{inviteRevokeCopy.description}</AlertDialog.Description>
         </AlertDialog.Header>
         <AlertDialog.Footer>
-          <AlertDialog.Cancel>{inviteRevokeCopy.cancelLabel}</AlertDialog.Cancel>
+          <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
           <AlertDialog.Action
             variant="destructive"
             onclick={() => {
@@ -1133,7 +1132,6 @@
         detail={loadError}
         retryLabel="Try again"
         retrying={isRetrying}
-        announceChannel="people-load-error"
         onRetry={() => refresh({ retrying: true })}
       />
     </GroupedList.Section>

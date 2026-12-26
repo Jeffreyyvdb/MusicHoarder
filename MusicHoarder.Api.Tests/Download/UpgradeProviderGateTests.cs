@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Tests.Download;
 
 public class UpgradeProviderGateTests
 {
-    private static UpgradeFloor Floor(AudioCodecTier tier) => new(tier, (int)tier * 100_000, 200_000);
+    private static UpgradeFloor Floor(AudioCodecTier tier) => new(tier, (int)tier * 100_000);
 
     [Fact]
     public void Spotiflac_CanUpgradeLossyButNotLossless_WhenConfigured()
@@ -55,12 +55,5 @@ public class UpgradeProviderGateTests
         Assert.False(unconfigured.CanUpgrade(Floor(AudioCodecTier.Lossy)));
     }
 
-    private static IOptionsMonitor<T> Monitor<T>(T value) => new StaticMonitor<T>(value);
-
-    private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        public T CurrentValue => value;
-        public T Get(string? name) => value;
-        public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
+    private static IOptionsMonitor<T> Monitor<T>(T value) => new MutableOptionsMonitor<T>(value);
 }

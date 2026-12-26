@@ -24,9 +24,7 @@ export async function guarded<T>(body: () => Promise<T> | T): Promise<T | ToolFa
   try {
     return await body();
   } catch (err) {
-    if (err instanceof ToolInputError) return toolFailure(err.message);
-    const message = err instanceof Error && err.message ? err.message : 'The request failed.';
-    return toolFailure(message);
+    return toolFailure(err instanceof Error && err.message ? err.message : 'The request failed.');
   }
 }
 

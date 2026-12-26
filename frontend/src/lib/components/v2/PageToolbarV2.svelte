@@ -374,10 +374,10 @@
   </p>
 {/snippet}
 
-{#snippet moreMenu(triggerClass: string)}
+{#snippet moreMenu()}
   <LazyDropdownMenu>
     {#snippet trigger({ props })}
-      <Button {...props} variant="ghost" size="icon" class={triggerClass} aria-label="More">
+      <Button {...props} variant="ghost" size="icon" aria-label="More">
         <Ellipsis />
       </Button>
     {/snippet}
@@ -492,7 +492,7 @@
           >
             {@render actions?.()}
             {#if more}
-              {@render moreMenu('')}
+              {@render moreMenu()}
             {/if}
           </div>
         {/if}
@@ -631,7 +631,7 @@
           {/if}
           {@render actions?.()}
           {#if more}
-            {@render moreMenu('')}
+            {@render moreMenu()}
           {/if}
         </div>
       {/if}

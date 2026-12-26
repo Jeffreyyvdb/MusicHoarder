@@ -18,7 +18,7 @@ using MusicHoarder.Api.Persistence;
 var options = SeedOptions.Parse(args);
 if (options is null) return 2;
 
-var rng = new Random(options.Seed);
+var rng = new Random(20_260_101);
 var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
     .UseNpgsql(options.Connection, npgsql => npgsql.CommandTimeout(600))
     .Options;
@@ -46,13 +46,12 @@ await using (var db = new MusicHoarderDbContext(dbOptions))
 }
 
 var templates = Directory.GetFiles(options.Templates)
-    .Where(f => f.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)
-             || f.EndsWith(".flac", StringComparison.OrdinalIgnoreCase))
+    .Where(f => f.EndsWith(".flac", StringComparison.OrdinalIgnoreCase))
     .OrderBy(f => f, StringComparer.Ordinal)
     .ToArray();
 if (templates.Length == 0)
 {
-    Console.Error.WriteLine($"perf-seed: no .mp3 or .flac template tracks in {options.Templates}.");
+    Console.Error.WriteLine($"perf-seed: no .flac template tracks in {options.Templates}.");
     return 1;
 }
 
@@ -68,6 +67,9 @@ var songs = new List<SongMetadata>(options.Songs);
 var artistCount = Math.Max(8, options.Songs / 28);
 var artists = Enumerable.Range(0, artistCount).Select(i => Names.Artist(rng, i)).Distinct().ToArray();
 
+var needsReviewWarningsJson =
+    JsonSerializer.Serialize<string[]>(["Duration differs by 9s", "Album title differs from the file's tag"]);
+
 while (songs.Count < options.Songs)
 {
     var artist = artists[Zipf(rng, artists.Length)];
@@ -80,7 +82,6 @@ while (songs.Count < options.Songs)
     var releaseDate = $"{year:0000}-{1 + rng.Next(12):00}-{1 + rng.Next(28):00}";
     var acquired = now.AddDays(-rng.Next(3 * 365)).AddMinutes(-rng.Next(1440));
     var templateIndex = rng.Next(templates.Length);
-    var extension = Path.GetExtension(templates[templateIndex]).ToLowerInvariant();
 
     for (var track = 1; track <= trackTotal && songs.Count < options.Songs; track++)
     {
@@ -88,7 +89,7 @@ while (songs.Count < options.Songs)
         var guest = rng.Next(100) < 14 ? artists[rng.Next(artists.Length)] : null;
         if (guest == artist) guest = null;
         var displayArtist = guest is null ? artist : $"{artist} feat. {guest}";
-        var fileName = $"{track:00} {title}{extension}";
+        var fileName = $"{track:00} {title}.flac";
         var unique = songs.Count.ToString("x5");
         var sourcePath = Path.Combine(options.Source, Safe(artist), $"{Safe(album)} [{unique[..3]}]", $"{unique} {fileName}");
         var destinationPath = Path.Combine(options.Destination, Safe(artist), $"{Safe(album)} ({year})", fileName);
@@ -109,7 +110,7 @@ while (songs.Count < options.Songs)
             OwnerUserId = WellKnownUsers.OwnerId,
             SourcePath = sourcePath,
             FileName = Path.GetFileName(sourcePath),
-            Extension = extension,
+            Extension = ".flac",
             FileSizeBytes = templateInfo[templateIndex].Length,
             LastModifiedUtc = templateStamp,
             IndexedAtUtc = acquired,
@@ -138,7 +139,7 @@ while (songs.Count < options.Songs)
             Copyright = $"℗ {year} {label}",
             DurationMs = durationMs,
             DurationSeconds = durationMs / 1000,
-            Bitrate = extension == ".flac" ? 900 + rng.Next(300) : 320,
+            Bitrate = 900 + rng.Next(300),
             HasCoverArt = true,
             Fingerprint = Fingerprint(rng, durationMs),
             Isrc = $"US{(char)('A' + rng.Next(26))}{(char)('A' + rng.Next(26))}{rng.Next(10)}{year % 100:00}{rng.Next(100_000):00000}",
@@ -153,7 +154,7 @@ while (songs.Count < options.Songs)
             MatchedBy = status == EnrichmentStatus.Failed ? null : Names.Providers[rng.Next(Names.Providers.Length)],
             MatchConfidence = status == EnrichmentStatus.Failed ? null : Math.Round(0.55 + rng.NextDouble() * 0.45, 3),
             MatchWarnings = status == EnrichmentStatus.NeedsReview
-                ? SeedConstants.NeedsReviewWarningsJson
+                ? needsReviewWarningsJson
                 : null,
             EnrichedAtUtc = acquired.AddMinutes(4),
             EnrichmentLastAttemptedAtUtc = acquired.AddMinutes(4),
@@ -407,13 +408,7 @@ internal static partial class Native
         [MarshalAs(UnmanagedType.LPUTF8Str)] string newpath);
 }
 
-internal static class SeedConstants
-{
-    internal static readonly string NeedsReviewWarningsJson =
-        JsonSerializer.Serialize(new[] { "Duration differs by 9s", "Album title differs from the file's tag" });
-}
-
-internal sealed record SeedOptions(string Connection, int Songs, string Source, string Destination, string Templates, string WebUrl, int Seed)
+internal sealed record SeedOptions(string Connection, int Songs, string Source, string Destination, string Templates, string WebUrl)
 {
     public static SeedOptions? Parse(string[] args)
     {
@@ -427,12 +422,11 @@ internal sealed record SeedOptions(string Connection, int Songs, string Source, 
             || !int.TryParse(Get("songs"), out var songs) || songs <= 0)
         {
             Console.Error.WriteLine(
-                "usage: perf-seed --connection <npgsql> --songs <n> --source <dir> --destination <dir> --templates <dir> [--web-url <url>] [--seed <n>]");
+                "usage: perf-seed --connection <npgsql> --songs <n> --source <dir> --destination <dir> --templates <dir> [--web-url <url>]");
             return null;
         }
         return new SeedOptions(connection, songs, source, destination, templates,
-            Get("web-url") ?? "http://localhost:5598",
-            int.TryParse(Get("seed"), out var seed) ? seed : 20_260_101);
+            Get("web-url") ?? "http://localhost:5598");
     }
 }
 

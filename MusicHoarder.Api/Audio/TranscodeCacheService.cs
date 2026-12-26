@@ -33,8 +33,6 @@ public sealed record TranscodeResult(
 /// </summary>
 public interface ITranscodeCacheService
 {
-    string CacheDirectory { get; }
-
     Task<TranscodeResult> GetOrTranscodeAsync(
         string sourcePath,
         StreamFormat format,
@@ -72,8 +70,6 @@ public sealed class TranscodeCacheService(
     private long _addedSinceScanStart;
     private TaskCompletionSource? _evictionIdleTcs;
     private bool _disposed;
-
-    public string CacheDirectory => cacheDirectory;
 
     /// <summary>
     /// How long a request waits for its transcode. A long track takes longer than the frontend proxy

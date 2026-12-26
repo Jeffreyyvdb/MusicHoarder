@@ -17,8 +17,8 @@
 # preview explicitly via `workflow_dispatch` after reviewing the diff; PR close teardown remains
 # active for all same-repo PRs so manually dispatched previews still clean up.
 #
-# Production is untouched: these images are plain `docker build` of the repo Dockerfiles tagged
-# :pr-<n>; the Aspire :latest flow in aspire-deploy.yml is independent.
+# Production is untouched: these images are built from the repo Dockerfiles and tagged :pr-<n>;
+# aspire-deploy.yml makes the :edge and release images.
 name: PR preview (Dokploy)
 
 on:
@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: "PR number to provision a preview for (phase-1 manual validation)"
+        description: "PR number to provision a preview for"
         required: true
         type: string
 
@@ -167,7 +167,7 @@ jobs:
       # so previews reuse the expensive `dotnet restore` / `bun install` and runtime layers.
       # Preview builds intentionally omit `cache-to` so PRs never write per-PR BuildKit blobs into
       # the shared 10 GB Actions cache quota. provenance:false keeps a plain single-image manifest
-      # (matching the old `docker build`) so the :pr-<n> tag shape teardown prunes is intact.
+      # so the :pr-<n> tag shape teardown prunes is intact.
       - name: Build & push ${{ matrix.name }} image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -310,7 +310,6 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: perf
-          read-only-cache: 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'

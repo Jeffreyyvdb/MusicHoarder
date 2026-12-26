@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerSong } from '#lib/stores/player.svelte.ts';
+import { playerSong as song } from '#lib/testing/fake-audio.ts';
 
 /**
  * The row-tap rule (`activateTrack`, via `tapActionFor`), checked against the real player store
@@ -16,10 +16,8 @@ vi.mock('svelte-sonner', () => ({
 }));
 vi.mock('#lib/api-client.ts', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
-  toPlayerSong: vi.fn()
+  reportSongPlayed: vi.fn(async () => {})
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
@@ -65,12 +63,6 @@ class FakeAudio extends EventTarget {
   }
 }
 
-const song = (id: number): PlayerSong => ({
-  id,
-  title: `Track ${id}`,
-  artist: 'Artist',
-  streamUrl: `/api/mh/songs/${id}/stream`
-});
 const LIST = [1, 2, 3].map(song);
 
 async function flush() {

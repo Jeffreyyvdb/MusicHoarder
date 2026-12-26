@@ -18,7 +18,6 @@
     formatArtistMeta,
     isAlbumCoveredByGrants,
     isArtistCoveredByGrants,
-    MAX_PICKER_RESULTS,
     type PickerArtist,
     type PickerSelection
   } from '#lib/components/settings/people-library-picker.ts';
@@ -80,12 +79,8 @@
 
   $effect(() => () => cancelScheduledClose());
 
-  const matchingAlbums = $derived(
-    scope === 'album' ? filterPickerAlbums(albums, query, MAX_PICKER_RESULTS) : []
-  );
-  const matchingArtists = $derived(
-    scope === 'artist' ? filterPickerArtists(artists, query, MAX_PICKER_RESULTS) : []
-  );
+  const matchingAlbums = $derived(scope === 'album' ? filterPickerAlbums(albums, query) : []);
+  const matchingArtists = $derived(scope === 'artist' ? filterPickerArtists(artists, query) : []);
 
   const resultCount = $derived(scope === 'album' ? matchingAlbums.length : matchingArtists.length);
 
@@ -100,24 +95,26 @@
       : 'No matching artists in your library';
   });
 
-  type PickerDisplayItem = {
-    key: string;
+  type PickerItemMedia = {
     artist: string;
     title: string;
     coverUrl: string | null;
     meta: string;
     corner: number;
+  };
+
+  type PickerDisplayItem = PickerItemMedia & {
+    key: string;
     covered: boolean;
     onSelect: () => void;
   };
 
   const activeSelection = $derived(selected && selected.scope === scope ? selected : null);
 
-  const selectedItem = $derived.by<PickerDisplayItem | null>(() => {
+  const selectedItem = $derived.by<PickerItemMedia | null>(() => {
     if (!activeSelection) return null;
     if (activeSelection.scope === 'album') {
       return {
-        key: activeSelection.key,
         artist: activeSelection.artist,
         title: activeSelection.album,
         coverUrl:
@@ -127,20 +124,15 @@
           year: activeSelection.year,
           trackCount: activeSelection.trackCount
         }),
-        corner: 6,
-        covered: false,
-        onSelect: () => {}
+        corner: 6
       };
     }
     return {
-      key: activeSelection.key,
       artist: activeSelection.artist,
       title: activeSelection.artist,
       coverUrl: getArtistImageUrl(activeSelection.artist),
       meta: formatArtistMeta({ albumCount: activeSelection.albumCount }),
-      corner: 18,
-      covered: false,
-      onSelect: () => {}
+      corner: 18
     };
   });
 
@@ -301,7 +293,7 @@
   }
 </script>
 
-{#snippet pickerItemMedia(item: PickerDisplayItem, variant: 'chip' | 'row')}
+{#snippet pickerItemMedia(item: PickerItemMedia, variant: 'chip' | 'row')}
   <div class="flex min-w-0 flex-1 items-center gap-3">
     <Cover
       artist={item.artist}

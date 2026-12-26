@@ -31,21 +31,13 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
     variant?: AlertVariant;
   } = $props();
-
-  const resolvedRole = $derived('role' in restProps ? restProps.role : 'alert');
-  const resolvedAriaLive = $derived(
-    resolvedRole === 'alert' && restProps['aria-live'] === 'polite'
-      ? undefined
-      : restProps['aria-live']
-  );
 </script>
 
 <div
   bind:this={ref}
   data-slot="alert"
+  role="alert"
   {...restProps}
-  role={resolvedRole}
-  aria-live={resolvedAriaLive}
   class={cn(alertVariants({ variant }), className)}
 >
   {@render children?.()}

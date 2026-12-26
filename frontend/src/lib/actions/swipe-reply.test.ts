@@ -1,29 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeElement, stubSwipeDom } from '#lib/testing/swipe-dom.ts';
 import { COMMIT, shownTravel, swipeReply } from './swipe-reply';
 
 /**
  * Node has no DOM, so the message is an EventTarget with a style bag and one child (the bubble), and
  * touch events are plain Events carrying `touches`, `changedTouches` and a set `timeStamp`.
  */
-
-class FakeElement extends EventTarget {
-  style: Record<string, string> = {};
-  children: FakeElement[] = [];
-  innerHTML = '';
-  setAttribute() {}
-  append(child: FakeElement) {
-    this.children.push(child);
-  }
-  prepend(child: FakeElement) {
-    this.children.unshift(child);
-  }
-  querySelector() {
-    return null;
-  }
-  getBoundingClientRect() {
-    return { left: 0, top: 0, width: 400, height: 40 };
-  }
-}
 
 let message: FakeElement;
 let body: FakeElement;
@@ -32,11 +14,7 @@ let clock = 0;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('HTMLElement', FakeElement);
-  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
-  vi.stubGlobal('getComputedStyle', () => ({ position: 'relative' }));
-  vi.stubGlobal('navigator', { vibrate: vi.fn() });
-  vi.stubGlobal('document', { createElement: () => new FakeElement() });
+  stubSwipeDom();
   message = new FakeElement();
   body = new FakeElement();
   message.append(body);

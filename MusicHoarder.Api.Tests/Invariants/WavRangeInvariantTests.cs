@@ -2,10 +2,9 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Audio;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Tests.Audio;
+using static MusicHoarder.Api.Tests.Audio.WavTestAudio;
 
 namespace MusicHoarder.Api.Tests.Invariants;
 
@@ -32,13 +31,6 @@ public sealed class WavRangeInvariantTests : IDisposable
         return path;
     }
 
-    private sealed class Lifetime : IHttpRequestLifetimeFeature
-    {
-        public CancellationToken RequestAborted { get; set; }
-        public bool Aborted { get; private set; }
-        public void Abort() => Aborted = true;
-    }
-
     private sealed record Served(int Status, string? ContentRange, long? ContentLength, byte[] Body, bool Aborted);
 
     private static async Task<Served> Serve(WavStreamResult result, string? range)
@@ -46,7 +38,7 @@ public sealed class WavRangeInvariantTests : IDisposable
         var http = new DefaultHttpContext();
         var body = new MemoryStream();
         http.Response.Body = body;
-        var lifetime = new Lifetime();
+        var lifetime = new AbortRecorder();
         http.Features.Set<IHttpRequestLifetimeFeature>(lifetime);
         if (range is not null)
             http.Request.Headers.Range = range;
@@ -243,10 +235,6 @@ public sealed class WavRangeInvariantTests : IDisposable
         Assert.True(executed > 500, $"only {executed} model cases served end to end");
     }
 
-    private static FfmpegPcmDecoder RealDecoder() =>
-        new(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StreamDecodeConcurrency = 16 }),
-            NullLogger<FfmpegPcmDecoder>.Instance);
-
     private string Encode(string name, string codec, int sampleRate)
     {
         var path = Path.Combine(root.FullName, name);
@@ -264,17 +252,6 @@ public sealed class WavRangeInvariantTests : IDisposable
         process.WaitForExit();
         Assert.Equal(0, process.ExitCode);
         return path;
-    }
-
-    private static async Task<byte[]> ReadAll(Stream? stream)
-    {
-        Assert.NotNull(stream);
-        await using (stream)
-        {
-            var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer);
-            return buffer.ToArray();
-        }
     }
 
     /// <summary>

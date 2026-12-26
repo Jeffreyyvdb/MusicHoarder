@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { SharePayload, ShareTrack } from '#lib/share-client.ts';
 import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 const mediaState = vi.hoisted(() => ({
   wide: true,
@@ -104,22 +105,6 @@ function findButtonByAriaLabel(html: string, label: string): string | null {
   return buttons.find((btn) => btn.includes(`aria-label="${label}"`)) ?? null;
 }
 
-function createMemoryStorage() {
-  const store = new Map<string, string>();
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value);
-    },
-    removeItem: (key: string) => {
-      store.delete(key);
-    },
-    clear: () => {
-      store.clear();
-    }
-  };
-}
-
 describe('public share header background video toggle', () => {
   beforeEach(() => {
     mediaState.wide = true;
@@ -140,7 +125,6 @@ describe('public share header background video toggle', () => {
     expect(toggle).not.toBeNull();
     expect(more).not.toBeNull();
     expect(toggle).toContain('type="button"');
-    expect(toggle).toContain('aria-label="Background video"');
     expect(toggle).toContain('title="Background video"');
     expect(toggle).toContain('aria-pressed="true"');
     expect(toggle).toContain('size-11');
@@ -151,7 +135,7 @@ describe('public share header background video toggle', () => {
   });
 
   it('keeps the toggle mounted with aria-pressed="false" after hiding the video and persists mh:video-backdrop', () => {
-    const storage = createMemoryStorage();
+    const storage = memoryStorage();
     vi.stubGlobal('window', { localStorage: storage });
 
     videoBackdropPrefs.setEnabled(false);
@@ -160,7 +144,6 @@ describe('public share header background video toggle', () => {
     const html = renderShare([makeTrack({ hasVideo: true })]);
     const toggle = findButtonByAriaLabel(html, 'Background video');
     expect(toggle).not.toBeNull();
-    expect(toggle).toContain('aria-label="Background video"');
     expect(toggle).toContain('aria-pressed="false"');
 
     videoBackdropPrefs.setEnabled(true);
@@ -189,7 +172,7 @@ describe('public share header background video toggle', () => {
     expect(findButtonByAriaLabel(html, 'More')).not.toBeNull();
   });
 
-  it('unmounts the backdrop <video> when videoBackdropPrefs is disabled while audio remains playing', () => {
+  it('unmounts the backdrop <video> when videoBackdropPrefs is disabled', () => {
     const video: VideoBackdropSource = {
       playable: true,
       songId: 42,
@@ -204,31 +187,21 @@ describe('public share header background video toggle', () => {
       playbackRate: 1
     } as unknown as SharePlaybackBridge;
 
-    const enabledHtml = render(VideoBackdropVideo, {
-      props: {
-        songId: 42,
-        video,
-        streamUrl: '/api/mh/api/share/tok-video/songs/42/video',
-        isCurrent: true,
-        playback,
-        scrim: (() => {}) as never
-      }
-    }).body;
-    expect(enabledHtml).toContain('<video');
+    const renderBackdrop = () =>
+      render(VideoBackdropVideo, {
+        props: {
+          songId: 42,
+          video,
+          streamUrl: '/api/mh/api/share/tok-video/songs/42/video',
+          isCurrent: true,
+          playback,
+          scrim: (() => {}) as never
+        }
+      }).body;
+
+    expect(renderBackdrop()).toContain('<video');
 
     videoBackdropPrefs.setEnabled(false);
-    expect(playback.isPlaying).toBe(true);
-
-    const disabledHtml = render(VideoBackdropVideo, {
-      props: {
-        songId: 42,
-        video,
-        streamUrl: '/api/mh/api/share/tok-video/songs/42/video',
-        isCurrent: true,
-        playback,
-        scrim: (() => {}) as never
-      }
-    }).body;
-    expect(disabledHtml).not.toContain('<video');
+    expect(renderBackdrop()).not.toContain('<video');
   });
 });

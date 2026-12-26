@@ -36,7 +36,7 @@ public class SharedLibraryGrantResolverTests
     {
         var options = NewDb();
         await Seed(options,
-            // AlbumArtist set → it wins over Artist for the key, same as LoadSongsInScopeAsync.
+            // AlbumArtist set → it wins over Artist for the key, same as WhereInAlbumShare.
             Song(1, TestUsers.OwnerId, artist: "Daft Punk feat. Someone", album: "DISCOVERY", title: "t1", albumArtist: "DAFT PUNK"),
             Song(2, TestUsers.OwnerId, artist: "Daft Punk", album: "Homework", title: "t2"));
         await Grant(options, Scope: ShareGrantScope.Album, artistKey: "daft punk", albumKey: "discovery");
@@ -142,14 +142,13 @@ public class SharedLibraryGrantResolverTests
         ShareGrantScope Scope,
         string? artistKey = null,
         string? albumKey = null,
-        bool revoked = false,
-        Guid? granteeId = null)
+        bool revoked = false)
     {
         await using var db = new MusicHoarderDbContext(options);
         db.LibraryShareGrants.Add(new LibraryShareGrant
         {
             OwnerUserId = TestUsers.OwnerId,
-            GranteeUserId = granteeId ?? TestUsers.FriendId,
+            GranteeUserId = TestUsers.FriendId,
             Scope = Scope,
             ArtistKey = artistKey,
             AlbumKey = albumKey,

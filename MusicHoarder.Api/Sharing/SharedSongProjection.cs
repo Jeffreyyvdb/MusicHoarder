@@ -136,7 +136,7 @@ public static class SharedSongProjection
 
     /// <summary>
     /// Lean shared projection for <c>GET /api/albums</c>: pushes <paramref name="builtOnly"/> into
-    /// SQL, projects only the 18 song fields required by <see cref="AlbumTrackRow"/> plus
+    /// SQL, projects only the song fields required by <see cref="AlbumTrackRow"/> plus
     /// <c>DiscNumber</c> for per-slice <see cref="SongListOrdering.SortInPlace{T}"/>, skips
     /// <c>SongMusicVideos</c> and lyrics presence checks, and preserves every withheld field from
     /// <see cref="SharedSongRowDto"/>.

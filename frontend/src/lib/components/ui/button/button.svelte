@@ -34,7 +34,7 @@
           // white wash in dark picks up the cover colour behind Now Playing, which the
           // grey --secondary fill would not.
           subtle:
-            'rounded-full bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1] hover:text-foreground dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16] dark:hover:text-white aria-expanded:bg-foreground/[0.1] aria-expanded:text-foreground',
+            'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1] hover:text-foreground dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16] dark:hover:text-white aria-expanded:bg-foreground/[0.1] aria-expanded:text-foreground',
           // Tinted red. The rest tint is light enough that the label clears 4.5:1 on every
           // surface it lands on, #2C2C2E dialogs included (4.64 dark, 5.10 light over grouped).
           destructive:

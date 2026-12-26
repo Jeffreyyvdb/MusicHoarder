@@ -14,7 +14,7 @@ next to a passing test that pins the observed output), so the suites stay green 
 
 This folder holds what does not fit a test run:
 
-- Z3 proofs for unbounded arithmetic. Each script transcribes the code it cites by `file:line`, and
+- Z3 proofs for unbounded arithmetic. Each script transcribes the code it cites by member name, and
   a test cross-checks that transcription against the real code. Run with
   `pip install -r invariants/requirements.txt` and then `python3 -I invariants/<area>/<script>.py`.
   - `audio/wav_range.py`: WAV byte ranges, header, seek and lead-in arithmetic.

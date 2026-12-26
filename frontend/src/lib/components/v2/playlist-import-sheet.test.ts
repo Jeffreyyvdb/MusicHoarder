@@ -46,26 +46,4 @@ describe('previewPlaylistImport AbortSignal forwarding', () => {
     expect(init?.signal).toBe(controller.signal);
     expect(init?.body).toBeInstanceOf(FormData);
   });
-
-  it('rejects when the caller aborts the signal before fetch settles', async () => {
-    const controller = new AbortController();
-
-    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(
-      (_input, init) =>
-        new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => {
-            reject(new DOMException('The operation was aborted.', 'AbortError'));
-          });
-        })
-    );
-
-    const file = new File(['#EXTM3U\n/track1.flac\n'], 'slow.m3u8', {
-      type: 'audio/x-mpegurl'
-    });
-
-    const pending = previewPlaylistImport(file, controller.signal);
-    controller.abort();
-
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-  });
 });

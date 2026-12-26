@@ -434,9 +434,8 @@ public sealed partial class ArtistCreditRepairHealer(
             Apply(song, AlbumArtistMusicBrainzId, leadMbid, SongChangeAudit.AlbumArtistRepair, changes);
     }
 
-    // Mirrors AlbumSplitHealer.OverlayCanonicalArtist for the logical album the repaired row lands in:
-    // when that album's canonical row names the collab spelling, the split heal would overlay it right
-    // back — the canonical pipeline says the album is the collab's, so leave it.
+    // Deliberately wider than AlbumSplitHealer.OverlayCanonicalArtist: any fetched row under the
+    // key that names the collab leaves the song alone.
     private static bool CanonicalAlbumPullsBack(
         SongMetadata song, string target, string current,
         IReadOnlyDictionary<(string ArtistKey, string AlbumKey), string> canonicalArtists)
@@ -461,7 +460,7 @@ public sealed partial class ArtistCreditRepairHealer(
         return false;
     }
 
-    // Keyed exactly as AlbumSplitHealer.LoadCanonicalArtistsAsync, behind the same option — the
+    // Keyed exactly as AlbumSplitHealer.LoadCanonicalAlbumsAsync, behind the same option — the
     // overlay this guards against only runs when canonical-driven builds are on.
     private async Task<IReadOnlyDictionary<(string ArtistKey, string AlbumKey), string>> LoadCanonicalArtistsAsync(
         CancellationToken ct)

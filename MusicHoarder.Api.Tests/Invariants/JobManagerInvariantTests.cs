@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
-using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Pipeline;
@@ -227,19 +226,5 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
             Directory.Delete(source, recursive: true);
             Directory.Delete(dest, recursive: true);
         }
-    }
-
-    [Fact]
-    public void Finishing_an_enrichment_cycle_preserves_a_paused_build_step()
-    {
-        var jobs = new JobManager();
-        jobs.PauseStep(JobType.Build);
-        var channel = new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker());
-
-        channel.Enqueue(1);
-        channel.MarkProcessed();
-
-        Assert.True(jobs.IsStepPaused(JobType.Build));
-        Assert.Equal("Paused", jobs.GetStepSnapshot(JobType.Build).Status);
     }
 }

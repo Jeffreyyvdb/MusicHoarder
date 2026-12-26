@@ -212,9 +212,7 @@ public class YtDlpDownloadProvider(
         psi.ArgumentList.Add("-x");
         psi.ArgumentList.Add("--audio-format");
         psi.ArgumentList.Add(format);
-        // Intentionally NOT --embed-metadata / --embed-thumbnail: yt-dlp would write the YouTube
-        // uploader channel into ARTIST and the full video title into TITLE, poisoning enrichment.
-        // The processor stamps the known Spotify identity via DownloadTagWriter after download.
+        // Never --embed-metadata or --embed-thumbnail: yt-dlp's own tags poison enrichment (see DownloadTagWriter).
         psi.ArgumentList.Add("-o");
         psi.ArgumentList.Add(outputTemplate);
         psi.ArgumentList.Add(target);

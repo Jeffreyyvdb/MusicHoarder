@@ -27,9 +27,8 @@ perf/lighthouse/lh.sh https://localhost:8443/
 cd perf && URL=https://localhost:8443 npx playwright test -c lighthouse
 ```
 
-The design lock's 48 screenshots (over 40 MB) are not committed. `BASELINE.sha256` pins them: record them
-from commit e29950457 with `--update-snapshots`, and `sha256sum -c BASELINE.sha256` shows nobody
-has touched them since. Nothing is masked.
+The design lock's 48 screenshots (over 40 MB) are not committed: record them with
+`--update-snapshots` before a change, then run again after it. Nothing is masked.
 
 ## What the docs say, and what applied here
 

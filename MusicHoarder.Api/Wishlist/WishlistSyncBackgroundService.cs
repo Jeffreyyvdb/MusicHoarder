@@ -17,7 +17,6 @@ namespace MusicHoarder.Api.Wishlist;
 /// of every auto-synced source (playlists included, paged to completion) to reconcile playlist edits and any
 /// older likes the shallow window missed. New tracks are appended as Pending items; when any were added and
 /// auto-download is enabled it kicks the download worker directly so it doesn't wait out its idle poll.
-/// Mirrors the structure of <see cref="SpotifyLibraryMatchBackgroundService"/>.
 /// <para>
 /// A full sweep also syncs the public sources (Deezer, YouTube, archived Spotify playlists) of every
 /// other account whose requests are fetched (<see cref="DownloadOwners"/>), and every source an
@@ -170,9 +169,8 @@ public class WishlistSyncBackgroundService(
                         if (source is null)
                             return;
 
-                        var isLibraryOwner = LibraryOwner.Owns(item.OwnerId);
-                        Func<int, CancellationToken, Task>? onBatchPersisted = isLibraryOwner
-                            ? (batchAdded, batchCt) => MaybeKickDownloadOnceAsync(batchAdded, batchCt)
+                        Func<int, CancellationToken, Task>? onBatchPersisted = LibraryOwner.Owns(item.OwnerId)
+                            ? MaybeKickDownloadOnceAsync
                             : null;
 
                         WishlistSyncResult result;
@@ -187,8 +185,6 @@ public class WishlistSyncBackgroundService(
                             throw new SpotifyRateLimitException(ex.Message);
                         }
                         Interlocked.Add(ref added, result.Added);
-                        if (isLibraryOwner && result.Added > 0)
-                            await MaybeKickDownloadOnceAsync(result.Added, itemCt);
                     }
                     catch (SpotifyRateLimitException ex)
                     {

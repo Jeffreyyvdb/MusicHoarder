@@ -98,12 +98,12 @@ describe('key sounds', () => {
   it('play a sound asked for before the context started once it starts, and only that one', async () => {
     stubPage({ shell: false });
     const { soundFor } = await load();
-    soundFor('success');
-    soundFor('error');
+    soundFor('light');
+    soundFor('medium');
     expect(started).toEqual([]);
     contexts[0].start();
     await flush();
-    // One chime (two tones), made on a running clock; the error asked meanwhile is dropped.
+    // One key press (two sources), made on a running clock; the medium asked meanwhile is dropped.
     expect(started).toEqual(['running', 'running']);
   });
 
@@ -111,7 +111,7 @@ describe('key sounds', () => {
     stubPage({ shell: false });
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const { soundFor } = await load();
-    soundFor('success');
+    soundFor('light');
     now.mockReturnValue(2000);
     contexts[0].start();
     await flush();
@@ -122,18 +122,18 @@ describe('key sounds', () => {
   it('play at once on a running context', async () => {
     stubPage({ shell: false });
     const { soundFor } = await load();
-    soundFor('success');
+    soundFor('light');
     contexts[0].start();
     await flush();
     started = [];
-    soundFor('success');
+    soundFor('light');
     expect(started).toEqual(['running', 'running']);
   });
 
   it('leave a browser page’s audio session alone', async () => {
     stubPage({ shell: false });
     const { soundFor } = await load();
-    soundFor('success');
+    soundFor('light');
     expect(session.type).toBe('auto');
   });
 });

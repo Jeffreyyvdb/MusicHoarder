@@ -103,6 +103,5 @@ describe('NowPlayingLyrics dynamic step labels', () => {
     });
     expect(body).toContain('Listening to the audio to sync the lyrics…');
     expect(body).not.toContain('Step 1 of');
-    expect(body).not.toContain('Step 2 of');
   });
 });

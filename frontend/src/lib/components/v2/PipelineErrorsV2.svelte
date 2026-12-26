@@ -353,7 +353,7 @@
           onRetry={() => void controller.load()}
         />
       {:else if loading}
-        <SkeletonRegion label="Loading pipeline errors…" announceChannel="pipeline-errors-loading">
+        <SkeletonRegion label="Loading pipeline errors…">
           <GroupedList.Section headingLevel={2} header="Loading errors">
             <div class="divide-separator divide-y">
               {#each [0, 1, 2] as idx (idx)}

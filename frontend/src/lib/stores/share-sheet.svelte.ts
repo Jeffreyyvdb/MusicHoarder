@@ -101,15 +101,12 @@ export function shareSongTarget(
 }
 
 /** Builds a ShareTarget for an album, carried by its first track. Returns null if the album has no tracks. */
-export function shareAlbumTarget(
-  album: {
-    title: string;
-    artist: string;
-    songs: readonly ApiSong[];
-    coverUrl?: string | null;
-  },
-  opts: { nested?: boolean } = {}
-): ShareTarget | null {
+export function shareAlbumTarget(album: {
+  title: string;
+  artist: string;
+  songs: readonly ApiSong[];
+  coverUrl?: string | null;
+}): ShareTarget | null {
   const first = album.songs[0];
   if (!first) return null;
   return {
@@ -119,22 +116,18 @@ export function shareAlbumTarget(
     title: album.title,
     subtitle: album.artist || null,
     coverUrl: first.hasCoverArt ? getSongCoverUrl(first.id, 120) : (album.coverUrl ?? null),
-    album: { title: album.title, artist: album.artist },
-    nested: opts.nested
+    album: { title: album.title, artist: album.artist }
   };
 }
 
 /** Builds a ShareTarget for a live playlist. Returns null if the playlist has no playable tracks. */
-export function sharePlaylistTarget(
-  playlist: {
-    id: number;
-    name: string;
-    songs: readonly ApiSong[];
-    subtitle?: string | null;
-    coverUrl?: string | null;
-  },
-  opts: { nested?: boolean } = {}
-): ShareTarget | null {
+export function sharePlaylistTarget(playlist: {
+  id: number;
+  name: string;
+  songs: readonly ApiSong[];
+  subtitle?: string | null;
+  coverUrl?: string | null;
+}): ShareTarget | null {
   const first = playlist.songs[0];
   if (!first) return null;
   const coverSong = playlist.songs.find((s) => s.hasCoverArt) ?? first;
@@ -147,7 +140,6 @@ export function sharePlaylistTarget(
     coverUrl: coverSong.hasCoverArt
       ? getSongCoverUrl(coverSong.id, 120)
       : (playlist.coverUrl ?? null),
-    album: null,
-    nested: opts.nested
+    album: null
   };
 }

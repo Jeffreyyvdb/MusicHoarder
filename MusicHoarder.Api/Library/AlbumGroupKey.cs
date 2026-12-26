@@ -50,7 +50,6 @@ public sealed record AlbumGroupKey(Guid OwnerUserId, string ArtistKey, string Al
     /// </summary>
     public static AlbumGroupKey? For(SongMetadata song)
     {
-        ArgumentNullException.ThrowIfNull(song);
         return For(song.OwnerUserId, song.Album, song.AlbumArtist, song.Artist, song.IsCompilation);
     }
 

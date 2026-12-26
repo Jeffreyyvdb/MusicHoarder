@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
-import { parse } from 'svelte/compiler';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { collectStaticGraph } from '#lib/testing/static-graph.ts';
 
 const FRONTEND_ROOT = resolve(import.meta.dirname, '../../..');
 const SRC_ROOT = resolve(FRONTEND_ROOT, 'src');
@@ -44,88 +44,9 @@ const FORBIDDEN_STATIC_MODULES = [
   'src/lib/webmcp/admin-tools.ts'
 ];
 
-const STATIC_IMPORT_RE =
-  /(?:^|[\n;])\s*(?:import|export)\s+(?!type\b)(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
-
-function extractScriptText(filePath: string, source: string): string {
-  if (!filePath.endsWith('.svelte')) return source;
-  const { instance, module } = parse(source, { modern: true });
-  const scripts: string[] = [];
-  for (const block of [module, instance]) {
-    if (!block) continue;
-    const { start, end } = block.content as { start?: number; end?: number };
-    if (typeof start === 'number' && typeof end === 'number') {
-      scripts.push(source.slice(start, end));
-    }
-  }
-  return scripts.join('\n');
-}
-
-function stripComments(code: string): string {
-  return code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
-}
-
-function resolveImport(fromFile: string, specifier: string): string | null {
-  let candidate: string;
-  if (specifier.startsWith('#lib/')) {
-    candidate = resolve(SRC_ROOT, 'lib', specifier.slice('#lib/'.length));
-  } else if (specifier.startsWith('$lib/')) {
-    candidate = resolve(SRC_ROOT, 'lib', specifier.slice('$lib/'.length));
-  } else if (specifier.startsWith('.')) {
-    candidate = resolve(dirname(fromFile), specifier);
-  } else {
-    return null;
-  }
-
-  const attempts = [
-    candidate,
-    ...(candidate.endsWith('.js') ? [`${candidate.slice(0, -3)}.ts`] : []),
-    `${candidate}.ts`,
-    `${candidate}.js`,
-    `${candidate}.svelte`,
-    resolve(candidate, 'index.ts'),
-    resolve(candidate, 'index.js')
-  ];
-  for (const path of attempts) {
-    if (existsSync(path)) return path;
-  }
-  return null;
-}
-
-/**
- * Walks every static import reachable from `entry` and returns a map of
- * `relativePath -> importChain` so a failing assertion pinpoints the exact static edge.
- */
-function collectStaticGraph(entry: string): Map<string, string[]> {
-  const chains = new Map<string, string[]>();
-  const queue: Array<{ file: string; chain: string[] }> = [
-    { file: entry, chain: [relative(FRONTEND_ROOT, entry)] }
-  ];
-
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const rel = relative(FRONTEND_ROOT, current.file);
-    if (chains.has(rel)) continue;
-    chains.set(rel, current.chain);
-
-    const source = readFileSync(current.file, 'utf8');
-    const code = stripComments(extractScriptText(current.file, source));
-    for (const match of code.matchAll(STATIC_IMPORT_RE)) {
-      const target = resolveImport(current.file, match[1]);
-      if (!target) continue;
-      const targetRel = relative(FRONTEND_ROOT, target);
-      if (!chains.has(targetRel)) {
-        queue.push({ file: target, chain: [...current.chain, targetRel] });
-      }
-    }
-  }
-
-  return chains;
-}
-
 describe('(app) layout lazy boundaries', () => {
   it('keeps interaction-gated overlays, admin dialogs, and WebMCP tools out of the static layout graph', () => {
-    const graph = collectStaticGraph(LAYOUT_ENTRY);
+    const graph = collectStaticGraph(LAYOUT_ENTRY).files;
     // Sanity check: the traversal should at least reach AppShellV2.
     expect(graph.has('src/lib/components/v2/AppShellV2.svelte')).toBe(true);
 
@@ -143,7 +64,9 @@ describe('(app) layout lazy boundaries', () => {
   it.each(['overview', 'library', 'tracks', 'playlists/[id]'])(
     'keeps the API facade and the menu and confirm dialogs out of what /%s loads first',
     (route) => {
-      const graph = collectStaticGraph(resolve(SRC_ROOT, `routes/(app)/${route}/+page.svelte`));
+      const graph = collectStaticGraph(
+        resolve(SRC_ROOT, `routes/(app)/${route}/+page.svelte`)
+      ).files;
       const violations = [
         'src/lib/api-client.ts',
         'src/lib/components/ui/row-action-menu/RowActionSheet.svelte',
@@ -158,7 +81,7 @@ describe('(app) layout lazy boundaries', () => {
 
   it('keeps admin-tools.ts out of the static graph of webmcp/install.ts', () => {
     const installEntry = resolve(SRC_ROOT, 'lib/webmcp/install.ts');
-    const graph = collectStaticGraph(installEntry);
+    const graph = collectStaticGraph(installEntry).files;
     expect(graph.has('src/lib/webmcp/listen-tools.ts')).toBe(true);
     expect(graph.has('src/lib/webmcp/admin-tools.ts')).toBe(false);
   });

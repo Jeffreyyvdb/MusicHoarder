@@ -21,12 +21,9 @@ export type FocusHandoff = {
   shouldMove(): boolean;
   /**
    * Waits for Svelte's `tick()`, re-verifies eligibility, and moves focus to the first eligible
-   * candidate using `{ preventScroll: true }` by default.
+   * candidate using `{ preventScroll: true }`.
    */
-  moveAfterTick(
-    candidates: Iterable<FocusTargetCandidate>,
-    options?: FocusOptions
-  ): Promise<HTMLElement | null>;
+  moveAfterTick(candidates: Iterable<FocusTargetCandidate>): Promise<HTMLElement | null>;
 };
 
 function isContainerList(
@@ -94,8 +91,6 @@ export function resolveFocusTarget(candidates: Iterable<FocusTargetCandidate>): 
   return null;
 }
 
-const DEFAULT_FOCUS_OPTIONS: FocusOptions = { preventScroll: true };
-
 /** Selector for the primary `<main>` landmark anchor in `AppShellV2`. */
 export const MAIN_CONTENT_SELECTOR = '#mh-content';
 
@@ -134,15 +129,14 @@ export function captureFocusHandoff(
   }
 
   async function moveAfterTick(
-    candidates: Iterable<FocusTargetCandidate>,
-    options?: FocusOptions
+    candidates: Iterable<FocusTargetCandidate>
   ): Promise<HTMLElement | null> {
     if (!shouldMove()) return null;
     await tick();
     if (!shouldMove()) return null;
     const target = resolveFocusTarget(candidates);
     if (!target) return null;
-    target.focus(options ?? DEFAULT_FOCUS_OPTIONS);
+    target.focus({ preventScroll: true });
     return target;
   }
 
@@ -164,20 +158,14 @@ export type ListRemovalHandoffOptions<K> = {
   resolveItem: (key: K) => HTMLElement | null | undefined;
   /** Ordered fallback targets when no sibling item can be focused (e.g. empty list). */
   fallbacks?: readonly FocusTargetCandidate[];
-  /** Optional focus options (defaults to `{ preventScroll: true }`). */
-  focusOptions?: FocusOptions;
 };
 
-export type ListRemovalHandoff<K> = FocusHandoff & {
-  /** Next sibling key captured before removal, if any. */
-  readonly nextKey: K | undefined;
-  /** Previous sibling key captured before removal, if any. */
-  readonly previousKey: K | undefined;
+export type ListRemovalHandoff = FocusHandoff & {
   /**
    * Waits for Svelte's `tick()`, re-verifies focus eligibility, and moves focus to the next
    * sibling item, then the previous sibling item, then `fallbacks` in order.
    */
-  complete(options?: FocusOptions): Promise<HTMLElement | null>;
+  complete(): Promise<HTMLElement | null>;
 };
 
 /**
@@ -186,13 +174,13 @@ export type ListRemovalHandoff<K> = FocusHandoff & {
  */
 export function captureListRemovalHandoff<K>(
   options: ListRemovalHandoffOptions<K>
-): ListRemovalHandoff<K> {
+): ListRemovalHandoff {
   const handoff = captureFocusHandoff(options.containers);
   const inBounds = options.removedIndex >= 0 && options.removedIndex < options.keys.length;
   const nextKey = inBounds ? options.keys[options.removedIndex + 1] : undefined;
   const previousKey = inBounds ? options.keys[options.removedIndex - 1] : undefined;
 
-  function complete(focusOptions?: FocusOptions): Promise<HTMLElement | null> {
+  function complete(): Promise<HTMLElement | null> {
     const candidates: FocusTargetCandidate[] = [];
     if (nextKey !== undefined) {
       candidates.push(() => options.resolveItem(nextKey));
@@ -203,13 +191,11 @@ export function captureListRemovalHandoff<K>(
     if (options.fallbacks) {
       candidates.push(...options.fallbacks);
     }
-    return handoff.moveAfterTick(candidates, focusOptions ?? options.focusOptions);
+    return handoff.moveAfterTick(candidates);
   }
 
   return {
     ...handoff,
-    nextKey,
-    previousKey,
     complete
   };
 }
@@ -225,8 +211,6 @@ export type BannerDismissHandoffOptions = {
    * modal surface.
    */
   fallbackToMain?: boolean;
-  /** Optional focus options (defaults to `{ preventScroll: true }`). */
-  focusOptions?: FocusOptions;
 };
 
 export type BannerDismissHandoff = FocusHandoff & {
@@ -234,7 +218,7 @@ export type BannerDismissHandoff = FocusHandoff & {
    * Waits for Svelte's `tick()`, re-verifies focus eligibility, and moves focus to the first
    * eligible fallback candidate (appending `#mh-content` when `fallbackToMain` is `true`).
    */
-  complete(options?: FocusOptions): Promise<HTMLElement | null>;
+  complete(): Promise<HTMLElement | null>;
 };
 
 /**
@@ -247,7 +231,7 @@ export function captureBannerDismissHandoff(
   const handoff = captureFocusHandoff(options.containers);
   const fallbackToMain = options.fallbackToMain ?? true;
 
-  function complete(focusOptions?: FocusOptions): Promise<HTMLElement | null> {
+  function complete(): Promise<HTMLElement | null> {
     const candidates: FocusTargetCandidate[] = [...(options.fallbacks ?? [])];
     if (fallbackToMain) {
       candidates.push(() =>
@@ -256,7 +240,7 @@ export function captureBannerDismissHandoff(
           : null
       );
     }
-    return handoff.moveAfterTick(candidates, focusOptions ?? options.focusOptions);
+    return handoff.moveAfterTick(candidates);
   }
 
   return {

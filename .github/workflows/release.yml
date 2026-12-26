@@ -528,8 +528,7 @@ jobs:
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
       # Publishes to the track named by the ANDROID_PLAY_TRACK repo variable, default `internal`.
-      # Internal testing goes live in minutes with no review, which is the only track that keeps up
-      # with a repo that can cut several releases in a day; promote a build to production from the
+      # Internal testing goes live in minutes with no review; promote a build to production from the
       # Play Console when you want one to reach everyone. Set the variable to `production` (and
       # ANDROID_PLAY_STATUS to `draft` if you would rather still press the button yourself) to
       # change that — see mobile/README.md for why you probably should not.

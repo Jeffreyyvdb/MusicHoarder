@@ -500,8 +500,6 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => e.MusicBrainzRecordingId);
         });
 
-        // External cover fetch cooldowns, keyed by destination album folder. Catalog-style (no
-        // per-user filter); the sweep deletes a folder's row once a cover lands on disk.
         modelBuilder.Entity<AlbumCoverFetchAttempt>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -509,8 +507,6 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.LastAttemptAtUtc, e.Status });
         });
 
-        // Cached artist portrait lookups, keyed by normalized artist name. Catalog-style (no
-        // per-user filter): a portrait is the same for every tenant.
         modelBuilder.Entity<ArtistImage>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -533,8 +529,6 @@ public class MusicHoarderDbContext : DbContext
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
         });
 
-        // Owner-scoped album-completion verdict + backfill cursor. Owner-scoped for the same reason
-        // CanonicalAlbumQualityGrade is: the verdict depends on which tracks this owner holds.
         modelBuilder.Entity<AlbumCompletionState>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -564,8 +558,7 @@ public class MusicHoarderDbContext : DbContext
                 .HasForeignKey(e => e.SongId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // Mirror Song's tenancy filter so this required dependent is filtered out exactly when
-            // its principal would be (otherwise EF warns about the required relationship).
+            // Mirror Song's tenancy filter (see SongProviderAttempt above).
             entity.HasQueryFilter(e => !hasUser || e.Song.OwnerUserId == FilterUserId);
         });
 
@@ -602,8 +595,6 @@ public class MusicHoarderDbContext : DbContext
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
         });
 
-        // The grader trial (Quality/Jev): every arm's answer per subject, kept apart from
-        // SongQualityGrades so a shadow answer can never become a subject's current grade.
         modelBuilder.Entity<GraderComparisonRun>(entity =>
         {
             entity.HasKey(e => e.Id);

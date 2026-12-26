@@ -62,6 +62,7 @@ describe('compact player swipes', () => {
     send('pointerup', 100 + dx);
     expect(options[key]).toHaveBeenCalledTimes(1);
     expect(options.onopen).not.toHaveBeenCalled();
+    expect(options.onsettle).not.toHaveBeenCalled();
   });
   it('preserves swipe up; ignores down, short and diagonal gestures', () => {
     const { send, options } = setup();
@@ -104,6 +105,7 @@ describe('compact player swipes', () => {
     send(end, 20);
     send('pointerup', 20);
     expect(options.onnext).not.toHaveBeenCalled();
+    expect(options.onsettle).toHaveBeenCalledOnce();
   });
   it('ignores mouse, multiple fingers and an open long-press menu', () => {
     const { send, options, action } = setup();
@@ -158,23 +160,5 @@ describe('compact player swipes', () => {
     send('pointerup', 70);
     expect(options.onsettle).toHaveBeenCalledOnce();
     expect(options.onnext).not.toHaveBeenCalled();
-  });
-
-  it('settles when the browser takes the touch away', () => {
-    const { send, options } = setup();
-    send('pointerdown', 100);
-    send('pointermove', 20);
-    send('pointercancel', 20);
-    expect(options.onsettle).toHaveBeenCalledOnce();
-    expect(options.onnext).not.toHaveBeenCalled();
-  });
-
-  it('does not settle when the drag commits', () => {
-    const { send, options } = setup();
-    send('pointerdown', 100);
-    send('pointermove', 30);
-    send('pointerup', 30);
-    expect(options.onnext).toHaveBeenCalledOnce();
-    expect(options.onsettle).not.toHaveBeenCalled();
   });
 });

@@ -247,18 +247,16 @@
             {/if}
             {@render problem(group)}
           {/each}
-          {#if recovery || showSecondaryClearUnavailable}
+          {#if recovery}
             <div class="flex flex-col gap-2">
-              {#if recovery}
-                <Button
-                  size="pill"
-                  class="w-full"
-                  disabled={working}
-                  onclick={() => void run(recovery.action, recovery.error)}
-                >
-                  {recovery.label}
-                </Button>
-              {/if}
+              <Button
+                size="pill"
+                class="w-full"
+                disabled={working}
+                onclick={() => void run(recovery.action, recovery.error)}
+              >
+                {recovery.label}
+              </Button>
               {#if showSecondaryClearUnavailable}
                 <Button
                   variant="gray"

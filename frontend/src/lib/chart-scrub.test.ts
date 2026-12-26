@@ -1,67 +1,55 @@
 import { describe, expect, it, vi } from 'vitest';
 import { indexAfterKey, indexAt, scrub } from './chart-scrub.ts';
 
-function createMockNode(opts: { focusVisible?: boolean; left?: number; width?: number } = {}) {
-  const listeners = new Map<string, Set<(event: unknown) => void>>();
-  const docListeners = new Map<string, Set<(event: unknown) => void>>();
-  const docKey = (type: string, capture?: boolean | AddEventListenerOptions) =>
-    `${type}:${typeof capture === 'boolean' ? capture : Boolean(capture?.capture)}`;
-  const ownerDocument = {
-    addEventListener(
-      type: string,
-      fn: (event: unknown) => void,
-      capture?: boolean | AddEventListenerOptions
-    ) {
-      const key = docKey(type, capture);
-      let set = docListeners.get(key);
-      if (!set) {
-        set = new Set();
-        docListeners.set(key, set);
-      }
-      set.add(fn);
-    },
-    removeEventListener(
-      type: string,
-      fn: (event: unknown) => void,
-      capture?: boolean | EventListenerOptions
-    ) {
-      docListeners.get(docKey(type, capture))?.delete(fn);
-    }
-  };
-  const node = {
-    ownerDocument,
-    style: { touchAction: 'manipulation' },
-    matches: (selector: string) => selector === ':focus-visible' && Boolean(opts.focusVisible),
-    getBoundingClientRect: () => ({ left: opts.left ?? 0, width: opts.width ?? 100 }),
-    addEventListener(type: string, fn: (event: unknown) => void) {
-      let set = listeners.get(type);
-      if (!set) {
-        set = new Set();
-        listeners.set(type, set);
-      }
-      set.add(fn);
-    },
-    removeEventListener(type: string, fn: (event: unknown) => void) {
-      listeners.get(type)?.delete(fn);
-    }
-  } as unknown as HTMLElement;
+/** Counts its own listeners: what node:events' getEventListeners reports after a removal varies by Node version. */
+class CountingTarget extends EventTarget {
+  readonly #listeners = new Set<string>();
+  readonly #ids = new Map<unknown, number>();
 
-  function dispatch(type: string, event: Record<string, unknown> = {}) {
-    for (const fn of listeners.get(type) ?? []) fn(event);
+  #key(type: string, listener: unknown, capture: unknown): string {
+    if (!this.#ids.has(listener)) this.#ids.set(listener, this.#ids.size);
+    return `${type}:${this.#ids.get(listener)}:${Boolean(capture)}`;
   }
 
-  function dispatchDocument(type: string, event: Record<string, unknown> = {}) {
-    for (const fn of docListeners.get(`${type}:true`) ?? []) fn(event);
-    for (const fn of docListeners.get(`${type}:false`) ?? []) fn(event);
+  override addEventListener(type: string, listener: EventListener, capture?: boolean) {
+    this.#listeners.add(this.#key(type, listener, capture));
+    super.addEventListener(type, listener, capture);
+  }
+
+  override removeEventListener(type: string, listener: EventListener, capture?: boolean) {
+    this.#listeners.delete(this.#key(type, listener, capture));
+    super.removeEventListener(type, listener, capture);
+  }
+
+  count(type: string): number {
+    return [...this.#listeners].filter((key) => key.startsWith(`${type}:`)).length;
+  }
+}
+
+function createMockNode(opts: { focusVisible?: boolean } = {}) {
+  const ownerDocument = new CountingTarget();
+  const target = new CountingTarget();
+  const node = Object.assign(target, {
+    ownerDocument,
+    style: { touchAction: 'manipulation' },
+    matches: (selector: string) => selector === ':focus-visible' && Boolean(opts.focusVisible)
+  }) as unknown as HTMLElement;
+
+  function dispatch(type: string, props: Record<string, unknown> = {}) {
+    node.dispatchEvent(Object.assign(new Event(type), props));
+  }
+
+  function dispatchDocument(type: string, props: Record<string, unknown> = {}) {
+    ownerDocument.dispatchEvent(Object.assign(new Event(type), props));
   }
 
   function docListenerCount(type: string): number {
-    return (
-      (docListeners.get(`${type}:true`)?.size ?? 0) + (docListeners.get(`${type}:false`)?.size ?? 0)
-    );
+    return ownerDocument.count(type);
   }
 
-  return { node, dispatch, listeners, dispatchDocument, docListenerCount };
+  const nodeListenerCount = (type: string) => target.count(type);
+
+  return { node, dispatch, dispatchDocument, docListenerCount, nodeListenerCount };
 }
 
 describe('indexAt', () => {
@@ -104,7 +92,7 @@ describe('indexAfterKey', () => {
     expect(indexAfterKey('ArrowRight', 9, 10)).toBe(9);
     expect(indexAfterKey('Home', 5, 10)).toBe(0);
     expect(indexAfterKey('End', 5, 10)).toBe(9);
-    expect(indexAfterKey('Escape', 5, 10)).toBeNull();
+    expect(indexAfterKey('Escape', 5, 10)).toBeUndefined();
   });
 
   it('skips null gaps and clamps to selectable bounds in sparse series', () => {
@@ -121,7 +109,7 @@ describe('indexAfterKey', () => {
     expect(indexAfterKey('ArrowRight', 3, values.length, isSelectable)).toBe(3);
     expect(indexAfterKey('Home', 3, values.length, isSelectable)).toBe(1);
     expect(indexAfterKey('End', 1, values.length, isSelectable)).toBe(3);
-    expect(indexAfterKey('Escape', 3, values.length, isSelectable)).toBeNull();
+    expect(indexAfterKey('Escape', 3, values.length, isSelectable)).toBeUndefined();
   });
 
   it('leaves other keys and empty or all-null series to the browser', () => {
@@ -134,22 +122,22 @@ describe('indexAfterKey', () => {
 
 describe('scrub', () => {
   it('claims horizontal drags for itself and gives the touch action back on destroy', () => {
-    const { node, listeners } = createMockNode();
+    const { node, nodeListenerCount } = createMockNode();
 
     const action = scrub(node, { count: 3, index: null, onchange: () => {} });
     expect(node.style.touchAction).toBe('pan-y');
 
     action.destroy();
     expect(node.style.touchAction).toBe('manipulation');
-    for (const set of listeners.values()) {
-      expect(set.size).toBe(0);
+    for (const type of ['pointermove', 'pointerdown', 'pointerleave', 'keydown', 'focus', 'blur']) {
+      expect(nodeListenerCount(type)).toBe(0);
     }
   });
 
   it('selects the latest selectable index on keyboard focus and steps over null gaps', () => {
     const values = [null, 10, null, 20, null];
     const isSelectable = (i: number) => values[i] !== null;
-    const { node, dispatch } = createMockNode({ focusVisible: true });
+    const { node, dispatch, dispatchDocument } = createMockNode({ focusVisible: true });
     let current: number | null = null;
     const onchange = vi.fn((next: number | null) => {
       current = next;
@@ -166,7 +154,7 @@ describe('scrub', () => {
     expect(preventDefault).toHaveBeenCalledTimes(1);
     expect(current).toBe(1);
 
-    dispatch('keydown', { key: 'Escape', preventDefault });
+    dispatchDocument('keydown', { key: 'Escape', preventDefault });
     expect(current).toBeNull();
 
     action.destroy();

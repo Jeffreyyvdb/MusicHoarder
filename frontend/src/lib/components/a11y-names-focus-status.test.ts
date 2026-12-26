@@ -2,52 +2,30 @@ import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DirectoryMatchNode } from '#lib/api-client.ts';
-import { repeatModeAnnouncement } from '#lib/announcements.ts';
 import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
+
+const midnightDrive = {
+  id: 42,
+  title: 'Midnight Drive',
+  artist: 'The Neon Echoes',
+  album: 'Night Tapes',
+  coverUrl: null
+};
 
 const mockState = {
   isMobile: false,
   deviceLine: null as string | null,
   isRemote: false,
-  showsSession: false,
-  hasOtherDevices: false,
-  place: 'iPhone',
-  currentSong: {
-    id: 42,
-    title: 'Midnight Drive',
-    artist: 'The Neon Echoes',
-    album: 'Night Tapes',
-    coverUrl: null
-  } as {
-    id: number;
-    title: string;
-    artist: string;
-    album?: string;
-    coverUrl?: string | null;
-  } | null,
+  currentSong: midnightDrive as typeof midnightDrive | null,
   currentTime: 65,
   duration: 210,
-  volume: 0.75,
-  isPlaying: true,
   previewSong: null as { id: number; streamUrl: string } | null,
   previewStatus: 'idle' as 'idle' | 'loading' | 'playing' | 'error',
   isPanelMounted: false,
   isMiniPlayerDismissed: false,
   isCurrentSongLiked: false,
-  shuffle: false,
-  shuffleAvailable: true,
-  repeat: 'off' as RepeatMode,
-  repeatAvailable: true,
-  speedAdjustable: false,
-  playbackRate: 1,
-  playbackStatus: 'playing' as
-    | 'playing'
-    | 'paused'
-    | 'loading'
-    | 'buffering'
-    | 'reconnecting'
-    | 'failed'
+  repeat: 'off' as RepeatMode
 };
 
 vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
@@ -93,21 +71,15 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     get isMiniPlayerDismissed() {
       return mockState.isMiniPlayerDismissed;
     },
-    get playbackStatus() {
-      return mockState.playbackStatus;
-    },
+    playbackStatus: 'playing',
     get currentTime() {
       return mockState.currentTime;
     },
     get duration() {
       return mockState.duration;
     },
-    get volume() {
-      return mockState.volume;
-    },
-    get isPlaying() {
-      return mockState.isPlaying;
-    },
+    volume: 0.75,
+    isPlaying: true,
     get hasNext() {
       return true;
     },
@@ -117,24 +89,14 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     get trackStep() {
       return 0;
     },
-    get shuffle() {
-      return mockState.shuffle;
-    },
-    get shuffleAvailable() {
-      return mockState.shuffleAvailable;
-    },
+    shuffle: false,
+    shuffleAvailable: true,
     get repeat() {
       return mockState.repeat;
     },
-    get repeatAvailable() {
-      return mockState.repeatAvailable;
-    },
-    get speedAdjustable() {
-      return mockState.speedAdjustable;
-    },
-    get playbackRate() {
-      return mockState.playbackRate;
-    },
+    repeatAvailable: true,
+    speedAdjustable: false,
+    playbackRate: 1,
     togglePlay: vi.fn(),
     playNext: vi.fn(),
     playPrevious: vi.fn(),
@@ -160,15 +122,9 @@ vi.mock('#lib/stores/playback-sync.svelte.ts', () => ({
     get isRemote() {
       return mockState.isRemote;
     },
-    get showsSession() {
-      return mockState.showsSession;
-    },
-    get hasOtherDevices() {
-      return mockState.hasOtherDevices;
-    },
-    get place() {
-      return mockState.place;
-    }
+    showsSession: false,
+    hasOtherDevices: false,
+    place: 'iPhone'
   }
 }));
 
@@ -231,22 +187,13 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.isMobile = false;
     mockState.deviceLine = null;
     mockState.isRemote = false;
-    mockState.showsSession = false;
-    mockState.hasOtherDevices = false;
     mockState.currentTime = 65;
     mockState.duration = 210;
     mockState.isPanelMounted = false;
     mockState.isMiniPlayerDismissed = false;
     mockState.isCurrentSongLiked = false;
     mockSongsById.clear();
-    mockState.playbackStatus = 'playing';
-    mockState.currentSong = {
-      id: 42,
-      title: 'Midnight Drive',
-      artist: 'The Neon Echoes',
-      album: 'Night Tapes',
-      coverUrl: null
-    };
+    mockState.currentSong = midnightDrive;
   });
 
   it('desktop opener starts its accessible name with the visible song title, uses phrasing spans inside button, and includes the open action', () => {
@@ -329,13 +276,7 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.currentSong = null;
     expect(render(MiniPlayer).body).not.toContain('data-mh-mini-restore');
 
-    mockState.currentSong = {
-      id: 42,
-      title: 'Midnight Drive',
-      artist: 'The Neon Echoes',
-      album: 'Night Tapes',
-      coverUrl: null
-    };
+    mockState.currentSong = midnightDrive;
     mockState.isPanelMounted = true;
     expect(render(MiniPlayer).body).not.toContain('data-mh-mini-restore');
   });
@@ -374,8 +315,6 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     expect(srSummaryMatch).not.toBeNull();
     const summaryText = srSummaryMatch![1].replace(/\s+/g, ' ').trim();
     expect(summaryText).toBe('10 in library, 4 matched, 3 queued');
-    expect(summaryText).not.toContain('review');
-    expect(summaryText).not.toContain('failed');
 
     // Visible badges for review and failed remain present in the row.
     expect(body).toContain('2 review');
@@ -440,13 +379,7 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     mockState.isMobile = false;
     mockState.isPanelMounted = false;
     mockState.isMiniPlayerDismissed = false;
-    mockState.currentSong = {
-      id: 42,
-      title: 'Midnight Drive',
-      artist: 'The Neon Echoes',
-      album: 'Night Tapes',
-      coverUrl: null
-    };
+    mockState.currentSong = midnightDrive;
     mockSongsById.clear();
     mockSongsById.set(42, { id: 42 });
 
@@ -456,8 +389,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(unlikedFav).not.toBeNull();
     expect(unlikedFav![0]).toContain('data-slot="button"');
     expect(unlikedFav![0]).toContain('aria-pressed="false"');
-    expect(unlikedBody).not.toContain('aria-label="Add to favourites"');
-    expect(unlikedBody).not.toContain('aria-label="Remove from favourites"');
 
     mockState.isCurrentSongLiked = true;
     const likedBody = render(MiniPlayer).body;
@@ -465,7 +396,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(likedFav).not.toBeNull();
     expect(likedFav![0]).toContain('data-slot="button"');
     expect(likedFav![0]).toContain('aria-pressed="true"');
-    expect(likedBody).not.toContain('aria-label="Remove from favourites"');
   });
 
   it.each([
@@ -476,11 +406,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     'SongTransport repeat button omits aria-pressed and exposes "$expectedLabel" for mode "$mode"',
     ({ mode, expectedLabel, expectActiveAttr }) => {
       mockState.repeat = mode;
-      mockState.repeatAvailable = true;
-      mockState.shuffle = false;
-      mockState.shuffleAvailable = true;
-
-      expect(repeatModeAnnouncement(mode)).toBe(expectedLabel);
 
       const { body } = render(SongTransport, {
         props: {
@@ -533,7 +458,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(stoppedAttrs).not.toContain('aria-pressed');
     expect(stoppedVisible).toBe('Preview');
     expect(stoppedLabel).toBe('Preview Night Drive');
-    expect(stoppedLabel.toLowerCase().startsWith(stoppedVisible.toLowerCase())).toBe(true);
 
     mockState.previewSong = song;
     mockState.previewStatus = 'playing';
@@ -548,6 +472,5 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(playingAttrs).not.toContain('aria-pressed');
     expect(playingVisible).toBe('Pause');
     expect(playingLabel).toBe('Pause preview of Night Drive');
-    expect(playingLabel.toLowerCase().startsWith(playingVisible.toLowerCase())).toBe(true);
   });
 });

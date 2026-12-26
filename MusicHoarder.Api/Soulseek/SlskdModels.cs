@@ -6,10 +6,7 @@ namespace MusicHoarder.Api.Soulseek;
 /// </summary>
 public sealed record SlskdSearchState(
     Guid Id,
-    string? State,
-    string? SearchText,
-    int ResponseCount,
-    int FileCount)
+    string? State)
 {
     /// <summary>slskd reports composite states like <c>"Completed, TimedOut"</c> — any Completed counts.</summary>
     public bool IsComplete => State?.Contains("Completed", StringComparison.OrdinalIgnoreCase) == true;
@@ -61,15 +58,11 @@ public sealed record SlskdFile(
 /// <summary>A transfer as reported by <c>GET /api/v0/transfers/downloads</c> (flattened).</summary>
 public sealed record SlskdTransfer(
     string Id,
-    string Username,
     string Filename,
-    long Size,
-    string? State,
-    long BytesTransferred)
+    string? State)
 {
     public bool IsSucceeded => HasState("Succeeded");
     public bool IsErrored => HasState("Errored") || HasState("Rejected") || HasState("Cancelled") || HasState("TimedOut");
-    public bool IsComplete => HasState("Completed");
 
     private bool HasState(string token) =>
         State?.Contains(token, StringComparison.OrdinalIgnoreCase) == true;

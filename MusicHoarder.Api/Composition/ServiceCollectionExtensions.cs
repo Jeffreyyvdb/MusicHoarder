@@ -190,9 +190,9 @@ public static class ServiceCollectionExtensions
 
         services.AddDataProtection()
             .SetApplicationName("MusicHoarder")
-            .PersistKeysToFileSystem(ResolveDataProtectionKeysDirectory(
+            .PersistKeysToFileSystem(ResolveWritableDirectory(
                 Environment.GetEnvironmentVariable("Auth__DataProtectionKeysPath")
-                ?? "/data/dpkeys"));
+                ?? "/data/dpkeys", "dpkeys"));
         services.AddSingleton<ISecretColumnProtector, SecretColumnProtector>();
 
         // FIDO2 relying-party config is derived from the frontend's public origin (which Aspire
@@ -491,10 +491,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<SharedUpgradeSweep>();
         services.AddHostedService<QualityUpgradeBackgroundService>();
 
-        // Instance sync (receive side): ingest applies pushed tracks; the endpoint filter is the
-        // machine-to-machine auth gate. Both are inert unless Sync:Mode=Receive.
+        // Instance sync (receive side): ingest applies pushed tracks. Inert unless Sync:Mode=Receive.
         services.AddScoped<ISyncIngestService, SyncIngestService>();
-        services.AddSingleton<SyncApiKeyFilter>();
 
         // Instance sync (push side): the builder's post-build hook feeds the channel; the worker
         // checks-then-uploads with a persistent outbox (TrackSyncState). Inert unless Sync:Mode=Push.
@@ -742,10 +740,7 @@ public static class ServiceCollectionExtensions
             return new SpotifyClientCredentialsClient(httpClient, cache, options, logger, sp.GetRequiredService<TimeProvider>());
         });
 
-        services.AddSingleton<ISpotifyCatalogSearchService>(sp => new SpotifyCatalogSearchService(
-            sp.GetRequiredService<SpotifyClientCredentialsClient>(),
-            sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
-            sp.GetRequiredService<IOptions<MusicEnricherOptions>>()));
+        services.AddSingleton<ISpotifyCatalogSearchService, SpotifyCatalogSearchService>();
 
         services.AddSingleton<IDeezerCatalogService>(sp =>
         {
@@ -786,11 +781,7 @@ public static class ServiceCollectionExtensions
             return new CoverArtArchiveClient(httpClient, options, logger);
         });
 
-        services.AddSingleton<IExternalCoverArtFetcher>(sp => new ExternalCoverArtFetcher(
-            sp.GetServices<ICoverArtProvider>(),
-            sp.GetRequiredService<ISpotifyAppCredentialsProvider>(),
-            sp.GetRequiredService<IProviderRegistry>(),
-            sp.GetRequiredService<ILogger<ExternalCoverArtFetcher>>()));
+        services.AddSingleton<IExternalCoverArtFetcher, ExternalCoverArtFetcher>();
 
         services.AddSingleton<ISpotifyOAuthService>(sp =>
         {
@@ -825,18 +816,7 @@ public static class ServiceCollectionExtensions
             var options = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
             return new SpotifyApiService(scopeFactory, oauthService, httpClient, cache, ownerLookup, options, logger);
         });
-        services.AddSingleton<ISpotifyLibraryComparisonService>(sp =>
-        {
-            var spotifyApi = sp.GetRequiredService<ISpotifyApiService>();
-            var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-            var logger = sp.GetRequiredService<ILogger<SpotifyLibraryComparisonService>>();
-            var ownerLookup = sp.GetRequiredService<IOwnerLookupService>();
-            var navidromeLikeEnqueuer = sp.GetRequiredService<INavidromeLikeEnqueuer>();
-            var trackSyncEnqueuer = sp.GetRequiredService<ITrackSyncEnqueuer>();
-            var spotifyOptions = sp.GetRequiredService<IOptions<SpotifyOptions>>();
-            return new SpotifyLibraryComparisonService(
-                spotifyApi, scopeFactory, ownerLookup, navidromeLikeEnqueuer, trackSyncEnqueuer, spotifyOptions, logger);
-        });
+        services.AddSingleton<ISpotifyLibraryComparisonService, SpotifyLibraryComparisonService>();
 
         // Playback sync ("Connect"): the live per-account session and device registry is an
         // in-memory singleton (the API runs as one replica); the flusher sweeps reachability and
@@ -871,8 +851,6 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient(ApnsSender.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
-            client.DefaultRequestVersion = System.Net.HttpVersion.Version20;
-            client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         });
         services.AddSingleton<PushTestLimiter>();
         services.AddScoped<IPushDispatcher, PushDispatcher>();
@@ -910,14 +888,6 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
-
-    /// <summary>
-    /// Resolves the data-protection keys directory from <see cref="AuthOptions.DataProtectionKeysPath"/>,
-    /// falling back to <c>~/.aspnet/DataProtection-Keys</c>-style local directory when the configured
-    /// path isn't writable (e.g. when the volume mount hasn't been created yet on first dev boot).
-    /// </summary>
-    private static DirectoryInfo ResolveDataProtectionKeysDirectory(string configuredPath)
-        => ResolveWritableDirectory(configuredPath, "dpkeys");
 
     /// <summary>
     /// Returns <paramref name="configuredPath"/> as a created directory, falling back to a local

@@ -18,7 +18,7 @@ public class WishlistEndpointsTests
     [Fact]
     public async Task AddWishlistSource_MapsSpotifyAndValidationExceptions()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var request = new AddWishlistSourceRequest(Type: "LikedSongs", SourceType: null, PlaylistId: null, DeezerPlaylistId: null, AutoSync: false);
 
         var notConnected = await RouteHarness.SendAsync(
@@ -68,49 +68,9 @@ public class WishlistEndpointsTests
     }
 
     [Fact]
-    public async Task AddWishlistSource_AllowsNonOwnerMemberToReachHandlerForNonSpotifySource()
-    {
-        await using var db = CreateDbContext();
-        var member = new CurrentUser(TestUsers.FriendId, "member@test.local", UserRole.Member, "Member", CapabilityDefaults.All);
-        var request = new AddWishlistSourceRequest(Type: null, SourceType: "DeezerPlaylist", PlaylistId: null, DeezerPlaylistId: "12345", AutoSync: false);
-        var called = false;
-
-        var response = await RouteHarness.SendAsync(
-            member,
-            "POST",
-            "/api/wishlist/sources",
-            services =>
-            {
-                services.AddSingleton(db);
-                services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StorageMode = StorageMode.Hosted }));
-                services.AddSingleton<IWishlistService>(new ThrowingWishlistService(() =>
-                {
-                    called = true;
-                    return new InvalidOperationException("Deezer playlist not found.");
-                }));
-            },
-            body: request);
-
-        Assert.True(called);
-        Assert.Equal(StatusCodes.Status400BadRequest, response.Status);
-        Assert.Equal("Deezer playlist not found.", response.Text("message"));
-    }
-
-    [Fact]
-    public void A_member_cannot_tell_a_reused_song_from_a_downloaded_one()
-    {
-        WishlistItemDto Row(string? provider, string? fallback) => new WishlistItemDto(
-            1, "sp", null, "Title", "Artist", "Album", "ISRC", 180_000, null, null, nameof(WishlistItemStatus.Downloaded),
-            provider, "/downloads/a.flac", 5, 1, null, null, fallback, "Matched", "Done", default, default,
-            nameof(WishlistItemOrigin.UserRequested)).WithoutHostDetails();
-
-        Assert.Equal(Row(null, null), Row("yt-dlp", "spotiflac"));
-    }
-
-    [Fact]
     public async Task GetWishlist_ReturnsFullFailedCount_WhenTotalExceedsLimit()
     {
-        await using var db = CreateDbContext();
+        await using var db = NewContext();
         var now = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
 
         // Seed 225 user-requested items: 213 Pending, 7 Failed (spread past offset 200),
@@ -197,14 +157,6 @@ public class WishlistEndpointsTests
         var filteredBody = filtered.Body.Value;
         Assert.Equal(7, filteredBody.GetProperty("total").GetInt32());
         Assert.Equal(0, filteredBody.GetProperty("failedCount").GetInt32());
-    }
-
-    private static MusicHoarderDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
     }
 
     private sealed class ThrowingWishlistService(Func<Exception> exceptionFactory) : IWishlistService

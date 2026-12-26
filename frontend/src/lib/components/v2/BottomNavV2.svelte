@@ -17,8 +17,8 @@
   import { cn } from '#lib/utils.ts';
 
   // The compact tab bar: a floating glass capsule of tabs plus a separate search circle (iOS 26's
-  // "search tab, button appearance"). Always there below md — members included, whose tabs are
-  // Listen's own four pages — except under Now Playing (a modal that covers it) and while a pushed
+  // "search tab, button appearance"). Always there below md — Home, Library, Discover and Chats
+  // as the account allows — except under Now Playing (a modal that covers it) and while a pushed
   // view owns the bottom slot (the Inbox decision toolbar, via the bottomBar store).
   //
   // Tabs come from $lib/nav (tabsFor), so this, the sidebar and the route guard agree on what an

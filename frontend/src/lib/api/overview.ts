@@ -12,13 +12,7 @@ export type ApiOverviewActivity = {
 };
 
 export interface ApiOverviewScan {
-  scanId: string;
-  totalFiles: number;
   processed: number;
-  newFiles: number;
-  changedFiles: number;
-  skippedFiles: number;
-  failedFiles: number;
   isComplete: boolean;
   startedAt: string;
   completedAt?: string | null;
@@ -44,14 +38,11 @@ export interface ApiOverview {
   job: {
     status: 'running' | 'completed';
     startedAt: string;
-    tracksDiscovered: number;
     tracksProcessed: number;
     tracksFingerprinted: number;
     tracksEnriched: number;
     tracksBuildEligible: number;
     tracksCopied: number;
-    tracksReview: number;
-    tracksFailed: number;
   };
   recentActivity: ApiOverviewActivity[];
 }

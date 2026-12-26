@@ -140,7 +140,7 @@ public class SpotifyClientCredentialsClientTests
     [Fact]
     public async Task GetJsonAsync_DropsTheToken90SecondsBeforeSpotifyExpiresIt()
     {
-        var clock = new ManualClock();
+        var clock = new ManualSystemClock();
         using var cache = new MemoryCache(new MemoryCacheOptions { Clock = clock });
         var handler = new ScriptedHttpHandler();
         handler.EnqueueToken("first", expiresIn: 3600);
@@ -165,7 +165,7 @@ public class SpotifyClientCredentialsClientTests
     [Fact]
     public async Task GetJsonAsync_KeepsAShortLivedTokenForAtLeastTwoMinutes()
     {
-        var clock = new ManualClock();
+        var clock = new ManualSystemClock();
         using var cache = new MemoryCache(new MemoryCacheOptions { Clock = clock });
         var handler = new ScriptedHttpHandler();
         handler.EnqueueToken("first", expiresIn: 60);
@@ -363,13 +363,6 @@ public class SpotifyClientCredentialsClientTests
             httpClient, cache, opts, NullLogger<SpotifyClientCredentialsClient>.Instance, timeProvider ?? TimeProvider.System);
     }
 
-    private sealed class ManualClock : ISystemClock
-    {
-        public DateTimeOffset UtcNow { get; private set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
-        public void Advance(TimeSpan by) => UtcNow += by;
-    }
-
     /// <summary>
     /// Holds the token response until released, so two callers can be parked on the token lock
     /// at once; every GET answers immediately with <c>{}</c>.
@@ -405,4 +398,12 @@ public class SpotifyClientCredentialsClientTests
             };
         }
     }
+}
+
+/// <summary>A clock for <c>MemoryCacheOptions.Clock</c> that only moves when the test advances it.</summary>
+internal sealed class ManualSystemClock : ISystemClock
+{
+    public DateTimeOffset UtcNow { get; private set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    public void Advance(TimeSpan by) => UtcNow += by;
 }
