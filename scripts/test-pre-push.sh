@@ -5,9 +5,8 @@
 #   - scripts/check-pre-push-parity.sh passes on the live repo and fails when CI invokes an
 #     unhooked scripts/check-*.sh or scripts/test-*.sh (including when a test script appears only
 #     in a trigger pattern without add_script_test).
-#   - .githooks/pre-push routes matching pushes to the newly wired guardrails and all 16
-#     scripts/test-*.sh suites, deduplicates suites when multiple triggers match, and propagates
-#     non-zero exit codes.
+#   - .githooks/pre-push routes matching pushes to their guardrails and test suites,
+#     deduplicates suites when multiple triggers match, and propagates non-zero exit codes.
 #   - jq-dependent guardrails and test suites are skipped with a clear stderr notice when jq is
 #     absent from PATH, while non-jq checks still run.
 #   - .githooks/pre-push and the parity scripts pass `shellcheck --severity=style` when shellcheck

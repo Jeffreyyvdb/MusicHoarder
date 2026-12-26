@@ -149,7 +149,7 @@ state="$tmp_dir/state"
 
 # 1. --check clean match (with extra API metadata and reversed check order)
 reset_state "$state"
-jq '. + {id: 16612368, updated_at: "2026-12-22T00:00:00Z"} | .rules |= reverse' "$RULESET_FILE" > "$state/live-ruleset.json"
+jq '. + {id: 16612368, updated_at: "2026-12-22T00:00:00Z"} | (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |= reverse | .rules |= reverse' "$RULESET_FILE" > "$state/live-ruleset.json"
 status=0
 out="$(run_script "$state" --check 2>&1)" || status=$?
 assert_eq "check-clean-exit" "0" "$status"

@@ -173,7 +173,7 @@ async function pickSample(target: Target): Promise<{ sample: Sample; songs: numb
   const built = rows.filter((r) => r.destinationPath && r.album && (r.albumArtist || r.artist));
   if (built.length < 2) throw new Error('The library needs at least two built songs to measure.');
 
-  // The album with the most tracks among the first few hundred rows: a full album page.
+  // The album with the most tracks: a full album page.
   const byAlbum = new Map<string, Record<string, unknown>[]>();
   for (const row of built) {
     const key = `${row.albumArtist ?? row.artist}\u0000${row.album}`;

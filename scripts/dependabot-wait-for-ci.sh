@@ -12,9 +12,7 @@
 #
 # Behavior:
 #   - Reads required check contexts from `.github/rulesets/main.json` (`ci-gate`,
-#     `conventional-commit`) and combines them with the full required CI job list from `ci.yml`
-#     (`compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `dotnet`, `frontend`,
-#     `spotiflac`, `perf`, `docker-builds-gate`).
+#     `conventional-commit`) and combines them with REQUIRED_CHECKS_JSON below.
 #   - Selects the latest check run (highest `id`) per check name to handle re-runs.
 #   - Fails fast (exit 1) if:
 #       * Any required check finishes with a conclusion other than `success` (including `skipped`,

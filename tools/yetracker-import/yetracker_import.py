@@ -16,7 +16,8 @@ Usage:
 
 Output: a JSON array of objects:
     { "title", "altTitles": [...], "era", "category", "producers", "durationSeconds", "year",
-      "availability", "quality", "version", "ogFilenames": [...] }
+      "availability", "quality", "version", "ogFilenames": [...], "featured", "creditedArtists",
+      "type", "spotifyId", "aiGenerated" }
 
 Download links and the bulk of the free-text notes are dropped; the runtime
 YeTrackerCatalogService deserializes this directly into TrackerSong records.
@@ -34,7 +35,7 @@ import re
 import sys
 from typing import Any
 
-ParsedName = collections.namedtuple("ParsedName", "title alt_titles producers featured references version")
+ParsedName = collections.namedtuple("ParsedName", "title alt_titles producers featured version")
 
 # Sheets that contain individual songs. Everything else (Key, Template, Samples, Music Videos,
 # Groupbuys, Lost Media, Unwanted) is metadata, non-audio, or too small to be worth matching.
@@ -155,7 +156,7 @@ def split_paren_groups(text):
 
 
 def parse_name(raw):
-    """Parse the packed Name column into (title, alt_titles, producers, version).
+    """Parse the packed Name column into a ParsedName.
 
     raw example:
       "Playboi Carti - Headshot [V2](feat. Kanye West) (prod. Richie Souf)(Heads Off, Headshots)"
@@ -167,7 +168,6 @@ def parse_name(raw):
 
     producers = []
     featured = []
-    references = []
     alt_titles = []
     for g in groups:
         inner = g[1:-1].strip()
@@ -178,10 +178,8 @@ def parse_name(raw):
             featured.append(inner[len("feat.") :].strip())
         elif low.startswith("with "):
             featured.append(inner[len("with ") :].strip())
-        elif low.startswith("ref."):
-            # The artist who cut the reference vocal — a real credit, but not the performer.
-            references.append(inner[len("ref.") :].strip())
-        elif low.startswith("???"):
+        elif low.startswith(("ref.", "???")):
+            # "ref." credits who cut the reference vocal — not an alt title.
             continue
         else:
             # Alt-title group: comma-separated only (do NOT split on "&"/"and" — those occur
@@ -220,7 +218,6 @@ def parse_name(raw):
         alt_titles=cleaned_alts,
         producers=", ".join(p for p in producers if p) or None,
         featured=" & ".join(f for f in featured if f) or None,
-        references=" & ".join(r for r in references if r) or None,
         version=version,
     )
 
@@ -284,8 +281,8 @@ def process_sheet(path, sheet_name):
     if not raw_rows:
         return rows_out
 
-    # First column is the spreadsheet row-number; the real header is row index 0 (after the
-    # "A,B,C,..." column-letter row which is raw_rows[0]). Find the header row that contains "Name".
+    # First column is the spreadsheet row-number. The header may follow an "A,B,C,..." column-letter
+    # row, so the first five rows are searched for the one that contains "Name".
     header = None
     header_pos = 0
     for idx, row in enumerate(raw_rows[:5]):
@@ -352,7 +349,6 @@ def process_sheet(path, sheet_name):
                 "version": parsed.version,
                 "ogFilenames": parse_og_filenames(cell(row, notes_i)),
                 "featured": parsed.featured,
-                "references": parsed.references,
                 "creditedArtists": cell(row, artist_i) or None,
                 "type": row_type or None,
                 "spotifyId": parse_spotify_id(cell(row, link_i)),
@@ -534,7 +530,6 @@ def main():
                 "quality",
                 "version",
                 "featured",
-                "references",
                 "creditedArtists",
             ):
                 if existing[field] is None and r[field] is not None:
