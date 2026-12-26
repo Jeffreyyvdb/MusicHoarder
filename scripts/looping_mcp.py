@@ -5,6 +5,7 @@ Reads LOOPING_URL and LOOPING_ADMIN_TOKEN from the environment. Standard library
 
 import json
 import os
+import urllib.parse
 import urllib.request
 
 
@@ -12,7 +13,11 @@ class LoopingClient:
     """An initialized MCP session."""
 
     def __init__(self, client_name: str) -> None:
-        self._url = f"{os.environ['LOOPING_URL'].rstrip('/')}/mcp"
+        base_url = os.environ["LOOPING_URL"]
+        parsed = urllib.parse.urlparse(base_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError(f"LOOPING_URL must use http or https with a host, got: {base_url!r}")
+        self._url = f"{base_url.rstrip('/')}/mcp"
         self._token = os.environ["LOOPING_ADMIN_TOKEN"]
         self._session_id: str | None = None
         self._last_id = 0
@@ -51,10 +56,10 @@ class LoopingClient:
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
 
-        request = urllib.request.Request(
+        request = urllib.request.Request(  # noqa: S310 - scheme validated in __init__
             self._url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST"
         )
-        with urllib.request.urlopen(request, timeout=30) as resp:
+        with urllib.request.urlopen(request, timeout=30) as resp:  # noqa: S310 - scheme validated in __init__
             self._session_id = resp.headers.get("Mcp-Session-Id") or self._session_id
             return _parse_body(resp.read(), resp.headers.get("Content-Type", ""))
 

@@ -62,6 +62,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "GET /api/auth/webauthn/credentials", "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "GET /api/auth/webauthn/credentials/signal", "POST /api/auth/webauthn/register/begin",
             "POST /api/auth/webauthn/register/complete",
+            "GET /api/cast/songs/{id:int}/cover", "GET /api/cast/songs/{id:int}/stream",
             "GET /api/invite/{token}", "POST /api/invite/accept",
             "GET /api/share/{token}", "GET /api/share/{token}/songs/{id:int}/cover",
             "GET /api/share/{token}/songs/{id:int}/lyrics", "POST /api/share/{token}/songs/{id:int}/play",
