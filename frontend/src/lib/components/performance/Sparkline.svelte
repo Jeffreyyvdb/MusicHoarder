@@ -14,7 +14,6 @@
     yMin?: number;
     /** Force the y-axis upper bound (e.g. 100 for percentages). Defaults to the data max. */
     yMax?: number;
-    height?: number;
     /** What the series measures (the card title) — names the chart for assistive tech. */
     name?: string;
   }
@@ -26,7 +25,6 @@
     format = (v: number) => String(Math.round(v * 100) / 100),
     yMin,
     yMax,
-    height = 56,
     name
   }: Props = $props();
 
@@ -77,7 +75,6 @@
   const shownLabel = $derived(
     shownIndex >= 0 ? labels[shownIndex] || `Point ${shownIndex + 1}` : ''
   );
-  const valueNow = $derived(shownIndex);
 
   function pointLabel(i: number, v: number): string {
     return `${labels[i] ?? `Point ${i + 1}`}: ${format(v)}`;
@@ -97,38 +94,6 @@
   const isSelectable = (i: number) => values[i] != null;
 </script>
 
-{#snippet svgMarks()}
-  <svg
-    viewBox="0 0 {W} {H}"
-    preserveAspectRatio="none"
-    class="h-full w-full overflow-visible"
-    aria-hidden="true"
-  >
-    {#each segments as seg, si (si)}
-      <polyline
-        points={seg.map((p) => `${p.x},${p.y}`).join(' ')}
-        fill="none"
-        stroke={color}
-        stroke-width="0.8"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        vector-effect="non-scaling-stroke"
-      />
-    {/each}
-    {#each values as v, i (i)}
-      {#if v != null}
-        <circle
-          cx={x(i)}
-          cy={y(v)}
-          r={active === i ? 1.8 : 1.1}
-          fill={color}
-          vector-effect="non-scaling-stroke"
-        />
-      {/if}
-    {/each}
-  </svg>
-{/snippet}
-
 {#if hasData}
   <div class="flex flex-col gap-1">
     <div class="min-h-10" aria-hidden="true">
@@ -144,14 +109,14 @@
 
     <div
       class="focus-visible:ring-ring relative w-full cursor-crosshair touch-pan-y rounded-sm select-none focus-visible:ring-2 focus-visible:outline-hidden"
-      style="height: {height}px"
+      style="height: 56px"
       role="slider"
       tabindex="0"
       aria-label={chartLabel}
       aria-orientation="horizontal"
       aria-valuemin={firstIndex}
       aria-valuemax={lastIndex}
-      aria-valuenow={valueNow}
+      aria-valuenow={shownIndex}
       aria-valuetext={valueText}
       use:scrub={{
         count: values.length,
@@ -161,7 +126,35 @@
         clearOnBlur: true
       }}
     >
-      {@render svgMarks()}
+      <svg
+        viewBox="0 0 {W} {H}"
+        preserveAspectRatio="none"
+        class="h-full w-full overflow-visible"
+        aria-hidden="true"
+      >
+        {#each segments as seg, si (si)}
+          <polyline
+            points={seg.map((p) => `${p.x},${p.y}`).join(' ')}
+            fill="none"
+            stroke={color}
+            stroke-width="0.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            vector-effect="non-scaling-stroke"
+          />
+        {/each}
+        {#each values as v, i (i)}
+          {#if v != null}
+            <circle
+              cx={x(i)}
+              cy={y(v)}
+              r={active === i ? 1.8 : 1.1}
+              fill={color}
+              vector-effect="non-scaling-stroke"
+            />
+          {/if}
+        {/each}
+      </svg>
     </div>
   </div>
 
@@ -185,10 +178,8 @@
 {:else}
   <div
     class="relative w-full"
-    style="height: {height}px"
+    style="height: 56px"
     role="img"
     aria-label={`${chartLabel}: no data`}
-  >
-    {@render svgMarks()}
-  </div>
+  ></div>
 {/if}

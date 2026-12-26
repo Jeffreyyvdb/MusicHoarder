@@ -277,17 +277,9 @@ const PINNED_FRESH = 'FRESH: rows went back from server v2 to v1 after deliver-0
 const PINNED_GRANTORS = 'PAIR: grantors [{"userId":"g0"}] beside rows of v1';
 const PINNED_COVERS = 'PAIR: folder covers of v2 beside rows of v1';
 const KNOWN = [PINNED_PLAYS, PINNED_LIKE, PINNED_FRESH, PINNED_GRANTORS, PINNED_COVERS].map(kindOf);
-const MAX_PENDING = Number(import.meta.env.SONGS_INVARIANT_MAX_PENDING ?? 3);
-const EVENTS: Event[] = import.meta.env.SONGS_INVARIANT_EVENTS
-  ? (import.meta.env.SONGS_INVARIANT_EVENTS.split(',') as Event[])
-  : ACTIONS;
+const MAX_PENDING = 3;
 const LOADED: Event[] = ['load', 'deliver-0', 'deliver-0'];
-const STARTS: Event[][] =
-  import.meta.env.SONGS_INVARIANT_START === 'loaded'
-    ? [LOADED]
-    : import.meta.env.SONGS_INVARIANT_START === 'empty'
-      ? [[]]
-      : [[], LOADED];
+const STARTS: Event[][] = [[], LOADED];
 const SENDS: Event[] = ['load', 'refresh-albums', 'open-detail', 'like'];
 
 async function explore(): Promise<{ sequences: number; byInvariant: Map<string, Event[]> }> {
@@ -304,7 +296,7 @@ async function explore(): Promise<{ sequences: number; byInvariant: Map<string, 
     }
     if (prefix.length === DEPTH) return;
     const options: Event[] = [
-      ...(outcome.pendingAfter < MAX_PENDING ? EVENTS : EVENTS.filter((a) => !SENDS.includes(a))),
+      ...(outcome.pendingAfter < MAX_PENDING ? ACTIONS : ACTIONS.filter((a) => !SENDS.includes(a))),
       ...Array.from({ length: outcome.pendingAfter }, (_, i) => `deliver-${i}` as Event)
     ];
     for (const next of options) await dfs([...prefix, next], start);
@@ -313,7 +305,7 @@ async function explore(): Promise<{ sequences: number; byInvariant: Map<string, 
   return { sequences, byInvariant };
 }
 
-describe(`songs store, every sequence of ${EVENTS.join('/')} up to depth ${DEPTH} from ${STARTS.length === 2 ? 'empty and loaded' : import.meta.env.SONGS_INVARIANT_START} (≤${MAX_PENDING} requests in flight)`, () => {
+describe(`songs store, every action sequence up to depth ${DEPTH} (≤${MAX_PENDING} requests in flight)`, () => {
   it(
     'explores the space and fails on any violation but the documented counterexamples',
     { timeout: 600_000 },

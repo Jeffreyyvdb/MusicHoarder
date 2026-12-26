@@ -6,7 +6,6 @@ import type { PageLoad } from './$types';
 // the installed app. Public, and browser-only, so the share is stored before the (app) gate can send
 // a signed-out visitor to /login — the shell picks it up again after they sign in.
 export const ssr = false;
-export const prerender = false;
 
 export const load: PageLoad = ({ url }) => {
   const share = pendingShareFrom(url.searchParams);

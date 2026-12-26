@@ -42,7 +42,7 @@
     loading?: boolean;
     failed?: boolean;
     admin?: boolean;
-    onRetry?: () => void | Promise<void>;
+    onRetry: () => void | Promise<void>;
     onCategoriesChange: (next: ProviderCategoryDto[]) => void;
     onModuleUpdated?: (updated: ProviderModuleDto) => void;
     onCategoryReset?: (updated: ProviderCategoryDto) => void;
@@ -501,23 +501,14 @@
 
 {#if failed}
   <GroupedList.Section header="Provider modules" headingLevel={2}>
-    {#if onRetry}
-      <LoadErrorState
-        variant="row"
-        grouped={false}
-        title="Couldn’t load provider settings"
-        retryLabel="Try again"
-        retrying={loading}
-        {onRetry}
-      />
-    {:else}
-      <GroupedList.Row
-        role="alert"
-        label="Provider modules"
-        sublabel="Couldn’t load provider settings."
-        value="Unavailable"
-      />
-    {/if}
+    <LoadErrorState
+      variant="row"
+      grouped={false}
+      title="Couldn’t load provider settings"
+      retryLabel="Try again"
+      retrying={loading}
+      {onRetry}
+    />
   </GroupedList.Section>
 {:else if loading || !categories}
   <GroupedList.Section header="Provider modules" headingLevel={2}>

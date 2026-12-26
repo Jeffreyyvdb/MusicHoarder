@@ -1,9 +1,6 @@
 import { getVersion } from '#lib/api-client.ts';
 import type { LayoutServerLoad } from './$types';
 
-// Marketing root layout — dynamic so cookie-based behavior remains an option later.
-export const prerender = false;
-
 // Fetch the running build's version once during SSR and expose it as layout data so SSR routes
 // (marketing nav/footer, structured data) render the real semver. Skip the `(app)` group even
 // though `(app)/+layout.ts` sets `ssr = false` (SvelteKit still runs server loads on Node), so

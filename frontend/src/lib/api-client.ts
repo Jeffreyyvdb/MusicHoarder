@@ -1976,12 +1976,11 @@ export async function startChatConversation(userId: string): Promise<ChatConvers
 
 export async function fetchChatMessages(
   conversationId: string,
-  opts: { before?: number; after?: number; limit?: number } = {}
+  opts: { before?: number; after?: number } = {}
 ): Promise<ChatMessagePage> {
   const q = new URLSearchParams();
   if (opts.before != null) q.set('before', String(opts.before));
   if (opts.after != null) q.set('after', String(opts.after));
-  if (opts.limit != null) q.set('limit', String(opts.limit));
   const query = q.toString();
   return requestJson<ChatMessagePage>(
     `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages${query ? `?${query}` : ''}`
@@ -3162,11 +3161,10 @@ export interface DiscoverResolveResult {
 }
 
 export async function fetchDiscoverPlaylists(
-  params: { search?: string; limit?: number } = {}
+  params: { search?: string } = {}
 ): Promise<{ playlists: DiscoverPlaylistSummary[] }> {
   const query = new URLSearchParams();
   if (params.search) query.set('search', params.search);
-  if (params.limit != null) query.set('limit', String(params.limit));
   const qs = query.toString();
   return requestJson<{ playlists: DiscoverPlaylistSummary[] }>(
     `/api/discover/playlists${qs ? `?${qs}` : ''}`
@@ -4563,26 +4561,20 @@ export async function fetchHistory(
   params: {
     from?: string;
     to?: string;
-    artist?: string;
-    album?: string;
     /** One or more categories; omitted means every category. */
     category?: HistoryCategory[];
     /** Narrow to warnings and failures — the "what broke" question, without picking categories. */
     problems?: boolean;
     cursor?: string;
-    take?: number;
   } = {},
   signal?: AbortSignal
 ): Promise<HistoryFeedResponse> {
   const q = new URLSearchParams();
   if (params.from) q.set('from', params.from);
   if (params.to) q.set('to', params.to);
-  if (params.artist) q.set('artist', params.artist);
-  if (params.album) q.set('album', params.album);
   if (params.category?.length) q.set('category', params.category.join(','));
   if (params.problems) q.set('problems', 'true');
   if (params.cursor) q.set('cursor', params.cursor);
-  if (params.take != null) q.set('take', String(params.take));
   const query = q.toString();
   return requestJson<HistoryFeedResponse>(`/api/history${query ? `?${query}` : ''}`, { signal });
 }

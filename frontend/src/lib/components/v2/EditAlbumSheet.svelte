@@ -16,9 +16,7 @@
     updateAlbumMetadata,
     uploadAlbumCover,
     type AlbumSummary,
-    type UpdateAlbumMetadataRequest,
-    type UpdateAlbumMetadataResponse,
-    type UploadAlbumCoverResponse
+    type UpdateAlbumMetadataRequest
   } from '#lib/api-client.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -46,13 +44,9 @@
   type Props = {
     open?: boolean;
     album: AlbumSummary;
-    onsaved?: (result: {
-      metadata?: UpdateAlbumMetadataResponse;
-      cover?: UploadAlbumCoverResponse;
-    }) => void;
   };
 
-  let { open = $bindable(false), album, onsaved }: Props = $props();
+  let { open = $bindable(false), album }: Props = $props();
 
   const uid = $props.id();
 
@@ -240,7 +234,6 @@
         });
       }
       void songsStore.loadSongs({ silent: true });
-      onsaved?.({ metadata: res });
       toast.success('Album tags saved', {
         description: `Updated ${res.updatedCount} ${res.updatedCount === 1 ? 'track' : 'tracks'} and locked manual approval.`
       });
@@ -280,7 +273,6 @@
         });
       }
       void songsStore.loadSongs({ silent: true });
-      onsaved?.({ cover: res });
       toast.success('Album cover updated');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not upload cover image.';

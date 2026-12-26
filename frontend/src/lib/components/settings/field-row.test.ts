@@ -221,6 +221,7 @@ describe('Settings forms ARIA wiring', () => {
     const adminBody = html(ProviderModulesPanel, {
       categories,
       admin: true,
+      onRetry: () => {},
       onCategoriesChange: () => {}
     });
     expect(adminBody).toContain('Open Keys and integrations');
@@ -238,6 +239,7 @@ describe('Settings forms ARIA wiring', () => {
     const nonAdminBody = html(ProviderModulesPanel, {
       categories,
       admin: false,
+      onRetry: () => {},
       onCategoriesChange: () => {}
     });
     expect(nonAdminBody).toContain('Add your AcoustID API key in Keys and integrations.');

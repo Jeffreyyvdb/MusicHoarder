@@ -5,8 +5,6 @@ import {
   type ShareLoadErrorKind
 } from '#lib/share-client.ts';
 
-export const prerender = false;
-
 // Universal load: runs on the server for the first paint (so <head> og-tags are in the
 // HTML link-preview crawlers see) and in the browser on client-side navigation. Unknown or
 // revoked tokens don't throw — the page renders a friendly "link gone" state instead of the

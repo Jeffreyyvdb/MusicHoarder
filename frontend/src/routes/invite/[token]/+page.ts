@@ -1,8 +1,6 @@
 import type { PageLoad } from './$types';
 import { classifyInviteLoadError, type InviteLoadErrorKind } from './invite-error.ts';
 
-export const prerender = false;
-
 export type { InviteLoadErrorKind };
 
 export interface InvitePeek {

@@ -632,14 +632,6 @@
               </div>
             {/each}
           </div>
-        {:else}
-          <pre
-            class={cn(
-              'font-sans whitespace-pre-wrap',
-              theater
-                ? 'text-title-1 text-foreground font-bold'
-                : 'text-body md:text-sm md:leading-relaxed'
-            )}>{fallbackText}</pre>
         {/if}
       </div>
 

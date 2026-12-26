@@ -1,13 +1,12 @@
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createLazyMenuFocusCoordinator,
   focusElement,
   focusMenuItem,
   handleMenuTriggerKeyDown,
-  isElementFocused,
-  resetDropdownMenuModuleCache
+  isElementFocused
 } from './lazy-dropdown-menu.ts';
 import LazyDropdownMenu from './LazyDropdownMenu.svelte';
 
@@ -30,10 +29,6 @@ function makeKeyEvent(key: string, defaultPrevented = false) {
 }
 
 describe('LazyDropdownMenu', () => {
-  beforeEach(() => {
-    resetDropdownMenuModuleCache();
-  });
-
   it('opens on ArrowDown, ArrowUp, and click, cancels on Escape while open, and ignores prevented events', () => {
     const onOpenChange = vi.fn();
     let triggerProps: Record<string, unknown> = {};

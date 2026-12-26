@@ -23,11 +23,6 @@ export async function loadDropdownMenuModule(): Promise<DropdownMenuModule> {
   return mod;
 }
 
-/** Resets the cached `dropdown-menu` module (intended for unit tests). */
-export function resetDropdownMenuModuleCache(): void {
-  cachedModule = null;
-}
-
 /** Returns true when `el` is currently the active focused element in `doc`. */
 export function isElementFocused(
   el: HTMLElement | null | undefined,
