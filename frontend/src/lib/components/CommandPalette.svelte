@@ -27,6 +27,7 @@
     Cpu,
     FlaskConical,
     Globe,
+    Keyboard,
     Link,
     Loader2,
     Settings,
@@ -53,6 +54,7 @@
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { sectionHref } from '#lib/components/settings/sections.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
+  import { shortcutHelp } from '#lib/stores/shortcut-help.svelte.ts';
   import { parseMusicLink } from '#lib/music-link.ts';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
@@ -332,6 +334,16 @@
     ],
     (a) => [a.label, a.keywords]
   );
+  const shortcutHelpActionIndex = indexForSearch(
+    [
+      {
+        id: 'keyboard-shortcuts',
+        label: 'Keyboard shortcuts',
+        keywords: 'keyboard shortcuts hotkeys keybindings keys help'
+      }
+    ],
+    (a) => [a.label, a.keywords]
+  );
 
   // A query is its terms: every term has to be found, in any field and in any order, over text
   // folded to letters and digits. That is what makes "best friend with fall out" find
@@ -347,6 +359,9 @@
   const detectedLink = $derived(canSearchCatalog ? parseMusicLink(query) : null);
   const matchesAddLink = $derived(
     canSearchCatalog && !detectedLink && hasQuery && rankBySearch(actionIndex, terms, 1).length > 0
+  );
+  const matchesShortcutHelp = $derived(
+    hasQuery && rankBySearch(shortcutHelpActionIndex, terms, 1).length > 0
   );
   // The easter egg (#lib/hardware): a whole-query secret phrase reveals the hardware skin's switch.
   // Phones have no arrow keys for the Konami code, and search is where they type.
@@ -409,6 +424,7 @@
         matchesShowPlayer ||
         Boolean(detectedLink) ||
         matchesAddLink ||
+        matchesShortcutHelp ||
         secret ||
         Boolean(loopingCommand) ||
         hasLibraryResults ||
@@ -514,6 +530,11 @@
   function openAddFromLink(initialUrl?: string) {
     dismiss();
     addLinkDialog.open(initialUrl ? { initialUrl } : undefined);
+  }
+
+  function openShortcutHelp() {
+    dismiss();
+    shortcutHelp.setOpen(true);
   }
 
   function restorePlayer() {
@@ -676,18 +697,31 @@
           />
         {/if}
 
-        {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !libraryLoadError && !offersCatalog}
+        {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !matchesShortcutHelp && !hasLibraryResults && navMatches.length === 0 && !loading && !libraryLoadError && !offersCatalog}
           <Command.Empty class="max-md:text-body text-muted-foreground">
             No results for “{query}”.
           </Command.Empty>
         {/if}
 
-        {#if matchesAddLink}
+        {#if matchesAddLink || matchesShortcutHelp}
           <Command.Group heading="Actions">
-            <Command.Item value="action-add-from-link" onSelect={() => openAddFromLink()}>
-              <Link class="text-muted-foreground" />
-              <span class="min-w-0 flex-1 truncate">Add from link…</span>
-            </Command.Item>
+            {#if matchesAddLink}
+              <Command.Item value="action-add-from-link" onSelect={() => openAddFromLink()}>
+                <Link class="text-muted-foreground" />
+                <span class="min-w-0 flex-1 truncate">Add from link…</span>
+              </Command.Item>
+            {/if}
+            {#if matchesShortcutHelp}
+              <Command.Item value="action-keyboard-shortcuts" onSelect={openShortcutHelp}>
+                <Keyboard class="text-muted-foreground" />
+                <span class="min-w-0 flex-1 truncate">Keyboard shortcuts</span>
+                <kbd
+                  class="text-muted-foreground text-footnote hidden shrink-0 pl-3 font-sans md:inline md:text-xs"
+                >
+                  ?
+                </kbd>
+              </Command.Item>
+            {/if}
           </Command.Group>
         {/if}
 
