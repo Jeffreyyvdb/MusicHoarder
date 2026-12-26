@@ -893,3 +893,129 @@ describe('downloadsStore coalesced delta updates', () => {
     expect(store.readyRevision).toBe(baseRev + 2);
   });
 });
+
+describe('downloadsStore download policy and metered state', () => {
+  it('defaults policy and skips native calls when older builds lack policy methods', async () => {
+    const calls: string[] = [];
+    phone(['Downloads', 'NativeAudio'], ['storage']);
+    const cap = (
+      window as unknown as {
+        Capacitor: {
+          nativePromise: (plugin: string, method: string, options: unknown) => Promise<unknown>;
+        };
+      }
+    ).Capacitor;
+    const orig = cap.nativePromise;
+    cap.nativePromise = (plugin, method, options) => {
+      calls.push(method);
+      return orig(plugin, method, options);
+    };
+
+    const store = await load();
+    expect(store.canSetPolicy).toBe(false);
+    await store.open('legacy-policy-user');
+    expect(store.policy).toEqual({ allowCellular: false, storageCapBytes: null });
+    expect(calls).not.toContain('policy');
+
+    await store.setPolicy({ allowCellular: true, storageCapBytes: 5 * 1024 ** 3 });
+    expect(calls).not.toContain('setPolicy');
+    expect(store.policy).toEqual({ allowCellular: false, storageCapBytes: null });
+  });
+
+  it('loads and updates download policy when supported and parses metered state', async () => {
+    let storedPolicy: { allowCellular: boolean; storageCapBytes: number | null } = {
+      allowCellular: true,
+      storageCapBytes: 5 * 1024 ** 3
+    };
+    let metered = true;
+    let waitsForWifi = false;
+    let version = 1;
+    let changed: (data: unknown) => void = () => {};
+    const setPolicyCalls: unknown[] = [];
+
+    vi.stubGlobal('location', new URL('https://music.example.com/overview'));
+    vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
+    vi.stubGlobal('window', {
+      addEventListener: () => {},
+      Capacitor: {
+        isNativePlatform: () => true,
+        getPlatform: () => 'ios',
+        PluginHeaders: [
+          {
+            name: 'Downloads',
+            methods: [{ name: 'storage' }, { name: 'policy' }, { name: 'setPolicy' }]
+          },
+          { name: 'NativeAudio', methods: [] }
+        ],
+        addListener: (plugin: string, _: string, handler: (data: unknown) => void) => {
+          if (plugin === 'Downloads') changed = handler;
+        },
+        nativePromise: (plugin: string, method: string, options: Record<string, unknown>) => {
+          if (plugin !== 'Downloads') return Promise.resolve(null);
+          if (method === 'storage') return Promise.resolve({ compressed: true, freeBytes: 5000 });
+          if (method === 'policy') return Promise.resolve({ ...storedPolicy });
+          if (method === 'setPolicy') {
+            setPolicyCalls.push(options);
+            storedPolicy = {
+              allowCellular:
+                'allowCellular' in options
+                  ? Boolean(options.allowCellular)
+                  : storedPolicy.allowCellular,
+              storageCapBytes:
+                'storageCapBytes' in options
+                  ? typeof options.storageCapBytes === 'number' && options.storageCapBytes > 0
+                    ? options.storageCapBytes
+                    : null
+                  : storedPolicy.storageCapBytes
+            };
+            waitsForWifi = !storedPolicy.allowCellular && metered;
+            return Promise.resolve({ ...storedPolicy });
+          }
+          return Promise.resolve({
+            songs: [],
+            collections: [],
+            bytes: 0,
+            waitsForWifi,
+            metered,
+            version
+          });
+        }
+      }
+    });
+
+    const store = await load();
+    expect(store.canSetPolicy).toBe(true);
+    await store.open('policy-user');
+
+    expect(store.policy).toEqual({ allowCellular: true, storageCapBytes: 5 * 1024 ** 3 });
+    expect(store.metered).toBe(true);
+    expect(store.waitsForWifi).toBe(false);
+
+    // Updating allowCellular to false sends the partial patch to native.
+    await store.setPolicy({ allowCellular: false });
+    expect(setPolicyCalls).toEqual([{ allowCellular: false }]);
+    expect(store.policy).toEqual({ allowCellular: false, storageCapBytes: 5 * 1024 ** 3 });
+
+    // Delta event updates metered and waitsForWifi reactively.
+    metered = true;
+    waitsForWifi = true;
+    version += 1;
+    changed({
+      version,
+      baseVersion: version - 1,
+      fullSync: false,
+      bytes: 0,
+      waitsForWifi: true,
+      metered: true,
+      songs: [],
+      removedSongIds: []
+    });
+    expect(store.metered).toBe(true);
+    expect(store.waitsForWifi).toBe(true);
+
+    // Clearing storage cap sends 0 (unlimited) on the wire.
+    await store.setPolicy({ storageCapBytes: null });
+    expect(setPolicyCalls[1]).toEqual({ storageCapBytes: 0 });
+    expect(store.policy.storageCapBytes).toBeNull();
+  });
+});

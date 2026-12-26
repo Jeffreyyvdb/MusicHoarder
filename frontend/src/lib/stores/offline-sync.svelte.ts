@@ -1,29 +1,173 @@
 import { untrack } from 'svelte';
 import { toast } from 'svelte-sonner';
+import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
+import { rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
-import { downloadsPlugin, openOfflineDownloads } from '#lib/native/downloads.ts';
+import {
+  downloadsPlugin,
+  FAVOURITES_COLLECTION_ID,
+  openOfflineDownloads,
+  type DownloadCollection
+} from '#lib/native/downloads.ts';
 import { hasMethod, nativePlugin } from '#lib/native/shell.ts';
 import { libraryJson } from '#lib/offline-library.ts';
+import { playlistKindLabel } from '#lib/playlists.ts';
 import { downloadsStore } from './downloads.svelte.ts';
 import { offlineStore, type OfflinePreferences } from './offline.svelte.ts';
 import { playerStore } from './player.svelte.ts';
-import { playlistsStore } from './playlists.svelte.ts';
+import { playlistSongs, playlistsStore } from './playlists.svelte.ts';
 import { songsStore } from './songs.svelte.ts';
 
 const STRUCTURAL_SAVE_DELAY_MS = 350;
 const LIKE_SAVE_IDLE_MS = 5_000;
 const MEDIA_SYNC_DELAY_MS = 500;
+const AUTO_SYNC_DELAY_MS = 500;
+const PLAYLIST_PREFIX = 'playlist:';
 
 let account = $state.raw<SessionUser | null>(null);
 let switching = $state(false);
 let syncError = $state(false);
+let autoSync = $state(true);
+let onlineRevision = $state(0);
 let pendingStructuralTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingLikeSave: { user: SessionUser; timer: ReturnType<typeof setTimeout> } | null = null;
+let pendingAutoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let autoSyncInFlight = false;
+const lastSyncedCatalogByCollection = new Map<string, string>();
 
 function clearPendingStructuralSave() {
   if (!pendingStructuralTimer) return;
   clearTimeout(pendingStructuralTimer);
   pendingStructuralTimer = null;
+}
+
+function clearPendingAutoSync() {
+  if (!pendingAutoSyncTimer) return;
+  clearTimeout(pendingAutoSyncTimer);
+  pendingAutoSyncTimer = null;
+}
+
+function sameSongIds(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  const setA = new Set(a);
+  if (setA.size !== b.length) return false;
+  for (const id of b) {
+    if (!setA.has(id)) return false;
+  }
+  return true;
+}
+
+function canRunAutoSync(): boolean {
+  if (!autoSync || offlineStore.active || switching) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  if (
+    !downloadsStore.policy.allowCellular &&
+    (downloadsStore.metered || downloadsStore.waitsForWifi)
+  )
+    return false;
+  return true;
+}
+
+function favouriteSongs(): ApiSong[] {
+  const likedAt = (song: ApiSong) => songsStore.likedAtOf(song) ?? '';
+  return songsStore.trackListSongs
+    .filter((song) => likedAt(song) !== '')
+    .toSorted((a, b) => likedAt(b).localeCompare(likedAt(a)));
+}
+
+async function reconcileAutoSync(user: SessionUser) {
+  if (autoSyncInFlight || account !== user || !canRunAutoSync()) return;
+  if (!songsStore.loaded || !playlistsStore.hasLoaded) return;
+
+  const updates: { collection: DownloadCollection; songs: ApiSong[]; catalogKey: string }[] = [];
+  const activeCollectionIds = new Set<string>();
+
+  for (const col of downloadsStore.library.collections) {
+    if (col.id === FAVOURITES_COLLECTION_ID) {
+      activeCollectionIds.add(col.id);
+      const songs = favouriteSongs();
+      const ids = songs.map((s) => s.id);
+      const catalogKey = ids.join(',');
+      if (lastSyncedCatalogByCollection.get(col.id) === catalogKey) continue;
+      if (sameSongIds(ids, col.songIds)) {
+        lastSyncedCatalogByCollection.set(col.id, catalogKey);
+        continue;
+      }
+      updates.push({
+        collection: {
+          id: FAVOURITES_COLLECTION_ID,
+          title: col.title || 'Favourites',
+          subtitle: col.subtitle,
+          artwork: songs[0] ? rowCoverUrlForSong(songs[0]) : null
+        },
+        songs,
+        catalogKey
+      });
+    } else if (col.id.startsWith(PLAYLIST_PREFIX)) {
+      activeCollectionIds.add(col.id);
+      const playlistId = Number(col.id.slice(PLAYLIST_PREFIX.length));
+      if (!Number.isInteger(playlistId)) continue;
+      const playlist = playlistsStore.byId.get(playlistId);
+      if (!playlist) continue;
+      const songs = playlistSongs(playlist, songsStore.songsById);
+      const ids = songs.map((s) => s.id);
+      const catalogKey = ids.join(',');
+      if (lastSyncedCatalogByCollection.get(col.id) === catalogKey) continue;
+      if (sameSongIds(ids, col.songIds)) {
+        lastSyncedCatalogByCollection.set(col.id, catalogKey);
+        continue;
+      }
+      updates.push({
+        collection: {
+          id: col.id,
+          title: playlist.name,
+          subtitle: playlistKindLabel(playlist),
+          artwork:
+            resolvePlaylistCoverUrl(playlist.coverUrl) ??
+            (songs[0] ? rowCoverUrlForSong(songs[0]) : null)
+        },
+        songs,
+        catalogKey
+      });
+    }
+  }
+
+  for (const id of lastSyncedCatalogByCollection.keys()) {
+    if (!activeCollectionIds.has(id)) lastSyncedCatalogByCollection.delete(id);
+  }
+
+  if (updates.length === 0) return;
+
+  autoSyncInFlight = true;
+  try {
+    for (const update of updates) {
+      if (account !== user || !canRunAutoSync()) break;
+      await downloadsStore.keep(update.collection, update.songs);
+      lastSyncedCatalogByCollection.set(update.collection.id, update.catalogKey);
+    }
+  } catch {
+    // Best-effort background sync; manual download buttons remain available.
+  } finally {
+    autoSyncInFlight = false;
+  }
+}
+
+function scheduleAutoSync(user: SessionUser) {
+  clearPendingAutoSync();
+  pendingAutoSyncTimer = setTimeout(() => {
+    pendingAutoSyncTimer = null;
+    void reconcileAutoSync(user);
+  }, AUTO_SYNC_DELAY_MS);
+}
+
+function preferenceWithDefault(user: SessionUser, name: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key(user, name));
+    if (raw === null) return fallback;
+    return raw === '1';
+  } catch {
+    return fallback;
+  }
 }
 
 function scheduleStructuralSave(user: SessionUser) {
@@ -140,6 +284,9 @@ export function watchOfflineLibrary(user: SessionUser) {
   let hadEnabledMedia = false;
   let lastSeenLikesRevision = untrack(() => songsStore.confirmedLikesRevision);
   const goOffline = () => void switchMode(true, false);
+  const onOnline = () => {
+    onlineRevision += 1;
+  };
   const onVisibilityChange = () => {
     if (document.visibilityState === 'hidden' || document.hidden) flushPendingLikeSave();
   };
@@ -153,10 +300,13 @@ export function watchOfflineLibrary(user: SessionUser) {
       lyrics: preference(user, 'lyrics'),
       videos: preference(user, 'videos')
     });
+    autoSync = preferenceWithDefault(user, 'autoSync', true);
+    lastSyncedCatalogByCollection.clear();
     account = user;
     songsStore.ensureLoaded();
     playlistsStore.revalidate();
     window.addEventListener('offline', goOffline);
+    window.addEventListener('online', onOnline);
     window.addEventListener('pagehide', flushPendingLikeSave);
     document.addEventListener('visibilitychange', onVisibilityChange);
     if (!navigator.onLine || preference(user, 'forced')) goOffline();
@@ -172,6 +322,27 @@ export function watchOfflineLibrary(user: SessionUser) {
     if (untrack(() => switching)) return;
     scheduleStructuralSave(user);
     return () => clearPendingStructuralSave();
+  });
+  $effect(() => {
+    if (account !== user || !songsStore.loaded || !playlistsStore.hasLoaded) return;
+    void onlineRevision;
+    void songsStore.catalogSnapshot;
+    void songsStore.confirmedLikesRevision;
+    void downloadsStore.downloadedCollectionIds;
+    void downloadsStore.policy.allowCellular;
+    void downloadsStore.metered;
+    void downloadsStore.waitsForWifi;
+    for (const list of playlistsStore.playlists) void list.songIds;
+    if (!autoSync || offlineStore.active || untrack(() => switching)) {
+      clearPendingAutoSync();
+      return;
+    }
+    if (!canRunAutoSync()) {
+      clearPendingAutoSync();
+      return;
+    }
+    scheduleAutoSync(user);
+    return () => clearPendingAutoSync();
   });
   $effect(() => {
     const rev = songsStore.confirmedLikesRevision;
@@ -218,7 +389,10 @@ export function watchOfflineLibrary(user: SessionUser) {
     disposed = true;
     clearPendingStructuralSave();
     clearPendingLikeSave();
+    clearPendingAutoSync();
+    lastSyncedCatalogByCollection.clear();
     window.removeEventListener('offline', goOffline);
+    window.removeEventListener('online', onOnline);
     window.removeEventListener('pagehide', flushPendingLikeSave);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     untrack(() => {
@@ -234,7 +408,19 @@ export const offlineSync = {
   get syncError() {
     return syncError;
   },
+  get autoSync() {
+    return autoSync;
+  },
   switchMode,
+  setAutoSync(value: boolean) {
+    autoSync = value;
+    if (account) remember(account, 'autoSync', value);
+    if (value) {
+      lastSyncedCatalogByCollection.clear();
+    } else {
+      clearPendingAutoSync();
+    }
+  },
   setPreference(name: keyof OfflinePreferences, value: boolean) {
     if (!account) return;
     remember(account, name, value);

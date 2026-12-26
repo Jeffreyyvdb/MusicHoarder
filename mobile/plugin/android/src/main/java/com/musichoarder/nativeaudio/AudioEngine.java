@@ -371,6 +371,7 @@ final class AudioEngine implements Player.Listener {
             if (index > 0) player.removeMediaItems(0, index);
         } else {
             player.setMediaItem(resolveMediaItem(track), Math.round(position * 1000));
+            downloads.setCurrentlyPlayingUrl(track.url);
             player.prepare();
         }
         // A song that was already there can have been queued with another gain.
@@ -704,6 +705,7 @@ final class AudioEngine implements Player.Listener {
         widgets.demote();
         player.stop();
         player.clearMediaItems();
+        downloads.setCurrentlyPlayingUrl(null);
     }
 
     /**
@@ -808,6 +810,7 @@ final class AudioEngine implements Player.Listener {
 
         endedAtTail = false;
         trail.add(item.mediaId);
+        downloads.setCurrentlyPlayingUrl(item.mediaId);
         // The current item stays first, so "what follows" is simply the rest of the list.
         int index = player.getCurrentMediaItemIndex();
         if (index > 0) player.removeMediaItems(0, index);

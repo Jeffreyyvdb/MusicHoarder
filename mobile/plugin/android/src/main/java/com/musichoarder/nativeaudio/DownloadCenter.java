@@ -67,6 +67,20 @@ final class DownloadCenter {
         void onDelta(@Nullable DownloadDeltaAccumulator.Delta delta);
     }
 
+    static final class Policy {
+        final boolean allowCellular;
+        final long storageCapBytes;
+
+        Policy(boolean allowCellular, long storageCapBytes) {
+            this.allowCellular = allowCellular;
+            this.storageCapBytes = storageCapBytes;
+        }
+    }
+
+    interface PolicyCallback {
+        void onPolicy(Policy policy);
+    }
+
     static final class WorkItem {
 
         final boolean isSong;
@@ -98,6 +112,8 @@ final class DownloadCenter {
     private static final String KEY_OWNER = "owner";
     /** Pauses since a song last arrived. Saved, because a pause can outlive the process. */
     private static final String KEY_PAUSES = "pauses";
+    private static final String KEY_ALLOW_CELLULAR = "allow_cellular";
+    private static final String KEY_STORAGE_CAP_BYTES = "storage_cap_bytes";
     static final String UNIQUE_WORK_NAME = "musichoarder_downloads";
     static final int MAX_SERVER_RETRIES = 2;
     private static final long FILES_CHANGED_DELAY_MS = 300L;
@@ -143,6 +159,11 @@ final class DownloadCenter {
     private DownloadStore store;
 
     private long generation = 0L;
+    private volatile boolean allowCellular = false;
+    private long storageCapBytes = 0L;
+    @Nullable
+    private String currentlyPlayingUrl;
+    private final Set<Integer> activeBatchSongIds = new HashSet<>();
     private boolean meteredNetwork = false;
     private boolean lastReportedWaitsForWifi = false;
     private final DownloadDeltaAccumulator deltaAccumulator = new DownloadDeltaAccumulator();
@@ -164,6 +185,8 @@ final class DownloadCenter {
         this.downloadsParent = new File(appContext.getNoBackupFilesDir(), "downloads");
 
         io.execute(() -> {
+            allowCellular = preferences().getBoolean(KEY_ALLOW_CELLULAR, false);
+            storageCapBytes = Math.max(0L, preferences().getLong(KEY_STORAGE_CAP_BYTES, 0L));
             meteredNetwork = queryIsMeteredNetwork();
             String savedOwner = preferences().getString(KEY_OWNER, null);
             if (savedOwner != null && !savedOwner.isEmpty()) {
@@ -269,11 +292,58 @@ final class DownloadCenter {
         });
     }
 
+    void setCurrentlyPlayingUrl(@Nullable String url) {
+        io.execute(() -> {
+            currentlyPlayingUrl = url;
+            if (url != null && store != null) {
+                try {
+                    store.touchByUrl(url, System.currentTimeMillis());
+                } catch (IOException ignored) {
+                    // Best-effort LRU timestamp update.
+                }
+            }
+        });
+    }
+
+    void policy(PolicyCallback callback) {
+        io.execute(() -> callback.onPolicy(new Policy(allowCellular, storageCapBytes)));
+    }
+
+    void setPolicy(@Nullable Boolean nextCellular, @Nullable Long nextCapBytes, PolicyCallback callback) {
+        io.execute(() -> {
+            boolean changed = false;
+            boolean reschedule = false;
+            if (nextCellular != null && nextCellular != allowCellular) {
+                allowCellular = nextCellular;
+                preferences().edit().putBoolean(KEY_ALLOW_CELLULAR, allowCellular).apply();
+                lastReportedWaitsForWifi = computeWaitsForWifi();
+                deltaAccumulator.recordSummaryChanged();
+                changed = true;
+                reschedule = true;
+            }
+            if (nextCapBytes != null) {
+                long normalized = Math.max(0L, nextCapBytes);
+                if (normalized != storageCapBytes) {
+                    storageCapBytes = normalized;
+                    preferences().edit().putLong(KEY_STORAGE_CAP_BYTES, storageCapBytes).apply();
+                    if (evictIfNeededOnIo()) {
+                        changed = true;
+                    }
+                }
+            }
+            if (reschedule && hasPendingWork()) {
+                scheduleIfNeeded(true);
+            }
+            if (changed) notifyChange();
+            callback.onPolicy(new Policy(allowCellular, storageCapBytes));
+        });
+    }
+
     void drainDelta(DeltaCallback callback) {
         io.execute(() -> {
             boolean waits = computeWaitsForWifi();
             lastReportedWaitsForWifi = waits;
-            DownloadDeltaAccumulator.Delta delta = deltaAccumulator.drain(store, waits);
+            DownloadDeltaAccumulator.Delta delta = deltaAccumulator.drain(store, waits, meteredNetwork);
             callback.onDelta(delta);
         });
     }
@@ -300,6 +370,9 @@ final class DownloadCenter {
                 callback.onError(e);
                 return;
             }
+            activeBatchSongIds.clear();
+            for (DownloadManifest.Song song : songs) activeBatchSongIds.add(song.id);
+            evictIfNeededOnIo();
             Set<Integer> currentIds = store.manifest().songs().keySet();
             Set<Integer> removed = new HashSet<>(previousIds);
             removed.removeAll(currentIds);
@@ -474,6 +547,8 @@ final class DownloadCenter {
                 File file = song == null ? null : store.localAudio(song.url);
                 if (file != null) insertReadyAudio(file, song.url);
                 deltaAccumulator.recordSongChanged(item.songId);
+                evictIfNeededOnIo();
+                if (!store.manifest().hasWaiting()) activeBatchSongIds.clear();
                 updateWaitsForWifiFlag();
                 postFilesChanged(false);
                 notifyChange();
@@ -553,6 +628,18 @@ final class DownloadCenter {
         });
     }
 
+    boolean isAllowedNetworkNow() {
+        ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        Network active = cm.getActiveNetwork();
+        if (active == null) return false;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            return false;
+        }
+        return allowCellular || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+    }
+
     boolean isUnmeteredNetworkNow() {
         ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return false;
@@ -616,7 +703,23 @@ final class DownloadCenter {
     }
 
     private boolean computeWaitsForWifi() {
-        return meteredNetwork && store != null && store.manifest().hasWaiting();
+        return !allowCellular && meteredNetwork && store != null && store.manifest().hasWaiting();
+    }
+
+    private boolean evictIfNeededOnIo() {
+        if (store == null || storageCapBytes <= 0L || store.readyBytes() <= storageCapBytes) {
+            return false;
+        }
+        try {
+            List<Integer> evicted = store.evictLRU(storageCapBytes, activeBatchSongIds, currentlyPlayingUrl);
+            if (evicted.isEmpty()) return false;
+            deltaAccumulator.recordStructuralChange(Collections.emptySet(), new HashSet<>(evicted));
+            syncLookupIndex();
+            postFilesChanged(true);
+            return true;
+        } catch (IOException ignored) {
+            return false;
+        }
     }
 
     private void updateWaitsForWifiFlag() {
@@ -653,7 +756,7 @@ final class DownloadCenter {
     private void enqueue(ExistingWorkPolicy policy, long delayMs) {
         if (!hasPendingWork()) return;
         Constraints constraints = new Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.UNMETERED)
+            .setRequiredNetworkType(allowCellular ? NetworkType.CONNECTED : NetworkType.UNMETERED)
             .build();
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(DownloadWorker.class)
             .setConstraints(constraints)
@@ -694,7 +797,7 @@ final class DownloadCenter {
     private DownloadStore.Snapshot makeSnapshot() {
         int version = deltaAccumulator.version();
         boolean waits = computeWaitsForWifi();
-        return store == null ? DownloadStore.Snapshot.empty(version) : store.snapshot(waits, version);
+        return store == null ? DownloadStore.Snapshot.empty(version) : store.snapshot(waits, meteredNetwork, version);
     }
 
     private DownloadStore.Snapshot syncedSnapshot() {
@@ -753,12 +856,12 @@ final class DownloadCenter {
             boolean previousMetered = meteredNetwork;
             meteredNetwork = metered;
             boolean waits = computeWaitsForWifi();
-            if (waits != lastReportedWaitsForWifi) {
+            if (waits != lastReportedWaitsForWifi || metered != previousMetered) {
                 lastReportedWaitsForWifi = waits;
                 deltaAccumulator.recordSummaryChanged();
                 notifyChange();
             }
-            if (unmetered && previousMetered) {
+            if ((unmetered && previousMetered) || (allowCellular && metered && !previousMetered)) {
                 scheduleIfNeeded(false);
             }
         });

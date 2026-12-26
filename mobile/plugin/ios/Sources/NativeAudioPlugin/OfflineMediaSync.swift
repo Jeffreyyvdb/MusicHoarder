@@ -5,43 +5,76 @@ import OfflineMusic
 /// movie cannot hold up an audio download. The next sync resumes from files already on disk.
 final class OfflineMediaSync {
     private static let limit = 2
-    private let session: URLSession
+    private var session: URLSession
     private let queue: DispatchQueue
+    private let delegateQueue: OperationQueue
     private let refill: () -> Void
     private var pending: [OfflineMediaJob] = []
     private var active: [OfflineMediaJob: (token: UUID, task: URLSessionDownloadTask)] = [:]
     private var retryAfter: [OfflineMediaJob: Date] = [:]
     private var wifi = false
+    private var cellular = false
+    private var allowsCellular = false
     /// Separate from the songs' back-off, so a struggling video endpoint never holds up audio.
     private var backoff = DownloadBackoff()
     private var pauseEnd: DispatchWorkItem?
 
-    init(queue: DispatchQueue, delegateQueue: OperationQueue, refill: @escaping () -> Void) {
+    init(
+        queue: DispatchQueue,
+        delegateQueue: OperationQueue,
+        allowsCellular: Bool = false,
+        refill: @escaping () -> Void
+    ) {
         self.queue = queue
+        self.delegateQueue = delegateQueue
+        self.allowsCellular = allowsCellular
         self.refill = refill
+        session = Self.makeSession(allowsCellular: allowsCellular, delegateQueue: delegateQueue)
+    }
+
+    private static func makeSession(allowsCellular: Bool, delegateQueue: OperationQueue) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.allowsCellularAccess = false
+        config.allowsCellularAccess = allowsCellular
         config.httpMaximumConnectionsPerHost = Self.limit
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.urlCache = nil
-        session = URLSession(configuration: config, delegate: nil, delegateQueue: delegateQueue)
+        return URLSession(configuration: config, delegate: nil, delegateQueue: delegateQueue)
     }
 
     /// No transfer of its own is writing to the app's temporary folder.
     var isIdle: Bool { active.isEmpty }
 
-    var hasPendingToStart: Bool {
-        wifi && pauseEnd == nil && !pending.isEmpty && active.count < Self.limit
+    private var networkAllowed: Bool {
+        wifi || (allowsCellular && cellular)
     }
 
-    func setWifi(_ available: Bool) {
-        wifi = available
-        if !available {
-            pending.append(contentsOf: active.keys)
-            for transfer in active.values { transfer.task.cancel() }
-            active.removeAll()
+    var hasPendingToStart: Bool {
+        networkAllowed && pauseEnd == nil && !pending.isEmpty && active.count < Self.limit
+    }
+
+    func setNetwork(wifi: Bool, cellular: Bool) {
+        self.wifi = wifi
+        self.cellular = cellular
+        if !networkAllowed {
+            cancelActiveAndRequeue()
         }
+    }
+
+    func setAllowsCellular(_ allowed: Bool) {
+        guard allowed != allowsCellular else { return }
+        allowsCellular = allowed
+        cancelActiveAndRequeue()
+        let oldSession = session
+        session = Self.makeSession(allowsCellular: allowed, delegateQueue: delegateQueue)
+        oldSession.finishTasksAndInvalidate()
+        if hasPendingToStart { refill() }
+    }
+
+    private func cancelActiveAndRequeue() {
+        pending.append(contentsOf: active.keys)
+        for transfer in active.values { transfer.task.cancel() }
+        active.removeAll()
     }
 
     func reset() {
