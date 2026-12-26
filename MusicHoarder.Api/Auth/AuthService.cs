@@ -720,11 +720,11 @@ public sealed class AuthService : IAuthService
 
         if (user is not null)
         {
-            if (IsPasswordLoginRateLimited(user.Id, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var accountRetryAfter))
+            if (IsPasswordLoginRateLimited(_accountPasswordAttempts, user.Id, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var accountRetryAfter))
                 return new PasswordLoginResult(PasswordLoginStatus.RateLimited, RetryAfterSeconds: accountRetryAfter);
         }
         else if (!string.IsNullOrEmpty(normalized)
-            && IsPasswordLoginRateLimited(normalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var unknownRetryAfter))
+            && IsPasswordLoginRateLimited(_passwordAttempts, normalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var unknownRetryAfter))
         {
             return new PasswordLoginResult(PasswordLoginStatus.RateLimited, RetryAfterSeconds: unknownRetryAfter);
         }
@@ -750,7 +750,7 @@ public sealed class AuthService : IAuthService
         if (verification == PasswordVerificationResult.Failed)
         {
             if (user is not null)
-                RecordFailedPasswordAttempt(user.Id, nowUtc, window);
+                RecordFailedPasswordAttempt(_accountPasswordAttempts, user.Id, nowUtc, window);
             else if (!string.IsNullOrEmpty(normalized))
                 RecordFailedPasswordAttempt(normalized, nowUtc, window);
             return new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials);
@@ -909,7 +909,7 @@ public sealed class AuthService : IAuthService
         var window = TimeSpan.FromMinutes(options.PasswordLoginLockoutWindowMinutes);
 
         if (IsPasswordLoginRateLimited(
-                user.Id, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
+                _accountPasswordAttempts, user.Id, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
         {
             retryAfterSeconds = retryAfter;
             return CurrentPasswordCheck.RateLimited;
@@ -931,7 +931,7 @@ public sealed class AuthService : IAuthService
 
         if (verification == PasswordVerificationResult.Failed)
         {
-            RecordFailedPasswordAttempt(user.Id, nowUtc, window);
+            RecordFailedPasswordAttempt(_accountPasswordAttempts, user.Id, nowUtc, window);
             return CurrentPasswordCheck.Wrong;
         }
 
@@ -959,22 +959,6 @@ public sealed class AuthService : IAuthService
         return !hasPasskeys;
     }
 
-    private bool IsPasswordLoginRateLimited(
-        Guid userId,
-        DateTime nowUtc,
-        int maxAttempts,
-        TimeSpan window,
-        out int retryAfterSeconds) =>
-        IsPasswordLoginRateLimited(_accountPasswordAttempts, userId, nowUtc, maxAttempts, window, out retryAfterSeconds);
-
-    private bool IsPasswordLoginRateLimited(
-        string normalizedEmail,
-        DateTime nowUtc,
-        int maxAttempts,
-        TimeSpan window,
-        out int retryAfterSeconds) =>
-        IsPasswordLoginRateLimited(_passwordAttempts, normalizedEmail, nowUtc, maxAttempts, window, out retryAfterSeconds);
-
     private static bool IsPasswordLoginRateLimited<TKey>(
         ConcurrentDictionary<TKey, PasswordAttemptBucket> tracker,
         TKey key,
@@ -1001,9 +985,6 @@ public sealed class AuthService : IAuthService
             return true;
         }
     }
-
-    private void RecordFailedPasswordAttempt(Guid userId, DateTime nowUtc, TimeSpan window) =>
-        RecordFailedPasswordAttempt(_accountPasswordAttempts, userId, nowUtc, window);
 
     internal void RecordFailedPasswordAttempt(string normalizedEmail, DateTime nowUtc, TimeSpan window)
     {

@@ -18,7 +18,7 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
     private readonly string _database = Guid.NewGuid().ToString("N");
     private readonly List<BackgroundJobSummaryDto> _rows = [];
     private readonly HashSet<string> _broken = [];
-    private readonly List<string> _readsAs = [];
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _readsAs = [];
     private TaskCompletionSource? _gate;
     private bool _insightsUnresolvable;
     private ServiceProvider? _provider;
@@ -54,7 +54,7 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
 
         public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct)
         {
-            owner._readsAs.Add(user.UserId.ToString());
+            owner._readsAs.Enqueue(user.UserId.ToString());
             if (owner._gate is { } gate)
                 await gate.Task;
             if (owner._broken.Contains(id))

@@ -551,14 +551,14 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         public List<(string Folder, ExternalCoverArtQuery Query)> ReplaceCalls { get; } = [];
 
         public Task<AlbumCoverWriteResult> WriteIfMissingAsync(
-            string destinationDirectory, string sourceAudioPath, ExternalCoverArtQuery? externalQuery, CancellationToken ct = default)
+            string destinationDirectory, string sourceAudioPath, ExternalCoverArtQuery? externalQuery, bool destinationVerified = false, CancellationToken ct = default)
         {
             Calls.Add((destinationDirectory, externalQuery));
             return Task.FromResult(OnWrite(destinationDirectory));
         }
 
         public Task<AlbumCoverWriteResult> ReplaceWithSpotifyAsync(
-            string destinationDirectory, ExternalCoverArtQuery externalQuery, CancellationToken ct = default)
+            string destinationDirectory, ExternalCoverArtQuery externalQuery, bool destinationVerified = false, CancellationToken ct = default)
         {
             ReplaceCalls.Add((destinationDirectory, externalQuery));
             return Task.FromResult(OnReplaceWithSpotify(destinationDirectory));

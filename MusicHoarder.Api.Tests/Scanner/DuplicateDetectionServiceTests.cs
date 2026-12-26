@@ -211,11 +211,11 @@ public class DuplicateDetectionServiceTests
         var mp3NoBitrate = CreateSong(5, "/c/track.mp3", ".mp3", "FP", bitrate: null, size: 4_000_000);
         var unknown = CreateSong(6, "/a/track.xyz", ".xyz", "FP", bitrate: null, size: 10_000_000);
 
-        Assert.True(IDuplicateDetectionService.QualityScore(flac) > IDuplicateDetectionService.QualityScore(wav));
-        Assert.True(IDuplicateDetectionService.QualityScore(wav) > IDuplicateDetectionService.QualityScore(mp3High));
-        Assert.True(IDuplicateDetectionService.QualityScore(mp3High) > IDuplicateDetectionService.QualityScore(mp3Low));
-        Assert.True(IDuplicateDetectionService.QualityScore(mp3Low) > IDuplicateDetectionService.QualityScore(mp3NoBitrate));
-        Assert.True(IDuplicateDetectionService.QualityScore(mp3NoBitrate) > IDuplicateDetectionService.QualityScore(unknown));
+        Assert.True(AudioQuality.Score(flac) > AudioQuality.Score(wav));
+        Assert.True(AudioQuality.Score(wav) > AudioQuality.Score(mp3High));
+        Assert.True(AudioQuality.Score(mp3High) > AudioQuality.Score(mp3Low));
+        Assert.True(AudioQuality.Score(mp3Low) > AudioQuality.Score(mp3NoBitrate));
+        Assert.True(AudioQuality.Score(mp3NoBitrate) > AudioQuality.Score(unknown));
     }
 
     // --- Detection v2: per-owner scoping, similarity confirmation, links table ---

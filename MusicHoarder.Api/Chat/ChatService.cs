@@ -1,4 +1,4 @@
-using System.Threading.RateLimiting;
+using MusicHoarder.Api.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -466,7 +466,7 @@ public sealed class ChatService(
                 ? ShareScope.Album
                 : ShareScope.Song;
             var share = await SongShareFactory.GetOrCreateAsync(
-                db, me.Id, id, chatScope, Now(), ct, skin, updateSkin: true);
+                db, me.Id, id, playlistId: null, chatScope, Now(), ct, skin);
             return new Draft(ChatMessageKind.Share, text, share.Id, null, null);
         }
 
@@ -786,20 +786,10 @@ public sealed class ChatSendLimiter : IDisposable
 {
     public const int PermitsPerMinute = 60;
 
-    private readonly PartitionedRateLimiter<Guid> _limiter = PartitionedRateLimiter.Create<Guid, Guid>(userId =>
-        RateLimitPartition.GetFixedWindowLimiter(userId, _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = PermitsPerMinute,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0,
-            AutoReplenishment = true,
-        }));
+    private readonly PerMinuteLimiter<Guid> _limiter = new(PermitsPerMinute);
 
     public bool TryAcquire(Guid userId, int permits = 1)
-    {
-        using var lease = _limiter.AttemptAcquire(userId, Math.Clamp(permits, 1, PermitsPerMinute));
-        return lease.IsAcquired;
-    }
+        => _limiter.TryAcquire(userId, Math.Clamp(permits, 1, PermitsPerMinute));
 
     public void Dispose() => _limiter.Dispose();
 }

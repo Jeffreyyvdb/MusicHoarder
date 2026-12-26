@@ -84,7 +84,7 @@ public static class WishlistEndpoints
                     query = query.Where(w => w.Status == s);
 
                 var total = await query.CountAsync(ct);
-                var rawItems = await query
+                var items = await query
                     // Origin first, mirroring the downloader's claim order — and because album-fill rows
                     // carry a null SpotifyAddedAtUtc, which Postgres sorts NULLS FIRST on DESC and would
                     // otherwise float them to the top of the list.
@@ -94,8 +94,7 @@ public static class WishlistEndpoints
                     .ThenByDescending(w => w.Id)
                     .Skip(skip)
                     .Take(take)
-                    .Select(w => new
-                    {
+                    .Select(w => new WishlistItemDto(
                         w.Id,
                         w.SpotifyTrackId,
                         w.DeezerTrackId,
@@ -106,7 +105,7 @@ public static class WishlistEndpoints
                         w.DurationMs,
                         w.AlbumArt,
                         w.SpotifyAddedAtUtc,
-                        Status = w.Status.ToString(),
+                        w.Status.ToString(),
                         w.DownloadProvider,
                         w.DownloadedFilePath,
                         w.DownloadedSongId,
@@ -114,44 +113,13 @@ public static class WishlistEndpoints
                         w.LastError,
                         w.NextAttemptAtUtc,
                         w.FallbackFromProvider,
-                        LibraryEnrichmentStatus = w.DownloadedSong != null ? w.DownloadedSong.EnrichmentStatus.ToString() : null,
-                        LibraryBuildStatus = w.DownloadedSong != null ? w.DownloadedSong.LibraryBuildStatus.ToString() : null,
+                        w.DownloadedSong != null ? w.DownloadedSong.EnrichmentStatus.ToString() : null,
+                        w.DownloadedSong != null ? w.DownloadedSong.LibraryBuildStatus.ToString() : null,
                         w.CreatedAtUtc,
                         w.UpdatedAtUtc,
-                        Origin = w.Origin.ToString(),
-                        w.ProviderAttemptsJson,
-                    })
+                        w.Origin.ToString(),
+                        AttemptsOrNull(w.ProviderAttemptsJson)))
                     .ToListAsync(ct);
-
-                var items = rawItems.ConvertAll(w =>
-                {
-                    var attempts = WishlistItem.ParseProviderAttempts(w.ProviderAttemptsJson);
-                    return new WishlistItemDto(
-                        w.Id,
-                        w.SpotifyTrackId,
-                        w.DeezerTrackId,
-                        w.Title,
-                        w.Artist,
-                        w.Album,
-                        w.Isrc,
-                        w.DurationMs,
-                        w.AlbumArt,
-                        w.SpotifyAddedAtUtc,
-                        w.Status,
-                        w.DownloadProvider,
-                        w.DownloadedFilePath,
-                        w.DownloadedSongId,
-                        w.AttemptCount,
-                        w.LastError,
-                        w.NextAttemptAtUtc,
-                        w.FallbackFromProvider,
-                        w.LibraryEnrichmentStatus,
-                        w.LibraryBuildStatus,
-                        w.CreatedAtUtc,
-                        w.UpdatedAtUtc,
-                        w.Origin,
-                        attempts.Count > 0 ? attempts : null);
-                });
 
                 if (!HostDetails.VisibleTo(currentUser.User))
                     items = items.ConvertAll(item => item.WithoutHostDetails());
@@ -532,6 +500,9 @@ public static class WishlistEndpoints
                 statusCode: StatusCodes.Status504GatewayTimeout);
         }
     }
+
+    private static IReadOnlyList<WishlistProviderAttempt>? AttemptsOrNull(string? json) =>
+        WishlistItem.ParseProviderAttempts(json) is { Count: > 0 } attempts ? attempts : null;
 
     private static async Task<IResult> RetryItemEndpoint(
         int id,

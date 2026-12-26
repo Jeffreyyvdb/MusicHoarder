@@ -13,19 +13,20 @@ namespace MusicHoarder.Api.Sharing;
 public static class SongShareFactory
 {
     /// <summary>
-    /// The owner's active (non-revoked, non-expired) link for (song, scope), or a new one. Re-sharing
+    /// The owner's active (non-revoked, non-expired) link for (song or playlist, scope), or a new one. Re-sharing
     /// hands back the same link instead of minting token sprawl. The caller has already checked that
-    /// <paramref name="ownerUserId"/> owns <paramref name="songId"/>.
+    /// <paramref name="ownerUserId"/> owns <paramref name="songId"/> or
+    /// <paramref name="playlistId"/>, whichever is set.
     /// </summary>
     public static async Task<SongShare> GetOrCreateAsync(
         MusicHoarderDbContext db,
         Guid ownerUserId,
-        int songId,
+        int? songId,
+        int? playlistId,
         ShareScope scope,
         DateTime nowUtc,
         CancellationToken ct,
         string? skin = null,
-        bool updateSkin = false,
         DateTime? expiresAtUtc = null,
         bool updateExpiration = false)
     {
@@ -34,6 +35,7 @@ public static class SongShareFactory
         var existing = await db.SongShares.IgnoreQueryFilters()
             .FirstOrDefaultAsync(s => s.OwnerUserId == ownerUserId
                 && s.SongId == songId
+                && s.PlaylistId == playlistId
                 && s.Scope == scope
                 && s.RevokedAtUtc == null
                 && (s.ExpiresAtUtc == null || s.ExpiresAtUtc > nowUtc), ct);
@@ -42,7 +44,7 @@ public static class SongShareFactory
             var dirty = false;
             // Only overwrite the stored skin when the caller explicitly passed one ("hardware" or
             // "default"/empty). Omitting `skin` (null — e.g. older clients) preserves the link as-is.
-            if (updateSkin && skin is not null && existing.Skin != normalizedSkin)
+            if (skin is not null && existing.Skin != normalizedSkin)
             {
                 existing.Skin = normalizedSkin;
                 dirty = true;
@@ -61,65 +63,9 @@ public static class SongShareFactory
         {
             OwnerUserId = ownerUserId,
             SongId = songId,
-            Token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(16)),
-            Scope = scope,
-            Skin = normalizedSkin,
-            CreatedAtUtc = nowUtc,
-            ExpiresAtUtc = normalizedExpiresAtUtc,
-        };
-        db.SongShares.Add(share);
-        await db.SaveChangesAsync(ct);
-        return share;
-    }
-
-    /// <summary>
-    /// The owner's active (non-revoked, non-expired) link for (owner, playlist), or a new one.
-    /// The caller has already checked that <paramref name="ownerUserId"/> owns
-    /// <paramref name="playlistId"/>.
-    /// </summary>
-    public static async Task<SongShare> GetOrCreatePlaylistAsync(
-        MusicHoarderDbContext db,
-        Guid ownerUserId,
-        int playlistId,
-        DateTime nowUtc,
-        CancellationToken ct,
-        string? skin = null,
-        bool updateSkin = false,
-        DateTime? expiresAtUtc = null,
-        bool updateExpiration = false)
-    {
-        var normalizedSkin = NormalizeSkin(skin);
-        var normalizedExpiresAtUtc = NormalizeUtc(expiresAtUtc);
-        var existing = await db.SongShares.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(s => s.OwnerUserId == ownerUserId
-                && s.PlaylistId == playlistId
-                && s.Scope == ShareScope.Playlist
-                && s.RevokedAtUtc == null
-                && (s.ExpiresAtUtc == null || s.ExpiresAtUtc > nowUtc), ct);
-        if (existing is not null)
-        {
-            var dirty = false;
-            if (updateSkin && skin is not null && existing.Skin != normalizedSkin)
-            {
-                existing.Skin = normalizedSkin;
-                dirty = true;
-            }
-            if (updateExpiration && existing.ExpiresAtUtc != normalizedExpiresAtUtc)
-            {
-                existing.ExpiresAtUtc = normalizedExpiresAtUtc;
-                dirty = true;
-            }
-            if (dirty)
-                await db.SaveChangesAsync(ct);
-            return existing;
-        }
-
-        var share = new SongShare
-        {
-            OwnerUserId = ownerUserId,
             PlaylistId = playlistId,
             Token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(16)),
-            Scope = ShareScope.Playlist,
+            Scope = scope,
             Skin = normalizedSkin,
             CreatedAtUtc = nowUtc,
             ExpiresAtUtc = normalizedExpiresAtUtc,

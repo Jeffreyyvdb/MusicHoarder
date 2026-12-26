@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.RateLimiting;
+using MusicHoarder.Api.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Persistence;
@@ -66,8 +66,8 @@ public sealed class ShareVisitTracker : IDisposable
     public const int PerAddressMinuteCap = 10;
 
     private readonly TimeProvider _time;
-    private readonly PartitionedRateLimiter<int> _limiter;
-    private readonly PartitionedRateLimiter<string> _addressLimiter;
+    private readonly PerMinuteLimiter<int> _limiter;
+    private readonly PerMinuteLimiter<string> _addressLimiter;
     private readonly Lock _saltLock = new();
     private DateOnly _saltDay;
     private byte[] _salt = [];
@@ -80,22 +80,8 @@ public sealed class ShareVisitTracker : IDisposable
     internal ShareVisitTracker(TimeProvider time, int perShareMinuteCap, int perAddressMinuteCap = PerAddressMinuteCap)
     {
         _time = time;
-        _addressLimiter = PartitionedRateLimiter.Create<string, string>(partition =>
-            RateLimitPartition.GetFixedWindowLimiter(partition, _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = perAddressMinuteCap,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true,
-            }));
-        _limiter = PartitionedRateLimiter.Create<int, int>(shareId =>
-            RateLimitPartition.GetFixedWindowLimiter(shareId, _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = perShareMinuteCap,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true,
-            }));
+        _addressLimiter = new(perAddressMinuteCap);
+        _limiter = new(perShareMinuteCap);
     }
 
     /// <summary>
@@ -131,12 +117,10 @@ public sealed class ShareVisitTracker : IDisposable
             return false;
 
         // One client address cannot use up the share's whole budget by changing its user agent.
-        using var addressLease = _addressLimiter.AttemptAcquire($"{share.Id}\n{visitor.IpAddress}");
-        if (!addressLease.IsAcquired)
+        if (!_addressLimiter.TryAcquire($"{share.Id}\n{visitor.IpAddress}"))
             return false;
 
-        using var lease = _limiter.AttemptAcquire(share.Id);
-        if (!lease.IsAcquired)
+        if (!_limiter.TryAcquire(share.Id))
             return false;
 
         db.ShareVisits.Add(new ShareVisit

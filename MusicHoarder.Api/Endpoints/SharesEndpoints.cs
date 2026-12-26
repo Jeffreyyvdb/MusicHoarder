@@ -106,8 +106,8 @@ public static class SharesEndpoints
             if (playlist.IsSmart)
                 return Results.BadRequest(new { message = "A smart playlist can't be shared with a public link." });
 
-            var playlistShare = await SongShareFactory.GetOrCreatePlaylistAsync(
-                db, currentUser.UserId, playlistId, nowUtc, ct, body.Skin, updateSkin: true,
+            var playlistShare = await SongShareFactory.GetOrCreateAsync(
+                db, currentUser.UserId, songId: null, playlistId, ShareScope.Playlist, nowUtc, ct, body.Skin,
                 expiresAtUtc: targetExpiration, updateExpiration: updateExpiration);
             return Results.Ok(ToPlaylistShareView(playlistShare, PlaylistTitleOf(playlist)));
         }
@@ -122,7 +122,7 @@ public static class SharesEndpoints
             return Results.NotFound(new { message = $"Song with id {songId} not found." });
 
         var share = await SongShareFactory.GetOrCreateAsync(
-            db, currentUser.UserId, songId, scope, nowUtc, ct, body.Skin, updateSkin: true,
+            db, currentUser.UserId, songId, playlistId: null, scope, nowUtc, ct, body.Skin,
             expiresAtUtc: targetExpiration, updateExpiration: updateExpiration);
         return Results.Ok(ToShareView(share, song));
     }

@@ -219,50 +219,11 @@ public static class AlbumsEndpoints
                 songsById.TryAdd(s.Id, s);
         }
 
-        var entries = new List<ZipTrackEntry>(album.TrackIds.Count);
-        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var position = 0;
-
-        foreach (var trackId in album.TrackIds)
-        {
-            if (!songsById.TryGetValue(trackId, out var song))
-                continue;
-
-            var filePath = SongsEndpoints.ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
-            if (filePath is null)
-                continue;
-
-            var fileInfo = new FileInfo(filePath);
-            if (!fileInfo.Exists)
-                continue;
-
-            position++;
-            var ext = Path.GetExtension(filePath);
-            if (string.IsNullOrWhiteSpace(ext))
-                ext = song.Extension;
-
-            var entryName = DownloadFilename.UniqueZipEntryName(
-                position,
-                song.TrackNumber,
-                song.Artist ?? song.AlbumArtist,
-                song.Title,
-                song.FileName,
-                ext,
-                includeArtist: false,
-                usedNames);
-
-            entries.Add(new ZipTrackEntry(entryName, filePath, fileInfo.Length));
-        }
-
-        if (entries.Count == 0)
-            return Results.NotFound(new { message = "No downloadable audio files found for this album." });
-
-        var limitError = ZipArchiveStreamResult.ValidateLimits(entries, options.Value);
-        if (limitError is not null)
-            return limitError;
-
-        var archiveName = DownloadFilename.ForAlbumArchive(album.Artist, album.Title);
-        return new ZipArchiveStreamResult(archiveName, entries, zipGate);
+        return ZipArchiveStreamResult.ForSongs(
+            DownloadFilename.ForAlbumArchive(album.Artist, album.Title),
+            album.TrackIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
+                s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, s.TrackNumber)),
+            includeArtist: false, "album", options.Value, zipGate);
     }
 
     private sealed record AlbumDownloadSong(
