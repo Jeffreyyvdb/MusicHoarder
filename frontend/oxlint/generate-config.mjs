@@ -47,6 +47,8 @@ const OFF = {
   'unicorn/empty-brace-spaces': 'the formatter owns this (eslint-config-prettier turned it off)',
   'unicorn/no-nested-ternary': 'the formatter owns this (eslint-config-prettier turned it off)',
   'unicorn/number-literal-case': 'the formatter owns this (eslint-config-prettier turned it off)',
+  'typescript/no-meaningless-void-operator':
+    'since tsrs 7.1 it reports every `void` that is not on a call, and `void someState;` is how an effect reads state only to depend on it',
   'typescript/no-unsafe-class-instance-assignment':
     'oxlint 1.96 lists it but oxlint-tsgolint 7.0.2009 does not implement it, so type-aware linting aborts with "unknown rule"; drop this line once a tsgolint release ships it'
 };
