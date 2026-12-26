@@ -1491,22 +1491,6 @@ public class WishlistServiceTests
         }
     }
 
-    private sealed class SaveChangesCountingInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
-    {
-        private int _count;
-        public int Count => Volatile.Read(ref _count);
-        public void Reset() => Interlocked.Exchange(ref _count, 0);
-
-        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
-            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
-            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            Interlocked.Increment(ref _count);
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
-    }
-
     private sealed class UniqueViolationSimulatingInterceptor(Func<WishlistItem, bool> collides)
         : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
     {

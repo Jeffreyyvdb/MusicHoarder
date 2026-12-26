@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -13,9 +12,9 @@ public class SpotifyCatalogSearchServiceTests
     [Fact]
     public async Task SearchTracksAsync_SecondCallSameQuery_UsesSearchCache_SkipsHttp()
     {
-        var handler = new FakeHttpHandler();
-        handler.EnqueueJsonResponse("""{"access_token":"tok","token_type":"Bearer","expires_in":3600}""");
-        handler.EnqueueJsonResponse("""{"tracks":{"items":[{"id":"a","name":"N","duration_ms":1,"artists":[{"name":"X"}],"album":{"name":"Al","release_date":"2020"}}]}}""");
+        var handler = new ScriptedHttpHandler();
+        handler.EnqueueToken();
+        handler.EnqueueJson("""{"tracks":{"items":[{"id":"a","name":"N","duration_ms":1,"artists":[{"name":"X"}],"album":{"name":"Al","release_date":"2020"}}]}}""");
 
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var service = CreateService(handler, cache);
@@ -68,26 +67,5 @@ public class SpotifyCatalogSearchServiceTests
         });
         var api = new SpotifyClientCredentialsClient(httpClient, cache, opts, NullLogger<SpotifyClientCredentialsClient>.Instance, TimeProvider.System);
         return new SpotifyCatalogSearchService(api, cache, opts);
-    }
-
-    private sealed class FakeHttpHandler : HttpMessageHandler
-    {
-        private readonly Queue<HttpResponseMessage> _responses = new();
-
-        public int SendCount { get; private set; }
-
-        public void EnqueueJsonResponse(string json)
-        {
-            _responses.Enqueue(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
-            });
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            SendCount++;
-            return Task.FromResult(_responses.Dequeue());
-        }
     }
 }

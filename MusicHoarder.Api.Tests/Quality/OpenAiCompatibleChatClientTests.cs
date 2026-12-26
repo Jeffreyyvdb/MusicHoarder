@@ -32,7 +32,7 @@ public class OpenAiCompatibleChatClientTests
             }
             """;
 
-        var client = CreateClient(HttpStatusCode.OK, body);
+        var client = CreateClient(new QueueHttpHandler(Response(HttpStatusCode.OK, body)));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700)));
@@ -47,11 +47,7 @@ public class OpenAiCompatibleChatClientTests
         using var handler = new QueueHttpHandler(
             Response(HttpStatusCode.ServiceUnavailable, "{}"),
             Response(HttpStatusCode.OK, OkBody));
-        var client = CreateClient(new QualityGradingOptions
-        {
-            Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1",
-            Model = "deepseek/deepseek-v4", MaxRetries = 3,
-        }, handler);
+        var client = CreateClient(handler, o => o.MaxRetries = 3);
 
         var result = await client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700));
 
@@ -66,11 +62,7 @@ public class OpenAiCompatibleChatClientTests
             Response(HttpStatusCode.TooManyRequests, "{}", retryAfter: "0"),
             Response(HttpStatusCode.TooManyRequests, "{}", retryAfter: "0"),
             Response(HttpStatusCode.TooManyRequests, "{}", retryAfter: "0"));
-        var client = CreateClient(new QualityGradingOptions
-        {
-            Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1",
-            Model = "deepseek/deepseek-v4", MaxRetries = 2, // 3 attempts total
-        }, handler);
+        var client = CreateClient(handler, o => o.MaxRetries = 2); // 3 attempts total
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
             client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700)));
@@ -86,11 +78,7 @@ public class OpenAiCompatibleChatClientTests
             {"error":{"message":"This endpoint's maximum context length is 131072 tokens. However, you requested about 173089 tokens.","code":400}}
             """;
         using var handler = new QueueHttpHandler(Response(HttpStatusCode.BadRequest, body));
-        var client = CreateClient(new QualityGradingOptions
-        {
-            Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1",
-            Model = "deepseek/deepseek-v4",
-        }, handler);
+        var client = CreateClient(handler);
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
             client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700)));
@@ -104,11 +92,7 @@ public class OpenAiCompatibleChatClientTests
     public async Task Sends_reasoning_cap_when_configured()
     {
         using var handler = new QueueHttpHandler(Response(HttpStatusCode.OK, OkBody));
-        var client = CreateClient(new QualityGradingOptions
-        {
-            Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1",
-            Model = "deepseek/deepseek-v4", ReasoningMaxTokens = 1500,
-        }, handler);
+        var client = CreateClient(handler, o => o.ReasoningMaxTokens = 1500);
 
         await client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700));
 
@@ -119,11 +103,7 @@ public class OpenAiCompatibleChatClientTests
     public async Task Omits_reasoning_when_zero()
     {
         using var handler = new QueueHttpHandler(Response(HttpStatusCode.OK, OkBody));
-        var client = CreateClient(new QualityGradingOptions
-        {
-            Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1",
-            Model = "openai/gpt-4o-mini", ReasoningMaxTokens = 0,
-        }, handler);
+        var client = CreateClient(handler, o => o.ReasoningMaxTokens = 0);
 
         await client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700));
 
@@ -141,10 +121,7 @@ public class OpenAiCompatibleChatClientTests
             }
             """;
         using var handler = new QueueHttpHandler(Response(HttpStatusCode.OK, body));
-        var client = CreateClient(new QualityGradingOptions
-        {
-            Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1", Model = "deepseek/deepseek-v4-flash",
-        }, handler);
+        var client = CreateClient(handler);
 
         var result = await client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700));
 
@@ -156,10 +133,7 @@ public class OpenAiCompatibleChatClientTests
     public async Task Does_not_send_usage_accounting_to_other_endpoints()
     {
         using var handler = new QueueHttpHandler(Response(HttpStatusCode.OK, OkBody));
-        var client = CreateClient(new QualityGradingOptions
-        {
-            Enabled = true, ApiKey = "sk-test", BaseUrl = "https://api.openai.com/v1", Model = "gpt-4o-mini",
-        }, handler);
+        var client = CreateClient(handler, o => o.BaseUrl = "https://api.openai.com/v1");
 
         var result = await client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700));
 
@@ -167,21 +141,18 @@ public class OpenAiCompatibleChatClientTests
         Assert.DoesNotContain("\"usage\"", handler.RequestBodies.Single());
     }
 
-    private static OpenAiCompatibleChatClient CreateClient(HttpStatusCode status, string responseBody)
+    private static OpenAiCompatibleChatClient CreateClient(
+        QueueHttpHandler handler, Action<QualityGradingOptions>? configure = null)
     {
-        var opts = new QualityGradingOptions
+        var options = new QualityGradingOptions
         {
             Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1",
             Model = "deepseek/deepseek-v4-flash",
         };
-        return CreateClient(opts, new QueueHttpHandler(Response(status, responseBody)));
-    }
-
-    private static OpenAiCompatibleChatClient CreateClient(QualityGradingOptions opts, QueueHttpHandler handler)
-    {
-        var httpClient = new HttpClient(handler);
+        configure?.Invoke(options);
         return new OpenAiCompatibleChatClient(
-            httpClient, new MutableOptionsMonitor<QualityGradingOptions>(opts), NullLogger<OpenAiCompatibleChatClient>.Instance);
+            new HttpClient(handler), new MutableOptionsMonitor<QualityGradingOptions>(options),
+            NullLogger<OpenAiCompatibleChatClient>.Instance);
     }
 
     private static HttpResponseMessage Response(HttpStatusCode status, string body, string? retryAfter = null)

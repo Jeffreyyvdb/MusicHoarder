@@ -250,7 +250,7 @@ public class DuplicateDetectionServiceTests
             CreateSong(2, "/b/track.mp3", ".mp3", "ENC_B", bitrate: 320, size: 10_000_000, durationSeconds: 201));
         await db.SaveChangesAsync();
 
-        var service = CreateService(db, gate: new FakeGate(["ENC_A", "ENC_B"], similarity: 0.95));
+        var service = CreateService(db, gate: new DuplicatePairConfirmerTests.ScriptedGate(["ENC_A", "ENC_B"], similarity: 0.95));
         var result = await service.DetectDuplicatesAsync();
 
         Assert.Equal(1, result.GroupsFound);
@@ -518,25 +518,5 @@ public class DuplicateDetectionServiceTests
 
             return result;
         }
-    }
-
-    /// <summary>Decodes only the listed fingerprint strings; every comparison returns the fixed
-    /// similarity. Lets tests steer the confirm/suspect/reject verdict without real Chromaprints.</summary>
-    private sealed class FakeGate(IEnumerable<string> decodable, double similarity) : IFingerprintSimilarityGate
-    {
-        private readonly HashSet<string> _decodable = [.. decodable];
-
-        public bool TryDecode(string? compressed, out uint[] frames)
-        {
-            if (compressed is not null && _decodable.Contains(compressed))
-            {
-                frames = [1u];
-                return true;
-            }
-            frames = [];
-            return false;
-        }
-
-        public double Similarity(uint[] a, uint[] b) => similarity;
     }
 }

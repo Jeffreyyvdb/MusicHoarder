@@ -312,8 +312,8 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         FakeSidecarHandler handler,
         string sidecarUrl = "http://spotiflac:8000",
         ISpotifyCatalogSearchService? catalog = null,
-        string spotifyClientId = "",
-        string spotifyClientSecret = "",
+        string? spotifyClientId = null,
+        string? spotifyClientSecret = null,
         bool preferExplicit = true)
     {
         var httpClient = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
@@ -323,7 +323,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         return new StreamingFlacDownloadProvider(
             client,
             catalog ?? new FakeCatalog(null),
-            new FakeCredentials(spotifyClientId, spotifyClientSecret),
+            new FakeSpotifyCredentials(spotifyClientId, spotifyClientSecret),
             options,
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { DownloadDirectory = _stagingDir }),
             NullLogger<StreamingFlacDownloadProvider>.Instance);
@@ -369,13 +369,6 @@ public class StreamingFlacDownloadProviderTests : IDisposable
 
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
-    }
-
-    private sealed class FakeCredentials(string clientId, string clientSecret) : ISpotifyAppCredentialsProvider
-    {
-        public Task<(string? ClientId, string? ClientSecret)> ResolveAsync(CancellationToken ct = default) =>
-            Task.FromResult<(string?, string?)>(
-                string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret) ? (null, null) : (clientId, clientSecret));
     }
 
     private sealed class FakeCatalog(string? resolvedId) : ISpotifyCatalogSearchService
