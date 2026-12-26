@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Common;
 using System.IO.Abstractions;
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
@@ -1711,31 +1712,14 @@ public class LibraryBuilderService(
         var canonicalPath = fileSystem.Path.GetFullPath(destinationPath);
         var semaphore = destinationLocks.GetOrAdd(canonicalPath, static _ => new SemaphoreSlim(1, 1));
         await semaphore.WaitAsync(ct);
-        return new DestinationLockReleaser(semaphore);
+        return new SemaphoreRelease(semaphore);
     }
 
     private IDisposable? TryAcquireDestinationLock(string destinationPath)
     {
         var canonicalPath = fileSystem.Path.GetFullPath(destinationPath);
         var semaphore = destinationLocks.GetOrAdd(canonicalPath, static _ => new SemaphoreSlim(1, 1));
-        return semaphore.Wait(0) ? new DestinationLockReleaser(semaphore) : null;
-    }
-
-    private sealed class DestinationLockReleaser(SemaphoreSlim semaphore) : IDisposable
-    {
-        private readonly SemaphoreSlim semaphore = semaphore;
-        private bool disposed;
-
-        public void Dispose()
-        {
-            if (disposed)
-            {
-                return;
-            }
-
-            disposed = true;
-            semaphore.Release();
-        }
+        return semaphore.Wait(0) ? new SemaphoreRelease(semaphore) : null;
     }
 
     private string? ResolveCurrentManagedPath(SongMetadata song, string desiredPath, string legacyPath)

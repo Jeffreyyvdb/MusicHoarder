@@ -74,9 +74,6 @@ internal sealed record InsightsExtensionCount(string Ext, int Count);
 /// <summary>Provider attempts per enrichment provider, and how many of them matched.</summary>
 internal sealed record InsightsProviderCount(EnrichmentProvider Provider, int Total, int Matched);
 
-/// <summary>The three tag columns of one built track that the top-artists/albums views group on.</summary>
-internal sealed record InsightsBuiltTrack(string? AlbumArtist, string? Artist, string? Album);
-
 /// <summary>Pre-aggregated top-artist entry computed in the database.</summary>
 internal sealed record InsightsTopArtist(string Name, int Tracks);
 
@@ -100,11 +97,10 @@ internal sealed record LibraryInsightsInputs
     public int WishlistSources { get; init; }
     public IReadOnlyList<InsightsExtensionCount> SongsByExtension { get; init; } = [];
     public IReadOnlyList<InsightsProviderCount> AttemptsByProvider { get; init; } = [];
-    public IReadOnlyList<InsightsBuiltTrack> BuiltTracks { get; init; } = [];
-    public IReadOnlyList<InsightsTopArtist>? TopArtists { get; init; }
-    public IReadOnlyList<InsightsTopAlbum>? TopAlbums { get; init; }
-    public int? DistinctArtists { get; init; }
-    public int? DistinctAlbums { get; init; }
+    public IReadOnlyList<InsightsTopArtist> TopArtists { get; init; } = [];
+    public IReadOnlyList<InsightsTopAlbum> TopAlbums { get; init; } = [];
+    public int DistinctArtists { get; init; }
+    public int DistinctAlbums { get; init; }
 }
 
 /// <summary>
@@ -152,47 +148,8 @@ internal static class LibraryInsightsReport
             .ThenBy(p => p.provider, StringComparer.Ordinal)
             .ToList();
 
-        // Top artists / albums + distinct counts over the built library.
-        // Production queries compute these in the database and pass them directly; unit tests
-        // exercising pure report rules can still supply BuiltTracks for in-memory grouping.
-        var builtRows = inputs.BuiltTracks;
-        static string ArtistOf(string? albumArtist, string? artist) => (albumArtist ?? artist ?? "").Trim();
-
-        var topArtists = inputs.TopArtists is not null
-            ? inputs.TopArtists.Select(a => new { name = a.Name, tracks = a.Tracks }).ToList()
-            : builtRows
-                .Select(r => ArtistOf(r.AlbumArtist, r.Artist))
-                .Where(n => n.Length > 0)
-                .GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .Select(g => new { name = g.Key, tracks = g.Count() })
-                .OrderByDescending(x => x.tracks)
-                .ThenBy(x => x.name, StringComparer.OrdinalIgnoreCase)
-                .Take(8)
-                .ToList();
-
-        var topAlbums = inputs.TopAlbums is not null
-            ? inputs.TopAlbums.Select(a => new { album = a.Album, artist = a.Artist, tracks = a.Tracks }).ToList()
-            : builtRows
-                .Where(r => !string.IsNullOrWhiteSpace(r.Album))
-                .GroupBy(
-                    r => (Album: r.Album!.Trim(), Artist: ArtistOf(r.AlbumArtist, r.Artist)),
-                    ValueTupleCaseInsensitiveComparer.Instance)
-                .Select(g => new { album = g.Key.Album, artist = g.Key.Artist, tracks = g.Count() })
-                .OrderByDescending(x => x.tracks)
-                .ThenBy(x => x.album, StringComparer.OrdinalIgnoreCase)
-                .Take(8)
-                .ToList();
-
-        var distinctArtists = inputs.DistinctArtists ?? builtRows
-            .Select(r => ArtistOf(r.AlbumArtist, r.Artist).ToLowerInvariant())
-            .Where(n => n.Length > 0)
-            .Distinct()
-            .Count();
-        var distinctAlbums = inputs.DistinctAlbums ?? builtRows
-            .Where(r => !string.IsNullOrWhiteSpace(r.Album))
-            .Select(r => $"{ArtistOf(r.AlbumArtist, r.Artist)}{r.Album!.Trim()}".ToLowerInvariant())
-            .Distinct()
-            .Count();
+        var topArtists = inputs.TopArtists.Select(a => new { name = a.Name, tracks = a.Tracks }).ToList();
+        var topAlbums = inputs.TopAlbums.Select(a => new { album = a.Album, artist = a.Artist, tracks = a.Tracks }).ToList();
 
         var lyricsAdded = a?.LyricsFetched ?? 0;
         var likedTotal = liked?.Total ?? 0;
@@ -292,8 +249,8 @@ internal static class LibraryInsightsReport
                 builtTracks = inLibrary,
                 totalHours = Math.Round((b?.DurationSeconds ?? 0) / 3600.0, 1),
                 totalGiB = Math.Round((b?.Bytes ?? 0) / (1024.0 * 1024.0 * 1024.0), 2),
-                distinctArtists,
-                distinctAlbums,
+                inputs.DistinctArtists,
+                inputs.DistinctAlbums,
                 duplicates = a?.Duplicates ?? 0,
                 oldestIndexedUtc = a?.OldestIndexed,
                 newestIndexedUtc = a?.NewestIndexed,
@@ -331,20 +288,5 @@ internal static class LibraryInsightsReport
         };
 
         return response;
-    }
-
-    /// <summary>Case-insensitive equality for the (Album, Artist) grouping key used by top-albums.</summary>
-    private sealed class ValueTupleCaseInsensitiveComparer : IEqualityComparer<(string Album, string Artist)>
-    {
-        public static readonly ValueTupleCaseInsensitiveComparer Instance = new();
-
-        public bool Equals((string Album, string Artist) x, (string Album, string Artist) y)
-            => string.Equals(x.Album, y.Album, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(x.Artist, y.Artist, StringComparison.OrdinalIgnoreCase);
-
-        public int GetHashCode((string Album, string Artist) obj)
-            => HashCode.Combine(
-                obj.Album.ToLowerInvariant(),
-                obj.Artist.ToLowerInvariant());
     }
 }

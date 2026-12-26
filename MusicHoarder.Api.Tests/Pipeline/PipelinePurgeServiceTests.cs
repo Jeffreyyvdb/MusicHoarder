@@ -4,6 +4,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Assets;
 using MusicHoarder.Api.Pipeline;
@@ -561,7 +562,7 @@ public class PipelinePurgeServiceTests
             Album = "Original",
         };
         song.CaptureOriginalMetadata();
-        song.ApplyEnrichmentMatch(new EnrichmentMatchData(
+        song.ApplyEnrichmentMatch(new EnrichmentProviderResult(
             Artist: "New Artist",
             AlbumArtist: "New AlbumArtist",
             Title: "New Title",
@@ -573,8 +574,8 @@ public class PipelinePurgeServiceTests
             AcoustIdTrackId: "acid-1",
             Isrc: "ISRC-NEW",
             MatchedBy: "AcoustID",
-            AdjustedScore: 0.9,
-            WarningsJson: null,
+            MatchConfidence: 0.9,
+            MatchWarnings: [],
             RecommendedStatus: EnrichmentStatus.Matched,
             Album: "New Album"));
         return song;

@@ -97,7 +97,7 @@ public sealed class ChatService(
         if (!(await ContactIdsAsync(me, ct)).Contains(otherUserId))
             return ChatError.NotFound("Person");
 
-        var conversation = await GetOrCreateDirectAsync(me.Id, otherUserId, ct);
+        var (conversation, _) = (await GetOrCreateDirectBatchAsync(me.Id, [otherUserId], ct))[otherUserId];
         var dto = await GetConversationAsync(me, conversation.Id, ct);
         return dto is null ? ChatError.NotFound() : dto;
     }
@@ -394,7 +394,7 @@ public sealed class ChatService(
             .CountAsync(ct);
         if (accounts != 2) return false;
 
-        var conversation = await GetOrCreateDirectAsync(visitorId, share.OwnerUserId, ct);
+        var (conversation, visitor) = (await GetOrCreateDirectBatchAsync(visitorId, [share.OwnerUserId], ct))[share.OwnerUserId];
         var already = await db.ChatMessages.IgnoreQueryFilters().AnyAsync(
             m => m.ConversationId == conversation.Id
                 && m.ShareId == share.Id
@@ -414,7 +414,6 @@ public sealed class ChatService(
         };
         db.ChatMessages.Add(message);
         // Seen as it was made: the visitor is on the page it describes, so it is no unread badge.
-        var visitor = await db.ChatParticipants.FirstAsync(p => p.ConversationId == conversation.Id && p.UserId == visitorId, ct);
         visitor.LastReadAtUtc = now;
         await db.SaveChangesAsync(ct);
 
@@ -646,56 +645,6 @@ public sealed class ChatService(
     private Task<bool> IsParticipantAsync(Guid userId, Guid conversationId, CancellationToken ct) =>
         db.ChatParticipants.AnyAsync(p => p.ConversationId == conversationId && p.UserId == userId, ct);
 
-    /// <summary>
-    /// The direct conversation between two accounts, made on first use. The unique
-    /// <see cref="ChatConversation.DirectKey"/> settles two first messages racing each other: the
-    /// loser's insert fails and it reads the winner's.
-    /// </summary>
-    internal async Task<ChatConversation> GetOrCreateDirectAsync(Guid a, Guid b, CancellationToken ct)
-    {
-        var key = ChatConversation.DirectKeyFor(a, b);
-        var existing = await db.ChatConversations.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.DirectKey == key, ct);
-        if (existing is not null) return existing;
-
-        var now = Now();
-        var conversation = new ChatConversation
-        {
-            Id = Guid.NewGuid(),
-            DirectKey = key,
-            CreatedAtUtc = now,
-            LastMessageAtUtc = now,
-            Participants =
-            [
-                new ChatParticipant { UserId = a, JoinedAtUtc = now },
-                new ChatParticipant { UserId = b, JoinedAtUtc = now },
-            ],
-        };
-        db.ChatConversations.Add(conversation);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-            return conversation;
-        }
-        catch (DbUpdateException)
-        {
-            db.Entry(conversation).State = EntityState.Detached;
-            foreach (var p in conversation.Participants) db.Entry(p).State = EntityState.Detached;
-            return await db.ChatConversations.IgnoreQueryFilters().FirstAsync(c => c.DirectKey == key, ct);
-        }
-    }
-
-    /// <summary>
-    /// Resolves (or creates) the direct conversations between <paramref name="senderId"/> and every
-    /// account in <paramref name="recipientIds"/> in batched queries, returning each tracked
-    /// conversation together with <paramref name="senderId"/>'s tracked participant row.
-    ///
-    /// <para>
-    /// Missing threads are inserted in one batch; if a concurrent first message wins the unique
-    /// <see cref="ChatConversation.DirectKey"/> race, the failed batch is detached, the winners are
-    /// loaded in one query, and only the remaining missing threads are retried. An account deleted
-    /// meanwhile is left out of the answer.
-    /// </para>
-    /// </summary>
     private async Task<Dictionary<Guid, (ChatConversation Conversation, ChatParticipant Sender)>> GetOrCreateDirectBatchAsync(
         Guid senderId, IReadOnlyList<Guid> recipientIds, CancellationToken ct)
     {

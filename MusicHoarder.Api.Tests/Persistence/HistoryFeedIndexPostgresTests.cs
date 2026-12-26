@@ -79,10 +79,10 @@ public class HistoryFeedIndexPostgresTests
 
         await using (var db = pg.NewContextFor(Owner, interceptor))
         {
-            await new EnrichmentActivitySource(db).CollectAsync(window, default);
-            await new LyricsActivitySource(db).CollectAsync(window, default);
-            await new LibraryWriteActivitySource(db).CollectAsync(window, default);
-            await new ListeningActivitySource(db).CollectAsync(window, default);
+            await new EnrichmentActivitySource().CollectAsync(db, window, default);
+            await new LyricsActivitySource().CollectAsync(db, window, default);
+            await new LibraryWriteActivitySource().CollectAsync(db, window, default);
+            await new ListeningActivitySource().CollectAsync(db, window, default);
         }
 
         // The 4 sources issue 9 timestamp queries against "Songs":
@@ -132,7 +132,8 @@ public class HistoryFeedIndexPostgresTests
         var interceptor = new SqlCaptureInterceptor();
         await using (var db = pg.NewContextFor(Owner, interceptor))
         {
-            var summaries = await new PipelineActivitySource(db).CollectAsync(
+            var summaries = await new PipelineActivitySource().CollectAsync(
+                db,
                 new ActivityWindow(Now.AddDays(-30), Now.AddDays(1), HistoryEndpoints.MaxRowsPerSource), default);
             Assert.Equal(20, summaries.Count);
         }
@@ -197,17 +198,17 @@ public class HistoryFeedIndexPostgresTests
 
         IActivitySource[] sources =
         [
-            new LibraryWriteActivitySource(db),
-            new AcquisitionActivitySource(db),
-            new EnrichmentActivitySource(db),
-            new LyricsActivitySource(db),
-            new MusicVideoActivitySource(db),
-            new ArtworkActivitySource(db),
-            new ListeningActivitySource(db),
-            new SyncActivitySource(db),
-            new CurationActivitySource(db, dedup),
-            new PipelineActivitySource(db),
-            new FollowedArtistActivitySource(db),
+            new LibraryWriteActivitySource(),
+            new AcquisitionActivitySource(),
+            new EnrichmentActivitySource(),
+            new LyricsActivitySource(),
+            new MusicVideoActivitySource(),
+            new ArtworkActivitySource(),
+            new ListeningActivitySource(),
+            new SyncActivitySource(),
+            new CurationActivitySource(dedup),
+            new PipelineActivitySource(),
+            new FollowedArtistActivitySource(),
         ];
 
         var from = Now.AddDays(-30);

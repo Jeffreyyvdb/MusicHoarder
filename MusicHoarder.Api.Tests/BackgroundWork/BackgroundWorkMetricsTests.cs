@@ -37,6 +37,8 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
         services.AddScoped<ICurrentUserAccessor>(sp => sp.GetRequiredService<HttpContextCurrentUserAccessor>());
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(_database).Options;
         services.AddScoped(sp => new MusicHoarderDbContext(options, sp.GetRequiredService<ICurrentUserAccessor>()));
+        services.AddScoped<IDbContextFactory<MusicHoarderDbContext>>(sp =>
+            new ScopedMusicHoarderDbContextFactory(options, sp.GetRequiredService<ICurrentUserAccessor>()));
         foreach (var id in BackgroundJobIds.All)
             services.AddScoped<IBackgroundJobInsight>(sp => _insightsUnresolvable
                 ? throw new InvalidOperationException("no scope")
@@ -50,7 +52,7 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
     {
         public string Id => id;
 
-        public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct)
         {
             owner._readsAs.Add(user.UserId.ToString());
             if (owner._gate is { } gate)
@@ -424,9 +426,6 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
         Func<MusicHoarderDbContext, CancellationToken, Task<BackgroundJobSummaryDto>> run) : IBackgroundJobInsight
     {
         public string Id => id;
-
-        public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-            => throw new NotSupportedException("Expected isolated DbContext overload");
 
         public Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct)
             => run(db, ct);

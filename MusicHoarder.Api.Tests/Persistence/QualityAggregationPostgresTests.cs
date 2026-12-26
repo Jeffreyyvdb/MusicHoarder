@@ -179,7 +179,7 @@ public class QualityAggregationPostgresTests
             await using (var pgDb = user is null ? pg.NewContext() : pg.NewContextFor(user))
             {
                 var insight = new QualityGradingInsight(pgDb, effectiveOpts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
-                pgSummary = await insight.SummarizeAsync(CancellationToken.None);
+                pgSummary = await insight.SummarizeAsync(pgDb, CancellationToken.None);
                 pgDetail = await insight.DescribeAsync(CancellationToken.None);
             }
 
@@ -188,7 +188,7 @@ public class QualityAggregationPostgresTests
                 : new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(user)))
             {
                 var insight = new QualityGradingInsight(memDb, effectiveOpts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
-                memSummary = await insight.SummarizeAsync(CancellationToken.None);
+                memSummary = await insight.SummarizeAsync(memDb, CancellationToken.None);
                 memDetail = await insight.DescribeAsync(CancellationToken.None);
             }
 
@@ -288,7 +288,7 @@ public class QualityAggregationPostgresTests
         await using (var db = pg.NewContext(null, summaryTracker))
         {
             var insight = new QualityGradingInsight(db, opts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
-            var summary = await insight.SummarizeAsync(CancellationToken.None);
+            var summary = await insight.SummarizeAsync(db, CancellationToken.None);
             Assert.Equal(songCount - 2, summary.Headline.Value);
             Assert.Equal(songCount, summary.Headline.Of);
         }

@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Common;
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -237,13 +238,7 @@ public class WishlistService(
     {
         var gate = SourceFinalizeGates.GetOrAdd(sourceId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
-        return new Releaser(gate);
-    }
-
-    private sealed class Releaser(SemaphoreSlim gate) : IDisposable
-    {
-        private SemaphoreSlim? _gate = gate;
-        public void Dispose() => Interlocked.Exchange(ref _gate, null)?.Release();
+        return new SemaphoreRelease(gate);
     }
 
     private async Task<WishlistSyncResult> SyncSpotifySourceAsync(

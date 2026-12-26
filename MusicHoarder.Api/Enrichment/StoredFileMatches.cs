@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Enrichment.Providers;
@@ -39,7 +40,7 @@ internal static class StoredFileMatches
         var file = await StoragePathAsync(db, song, ct) ?? song.SourcePath;
         var gate = Gates[(uint)StringComparer.Ordinal.GetHashCode(file) % Gates.Length];
         await gate.WaitAsync(ct);
-        return new Gate(gate);
+        return new SemaphoreRelease(gate);
     }
 
     /// <summary>
@@ -156,15 +157,4 @@ internal static class StoredFileMatches
             SpotifyTrackLibraryMatcher.PartNumbers(title),
             TitleNormalizer.NormalizeArtistKey(ArtistCreditNormalizer.GetPrimaryArtist(artist)),
             TitleNormalizer.NormalizeArtistKey(album));
-
-    private sealed class Gate(SemaphoreSlim gate) : IDisposable
-    {
-        private int _released;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-                gate.Release();
-        }
-    }
 }

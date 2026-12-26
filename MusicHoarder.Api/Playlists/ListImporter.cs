@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Common;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -108,12 +109,7 @@ public sealed class ListImporter(
     {
         var gate = Imports.GetOrAdd(accountId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
-        return new Releaser(gate);
-    }
-
-    private sealed class Releaser(SemaphoreSlim gate) : IDisposable
-    {
-        public void Dispose() => gate.Release();
+        return new SemaphoreRelease(gate);
     }
 
     public async Task<QuotaRoom> RequestRoomAsync(CancellationToken ct) =>

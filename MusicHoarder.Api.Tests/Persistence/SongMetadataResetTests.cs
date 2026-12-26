@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Persistence;
@@ -170,7 +171,7 @@ public class SongMetadataResetTests
 
         song.CaptureOriginalMetadata();
 
-        song.ApplyEnrichmentMatch(new EnrichmentMatchData(
+        song.ApplyEnrichmentMatch(new EnrichmentProviderResult(
             Artist: "New Artist",
             AlbumArtist: "New AlbumArtist",
             Title: "New Title",
@@ -182,8 +183,8 @@ public class SongMetadataResetTests
             AcoustIdTrackId: "acid-abc",
             Isrc: "ISRC-NEW",
             MatchedBy: "AcoustID",
-            AdjustedScore: 0.95,
-            WarningsJson: "[]",
+            MatchConfidence: 0.95,
+            MatchWarnings: [],
             RecommendedStatus: EnrichmentStatus.Matched,
             Album: "New Album"));
 

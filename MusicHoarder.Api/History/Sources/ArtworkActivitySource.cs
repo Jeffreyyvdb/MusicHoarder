@@ -9,15 +9,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// <see cref="LibraryWriteEventKind.AlbumCoverWritten"/> rollups (they are real destination writes);
 /// this fills in the other half — the albums every provider drew a blank on.
 /// </summary>
-public sealed class ArtworkActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class ArtworkActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Artwork };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

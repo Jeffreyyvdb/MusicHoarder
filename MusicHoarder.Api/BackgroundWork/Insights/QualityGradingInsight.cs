@@ -556,9 +556,6 @@ public sealed class QualityGradingInsight(
         return new DetailData(summary, current, histogram, outdated, dailyByVerdict);
     }
 
-    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => SummarizeAsync(db, ct);
-
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
         => Summarize(await LoadSummaryAsync(context, ct));
 
