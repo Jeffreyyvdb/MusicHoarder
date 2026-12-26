@@ -512,7 +512,7 @@ public class SpotifyLibraryComparisonServiceTests
             .AddInterceptors(new RunOnceBeforeSave(() => sweep.SyncLikedSongsMatchesAsync()))
             .Options);
         await CreateService(exportDb, api).UpsertMatchesForTracksAsync(
-            [LikedAt("sp:track", "Artist", "Track", Day(30))], SpotifyLibraryComparisonService.SourcePlaylistExport);
+            [LikedAt("sp:track", "Artist", "Track", Day(30))], SpotifyLibraryComparisonService.SourcePlaylistExport, preloadedIndex: null);
 
         await using var fresh = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(databaseName, root).Options);
@@ -551,7 +551,7 @@ public class SpotifyLibraryComparisonServiceTests
 
         // The same track exported from a playlist carries the date it was added to that playlist.
         await service.UpsertMatchesForTracksAsync(
-            [LikedAt("sp:liked", "Artist", "Liked", Day(30))], SpotifyLibraryComparisonService.SourcePlaylistExport);
+            [LikedAt("sp:liked", "Artist", "Liked", Day(30))], SpotifyLibraryComparisonService.SourcePlaylistExport, preloadedIndex: null);
 
         var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary);
         Assert.Equal(["sp:liked"], page.Items.Select(i => i.SpotifyId));

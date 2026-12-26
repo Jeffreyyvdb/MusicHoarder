@@ -11,7 +11,6 @@ public class UserScrobbleSettings
 {
     public const string DefaultListenBrainzBaseUrl = "https://api.listenbrainz.org";
 
-    [Key]
     public int Id { get; set; }
 
     public Guid OwnerUserId { get; set; }

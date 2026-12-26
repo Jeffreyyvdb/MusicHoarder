@@ -8,7 +8,6 @@ namespace MusicHoarder.Api.Auth;
 /// </summary>
 public class MagicLinkToken
 {
-    [Key]
     public Guid Id { get; set; }
 
     public Guid UserId { get; set; }

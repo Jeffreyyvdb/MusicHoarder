@@ -11,7 +11,6 @@ namespace MusicHoarder.Api.Persistence;
 /// </summary>
 public class DirectoryPreference
 {
-    [Key]
     public int Id { get; set; }
 
     /// <summary>Owner of the folder view. Scopes the preference per-user via the tenancy filter.</summary>

@@ -10,7 +10,6 @@ namespace MusicHoarder.Api.Persistence;
 /// </summary>
 public class SongMetadataChange
 {
-    [Key]
     public int Id { get; set; }
 
     public int SongId { get; set; }

@@ -12,7 +12,6 @@ namespace MusicHoarder.Api.Persistence;
 /// </summary>
 public class LibraryWriteEvent
 {
-    [Key]
     public long Id { get; set; }
 
     /// <summary>

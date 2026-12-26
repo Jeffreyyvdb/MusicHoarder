@@ -916,17 +916,10 @@ public class PlaylistExportServiceTests
         Action? onLoadTrackIndex = null,
         Action<TrackIndex?>? onUpsertWithIndex = null) : ISpotifyLibraryComparisonService
     {
-        public Task<TrackIndex?> LoadTrackIndexAsync(CancellationToken ct = default)
+        public Task<TrackIndex> LoadTrackIndexAsync(CancellationToken ct = default)
         {
             onLoadTrackIndex?.Invoke();
             return inner.LoadTrackIndexAsync(ct);
-        }
-
-        public async Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(
-            IReadOnlyList<SpotifyTrackItem> tracks, string source, CancellationToken ct = default)
-        {
-            await onUpsertAsync(ct);
-            return await inner.UpsertMatchesForTracksAsync(tracks, source, ct);
         }
 
         public async Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(

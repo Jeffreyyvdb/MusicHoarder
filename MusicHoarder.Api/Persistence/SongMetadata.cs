@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
@@ -66,7 +65,6 @@ public class SongMetadata
     private const int MaxErrorLength = 1024;
     private const int MaxLyricsCharacters = 131_072;
 
-    [Key]
     public int Id { get; set; }
 
     /// <summary>

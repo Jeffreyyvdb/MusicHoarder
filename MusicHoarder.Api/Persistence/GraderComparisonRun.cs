@@ -41,7 +41,6 @@ public enum GraderRunSource
 /// </summary>
 public class GraderComparisonRun
 {
-    [Key]
     public long Id { get; set; }
 
     public GraderSubjectKind SubjectKind { get; set; }
@@ -142,7 +141,6 @@ public enum GraderTrialStratum
 /// <summary>One human label in the grader trial, for one subject on one dossier.</summary>
 public class GraderTrialLabel
 {
-    [Key]
     public int Id { get; set; }
 
     public GraderSubjectKind SubjectKind { get; set; }

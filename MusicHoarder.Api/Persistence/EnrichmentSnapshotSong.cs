@@ -9,7 +9,6 @@ namespace MusicHoarder.Api.Persistence;
 /// </summary>
 public class EnrichmentSnapshotSong
 {
-    [Key]
     public int Id { get; set; }
 
     public int SnapshotId { get; set; }

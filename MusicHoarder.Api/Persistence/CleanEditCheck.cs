@@ -41,7 +41,6 @@ public enum CleanEditVerdict
 /// </summary>
 public class CleanEditCheck
 {
-    [Key]
     public int Id { get; set; }
 
     public int SongId { get; set; }

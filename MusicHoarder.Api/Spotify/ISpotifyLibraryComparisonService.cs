@@ -13,16 +13,7 @@ public interface ISpotifyLibraryComparisonService
     /// <summary>
     /// Loads a reusable snapshot of the owner's library tracks for matching across multiple batches in one run.
     /// </summary>
-    Task<TrackIndex?> LoadTrackIndexAsync(CancellationToken ct = default) =>
-        Task.FromResult<TrackIndex?>(null);
-
-    /// <summary>
-    /// Computes matches for the given tracks, persists to <see cref="Persistence.SpotifyTrackLibraryMatches"/>, returns Spotify id → info.
-    /// </summary>
-    Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(
-        IReadOnlyList<SpotifyTrackItem> tracks,
-        string source,
-        CancellationToken ct = default);
+    Task<TrackIndex> LoadTrackIndexAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Computes matches for the given tracks using an optional preloaded <see cref="TrackIndex"/>, persists to
@@ -32,8 +23,7 @@ public interface ISpotifyLibraryComparisonService
         IReadOnlyList<SpotifyTrackItem> tracks,
         string source,
         TrackIndex? preloadedIndex,
-        CancellationToken ct = default) =>
-        UpsertMatchesForTracksAsync(tracks, source, ct);
+        CancellationToken ct = default);
 
     /// <summary>
     /// Fills <see cref="SpotifyTrackItem.LibraryMatch"/> from DB cache, computing and persisting only for missing Spotify ids.

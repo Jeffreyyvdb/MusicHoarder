@@ -318,7 +318,8 @@ public class SpotifyCallbackAuthorizationTests
     {
         public Task<SpotifyComparisonResponse> CompareAsync(int offset = 0, int limit = 50, ComparisonMatchStatus? matchStatus = null, CancellationToken ct = default) => throw exceptionFactory();
         public Task<SpotifyComparisonSummaryResponse> GetSummaryAsync(CancellationToken ct = default) => throw exceptionFactory();
-        public Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(IReadOnlyList<SpotifyTrackItem> tracks, string source, CancellationToken ct = default) => throw exceptionFactory();
+        public Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(IReadOnlyList<SpotifyTrackItem> tracks, string source, TrackIndex? preloadedIndex, CancellationToken ct = default) => throw exceptionFactory();
+        public Task<TrackIndex> LoadTrackIndexAsync(CancellationToken ct = default) => throw exceptionFactory();
         public Task<IReadOnlyList<SpotifyTrackItem>> AttachLibraryMatchesAsync(IReadOnlyList<SpotifyTrackItem> tracks, CancellationToken ct = default) => throw exceptionFactory();
         public Task SyncLikedSongsMatchesAsync(CancellationToken ct = default) => throw exceptionFactory();
     }

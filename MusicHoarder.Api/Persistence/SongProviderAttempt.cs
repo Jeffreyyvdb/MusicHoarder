@@ -1,5 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-
 namespace MusicHoarder.Api.Persistence;
 
 public enum EnrichmentProvider
@@ -24,7 +22,6 @@ public enum ProviderAttemptStatus
 
 public class SongProviderAttempt
 {
-    [Key]
     public int Id { get; set; }
 
     public int SongId { get; set; }

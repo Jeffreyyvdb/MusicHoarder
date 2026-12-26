@@ -25,7 +25,6 @@ public class ScrobbleOutboxItem
 {
     private const int MaxErrorLength = 512;
 
-    [Key]
     public long Id { get; set; }
 
     /// <summary>The listener whose credentials will deliver this scrobble.</summary>

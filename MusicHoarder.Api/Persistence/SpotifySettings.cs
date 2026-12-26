@@ -1,10 +1,7 @@
-using System.ComponentModel.DataAnnotations;
-
 namespace MusicHoarder.Api.Persistence;
 
 public class SpotifySettings
 {
-    [Key]
     public int Id { get; set; }
 
     /// <summary>
