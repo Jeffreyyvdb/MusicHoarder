@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAIN_CONTENT_SELECTOR,
   captureBannerDismissHandoff,
+  captureFilterRemovalHandoff,
   captureFocusHandoff,
   captureListRemovalHandoff,
   isFocusableTarget,
@@ -383,5 +384,217 @@ describe('captureBannerDismissHandoff', () => {
     const focused = await handoff.complete();
     expect(focused).toBeNull();
     expect(mainContent.focus).not.toHaveBeenCalled();
+  });
+});
+
+describe('captureFilterRemovalHandoff', () => {
+  it('moves focus to the next remaining chip when removing a middle chip', async () => {
+    const genreChip = fakeElement();
+    const decadeChip = fakeElement();
+    const formatChip = fakeElement();
+    const clearBtn = fakeElement();
+    const group = fakeContainer(new Set([genreChip, decadeChip, formatChip, clearBtn]));
+    const doc = installFakeDocument(decadeChip);
+
+    const chips = new Map<string, HTMLElement>([
+      ['genre', genreChip],
+      ['decade', decadeChip],
+      ['format', formatChip]
+    ]);
+    const handoff = captureFilterRemovalHandoff({
+      containers: group,
+      keys: ['genre', 'decade', 'format'],
+      removedKey: 'decade',
+      resolveChip: (key) => chips.get(key),
+      fallbacks: [() => clearBtn]
+    });
+
+    chips.delete('decade');
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBe(formatChip);
+    expect(formatChip.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(genreChip.focus).not.toHaveBeenCalled();
+    expect(clearBtn.focus).not.toHaveBeenCalled();
+  });
+
+  it('moves focus to the previous remaining chip when removing the last chip', async () => {
+    const genreChip = fakeElement();
+    const formatChip = fakeElement();
+    const clearBtn = fakeElement();
+    const group = fakeContainer(new Set([genreChip, formatChip, clearBtn]));
+    const doc = installFakeDocument(formatChip);
+
+    const chips = new Map<string, HTMLElement>([
+      ['genre', genreChip],
+      ['format', formatChip]
+    ]);
+    const handoff = captureFilterRemovalHandoff({
+      containers: group,
+      keys: ['genre', 'format'],
+      removedKey: 'format',
+      resolveChip: (key) => chips.get(key),
+      fallbacks: [() => clearBtn]
+    });
+
+    chips.delete('format');
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBe(genreChip);
+    expect(genreChip.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(clearBtn.focus).not.toHaveBeenCalled();
+  });
+
+  it('falls back from Clear to toolbar trigger to #mh-content when removing the only chip', async () => {
+    const onlyChip = fakeElement();
+    const clearBtn = fakeElement();
+    const sortTrigger = fakeElement();
+    const mainContent = fakeElement({ attrs: { tabindex: '-1' } });
+    const group = fakeContainer(new Set([onlyChip, clearBtn]));
+    const doc = installFakeDocument(onlyChip, fakeElement(), {
+      [MAIN_CONTENT_SELECTOR]: mainContent
+    });
+
+    // Case 1: Clear remains connected (e.g. another non-chip browse param like ?year= is active).
+    const handoffToClear = captureFilterRemovalHandoff({
+      containers: group,
+      keys: ['genre'],
+      removedKey: 'genre',
+      resolveChip: () => null,
+      fallbacks: [() => clearBtn, () => sortTrigger]
+    });
+    doc.activeElement = doc.body;
+    expect(await handoffToClear.complete()).toBe(clearBtn);
+    expect(clearBtn.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+
+    // Case 2: Clear unmounted, toolbar trigger stays connected.
+    (clearBtn as unknown as { isConnected: boolean }).isConnected = false;
+    doc.activeElement = onlyChip;
+    const handoffToTrigger = captureFilterRemovalHandoff({
+      containers: group,
+      keys: ['genre'],
+      removedKey: 'genre',
+      resolveChip: () => null,
+      fallbacks: [() => clearBtn, () => sortTrigger]
+    });
+    doc.activeElement = doc.body;
+    expect(await handoffToTrigger.complete()).toBe(sortTrigger);
+    expect(sortTrigger.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+
+    // Case 3: Both Clear and toolbar trigger unmounted -> falls back to #mh-content.
+    (sortTrigger as unknown as { isConnected: boolean }).isConnected = false;
+    doc.activeElement = onlyChip;
+    const handoffToMain = captureFilterRemovalHandoff({
+      containers: group,
+      keys: ['genre'],
+      removedKey: 'genre',
+      resolveChip: () => null,
+      fallbacks: [() => clearBtn, () => sortTrigger]
+    });
+    doc.activeElement = doc.body;
+    expect(await handoffToMain.complete()).toBe(mainContent);
+    expect(mainContent.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  });
+
+  it('handles full-strip Clear handoff with ordered fallbacks and #mh-content default', async () => {
+    const clearBtn = fakeElement();
+    const activePill = fakeElement();
+    const firstPill = fakeElement();
+    const mainContent = fakeElement({ attrs: { tabindex: '-1' } });
+    const container = fakeContainer(new Set([clearBtn]));
+    const doc = installFakeDocument(clearBtn, fakeElement(), {
+      [MAIN_CONTENT_SELECTOR]: mainContent
+    });
+
+    const handoff = captureFilterRemovalHandoff({
+      containers: container,
+      fallbacks: [() => activePill, () => firstPill]
+    });
+    doc.activeElement = doc.body;
+
+    expect(await handoff.complete()).toBe(activePill);
+    expect(activePill.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(firstPill.focus).not.toHaveBeenCalled();
+    expect(mainContent.focus).not.toHaveBeenCalled();
+
+    // When all explicit fallbacks are unavailable, falls back to #mh-content.
+    doc.activeElement = clearBtn;
+    const handoffMain = captureFilterRemovalHandoff({
+      containers: container,
+      fallbacks: [() => null]
+    });
+    doc.activeElement = doc.body;
+
+    expect(await handoffMain.complete()).toBe(mainContent);
+    expect(mainContent.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  });
+
+  it('waits for an async URL update before resolving candidates and aborts if focus moves away', async () => {
+    const clearBtn = fakeElement();
+    const firstChip = fakeElement();
+    const outsideInput = fakeElement();
+    const container = fakeContainer(new Set([clearBtn]));
+    const doc = installFakeDocument(clearBtn);
+
+    let resolveNav!: () => void;
+    const pendingNav = new Promise<void>((resolve) => {
+      resolveNav = resolve;
+    });
+    let unmounted = false;
+
+    const handoff = captureFilterRemovalHandoff({
+      containers: container,
+      fallbacks: [() => (unmounted ? firstChip : null)]
+    });
+    const completion = handoff.complete(pendingNav);
+    // Must not resolve candidates before the async navigation finishes.
+    expect(firstChip.focus).not.toHaveBeenCalled();
+
+    unmounted = true;
+    doc.activeElement = doc.body;
+    resolveNav();
+
+    expect(await completion).toBe(firstChip);
+    expect(firstChip.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+
+    // If the user tabs away while navigation is in flight, no focus call is made.
+    firstChip.focus.mockClear();
+    doc.activeElement = clearBtn;
+    let resolveNav2!: () => void;
+    const pendingNav2 = new Promise<void>((resolve) => {
+      resolveNav2 = resolve;
+    });
+    const handoff2 = captureFilterRemovalHandoff({
+      containers: container,
+      fallbacks: [() => firstChip]
+    });
+    const completion2 = handoff2.complete(pendingNav2);
+    doc.activeElement = outsideInput;
+    resolveNav2();
+
+    expect(await completion2).toBeNull();
+    expect(firstChip.focus).not.toHaveBeenCalled();
+  });
+
+  it('makes no focus call when focus was outside the filter strip at capture time', async () => {
+    const outsideBtn = fakeElement();
+    const chip = fakeElement();
+    const fallback = fakeElement();
+    const group = fakeContainer(new Set([chip]));
+    installFakeDocument(outsideBtn);
+
+    const handoff = captureFilterRemovalHandoff({
+      containers: group,
+      keys: ['genre'],
+      removedKey: 'genre',
+      resolveChip: () => null,
+      fallbacks: [() => fallback]
+    });
+
+    expect(handoff.hadFocus).toBe(false);
+    expect(await handoff.complete(Promise.resolve())).toBeNull();
+    expect(fallback.focus).not.toHaveBeenCalled();
   });
 });

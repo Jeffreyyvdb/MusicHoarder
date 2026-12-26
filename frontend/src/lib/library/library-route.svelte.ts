@@ -84,19 +84,19 @@ export function stripBrowseFilterParams(url: URL): void {
 }
 
 /** Clears `year`, `artist`, `genre`, `decade`, and `format` browse filter query parameters in place. */
-export function clearBrowseFilter(): void {
+export function clearBrowseFilter(): Promise<void> {
   const url = new URL(page.url.href);
   stripBrowseFilterParams(url);
-  void replaceUrl(url.pathname + url.search);
+  return replaceUrl(url.pathname + url.search);
 }
 
 /** Removes a single browse filter query parameter in place without discarding other active filters. */
-export function removeBrowseFilterParam(key: BrowseFilterKey): void {
+export function removeBrowseFilterParam(key: BrowseFilterKey): Promise<void> {
   const url = new URL(page.url.href);
   url.searchParams.delete(key);
   // It only seeds the search field on arrival; kept, it would overwrite what was typed since.
   url.searchParams.delete('q');
-  void replaceUrl(url.pathname + url.search);
+  return replaceUrl(url.pathname + url.search);
 }
 
 /** Keeps the shared songs store live and revalidated for the lifetime of a library route. */

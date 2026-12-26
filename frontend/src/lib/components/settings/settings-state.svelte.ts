@@ -1,7 +1,6 @@
 import {
   fetchProviderModules,
   fetchSettings,
-  type AccountView,
   type AppAlertCategory,
   type PasskeyView,
   type ProviderCategoryDto,
@@ -22,8 +21,6 @@ import { featuresStore } from '#lib/stores/features.svelte.ts';
 import { qualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
 
 export type AccountSectionCache = {
-  browserAccounts: AccountView[] | null;
-  accountsFailed: boolean;
   passkeys: PasskeyView[];
   passkeysLoaded: boolean;
   passkeysFailed: boolean;
@@ -101,8 +98,6 @@ export class SettingsState {
   // Per-section in-session caches. Populated and mutated only by each lazy section panel so
   // section-specific API modules stay out of the `/settings` shell bundle.
   account: AccountSectionCache = {
-    browserAccounts: null,
-    accountsFailed: false,
     passkeys: [],
     passkeysLoaded: false,
     passkeysFailed: false,

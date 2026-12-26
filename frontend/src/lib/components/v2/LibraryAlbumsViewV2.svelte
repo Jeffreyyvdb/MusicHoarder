@@ -125,7 +125,9 @@
       : ''
   );
 
-  function setBrowseParam(key: 'genre' | 'decade' | 'format', value: string | null) {
+  let sortFilterTriggerEl = $state<HTMLElement | null>(null);
+
+  function setBrowseParam(key: 'format' | 'genre' | 'decade', value: string | null) {
     const url = new URL(page.url.href);
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
@@ -134,7 +136,7 @@
 
   function clearAlbumFilters() {
     if (unreleased.only) unreleased.only = false;
-    if (browse) clearBrowseFilter();
+    if (browse) void clearBrowseFilter();
   }
 
   const matchingTracksHref = $derived.by(() => {
@@ -445,12 +447,19 @@
     >
       {#snippet actions()}
         {#if browse}
-          <Button variant="ghost" size="sm" href={matchingTracksHref} class="gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            href={matchingTracksHref}
+            title="Tracks"
+            class="gap-1.5"
+          >
             <ListMusic class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">Tracks</span>
+            <span class="max-sm:sr-only">Tracks</span>
           </Button>
         {/if}
         <LibraryAlbumsMenuV2
+          bind:triggerRef={sortFilterTriggerEl}
           {albumSort}
           onAlbumSortChange={(v) => (albumSort = v)}
           canFilterUnreleased={unreleased.canFilter}
@@ -471,7 +480,11 @@
     </PageToolbarV2>
 
     {#if browse}
-      <ActiveBrowseFiltersV2 {browse} class="px-4 pt-2 md:px-7" />
+      <ActiveBrowseFiltersV2
+        {browse}
+        focusFallbacks={[() => sortFilterTriggerEl]}
+        class="px-4 pt-2 md:px-7"
+      />
     {/if}
 
     <!-- px-3 / md:px-6: each tile carries a 4px focus-ring inset, so the art lands on the same
