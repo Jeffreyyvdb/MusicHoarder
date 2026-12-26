@@ -1,26 +1,3 @@
-<script lang="ts" module>
-  import { cn } from '#lib/utils.ts';
-  import { listAccounts, type AccountView } from '#lib/api-client.ts';
-
-  // Module scope, not component scope: the sheet and the menu mount this panel only while open,
-  // and the desktop top bar and a phone's tab roots each carry their own AccountButton. One fetch
-  // per page load serves all of them. The list only changes through a login, a switch or a
-  // logout, and each of those hard-reloads the page, which is what empties this cache.
-  let accounts = $state<AccountView[] | null>(null);
-  let accountsError = $state(false);
-  let accountsLoading = false;
-
-  function loadAccounts(): void {
-    if (accounts !== null || accountsLoading) return;
-    accountsLoading = true;
-    accountsError = false;
-    listAccounts()
-      .then((list) => (accounts = list))
-      .catch(() => (accountsError = true))
-      .finally(() => (accountsLoading = false));
-  }
-</script>
-
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
@@ -37,7 +14,6 @@
     Inbox,
     Loader2,
     LogOut,
-    Plus,
     Server,
     Settings,
     SlidersHorizontal,
@@ -50,7 +26,14 @@
     SegmentedControl,
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
+  import type { AccountView } from '#lib/api-client.ts';
   import { accountActions } from '#lib/auth/account-actions.svelte.ts';
+  import {
+    accountDisplayName,
+    accountSubtitle,
+    deviceAccounts,
+    startAddAccount
+  } from '#lib/auth/device-accounts.svelte.ts';
   import { isAdmin, roleLabel } from '#lib/auth/capabilities.ts';
   import { navGroupsFor } from '#lib/nav.ts';
   import { canChangeServer } from '#lib/native/shell.ts';
@@ -62,10 +45,12 @@
   import { storageSummary, watchedFolders, watchingLabel } from '#lib/storage-usage-meta.ts';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
+  import AccountSwitcherSection from '#lib/components/v2/AccountSwitcherSection.svelte';
   import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
   import { glassMode } from '#lib/glass/glass-mode.svelte.ts';
   import { looping } from '#lib/looping.svelte.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
+  import { cn } from '#lib/utils.ts';
 
   // The account panel: who you are, the other accounts this browser remembers, the
   // appearance override, the admin's storage and folder status, the version, and sign out. One
@@ -105,14 +90,16 @@
   // so opening this never sends a second /overview.
   $effect(() => {
     untrack(() => {
-      loadAccounts();
+      void deviceAccounts.ensureLoaded();
       if (admin) storageUsage.ensureLoaded();
     });
   });
 
   let lastAccountsStatus: 'loading' | 'error' | null = null;
   $effect(() => {
-    const status = accounts === null ? (accountsError ? 'error' : 'loading') : null;
+    if (presentation !== 'menu') return;
+    const status =
+      deviceAccounts.accounts === null ? (deviceAccounts.error ? 'error' : 'loading') : null;
     if (status === 'loading' && lastAccountsStatus !== 'loading') {
       liveAnnouncer.announce('Loading accounts…', {
         politeness: 'polite',
@@ -132,19 +119,8 @@
     await accountActions.switchAccountWithFeedback(account.userId);
   }
 
-  function addAccount() {
-    // A hard navigation: /login?switch parks this session, then the sign-in reloads the app.
-    location.assign('/login?switch');
-  }
-
   function signOut() {
-    // Sign-out without a parked account to fall back to is a soft navigation to /login, so the
-    // module cache would outlive the session; drop it only after the server confirms sign-out.
-    void accountActions.signOutWithFeedback(false, {
-      onBeforeNavigate: () => {
-        accounts = null;
-      }
-    });
+    void accountActions.signOutWithFeedback(false);
   }
 
   // The app shell asks for its server on first start; this takes the user back to that question.
@@ -180,10 +156,6 @@
     { value: 'dark', label: 'Dark' }
   ];
   const appearance = $derived<Appearance>(userPrefersMode.current ?? 'system');
-
-  function accountSubtitle(account: AccountView): string {
-    return isAdmin(account) ? account.email : `${account.email} · ${roleLabel(account.role)}`;
-  }
 
   // The hardware skin's design is Shu Ding's SPEC-01 (MIT); the menu credits it with a link.
   const SPEC01_URL = 'https://github.com/shuding/spec-01';
@@ -352,57 +324,7 @@
         </GroupedList.Section>
       {/if}
 
-      <GroupedList.Section header="Accounts on this device">
-        {#if accounts === null}
-          {#if accountsError}
-            <GroupedList.Row onclick={loadAccounts} label="Couldn’t load accounts">
-              {#snippet trailing()}
-                <span class="text-body text-primary">Try again</span>
-              {/snippet}
-            </GroupedList.Row>
-            <span class="sr-only" role="alert" aria-live="off">Couldn’t load accounts.</span>
-          {:else}
-            <GroupedList.Row role="status" aria-live="off" label="Loading accounts…">
-              {#snippet trailing()}
-                <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
-              {/snippet}
-            </GroupedList.Row>
-          {/if}
-        {:else}
-          {#each accounts as account (account.userId)}
-            {@const accountName = account.displayName?.trim() || account.email}
-            <GroupedList.Row
-              class="rr-block"
-              onclick={account.isActive ? undefined : () => handleSwitch(account)}
-              busy={!account.isActive && accountActions.busy}
-              label={accountName}
-              sublabel={accountSubtitle(account)}
-              aria-label={account.isActive ? undefined : `Switch to ${accountName}`}
-            >
-              {#snippet leading()}
-                {@render avatar(accountName, account.email, 'size-8 text-nav')}
-              {/snippet}
-              {#snippet trailing()}
-                {#if account.isActive}
-                  <Check class="text-primary size-5" strokeWidth={2.5} aria-hidden="true" />
-                  <span class="sr-only">Signed in</span>
-                {:else if accountActions.switchingTo === account.userId}
-                  <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
-                  <span class="sr-only">Switching…</span>
-                {/if}
-              {/snippet}
-            </GroupedList.Row>
-          {/each}
-        {/if}
-        <GroupedList.Row onclick={addAccount} busy={accountActions.busy}>
-          {#snippet leading()}
-            <span aria-hidden="true" class="bg-muted grid size-8 place-items-center rounded-full">
-              <Plus class="text-primary size-[18px]" strokeWidth={2.25} />
-            </span>
-          {/snippet}
-          <span class="text-body text-primary">Add account</span>
-        </GroupedList.Row>
-      </GroupedList.Section>
+      <AccountSwitcherSection announceStatus />
 
       <!-- A segmented control is a control, not a cell: it sits straight on the sheet under its
            header rather than boxed in a card of its own. -->
@@ -524,10 +446,14 @@
       <DropdownMenu.GroupHeading class="text-muted-foreground px-2 py-1 text-xs font-medium">
         Accounts on this device
       </DropdownMenu.GroupHeading>
-      {#if accounts === null}
-        {#if accountsError}
+      {#if deviceAccounts.accounts === null}
+        {#if deviceAccounts.error}
           <span class="sr-only" role="alert" aria-live="off">Couldn’t load accounts.</span>
-          <DropdownMenu.Item closeOnSelect={false} onSelect={loadAccounts} class="text-xs">
+          <DropdownMenu.Item
+            closeOnSelect={false}
+            onSelect={() => void deviceAccounts.retry()}
+            class="text-xs"
+          >
             Couldn’t load accounts — try again
           </DropdownMenu.Item>
         {:else}
@@ -540,8 +466,8 @@
           </div>
         {/if}
       {:else}
-        {#each accounts as account (account.userId)}
-          {@const accountName = account.displayName?.trim() || account.email}
+        {#each deviceAccounts.accounts as account (account.userId)}
+          {@const accountName = accountDisplayName(account)}
           <!-- closeOnSelect off: the spinner has to stay visible until the reload lands. -->
           <DropdownMenu.Item
             closeOnSelect={false}
@@ -568,7 +494,7 @@
           </DropdownMenu.Item>
         {/each}
       {/if}
-      <DropdownMenu.Item onSelect={addAccount} disabled={accountActions.busy}>
+      <DropdownMenu.Item onSelect={startAddAccount} disabled={accountActions.busy}>
         <UserPlus /> Add account
       </DropdownMenu.Item>
     </DropdownMenu.Group>
