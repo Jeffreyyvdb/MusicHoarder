@@ -141,9 +141,8 @@ public sealed class MusicBrainzAlbumIndexTests
     [Fact]
     public async Task CancelledCaller_DoesNotLeakInFlightEntryOrReplayStaleFault()
     {
-        // Default TCS runs continuations synchronously so SetException completes LoadAndCleanupAsync's
-        // finally block deterministically before the retry call below.
-        var firstGate = new TaskCompletionSource<IReadOnlyList<MusicBrainzRecording>?>();
+        var firstGate = new TaskCompletionSource<IReadOnlyList<MusicBrainzRecording>?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         var call = 0;
         var svc = new StubMbService
         {
@@ -168,7 +167,9 @@ public sealed class MusicBrainzAlbumIndexTests
 
         // The abandoned first fetch later faults with a rate limit; _inFlight must still be cleaned up
         // so the next caller retries cleanly rather than replaying the stale fault.
+        var siblingTask = index.GetRecordingsAsync("Artist", "Album");
         firstGate.SetException(new ProviderRateLimitedException(TimeSpan.FromSeconds(2)));
+        await Assert.ThrowsAsync<ProviderRateLimitedException>(() => siblingTask);
 
         var retry = await index.GetRecordingsAsync("Artist", "Album");
         Assert.Single(retry);

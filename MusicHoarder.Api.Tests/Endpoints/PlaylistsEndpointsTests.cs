@@ -944,7 +944,7 @@ public class PlaylistsEndpointsTests
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
             created.Id, CoverUploadRequest(nonImage, "notes.txt"), db, Scope(Admin), coverStore, default)));
 
-        var tooLarge = new byte[PlaylistsEndpoints.MaxCoverUploadBytes + 1];
+        var tooLarge = new byte[CoverUploadHelper.MaxCoverUploadBytes + 1];
         tooLarge[0] = 0xFF;
         tooLarge[1] = 0xD8;
         tooLarge[2] = 0xFF;

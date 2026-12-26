@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes")]
-partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes
+[Migration("20261226210121_AddLibraryFileMoveTime")]
+partial class _20261226210121_AddLibraryFileMoveTime
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -661,9 +661,6 @@ partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes
                 b.PrimitiveCollection<List<string>>("OwnerLeftPaths")
                     .HasColumnType("text[]");
 
-                b.Property<DateTime?>("PurgeConfirmedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
                 b.Property<DateTime?>("PurgedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -683,9 +680,6 @@ partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes
                     .HasColumnType("text");
 
                 b.HasKey("Id");
-
-                b.HasIndex("PurgedAtUtc")
-                    .HasFilter("\"PurgedAtUtc\" IS NOT NULL AND \"PurgeConfirmedAtUtc\" IS NULL");
 
                 b.HasIndex("Sha256")
                     .IsUnique();
@@ -1965,6 +1959,9 @@ partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
 
@@ -2370,6 +2367,9 @@ partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");
 
@@ -2572,6 +2572,15 @@ partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RenamedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")
@@ -2892,9 +2901,6 @@ partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes
                     .HasColumnType("character varying(32)");
 
                 b.HasKey("Id");
-
-                b.HasIndex("FilePath")
-                    .HasFilter("\"FilePath\" IS NOT NULL");
 
                 b.HasIndex("SongId")
                     .IsUnique();
@@ -3898,9 +3904,6 @@ partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes
 
                 b.HasIndex("DownloadedSourceId")
                     .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
-
-                b.HasIndex("DownloadedVideoFilePath")
-                    .HasFilter("\"DownloadedVideoFilePath\" IS NOT NULL");
 
                 b.HasIndex("SpotifyTrackId")
                     .HasFilter("\"SpotifyTrackId\" IS NOT NULL");

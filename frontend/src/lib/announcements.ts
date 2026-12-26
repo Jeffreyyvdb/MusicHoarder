@@ -1,7 +1,8 @@
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
-import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history.ts';
+import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history-empty-state.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
-import type { RepeatMode } from '#lib/stores/player.svelte.ts';
+import { formatSleepTimerRemaining } from '#lib/components/file-browser/now-playing/sleep-timer.ts';
+import type { RepeatMode, SleepTimerMode } from '#lib/stores/player.svelte.ts';
 
 /**
  * Concise, button-free announcement copy helpers shared across global banners,
@@ -30,6 +31,16 @@ export function repeatModeAnnouncement(mode: RepeatMode): string {
   if (mode === 'one') return 'Repeat one';
   if (mode === 'all') return 'Repeat all';
   return 'Repeat off';
+}
+
+export function sleepTimerAnnouncement(mode: SleepTimerMode, remainingSeconds: number): string {
+  if (mode === 'duration') {
+    return `Sleep timer: pausing in ${formatSleepTimerRemaining(remainingSeconds)}.`;
+  }
+  if (mode === 'end_of_track') {
+    return 'Sleep timer: pausing at end of track.';
+  }
+  return 'Sleep timer cancelled.';
 }
 
 function summarizeChatMessage(message: ChatMessage): string {
@@ -275,4 +286,45 @@ export function peoplePickerStatusAnnouncement(
   total: number
 ): string {
   return searchStatusAnnouncement({ query, shown, total, singular: 'person', plural: 'people' });
+}
+
+export type PairingCodeKind = 'pairing-qr' | 'quick-connect';
+
+export type PairingCountdownMilestone = 'ready' | 'one-minute' | 'thirty-seconds' | 'expired';
+
+function formatPairingValidityDuration(ttlSeconds: number): string {
+  const safeSeconds = Math.max(1, Math.round(ttlSeconds));
+  if (safeSeconds >= 60) {
+    const minutes = Math.round(safeSeconds / 60);
+    return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  }
+  return `${safeSeconds} ${safeSeconds === 1 ? 'second' : 'seconds'}`;
+}
+
+export function pairingCountdownAnnouncement(
+  kind: PairingCodeKind,
+  milestone: PairingCountdownMilestone,
+  ttlSeconds = 300
+): string {
+  const isQr = kind === 'pairing-qr';
+  switch (milestone) {
+    case 'ready': {
+      const duration = formatPairingValidityDuration(ttlSeconds);
+      return isQr
+        ? `Pairing QR code ready. Valid for ${duration}.`
+        : `6-digit Quick Connect code ready. Valid for ${duration}.`;
+    }
+    case 'one-minute':
+      return isQr
+        ? 'Pairing QR code expires in 1 minute.'
+        : 'Quick Connect code expires in 1 minute.';
+    case 'thirty-seconds':
+      return isQr
+        ? 'Pairing QR code expires in 30 seconds.'
+        : 'Quick Connect code expires in 30 seconds.';
+    case 'expired':
+      return isQr
+        ? 'This pairing QR code has expired. Generate a new one.'
+        : 'This 6-digit code has expired. Request a fresh code to try again.';
+  }
 }

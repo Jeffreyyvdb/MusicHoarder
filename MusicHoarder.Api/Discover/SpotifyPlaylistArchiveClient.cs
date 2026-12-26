@@ -40,7 +40,10 @@ public sealed class SpotifyPlaylistArchiveClient(
     /// Index (in <see cref="Sources"/>) of the newest source that could not be read this time, or -1. A
     /// playlist an older source supplied may have a fresher copy there, so its tracklist is not trusted.
     /// </param>
-    private sealed record CatalogEntry(IReadOnlyDictionary<string, ArchivedPlaylist>? Playlists, int NewestFailedSource);
+    private sealed record CatalogEntry(
+        IReadOnlyDictionary<string, ArchivedPlaylist>? Playlists,
+        ArchiveFormat.CatalogIndex? Index,
+        int NewestFailedSource);
 
     private abstract record SourceRead
     {
@@ -53,8 +56,8 @@ public sealed class SpotifyPlaylistArchiveClient(
 
     public async Task<IReadOnlyList<ArchivedPlaylist>?> BrowseAsync(string? search, int limit, CancellationToken ct)
     {
-        var catalog = (await LoadCatalogAsync(ct)).Playlists;
-        return catalog is null ? null : ArchiveFormat.Search(catalog.Values, search, limit);
+        var index = (await LoadCatalogAsync(ct)).Index;
+        return index?.Search(search, limit);
     }
 
     public async Task<ArchivedPlaylist?> FindAsync(string playlistId, CancellationToken ct)
@@ -244,9 +247,16 @@ public sealed class SpotifyPlaylistArchiveClient(
             }
         }
 
-        var entry = parsed.Count == 0 && newestFailed >= 0
-            ? new CatalogEntry(null, newestFailed)
-            : new CatalogEntry(ArchiveFormat.Merge(parsed), newestFailed);
+        CatalogEntry entry;
+        if (parsed.Count == 0 && newestFailed >= 0)
+        {
+            entry = new CatalogEntry(null, null, newestFailed);
+        }
+        else
+        {
+            var merged = ArchiveFormat.Merge(parsed);
+            entry = new CatalogEntry(merged, ArchiveFormat.CatalogIndex.Build(merged.Values), newestFailed);
+        }
         cache.Set(CatalogKey, entry, newestFailed >= 0 ? FailureRetryAfter : CacheTtl());
         return entry;
     }

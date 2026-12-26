@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261226170221_AddUnusedFilesPurgeConfirmationAndIndexes : Migration
+public partial class _20261226215230_AddUnusedFilesPurgeConfirmationAndIndexes : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
