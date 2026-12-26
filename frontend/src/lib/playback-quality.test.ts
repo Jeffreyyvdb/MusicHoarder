@@ -17,20 +17,11 @@ import PlaybackSection from '#lib/components/settings/PlaybackSection.svelte';
 import StreamingQualitySection from '#lib/components/settings/StreamingQualitySection.svelte';
 import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
-
-class MemoryStorage {
-  values = new Map<string, string>();
-  getItem(key: string) {
-    return this.values.get(key) ?? null;
-  }
-  setItem(key: string, value: string) {
-    this.values.set(key, value);
-  }
-}
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 describe('playback-quality helpers', () => {
   it('round-trips valid preferences and ignores invalid stored values', () => {
-    const storage = new MemoryStorage() as unknown as Storage;
+    const storage = memoryStorage() as unknown as Storage;
     expect(readPlaybackQualityPrefs(storage)).toEqual(DEFAULT_PLAYBACK_QUALITY_PREFS);
 
     writePlaybackQualityPrefs(storage, {

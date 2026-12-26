@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { SharePayload, ShareTrack } from '#lib/share-client.ts';
 import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 const mediaState = vi.hoisted(() => ({
   wide: true,
@@ -104,22 +105,6 @@ function findButtonByAriaLabel(html: string, label: string): string | null {
   return buttons.find((btn) => btn.includes(`aria-label="${label}"`)) ?? null;
 }
 
-function createMemoryStorage() {
-  const store = new Map<string, string>();
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value);
-    },
-    removeItem: (key: string) => {
-      store.delete(key);
-    },
-    clear: () => {
-      store.clear();
-    }
-  };
-}
-
 describe('public share header background video toggle', () => {
   beforeEach(() => {
     mediaState.wide = true;
@@ -150,7 +135,7 @@ describe('public share header background video toggle', () => {
   });
 
   it('keeps the toggle mounted with aria-pressed="false" after hiding the video and persists mh:video-backdrop', () => {
-    const storage = createMemoryStorage();
+    const storage = memoryStorage();
     vi.stubGlobal('window', { localStorage: storage });
 
     videoBackdropPrefs.setEnabled(false);

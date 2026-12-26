@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 
 const goto = vi.fn(async (_url: string | URL, _opts?: Record<string, unknown>) => {});
 vi.mock('$app/navigation', () => ({ goto }));
@@ -22,20 +23,6 @@ function tab(id: string): NavTab {
 
 const admin = { id: 'admin-1', role: 'Admin' as const, isAdmin: true };
 const member = { id: 'member-1', role: 'Member' as const, isAdmin: false, capabilities: [] };
-
-function memoryStorage(): Storage {
-  const data = new Map<string, string>();
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (k) => data.get(k) ?? null,
-    key: (i) => [...data.keys()][i] ?? null,
-    removeItem: (k) => void data.delete(k),
-    setItem: (k, v) => void data.set(k, String(v))
-  };
-}
 
 let storage: Storage;
 let here: string;

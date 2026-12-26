@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { memoryStorage } from '#lib/testing/memory-storage.ts';
 import {
   DEVICE_ID_KEY,
   claimTabDeviceId,
@@ -9,16 +10,6 @@ import {
   readOrCreateId,
   type ChannelLike
 } from './device';
-
-class MemoryStorage {
-  data = new Map<string, string>();
-  getItem(key: string) {
-    return this.data.get(key) ?? null;
-  }
-  setItem(key: string, value: string) {
-    this.data.set(key, value);
-  }
-}
 
 const throwingStorage = {
   getItem(): string | null {
@@ -40,7 +31,7 @@ describe('device ids', () => {
   });
 
   it('keeps a stored id and stores a new one', () => {
-    const storage = new MemoryStorage();
+    const storage = memoryStorage();
     const first = readOrCreateId(storage, 'k', () => 'created-0001');
     expect(first).toBe('created-0001');
     expect(storage.getItem('k')).toBe('created-0001');
@@ -48,7 +39,7 @@ describe('device ids', () => {
   });
 
   it('replaces a stored value that is not an id', () => {
-    const storage = new MemoryStorage();
+    const storage = memoryStorage();
     storage.setItem('k', 'nope');
     expect(readOrCreateId(storage, 'k', () => 'created-0003')).toBe('created-0003');
   });
@@ -108,7 +99,7 @@ describe('claimTabDeviceId', () => {
   it('draws a new id when a duplicated tab finds its id taken', async () => {
     const bus = new Bus();
     const timers = manualTimers();
-    const originalStorage = new MemoryStorage();
+    const originalStorage = memoryStorage();
     originalStorage.setItem(DEVICE_ID_KEY, 'tab-a-0001');
     const original = claimTabDeviceId({
       storage: originalStorage,
@@ -120,7 +111,7 @@ describe('claimTabDeviceId', () => {
     await original.ready;
 
     // Duplicating a tab copies its sessionStorage, id included.
-    const copyStorage = new MemoryStorage();
+    const copyStorage = memoryStorage();
     copyStorage.setItem(DEVICE_ID_KEY, 'tab-a-0001');
     const copy = claimTabDeviceId({
       storage: copyStorage,
@@ -141,7 +132,7 @@ describe('claimTabDeviceId', () => {
   it('stops answering once disposed', async () => {
     const bus = new Bus();
     const timers = manualTimers();
-    const storage = new MemoryStorage();
+    const storage = memoryStorage();
     storage.setItem(DEVICE_ID_KEY, 'tab-b-0001');
     const first = claimTabDeviceId({
       storage,
@@ -166,8 +157,8 @@ describe('claimTabDeviceId', () => {
   it('a second window of the installed app draws its own id, and the first keeps its own', async () => {
     const bus = new Bus();
     const timers = manualTimers();
-    const appStorage = new MemoryStorage();
-    const open = async (storage: MemoryStorage) => {
+    const appStorage = memoryStorage();
+    const open = async (storage: ReturnType<typeof memoryStorage>) => {
       const tab = claimTabDeviceId({
         storage,
         appStorage,
@@ -179,9 +170,9 @@ describe('claimTabDeviceId', () => {
       await tab.ready;
       return tab;
     };
-    const firstStorage = new MemoryStorage();
+    const firstStorage = memoryStorage();
     const first = await open(firstStorage);
-    const second = await open(new MemoryStorage());
+    const second = await open(memoryStorage());
     expect(second.deviceId).not.toBe(first.deviceId);
 
     first.dispose();
@@ -190,7 +181,7 @@ describe('claimTabDeviceId', () => {
   });
 
   it('settles at once without a channel', async () => {
-    const storage = new MemoryStorage();
+    const storage = memoryStorage();
     storage.setItem(DEVICE_ID_KEY, 'tab-c-0001');
     const tab = claimTabDeviceId({ storage, channel: null, create });
     await expect(tab.ready).resolves.toBe('tab-c-0001');
