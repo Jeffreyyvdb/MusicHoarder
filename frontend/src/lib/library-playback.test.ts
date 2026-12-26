@@ -10,6 +10,8 @@ import {
 import { shuffleScopes } from '#lib/shuffle-prefs.ts';
 import { album, artist, playlist, song } from '#lib/testing/library-fixtures.ts';
 
+const UNREAD = { isSynced: false, hasLocal: false, lastPlayedAtMs: 0, addedAtMs: 0 } as const;
+
 function contextFor(
   songs: ApiSong[],
   opts?: { likedAtOf?: LibraryPlaybackContext['likedAtOf'] }
@@ -123,10 +125,7 @@ describe('library-playback', () => {
       subtitle: 'Playlist · You',
       href: '/playlists/42',
       playlist: pl,
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: [pl.name]
     };
 
@@ -151,10 +150,8 @@ describe('library-playback', () => {
       subtitle: 'Playlist · Synced · 1 song',
       href: '/tracks?f=spotify-liked',
       trackCount: 1,
+      ...UNREAD,
       isSynced: true,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
       searchTerms: ['Spotify Liked']
     };
 
@@ -186,10 +183,7 @@ describe('library-playback', () => {
       subtitle: `Album · ${alb.artist}`,
       href: `/library?album=${encodeURIComponent(alb.key)}`,
       album: alb,
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: [alb.title, alb.artist]
     };
 
@@ -215,10 +209,7 @@ describe('library-playback', () => {
       subtitle: 'Artist · 1 album',
       href: '/library?artist=Daft%20Punk',
       artist: artist({ key: 'Daft Punk', label: 'Daft Punk', trackCount: 3 }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Daft Punk']
     };
 
@@ -241,10 +232,7 @@ describe('library-playback', () => {
       subtitle: 'Artist · 1 album',
       href: '/library?artist=Julian%20Casablancas',
       artist: artist({ key: 'Julian Casablancas', label: 'Julian Casablancas', trackCount: 1 }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Julian Casablancas']
     };
     const featuredResolved = resolveLibraryPlayback(featuredItem, ctx);
@@ -280,10 +268,7 @@ describe('library-playback', () => {
       subtitle: 'Playlist · You',
       href: '/playlists/7',
       playlist: playlist({ id: 7, name: 'Empty Mix', songIds: [999] }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Empty Mix']
     };
     const emptySpotify: LibraryCollectionItem = {
@@ -293,10 +278,8 @@ describe('library-playback', () => {
       subtitle: 'Playlist · Synced · 0 songs',
       href: '/tracks?f=spotify-liked',
       trackCount: 0,
+      ...UNREAD,
       isSynced: true,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
       searchTerms: ['Spotify Liked']
     };
     const emptyAlbum: LibraryCollectionItem = {
@@ -306,10 +289,7 @@ describe('library-playback', () => {
       subtitle: 'Album · Nobody',
       href: '/library?album=empty',
       album: album({ key: 'empty', title: 'Empty Album', artist: 'Nobody', songs: [] }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Empty Album']
     };
     const emptyArtist: LibraryCollectionItem = {
@@ -319,10 +299,7 @@ describe('library-playback', () => {
       subtitle: 'Artist · 0 albums',
       href: '/library?artist=Nobody',
       artist: artist({ key: 'Nobody', label: 'Nobody', trackCount: 0, albumCount: 0 }),
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Nobody']
     };
 
@@ -350,10 +327,7 @@ describe('library-playback', () => {
       href: '/tracks?f=downloaded',
       trackCount: 2,
       songIds: [2, 1],
-      isSynced: false,
-      hasLocal: false,
-      lastPlayedAtMs: 0,
-      addedAtMs: 0,
+      ...UNREAD,
       searchTerms: ['Downloaded Songs']
     };
     const ctx = {

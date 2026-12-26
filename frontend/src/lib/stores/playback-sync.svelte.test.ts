@@ -9,6 +9,7 @@ import {
   QUEUE,
   USER,
   phoneDevice,
+  phoneSends,
   remoteSession,
   resetPlaybackSyncVersion,
   row,
@@ -470,13 +471,7 @@ describe('a track streamed from the catalog', () => {
       remoteSession({ songId: 1, queueIndex: 0, activeDeviceId: ME, isPlaying: true })
     );
 
-    api.handlers!.onCommand({
-      commandId: 'c-next',
-      command: 'next',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-next', 'next'));
     await flush(30_000);
 
     expect(audio!.src).toBe('/api/mh/api/catalog/full/101');
@@ -542,13 +537,7 @@ describe('a pick still in its pre-flight', () => {
 
   it('never starts once the phone that sent Next took the session back', async () => {
     const { release } = await holdingWithSlowPreflight();
-    api.handlers!.onCommand({
-      commandId: 'c-next',
-      command: 'next',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-next', 'next'));
     await flush(100); // acknowledged; song 1 plays on while song 2's pre-flight is out
 
     // "This device" on the phone.
@@ -565,13 +554,7 @@ describe('a pick still in its pre-flight', () => {
   it('a Pause from the phone holds, and its Resume plays the song that was coming next', async () => {
     const { release } = await holdingWithSlowPreflight();
     audio!.end();
-    api.handlers!.onCommand({
-      commandId: 'c-pause',
-      command: 'pause',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-pause', 'pause'));
     await flush(100);
     // The acknowledgement says what is here: song 2, paused at its start — not about to play, and
     // not song 1 at its end, which a Resume would replay from the top.
@@ -590,13 +573,7 @@ describe('a pick still in its pre-flight', () => {
 
     // The phone, showing song 2 paused at 0:00, sends Resume: song 2 plays here, as it would on
     // Android in the same spot — and that is its listen.
-    api.handlers!.onCommand({
-      commandId: 'c-resume',
-      command: 'resume',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-resume', 'resume'));
     await flush(100);
     expect(audio!.play).toHaveBeenCalledTimes(2);
     expect(audio!.src).toBe('/api/mh/songs/2/stream');
@@ -688,13 +665,7 @@ describe('commands addressed to this device', () => {
 
   it('pause and seek act here and are acknowledged', async () => {
     await holding();
-    api.handlers!.onCommand({
-      commandId: 'c-pause',
-      command: 'pause',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-pause', 'pause'));
     expect(audio!.paused).toBe(true);
     await flush(100);
     expect(reports().at(-1)).toMatchObject({
@@ -703,13 +674,7 @@ describe('commands addressed to this device', () => {
       isPlaying: false
     });
 
-    api.handlers!.onCommand({
-      commandId: 'c-seek',
-      command: 'seek',
-      positionMs: 90_000,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-seek', 'seek', 90_000));
     expect(audio!.currentTime).toBe(90);
     await flush(100);
     expect(reports().at(-1)).toMatchObject({ inResponseTo: 'c-seek', positionMs: 90_000 });
@@ -719,13 +684,7 @@ describe('commands addressed to this device', () => {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({ session: remoteSession(), devices: [phoneDevice] });
 
-    api.handlers!.onCommand({
-      commandId: 'c-transfer',
-      command: 'transfer',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-transfer', 'transfer'));
     // Synchronously: the session's song, at its second, asked to play.
     expect(audio!.src).toBe('/api/mh/songs/2/stream');
     expect(audio!.currentTime).toBe(30);
@@ -753,13 +712,7 @@ describe('commands addressed to this device', () => {
     initPlayer(); // the element exists before the command arrives
     audio!.hold = true; // its stream takes a moment to buffer
 
-    api.handlers!.onCommand({
-      commandId: 'c-transfer',
-      command: 'transfer',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-transfer', 'transfer'));
     // The phone's heartbeat lands meanwhile, still naming the phone.
     api.handlers!.onSession(remoteSession({ isPlaying: true, positionMs: 50_000 }));
     expect(audio!.paused).toBe(false);
@@ -777,13 +730,7 @@ describe('commands addressed to this device', () => {
     initPlayer(); // the element exists before the command arrives
     audio!.playResult = 'blocked';
 
-    api.handlers!.onCommand({
-      commandId: 'c-transfer',
-      command: 'transfer',
-      positionMs: null,
-      fromDeviceId: PHONE,
-      fromDeviceName: 'Safari on iPhone'
-    });
+    api.handlers!.onCommand(phoneSends('c-transfer', 'transfer'));
     await flush(100);
 
     expect(reports().filter((r) => r.claim)).toHaveLength(0);

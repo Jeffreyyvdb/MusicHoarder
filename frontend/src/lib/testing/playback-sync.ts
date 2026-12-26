@@ -135,3 +135,17 @@ export const phoneDevice = {
   online: true,
   isActive: true
 };
+
+export function phoneSends(
+  commandId: string,
+  command: 'pause' | 'resume' | 'next' | 'previous' | 'seek' | 'transfer',
+  positionMs: number | null = null
+) {
+  return {
+    commandId,
+    command,
+    positionMs,
+    fromDeviceId: PHONE,
+    fromDeviceName: 'Safari on iPhone'
+  };
+}

@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canRequestMusic } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
+import { ADMIN, DEMO, MEMBER, REQUESTER } from '#lib/testing/test-page.ts';
 import { visibleSections } from '#lib/components/settings/sections.ts';
 import { emptyLibraryState, emptyListeningState } from '#lib/library/empty-library-actions.ts';
 import { overviewFilterEmptyState } from '#lib/library/overview-filters.ts';
@@ -11,10 +12,6 @@ import { parseSnapshotQueue } from '#lib/player-snapshot.ts';
 
 type Account = Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'>;
 
-const ADMIN: Account = { role: 'Admin', isAdmin: true, capabilities: ['DownloadMusic'] };
-const REQUESTER: Account = { role: 'Member', isAdmin: false, capabilities: ['DownloadMusic'] };
-const MEMBER: Account = { role: 'Member', isAdmin: false, capabilities: [] };
-const DEMO: Account = { role: 'Demo', isAdmin: false, capabilities: [] };
 const ACCOUNTS: [string, Account][] = [
   ['an admin', ADMIN],
   ['a member who may request music', REQUESTER],

@@ -6,34 +6,11 @@ import {
   type EmptyLibraryAudience,
   type EmptyLibrarySurface
 } from './empty-library-actions.ts';
+import { ADMIN, DEMO, MEMBER, REQUESTER } from '#lib/testing/test-page.ts';
 
 const LIBRARY_SURFACES: EmptyLibrarySurface[] = ['overview', 'tracks', 'albums', 'artists'];
 const MANAGE_SURFACES: EmptyLibrarySurface[] = ['stats', 'directories'];
 const ALL_SURFACES: EmptyLibrarySurface[] = [...LIBRARY_SURFACES, ...MANAGE_SURFACES];
-
-const ADMIN: EmptyLibraryAudience = {
-  role: 'Admin',
-  isAdmin: true,
-  capabilities: ['DownloadMusic']
-};
-
-const REQUESTER: EmptyLibraryAudience = {
-  role: 'Member',
-  isAdmin: false,
-  capabilities: ['DownloadMusic']
-};
-
-const MEMBER: EmptyLibraryAudience = {
-  role: 'Member',
-  isAdmin: false,
-  capabilities: []
-};
-
-const DEMO: EmptyLibraryAudience = {
-  role: 'Demo',
-  isAdmin: false,
-  capabilities: []
-};
 
 const ALL_USERS = [ADMIN, REQUESTER, MEMBER, DEMO];
 

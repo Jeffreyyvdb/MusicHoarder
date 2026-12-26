@@ -5,23 +5,19 @@ import type { DirectoryMatchNode } from '#lib/api-client.ts';
 import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
 
+const midnightDrive = {
+  id: 42,
+  title: 'Midnight Drive',
+  artist: 'The Neon Echoes',
+  album: 'Night Tapes',
+  coverUrl: null
+};
+
 const mockState = {
   isMobile: false,
   deviceLine: null as string | null,
   isRemote: false,
-  currentSong: {
-    id: 42,
-    title: 'Midnight Drive',
-    artist: 'The Neon Echoes',
-    album: 'Night Tapes',
-    coverUrl: null
-  } as {
-    id: number;
-    title: string;
-    artist: string;
-    album?: string;
-    coverUrl?: string | null;
-  } | null,
+  currentSong: midnightDrive as typeof midnightDrive | null,
   currentTime: 65,
   duration: 210,
   previewSong: null as { id: number; streamUrl: string } | null,
@@ -197,13 +193,7 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.isMiniPlayerDismissed = false;
     mockState.isCurrentSongLiked = false;
     mockSongsById.clear();
-    mockState.currentSong = {
-      id: 42,
-      title: 'Midnight Drive',
-      artist: 'The Neon Echoes',
-      album: 'Night Tapes',
-      coverUrl: null
-    };
+    mockState.currentSong = midnightDrive;
   });
 
   it('desktop opener starts its accessible name with the visible song title, uses phrasing spans inside button, and includes the open action', () => {
@@ -286,13 +276,7 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.currentSong = null;
     expect(render(MiniPlayer).body).not.toContain('data-mh-mini-restore');
 
-    mockState.currentSong = {
-      id: 42,
-      title: 'Midnight Drive',
-      artist: 'The Neon Echoes',
-      album: 'Night Tapes',
-      coverUrl: null
-    };
+    mockState.currentSong = midnightDrive;
     mockState.isPanelMounted = true;
     expect(render(MiniPlayer).body).not.toContain('data-mh-mini-restore');
   });
@@ -395,13 +379,7 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     mockState.isMobile = false;
     mockState.isPanelMounted = false;
     mockState.isMiniPlayerDismissed = false;
-    mockState.currentSong = {
-      id: 42,
-      title: 'Midnight Drive',
-      artist: 'The Neon Echoes',
-      album: 'Night Tapes',
-      coverUrl: null
-    };
+    mockState.currentSong = midnightDrive;
     mockSongsById.clear();
     mockSongsById.set(42, { id: 42 });
 
