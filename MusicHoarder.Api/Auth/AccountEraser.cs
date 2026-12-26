@@ -4,6 +4,7 @@ using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
 using MusicHoarder.Api.Playlists;
+using MusicHoarder.Api.Subsonic;
 
 namespace MusicHoarder.Api.Auth;
 
@@ -61,6 +62,7 @@ public sealed class AccountEraser(
         Delete<PairingToken>(u => x => x.UserId == u.Id),
         Delete<QuickConnectRequest>(u => x => x.ApprovedByUserId == u.Id),
         Delete<WebAuthnCredential>(u => x => x.UserId == u.Id),
+        Delete<SubsonicAppToken>(u => x => x.UserId == u.Id),
         Delete<Invite>(u => x =>
             x.EmailNormalized == u.EmailNormalized || x.ConsumedByUserId == u.Id || x.CreatedByUserId == u.Id),
         Delete<WebPushSubscription>(u => x => x.UserId == u.Id),

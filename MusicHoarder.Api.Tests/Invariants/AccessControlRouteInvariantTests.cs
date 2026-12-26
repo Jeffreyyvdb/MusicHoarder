@@ -58,6 +58,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/auth/quick-connect/approve",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
             "POST /api/auth/setup", "GET /api/auth/setup-status", "POST /api/auth/switch",
+            "GET /api/auth/subsonic-token", "POST /api/auth/subsonic-token", "DELETE /api/auth/subsonic-token",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "GET /api/auth/webauthn/credentials", "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "GET /api/auth/webauthn/credentials/signal", "POST /api/auth/webauthn/register/begin",
@@ -70,6 +71,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/share/{token}/visit",
             "POST /api/sync/check", "POST /api/sync/like", "POST /api/sync/upload",
             "GET /api/version", "GET /api/version/latest",
+            "GET /rest/{method}", "POST /rest/{method}",
         ],
         [Guard.Demo] =
         [
@@ -91,6 +93,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/auth/quick-connect/approve",
             "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/request-link", "POST /api/auth/switch",
+            "POST /api/auth/subsonic-token", "DELETE /api/auth/subsonic-token",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "POST /api/auth/webauthn/register/begin", "POST /api/auth/webauthn/register/complete",
@@ -269,6 +272,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/share/{token}/visit",
             "POST /api/sync/check", "POST /api/sync/like", "POST /api/sync/upload",
             "GET /api/version", "GET /api/version/latest",
+            "GET /rest/{method}", "POST /rest/{method}",
         ];
         var serving = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var label in Intended[Guard.Anonymous])
