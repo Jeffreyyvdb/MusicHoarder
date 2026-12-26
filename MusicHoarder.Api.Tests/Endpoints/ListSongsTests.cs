@@ -1,9 +1,9 @@
 using System.Collections;
-using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -206,13 +206,6 @@ public class ListSongsTests
         var value = result.GetType().GetProperty("Value")!.GetValue(result)!;
         var songs = (IEnumerable)value.GetType().GetProperty("Songs")!.GetValue(value)!;
         return songs.Cast<object>().Single();
-    }
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T)prop.GetValue(obj)!;
     }
 
     private static SongMetadata NewSong(string sourcePath) =>

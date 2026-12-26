@@ -27,6 +27,20 @@ internal static class TestChat
             Microsoft.Extensions.Options.Options.Create(new FrontendOptions { PublicBaseUrl = PublicBaseUrl }),
             time ?? TimeProvider.System);
 
+    /// <summary>A direct conversation between the owner and <paramref name="peer"/>.</summary>
+    public static ChatConversation Conversation(Guid id, Guid peer, DateTime createdAt, DateTime? lastMessageAt = null) => new()
+    {
+        Id = id,
+        DirectKey = ChatConversation.DirectKeyFor(TestUsers.OwnerId, peer),
+        CreatedAtUtc = createdAt,
+        LastMessageAtUtc = lastMessageAt ?? createdAt,
+        Participants =
+        [
+            new ChatParticipant { UserId = TestUsers.OwnerId, JoinedAtUtc = createdAt },
+            new ChatParticipant { UserId = peer, JoinedAtUtc = createdAt },
+        ],
+    };
+
     public static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))

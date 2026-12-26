@@ -13,6 +13,7 @@ using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Audio;
 using MusicHoarder.Api.Tests.Chat;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -1420,16 +1421,6 @@ public class SharesEndpointsTests
 
     private static List<object> Tracks(object payload) =>
         ((IEnumerable)GetProperty<object>(payload, "Tracks")).Cast<object>().ToList();
-
-    private static object Value(IResult result)
-        => result.GetType().GetProperty("Value")!.GetValue(result)!;
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T)prop.GetValue(obj)!;
-    }
 
     private sealed class CountingCoverResolver(ResolvedCover? cover) : ICoverArtResolver
     {

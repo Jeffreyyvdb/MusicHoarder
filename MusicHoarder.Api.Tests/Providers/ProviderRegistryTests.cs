@@ -22,6 +22,8 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Settings.Instance;
+using MusicHoarder.Api.Tests.Persistence;
+using System.Reflection;
 
 namespace MusicHoarder.Api.Tests.Providers;
 
@@ -151,7 +153,7 @@ public class ProviderRegistryTests
 
         var registry = CreateRegistry(dbName, descriptors);
         var runtimeSettings = new RuntimeSettingsService(
-            new DbNameScopeFactory(dbName),
+            new PerScopeInMemoryDbFactory(dbName),
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
@@ -391,59 +393,12 @@ public class ProviderRegistryTests
         }
 
         // All canonical module IDs are registered and unique.
-        var ids = states.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(states.Count, ids.Count);
-
-        string[] expectedIds =
-        [
-            ProviderModuleIds.EnrichmentAcoustId,
-            ProviderModuleIds.EnrichmentMusicBrainz,
-            ProviderModuleIds.EnrichmentSpotify,
-            ProviderModuleIds.EnrichmentDeezer,
-            ProviderModuleIds.EnrichmentAppleMusic,
-            ProviderModuleIds.EnrichmentTracker,
-            ProviderModuleIds.EnrichmentYeTracker,
-            ProviderModuleIds.TracklistMusicBrainz,
-            ProviderModuleIds.TracklistSpotify,
-            ProviderModuleIds.TracklistDeezer,
-            ProviderModuleIds.TracklistAppleMusic,
-            ProviderModuleIds.TracklistYeTracker,
-            ProviderModuleIds.LyricsLrcLib,
-            ProviderModuleIds.LyricsAppleMusic,
-            ProviderModuleIds.LyricsGenius,
-            ProviderModuleIds.LyricsAiTranscription,
-            ProviderModuleIds.LyricsGeminiTranscription,
-            ProviderModuleIds.LyricsAiTranslation,
-            ProviderModuleIds.CoverSpotify,
-            ProviderModuleIds.CoverArtArchive,
-            ProviderModuleIds.CoverDeezer,
-            ProviderModuleIds.CoverAppleMusic,
-            ProviderModuleIds.ArtistImageSpotify,
-            ProviderModuleIds.ArtistImageDeezer,
-            ProviderModuleIds.DownloadSpotiFlac,
-            ProviderModuleIds.DownloadSlskd,
-            ProviderModuleIds.DownloadYtDlp,
-            ProviderModuleIds.UpgradeSpotiFlac,
-            ProviderModuleIds.UpgradeSlskd,
-            ProviderModuleIds.UpgradeYtDlp,
-            ProviderModuleIds.MusicVideoYouTube,
-            ProviderModuleIds.CatalogDeezer,
-            ProviderModuleIds.CatalogYouTube,
-            ProviderModuleIds.ArtistDiscographyDeezer,
-            ProviderModuleIds.CleanEditITunes,
-            ProviderModuleIds.CleanEditDeezer,
-            ProviderModuleIds.AiGradingChat,
-            ProviderModuleIds.AiGradingJev,
-            ProviderModuleIds.IntegrationDiscoverArchive,
-            ProviderModuleIds.IntegrationNavidrome,
-            ProviderModuleIds.IntegrationSpotifyLikes,
-        ];
-        // Note: count matches expectedIds.Length
-        Assert.Equal(expectedIds.Length, ids.Count);
-        foreach (var id in expectedIds)
-        {
-            Assert.Contains(id, ids);
-        }
+        var expectedIds = typeof(ProviderModuleIds)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(expectedIds, states.Select(s => s.Id).Order(StringComparer.Ordinal));
     }
 
     // genius.com answers datacenter addresses with a Cloudflare 403, so a hosted instance must not ask it
@@ -850,7 +805,7 @@ public class ProviderRegistryTests
     // --- helpers ---
 
     private static ProviderRegistry CreateRegistry(string dbName, IEnumerable<IProviderDescriptor> descriptors) =>
-        new(new DbNameScopeFactory(dbName), descriptors);
+        new(new PerScopeInMemoryDbFactory(dbName), descriptors);
 
     private static ProviderModuleDescriptor Descriptor(
         string id,
@@ -860,21 +815,4 @@ public class ProviderRegistryTests
         bool defaultEnabled,
         bool supportsOrdering = true) =>
         new(id, category, name, $"{name} description", () => priority, () => defaultEnabled, supportsOrdering);
-
-    private sealed class DbNameScopeFactory(string dbName) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(NewContext(dbName));
-
-        private sealed class Scope(MusicHoarderDbContext db) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = new Provider(db);
-            public void Dispose() => db.Dispose();
-        }
-
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
-        }
-    }
 }

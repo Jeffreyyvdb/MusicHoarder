@@ -1,11 +1,11 @@
 using System.Collections;
-using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -477,13 +477,6 @@ public class SongOriginTests
         var value = result.GetType().GetProperty("Value")!.GetValue(result)!;
         var songs = (IEnumerable)value.GetType().GetProperty("Songs")!.GetValue(value)!;
         return songs.Cast<object>();
-    }
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T)prop.GetValue(obj)!;
     }
 
     private static SongMetadata NewSong(string sourcePath) =>

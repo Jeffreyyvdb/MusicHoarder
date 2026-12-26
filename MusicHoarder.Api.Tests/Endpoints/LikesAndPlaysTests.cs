@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Tests.Auth;
@@ -7,6 +6,7 @@ using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Sharing;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -151,13 +151,6 @@ public class LikesAndPlaysTests
 
     private static int GetStatusCode(IResult result) =>
         (int)result.GetType().GetProperty("StatusCode")!.GetValue(result)!;
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T?)prop.GetValue(obj)!;
-    }
 
     private static SongMetadata NewSong(string sourcePath) =>
         TestSongs.New(sourcePath);

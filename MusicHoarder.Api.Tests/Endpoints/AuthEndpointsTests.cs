@@ -7,6 +7,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Artwork;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -244,14 +245,4 @@ public class AuthEndpointsTests
 
     private static TestCurrentUserAccessor OwnerAccessor() =>
         new(TestCurrentUserAccessor.OwnerUser);
-
-    private static object Value(IResult result)
-        => result.GetType().GetProperty("Value")!.GetValue(result)!;
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name);
-        Assert.NotNull(prop);
-        return (T)prop!.GetValue(obj)!;
-    }
 }

@@ -20,6 +20,7 @@ using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.AppleMusic;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.CleanEdits;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Providers;
 
@@ -527,7 +528,7 @@ public class ProviderModulesIntegrationTests
         var providerCalls = 0;
         var provider = new FakeTracklistProvider(() => Interlocked.Increment(ref providerCalls));
         var svc = new CanonicalAlbumFetchService(
-            new DbNameScopeFactory(dbName),
+            new PerScopeInMemoryDbFactory(dbName),
             [provider],
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
@@ -685,21 +686,6 @@ public class ProviderModulesIntegrationTests
         {
             onFetch();
             return Task.FromResult<AlbumTracklistCandidate?>(null);
-        }
-    }
-
-    private sealed class DbNameScopeFactory(string dbName) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(CreateDb(dbName));
-        private sealed class Scope(MusicHoarderDbContext db) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = new Provider(db);
-            public void Dispose() => db.Dispose();
-        }
-        private sealed class Provider(MusicHoarderDbContext db) : IServiceProvider
-        {
-            public object? GetService(Type serviceType) =>
-                serviceType == typeof(MusicHoarderDbContext) ? db : null;
         }
     }
 }

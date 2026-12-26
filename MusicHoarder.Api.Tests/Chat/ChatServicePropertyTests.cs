@@ -29,8 +29,8 @@ public class ChatServicePropertyTests
                     TestChat.UserRow(AliceId, "alice@test.local", UserRole.Member, "Alice"),
                     TestChat.UserRow(BobId, "bob@test.local", UserRole.Member, "Bob"));
                 seed.ChatConversations.AddRange(
-                    Conversation(WithAlice, AliceId, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc)),
-                    Conversation(WithBob, BobId, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+                    TestChat.Conversation(WithAlice, AliceId, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc)),
+                    TestChat.Conversation(WithBob, BobId, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
                 seed.ChatMessages.AddRange(visibility.Select((v, i) => new ChatMessage
                 {
                     ConversationId = WithAlice,
@@ -59,17 +59,4 @@ public class ChatServicePropertyTests
             if (!adminSeesAMessage)
                 Assert.Equal(untouched.LastMessageAtUtc, withAlice.LastMessageAtUtc);
         });
-
-    private static ChatConversation Conversation(Guid id, Guid peer, DateTime createdAt) => new()
-    {
-        Id = id,
-        DirectKey = ChatConversation.DirectKeyFor(TestUsers.OwnerId, peer),
-        CreatedAtUtc = createdAt,
-        LastMessageAtUtc = createdAt,
-        Participants =
-        [
-            new ChatParticipant { UserId = TestUsers.OwnerId, JoinedAtUtc = createdAt },
-            new ChatParticipant { UserId = peer, JoinedAtUtc = createdAt },
-        ],
-    };
 }

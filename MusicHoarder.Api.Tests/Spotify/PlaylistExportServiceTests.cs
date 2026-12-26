@@ -11,6 +11,7 @@ using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Spotify;
 
@@ -886,24 +887,6 @@ public class PlaylistExportServiceTests
     private sealed class NoOpTrackSyncEnqueuer : ITrackSyncEnqueuer
     {
         public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
-
-    private sealed class PerScopeInMemoryDbFactory(string dbName) : IServiceScopeFactory
-    {
-        private readonly DbContextOptions<MusicHoarderDbContext> _options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName)
-            .Options;
-
-        public MusicHoarderDbContext CreateDb() => new(_options);
-
-        public IServiceScope CreateScope() => new OwnedDbScope(CreateDb());
-
-        private sealed class OwnedDbScope(MusicHoarderDbContext db) : IServiceScope, IServiceProvider
-        {
-            public IServiceProvider ServiceProvider => this;
-            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-            public void Dispose() => db.Dispose();
-        }
     }
 
     private sealed class BlockingStubApi(

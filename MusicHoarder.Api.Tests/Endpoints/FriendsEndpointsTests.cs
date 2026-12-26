@@ -13,6 +13,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Auth;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -437,14 +438,4 @@ public class FriendsEndpointsTests
 
     private static IOptions<FrontendOptions> Frontend() =>
         Microsoft.Extensions.Options.Options.Create(new FrontendOptions { PublicBaseUrl = "https://app.test" });
-
-    private static object Value(IResult result)
-        => result.GetType().GetProperty("Value")!.GetValue(result)!;
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name);
-        Assert.NotNull(prop);
-        return (T)prop!.GetValue(obj)!;
-    }
 }

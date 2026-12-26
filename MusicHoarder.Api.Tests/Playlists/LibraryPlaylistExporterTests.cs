@@ -8,6 +8,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Playlists;
 
@@ -461,23 +462,6 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
         LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
         IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
     };
-
-    private sealed class PerScopeInMemoryDbFactory(string dbName) : IServiceScopeFactory
-    {
-        public MusicHoarderDbContext CreateDb() =>
-            new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-                .UseInMemoryDatabase(dbName)
-                .Options);
-
-        public IServiceScope CreateScope() => new Scope(CreateDb());
-
-        private sealed class Scope(MusicHoarderDbContext db) : IServiceScope, IServiceProvider
-        {
-            public IServiceProvider ServiceProvider => this;
-            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
-            public void Dispose() => db.Dispose();
-        }
-    }
 
     private sealed class InterceptingScopeFactory(IServiceScopeFactory inner, Action onCreateScope) : IServiceScopeFactory
     {

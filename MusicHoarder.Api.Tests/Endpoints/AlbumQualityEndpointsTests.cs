@@ -1,6 +1,5 @@
 using MusicHoarder.Api.Tests.Download;
 using System.Collections;
-using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -10,6 +9,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Settings;
+using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -167,15 +167,6 @@ public class AlbumQualityEndpointsTests
         {
             Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
         });
-
-    private static object Value(IResult result) => result.GetType().GetProperty("Value")!.GetValue(result)!;
-
-    private static T GetProperty<T>(object obj, string name)
-    {
-        var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
-        return (T)prop.GetValue(obj)!;
-    }
 
     private static CanonicalAlbum Album(int id, string title, CanonicalAlbumStatus status) => new()
     {
