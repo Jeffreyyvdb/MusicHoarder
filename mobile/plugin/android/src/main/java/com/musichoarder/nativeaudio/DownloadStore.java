@@ -54,9 +54,7 @@ final class DownloadStore {
         final List<DownloadManifest.Collection> collections;
         final long readyBytes;
         final boolean waitsForWifi;
-        final Map<String, File> readyAudioByUrl;
         final Map<String, File> artByCoverUrl;
-        final boolean hasReadySongs;
         final int version;
 
         Snapshot(
@@ -65,9 +63,7 @@ final class DownloadStore {
             List<DownloadManifest.Collection> collections,
             long readyBytes,
             boolean waitsForWifi,
-            Map<String, File> readyAudioByUrl,
             Map<String, File> artByCoverUrl,
-            boolean hasReadySongs,
             int version
         ) {
             this.owner = owner;
@@ -75,9 +71,7 @@ final class DownloadStore {
             this.collections = collections;
             this.readyBytes = readyBytes;
             this.waitsForWifi = waitsForWifi;
-            this.readyAudioByUrl = readyAudioByUrl;
             this.artByCoverUrl = artByCoverUrl;
-            this.hasReadySongs = hasReadySongs;
             this.version = version;
         }
 
@@ -89,8 +83,6 @@ final class DownloadStore {
                 0L,
                 false,
                 Collections.emptyMap(),
-                Collections.emptyMap(),
-                false,
                 version
             );
         }
@@ -248,9 +240,7 @@ final class DownloadStore {
             collectionsCopy,
             readyBytes,
             waitsForWifi,
-            new HashMap<>(readyAudioByUrl),
             new HashMap<>(artByCoverUrl),
-            !readyAudioByUrl.isEmpty(),
             version
         );
     }

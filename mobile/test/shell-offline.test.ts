@@ -72,12 +72,10 @@ function makeElement(id: string, hidden = false): FakeElement {
 
 interface HarnessOptions {
   server?: string | null;
-  localNetworkBlocked?: boolean;
   hasCheckServer?: boolean;
   hasDownloads?: boolean;
   musicInUse?: boolean;
   checkServerStatus?: string;
-  allowLocalNetworkGranted?: boolean;
   fetchResult?: 'resolve' | 'reject';
   setServerResult?: { ok: true } | { ok: false; code: string };
   pendingPairing?: { url: string | null; token: string | null } | null;
@@ -86,12 +84,10 @@ interface HarnessOptions {
 async function mountShell(options: HarnessOptions = {}) {
   const {
     server = 'https://music.example.com',
-    localNetworkBlocked = false,
     hasCheckServer = true,
     hasDownloads = true,
     musicInUse = false,
     checkServerStatus = 'ok',
-    allowLocalNetworkGranted = true,
     fetchResult = 'resolve',
     setServerResult = { ok: true },
     pendingPairing = null
@@ -152,13 +148,10 @@ async function mountShell(options: HarnessOptions = {}) {
       nativePromise(pluginName: string, method: string, opts: unknown) {
         calls.push({ plugin: pluginName, method, options: opts });
         if (pluginName === 'ShellServer' && method === 'getServer') {
-          return Promise.resolve({ url: server, chosen: Boolean(server), localNetworkBlocked });
+          return Promise.resolve({ url: server, chosen: Boolean(server) });
         }
         if (pluginName === 'ShellServer' && method === 'checkServer') {
           return Promise.resolve({ status: checkServerStatus });
-        }
-        if (pluginName === 'ShellServer' && method === 'allowLocalNetwork') {
-          return Promise.resolve({ granted: allowLocalNetworkGranted });
         }
         if (pluginName === 'ShellServer' && method === 'setServer') {
           return setServerResult.ok

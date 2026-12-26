@@ -77,10 +77,7 @@ public class DownloadDeltaAccumulatorTest {
         assertEquals(2, delta.version);
 
         acc.recordSummaryChanged();
-        assertTrue(acc.hasPendingChanges());
         acc.markSynced();
-        assertFalse(acc.hasPendingChanges());
-        assertEquals(3, acc.baseVersion());
         assertNull(acc.drain(null, false));
     }
 }

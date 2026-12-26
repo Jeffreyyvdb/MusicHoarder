@@ -315,15 +315,6 @@ final class DownloadManifest {
         return song == null ? null : song.copy();
     }
 
-    List<Song> waiting() {
-        List<Song> out = new ArrayList<>();
-        for (Song song : songs.values()) {
-            if (song.state == State.WAITING) out.add(song.copy());
-        }
-        out.sort(Comparator.comparingInt(s -> s.id));
-        return out;
-    }
-
     /**
      * Keep {@code collection}, holding exactly these songs, or these as well when {@code appending}.
      * Asking again is how a changed playlist is brought up to date and a failed song retried: what

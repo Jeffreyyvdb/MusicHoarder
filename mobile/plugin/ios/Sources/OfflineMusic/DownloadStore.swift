@@ -54,12 +54,6 @@ public struct DownloadLookupIndex: Equatable, Sendable {
     public let owner: String
     public let readyAudioByURL: [String: URL]
     public let artByCoverURL: [String: URL]
-
-    public init(owner: String, readyAudioByURL: [String: URL], artByCoverURL: [String: URL]) {
-        self.owner = owner
-        self.readyAudioByURL = readyAudioByURL
-        self.artByCoverURL = artByCoverURL
-    }
 }
 
 /// Where one account's downloads are kept. The only type that knows a path or a file name.

@@ -178,18 +178,6 @@ final class WidgetSnapshot {
             this.art = art;
             this.path = path;
         }
-
-        @Override
-        public boolean equals(Object other) {
-            if (!(other instanceof ShelfItem)) return false;
-            ShelfItem o = (ShelfItem) other;
-            return id.equals(o.id) && title.equals(o.title) && subtitle.equals(o.subtitle) && Objects.equals(art, o.art) && path.equals(o.path);
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(id, title, subtitle, art, path);
-        }
     }
 
     static String shelfToJson(List<ShelfItem> items) {

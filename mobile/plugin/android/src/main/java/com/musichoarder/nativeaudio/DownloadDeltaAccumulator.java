@@ -66,14 +66,6 @@ final class DownloadDeltaAccumulator {
         return version;
     }
 
-    int baseVersion() {
-        return baseVersion;
-    }
-
-    boolean hasPendingChanges() {
-        return hasPendingChanges;
-    }
-
     void recordSongChanged(int id) {
         beginChange();
         if (fullSync) return;

@@ -669,12 +669,6 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     /// Start transfers for waiting items up to the bounded concurrency window.
-    func resume() {
-        queue.async { [weak self] in
-            self?.resumeOnQueue()
-        }
-    }
-
     private func resumeOnQueue() {
         let expectedGeneration = generation
         session.getAllTasks { [weak self] tasks in

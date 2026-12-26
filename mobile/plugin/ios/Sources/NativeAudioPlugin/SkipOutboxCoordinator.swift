@@ -63,11 +63,4 @@ final class SkipOutboxCoordinator {
             }
         }
     }
-
-    /// Waits for all previously queued I/O to finish before invoking `completion` on main.
-    func flush(completion: @escaping () -> Void) {
-        queue.async {
-            DispatchQueue.main.async(execute: completion)
-        }
-    }
 }

@@ -29,13 +29,6 @@ final class Track {
 
     Track(
         String url, String title, String artist, String album, @Nullable String artwork,
-        @Nullable Long songId, @Nullable String accountId
-    ) {
-        this(url, title, artist, album, artwork, songId, accountId, 1.0f);
-    }
-
-    Track(
-        String url, String title, String artist, String album, @Nullable String artwork,
         @Nullable Long songId, @Nullable String accountId, float gain
     ) {
         this.url = url;
@@ -79,11 +72,6 @@ final class Track {
     static float gainOf(@Nullable MediaItem item) {
         Object tag = item == null || item.localConfiguration == null ? null : item.localConfiguration.tag;
         return tag instanceof Track ? ((Track) tag).gain : 1.0f;
-    }
-
-    /** The URL doubles as the media id: it is how the page and the player name the same track. */
-    MediaItem toMediaItem() {
-        return toMediaItem(null, null);
     }
 
     /**
