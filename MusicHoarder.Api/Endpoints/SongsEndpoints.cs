@@ -1952,17 +1952,6 @@ public static class SongsEndpoints
 
     private const int MaxReviewTextLength = 512;
 
-    /// <summary>A person's artist name, on every field that credits one.</summary>
-    private static void SetArtist(SongMetadata song, string? artist)
-    {
-        if (string.Equals(artist, song.Artist, StringComparison.Ordinal)) return;
-        song.Artist = artist;
-        // The ARTISTS tag is written from this list, so the old names would live on in players
-        // that read it. Not cleared: the credit healer refills an empty list from the old match.
-        song.Artists = artist;
-        song.ArtistMusicBrainzIds = null;
-    }
-
     internal static async Task<IResult> ManualReviewTrack(
         int id, ManualReviewRequest request, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
     {
@@ -1993,7 +1982,7 @@ public static class SongsEndpoints
             // already captured the file's originals.
             song.CaptureOriginalMetadata();
 
-            if (request.Artist is not null) SetArtist(song, request.Artist.TrimToNull());
+            if (request.Artist is not null) MetadataEditEndpointHelpers.SetArtist(song, request.Artist.TrimToNull());
             if (request.Album is not null) song.Album = request.Album.TrimToNull();
             if (request.Title is not null) song.Title = request.Title.TrimToNull();
             if (request.ClearYear) song.Year = null;
@@ -2065,66 +2054,23 @@ public static class SongsEndpoints
         if (request.ClearDiscNumber && request.DiscNumber.HasValue)
             return Results.BadRequest(new { message = "Cannot set both discNumber and clearDiscNumber." });
 
-        song.CaptureOriginalMetadata();
-
-        if (request.Title is not null)
-            song.Title = request.Title.TrimToNull();
-        if (request.Artist is not null)
-            SetArtist(song, request.Artist.TrimToNull());
-        if (request.AlbumArtist is not null)
-            song.AlbumArtist = request.AlbumArtist.TrimToNull();
-        if (request.Album is not null)
-            song.Album = request.Album.TrimToNull();
-        if (request.ClearYear)
-            song.Year = null;
-        else if (request.Year.HasValue)
-            song.Year = request.Year.Value;
-        if (request.ClearTrackNumber)
-            song.TrackNumber = null;
-        else if (request.TrackNumber.HasValue)
-            song.TrackNumber = request.TrackNumber.Value;
-        if (request.ClearDiscNumber)
-            song.DiscNumber = null;
-        else if (request.DiscNumber.HasValue)
-            song.DiscNumber = request.DiscNumber.Value;
-        if (request.Genre is not null)
-            song.Genre = request.Genre.TrimToNull();
-
-        // The lock below keeps enrichment away, and only matched tracks are built: a track nobody had
-        // matched yet would otherwise never reach the library.
-        if (song.EnrichmentStatus != EnrichmentStatus.Matched)
-        {
-            song.EnrichmentStatus = EnrichmentStatus.Matched;
-            song.EnrichmentError = null;
-            song.ResetLibraryBuild();
-        }
-        song.LockManualApproval();
+        MetadataEditEndpointHelpers.ApplyManualMetadataEdit(
+            song,
+            artist: request.Artist,
+            albumArtist: request.AlbumArtist,
+            album: request.Album,
+            year: request.Year,
+            clearYear: request.ClearYear,
+            genre: request.Genre,
+            title: request.Title,
+            trackNumber: request.TrackNumber,
+            clearTrackNumber: request.ClearTrackNumber,
+            discNumber: request.DiscNumber,
+            clearDiscNumber: request.ClearDiscNumber);
 
         await db.SaveChangesAsync(ct);
 
-        return Results.Ok(new
-        {
-            song.Id,
-            song.FileName,
-            song.Title,
-            song.Artist,
-            song.AlbumArtist,
-            song.Album,
-            song.Year,
-            song.TrackNumber,
-            song.DiscNumber,
-            song.Genre,
-            song.EnrichmentStatus,
-            song.LibraryBuildStatus,
-            song.IsManuallyApproved,
-            song.ManuallyApprovedAtUtc,
-            song.HasCoverArt,
-            CoverVersion = song.HasCoverArt
-                ? CoverVersionStamp.ForSong(
-                    song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
-                    song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc)
-                : null,
-        });
+        return Results.Ok(UpdateSongMetadataResponse.FromSong(song));
     }
 
     internal static async Task<IResult> UploadSongCover(
