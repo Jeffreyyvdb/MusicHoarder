@@ -54,10 +54,14 @@ internal sealed class LibraryFileNames(IDestinationPathResolver resolver, Librar
 
     /// <summary>
     /// Says which track of a folder a song is: its disc, number and title, and the year when the folder does
-    /// not name it, since two albums can then share the folder. Songs that agree are copies of one track.
+    /// not name it, and the album when artist and album share one name, since two albums can then share the folder. Songs that agree are copies of one track.
     /// </summary>
     public string TrackAt(string path, SongMetadata song, int? year)
-        => $"{Path.GetDirectoryName(path)}/{Path.GetFileName(resolver.ResolvePath(song))}|{(template.FoldersNameYear ? null : year)}".ToUpperInvariant();
+    {
+        var album = template.FoldersJoinArtistAndAlbum ? AlbumGroupKey.For(song) : null;
+        return $"{Path.GetDirectoryName(path)}/{Path.GetFileName(resolver.ResolvePath(song))}|{(template.FoldersNameYear ? null : year)}|{album?.ArtistKey}|{album?.AlbumKey}"
+            .ToUpperInvariant();
+    }
 
     /// <summary>The number the default template puts in front of a title, with its separator, or nothing.</summary>
     private string NumberOf(SongMetadata song)

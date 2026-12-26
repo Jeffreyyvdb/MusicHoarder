@@ -530,6 +530,9 @@ public class SongMetadata
     /// <inheritdoc cref="RenamedFromPath"/>
     public string? RenamedToPath { get; private set; }
 
+    /// <summary>When that move was saved. Null while it is only planned, so the file can be at either path.</summary>
+    public DateTime? RenamedAtUtc { get; private set; }
+
     /// <summary>
     /// When the staged copy under <c>MusicEnricher:DownloadDirectory</c> was deleted after the
     /// destination copy had been verified (see <c>Download.StagedSourceReleaseService</c>). From then
@@ -1452,6 +1455,7 @@ public class SongMetadata
     {
         RenamedFromPath = DestinationPath;
         RenamedToPath = destinationPath;
+        RenamedAtUtc = null;
     }
 
     /// <summary>
@@ -1464,12 +1468,14 @@ public class SongMetadata
             DestinationPath = RenamedToPath;
         if (PreviousDestinationPath == RenamedFromPath)
             PreviousDestinationPath = RenamedToPath;
+        RenamedAtUtc = DateTime.UtcNow;
     }
 
     public void ForgetLibraryFileMove()
     {
         RenamedFromPath = null;
         RenamedToPath = null;
+        RenamedAtUtc = null;
     }
 
     /// <summary>

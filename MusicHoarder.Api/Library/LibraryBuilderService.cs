@@ -685,8 +685,13 @@ public class LibraryBuilderService(
     /// <summary>What <see cref="LibraryFileNames"/> and <see cref="GiveEachTrackItsOwnNameAsync"/> read.</summary>
     private static readonly SongColumnSet NameHolderColumns = new(
         nameof(SongMetadata.Id),
+        nameof(SongMetadata.OwnerUserId),
         nameof(SongMetadata.DestinationPath),
         nameof(SongMetadata.PreviousDestinationPath),
+        nameof(SongMetadata.Artist),
+        nameof(SongMetadata.AlbumArtist),
+        nameof(SongMetadata.Album),
+        nameof(SongMetadata.IsCompilation),
         nameof(SongMetadata.Title),
         nameof(SongMetadata.Year),
         nameof(SongMetadata.FileName),
@@ -899,9 +904,11 @@ public class LibraryBuilderService(
         LibraryPathTemplate template,
         CancellationToken ct)
     {
-        // Two albums with one name share a folder when the template leaves the year out of it, and their
-        // tracks are no copies of each other.
-        bool CanBeOneAlbum(int? aYear, int? bYear) => template.FoldersNameYear || aYear is not > 0 || bYear is not > 0 || aYear == bYear;
+        // Two albums can share a folder when the template leaves the year out of it, or writes artist and
+        // album as one name. Their tracks are no copies of each other.
+        bool CanBeOneAlbum(int? aYear, AlbumGroupKey? a, int? bYear, AlbumGroupKey? b)
+            => (template.FoldersNameYear || aYear is not > 0 || bYear is not > 0 || aYear == bYear)
+                && (!template.FoldersJoinArtistAndAlbum || a is null || b is null || a == b);
 
         var titleThreshold = options.Value.IdentityTitleThreshold;
         var accepted = new List<LibraryBuildTrackCandidate>();
@@ -932,7 +939,7 @@ public class LibraryBuilderService(
             var kept = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
             foreach (var candidate in ranked)
             {
-                if (kept.Any(k => CanBeOneAlbum(k.Song.Year, candidate.Song.Year) && TitlesMatch(k.Song.Title, candidate.Song.Title, titleThreshold)))
+                if (kept.Any(k => CanBeOneAlbum(k.Song.Year, AlbumGroupKey.For(k.Song), candidate.Song.Year, AlbumGroupKey.For(candidate.Song)) && TitlesMatch(k.Song.Title, candidate.Song.Title, titleThreshold)))
                 {
                     logger.LogWarning(
                         "Deferring song {SongId}: another copy of {Folder} disc {Disc} track {Track} builds in this batch",
@@ -976,6 +983,10 @@ public class LibraryBuilderService(
                     s.TrackNumber!.Value,
                     s.Title,
                     s.Year,
+                    s.Album,
+                    s.AlbumArtist,
+                    s.Artist,
+                    s.IsCompilation,
                     s.FileSizeBytes,
                     s.Extension,
                     s.Bitrate))
@@ -998,7 +1009,7 @@ public class LibraryBuilderService(
             var key = PositionKey(candidate.Song.OwnerUserId, candidate.FolderKey, candidate.Song.DiscNumber, candidate.Song.TrackNumber!.Value);
             var occupant = occupantsByPosition.TryGetValue(key, out var list)
                 ? list
-                    .Where(o => o.Id != candidate.Song.Id && CanBeOneAlbum(o.Year, candidate.Song.Year) && TitlesMatch(o.Title, candidate.Song.Title, titleThreshold))
+                    .Where(o => o.Id != candidate.Song.Id && CanBeOneAlbum(o.Year, o.AlbumKey, candidate.Song.Year, AlbumGroupKey.For(candidate.Song)) && TitlesMatch(o.Title, candidate.Song.Title, titleThreshold))
                     .OrderByDescending(o => AudioQuality.Score(o.Extension, o.Bitrate))
                     .ThenByDescending(o => o.FileSizeBytes)
                     .FirstOrDefault()
@@ -1091,9 +1102,16 @@ public class LibraryBuilderService(
         int TrackNumber,
         string? Title,
         int? Year,
+        string? Album,
+        string? AlbumArtist,
+        string? Artist,
+        bool IsCompilation,
         long FileSizeBytes,
         string Extension,
-        int? Bitrate);
+        int? Bitrate)
+    {
+        public AlbumGroupKey? AlbumKey => AlbumGroupKey.For(OwnerUserId, Album, AlbumArtist, Artist, IsCompilation);
+    }
 
     private static bool TitlesMatch(string? a, string? b, double threshold)
         => (Matching.FuzzyTextMatch.Ratio(a, b) ?? 0) >= threshold;

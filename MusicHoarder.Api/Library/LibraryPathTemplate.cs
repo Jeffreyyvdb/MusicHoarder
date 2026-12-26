@@ -33,6 +33,9 @@ public sealed class LibraryPathTemplate
     /// <summary>File systems allow 255 bytes for one name. The builder's temporary names need some of them.</summary>
     private const int MaxNameBytes = 200;
 
+    /// <summary>Leaves room for the values, so that cutting a long name never cuts them all away.</summary>
+    private const int MaxTextBytes = 100;
+
     private static readonly LibraryPathField[] FolderFields = [LibraryPathField.AlbumArtist, LibraryPathField.Album, LibraryPathField.Year];
     private static readonly LibraryPathField[] NumberFields = [LibraryPathField.Disc, LibraryPathField.Track];
 
@@ -50,6 +53,7 @@ public sealed class LibraryPathTemplate
         Source = source;
         _parts = parts;
         FoldersNameYear = parts.SkipLast(1).Any(p => Fields(p).Contains(LibraryPathField.Year));
+        FoldersJoinArtistAndAlbum = !parts.SkipLast(1).Any(p => Fields(p).Contains(LibraryPathField.AlbumArtist) && !Fields(p).Contains(LibraryPathField.Album));
         FileNamesTrack = Fields(parts[^1]).Contains(LibraryPathField.Track);
     }
 
@@ -66,6 +70,9 @@ public sealed class LibraryPathTemplate
 
     /// <summary>Two albums of one artist with one name have their own folders only when the year is in them.</summary>
     public bool FoldersNameYear { get; }
+
+    /// <summary>Whether artist and album share one name, so that "A" with "BC" and "AB" with "C" can get one folder.</summary>
+    public bool FoldersJoinArtistAndAlbum { get; }
 
     public bool FileNamesTrack { get; }
 
@@ -114,6 +121,12 @@ public sealed class LibraryPathTemplate
         {
             var name = new StringBuilder();
             Append(name, part, valueOf);
+            if (IsDefault)
+            {
+                // Tidied up, a name could differ from the one that existing libraries have.
+                names.Add(name.ToString());
+                continue;
+            }
             var text = CutToBytes(name.ToString().Trim());
             // Only dots is a way to another folder, not a name.
             if (text.Any(c => c != '.'))
@@ -178,6 +191,8 @@ public sealed class LibraryPathTemplate
             throw new FormatException("A folder or file name is empty. Remove the extra “/”.");
         foreach (var part in parts)
         {
+            if (Encoding.UTF8.GetByteCount(Texts(part)) > MaxTextBytes)
+                throw new FormatException("A folder or file name has too much fixed text. Shorten it.");
             if (!Fields(part).Any() && string.Concat(part.OfType<Text>().Select(t => t.Value)).Trim().All(c => c == '.'))
                 throw new FormatException("A folder cannot be named with only dots or spaces.");
         }
@@ -199,6 +214,9 @@ public sealed class LibraryPathTemplate
         if (!Fields(parts[^1], alsoOptional: false).Contains(LibraryPathField.Title))
             throw new FormatException($"The file name needs {Written(LibraryPathField.Title)}, outside [ ].");
     }
+
+    private static string Texts(IEnumerable<Node> nodes)
+        => string.Concat(nodes.Select(n => n switch { Text text => text.Value, Optional optional => Texts(optional.Nodes), _ => "" }));
 
     private static string Written(LibraryPathField field) => $"{{{field.ToString().ToLowerInvariant()}}}";
 

@@ -160,7 +160,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 - The folders need `{albumartist}` and `{album}`, and can also use `{year}`. The other placeholders work only in the file name, so that an album stays in one folder. The file name needs `{title}`.
 - When two tracks would get the same path, one of them gets its track number in front, or a counter such as `(2)`.
 
-After a change, the next library build moves the files already in the destination to their new paths. It takes an album's cover along, removes folders that are then empty, and does not change or overwrite any file. Other files you put in an album folder stay where they are.
+After a change, the next library build moves the files already in the destination to their new paths. It takes an album's cover along, removes folders that are then empty, and does not change or overwrite any file. Other files you put in an album folder stay where they are. A newly built track does replace a file that is already at its exact path and that MusicHoarder does not know, as it always has, so that a new database can take over an existing library folder.
 
 ### Tier 2: Runtime integrations (Settings UI, with optional `.env` pinning)
 

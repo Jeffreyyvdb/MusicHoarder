@@ -62,6 +62,7 @@ public class LibraryPathTemplateTests
     [InlineData("/{albumartist}/{album}/{title}", "is empty")]
     [InlineData("{albumartist}/../{album}/{title}", "only dots or spaces")]
     [InlineData("{albumartist}/{album}/{title}?", "“?” cannot be used")]
+    [InlineData("{albumartist}/{album}/......................................................................................................{title}", "too much fixed text")]
     public void ABrokenTemplate_SaysWhatIsWrong(string source, string problem)
     {
         Assert.False(LibraryPathTemplate.TryParse(source, out _, out var error));
@@ -188,6 +189,89 @@ public class LibraryPathTemplateTests
 
         Assert.False(await Mover(db, files).HasWorkAsync(Numbered, CancellationToken.None));
         Assert.Equal(0, await MoveAsync(db, files, Numbered));
+    }
+
+    [Fact]
+    public void TheDefault_KeepsASpaceThatARemovedCharacterLeaves()
+        => Assert.Equal($"{Album}/1-01 - Song .mp3", new DestinationPathResolver(Options()).ResolvePath(Song("a", "Song ?", track: 1)));
+
+    [Fact]
+    public async Task ArtistAndAlbumInOneName_KeepTheTracksOfTwoAlbums()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var template = LibraryPathTemplate.Parse("{albumartist}{album}/{title}");
+        SongMetadata Of(string artist, string album)
+        {
+            var song = Song(artist, "Intro", track: 1);
+            (song.Artist, song.AlbumArtist, song.Album) = (artist, artist, album);
+            return Add(db, files, song);
+        }
+        var first = Of("A", "BC");
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files, template);
+        var second = Of("AB", "C");
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files, template);
+
+        AssertBuilt(files, await Reload(db, first), "/dest/ABC/Intro.mp3");
+        AssertBuilt(files, await Reload(db, second), "/dest/ABC/1-01 - Intro.mp3");
+    }
+
+    [Fact]
+    public async Task ChangingOnlyTheCaseOfAFolder_MovesTheFiles_WhereCaseCounts()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = Add(db, files, Song("song", "Song", track: 1));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files, LibraryPathTemplate.Parse("music/{albumartist}/{album}/{title}"));
+
+        Assert.Equal(1, await MoveAsync(db, files, LibraryPathTemplate.Parse("Music/{albumartist}/{album}/{title}")));
+
+        AssertBuilt(files, await Reload(db, song), "/dest/Music/Artist/Album/Song.mp3");
+    }
+
+    [Fact]
+    public async Task Preview_KnowsAboutAnUnknownFileInTheWay()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        Add(db, files, Song("song", "Song", track: 1));
+        await db.SaveChangesAsync();
+        await BuildAsync(db, files, Numbered);
+        files.AddFile($"{Album}/Song.mp3", new MockFileData("unknown"));
+
+        Assert.Equal(0, (await Mover(db, files).PreviewAsync(TitleOnly, CancellationToken.None)).Files);
+        var elsewhere = LibraryPathTemplate.Parse("{albumartist}/{album}/{title}");
+        files.AddFile("/dest/Artist/Album/Song.mp3", new MockFileData("unknown"));
+        var preview = await Mover(db, files).PreviewAsync(elsewhere, CancellationToken.None);
+        Assert.Equal([new LibraryMoveExample("Artist/2026 - Album/1-01 - Song.mp3", "Artist/Album/1-01 - Song.mp3")], preview.Examples);
+        Assert.Equal(1, await MoveAsync(db, files, elsewhere));
+        Assert.Equal("song", files.File.ReadAllText("/dest/Artist/Album/1-01 - Song.mp3"));
+    }
+
+    [Fact]
+    public async Task Recovery_DoesNotTakeAnUnknownFile_AtThePathASavedMoveLeft()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var song = AddReleasedBuilt(db, files, Song("released", "Intro", track: 1), $"{Album}/1-01 - Intro.mp3");
+        await db.SaveChangesAsync();
+        Assert.Equal(1, await MoveAsync(db, files, TitleOnly));
+        // A request that read the song before the move writes the old path back.
+        var row = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        row.DestinationPath = $"{Album}/1-01 - Intro.mp3";
+        row.ResetLibraryBuild();
+        files.AddFile($"{Album}/1-01 - Intro.mp3", new MockFileData("unknown"));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await Mover(db, files).RecoverAsync(CancellationToken.None);
+        await BuildAsync(db, files);
+
+        AssertBuilt(files, await Reload(db, song), $"{Album}/Intro.mp3");
     }
 
     [Fact]

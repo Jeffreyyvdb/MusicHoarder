@@ -68,7 +68,7 @@ public sealed class LibraryFileMover(
     public async Task<bool> HasWorkAsync(LibraryPathTemplate template, CancellationToken ct)
         => options.Value.StorageMode != StorageMode.Hosted && await Unmoved(template).AnyAsync(ct);
 
-    /// <summary>What <see cref="MoveAsync"/> would do. It does not look for unknown files on disk.</summary>
+    /// <summary>What <see cref="MoveAsync"/> would do.</summary>
     public async Task<LibraryMovePreview> PreviewAsync(LibraryPathTemplate template, CancellationToken ct)
     {
         if (options.Value.StorageMode == StorageMode.Hosted)
@@ -148,7 +148,8 @@ public sealed class LibraryFileMover(
             }
 
             var moved = false;
-            if (fileSystem.File.Exists(from)
+            // Once the move was saved, a file at the old path is not this song's.
+            if (song.RenamedAtUtc is null && fileSystem.File.Exists(from)
                 && !await db.Songs.IgnoreQueryFilters().AnyAsync(s => s.Id != id && s.DeletedAtUtc == null && s.DestinationPath == from, ct))
             {
                 // The file never moved.
@@ -213,8 +214,7 @@ public sealed class LibraryFileMover(
             }
 
             var wanted = resolver.ResolvePath(song, identities.Of(song), template);
-            // One file on a share that ignores case.
-            if (string.Equals(from, wanted, StringComparison.OrdinalIgnoreCase))
+            if (IsSameFile(from, wanted))
                 inPlace.Add(song.Id);
             else
                 waiting.Add(new Move(song, from, wanted, wanted));
@@ -223,16 +223,17 @@ public sealed class LibraryFileMover(
         // Every move can free the path another file waits for. What still waits when nothing moves any more
         // asks for a path that a track keeps, and gets another name.
         var moves = new List<Move>();
+        var isUnknownFile = UnknownFiles(songs);
         while (waiting.Count > 0)
         {
             var before = waiting.Count;
-            waiting = waiting.Where(m => !names.IsFree(m.Wanted, m.Song.Id) || !Add(m)).ToList();
+            waiting = waiting.Where(m => !names.IsFree(m.Wanted, m.Song.Id) || isUnknownFile(m.Wanted) || !Add(m)).ToList();
             if (waiting.Count == before)
             {
                 var next = waiting[0];
                 waiting.RemoveAt(0);
-                var to = names.Free(next.Wanted, next.Song);
-                if (string.Equals(to, next.From, StringComparison.OrdinalIgnoreCase))
+                var to = names.Free(next.Wanted, next.Song, isUnknownFile: isUnknownFile);
+                if (IsSameFile(next.From, to))
                     inPlace.Add(next.Song.Id);
                 else
                     Add(next with { To = to });
@@ -247,6 +248,30 @@ public sealed class LibraryFileMover(
             moves.Add(move);
             return true;
         }
+    }
+
+    // On a share that ignores case, a path that differs only in case is the file itself.
+    private bool IsSameFile(string from, string to)
+        => from == to || (string.Equals(from, to, StringComparison.OrdinalIgnoreCase) && fileSystem.File.Exists(to));
+
+    // Files on disk that no song has. Folders are listed once, since the library is often on a slow share.
+    private Func<string, bool> UnknownFiles(IEnumerable<SongMetadata> songs)
+    {
+        var known = songs.SelectMany(s => new[] { s.DestinationPath, s.PreviousDestinationPath }).OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var filesIn = new Dictionary<string, HashSet<string>>();
+        return path =>
+        {
+            var folder = fileSystem.Path.GetDirectoryName(path)!;
+            if (!filesIn.TryGetValue(folder, out var files))
+            {
+                files = fileSystem.Directory.Exists(folder)
+                    ? fileSystem.Directory.EnumerateFiles(folder).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : [];
+                filesIn[folder] = files;
+            }
+            return files.Contains(path) && !known.Contains(path);
+        };
     }
 
     // A song in another library can play a library file as its source, and may spell the path in another
@@ -305,7 +330,7 @@ public sealed class LibraryFileMover(
             return false;
         }
 
-        if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+        if (IsSameFile(from, to))
         {
             song.LibraryPathTemplate = template.Stored;
             await db.SaveChangesAsync(ct);
