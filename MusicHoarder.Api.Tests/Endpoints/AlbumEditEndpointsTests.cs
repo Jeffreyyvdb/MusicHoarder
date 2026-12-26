@@ -299,8 +299,7 @@ public class AlbumEditEndpointsTests
             [$"{dir2}/01 Wait.flac"] = new("audio"),
         });
         var cache = new RecordingCoverResolutionCache();
-        var thumbs = new RecordingCoverThumbnailService();
-        var writer = CreateCoverWriter(fs, cache, thumbs);
+        var writer = CreateCoverWriter(fs, cache);
 
         await using var db = CreateDbContext();
         var s1 = MakeSong("/source/01.flac", "01 Intro.flac", $"{dir1}/01 Intro.flac", EnrichmentStatus.Matched, LibraryBuildStatus.Done);
@@ -522,8 +521,7 @@ public class AlbumEditEndpointsTests
 
     private static AlbumCoverWriter CreateCoverWriter(
         MockFileSystem fs,
-        ICoverResolutionCache? cache = null,
-        ICoverThumbnailService? thumbs = null)
+        ICoverResolutionCache? cache = null)
     {
         var resolver = new CoverArtResolver(fs, new NoopEmbeddedPictureReader());
         return new AlbumCoverWriter(
@@ -531,7 +529,7 @@ public class AlbumEditEndpointsTests
             resolver,
             new StubExternalCoverArtFetcher(),
             cache ?? new RecordingCoverResolutionCache(),
-            thumbs ?? new RecordingCoverThumbnailService(),
+            new StubCoverThumbnailService(),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()),
             NullLogger<AlbumCoverWriter>.Instance);
     }
@@ -580,20 +578,5 @@ public class AlbumEditEndpointsTests
         public bool RestatDue(CoverResolutionEntry entry, DateTime nowUtc) => false;
         public void Invalidate(int songId) { }
         public void InvalidatePath(string directoryOrFilePath) => InvalidatedPaths.Add(directoryOrFilePath);
-    }
-
-    private sealed class RecordingCoverThumbnailService : ICoverThumbnailService
-    {
-        public List<string> Prewarmed { get; } = [];
-        public string CacheDirectory => "/tmp/thumbs";
-        public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
-        public ResolvedCover? TryGetCachedThumbnail(string identityPath, int requestedSize) => null;
-        public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int requestedSize, CancellationToken ct = default)
-            => Task.FromResult<ResolvedCover?>(null);
-        public Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int requestedSize, CancellationToken ct = default)
-            => Task.FromResult<ResolvedCover?>(null);
-        public Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default)
-            => Task.FromResult<string?>(null);
-        public void Prewarm(ResolvedCover source, string identityPath) => Prewarmed.Add(identityPath);
     }
 }

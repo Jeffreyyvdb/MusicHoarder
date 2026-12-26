@@ -102,10 +102,8 @@ public record DeezerArtistRelease(
 public record DeezerPlaylistSummary(
     string Id,
     string Title,
-    string? Description,
     string? CoverUrl,
     int TrackCount,
-    string? CreatorName,
     string? Checksum);
 
 /// <summary>

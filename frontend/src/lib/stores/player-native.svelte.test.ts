@@ -23,7 +23,6 @@ vi.mock('#lib/media-urls.ts', () => ({
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
 const skips = { tracked: false, recorded: [] as SkipPress[] };
 vi.mock('#lib/skip-outbox.ts', () => ({

@@ -16,12 +16,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 
-vi.mock('$app/navigation', () => ({
-  afterNavigate: vi.fn(),
-  goto: vi.fn(),
-  replaceState: vi.fn()
-}));
-
 vi.mock('$app/state', () => ({
   page: {
     get data() {

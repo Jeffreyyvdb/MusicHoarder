@@ -9,8 +9,6 @@ const emptyChildren = createRawSnippet(() => ({
 }));
 
 type CapturedOverlay = {
-  active: boolean;
-  keepMounted?: boolean;
   load: () => Promise<unknown>;
   fallback?: (renderer: unknown) => void;
   error?: (renderer: unknown, retry: () => void, info: LazyOverlayErrorInfo) => void;
@@ -28,7 +26,6 @@ let simulatedErrorInfo: LazyOverlayErrorInfo = {
   updateReady: false,
   reload: vi.fn()
 };
-let capturedOverlays: CapturedOverlay[] = [];
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn() }));
 vi.mock('$app/state', () => ({
@@ -61,10 +58,6 @@ vi.mock('#lib/hooks/viewport-insets.svelte.ts', () => ({
 
 vi.mock('#lib/navigation/back-preview.ts', () => ({
   backPreviews: { capture: vi.fn(), clear: vi.fn(), watchScroll: () => () => {} }
-}));
-
-vi.mock('#lib/api-client.ts', () => ({
-  fetchOverview: vi.fn()
 }));
 
 vi.mock('#lib/actions/edge-swipe-back.ts', () => ({
@@ -140,7 +133,6 @@ vi.mock('#lib/components/VersionUpdateBanner.svelte', () => ({ default: () => {}
 
 vi.mock('#lib/components/LazyOverlay.svelte', () => ({
   default: (renderer: unknown, props: CapturedOverlay) => {
-    capturedOverlays.push(props);
     const loadSource = String(props.load);
     if (loadSource.includes('AppSidebarV2')) {
       if (sidebarMode === 'error') {
@@ -176,7 +168,6 @@ describe('AppShellV2 lazy chrome recovery fallbacks', () => {
       updateReady: false,
       reload: vi.fn()
     };
-    capturedOverlays = [];
   });
 
   it('surfaces an explicit Reload app action alongside Retry when AppSidebarV2 hits a chunk load error', () => {
@@ -272,12 +263,6 @@ describe('AppShellV2 lazy chrome recovery fallbacks', () => {
     currentSong = { id: 42, title: 'Midnight City', artist: 'M83' };
     playbackStatus = 'paused';
     miniPlayerMode = 'error';
-    simulatedErrorInfo = {
-      error: new Error('Offline'),
-      isChunkError: false,
-      updateReady: false,
-      reload: vi.fn()
-    };
 
     const { body } = render(AppShellV2, { props: { children: emptyChildren } });
 

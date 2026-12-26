@@ -740,10 +740,7 @@ public static class ServiceCollectionExtensions
             return new SpotifyClientCredentialsClient(httpClient, cache, options, logger, sp.GetRequiredService<TimeProvider>());
         });
 
-        services.AddSingleton<ISpotifyCatalogSearchService>(sp => new SpotifyCatalogSearchService(
-            sp.GetRequiredService<SpotifyClientCredentialsClient>(),
-            sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
-            sp.GetRequiredService<IOptions<MusicEnricherOptions>>()));
+        services.AddSingleton<ISpotifyCatalogSearchService, SpotifyCatalogSearchService>();
 
         services.AddSingleton<IDeezerCatalogService>(sp =>
         {
@@ -784,11 +781,7 @@ public static class ServiceCollectionExtensions
             return new CoverArtArchiveClient(httpClient, options, logger);
         });
 
-        services.AddSingleton<IExternalCoverArtFetcher>(sp => new ExternalCoverArtFetcher(
-            sp.GetServices<ICoverArtProvider>(),
-            sp.GetRequiredService<ISpotifyAppCredentialsProvider>(),
-            sp.GetRequiredService<IProviderRegistry>(),
-            sp.GetRequiredService<ILogger<ExternalCoverArtFetcher>>()));
+        services.AddSingleton<IExternalCoverArtFetcher, ExternalCoverArtFetcher>();
 
         services.AddSingleton<ISpotifyOAuthService>(sp =>
         {
@@ -823,18 +816,7 @@ public static class ServiceCollectionExtensions
             var options = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
             return new SpotifyApiService(scopeFactory, oauthService, httpClient, cache, ownerLookup, options, logger);
         });
-        services.AddSingleton<ISpotifyLibraryComparisonService>(sp =>
-        {
-            var spotifyApi = sp.GetRequiredService<ISpotifyApiService>();
-            var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-            var logger = sp.GetRequiredService<ILogger<SpotifyLibraryComparisonService>>();
-            var ownerLookup = sp.GetRequiredService<IOwnerLookupService>();
-            var navidromeLikeEnqueuer = sp.GetRequiredService<INavidromeLikeEnqueuer>();
-            var trackSyncEnqueuer = sp.GetRequiredService<ITrackSyncEnqueuer>();
-            var spotifyOptions = sp.GetRequiredService<IOptions<SpotifyOptions>>();
-            return new SpotifyLibraryComparisonService(
-                spotifyApi, scopeFactory, ownerLookup, navidromeLikeEnqueuer, trackSyncEnqueuer, spotifyOptions, logger);
-        });
+        services.AddSingleton<ISpotifyLibraryComparisonService, SpotifyLibraryComparisonService>();
 
         // Playback sync ("Connect"): the live per-account session and device registry is an
         // in-memory singleton (the API runs as one replica); the flusher sweeps reachability and

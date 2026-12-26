@@ -330,22 +330,11 @@ public sealed class DeezerCatalogService(
         if (string.IsNullOrEmpty(id)) return null;
 
         var title = el.TryGetProperty("title", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() ?? "" : "";
-        string? description = el.TryGetProperty("description", out var dEl) && dEl.ValueKind == JsonValueKind.String
-            ? dEl.GetString().NullIfBlank()
-            : null;
         var cover = FirstString(el, "picture_xl", "picture_big", "picture_medium", "picture");
         var trackCount = el.TryGetProperty("nb_tracks", out var nbEl) && nbEl.ValueKind == JsonValueKind.Number ? nbEl.GetInt32() : 0;
         string? checksum = el.TryGetProperty("checksum", out var cEl) && cEl.ValueKind == JsonValueKind.String ? cEl.GetString() : null;
 
-        string? creator = null;
-        if (el.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object &&
-            user.TryGetProperty("name", out var un) && un.ValueKind == JsonValueKind.String)
-            creator = un.GetString();
-        else if (el.TryGetProperty("creator", out var cr) && cr.ValueKind == JsonValueKind.Object &&
-            cr.TryGetProperty("name", out var crn) && crn.ValueKind == JsonValueKind.String)
-            creator = crn.GetString();
-
-        return new DeezerPlaylistSummary(id, title, description, cover, trackCount, creator, checksum);
+        return new DeezerPlaylistSummary(id, title, cover, trackCount, checksum);
     }
 
     /// <summary>Null when the body is an error or unreadable, which is not an empty page.</summary>

@@ -1,6 +1,6 @@
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DownloadLibrary, DownloadState } from '#lib/native/downloads.ts';
+import type { DownloadState } from '#lib/native/downloads.ts';
 
 const mockState = {
   available: true,
@@ -13,25 +13,8 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
     get available() {
       return mockState.available;
     },
-    get library(): DownloadLibrary {
-      return {
-        songs: new Map(),
-        collections: [],
-        bytes: 0,
-        waitsForWifi: mockState.waitsForWifi
-      };
-    },
-    get downloadedCollectionIds(): ReadonlySet<string> {
-      return new Set();
-    },
-    get downloadedSongIds(): ReadonlySet<number> {
-      return new Set();
-    },
-    get readyPickedSongIds(): readonly number[] {
-      return [];
-    },
-    get hasReady(): boolean {
-      return mockState.state === 'ready';
+    get library() {
+      return { waitsForWifi: mockState.waitsForWifi };
     },
     get waitsForWifi(): boolean {
       return mockState.waitsForWifi;

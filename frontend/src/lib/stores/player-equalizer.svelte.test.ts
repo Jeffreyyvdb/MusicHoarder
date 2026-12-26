@@ -22,7 +22,6 @@ vi.mock('#lib/media-urls.ts', () => ({
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
 class FakeAudio extends EventTarget {
   static instances: FakeAudio[] = [];

@@ -169,7 +169,7 @@ public class WishlistServiceTests
         await db.SaveChangesAsync();
 
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", "hot", "cover", 2, "Deezer", "chk-1");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", "cover", 2, "chk-1");
         deezer.PlaylistTracks["pl1"] =
         [
             new DeezerPlaylistTrack("d1", "Song One", "Artist A", "Album A", 200_000, "cov1"),
@@ -224,7 +224,7 @@ public class WishlistServiceTests
         await db.SaveChangesAsync();
 
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, 1, null, "chk-1");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, 1, "chk-1");
         deezer.PlaylistTracks["pl1"] = [new DeezerPlaylistTrack("d1", "Song One", "Artist A", null, 200_000, null)];
 
         var service = CreateService(db, new FakeSpotifyApi(), deezer);
@@ -260,7 +260,7 @@ public class WishlistServiceTests
         await db.SaveChangesAsync();
 
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, 2, null, "chk-2");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, 2, "chk-2");
         deezer.PlaylistTracks["pl1"] =
         [
             new DeezerPlaylistTrack("d1", "Song One", "Artist A", null, 200_000, null),
@@ -303,7 +303,7 @@ public class WishlistServiceTests
         await db.SaveChangesAsync();
 
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, 1, null, "chk-3");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, 1, "chk-3");
         deezer.PlaylistTracks["pl1"] = [new DeezerPlaylistTrack("d1", "Song One", "Artist A", null, 200_000, null)];
         deezer.TracksById["d1"] = DeezerDetail("d1", "USAA11111111");
         var resolver = new FakeSpotifyIsrcResolver();
@@ -334,7 +334,7 @@ public class WishlistServiceTests
 
         // A page fetch failed mid-run: only the first track was paged and the fetch is flagged incomplete.
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, 2, null, "chk-1");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, 2, "chk-1");
         deezer.PlaylistTracks["pl1"] = [new DeezerPlaylistTrack("d1", "Song One", "Artist A", null, 200_000, null)];
         deezer.TracksById["d1"] = DeezerDetail("d1", null);
         deezer.IncompletePlaylistTracks.Add("pl1");
@@ -465,7 +465,7 @@ public class WishlistServiceTests
         await db.SaveChangesAsync();
 
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "New name", null, "new-cover", 1, null, "chk-1");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "New name", "new-cover", 1, "chk-1");
 
         await CreateService(db, new FakeSpotifyApi(), deezer).SyncSourceAsync(Owner, source, default);
 
@@ -479,7 +479,7 @@ public class WishlistServiceTests
     {
         await using var db = CreateDbContext();
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", "desc", "cover-url", 50, "Deezer", "chk");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", "cover-url", 50, "chk");
 
         var service = CreateService(db, new FakeSpotifyApi(), deezer);
         var source = await service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.DeezerPlaylist, "pl1", autoSync: true, default);
@@ -827,7 +827,7 @@ public class WishlistServiceTests
         await db.SaveChangesAsync();
 
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, 2, null, "chk-1");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, 2, "chk-1");
         deezer.PlaylistTracks["pl1"] =
         [
             new DeezerPlaylistTrack("d2", "Song Two", "Artist B", null, 200_000, null),
@@ -1095,7 +1095,7 @@ public class WishlistServiceTests
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
         var deezer = new FakeDeezerCatalogService();
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, 3, null, "chk-1");
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, 3, "chk-1");
         deezer.PlaylistTracks["pl1"] =
         [
             new DeezerPlaylistTrack("d1", "One", "A", null, 200_000, null),
@@ -1269,7 +1269,7 @@ public class WishlistServiceTests
 
         void Remote(string checksum, params string[] ids)
         {
-            deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, ids.Length, null, checksum);
+            deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, ids.Length, checksum);
             deezer.PlaylistTracks["pl1"] = [.. ids.Select(id => new DeezerPlaylistTrack(id, id, "A", null, 200_000, null))];
         }
     }
@@ -1442,7 +1442,7 @@ public class WishlistServiceTests
         var barrier = new ConcurrencyBarrier(WishlistService.DeezerMaxConcurrency);
         var deezer = new DelayedDeezerCatalogService(delayMs: 0, barrier)
         {
-            Playlist = new DeezerPlaylistSummary("pl1", "Big Deezer", null, null, trackCount, null, "chk-200"),
+            Playlist = new DeezerPlaylistSummary("pl1", "Big Deezer", null, trackCount, "chk-200"),
             Tracks = tracks,
         };
 
@@ -1813,7 +1813,7 @@ public class WishlistServiceTests
 
     private static void Remote(FakeDeezerCatalogService deezer, string checksum, params string[] ids)
     {
-        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, ids.Length, null, checksum);
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, ids.Length, checksum);
         deezer.PlaylistTracks["pl1"] = [.. ids.Select(id => new DeezerPlaylistTrack(id, id, "A", null, 200_000, null))];
     }
 

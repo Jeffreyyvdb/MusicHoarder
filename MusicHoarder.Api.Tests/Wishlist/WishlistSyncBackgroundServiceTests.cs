@@ -108,7 +108,7 @@ public class WishlistSyncBackgroundServiceTests
         var jobManager = new JobManager();
         var deezer = new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService();
         deezer.Playlists["pl1"] = new MusicHoarder.Api.Deezer.DeezerPlaylistSummary(
-            "pl1", "RapCaviar", null, null, 1, null, "chk-1");
+            "pl1", "RapCaviar", null, 1, "chk-1");
         deezer.PlaylistTracks["pl1"] =
             [new MusicHoarder.Api.Deezer.DeezerPlaylistTrack("d1", "Song One", "Artist A", null, 200_000, null)];
 
@@ -331,7 +331,7 @@ public class WishlistSyncBackgroundServiceTests
 
         var deezer = new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService();
         deezer.Playlists["pl-fast"] = new MusicHoarder.Api.Deezer.DeezerPlaylistSummary(
-            "pl-fast", "Fast Deezer", null, null, 1, null, "chk-fast");
+            "pl-fast", "Fast Deezer", null, 1, "chk-fast");
         deezer.PlaylistTracks["pl-fast"] =
             [new MusicHoarder.Api.Deezer.DeezerPlaylistTrack("dfast1", "Fast Song", "Artist", null, 200_000, null)];
 

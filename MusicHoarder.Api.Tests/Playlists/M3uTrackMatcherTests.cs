@@ -68,7 +68,7 @@ public sealed class M3uTrackMatcherTests
         var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
 
         Assert.Equal(3, result.Matched.Count);
-        Assert.Equal(0, result.DuplicateCount);
+        Assert.Empty(result.Repeats);
 
         Assert.Equal(2, result.Matched[0].SongId);
         Assert.Equal(M3uMatchReasons.Path, result.Matched[0].MatchReason);
@@ -78,9 +78,6 @@ public sealed class M3uTrackMatcherTests
 
         Assert.Equal(4, result.Matched[2].SongId);
         Assert.Equal(M3uMatchReasons.Metadata, result.Matched[2].MatchReason);
-
-        var unmatched = Assert.Single(result.Unmatched);
-        Assert.Equal("Unknown - Demo Track", unmatched.DisplayText);
     }
 
     [Fact]
@@ -123,9 +120,6 @@ public sealed class M3uTrackMatcherTests
 
         var matched = Assert.Single(result.Matched);
         Assert.Equal(1, matched.SongId);
-
-        var unmatched = Assert.Single(result.Unmatched);
-        Assert.Equal("Private Artist - Secret Track", unmatched.DisplayText);
     }
 
     [Fact]
@@ -286,8 +280,6 @@ public sealed class M3uTrackMatcherTests
 
         Assert.Equal([1, 2, 3, 4], result.Matched.Select(m => m.SongId).ToArray());
         Assert.All(result.Matched, m => Assert.Equal(M3uMatchReasons.Metadata, m.MatchReason));
-        var unmatched = Assert.Single(result.Unmatched);
-        Assert.Equal("Daft Punk - Around the World", unmatched.DisplayText);
     }
 
     [Fact]
@@ -358,8 +350,6 @@ public sealed class M3uTrackMatcherTests
         Assert.Equal(42, matched.SongId);
         Assert.Equal(0, matched.SourceIndex);
         Assert.Equal(M3uMatchReasons.Metadata, matched.MatchReason);
-        Assert.Equal(1, result.DuplicateCount);
-        Assert.Empty(result.Unmatched);
     }
 
     [Fact]
@@ -402,8 +392,6 @@ public sealed class M3uTrackMatcherTests
         var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
 
         Assert.Equal(pass1Count + pass2Count, result.Matched.Count);
-        Assert.Empty(result.Unmatched);
-        Assert.Equal(0, result.DuplicateCount);
         for (var i = 0; i < pass1Count; i++)
         {
             Assert.Equal(i + 1, result.Matched[i].SongId);
@@ -558,7 +546,6 @@ public sealed class M3uTrackMatcherTests
         var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
 
         Assert.Equal(pass1Matches + pass2Matches, result.Matched.Count);
-        Assert.Empty(result.Unmatched);
 
         var songQueries = interceptor.Captured
             .Where(q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal))

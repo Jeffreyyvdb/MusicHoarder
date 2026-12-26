@@ -346,14 +346,13 @@ public class SlskdDownloadProviderTests : IDisposable
             SearchQueries.Add(searchText);
             var id = Guid.NewGuid();
             _queriesById[id] = searchText;
-            return Task.FromResult<SlskdSearchState?>(new SlskdSearchState(id, "Completed", searchText, 1, 1));
+            return Task.FromResult<SlskdSearchState?>(new SlskdSearchState(id, "Completed"));
         }
 
         public Task<SlskdSearchState?> GetSearchAsync(Guid searchId, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var query = _queriesById.GetValueOrDefault(searchId);
-            return Task.FromResult<SlskdSearchState?>(new SlskdSearchState(searchId, "Completed", query, 1, 1));
+            return Task.FromResult<SlskdSearchState?>(new SlskdSearchState(searchId, "Completed"));
         }
 
         public Task<IReadOnlyList<SlskdSearchResponse>> GetSearchResponsesAsync(Guid searchId, CancellationToken ct)
@@ -375,7 +374,7 @@ public class SlskdDownloadProviderTests : IDisposable
                     list = [];
                     _transfersByUser[username] = list;
                 }
-                list.Add(new SlskdTransfer(Guid.NewGuid().ToString("N"), username, filename, size, "Completed, Succeeded", size));
+                list.Add(new SlskdTransfer(Guid.NewGuid().ToString("N"), filename, "Completed, Succeeded"));
             }
             return Task.FromResult(accepted);
         }

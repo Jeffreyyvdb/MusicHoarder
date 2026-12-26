@@ -55,21 +55,6 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
     get library() {
       return { songs: downloadedSongs };
     },
-    get downloadedCollectionIds(): ReadonlySet<string> {
-      return new Set();
-    },
-    get downloadedSongIds(): ReadonlySet<number> {
-      return new Set(downloadedSongs.keys());
-    },
-    get readyPickedSongIds(): readonly number[] {
-      return [];
-    },
-    get hasReady(): boolean {
-      return false;
-    },
-    get waitsForWifi(): boolean {
-      return false;
-    },
     forget: () => forgetDownloadsMock()
   }
 }));

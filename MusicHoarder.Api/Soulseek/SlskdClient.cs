@@ -220,10 +220,7 @@ public sealed class SlskdClient(
                 return null;
             return new SlskdSearchState(
                 id,
-                root.StringOrNull("state"),
-                root.StringOrNull("searchText"),
-                (int?)GetLong(root, "responseCount") ?? 0,
-                (int?)GetLong(root, "fileCount") ?? 0);
+                root.StringOrNull("state"));
         }
         catch (JsonException)
         {
@@ -244,7 +241,6 @@ public sealed class SlskdClient(
         {
             if (group.ValueKind != JsonValueKind.Object)
                 continue;
-            var username = group.StringOrNull("username") ?? "";
             if (!group.TryGetProperty("directories", out var dirs) || dirs.ValueKind != JsonValueKind.Array)
                 continue;
             foreach (var dir in dirs.EnumerateArray())
@@ -259,11 +255,8 @@ public sealed class SlskdClient(
                         continue;
                     transfers.Add(new SlskdTransfer(
                         id,
-                        f.StringOrNull("username") ?? username,
                         filename,
-                        GetLong(f, "size") ?? 0,
-                        f.StringOrNull("state"),
-                        GetLong(f, "bytesTransferred") ?? 0));
+                        f.StringOrNull("state")));
                 }
             }
         }

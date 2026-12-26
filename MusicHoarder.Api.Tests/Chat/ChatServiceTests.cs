@@ -107,11 +107,10 @@ public class ChatServiceTests
         Assert.Equal(1, listed.UnreadCount);
         Assert.False(listed.LastMessage!.Mine);
         Assert.Equal("Owner", Assert.Single(listed.Members).Name);
-        Assert.Equal(1, (await aliceChat.GetUnreadAsync(Alice, CancellationToken.None)).Total);
 
         var read = await aliceChat.MarkReadAsync(Alice, conversationId, CancellationToken.None);
         Assert.Null(read.Error);
-        Assert.Equal(0, (await aliceChat.GetUnreadAsync(Alice, CancellationToken.None)).Total);
+        Assert.Equal(0, Assert.Single(await aliceChat.ListConversationsAsync(Alice, CancellationToken.None)).UnreadCount);
         // The sender's devices hear about the read too — that is what shows "Seen".
         Assert.True(adminStream.Reader.TryRead(out var readEvent));
         Assert.Equal(ChatEventTypes.Read, readEvent.Type);
@@ -435,7 +434,6 @@ public class ChatServiceTests
         await using var adminDb = TestChat.Db(options);
         var adminChat = TestChat.Service(adminDb);
         Assert.Empty(await adminChat.ListConversationsAsync(Admin, CancellationToken.None));
-        Assert.Equal(0, (await adminChat.GetUnreadAsync(Admin, CancellationToken.None)).Total);
         await using var adminView = TestChat.As(options, Admin);
         Assert.Empty(await adminView.ChatMessages.ToListAsync());
         await using var aliceView = TestChat.As(options, Alice);

@@ -236,32 +236,19 @@ public class DeezerCatalogResponseParsingTests
     // --- discover ---
 
     [Fact]
-    public async Task GetPlaylist_ReadsTheSummary_WithCreatorAndDescriptionRules()
+    public async Task GetPlaylist_ReadsTheSummary()
     {
         var stub = new RoutingStub(_ => Json("""
-            { "id": 908622995, "title": "Rap Bangers", "description": "   ",
+            { "id": 908622995, "title": "Rap Bangers",
               "picture_xl": "", "picture_big": "https://p/big.jpg", "picture": "https://p/plain.jpg",
-              "nb_tracks": 60, "checksum": "c0ffee",
-              "user": { "id": 1 }, "creator": { "name": "Deezer Editor" } }
+              "nb_tracks": 60, "checksum": "c0ffee" }
             """));
 
         var playlist = await CreateService(stub).GetPlaylistAsync("908622995");
 
         Assert.Equal(
-            new DeezerPlaylistSummary("908622995", "Rap Bangers", null, "https://p/big.jpg", 60, "Deezer Editor", "c0ffee"),
+            new DeezerPlaylistSummary("908622995", "Rap Bangers", "https://p/big.jpg", 60, "c0ffee"),
             playlist);
-    }
-
-    [Fact]
-    public async Task GetPlaylist_UserNameBeatsCreator_AndMissingFieldsDefault()
-    {
-        var stub = new RoutingStub(_ => Json("""
-            { "id": "pl", "description": "Fresh", "user": { "name": "Owner" }, "creator": { "name": "Ignored" } }
-            """));
-
-        var playlist = await CreateService(stub).GetPlaylistAsync("pl");
-
-        Assert.Equal(new DeezerPlaylistSummary("pl", "", "Fresh", null, 0, "Owner", null), playlist);
     }
 
     [Theory]

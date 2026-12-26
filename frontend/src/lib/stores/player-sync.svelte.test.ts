@@ -28,7 +28,6 @@ const notePlayed = vi.fn();
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: (id: number) => notePlayed(id), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte', () => ({ artistOf: () => '' }));
 
 class FakeAudio {
   src = '';

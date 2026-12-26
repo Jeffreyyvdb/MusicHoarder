@@ -17,23 +17,14 @@ const pageState = vi.hoisted(() => ({
 }));
 
 const badgeMocks = vi.hoisted(() => ({
-  publishInboxQueueCount: vi.fn(),
-  refreshInboxNameCounts: vi.fn(),
-  inboxCounts: vi.fn(() => ({
-    review: null,
-    dupes: null,
-    ai: null,
-    artists: null,
-    albums: null
-  }))
+  publishInboxQueueCount: vi.fn()
 }));
 
-type LazyRenderMode = 'none' | 'loaded' | 'fallback' | 'error';
+type LazyRenderMode = 'none' | 'loaded' | 'error';
 
 const lazyState = vi.hoisted(() => ({
   mode: 'none' as LazyRenderMode,
   reportedCount: 7 as number | null,
-  retrySpy: vi.fn(),
   calls: [] as Array<{
     active: boolean;
     keepMounted?: boolean;
@@ -51,9 +42,7 @@ vi.mock('$app/state', () => ({
   page: pageState
 }));
 vi.mock('#lib/stores/nav-badges.svelte.ts', () => ({
-  publishInboxQueueCount: badgeMocks.publishInboxQueueCount,
-  refreshInboxNameCounts: badgeMocks.refreshInboxNameCounts,
-  inboxCounts: badgeMocks.inboxCounts
+  publishInboxQueueCount: badgeMocks.publishInboxQueueCount
 }));
 vi.mock('#lib/components/v2/GroupHubV2.svelte', () => ({
   default: (renderer: { push: (s: string) => void }, props: { group: string }) => {
@@ -93,10 +82,8 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
         r.push('<div data-testid="loaded-queue"></div>');
       };
       props.children(renderer, StubQueue as never);
-    } else if (lazyState.mode === 'fallback' && props.fallback) {
-      props.fallback(renderer);
     } else if (lazyState.mode === 'error' && props.error) {
-      props.error(renderer, lazyState.retrySpy);
+      props.error(renderer, () => {});
     }
   }
 }));
@@ -105,10 +92,8 @@ const { default: InboxV2 } = await import('#lib/components/v2/InboxV2.svelte');
 
 function resetAllMocks() {
   badgeMocks.publishInboxQueueCount.mockReset();
-  badgeMocks.refreshInboxNameCounts.mockReset();
   lazyState.mode = 'none';
   lazyState.reportedCount = 7;
-  lazyState.retrySpy.mockReset();
   lazyState.calls.length = 0;
   hubRenderCount.count = 0;
   pageState.url = new URL('http://localhost/inbox');

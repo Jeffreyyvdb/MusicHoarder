@@ -25,23 +25,13 @@ const mockDownloads = vi.hoisted(() => ({
   sizeOf: vi.fn(() => 0)
 }));
 
-type CapturedBottomSheet = {
-  open?: boolean;
-  nested?: boolean;
-  class?: string;
-  title?: string;
-  onCloseAutoFocus?: (e: Event) => void;
-};
-
 type CapturedMenu = {
   groups: RowAction[][];
 };
 
-const capturedSheets: CapturedBottomSheet[] = [];
 const capturedMenus: CapturedMenu[] = [];
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/state', () => ({ page: mockPage }));
 vi.mock('#lib/stores/downloads.svelte.ts', () => ({ downloadsStore: mockDownloads }));
@@ -57,18 +47,11 @@ vi.mock('#lib/components/ui/bottom-sheet/index.ts', async () => {
   );
   const realRoot = actual.Root as unknown as (
     renderer: unknown,
-    props: CapturedBottomSheet & { children?: unknown }
+    props: { open?: boolean; children?: unknown }
   ) => void;
   return {
     ...actual,
-    Root: (renderer: unknown, props: CapturedBottomSheet & { children?: unknown }) => {
-      capturedSheets.push({
-        open: props.open,
-        nested: props.nested,
-        class: props.class,
-        title: props.title,
-        onCloseAutoFocus: props.onCloseAutoFocus
-      });
+    Root: (renderer: unknown, props: { open?: boolean; children?: unknown }) => {
       // Render children directly so SSR tests can inspect the sheet body without portal gating.
       if (props.open && typeof props.children === 'function') {
         (props.children as (r: unknown) => void)(renderer);
@@ -118,7 +101,6 @@ function makeSong(over: Partial<ApiSong> = {}): ApiSong {
 }
 
 beforeEach(() => {
-  capturedSheets.length = 0;
   capturedMenus.length = 0;
   shareSheet.reset();
   mockDownloads.available = false;

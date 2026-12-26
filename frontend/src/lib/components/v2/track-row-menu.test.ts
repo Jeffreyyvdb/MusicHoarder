@@ -120,15 +120,8 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 vi.mock('#lib/stores/song-detail.svelte.ts', () => ({
   songDetail: { open: vi.fn() }
 }));
-vi.mock('#lib/stores/send-to.svelte.ts', () => ({
-  sendTo: { show: vi.fn() }
-}));
 vi.mock('#lib/queue/queue-actions.ts', () => ({
   queueSong: vi.fn()
-}));
-vi.mock('#lib/share-links.ts', () => ({
-  findShareLink: vi.fn(),
-  shareLink: vi.fn()
 }));
 
 import RemoveDownloadDialog from '#lib/components/v2/RemoveDownloadDialog.svelte';

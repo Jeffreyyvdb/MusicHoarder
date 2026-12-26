@@ -17,15 +17,12 @@ vi.mock('svelte-sonner', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() })
 }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
-  toPlayerSong: vi.fn()
+  reportSongPlayed: vi.fn(async () => {})
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
 // eslint-disable-next-line node/no-process-env -- the deep run (invariants/player/run-deep.sh) sets the depth
 const DEPTH = Number(process.env.PLAYER_INVARIANT_DEPTH ?? 0);

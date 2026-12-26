@@ -13,8 +13,6 @@ interface MockPlayerState {
   upNext: PlayerSong[];
   repeat: RepeatMode;
   repeatLoop: PlayerSong[];
-  upNextAddedFrom: number;
-  upNextAdded: number;
   queueEditable: boolean;
 }
 
@@ -23,8 +21,6 @@ const mockState: MockPlayerState = {
   upNext: [],
   repeat: 'off',
   repeatLoop: [],
-  upNextAddedFrom: 0,
-  upNextAdded: 0,
   queueEditable: true
 };
 
@@ -42,12 +38,8 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     get repeatLoop() {
       return mockState.repeatLoop;
     },
-    get upNextAddedFrom() {
-      return mockState.upNextAddedFrom;
-    },
-    get upNextAdded() {
-      return mockState.upNextAdded;
-    },
+    upNextAddedFrom: 0,
+    upNextAdded: 0,
     get queueEditable() {
       return mockState.queueEditable;
     },
@@ -84,8 +76,6 @@ describe('NowPlayingQueue repeat states', () => {
     mockState.upNext = [];
     mockState.repeat = 'off';
     mockState.repeatLoop = [];
-    mockState.upNextAddedFrom = 0;
-    mockState.upNextAdded = 0;
     mockState.queueEditable = true;
   });
 

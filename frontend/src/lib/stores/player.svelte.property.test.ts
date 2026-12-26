@@ -6,15 +6,12 @@ import type { PlayerSong } from './player.svelte.ts';
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
-  toPlayerSong: vi.fn()
+  reportSongPlayed: vi.fn(async () => {})
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
 class FakeAudio extends EventTarget {
   static instances: FakeAudio[] = [];
@@ -28,7 +25,6 @@ class FakeAudio extends EventTarget {
   duration = Number.NaN;
   paused = true;
   loop = false;
-  seeking = false;
   readyState = 0;
   error: { code: number } | null = null;
   play = vi.fn(async () => {
@@ -74,30 +70,6 @@ const settle = async () => {
   for (let i = 0; i < 30; i++) await Promise.resolve();
 };
 
-/** Frames are drawn only when a test draws them; a hidden page draws none. */
-function fakeFrames() {
-  const waiting = new Map<number, FrameRequestCallback>();
-  let asked = 0;
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-    waiting.set(++asked, callback);
-    return asked;
-  });
-  vi.stubGlobal('cancelAnimationFrame', (handle: number) => waiting.delete(handle));
-  return {
-    get asked() {
-      return asked;
-    },
-    get waiting() {
-      return waiting.size;
-    },
-    draw(now: number) {
-      const due = [...waiting.values()];
-      waiting.clear();
-      for (const callback of due) callback(now);
-    }
-  };
-}
-
 /** A player loaded from scratch, with the browser around it faked. */
 async function freshPlayer(
   options: { mediaSession?: object; fetch?: (url: string) => Promise<unknown> } = {}
@@ -107,7 +79,8 @@ async function freshPlayer(
   const doc = { hidden: false };
   const audioSession = { type: 'auto' };
   const fetchMock = vi.fn(options.fetch ?? (async () => ({ ok: true })));
-  const frames = fakeFrames();
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
   vi.stubGlobal('Audio', FakeAudio);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {
@@ -118,11 +91,10 @@ async function freshPlayer(
   vi.stubGlobal('fetch', fetchMock);
   const { playerStore, initPlayer } = await import('./player.svelte.ts');
   initPlayer();
-  return { playerStore, audio: FakeAudio.instances.at(-1)!, doc, audioSession, fetchMock, frames };
+  return { playerStore, audio: FakeAudio.instances.at(-1)!, doc, audioSession, fetchMock };
 }
 
 afterEach(() => {
-  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 

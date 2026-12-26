@@ -3,24 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SpotifyApiTrack } from '#lib/api-client.ts';
 import { disclosureProps } from '#lib/disclosure.ts';
 
-vi.mock('$app/env', () => ({
-  browser: false
-}));
-
-vi.mock('$app/state', () => ({
-  page: {
-    data: {
-      user: {
-        id: 'admin-1',
-        email: 'admin@example.com',
-        role: 'Admin',
-        isAdmin: true,
-        capabilities: ['admin']
-      }
-    }
-  }
-}));
-
 vi.mock('#lib/stores/song-detail.svelte.ts', () => ({
   songDetail: { open: vi.fn() }
 }));

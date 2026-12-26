@@ -17,7 +17,6 @@ vi.mock('#lib/media-urls.ts', () => ({
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map([[1, { id: 1 }]]) }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: () => '' }));
 
 const MEDIA_ERR_NETWORK = 2;
 

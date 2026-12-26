@@ -7,10 +7,9 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Listening;
+using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
-using Npgsql;
-using NpgsqlTypes;
 using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Listening;
@@ -81,15 +80,7 @@ public sealed class ListeningStatsPostgresTests(ITestOutputHelper output)
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var now = ListeningStatsRollupTests.FixedNow;
-
-        await BulkSeedAsync(
-            database,
-            userId: TestUsers.OwnerId,
-            nowUtc: now,
-            playCount: 5_000,
-            skipCount: 500,
-            distinctSongs: 40,
-            spanDays: 60);
+        await SeedAsync(database, now, plays: 5_000, skips: 500, songs: 40, days: 60);
 
         var counter = new RowCountingInterceptor();
         await using var db = database.NewContextFor(Admin, counter);
@@ -108,126 +99,23 @@ public sealed class ListeningStatsPostgresTests(ITestOutputHelper output)
             $"Expected bounded rows read (< 1,000) for 5,500 raw events, but read {counter.TotalRowsRead} rows.");
     }
 
-    private static async Task BulkSeedAsync(
-        PostgresTestDatabase database,
-        Guid userId,
-        DateTime nowUtc,
-        int playCount,
-        int skipCount,
-        int distinctSongs,
-        int spanDays)
+    /// <summary>Plays and skips spread over the songs, the days and four hours of the evening.</summary>
+    private static async Task SeedAsync(PostgresTestDatabase database, DateTime now, int plays, int skips, int songs, int days)
     {
-        string[] artistPool =
-        [
-            "Drake feat. Future",
-            "Daft Punk",
-            "Kendrick Lamar feat. SZA",
-            "Radiohead",
-            "Tame Impala",
-            "Frank Ocean",
-            "Billie Eilish",
-            "The Weeknd & Playboi Carti",
-            "Fred again.. & Baby Keem",
-            "Tyler, The Creator feat. Kali Uchis",
-            "Kanye West",
-            "Charli XCX",
-            "Beyonce",
-            "SZA",
-            "Travis Scott feat. Young Thug",
-        ];
-        string[] genrePool =
-        [
-            "Hip Hop; Rap",
-            "Electronic; House",
-            "Alternative; Indie Rock",
-            "R&B; Soul",
-            "Pop; Synthpop",
-            "Rap; Trap",
-            "Jazz; Funk",
-            "Ambient; Downtempo",
-        ];
-        // Realistic active listening hours (commute, midday, evening, occasional late-night)
-        int[] activeHours = [8, 9, 12, 13, 17, 18, 19, 20, 21, 1];
-
         await using var db = database.NewContext();
-        var conn = (NpgsqlConnection)db.Database.GetDbConnection();
-        await conn.OpenAsync();
-
-        var rng = new Random(42);
-        var startDate = nowUtc.Date.AddDays(-spanDays);
-
-        await using (var writer = await conn.BeginBinaryImportAsync(
-            """COPY "ListeningEvents" ("UserId", "SongId", "PlayedAtUtc", "Title", "Artist", "AlbumArtist", "Album", "Genre", "DurationSeconds") FROM STDIN (FORMAT BINARY)"""))
-        {
-            for (var i = 0; i < playCount; i++)
-            {
-                // Skewed distribution so top tracks and repeated days have clear winners
-                var songId = i % 5 == 0 ? 1 + (i % Math.Min(25, distinctSongs)) : 1 + rng.Next(distinctSongs);
-                var artist = artistPool[songId % artistPool.Length];
-                var album = $"Album {songId % 200}";
-                var genre = genrePool[songId % genrePool.Length];
-                var dayOffset = rng.Next(spanDays);
-                var hour = activeHours[rng.Next(activeHours.Length)];
-                var playedAt = startDate.AddDays(dayOffset).AddHours(hour).AddSeconds(rng.Next(3600));
-                var duration = 150 + (songId % 180);
-
-                await writer.StartRowAsync();
-                await writer.WriteAsync(userId, NpgsqlDbType.Uuid);
-                await writer.WriteAsync(songId, NpgsqlDbType.Integer);
-                await writer.WriteAsync(playedAt, NpgsqlDbType.TimestampTz);
-                await writer.WriteAsync($"Song {songId}", NpgsqlDbType.Text);
-                await writer.WriteAsync(artist, NpgsqlDbType.Text);
-                await writer.WriteNullAsync();
-                await writer.WriteAsync(album, NpgsqlDbType.Text);
-                await writer.WriteAsync(genre, NpgsqlDbType.Text);
-                await writer.WriteAsync(duration, NpgsqlDbType.Integer);
-            }
-
-            await writer.CompleteAsync();
-        }
-
-        await using (var writer = await conn.BeginBinaryImportAsync(
-            """COPY "SongSkips" ("UserId", "ClientId", "SongId", "SkippedAtUtc", "PositionSeconds", "Source", "Title", "Artist", "AlbumArtist", "Album", "Genre", "DurationSeconds") FROM STDIN (FORMAT BINARY)"""))
-        {
-            for (var i = 0; i < skipCount; i++)
-            {
-                var songId = i % 4 == 0 ? 1 + (i % Math.Min(20, distinctSongs)) : 1 + rng.Next(distinctSongs);
-                var artist = artistPool[songId % artistPool.Length];
-                var album = $"Album {songId % 200}";
-                var genre = genrePool[songId % genrePool.Length];
-                var dayOffset = rng.Next(spanDays);
-                var hour = activeHours[rng.Next(activeHours.Length)];
-                var skippedAt = startDate.AddDays(dayOffset).AddHours(hour).AddSeconds(rng.Next(3600));
-                var duration = 150 + (songId % 180);
-
-                await writer.StartRowAsync();
-                await writer.WriteAsync(userId, NpgsqlDbType.Uuid);
-                await writer.WriteAsync(Guid.NewGuid(), NpgsqlDbType.Uuid);
-                await writer.WriteAsync(songId, NpgsqlDbType.Integer);
-                await writer.WriteAsync(skippedAt, NpgsqlDbType.TimestampTz);
-                if (i % 10 == 0)
-                    await writer.WriteNullAsync();
-                else
-                    await writer.WriteAsync(Math.Round(rng.NextDouble() * 45.0, 2), NpgsqlDbType.Double);
-                await writer.WriteAsync(0, NpgsqlDbType.Integer);
-                await writer.WriteAsync($"Song {songId}", NpgsqlDbType.Text);
-                await writer.WriteAsync(artist, NpgsqlDbType.Text);
-                await writer.WriteNullAsync();
-                await writer.WriteAsync(album, NpgsqlDbType.Text);
-                await writer.WriteAsync(genre, NpgsqlDbType.Text);
-                await writer.WriteAsync(duration, NpgsqlDbType.Integer);
-            }
-
-            await writer.CompleteAsync();
-        }
+        DateTime At(int i) => now.Date.AddDays(-1 - (i % days)).AddHours(17 + (i / days % 4));
+        SongTags Tags(int i) => new($"Song {i % songs}", $"Artist {i % 7}", null, $"Album {i % songs}", "Pop; Rock", 200);
+        db.ListeningEvents.AddRange(Enumerable.Range(0, plays).Select(i => ListeningEvent.From(TestUsers.OwnerId, 1 + (i % songs), Tags(i), At(i))));
+        db.SongSkips.AddRange(Enumerable.Range(0, skips).Select(i =>
+            SongSkip.From(TestUsers.OwnerId, Guid.NewGuid(), 1 + (i % songs), Tags(i), At(i), i % 45, default)));
+        await db.SaveChangesAsync();
     }
-
     [PostgresFact]
     public async Task A_play_recorded_while_the_stats_are_read_does_not_split_the_response()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var now = ListeningStatsRollupTests.FixedNow;
-        await BulkSeedAsync(database, TestUsers.OwnerId, now, playCount: 50, skipCount: 0, distinctSongs: 5, spanDays: 5);
+        await SeedAsync(database, now, plays: 50, skips: 0, songs: 5, days: 5);
 
         var recorder = new PlayBetweenQueriesInterceptor(database);
         await using var db = database.NewContextFor(Admin, recorder);

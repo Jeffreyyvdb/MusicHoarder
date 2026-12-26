@@ -25,18 +25,10 @@ public sealed record M3uMatchedTrack(
     string MatchReason,
     int SourceIndex);
 
-/// <summary>One parsed entry that did not match any track visible in the caller's library scope.</summary>
-public sealed record M3uUnmatchedEntry(
-    int SourceIndex,
-    string DisplayText,
-    string RawLocation);
-
 /// <summary>Outcome of matching parsed M3U entries against the caller's scoped library.</summary>
-/// <param name="Repeats">The entries counted by <paramref name="DuplicateCount"/>, by their index.</param>
+/// <param name="Repeats">The entries that named a song already matched, by their index.</param>
 public sealed record M3uMatchResult(
     IReadOnlyList<M3uMatchedTrack> Matched,
-    IReadOnlyList<M3uUnmatchedEntry> Unmatched,
-    int DuplicateCount,
     IReadOnlyList<int> Repeats);
 
 public interface IM3uTrackMatcher
@@ -89,7 +81,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         CancellationToken ct = default)
     {
         if (entries.Count == 0)
-            return new M3uMatchResult([], [], 0, []);
+            return new M3uMatchResult([], []);
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
         var resolved = new (ScopedSongCandidate Song, string Reason)?[entries.Count];
@@ -186,7 +178,6 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         }
 
         var matched = new List<M3uMatchedTrack>();
-        var unmatched = new List<M3uUnmatchedEntry>();
         var seenSongIds = new HashSet<int>();
         var repeats = new List<int>();
 
@@ -195,10 +186,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
             var entry = entries[i];
             var found = resolved[i];
             if (found is null)
-            {
-                unmatched.Add(new M3uUnmatchedEntry(entry.Index, entry.DisplayText, entry.RawLocation));
                 continue;
-            }
 
             var (song, reason) = found.Value;
             if (!seenSongIds.Add(song.Id))
@@ -219,7 +207,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
                 SourceIndex: entry.Index));
         }
 
-        return new M3uMatchResult(matched, unmatched, repeats.Count, repeats);
+        return new M3uMatchResult(matched, repeats);
     }
 
     private static (ScopedSongCandidate Song, string Reason)? MatchByPathOrFileName(

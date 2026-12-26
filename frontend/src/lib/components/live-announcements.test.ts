@@ -1,5 +1,5 @@
 import { render } from 'svelte/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import LiveAnnouncer from './LiveAnnouncer.svelte';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
@@ -21,25 +21,6 @@ import {
   wishlistLoadMoreAnnouncement
 } from '#lib/announcements.ts';
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
-
-vi.mock('$app/env', () => ({
-  browser: false
-}));
-
-vi.mock('$app/env/public', () => ({
-  PUBLIC_LOOPING_URL: ''
-}));
-
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/discover'),
-    data: { user: { id: 'u1', role: 'Admin', email: 'admin@example.com' } }
-  }
-}));
-
-vi.mock('$app/navigation', () => ({
-  goto: vi.fn()
-}));
 
 describe('LiveAnnouncer component', () => {
   beforeEach(() => {
@@ -132,7 +113,7 @@ describe('Global banners and announcement copy helpers', () => {
   });
 });
 
-describe('LoadErrorState adoption and live status wiring across views', () => {
+describe('announcement copy for video, quality, history, albums and people', () => {
   it('formats video volume, directional skip, clip-ended, audit, quality, and history announcements concisely', () => {
     expect(videoVolumeAnnouncement(0)).toBe('Volume 0%');
     expect(videoVolumeAnnouncement(0.65)).toBe('Volume 65%');

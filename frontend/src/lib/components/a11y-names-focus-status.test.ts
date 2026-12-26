@@ -10,9 +10,6 @@ const mockState = {
   isMobile: false,
   deviceLine: null as string | null,
   isRemote: false,
-  showsSession: false,
-  hasOtherDevices: false,
-  place: 'iPhone',
   currentSong: {
     id: 42,
     title: 'Midnight Drive',
@@ -28,26 +25,12 @@ const mockState = {
   } | null,
   currentTime: 65,
   duration: 210,
-  volume: 0.75,
-  isPlaying: true,
   previewSong: null as { id: number; streamUrl: string } | null,
   previewStatus: 'idle' as 'idle' | 'loading' | 'playing' | 'error',
   isPanelMounted: false,
   isMiniPlayerDismissed: false,
   isCurrentSongLiked: false,
-  shuffle: false,
-  shuffleAvailable: true,
-  repeat: 'off' as RepeatMode,
-  repeatAvailable: true,
-  speedAdjustable: false,
-  playbackRate: 1,
-  playbackStatus: 'playing' as
-    | 'playing'
-    | 'paused'
-    | 'loading'
-    | 'buffering'
-    | 'reconnecting'
-    | 'failed'
+  repeat: 'off' as RepeatMode
 };
 
 vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
@@ -93,21 +76,15 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     get isMiniPlayerDismissed() {
       return mockState.isMiniPlayerDismissed;
     },
-    get playbackStatus() {
-      return mockState.playbackStatus;
-    },
+    playbackStatus: 'playing',
     get currentTime() {
       return mockState.currentTime;
     },
     get duration() {
       return mockState.duration;
     },
-    get volume() {
-      return mockState.volume;
-    },
-    get isPlaying() {
-      return mockState.isPlaying;
-    },
+    volume: 0.75,
+    isPlaying: true,
     get hasNext() {
       return true;
     },
@@ -117,24 +94,14 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     get trackStep() {
       return 0;
     },
-    get shuffle() {
-      return mockState.shuffle;
-    },
-    get shuffleAvailable() {
-      return mockState.shuffleAvailable;
-    },
+    shuffle: false,
+    shuffleAvailable: true,
     get repeat() {
       return mockState.repeat;
     },
-    get repeatAvailable() {
-      return mockState.repeatAvailable;
-    },
-    get speedAdjustable() {
-      return mockState.speedAdjustable;
-    },
-    get playbackRate() {
-      return mockState.playbackRate;
-    },
+    repeatAvailable: true,
+    speedAdjustable: false,
+    playbackRate: 1,
     togglePlay: vi.fn(),
     playNext: vi.fn(),
     playPrevious: vi.fn(),
@@ -160,15 +127,9 @@ vi.mock('#lib/stores/playback-sync.svelte.ts', () => ({
     get isRemote() {
       return mockState.isRemote;
     },
-    get showsSession() {
-      return mockState.showsSession;
-    },
-    get hasOtherDevices() {
-      return mockState.hasOtherDevices;
-    },
-    get place() {
-      return mockState.place;
-    }
+    showsSession: false,
+    hasOtherDevices: false,
+    place: 'iPhone'
   }
 }));
 
@@ -231,15 +192,12 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.isMobile = false;
     mockState.deviceLine = null;
     mockState.isRemote = false;
-    mockState.showsSession = false;
-    mockState.hasOtherDevices = false;
     mockState.currentTime = 65;
     mockState.duration = 210;
     mockState.isPanelMounted = false;
     mockState.isMiniPlayerDismissed = false;
     mockState.isCurrentSongLiked = false;
     mockSongsById.clear();
-    mockState.playbackStatus = 'playing';
     mockState.currentSong = {
       id: 42,
       title: 'Midnight Drive',
@@ -476,9 +434,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     'SongTransport repeat button omits aria-pressed and exposes "$expectedLabel" for mode "$mode"',
     ({ mode, expectedLabel, expectActiveAttr }) => {
       mockState.repeat = mode;
-      mockState.repeatAvailable = true;
-      mockState.shuffle = false;
-      mockState.shuffleAvailable = true;
 
       expect(repeatModeAnnouncement(mode)).toBe(expectedLabel);
 

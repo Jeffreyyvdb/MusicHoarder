@@ -253,15 +253,16 @@ public class DemoSeederRealMediaTests : IDisposable
             .Options;
 
         var enricher = new MusicEnricherOptions { DemoMediaDirectory = demoMediaDir, DestinationDirectory = "/dest" };
-        var scopeFactory = new StubScopeFactory(
-            () => new MusicHoarderDbContext(options),
-            new FileScanner(new FileSystem(), new NullFpcalcService(), NullLogger<FileScanner>.Instance),
-            new StubCoverResolver(),
-            new StubLrcLibService(),
-            cleaner ?? new RecordingCleaner());
 
+        var services = new ServiceCollection()
+            .AddScoped(_ => new MusicHoarderDbContext(options))
+            .AddSingleton<IFileScanner>(new FileScanner(new FileSystem(), new NullFpcalcService(), NullLogger<FileScanner>.Instance))
+            .AddSingleton<ICoverArtResolver>(new StubCoverResolver())
+            .AddSingleton<ILrcLibService>(new StubLrcLibService())
+            .AddSingleton(cleaner ?? new RecordingCleaner())
+            .BuildServiceProvider();
         var svc = new DemoSeederHostedService(
-            scopeFactory,
+            services.GetRequiredService<IServiceScopeFactory>(),
             new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
             new TestOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<DemoSeederHostedService>.Instance);
@@ -329,36 +330,5 @@ public class DemoSeederRealMediaTests : IDisposable
     {
         public List<string> Deleted { get; } = [];
         public void DeleteManagedPathAndPrune(string path, string destinationRoot) => Deleted.Add(path);
-    }
-
-    // A scope whose provider hands back a fresh DbContext plus the scanner/resolver/cleaner the real
-    // seeder needs.
-    private sealed class StubScopeFactory(
-        Func<MusicHoarderDbContext> dbFactory, IFileScanner scanner, ICoverArtResolver resolver,
-        ILrcLibService lrcLib, ILibraryDestinationCleaner cleaner) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(new Provider(dbFactory(), scanner, resolver, lrcLib, cleaner));
-
-        private sealed class Scope(IServiceProvider provider) : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = provider;
-            public void Dispose() { }
-        }
-
-        private sealed class Provider(
-            MusicHoarderDbContext db, IFileScanner scanner, ICoverArtResolver resolver, ILrcLibService lrcLib,
-            ILibraryDestinationCleaner cleaner)
-            : IServiceProvider
-        {
-            public object? GetService(Type serviceType)
-            {
-                if (serviceType == typeof(MusicHoarderDbContext)) return db;
-                if (serviceType == typeof(IFileScanner)) return scanner;
-                if (serviceType == typeof(ICoverArtResolver)) return resolver;
-                if (serviceType == typeof(ILrcLibService)) return lrcLib;
-                if (serviceType == typeof(ILibraryDestinationCleaner)) return cleaner;
-                return null;
-            }
-        }
     }
 }

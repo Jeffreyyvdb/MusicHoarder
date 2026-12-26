@@ -21,7 +21,6 @@ vi.mock('#lib/media-urls.ts', () => ({
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
-vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
 class FakeAudio extends EventTarget {
   static instances: FakeAudio[] = [];
@@ -35,7 +34,6 @@ class FakeAudio extends EventTarget {
   duration = 180;
   paused = true;
   loop = false;
-  seeking = false;
   readyState = 4;
   webkitCurrentPlaybackTargetIsWireless = false;
   error: { code: number } | null = null;
@@ -48,11 +46,7 @@ class FakeAudio extends EventTarget {
     this.paused = true;
     this.dispatchEvent(new Event('pause'));
   });
-  load = vi.fn(() => {
-    if (this.src) {
-      this.readyState = 4;
-    }
-  });
+  load = vi.fn();
   setAttribute = vi.fn();
   removeAttribute = vi.fn((name: string) => {
     if (name === 'src') this.src = '';
@@ -67,10 +61,7 @@ class FakeAudio extends EventTarget {
 
 class FakeGainNode {
   gain = { value: 1 };
-  connectedTo: unknown[] = [];
-  connect(dest: unknown) {
-    this.connectedTo.push(dest);
-  }
+  connect() {}
 }
 
 class FakeAudioContext {
@@ -78,24 +69,7 @@ class FakeAudioContext {
   state: AudioContextState = 'running';
   destination = { kind: 'destination' };
   gainNodes: FakeGainNode[] = [];
-  sources: Array<{ el: HTMLAudioElement; connectedTo: unknown[] }> = [];
-  resume = vi.fn(async () => {
-    this.state = 'running';
-  });
-  close = vi.fn(async () => {
-    this.state = 'closed';
-  });
-  createMediaElementSource = vi.fn((el: HTMLAudioElement) => {
-    const src = {
-      el,
-      connectedTo: [] as unknown[],
-      connect(dest: unknown) {
-        this.connectedTo.push(dest);
-      }
-    };
-    this.sources.push(src);
-    return src;
-  });
+  createMediaElementSource = vi.fn(() => ({ connect() {} }));
   createGain = vi.fn(() => {
     const node = new FakeGainNode();
     this.gainNodes.push(node);
@@ -105,30 +79,6 @@ class FakeAudioContext {
   constructor() {
     FakeAudioContext.instances.push(this);
   }
-}
-
-function createMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear() {
-      map.clear();
-    },
-    getItem(key: string) {
-      return map.get(key) ?? null;
-    },
-    key(index: number) {
-      return [...map.keys()][index] ?? null;
-    },
-    removeItem(key: string) {
-      map.delete(key);
-    },
-    setItem(key: string, value: string) {
-      map.set(key, String(value));
-    }
-  };
 }
 
 const makeSong = (id: number, overrides: Partial<PlayerSong> = {}): PlayerSong => ({
@@ -163,7 +113,7 @@ describe('playerStore dual-deck gapless and crossfade', () => {
     vi.stubGlobal('requestAnimationFrame', () => 1);
     vi.stubGlobal('cancelAnimationFrame', () => {});
     vi.stubGlobal('window', {
-      localStorage: createMemoryStorage(),
+      localStorage: null,
       AudioContext: FakeAudioContext,
       WebKitPlaybackTargetAvailabilityEvent: class {}
     });

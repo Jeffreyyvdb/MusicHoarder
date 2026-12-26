@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
@@ -54,7 +53,7 @@ public class EnrichmentWorkerBuildTriggerTests
         });
 
         var service = new EnrichmentBackgroundService(
-            new NullScopeFactory(),
+            null! /* the Matched path never opens a scope */,
             jobs,
             new EnrichmentProgressTracker(),
             channel,
@@ -111,22 +110,5 @@ public class EnrichmentWorkerBuildTriggerTests
 
         public Task<bool> RecheckLyricsForSongAsync(int songId, bool force = false, CancellationToken ct = default)
             => Task.FromResult(false);
-    }
-
-    // The Matched path never opens a DB scope, so a no-op factory is enough for the worker loop.
-    private sealed class NullScopeFactory : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new NullScope();
-
-        private sealed class NullScope : IServiceScope
-        {
-            public IServiceProvider ServiceProvider { get; } = new NullProvider();
-            public void Dispose() { }
-
-            private sealed class NullProvider : IServiceProvider
-            {
-                public object? GetService(Type serviceType) => null;
-            }
-        }
     }
 }
