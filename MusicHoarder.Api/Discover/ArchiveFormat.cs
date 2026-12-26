@@ -85,6 +85,66 @@ public static partial class ArchiveFormat
             .ToList();
     }
 
+    /// <summary>
+    /// Immutable, pre-sorted and pre-folded search index over a merged archive catalog.
+    /// Built once per catalog refresh so browse and search requests do no sorting or per-entry folding.
+    /// </summary>
+    public sealed class CatalogIndex
+    {
+        private readonly Entry[] entries;
+
+        private readonly record struct Entry(ArchivedPlaylist Playlist, string FoldedSearchText);
+
+        private CatalogIndex(Entry[] entries) => this.entries = entries;
+
+        public int Count => entries.Length;
+
+        public static CatalogIndex Build(IEnumerable<ArchivedPlaylist> catalog)
+        {
+            var sorted = catalog
+                .OrderByDescending(p => p.Followers)
+                .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.Id, StringComparer.Ordinal)
+                .Select(p => new Entry(p, Fold($"{p.Name} {p.Description}")))
+                .ToArray();
+            return new CatalogIndex(sorted);
+        }
+
+        public IReadOnlyList<ArchivedPlaylist> Search(string? query, int limit)
+        {
+            var take = Math.Max(0, limit);
+            if (take == 0 || entries.Length == 0)
+                return [];
+
+            var terms = string.IsNullOrWhiteSpace(query)
+                ? []
+                : Fold(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            if (terms.Length == 0)
+            {
+                var count = Math.Min(take, entries.Length);
+                var slice = new ArchivedPlaylist[count];
+                for (var i = 0; i < count; i++)
+                    slice[i] = entries[i].Playlist;
+                return slice;
+            }
+
+            List<ArchivedPlaylist>? results = null;
+            foreach (var entry in entries)
+            {
+                if (ContainsAll(entry.FoldedSearchText, terms))
+                {
+                    results ??= new List<ArchivedPlaylist>(Math.Min(take, Math.Min(entries.Length, 100)));
+                    results.Add(entry.Playlist);
+                    if (results.Count == take)
+                        break;
+                }
+            }
+
+            return results ?? (IReadOnlyList<ArchivedPlaylist>)[];
+        }
+    }
+
     /// <summary>Asynchronously reads tracks of an archived <c>pretty/{id}.json</c>. Local files and episodes have no track URL and are skipped.</summary>
     public static async Task<IReadOnlyList<ArchivedTrack>> ParseTracksAsync(Stream json, CancellationToken ct = default)
     {
@@ -143,8 +203,15 @@ public static partial class ArchiveFormat
             ? parsed
             : null;
 
-    private static bool ContainsAll(string haystack, string[] terms) =>
-        terms.All(t => haystack.Contains(t, StringComparison.Ordinal));
+    private static bool ContainsAll(string haystack, string[] terms)
+    {
+        foreach (var term in terms)
+        {
+            if (!haystack.Contains(term, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
 
     /// <summary>The web's <c>normalizeForSearch</c>: lowercase letters and digits, diacritics stripped, apostrophes dropped.</summary>
     private static string Fold(string? value)
