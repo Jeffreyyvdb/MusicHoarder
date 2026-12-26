@@ -1,7 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
-import { parse } from 'svelte/compiler';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { collectStaticGraph } from '#lib/testing/static-graph.ts';
 
 const FRONTEND_ROOT = resolve(import.meta.dirname, '../../../..');
 const SRC_ROOT = resolve(FRONTEND_ROOT, 'src');
@@ -31,95 +30,6 @@ const FORBIDDEN_INTERNAL_MODULES = [
   'src/lib/components/ui/dropdown-menu/index.ts',
   'src/lib/api-client.ts'
 ];
-
-const STATIC_IMPORT_RE =
-  /(?:^|[\n;])\s*(?:import|export)\s+(?!type\b)(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
-
-function extractScriptText(filePath: string, source: string): string {
-  if (!filePath.endsWith('.svelte')) return source;
-  const { instance, module } = parse(source, { modern: true });
-  const scripts: string[] = [];
-  for (const block of [module, instance]) {
-    if (!block) continue;
-    const { start, end } = block.content as { start?: number; end?: number };
-    if (typeof start === 'number' && typeof end === 'number') {
-      scripts.push(source.slice(start, end));
-    }
-  }
-  return scripts.join('\n');
-}
-
-function stripComments(code: string): string {
-  return code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
-}
-
-function resolveInternalImport(fromFile: string, specifier: string): string | null {
-  let candidate: string;
-  if (specifier.startsWith('#lib/')) {
-    candidate = resolve(SRC_ROOT, 'lib', specifier.slice('#lib/'.length));
-  } else if (specifier.startsWith('$lib/')) {
-    candidate = resolve(SRC_ROOT, 'lib', specifier.slice('$lib/'.length));
-  } else if (specifier.startsWith('.')) {
-    candidate = resolve(dirname(fromFile), specifier);
-  } else {
-    return null;
-  }
-
-  const attempts = [
-    candidate,
-    candidate.replace(/\.js$/, '.ts'),
-    `${candidate}.ts`,
-    `${candidate}.js`,
-    `${candidate}.svelte`,
-    resolve(candidate, 'index.ts'),
-    resolve(candidate, 'index.js')
-  ];
-  for (const path of attempts) {
-    if (existsSync(path)) return path;
-  }
-  return null;
-}
-
-/**
- * Walks every static import reachable from `entry` and returns both resolved internal files and
- * bare package specifiers mapped to their import chain.
- */
-function collectStaticGraph(entry: string): {
-  files: Map<string, string[]>;
-  packages: Map<string, string[]>;
-} {
-  const files = new Map<string, string[]>();
-  const packages = new Map<string, string[]>();
-  const queue: Array<{ file: string; chain: string[] }> = [
-    { file: entry, chain: [relative(FRONTEND_ROOT, entry)] }
-  ];
-
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const rel = relative(FRONTEND_ROOT, current.file);
-    if (files.has(rel)) continue;
-    files.set(rel, current.chain);
-
-    const source = readFileSync(current.file, 'utf8');
-    const code = stripComments(extractScriptText(current.file, source));
-    for (const match of code.matchAll(STATIC_IMPORT_RE)) {
-      const specifier = match[1];
-      const target = resolveInternalImport(current.file, specifier);
-      if (!target) {
-        if (!packages.has(specifier)) {
-          packages.set(specifier, [...current.chain, specifier]);
-        }
-        continue;
-      }
-      const targetRel = relative(FRONTEND_ROOT, target);
-      if (!files.has(targetRel)) {
-        queue.push({ file: target, chain: [...current.chain, targetRel] });
-      }
-    }
-  }
-
-  return { files, packages };
-}
 
 describe('public shell static import boundaries', () => {
   it.each(PUBLIC_ENTRIES)(
