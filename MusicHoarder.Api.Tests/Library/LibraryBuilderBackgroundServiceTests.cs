@@ -92,6 +92,48 @@ public sealed class LibraryBuilderBackgroundServiceTests
         }
     }
 
+    [Fact]
+    public async Task One_run_renames_a_file_whose_new_name_was_taken_when_it_started()
+    {
+        var options = Options();
+        var database = Guid.NewGuid().ToString("N");
+        const string Album = "/dest/Artist/2026 - Album";
+        var builder = new RenamingBuilder();
+        await using var services = new ServiceCollection()
+            .AddSingleton<ILibraryBuilderService>(builder)
+            .AddSingleton<IRuntimeSettingsService>(new Download.FakeRuntimeSettings())
+            .AddSingleton(options)
+            .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
+            .AddScoped<TrackFileRenameSweep>()
+            .AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(database))
+            .BuildServiceProvider();
+        builder.Services = services;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            var waits = LibraryBuilderServiceTests.CreateMatchedSong("/source/a.mp3", 1, "Intro", trackNumber: 1);
+            waits.MarkBuildDone($"{Album}/Intro.mp3");
+            var holds = LibraryBuilderServiceTests.CreateMatchedSong("/source/b.mp3", 1, "01 - Intro", trackNumber: 2);
+            holds.MarkBuildDone($"{Album}/01 - Intro.mp3");
+            db.Songs.AddRange(waits, holds);
+            await db.SaveChangesAsync();
+        }
+        var jobs = new JobManager();
+        using var worker = new LibraryBuilderBackgroundService(
+            services.GetRequiredService<IServiceScopeFactory>(), jobs, new LibraryBuilderProgressTracker(),
+            new FakeDirectoryAvailability("/source", "/dest"), options, NullLogger<LibraryBuilderBackgroundService>.Instance);
+        await worker.StartAsync(default);
+
+        Assert.True(jobs.TryStartJob(JobType.Build, out _, out _));
+        await WaitForStatusAsync(jobs, JobType.Build, "Completed");
+        await worker.StopAsync(default);
+
+        await using var after = services.CreateAsyncScope();
+        var paths = await after.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().Songs
+            .IgnoreQueryFilters().OrderBy(s => s.TrackNumber).Select(s => s.DestinationPath).ToListAsync();
+        Assert.Equal([$"{Album}/01 - Intro.mp3", $"{Album}/02 - 01 - Intro.mp3"], paths);
+    }
+
     private static async Task WaitForStatusAsync(JobManager jobs, JobType step, string status)
     {
         var deadline = DateTime.UtcNow + Patience;
@@ -148,6 +190,24 @@ public sealed class LibraryBuilderBackgroundServiceTests
             EnableArtistCreditRepairSelfHeal = false,
             LibraryBuilderIdleDelaySeconds = 3600,
         });
+
+    /// <summary>Gives every queued song its numbered path, as a build does.</summary>
+    private sealed class RenamingBuilder : ILibraryBuilderService
+    {
+        public IServiceProvider Services { get; set; } = null!;
+
+        public async Task<LibraryBuildBatchResult> ProcessNextBatchAsync(Guid runId, CancellationToken ct = default)
+        {
+            await using var scope = Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            var resolver = scope.ServiceProvider.GetRequiredService<IDestinationPathResolver>();
+            var queued = await db.Songs.IgnoreQueryFilters().Where(s => s.PreviousDestinationPath != null).ToListAsync(ct);
+            foreach (var song in queued)
+                song.MarkBuildDone(Path.Combine(Path.GetDirectoryName(song.DestinationPath!)!, resolver.ResolveFileName(song, TrackFileNameFormat.Numbered)));
+            await db.SaveChangesAsync(ct);
+            return new LibraryBuildBatchResult(queued.Count, queued.Count, 0, TimeSpan.Zero);
+        }
+    }
 
     private sealed class EmptyBuilder : ILibraryBuilderService
     {
