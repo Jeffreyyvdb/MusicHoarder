@@ -3728,17 +3728,6 @@ export const localPlayback = {
   }
 };
 
-/**
- * Warm up the store-owned audio element for the session. Safe to call multiple
- * times and on the server (no-op until `browser`). Call once from the app
- * layout so `ended`/`error` are wired even before the first play.
- *
- * Passing the signed-in account's id turns on the reload snapshot for that
- * account: the last one is restored (if it was written by the same account)
- * and every change from here on is written back. Callers outside the app
- * shell (the anonymous share page) leave it off — its stream URLs carry a
- * share token and belong to nobody's library.
- */
 let qualityUnsubscribe: (() => void) | null = null;
 
 function ensureQualitySubscription(): void {
@@ -3751,11 +3740,19 @@ function ensureQualitySubscription(): void {
   });
 }
 
+/**
+ * Warm up the store-owned audio element for the session. Safe to call multiple
+ * times and on the server (no-op until `browser`). Call once from the app
+ * layout so listeners are wired even before the first play.
+ *
+ * Passing the signed-in account's id turns on the reload snapshot for that
+ * account: the last one is restored (if it was written by the same account)
+ * and every change from here on is written back.
+ */
 export function initPlayer(userId?: string): void {
   void loadPlayerApi();
   void loadSongsStore();
   ensureAudioEl();
-  ensureQualitySubscription();
   if (!userId || !browser || persistUserId === userId) return;
   persistUserId = userId;
   shufflePrefs.init(userId);

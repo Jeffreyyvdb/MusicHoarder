@@ -94,23 +94,12 @@
 
   // The enrichment distribution bar is a status chart, so its colours are the status tokens —
   // the same the pipeline, Inbox and folder bars use — each paired with its word in the legend.
-  // Keyed by the status with spaces and case folded away: the API sends the enum name
-  // ("NeedsReview"), which the old 'Needs review' key never matched.
   const ENRICH_COLORS: Record<string, string> = {
-    matched: 'bg-primary',
-    needsreview: 'bg-warning',
-    failed: 'bg-destructive',
-    pending: 'bg-muted-foreground-dim'
+    Matched: 'bg-primary',
+    'Needs review': 'bg-warning',
+    Failed: 'bg-destructive',
+    Pending: 'bg-muted-foreground-dim'
   };
-  const statusKey = (status: string) => status.replace(/\s+/g, '').toLowerCase();
-  function enrichColor(status: string): string {
-    return ENRICH_COLORS[statusKey(status)] ?? 'bg-primary';
-  }
-  /** "NeedsReview" → "Needs review". */
-  function statusLabel(status: string): string {
-    const spaced = status.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
-    return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-  }
 
   type Highlight = {
     icon: Component;
@@ -412,17 +401,18 @@
                 >
                   {#each data.quality.enrichment.filter((s) => s.count > 0) as s (s.status)}
                     <div
-                      class={enrichColor(s.status)}
+                      class={ENRICH_COLORS[s.status] ?? 'bg-primary'}
                       style="width: {(s.count / enrichTotal) * 100}%"
                     ></div>
                   {/each}
                 </div>
               </div>
               {#each data.quality.enrichment as s (s.status)}
-                <GroupedList.Row label={statusLabel(s.status)} value={fmt(s.count)}>
+                <GroupedList.Row label={s.status} value={fmt(s.count)}>
                   {#snippet leading()}
                     <span class="flex w-3 justify-center" aria-hidden="true">
-                      <span class="size-2 rounded-full {enrichColor(s.status)}"></span>
+                      <span class="size-2 rounded-full {ENRICH_COLORS[s.status] ?? 'bg-primary'}"
+                      ></span>
                     </span>
                   {/snippet}
                 </GroupedList.Row>
