@@ -13,9 +13,8 @@ public class EditionReferenceClientTests
 {
     public EditionReferenceClientTests() => ITunesThrottle.ResetBackoffForTests();
 
-    // The fastest pace the shared iTunes throttle allows.
     private static readonly IOptions<MusicEnricherOptions> Options =
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { AppleMusicApiRequestsPerMinute = 30 });
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions());
 
     private const string ITunesSearch = """
         {"results":[

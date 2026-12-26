@@ -9,8 +9,7 @@ namespace MusicHoarder.Api.Tests.History;
 
 /// <summary>
 /// Covers the derived half of the History feed: each source turning rows the pipeline already wrote
-/// into feed entries. These also pin that every query actually translates — the sources run against a
-/// real provider in production and the in-memory one here.
+/// into feed entries.
 /// </summary>
 public class ActivitySourceTests
 {

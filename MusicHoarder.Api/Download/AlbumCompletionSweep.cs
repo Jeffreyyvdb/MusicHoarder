@@ -431,8 +431,8 @@ public class AlbumCompletionSweep(
             .ToList();
         var matched = AlbumOwnedTrackMatcher.Match(orderedTracks, ownedInfos, opts.IdentityTitleThreshold);
 
-        // Every item ever created for this album, any status. Failed/NotFound are terminal — nothing
-        // resets them — so they act as permanent tombstones and cost nothing to honour.
+        // Every item ever created for this album, any status. A Failed or NotFound row still
+        // blocks a second row; retrying is done on the row itself.
         var existing = await db.WishlistItems
             .IgnoreQueryFilters()
             .Where(w => w.OwnerUserId == ownerId && w.CanonicalAlbumId == canonical.Id)

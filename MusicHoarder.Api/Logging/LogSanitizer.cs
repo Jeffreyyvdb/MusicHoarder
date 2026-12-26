@@ -2,7 +2,7 @@ namespace MusicHoarder.Api.Logging;
 
 /// <summary>
 /// Sanitizes externally-sourced strings (Spotify track/playlist names, search queries, etc.) before
-/// they go into a structured log message, stripping CR/LF and other control characters so a crafted
+/// they go into a structured log message, stripping CR/LF and turning tabs into spaces so a crafted
 /// value can't forge extra log lines (CodeQL "log entries created from user input").
 /// </summary>
 public static class LogSanitizer

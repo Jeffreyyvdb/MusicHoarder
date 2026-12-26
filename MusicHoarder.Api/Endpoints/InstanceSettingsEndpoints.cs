@@ -42,7 +42,7 @@ public static class InstanceSettingsEndpoints
 public sealed record InstanceSettingsSaveRequest(Dictionary<string, string?>? Values);
 
 /// <param name="Key">For example <c>QualityGrading:Model</c>.</param>
-/// <param name="Group"><c>acoustid | email | ai-grading | lyrics | navidrome</c></param>
+/// <param name="Group"><c>acoustid | email | ai-grading | lyrics | navidrome | lastfm</c></param>
 /// <param name="Kind"><c>text | url | email | secret</c></param>
 /// <param name="Source"><c>environment | saved | default</c></param>
 /// <param name="HasValue">Whether the effective value is non-blank.</param>

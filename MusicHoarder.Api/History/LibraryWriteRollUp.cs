@@ -114,7 +114,7 @@ internal static class LibraryWriteRollUp
             .ToList();
     }
 
-    /// <summary>Loads the destination-write window the feed and the album timeline both roll up.</summary>
+    /// <summary>Loads the destination-write window for the History feed.</summary>
     internal static async Task<(List<LibraryWriteEvent> Events, Dictionary<int, string?> Titles)> LoadWriteEventsAsync(
         MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
     {

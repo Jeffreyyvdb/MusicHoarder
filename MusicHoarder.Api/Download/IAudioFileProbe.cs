@@ -9,7 +9,7 @@ using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Download;
 
-/// <summary>What a cheap header read of an audio file can tell us. Null duration = not readable.</summary>
+/// <summary>What a cheap header read of an audio file can tell us.</summary>
 public readonly record struct AudioProbeResult(int DurationMs);
 
 /// <summary>

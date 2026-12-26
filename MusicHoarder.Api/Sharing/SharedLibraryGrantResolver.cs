@@ -28,7 +28,7 @@ public interface ISharedLibraryGrantResolver
 
 /// <summary>
 /// Resolves what a friend may read. Membership semantics are copied from
-/// <c>SharesEndpoints.LoadSongsInScopeAsync</c> so an album grant matches exactly what an
+/// <see cref="Endpoints.SharesEndpoints.WhereInAlbumShare"/> so an album grant matches exactly what an
 /// anonymous album share matches: lowercased <c>(AlbumArtist ?? Artist, Album)</c>, year
 /// deliberately ignored. Library grants additionally require <c>LibraryBuildStatus == Done</c> —
 /// the friend gets the built library, not half-enriched inbox rows. Duplicates and deleted rows

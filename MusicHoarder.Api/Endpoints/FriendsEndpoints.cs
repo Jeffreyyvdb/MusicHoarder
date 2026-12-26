@@ -494,7 +494,7 @@ public static class FriendsEndpoints
         if (friend is null)
             return Results.NotFound(new { message = $"Friend with id {userId} not found." });
 
-        // Same key derivation as SharesEndpoints.LoadSongsInScopeAsync (deliberately .ToLower(),
+        // Same key derivation as SharesEndpoints.WhereInAlbumShare (deliberately .ToLower(),
         // matching what the membership predicate translates to in SQL).
         var artistKey = scope == ShareGrantScope.Library ? null : (artist ?? "").ToLower();
         var albumKey = scope == ShareGrantScope.Album ? album!.ToLower() : null;

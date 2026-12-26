@@ -399,8 +399,6 @@ public class ConsensusEvaluatorTests
         Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
     }
 
-    // --- helpers ---
-
     [Fact]
     public void Cluster_WinnerWithoutDiscreteArtists_BorrowsThemFromAgreeingDonor()
     {

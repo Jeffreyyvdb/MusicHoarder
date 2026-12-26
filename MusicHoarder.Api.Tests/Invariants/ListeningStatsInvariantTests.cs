@@ -73,7 +73,7 @@ public sealed class ListeningStatsInvariantTests
     }
 
     [Fact]
-    public void The_facts_agree_with_the_buckets_for_every_subset_of_eight_days_and_every_quarter_hour_offset()
+    public void The_facts_agree_with_the_buckets_for_every_subset_of_eight_days_and_offsets_105_minutes_apart()
     {
         var anchors = Enumerable.Range(0, 8).Select(i => Now.Date.AddDays(-9 + i).AddHours(23).AddMinutes(30)).ToArray();
         for (var offsetQuarter = -56; offsetQuarter <= 56; offsetQuarter += 7)
@@ -140,7 +140,7 @@ public sealed class ListeningStatsInvariantTests
     }
 
     [Fact]
-    public void Total_minutes_are_not_the_sum_of_the_day_minutes_and_nothing_reads_them_as_if_they_were()
+    public void Total_minutes_are_not_the_sum_of_the_day_minutes()
     {
         var plays = new[] { Row(1, Now.AddDays(-1), seconds: 30), Row(2, Now, seconds: 30) };
         var stats = ListeningStatsCalculator.Compute(plays, [], ListeningRange.FourWeeks, Now, TimeSpan.Zero, null);
