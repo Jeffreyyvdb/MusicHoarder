@@ -90,6 +90,7 @@ public static class WebApplicationExtensions
         app.MapDataExportEndpoints();
         app.MapWebAuthnEndpoints();
         app.MapDebugEndpoints();
+        app.MapSystemEndpoints();
         return app;
     }
 }

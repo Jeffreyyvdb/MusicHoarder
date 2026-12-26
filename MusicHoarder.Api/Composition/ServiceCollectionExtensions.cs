@@ -210,6 +210,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<DirectoryAvailabilityMonitor>();
         services.AddSingleton<IDirectoryAvailability>(sp => sp.GetRequiredService<DirectoryAvailabilityMonitor>());
         services.AddHostedService(sp => sp.GetRequiredService<DirectoryAvailabilityMonitor>());
+        services.TryAddSingleton(sp => new LogRedactor(sp.GetService<IConfiguration>()));
+        services.TryAddSingleton(sp => new InMemoryLogBuffer(sp.GetRequiredService<LogRedactor>()));
+        services.AddSingleton<SystemHealth.IBinaryProbeRunner, SystemHealth.ProcessBinaryProbeRunner>();
+        services.AddSingleton<SystemHealth.ISystemHealthService, SystemHealth.SystemHealthService>();
 
         // Background poll of the GitHub Releases API (ETag-cached) powering the in-app "update available"
         // banner. The named client carries the User-Agent GitHub requires; ServiceDefaults layers
