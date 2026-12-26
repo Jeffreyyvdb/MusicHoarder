@@ -13,7 +13,6 @@
 </script>
 
 <script lang="ts" generics="T extends string">
-  import { untrack } from 'svelte';
   import { glassControlsOn, glassSegments } from '#lib/glass/glass-controls.svelte.ts';
   import {
     findTablistWiringWarning,
@@ -74,12 +73,6 @@
   // (Settings' seven sections, say) wants a list or a tab strip — say so loudly while developing.
   // Also warn when a tablist omits idPrefix and per-item controls, since screen readers need a
   // linked role="tabpanel".
-  if (import.meta.env.DEV && typeof window === 'undefined') {
-    untrack(() => {
-      const warning = findTablistWiringWarning(accessibleName, role, items, idPrefix);
-      if (warning) console.error(warning);
-    });
-  }
 
   $effect(() => {
     if (!import.meta.env.DEV) return;

@@ -14,16 +14,13 @@ export const VERSION_FOCUS_COOLDOWN_MS = 30 * 60 * 1000;
 export interface VersionUpdateControllerOptions {
   fetcher?: () => Promise<LatestVersionInfo>;
   isSuppressed?: () => boolean;
-  cooldownMs?: number;
-  onInfo?: (info: LatestVersionInfo | null) => void;
+  onInfo?: (info: LatestVersionInfo) => void;
 }
 
 export interface VersionUpdateController {
   readonly info: LatestVersionInfo | null;
-  readonly lastSuccessAt: number | null;
   mount(): () => void;
   onSuppressedChange(suppressed: boolean): void;
-  refresh(): Promise<void>;
 }
 
 export function createVersionUpdateController(
@@ -31,7 +28,6 @@ export function createVersionUpdateController(
 ): VersionUpdateController {
   const fetcher = options.fetcher ?? fetchLatestVersion;
   const isSuppressed = options.isSuppressed ?? (() => false);
-  const cooldownMs = options.cooldownMs ?? VERSION_FOCUS_COOLDOWN_MS;
 
   let info = $state<LatestVersionInfo | null>(null);
   let lastSuccessAt: number | null = null;
@@ -40,7 +36,7 @@ export function createVersionUpdateController(
   let wasSuppressed = false;
 
   function isStale(): boolean {
-    return lastSuccessAt === null || Date.now() - lastSuccessAt >= cooldownMs;
+    return lastSuccessAt === null || Date.now() - lastSuccessAt >= VERSION_FOCUS_COOLDOWN_MS;
   }
 
   async function refresh(): Promise<void> {
@@ -53,7 +49,6 @@ export function createVersionUpdateController(
       options.onInfo?.(next);
     } catch {
       info = null;
-      options.onInfo?.(null);
     } finally {
       inFlight = false;
     }
@@ -93,11 +88,7 @@ export function createVersionUpdateController(
     get info() {
       return info;
     },
-    get lastSuccessAt() {
-      return lastSuccessAt;
-    },
     mount,
-    onSuppressedChange,
-    refresh
+    onSuppressedChange
   };
 }

@@ -53,11 +53,6 @@ let enabled = (() => {
     return false;
   }
 })();
-const listeners = new Set<(on: boolean) => void>();
-
-function soundEnabled() {
-  return enabled;
-}
 
 function setSoundEnabled(on: boolean) {
   enabled = on;
@@ -66,12 +61,6 @@ function setSoundEnabled(on: boolean) {
   } catch {
     // Storage blocked (private mode): the choice lasts this page only.
   }
-  listeners.forEach((listener) => listener(on));
-}
-
-function onSoundChange(listener: (on: boolean) => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
 }
 
 // One context for the page, made on the first sound: browsers only let a
@@ -471,4 +460,4 @@ function installSound() {
   );
 }
 
-export { installSound, onSoundChange, setSoundEnabled, soundEnabled, soundFor };
+export { installSound, setSoundEnabled, soundFor };

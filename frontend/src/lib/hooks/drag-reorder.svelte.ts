@@ -19,10 +19,6 @@ export type DragReorderOptions = {
   getScroller: () => HTMLElement | null;
   /** Called on `pointerup` when the clamped target index differs from the starting index. */
   onCommit: (from: number, to: number) => void;
-  /** Distance in pixels from the scroller's top/bottom edge that triggers edge scrolling. */
-  edgeZone?: number;
-  /** Pixels scrolled per animation frame while the pointer is in the edge zone. */
-  edgeSpeed?: number;
 };
 
 export interface DragReorderController {
@@ -47,16 +43,13 @@ type ActiveDrag = {
   rowH: number;
 };
 
-const DEFAULT_EDGE_ZONE = 56;
-const DEFAULT_EDGE_SPEED = 10;
+/** Distance in pixels from the scroller's top/bottom edge that triggers edge scrolling. */
+const EDGE_ZONE = 56;
+/** Pixels scrolled per animation frame while the pointer is in the edge zone. */
+const EDGE_SPEED = 10;
 
 export function createDragReorder(options: DragReorderOptions): DragReorderController {
-  const {
-    getScroller,
-    onCommit,
-    edgeZone = DEFAULT_EDGE_ZONE,
-    edgeSpeed = DEFAULT_EDGE_SPEED
-  } = options;
+  const { getScroller, onCommit } = options;
 
   let drag = $state<ActiveDrag | null>(null);
   /** Bumped when an edge scroll moves the list under a still finger (scrollTop is not reactive). */
@@ -92,8 +85,8 @@ export function createDragReorder(options: DragReorderOptions): DragReorderContr
       const rect = scroller.getBoundingClientRect();
       const y = drag.clientY;
       let delta = 0;
-      if (y < rect.top + edgeZone) delta = -edgeSpeed;
-      else if (y > rect.bottom - edgeZone) delta = edgeSpeed;
+      if (y < rect.top + EDGE_ZONE) delta = -EDGE_SPEED;
+      else if (y > rect.bottom - EDGE_ZONE) delta = EDGE_SPEED;
       if (delta === 0) return;
       const before = scroller.scrollTop;
       scroller.scrollTop = before + delta;

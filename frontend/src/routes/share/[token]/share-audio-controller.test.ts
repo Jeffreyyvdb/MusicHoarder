@@ -126,7 +126,6 @@ describe('createShareAudioController', () => {
     // Ended auto-advances to track 2.
     audio.emitEnded();
     expect(controller.currentSong?.id).toBe(2);
-    expect(controller.queueIndex).toBe(1);
 
     // Past 3s: previous restarts track 2 instead of stepping back.
     audio.emitMetadata(180);

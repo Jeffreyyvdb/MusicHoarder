@@ -20,7 +20,7 @@
   const controller = createVersionUpdateController({
     isSuppressed: () => suppressed,
     onInfo: (next) => {
-      if (next?.latest) {
+      if (next.latest) {
         try {
           dismissedVersion = localStorage.getItem(dismissKey(next.latest));
         } catch {
