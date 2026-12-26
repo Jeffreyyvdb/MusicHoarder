@@ -6,12 +6,15 @@ import {
   changeConditionOperator,
   countConditions,
   createDefaultSmartRules,
+  formatGroupLabel,
   MAX_SMART_CONDITIONS,
   MAX_SMART_RULE_DEPTH,
   normalizeDraftForApi,
   removeNodeFromGroup,
+  serializeRulePath,
   setGroupMatch,
   updateNodeInGroup,
+  validateDraftFieldErrors,
   validateDraftRules
 } from './smart-playlist-builder.ts';
 
@@ -101,5 +104,84 @@ describe('smart-playlist-builder', () => {
 
     const withBadLimit = { ...rules, limit: 1500 };
     expect(validateDraftRules(withBadLimit)).toContain('1000');
+  });
+
+  it('serializes rule paths and formats group labels concisely', () => {
+    expect(serializeRulePath([])).toBe('root');
+    expect(serializeRulePath([0])).toBe('0');
+    expect(serializeRulePath([1, 2])).toBe('1.2');
+
+    expect(formatGroupLabel([])).toBe('Root rules group');
+    expect(formatGroupLabel([1])).toBe('Group 2');
+    expect(formatGroupLabel([0, 1])).toBe('Group 1.2');
+  });
+
+  it('maps per-field validation errors across text, number, days, date, nested rules, and limit', () => {
+    const valid = createDefaultSmartRules();
+    expect(validateDraftFieldErrors(valid)).toEqual({
+      summary: null,
+      fields: {}
+    });
+
+    const invalid = {
+      ...valid,
+      limit: 1500,
+      root: {
+        match: 'all' as const,
+        rules: [
+          // 0: empty text
+          {
+            type: 'condition' as const,
+            field: 'genre' as const,
+            operator: 'contains' as const,
+            value: '   '
+          },
+          // 1: negative number
+          {
+            type: 'condition' as const,
+            field: 'year' as const,
+            operator: 'gte' as const,
+            value: -5
+          },
+          // 2: non-positive days
+          {
+            type: 'condition' as const,
+            field: 'lastPlayedAtUtc' as const,
+            operator: 'inLastDays' as const,
+            value: 0
+          },
+          // 3: nested group with invalid date and valid condition
+          {
+            type: 'group' as const,
+            match: 'any' as const,
+            rules: [
+              {
+                type: 'condition' as const,
+                field: 'acquiredAtUtc' as const,
+                operator: 'after' as const,
+                value: 'not-a-date'
+              },
+              {
+                type: 'condition' as const,
+                field: 'artist' as const,
+                operator: 'equals' as const,
+                value: 'Radiohead'
+              }
+            ]
+          }
+        ]
+      }
+    };
+
+    const result = validateDraftFieldErrors(invalid);
+    expect(result.summary).toBe('Track limit must be between 1 and 1000.');
+    expect(result.limit).toBe('Track limit must be between 1 and 1000.');
+    expect(result.fields).toEqual({
+      '0': 'Enter a value for Genre.',
+      '1': 'Enter a whole number for Year.',
+      '2': 'Enter a positive number of days for Last played.',
+      '3.0': 'Choose a date for Date added.'
+    });
+    expect(validateDraftRules(invalid)).toBe(result.summary);
   });
 });

@@ -7,6 +7,13 @@ import type {
   SmartRuleOperator,
   SmartRuleSortDirection
 } from '#lib/api/playlists.ts';
+import {
+  captureFocusHandoff,
+  captureListRemovalHandoff,
+  resolveFocusTarget,
+  type FocusContainer
+} from '#lib/focus-handoff.ts';
+import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
 export const MAX_SMART_RULE_DEPTH = 3;
 export const MAX_SMART_CONDITIONS = 25;
@@ -375,67 +382,209 @@ export function changeConditionOperator(
   };
 }
 
+export function serializeRulePath(path: readonly number[]): string {
+  return path.length === 0 ? 'root' : path.join('.');
+}
+
+export function formatGroupLabel(path: readonly number[]): string {
+  return path.length === 0 ? 'Root rules group' : `Group ${path.map((idx) => idx + 1).join('.')}`;
+}
+
+export interface SmartDraftValidationErrors {
+  /** First actionable summary error (matches `validateDraftRules`), or `null` when ready. */
+  summary: string | null;
+  /** Error message for the track limit input when invalid. */
+  limit?: string;
+  /** Per-condition error messages keyed by `serializeRulePath(path)`. */
+  fields: Record<string, string>;
+}
+
+function validateConditionNode(node: SmartRuleNode): string | null {
+  const field = node.field ?? 'genre';
+  const op = node.operator ?? fieldDefinition(field).defaultOperator;
+  const opDef = operatorDefinition(field, op);
+  if (!opDef.needsValue) return null;
+  if (opDef.valueMode === 'text') {
+    if (typeof node.value !== 'string' || node.value.trim().length === 0) {
+      return `Enter a value for ${fieldDefinition(field).label}.`;
+    }
+  } else if (opDef.valueMode === 'number') {
+    // An emptied field is null or '', and Number() makes 0 of both.
+    const blank = node.value == null || String(node.value).trim() === '';
+    const n = blank ? NaN : Number(node.value);
+    if (!Number.isInteger(n) || n < 0) {
+      return `Enter a whole number for ${fieldDefinition(field).label}.`;
+    }
+  } else if (opDef.valueMode === 'days') {
+    const n = typeof node.value === 'number' ? node.value : Number(node.value);
+    if (!Number.isInteger(n) || n < 1) {
+      return `Enter a positive number of days for ${fieldDefinition(field).label}.`;
+    }
+  } else if (opDef.valueMode === 'date') {
+    if (typeof node.value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(node.value.trim())) {
+      return `Choose a date for ${fieldDefinition(field).label}.`;
+    }
+  }
+  return null;
+}
+
 /**
  * Checks whether the current rules draft is complete enough to send to the server preview/save
  * endpoint. Returns an actionable reason string when incomplete, or `null` when ready.
  */
 export function validateDraftRules(rules: SmartPlaylistRules): string | null {
+  return validateDraftFieldErrors(rules).summary;
+}
+
+/**
+ * Maps every invalid condition path (serialized via `serializeRulePath`) and an invalid `limit`
+ * field to its actionable error message, alongside the first summary error.
+ */
+export function validateDraftFieldErrors(rules: SmartPlaylistRules): SmartDraftValidationErrors {
+  let summary: string | null = null;
+  let limit: string | undefined;
+  const fields: Record<string, string> = {};
+
+  const recordSummary = (msg: string) => {
+    if (summary === null) summary = msg;
+  };
+
   const total = countConditions(rules.root);
-  if (total === 0) return 'Add at least one rule.';
-  if (total > MAX_SMART_CONDITIONS)
-    return `At most ${MAX_SMART_CONDITIONS} conditions are allowed.`;
+  if (total === 0) recordSummary('Add at least one rule.');
+  if (total > MAX_SMART_CONDITIONS) {
+    recordSummary(`At most ${MAX_SMART_CONDITIONS} conditions are allowed.`);
+  }
   if (
     rules.limit != null &&
     (!Number.isInteger(rules.limit) || rules.limit < 1 || rules.limit > MAX_SMART_RESULT_LIMIT)
   ) {
-    return `Track limit must be between 1 and ${MAX_SMART_RESULT_LIMIT}.`;
+    limit = `Track limit must be between 1 and ${MAX_SMART_RESULT_LIMIT}.`;
+    recordSummary(limit);
   }
-  return validateDraftGroup(rules.root, 1);
+
+  collectGroupValidationErrors(rules.root, [], 1, fields, recordSummary);
+
+  return limit !== undefined ? { summary, limit, fields } : { summary, fields };
 }
 
-function validateDraftGroup(group: SmartRuleGroup, depth: number): string | null {
+function collectGroupValidationErrors(
+  group: SmartRuleGroup,
+  path: readonly number[],
+  depth: number,
+  fields: Record<string, string>,
+  recordSummary: (msg: string) => void
+): void {
   if (depth > MAX_SMART_RULE_DEPTH) {
-    return `Groups can be nested at most ${MAX_SMART_RULE_DEPTH} levels deep.`;
+    recordSummary(`Groups can be nested at most ${MAX_SMART_RULE_DEPTH} levels deep.`);
+    return;
   }
   if (group.rules.length === 0) {
-    return 'Each group needs at least one rule.';
+    recordSummary('Each group needs at least one rule.');
+    return;
   }
-  for (const node of group.rules) {
+  for (let idx = 0; idx < group.rules.length; idx++) {
+    const node = group.rules[idx];
+    const childPath = [...path, idx];
     if (node.type === 'group') {
-      const err = validateDraftGroup(
+      collectGroupValidationErrors(
         { match: node.match ?? 'all', rules: node.rules ?? [] },
-        depth + 1
+        childPath,
+        depth + 1,
+        fields,
+        recordSummary
       );
-      if (err) return err;
       continue;
     }
-    const field = node.field ?? 'genre';
-    const op = node.operator ?? fieldDefinition(field).defaultOperator;
-    const opDef = operatorDefinition(field, op);
-    if (!opDef.needsValue) continue;
-    if (opDef.valueMode === 'text') {
-      if (typeof node.value !== 'string' || node.value.trim().length === 0) {
-        return `Enter a value for ${fieldDefinition(field).label}.`;
-      }
-    } else if (opDef.valueMode === 'number') {
-      // An emptied field is null or '', and Number() makes 0 of both.
-      const blank = node.value == null || String(node.value).trim() === '';
-      const n = blank ? NaN : Number(node.value);
-      if (!Number.isInteger(n) || n < 0) {
-        return `Enter a whole number for ${fieldDefinition(field).label}.`;
-      }
-    } else if (opDef.valueMode === 'days') {
-      const n = typeof node.value === 'number' ? node.value : Number(node.value);
-      if (!Number.isInteger(n) || n < 1) {
-        return `Enter a positive number of days for ${fieldDefinition(field).label}.`;
-      }
-    } else if (opDef.valueMode === 'date') {
-      if (typeof node.value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(node.value.trim())) {
-        return `Choose a date for ${fieldDefinition(field).label}.`;
-      }
+    const err = validateConditionNode(node);
+    if (err) {
+      fields[serializeRulePath(childPath)] = err;
+      recordSummary(err);
     }
   }
-  return null;
+}
+
+export interface SmartBuilderElementLookup {
+  getGroupContainer(groupKey: string): FocusContainer;
+  getGroupMatchSelect(groupKey: string): HTMLElement | null | undefined;
+  getRuleFieldSelect(nodeKey: string): HTMLElement | null | undefined;
+  getRemoveButton(nodeKey: string): HTMLElement | null | undefined;
+  getAddButton?(groupKey: string, kind: 'rule' | 'group'): HTMLElement | null | undefined;
+}
+
+export function resolvePrimaryNodeControl(
+  lookup: SmartBuilderElementLookup,
+  nodeKey: string
+): HTMLElement | null {
+  return resolveFocusTarget([
+    () => lookup.getRuleFieldSelect(nodeKey),
+    () => lookup.getGroupMatchSelect(nodeKey)
+  ]);
+}
+
+/**
+ * Captures keyboard focus before removing `removedIndex` from the group at `path` and returns a
+ * `complete()` callback to run after mutating state. Hands focus to the next remaining sibling
+ * control, then the previous sibling, then the parent group match `<select>`. When dropping from
+ * 2 items to 1 unmounts all delete buttons, focus falls through to the remaining rule's field
+ * `<select>` (or remaining subgroup's match `<select>`).
+ */
+export function prepareNodeRemovalFocusHandoff(
+  lookup: SmartBuilderElementLookup,
+  path: readonly number[],
+  itemCount: number,
+  removedIndex: number
+) {
+  const parentKey = serializeRulePath(path);
+  const keys = Array.from({ length: itemCount }, (_, idx) => idx);
+  return captureListRemovalHandoff({
+    containers: lookup.getGroupContainer(parentKey),
+    keys,
+    removedIndex,
+    resolveItem: (key) => {
+      const postIndex = key > removedIndex ? key - 1 : key;
+      const targetKey = serializeRulePath([...path, postIndex]);
+      return resolveFocusTarget([
+        () => lookup.getRemoveButton(targetKey),
+        () => resolvePrimaryNodeControl(lookup, targetKey)
+      ]);
+    },
+    fallbacks: [() => lookup.getGroupMatchSelect(parentKey)]
+  });
+}
+
+/**
+ * Captures keyboard focus before adding a rule or subgroup at `path`. When the addition reaches
+ * `MAX_SMART_CONDITIONS` and disables the add button, calling `completeIfLimitReached(nextTotal)`
+ * announces the condition limit and moves focus after `tick()` to the newly added rule's field
+ * `<select>` or subgroup's match `<select>`.
+ */
+export function prepareAddNodeFocusHandoff(
+  lookup: SmartBuilderElementLookup,
+  path: readonly number[],
+  nextIndex: number,
+  kind: 'rule' | 'group'
+) {
+  const groupKey = serializeRulePath(path);
+  const newNodeKey = serializeRulePath([...path, nextIndex]);
+  const addButton = lookup.getAddButton?.(groupKey, kind);
+  const handoff = captureFocusHandoff([addButton, lookup.getGroupContainer(groupKey)]);
+
+  return {
+    completeIfLimitReached(nextTotalConditions: number): Promise<HTMLElement | null> | null {
+      if (nextTotalConditions < MAX_SMART_CONDITIONS) return null;
+      liveAnnouncer.announce(
+        `Condition limit reached (${MAX_SMART_CONDITIONS} of ${MAX_SMART_CONDITIONS} conditions).`,
+        { channel: 'smart-playlist-builder' }
+      );
+      return handoff.moveAfterTick([
+        () =>
+          kind === 'group'
+            ? lookup.getGroupMatchSelect(newNodeKey)
+            : resolvePrimaryNodeControl(lookup, newNodeKey),
+        () => lookup.getGroupMatchSelect(groupKey)
+      ]);
+    }
+  };
 }
 
 export function normalizeDraftForApi(rules: SmartPlaylistRules): SmartPlaylistRules {
