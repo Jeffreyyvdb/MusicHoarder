@@ -68,12 +68,8 @@
     untrack(() => settingsState.account.browserAccounts)
   );
   let accountsFailed = $state(untrack(() => settingsState.account.accountsFailed));
-  // Not reactive on purpose: it only guards against a second request while one is in flight.
-  let accountsInFlight = false;
 
   function loadBrowserAccounts() {
-    if (accountsInFlight) return;
-    accountsInFlight = true;
     void (async () => {
       try {
         const list = await listAccounts();
@@ -83,8 +79,6 @@
       } catch {
         accountsFailed = true;
         settingsState.account.accountsFailed = true;
-      } finally {
-        accountsInFlight = false;
       }
     })();
   }

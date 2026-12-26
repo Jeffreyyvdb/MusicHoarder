@@ -486,16 +486,9 @@
         canSwitchOffline &&
         downloadsStore.hasReady)
   );
-  let lastAnnounced: string | null = null;
   $effect(() => {
-    if (!showOfflineDownloadsBanner) {
-      lastAnnounced = null;
-      return;
-    }
-    const message = 'You’re offline. Play your downloaded music without a connection.';
-    if (message === lastAnnounced) return;
-    lastAnnounced = message;
-    liveAnnouncer.announce(message, {
+    if (!showOfflineDownloadsBanner) return;
+    liveAnnouncer.announce('You’re offline. Play your downloaded music without a connection.', {
       politeness: 'polite',
       channel: 'banner-offline-downloads'
     });

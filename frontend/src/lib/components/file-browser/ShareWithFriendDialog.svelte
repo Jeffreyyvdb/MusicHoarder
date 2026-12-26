@@ -88,13 +88,7 @@
 
   let announcedEmpty = false;
   $effect(() => {
-    const isEmpty =
-      open &&
-      !friendsResource.isError &&
-      !friendsResource.isRetrying &&
-      !friendsResource.isLoading &&
-      !friendsResource.isIdle &&
-      friends.length === 0;
+    const isEmpty = open && friendsResource.isReady && friends.length === 0;
     if (isEmpty && !announcedEmpty) {
       liveAnnouncer.announce("You haven't invited anyone yet.", {
         politeness: 'polite',

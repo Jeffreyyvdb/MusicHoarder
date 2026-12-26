@@ -628,25 +628,19 @@
               {/snippet}
             </LazyOverlay>
           {:else if section === 'people'}
-            {#if admin}
-              <LazyOverlay
-                active={true}
-                keepMounted={false}
-                load={() => import('#lib/components/settings/PeopleCard.svelte')}
-                fallback={loadingSection}
-                error={panelLoadError}
-              >
-                {#snippet children(PeopleCard)}
-                  <div class="rr-block flex flex-col gap-8">
-                    <PeopleCard personId={person} bind:title={personTitle} />
-                  </div>
-                {/snippet}
-              </LazyOverlay>
-            {:else}
-              <GroupedList.Section>
-                <GroupedList.Row label="Only an administrator can invite people and share music." />
-              </GroupedList.Section>
-            {/if}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/PeopleCard.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(PeopleCard)}
+                <div class="rr-block flex flex-col gap-8">
+                  <PeopleCard personId={person} bind:title={personTitle} />
+                </div>
+              {/snippet}
+            </LazyOverlay>
           {:else if section === 'whats-new'}
             <LazyOverlay
               active={true}
