@@ -231,18 +231,7 @@ public class ScrobblingTests
                 OwnerUserId = user.Id,
                 ListenBrainzToken = "lb-tok",
             });
-            db.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
-            {
-                UserId = user.Id,
-                Provider = ScrobbleProvider.ListenBrainz,
-                SongId = 42,
-                Title = "Track",
-                Artist = "Artist",
-                PlayedAtUtc = t0,
-                Status = ScrobbleDeliveryStatus.Pending,
-                NextAttemptAtUtc = t0,
-                CreatedAtUtc = t0,
-            });
+            db.ScrobbleOutboxItems.Add(Outbox(user.Id, ScrobbleProvider.ListenBrainz, 42, "Track", t0));
             await db.SaveChangesAsync();
         }
 
@@ -290,18 +279,7 @@ public class ScrobblingTests
         for (var i = 0; i < users.Length; i++)
         {
             db.UserScrobbleSettings.Add(new UserScrobbleSettings { OwnerUserId = users[i].Id, ListenBrainzToken = tokens[i] });
-            db.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
-            {
-                UserId = users[i].Id,
-                Provider = ScrobbleProvider.ListenBrainz,
-                SongId = 1,
-                Title = "Track",
-                Artist = "Artist",
-                PlayedAtUtc = t0.AddSeconds(i),
-                Status = ScrobbleDeliveryStatus.Pending,
-                NextAttemptAtUtc = t0,
-                CreatedAtUtc = t0,
-            });
+            db.ScrobbleOutboxItems.Add(Outbox(users[i].Id, ScrobbleProvider.ListenBrainz, 1, "Track", t0, playedAt: t0.AddSeconds(i)));
         }
         await db.SaveChangesAsync();
 
@@ -360,18 +338,8 @@ public class ScrobblingTests
             ListenBrainzToken = "lb-1",
         });
         db.ScrobbleOutboxItems.AddRange(
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.LastFm, SongId = 1,
-                Title = "A", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Pending,
-                NextAttemptAtUtc = now, CreatedAtUtc = now,
-            },
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                Title = "A", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Pending,
-                NextAttemptAtUtc = now, CreatedAtUtc = now,
-            });
+            Outbox(user.Id, ScrobbleProvider.LastFm, 1, "A", now, artist: "B"),
+            Outbox(user.Id, ScrobbleProvider.ListenBrainz, 1, "A", now, artist: "B"));
         await db.SaveChangesAsync();
 
         await ScrobblingEndpoints.DisconnectLastFm(db, lastFmOpts, CancellationToken.None);
@@ -599,30 +567,8 @@ public class ScrobblingTests
             for (var i = 0; i < 50; i++)
             {
                 var playedAt = t0.AddSeconds(i);
-                seedDb.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
-                {
-                    UserId = user.Id,
-                    Provider = ScrobbleProvider.LastFm,
-                    SongId = i + 1,
-                    Title = $"Track {i}",
-                    Artist = "Artist",
-                    PlayedAtUtc = playedAt,
-                    Status = ScrobbleDeliveryStatus.Pending,
-                    NextAttemptAtUtc = t0,
-                    CreatedAtUtc = t0,
-                });
-                seedDb.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
-                {
-                    UserId = user.Id,
-                    Provider = ScrobbleProvider.ListenBrainz,
-                    SongId = i + 1,
-                    Title = $"Track {i}",
-                    Artist = "Artist",
-                    PlayedAtUtc = playedAt,
-                    Status = ScrobbleDeliveryStatus.Pending,
-                    NextAttemptAtUtc = t0,
-                    CreatedAtUtc = t0,
-                });
+                seedDb.ScrobbleOutboxItems.Add(Outbox(user.Id, ScrobbleProvider.LastFm, i + 1, $"Track {i}", t0, playedAt: playedAt));
+                seedDb.ScrobbleOutboxItems.Add(Outbox(user.Id, ScrobbleProvider.ListenBrainz, i + 1, $"Track {i}", t0, playedAt: playedAt));
             }
             await seedDb.SaveChangesAsync();
         }
@@ -675,18 +621,7 @@ public class ScrobblingTests
             });
             for (var i = 0; i < 65; i++)
             {
-                seedDb.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
-                {
-                    UserId = user.Id,
-                    Provider = ScrobbleProvider.LastFm,
-                    SongId = i + 1,
-                    Title = $"Track {i}",
-                    Artist = "Artist",
-                    PlayedAtUtc = t0.AddSeconds(i),
-                    Status = ScrobbleDeliveryStatus.Pending,
-                    NextAttemptAtUtc = t0,
-                    CreatedAtUtc = t0,
-                });
+                seedDb.ScrobbleOutboxItems.Add(Outbox(user.Id, ScrobbleProvider.LastFm, i + 1, $"Track {i}", t0, playedAt: t0.AddSeconds(i)));
             }
             await seedDb.SaveChangesAsync();
         }
@@ -719,30 +654,8 @@ public class ScrobblingTests
                 new UserScrobbleSettings { OwnerUserId = slowUser.Id, ListenBrainzToken = "slow-tok" },
                 new UserScrobbleSettings { OwnerUserId = fastUser.Id, ListenBrainzToken = "fast-tok" });
             seedDb.ScrobbleOutboxItems.AddRange(
-                new ScrobbleOutboxItem
-                {
-                    UserId = slowUser.Id,
-                    Provider = ScrobbleProvider.ListenBrainz,
-                    SongId = 1,
-                    Title = "Slow Track",
-                    Artist = "Artist",
-                    PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Pending,
-                    NextAttemptAtUtc = t0,
-                    CreatedAtUtc = t0,
-                },
-                new ScrobbleOutboxItem
-                {
-                    UserId = fastUser.Id,
-                    Provider = ScrobbleProvider.ListenBrainz,
-                    SongId = 2,
-                    Title = "Fast Track",
-                    Artist = "Artist",
-                    PlayedAtUtc = t0.AddSeconds(1),
-                    Status = ScrobbleDeliveryStatus.Pending,
-                    NextAttemptAtUtc = t0,
-                    CreatedAtUtc = t0,
-                });
+                Outbox(slowUser.Id, ScrobbleProvider.ListenBrainz, 1, "Slow Track", t0),
+                Outbox(fastUser.Id, ScrobbleProvider.ListenBrainz, 2, "Fast Track", t0, playedAt: t0.AddSeconds(1)));
             await seedDb.SaveChangesAsync();
         }
 
@@ -793,24 +706,9 @@ public class ScrobblingTests
                 ListenBrainzToken = "lb-fallback",
             });
             seedDb.ScrobbleOutboxItems.AddRange(
-                new ScrobbleOutboxItem
-                {
-                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                    Title = "Valid 1", Artist = "Artist", PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                },
-                new ScrobbleOutboxItem
-                {
-                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 2,
-                    Title = "Malformed", Artist = "Artist", PlayedAtUtc = t0.AddSeconds(1),
-                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                },
-                new ScrobbleOutboxItem
-                {
-                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 3,
-                    Title = "Valid 2", Artist = "Artist", PlayedAtUtc = t0.AddSeconds(2),
-                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                });
+                Outbox(user.Id, ScrobbleProvider.ListenBrainz, 1, "Valid 1", t0),
+                Outbox(user.Id, ScrobbleProvider.ListenBrainz, 2, "Malformed", t0, playedAt: t0.AddSeconds(1)),
+                Outbox(user.Id, ScrobbleProvider.ListenBrainz, 3, "Valid 2", t0, playedAt: t0.AddSeconds(2)));
             await seedDb.SaveChangesAsync();
         }
 
@@ -850,18 +748,8 @@ public class ScrobblingTests
                 new UserScrobbleSettings { OwnerUserId = fastUser.Id, ListenBrainzToken = "fast-tok" },
                 new UserScrobbleSettings { OwnerUserId = waitingUser.Id, ListenBrainzToken = "wait-tok" });
             seedDb.ScrobbleOutboxItems.AddRange(
-                new ScrobbleOutboxItem
-                {
-                    UserId = fastUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                    Title = "Fast", Artist = "Artist", PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                },
-                new ScrobbleOutboxItem
-                {
-                    UserId = waitingUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 2,
-                    Title = "Waiting", Artist = "Artist", PlayedAtUtc = t0.AddSeconds(1),
-                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                });
+                Outbox(fastUser.Id, ScrobbleProvider.ListenBrainz, 1, "Fast", t0),
+                Outbox(waitingUser.Id, ScrobbleProvider.ListenBrainz, 2, "Waiting", t0, playedAt: t0.AddSeconds(1)));
             await seedDb.SaveChangesAsync();
         }
 
@@ -926,27 +814,9 @@ public class ScrobblingTests
                 // Last.fm intentionally disconnected
             });
             db.ScrobbleOutboxItems.AddRange(
-                new ScrobbleOutboxItem
-                {
-                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                    Title = "Failed LB", Artist = "Artist", PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 12,
-                    LastError = "HTTP 503", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                },
-                new ScrobbleOutboxItem
-                {
-                    UserId = user.Id, Provider = ScrobbleProvider.LastFm, SongId = 2,
-                    Title = "Failed Disconnected LastFm", Artist = "Artist", PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 5,
-                    LastError = "Invalid session", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                },
-                new ScrobbleOutboxItem
-                {
-                    UserId = otherUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 3,
-                    Title = "Other User Failed", Artist = "Artist", PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 12,
-                    LastError = "Other error", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                });
+                Outbox(user.Id, ScrobbleProvider.ListenBrainz, 1, "Failed LB", t0, status: ScrobbleDeliveryStatus.Failed, attempts: 12, error: "HTTP 503"),
+                Outbox(user.Id, ScrobbleProvider.LastFm, 2, "Failed Disconnected LastFm", t0, status: ScrobbleDeliveryStatus.Failed, attempts: 5, error: "Invalid session"),
+                Outbox(otherUser.Id, ScrobbleProvider.ListenBrainz, 3, "Other User Failed", t0, status: ScrobbleDeliveryStatus.Failed, attempts: 12, error: "Other error"));
             await db.SaveChangesAsync();
 
             var beforeRetry = DateTime.UtcNow;
@@ -1033,27 +903,9 @@ public class ScrobblingTests
 
         await using var db = CreateDb(dbName, user);
         db.ScrobbleOutboxItems.AddRange(
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                Title = "Failed", Artist = "Artist", PlayedAtUtc = now,
-                Status = ScrobbleDeliveryStatus.Failed, LastError = "HTTP 503",
-                NextAttemptAtUtc = now, CreatedAtUtc = now,
-            },
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 2,
-                Title = "Pending", Artist = "Artist", PlayedAtUtc = now,
-                Status = ScrobbleDeliveryStatus.Pending,
-                NextAttemptAtUtc = now, CreatedAtUtc = now,
-            },
-            new ScrobbleOutboxItem
-            {
-                UserId = otherUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 3,
-                Title = "Other Failed", Artist = "Artist", PlayedAtUtc = now,
-                Status = ScrobbleDeliveryStatus.Failed, LastError = "Other error",
-                NextAttemptAtUtc = now, CreatedAtUtc = now,
-            });
+            Outbox(user.Id, ScrobbleProvider.ListenBrainz, 1, "Failed", now, status: ScrobbleDeliveryStatus.Failed, error: "HTTP 503"),
+            Outbox(user.Id, ScrobbleProvider.ListenBrainz, 2, "Pending", now),
+            Outbox(otherUser.Id, ScrobbleProvider.ListenBrainz, 3, "Other Failed", now, status: ScrobbleDeliveryStatus.Failed, error: "Other error"));
         await db.SaveChangesAsync();
 
         var result = await ScrobblingEndpoints.ClearFailedQueue(db, lastFmOpts, CancellationToken.None);
@@ -1085,18 +937,8 @@ public class ScrobblingTests
             ListenBrainzToken = "lb-1",
         });
         db.ScrobbleOutboxItems.AddRange(
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                Title = "Failed LB", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Failed,
-                LastError = "HTTP 503", NextAttemptAtUtc = now, CreatedAtUtc = now,
-            },
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.LastFm, SongId = 2,
-                Title = "Failed LFM", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Failed,
-                LastError = "Last.fm error", NextAttemptAtUtc = now, CreatedAtUtc = now,
-            });
+            Outbox(user.Id, ScrobbleProvider.ListenBrainz, 1, "Failed LB", now, status: ScrobbleDeliveryStatus.Failed, error: "HTTP 503", artist: "B"),
+            Outbox(user.Id, ScrobbleProvider.LastFm, 2, "Failed LFM", now, status: ScrobbleDeliveryStatus.Failed, error: "Last.fm error", artist: "B"));
         await db.SaveChangesAsync();
 
         var result = await ScrobblingEndpoints.DisconnectListenBrainz(db, lastFmOpts, CancellationToken.None);
@@ -1363,6 +1205,25 @@ public class ScrobblingTests
         public CurrentUser? User => user;
         public Guid UserId => user?.Id ?? Guid.Empty;
     }
+
+    /// <summary>A row due from <paramref name="at"/>, which is also when it was played unless <paramref name="playedAt"/> says otherwise.</summary>
+    private static ScrobbleOutboxItem Outbox(
+        Guid userId, ScrobbleProvider provider, int songId, string title, DateTime at, DateTime? playedAt = null,
+        ScrobbleDeliveryStatus status = ScrobbleDeliveryStatus.Pending, int attempts = 0, string? error = null,
+        string artist = "Artist") => new()
+    {
+        UserId = userId,
+        Provider = provider,
+        SongId = songId,
+        Title = title,
+        Artist = artist,
+        PlayedAtUtc = playedAt ?? at,
+        Status = status,
+        AttemptCount = attempts,
+        LastError = error,
+        NextAttemptAtUtc = at,
+        CreatedAtUtc = at,
+    };
 
     private sealed class PrefixSecretProtector : ISecretColumnProtector
     {
