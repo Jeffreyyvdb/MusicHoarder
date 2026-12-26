@@ -188,7 +188,8 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         jobs.PauseStep(JobType.Download);
         void Services(IServiceCollection services)
         {
-            services.AddSingleton(options);
+            services.AddSingleton<IOptions<MusicEnricherOptions>>(options);
+            services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(options);
             services.AddSingleton(jobs);
             services.AddScoped(_ => database.NewContextFor(member));
             services.AddScoped<IWishlistService>(scope => new WishlistService(
