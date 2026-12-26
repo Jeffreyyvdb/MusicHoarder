@@ -153,6 +153,7 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", WishlistItemsRetryFailedPattern(), Capability.DownloadMusic),
         new("DELETE", WishlistItemByIdPattern(), Capability.DownloadMusic),
         new("POST", ImportResolvePattern(), Capability.DownloadMusic),
+        new("POST", ImportUploadPattern(), Capability.DownloadMusic),
         new("POST", ImportPattern(), Capability.DownloadMusic),
         new("POST", DiscoverResolvePattern(), Capability.DownloadMusic),
         new("POST", ArtistsAcquirePattern(), Capability.DownloadMusic),
@@ -405,6 +406,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/import/resolve/?$", RegexOptions.IgnoreCase)]
     private static partial Regex ImportResolvePattern();
+
+    [GeneratedRegex(@"^/api/import/upload/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ImportUploadPattern();
 
     [GeneratedRegex(@"^/api/import/?$", RegexOptions.IgnoreCase)]
     private static partial Regex ImportPattern();

@@ -98,7 +98,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/artists/acquire", "POST /api/artists/following",
             "PATCH /api/artists/following/{id:int}", "DELETE /api/artists/following/{id:int}",
             "POST /api/artists/following/{id:int}/check",
-            "POST /api/discover/resolve", "POST /api/import", "POST /api/import/resolve",
+            "POST /api/discover/resolve", "POST /api/import", "POST /api/import/resolve", "POST /api/import/upload",
             "POST /api/wishlist/items/retry-failed", "POST /api/wishlist/items/{id:int}/retry",
             "DELETE /api/wishlist/items/{id:int}",
             "POST /api/wishlist/sources", "PATCH /api/wishlist/sources/{id:int}", "DELETE /api/wishlist/sources/{id:int}",

@@ -51,6 +51,7 @@ public class MusicRequestAccessTests
         ("POST /api/wishlist/download", Access.AdminWrite),
 
         ("POST /api/import/resolve", Access.RequestWrite),
+        ("POST /api/import/upload", Access.RequestWrite),
         ("POST /api/import", Access.RequestWrite),
 
         ("GET /api/discover/playlists", Access.AnyAccount),

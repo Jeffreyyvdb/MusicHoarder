@@ -5,6 +5,7 @@
 export const loadAccountPanel = () => import('#lib/components/v2/AccountPanel.svelte');
 export const loadAccountSheet = () => import('#lib/components/v2/AccountSheet.svelte');
 export const loadAddFromUrlDialog = () => import('#lib/components/v2/AddFromUrlDialog.svelte');
+export const loadUploadAudioDialog = () => import('#lib/components/v2/UploadAudioDialog.svelte');
 export const loadCommandPalette = () => import('#lib/components/CommandPalette.svelte');
 export const loadRowActionSheet = () =>
   import('#lib/components/ui/row-action-menu/RowActionSheet.svelte');
