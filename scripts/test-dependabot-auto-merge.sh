@@ -247,6 +247,107 @@ assert_policy "breaking-change-body-blocked" "false" "breaking" "BREAKING CHANGE
 
 BREAKING CHANGE: removes deprecated prop."
 
+assert_policy "breaking-change-html-heading-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="5.0.0" \
+  DEPENDABOT_NEW_VERSION="5.0.1" \
+  DEPENDABOT_DEPENDENCY_NAMES="fast-check" \
+  PR_TITLE="chore(deps-dev): bump fast-check from 5.0.0 to 5.0.1 in /frontend" \
+  PR_BODY="<details>
+<summary>Release notes</summary>
+<blockquote>
+<h2>Breaking changes</h2>
+<ul>
+<li>Only accept jumpable random generators from pure-rand</li>
+</ul>
+</blockquote>
+</details>"
+
+assert_policy "breaking-change-html-heading-with-attrs-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.2.0" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.2.0" \
+  PR_BODY="<h3 id=\"breaking-changes\" dir=\"auto\">⚠️ Breaking Change</h3>"
+
+assert_policy "breaking-change-markdown-heading-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.2.0" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.2.0" \
+  PR_BODY="  ### ⚠️ Breaking Changes
+- Removed legacy option"
+
+assert_policy "breaking-change-markdown-hyphenated-heading-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="## Breaking-Changes
+- Changed return type"
+
+assert_policy "breaking-change-mixed-negated-and-real-heading-blocked" "false" "breaking" "breaking-change heading" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="<h2>No breaking changes</h2>
+<p>In package A.</p>
+<h3>Breaking changes</h3>
+<p>In package B.</p>"
+
+assert_policy "non-breaking-html-no-breaking-heading-allowed" "true" "eligible" "Eligible bun update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.1.1" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="<h2>No breaking changes</h2>
+<p>Safe patch release.</p>"
+
+assert_policy "non-breaking-html-without-breaking-heading-allowed" "true" "eligible" "Eligible bun update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="<h3>Without breaking changes</h3>"
+
+assert_policy "non-breaking-markdown-non-breaking-heading-allowed" "true" "eligible" "Eligible bun update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.2.0" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.2.0" \
+  PR_BODY="### Non-breaking changes
+- Added helper"
+
+assert_policy "breaking-change-prose-mention-allowed" "true" "eligible" "Eligible bun update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.1.1" \
+  PR_TITLE="fix(deps): bump example from 2.1.0 to 2.1.1" \
+  PR_BODY="<h3>Release notes</h3>
+<p>This release avoids breaking changes and remains backwards compatible with v2. See docs for previous breaking changes in v1.</p>"
+
 assert_policy "empty-update-type-blocked" "false" "breaking" "Unsupported or unknown Dependabot update-type" \
   DEPENDABOT_ECOSYSTEM="bun" \
   DEPENDABOT_DIRECTORY="/frontend" \
