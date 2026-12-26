@@ -1246,7 +1246,7 @@
         <div
           data-mh-list-head=""
           class={cn(
-            'border-border text-muted-foreground text-nav-xs grid items-center gap-4 border-b px-3 py-2 font-medium',
+            'border-border text-muted-foreground text-nav-xs grid min-h-[41px] items-center gap-4 border-b px-3 py-2 font-medium',
             DESKTOP_GRID
           )}
         >
