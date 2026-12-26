@@ -803,15 +803,23 @@ public class SharesEndpointsTests
         var accessor = new TestCurrentUserAccessor(user: null);
         using var tracker = new ShareVisitTracker();
 
-        var result = await SharesEndpoints.RecordShareVisit(
+        Task<IResult> Visit(string forwardedFor) => SharesEndpoints.RecordShareVisit(
             "tok", new SharesEndpoints.ShareVisitRequest("https://www.tiktok.com/"),
-            Http(forwardedFor: "203.0.113.9, 10.0.0.2"), db, accessor, tracker,
+            Http(forwardedFor), db, accessor, tracker,
             TestChat.Service(db), NullLogger<ChatService>.Instance, CancellationToken.None);
 
-        Assert.IsType<NoContent>(result);
-        var visit = Assert.Single(await db.ShareVisits.IgnoreQueryFilters().ToListAsync());
-        Assert.Equal(ShareVisitKind.View, visit.Kind);
-        Assert.Equal("TikTok", visit.Source);
+        Assert.IsType<NoContent>(await Visit("203.0.113.9, 10.0.0.2"));
+        await Visit("203.0.113.9, 10.0.0.3");
+        await Visit("203.0.113.10, 10.0.0.2");
+
+        var visits = await db.ShareVisits.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(2, visits.Select(v => v.VisitorKey).Distinct().Count());
+        Assert.Equal(2, visits.Count);
+        Assert.All(visits, visit =>
+        {
+            Assert.Equal(ShareVisitKind.View, visit.Kind);
+            Assert.Equal("TikTok", visit.Source);
+        });
     }
 
     [Fact]

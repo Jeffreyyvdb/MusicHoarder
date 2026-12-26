@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Tests.Spotify;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -75,8 +76,11 @@ public class SpotifyPlaylistArchiveClientTests
     }
 
     private static SpotifyPlaylistArchiveClient CreateClient(Stub stub, params string[] sources) =>
+        CreateClient(stub, new MemoryCache(new MemoryCacheOptions()), sources);
+
+    private static SpotifyPlaylistArchiveClient CreateClient(Stub stub, IMemoryCache cache, params string[] sources) =>
         new(new HttpClient(stub),
-            new MemoryCache(new MemoryCacheOptions()),
+            cache,
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/s",
@@ -142,10 +146,12 @@ public class SpotifyPlaylistArchiveClientTests
         var stub = new Stub()
             .Metadata(New, Metadata((IdA, "A", 1)))
             .Tracks(New, IdA, TracksFile("From new"));
-        var client = CreateClient(stub, Old, New);
+        var clock = new ManualSystemClock();
+        var client = CreateClient(stub, new MemoryCache(new MemoryCacheOptions { Clock = clock }), Old, New);
 
         Assert.Equal("From new", Assert.Single((await client.GetTracksAsync(IdA, default))!.Tracks).Title);
         var metadataReads = stub.Requests.Count(r => r.EndsWith(".json.br"));
+        clock.Advance(TimeSpan.FromMinutes(2));
         await client.BrowseAsync("a", 10, default);
 
         Assert.Equal(2, metadataReads);
