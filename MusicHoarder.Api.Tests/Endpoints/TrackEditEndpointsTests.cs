@@ -501,8 +501,6 @@ public class TrackEditEndpointsTests
     {
         public List<string> Prewarmed { get; } = [];
         public string CacheDirectory => "/tmp/thumbs";
-        public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
-        public ResolvedCover? TryGetCachedThumbnail(string identityPath, int requestedSize) => null;
         public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int requestedSize, CancellationToken ct = default)
             => Task.FromResult<ResolvedCover?>(null);
         public Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int requestedSize, CancellationToken ct = default)

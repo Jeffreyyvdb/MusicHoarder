@@ -103,18 +103,10 @@ public class SlskdDownloadProvider(
                         lastError = rejection;
                         continue;
                     }
-                    if (floor is not null)
-                    {
-                        logger.LogInformation("slskd upgrade candidate for '{Artist} - {Title}' from {Username} ({Size} bytes)",
-                            LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
-                            LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
-                    }
-                    else
-                    {
-                        logger.LogInformation("slskd downloaded '{Artist} - {Title}' from {Username} ({Size} bytes)",
-                            LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
-                            LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
-                    }
+                    logger.LogInformation("slskd {Action} '{Artist} - {Title}' from {Username} ({Size} bytes)",
+                        floor is null ? "downloaded" : "upgrade candidate for",
+                        LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
+                        LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
                     return outcome;
                 }
                 lastError = outcome.Error;
@@ -130,16 +122,9 @@ public class SlskdDownloadProvider(
         }
         catch (Exception ex) when (ex is not ExplicitCheckUnavailableException)
         {
-            if (floor is not null)
-            {
-                logger.LogWarning(ex, "slskd upgrade search failed for '{Artist} - {Title}'",
-                    LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
-            }
-            else
-            {
-                logger.LogWarning(ex, "slskd download failed for '{Artist} - {Title}'",
-                    LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
-            }
+            logger.LogWarning(ex, "slskd {Action} failed for '{Artist} - {Title}'",
+                floor is null ? "download" : "upgrade search",
+                LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
             return ex is HttpRequestException
                 ? DownloadResult.ProviderUnavailable(ex.Message)
                 : DownloadResult.Failed(ex.Message);

@@ -57,25 +57,12 @@ public class JobManager
         [JobType.Download] = new(),
     };
 
-    private readonly Channel<Guid> _scanChannel =
-        Channel.CreateBounded<Guid>(new BoundedChannelOptions(1)
-        {
-            FullMode = BoundedChannelFullMode.DropOldest
-        });
+    private readonly Channel<Guid> _scanChannel = NewTriggerChannel();
+    private readonly Channel<Guid> _fingerprintChannel = NewTriggerChannel();
+    private readonly Channel<Guid> _buildChannel = NewTriggerChannel();
+    private readonly Channel<Guid> _downloadChannel = NewTriggerChannel();
 
-    private readonly Channel<Guid> _fingerprintChannel =
-        Channel.CreateBounded<Guid>(new BoundedChannelOptions(1)
-        {
-            FullMode = BoundedChannelFullMode.DropOldest
-        });
-
-    private readonly Channel<Guid> _buildChannel =
-        Channel.CreateBounded<Guid>(new BoundedChannelOptions(1)
-        {
-            FullMode = BoundedChannelFullMode.DropOldest
-        });
-
-    private readonly Channel<Guid> _downloadChannel =
+    private static Channel<Guid> NewTriggerChannel() =>
         Channel.CreateBounded<Guid>(new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest

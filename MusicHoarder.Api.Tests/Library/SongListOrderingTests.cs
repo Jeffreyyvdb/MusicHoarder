@@ -5,7 +5,7 @@ namespace MusicHoarder.Api.Tests.Library;
 public sealed class SongListOrderingTests
 {
     [Fact]
-    public void SortInPlace_StandardMode_UsesInvariantCultureAndEveryTieBreaker()
+    public void SortInPlace_UsesInvariantCultureAndEveryTieBreaker()
     {
         var rows = new List<SongSortKey>
         {
@@ -29,22 +29,7 @@ public sealed class SongListOrderingTests
     }
 
     [Fact]
-    public void SortInPlace_StandardMode_IgnoresDiscNumber()
-    {
-        var rows = new List<SongSortKey>
-        {
-            new("Artist", "Album", 2, "Track 2", "02.mp3", 1, DiscNumber: 1),
-            new("Artist", "Album", 1, "Track 1", "01.mp3", 2, DiscNumber: 2),
-        };
-
-        SongListOrdering.SortInPlace(rows, static k => k, includeDisc: false);
-
-        // TrackNumber 1 (Disc 2) sorts before TrackNumber 2 (Disc 1) when includeDisc is false.
-        Assert.Equal([2, 1], rows.Select(r => r.Id).ToArray());
-    }
-
-    [Fact]
-    public void SortInPlace_DiscAwareMode_OrdersByDiscNumberDefaultingNullToOne()
+    public void SortInPlace_OrdersByDiscNumberDefaultingNullToOne()
     {
         var rows = new List<SongSortKey>
         {
@@ -56,7 +41,7 @@ public sealed class SongListOrderingTests
             new("Artist", "Album", 5, "Disc 0 Track 5", "d0t5.mp3", 6, DiscNumber: 0),
         };
 
-        SongListOrdering.SortInPlace(rows, static k => k, includeDisc: true);
+        SongListOrdering.SortInPlace(rows, static k => k);
 
         // Disc 0 first, then Disc 1 and null (both treated as 1) ordered by TrackNumber then Title, then Disc 2.
         Assert.Equal([6, 3, 5, 2, 4, 1], rows.Select(r => r.Id).ToArray());

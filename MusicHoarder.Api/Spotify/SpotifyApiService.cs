@@ -296,13 +296,9 @@ public class SpotifyApiService(
     private static SpotifyPlaylistItem ParsePlaylist(JsonElement item)
     {
         var id = item.GetProperty("id").GetString() ?? "";
-        var name = item.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String
-            ? nameProp.GetString() ?? ""
-            : "";
+        var name = item.StringOrNull("name") ?? "";
 
-        string? description = null;
-        if (item.TryGetProperty("description", out var descProp) && descProp.ValueKind == JsonValueKind.String)
-            description = descProp.GetString();
+        var description = item.StringOrNull("description");
 
         string? imageUrl = null;
         if (item.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array && images.GetArrayLength() > 0)
