@@ -1207,38 +1207,14 @@ public static class AlbumsEndpoints
 
             foreach (var song in orderedSongs)
             {
-                song.CaptureOriginalMetadata();
-
-                if (request.Artist is not null)
-                {
-                    var artist = request.Artist.TrimToNull();
-                    if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
-                    {
-                        song.Artist = artist;
-                        // The ARTISTS tag is written from this list, so the old names would live on in players
-                        // that read it. Not cleared: the credit healer refills an empty list from the old match.
-                        song.Artists = artist;
-                        song.ArtistMusicBrainzIds = null;
-                    }
-                }
-                if (request.AlbumArtist is not null)
-                    song.AlbumArtist = request.AlbumArtist.TrimToNull();
-                if (request.Album is not null)
-                    song.Album = request.Album.TrimToNull();
-                if (request.ClearYear)
-                    song.Year = null;
-                else if (request.Year.HasValue)
-                    song.Year = request.Year.Value;
-                if (request.Genre is not null)
-                    song.Genre = request.Genre.TrimToNull();
-
-                if (song.EnrichmentStatus != EnrichmentStatus.Matched)
-                {
-                    song.EnrichmentStatus = EnrichmentStatus.Matched;
-                    song.EnrichmentError = null;
-                    song.ResetLibraryBuild();
-                }
-                song.LockManualApproval();
+                MetadataEditEndpointHelpers.ApplyManualMetadataEdit(
+                    song,
+                    artist: request.Artist,
+                    albumArtist: request.AlbumArtist,
+                    album: request.Album,
+                    year: request.Year,
+                    clearYear: request.ClearYear,
+                    genre: request.Genre);
             }
 
             await db.SaveChangesAsync(ct);
@@ -1246,29 +1222,7 @@ public static class AlbumsEndpoints
             return Results.Ok(new
             {
                 UpdatedCount = orderedSongs.Count,
-                Songs = orderedSongs.Select(song => new
-                {
-                    song.Id,
-                    song.FileName,
-                    song.Title,
-                    song.Artist,
-                    song.AlbumArtist,
-                    song.Album,
-                    song.Year,
-                    song.TrackNumber,
-                    song.DiscNumber,
-                    song.Genre,
-                    song.EnrichmentStatus,
-                    song.LibraryBuildStatus,
-                    song.IsManuallyApproved,
-                    song.ManuallyApprovedAtUtc,
-                    song.HasCoverArt,
-                    CoverVersion = song.HasCoverArt
-                        ? CoverVersionStamp.ForSong(
-                            song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
-                            song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc)
-                        : null,
-                }).ToList(),
+                Songs = orderedSongs.Select(UpdateSongMetadataResponse.FromSong).ToList(),
             });
         }
 
