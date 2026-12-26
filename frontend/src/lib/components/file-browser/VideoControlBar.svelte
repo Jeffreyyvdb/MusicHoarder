@@ -14,6 +14,7 @@
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
+  import { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
   import {
@@ -204,8 +205,9 @@
         </div>
       {/if}
       <Scrubber
+        {player}
+        glass={glassSeek}
         isActive={isCurrent}
-        {playback}
         {fallbackDuration}
         onscrub={handleScrub}
         onScrubLeave={() => {}}

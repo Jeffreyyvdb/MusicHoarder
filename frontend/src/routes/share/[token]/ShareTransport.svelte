@@ -12,7 +12,7 @@
   } from '#lib/playback-status.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import type { ShareAudioController } from './share-audio-controller.svelte.ts';
-  import ShareScrubber from './ShareScrubber.svelte';
+  import Scrubber from '#lib/components/file-browser/Scrubber.svelte';
 
   type Props = {
     controller: ShareAudioController;
@@ -132,7 +132,7 @@
 {/snippet}
 
 {#snippet scrubber()}
-  <ShareScrubber {controller} {isActive} fallbackDuration={duration} {onSeek} />
+  <Scrubber player={controller} {isActive} fallbackDuration={duration} {onSeek} />
 {/snippet}
 
 {#snippet times()}

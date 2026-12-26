@@ -11,7 +11,7 @@
   import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
   import type { ShareAudioController, ShareAudioTrack } from './share-audio-controller.svelte.ts';
   import ShareCover from './ShareCover.svelte';
-  import ShareVolumeControl from './ShareVolumeControl.svelte';
+  import VolumeSlider from '#lib/components/file-browser/now-playing/VolumeSlider.svelte';
 
   type Props = {
     controller: ShareAudioController;
@@ -351,7 +351,7 @@
               <div class="mt-5" data-mh-np="keys">{@render transport()}</div>
               <div class="mt-2" data-mh-np="modes">{@render bottomRow()}</div>
               <div class="mt-4 hidden pointer-fine:block" data-mh-np="volume">
-                <ShareVolumeControl {controller} />
+                <VolumeSlider player={controller} />
               </div>
             </div>
           {/if}
@@ -455,7 +455,7 @@
           <div class="mt-1" data-mh-np="modes">{@render bottomRow()}</div>
           {#if !showDevice}
             <div class="mt-3 hidden md:pointer-fine:block" data-mh-np="volume">
-              <ShareVolumeControl {controller} />
+              <VolumeSlider player={controller} />
             </div>
           {/if}
         </footer>
