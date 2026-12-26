@@ -46,24 +46,20 @@ function isHTMLElementLike(node: unknown): node is HTMLElement {
 
 function isFocusableEnabled(el: HTMLElement | null | undefined): el is HTMLElement {
   if (!isHTMLElementLike(el)) return false;
-  if ('isConnected' in el && !el.isConnected) return false;
+  if (!el.isConnected) return false;
   if ('disabled' in el && Boolean((el as HTMLButtonElement).disabled)) return false;
-  if (typeof el.getAttribute === 'function') {
-    if (el.getAttribute('disabled') != null) return false;
-    if (el.getAttribute('aria-hidden') === 'true') return false;
-  }
-  if ('hidden' in el && Boolean(el.hidden)) return false;
+  if (el.getAttribute('disabled') != null) return false;
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  if (el.hidden) return false;
   return true;
 }
 
 function belongsToRoot(el: HTMLElement, container: HTMLElement): boolean {
-  if (typeof el.closest !== 'function') return true;
   const closestRoot = el.closest(QUEUE_ROOT_SELECTOR);
   return closestRoot == null || closestRoot === container;
 }
 
 function queryScopedAll(container: HTMLElement, selector: string): HTMLElement[] {
-  if (typeof container.querySelectorAll !== 'function') return [];
   const matches = Array.from(container.querySelectorAll<HTMLElement>(selector));
   return matches.filter((el) => belongsToRoot(el, container));
 }
@@ -92,29 +88,19 @@ function nextFrame(): Promise<void> {
 }
 
 function findControlInItem(itemEl: HTMLElement, control: string | null): HTMLElement | null {
-  if (control && typeof itemEl.querySelector === 'function') {
+  if (control) {
     const exact = itemEl.querySelector<HTMLElement>(
       `[data-queue-focus="${escapeAttrValue(control)}"]`
     );
     if (isFocusableEnabled(exact)) return exact;
   }
-  if (
-    typeof itemEl.getAttribute === 'function' &&
-    itemEl.getAttribute('data-queue-focus') != null &&
-    isFocusableEnabled(itemEl)
-  ) {
+  if (itemEl.getAttribute('data-queue-focus') != null && isFocusableEnabled(itemEl)) {
     return itemEl;
   }
-  if (typeof itemEl.querySelectorAll === 'function') {
-    for (const el of Array.from(itemEl.querySelectorAll<HTMLElement>(QUEUE_FOCUS_SELECTOR))) {
-      if (isFocusableEnabled(el)) return el;
-    }
+  for (const el of Array.from(itemEl.querySelectorAll<HTMLElement>(QUEUE_FOCUS_SELECTOR))) {
+    if (isFocusableEnabled(el)) return el;
   }
-  return isFocusableEnabled(itemEl) &&
-    typeof itemEl.getAttribute === 'function' &&
-    itemEl.getAttribute('tabindex') != null
-    ? itemEl
-    : null;
+  return isFocusableEnabled(itemEl) && itemEl.getAttribute('tabindex') != null ? itemEl : null;
 }
 
 /**
@@ -161,15 +147,10 @@ export class QueueFocus {
     }
 
     const activeItemEl =
-      !opts.force && active && typeof active.closest === 'function'
-        ? active.closest<HTMLElement>(QUEUE_ITEM_SELECTOR)
-        : null;
+      !opts.force && active ? active.closest<HTMLElement>(QUEUE_ITEM_SELECTOR) : null;
 
     const itemKey =
-      opts.itemKey ??
-      (activeItemEl && typeof activeItemEl.getAttribute === 'function'
-        ? activeItemEl.getAttribute('data-queue-item')
-        : null);
+      opts.itemKey ?? (activeItemEl ? activeItemEl.getAttribute('data-queue-item') : null);
 
     let index = opts.index ?? -1;
     if (index < 0 && itemKey != null && this.#opts.items) {
@@ -182,22 +163,15 @@ export class QueueFocus {
         index = itemEls.indexOf(activeItemEl);
       } else if (itemKey != null) {
         const keyStr = String(itemKey);
-        index = itemEls.findIndex(
-          (el) =>
-            typeof el.getAttribute === 'function' && el.getAttribute('data-queue-item') === keyStr
-        );
+        index = itemEls.findIndex((el) => el.getAttribute('data-queue-item') === keyStr);
       }
     }
 
     const control =
       opts.control ??
-      (!opts.force && active && typeof active.getAttribute === 'function'
-        ? (active.getAttribute('data-queue-focus') ??
-          (typeof active.closest === 'function'
-            ? (active
-                .closest<HTMLElement>(QUEUE_FOCUS_SELECTOR)
-                ?.getAttribute('data-queue-focus') ?? null)
-            : null))
+      (!opts.force && active
+        ? (active.closest<HTMLElement>(QUEUE_FOCUS_SELECTOR)?.getAttribute('data-queue-focus') ??
+          null)
         : null);
 
     this.#snapshot = {

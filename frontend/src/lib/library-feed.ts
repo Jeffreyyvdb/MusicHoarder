@@ -317,35 +317,15 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
     : { total: 0, needsReview: 0 };
 
   const artistIdsByLabelKey = new Map<string, string[]>();
-  const fallbackArtistKeys = new Map<string, { labelKey: string; itemId: string }[]>();
   for (const artist of artists) {
     const itemId = `artist:${artist.key}`;
     const labelKey = artist.label.trim().toLowerCase();
-    const keyKey = artist.key.trim().toLowerCase();
     let list = artistIdsByLabelKey.get(labelKey);
     if (!list) {
       list = [];
       artistIdsByLabelKey.set(labelKey, list);
     }
     list.push(itemId);
-    if (keyKey !== labelKey) {
-      let fb = fallbackArtistKeys.get(keyKey);
-      if (!fb) {
-        fb = [];
-        fallbackArtistKeys.set(keyKey, fb);
-      }
-      fb.push({ labelKey, itemId });
-    }
-  }
-
-  const songIdsByFallbackKey = new Map<string, Set<number>>();
-  function recordFallbackSong(key: string, songId: number) {
-    let set = songIdsByFallbackKey.get(key);
-    if (!set) {
-      set = new Set<number>();
-      songIdsByFallbackKey.set(key, set);
-    }
-    set.add(songId);
   }
 
   // Artist signals follow the same credited-song membership as buildArtistGroups: every artist
@@ -380,7 +360,6 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
     const albumId = `album:${album.key}`;
     const albumArtistKey = album.artist.trim().toLowerCase();
     const albumArtistIds = artistIdsByLabelKey.get(albumArtistKey);
-    const trackAlbumArtistFallback = fallbackArtistKeys.has(albumArtistKey);
     let lastPlayedAtMs = 0;
     let hasLocal = false;
     const addedAtMs = parseUtcMs(album.addedAtUtc);
@@ -393,7 +372,6 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
       if (albumArtistIds) {
         for (const artistId of albumArtistIds) indexSong(song.id, artistId);
       }
-      if (trackAlbumArtistFallback) recordFallbackSong(albumArtistKey, song.id);
       for (const label of discreteArtistsForSong(song)) {
         const normKey = label.trim().toLowerCase();
         credit(artistMeta, normKey, played, addedAtMs, local);
@@ -401,7 +379,6 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
         if (artistIds) {
           for (const artistId of artistIds) indexSong(song.id, artistId);
         }
-        if (fallbackArtistKeys.has(normKey)) recordFallbackSong(normKey, song.id);
       }
       if (hasGenres) {
         for (const g of genresForSong(song)) {
@@ -434,24 +411,12 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
     };
   });
 
-  if (fallbackArtistKeys.size > 0) {
-    for (const [keyKey, entries] of fallbackArtistKeys) {
-      const songIds = songIdsByFallbackKey.get(keyKey);
-      if (!songIds) continue;
-      for (const { labelKey, itemId } of entries) {
-        if (artistMeta.has(labelKey)) continue;
-        for (const songId of songIds) indexSong(songId, itemId);
-      }
-    }
-  }
-
   const artistItems: LibraryCollectionItem[] = artists.map((artist) => {
-    const meta = artistMeta.get(artist.label.trim().toLowerCase()) ??
-      artistMeta.get(artist.key.trim().toLowerCase()) ?? {
-        lastPlayedAtMs: 0,
-        addedAtMs: 0,
-        hasLocal: false
-      };
+    const meta = artistMeta.get(artist.label.trim().toLowerCase()) ?? {
+      lastPlayedAtMs: 0,
+      addedAtMs: 0,
+      hasLocal: false
+    };
     const albumCountLabel = `${artist.albumCount.toLocaleString()} ${artist.albumCount === 1 ? 'album' : 'albums'}`;
     return {
       kind: 'artist',

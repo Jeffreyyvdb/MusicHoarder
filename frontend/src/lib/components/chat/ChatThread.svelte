@@ -208,7 +208,6 @@
     setHasMore: (next) => {
       hasMore = next;
     },
-    isLoadingOlder: () => loadingOlder,
     setLoadingOlder: (next) => {
       loadingOlder = next;
     },

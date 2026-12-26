@@ -22,8 +22,7 @@ export interface ApiSong {
   /**
    * Server-computed "playable from the built library" — sent for every row. Shared rows have always
    * carried it, because they publish no `destinationPath` for a client to infer it from; own rows
-   * gained it so the definition lives in one place rather than one per client. `isBuiltSong` still
-   * falls back to deriving it, for a server older than the field.
+   * gained it so the definition lives in one place rather than one per client.
    */
   isBuilt?: boolean;
   fileName: string;

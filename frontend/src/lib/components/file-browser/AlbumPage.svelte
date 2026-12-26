@@ -4,12 +4,11 @@
   export type AlbumDetailStatus = AlbumLinkStatus | 'error';
 
   export function formatAlbumStatusLine(opts: {
-    loadingDetail: boolean;
     linkStatus: AlbumDetailStatus;
     sourceLabels: readonly string[];
     completeness: { owned: number; total: number } | null;
   }): string {
-    if (opts.loadingDetail || opts.linkStatus === 'pending') return 'Checking providers…';
+    if (opts.linkStatus === 'pending') return 'Checking providers…';
     if (opts.linkStatus === 'error') return 'Could not check providers';
     if (opts.linkStatus === 'localOnly') return 'Local only';
     const parts = [
@@ -21,31 +20,23 @@
 
   export function albumStatusDotClass(opts: {
     wrongMatch: boolean;
-    loadingDetail: boolean;
     linkStatus: AlbumDetailStatus;
   }): string | null {
-    if (!opts.wrongMatch && !opts.loadingDetail && opts.linkStatus === 'linked') return null;
+    if (!opts.wrongMatch && opts.linkStatus === 'linked') return null;
     if (opts.wrongMatch) return 'bg-destructive';
-    if (opts.loadingDetail || opts.linkStatus === 'pending') return 'bg-muted-foreground-dim';
+    if (opts.linkStatus === 'pending') return 'bg-muted-foreground-dim';
     if (opts.linkStatus === 'error') return 'bg-warning';
     return 'ring-muted-foreground ring-[1.5px] ring-inset';
   }
 
-  export function albumSheetStatusValue(
-    loadingDetail: boolean,
-    linkStatus: AlbumDetailStatus
-  ): string {
-    if (loadingDetail || linkStatus === 'pending') return 'Checking providers…';
+  export function albumSheetStatusValue(linkStatus: AlbumDetailStatus): string {
+    if (linkStatus === 'pending') return 'Checking providers…';
     if (linkStatus === 'error') return 'Could not check providers';
     if (linkStatus === 'linked') return 'Linked';
     return 'Local only';
   }
 
-  export function albumMatchSectionFooter(
-    loadingDetail: boolean,
-    linkStatus: AlbumDetailStatus
-  ): string | undefined {
-    if (loadingDetail) return undefined;
+  export function albumMatchSectionFooter(linkStatus: AlbumDetailStatus): string | undefined {
     if (linkStatus === 'localOnly') {
       return 'No matching album was found on any provider — this album is only in your local library.';
     }
@@ -57,13 +48,10 @@
 
   export function runAlbumDetailLoad(opts: {
     fetchDetail: () => Promise<AlbumDetailResult>;
-    onStart: () => void;
     onSuccess: (detail: AlbumDetailResult) => void;
     onError: () => void;
-    onFinally: () => void;
   }): () => void {
     let cancelled = false;
-    opts.onStart();
     void opts
       .fetchDetail()
       .then((detail) => {
@@ -72,9 +60,6 @@
       })
       .catch(() => {
         if (!cancelled) opts.onError();
-      })
-      .finally(() => {
-        if (!cancelled) opts.onFinally();
       });
     return () => {
       cancelled = true;
@@ -227,16 +212,13 @@
   // AI grade of whether this album was linked to the *correct* provider album.
   let albumGrade = $state<AlbumQualityGradeView | null>(null);
   let grading = $state(false);
-  // True while the combined album-detail request is in flight, so the status row can say so
-  // instead of letting the link state pop in.
-  let loadingDetail = $state(false);
   // Bumped by the Album info sheet's "Try again" row to re-run the detail effect after a failure.
   let detailRetry = $state(0);
   // Set only when the user explicitly retries provider matching so background navigation loads stay quiet.
   let announceDetailResult = false;
 
   function retryDetail() {
-    if (loadingDetail) return;
+    if (linkStatus === 'pending') return;
     announceDetailResult = true;
     liveAnnouncer.announce('Checking provider matches…', {
       politeness: 'polite',
@@ -300,16 +282,12 @@
     // The canonical-tracklist endpoints are owner-only; a friend's album page just renders the
     // owned tracks without link badges/grades instead of firing a guaranteed 403.
     if (!key || !isOwner) {
-      loadingDetail = false;
       return;
     }
     // Read untracked: `detailKey` above is the dependency, and these are the same values it encodes.
     const { artist, title, year, folder } = untrack(() => detailParams)!;
     return runAlbumDetailLoad({
       fetchDetail: () => fetchAlbumDetail(artist, title, year, folder),
-      onStart: () => {
-        loadingDetail = true;
-      },
       onSuccess: (d) => {
         tracklist = d.tracklist;
         linkStatus = d.status;
@@ -331,9 +309,6 @@
             channel: 'album-provider-match'
           });
         }
-      },
-      onFinally: () => {
-        loadingDetail = false;
       }
     });
   });
@@ -721,11 +696,9 @@
 
   // The admin status row: one line that says whether the album is linked, to what, and how
   // complete it is; the sheet behind it holds the rest.
-  const statusLine = $derived(
-    formatAlbumStatusLine({ loadingDetail, linkStatus, sourceLabels, completeness })
-  );
+  const statusLine = $derived(formatAlbumStatusLine({ linkStatus, sourceLabels, completeness }));
   const wrongMatch = $derived(Boolean(albumGrade?.graded && albumGrade.verdict === 'Wrong'));
-  const statusDotClass = $derived(albumStatusDotClass({ wrongMatch, loadingDetail, linkStatus }));
+  const statusDotClass = $derived(albumStatusDotClass({ wrongMatch, linkStatus }));
 
   // A subtle wash of the album's own colour behind the art, the way Apple Music lets a record colour
   // its page. The colour is read off the cover itself (album-tint.ts `coverTint`: an 8×8 average
@@ -1772,18 +1745,11 @@
         <BottomSheet.Action prominent onclick={() => (infoOpen = false)}>Done</BottomSheet.Action>
       {/snippet}
       <div class="flex flex-col gap-6 pt-2">
-        <GroupedList.Section
-          header="Match"
-          footer={albumMatchSectionFooter(loadingDetail, linkStatus)}
-        >
-          <GroupedList.Row
-            label="Status"
-            value={albumSheetStatusValue(loadingDetail, linkStatus)}
-          />
+        <GroupedList.Section header="Match" footer={albumMatchSectionFooter(linkStatus)}>
+          <GroupedList.Row label="Status" value={albumSheetStatusValue(linkStatus)} />
           {#if linkStatus === 'error'}
             <GroupedList.Row
               onclick={retryDetail}
-              busy={loadingDetail}
               icon={RefreshCw}
               label="Try again"
               sublabel="Check provider matches for this album"

@@ -34,7 +34,6 @@
     collectionKey,
     collectionSubtitle,
     createPlaylistExportPoller,
-    dedupeCollections,
     upsertCollectionSorted,
     type PlaylistSyncBanner
   } from '#lib/components/v2/playlist-sync-state.ts';
@@ -117,9 +116,7 @@
     error = null;
     try {
       const result = await fetchPlaylistCollections();
-      // Dedupe by key as a safety net — the keyed {#each} below throws on a duplicate key, so never
-      // let two collections with the same (kind, playlistId) reach the render.
-      collections = dedupeCollections(result.collections);
+      collections = result.collections;
       spotifyConnected = result.spotifyConnected;
       spotifyReconnectNeeded = result.spotifyReconnectNeeded;
       const prevSpotifyError = spotifyError;

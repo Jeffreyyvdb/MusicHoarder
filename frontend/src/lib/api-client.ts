@@ -1142,26 +1142,8 @@ export async function purgeAll(): Promise<PurgeStartResult> {
   return startPurge('/api/enrichment/purge-all', 'all');
 }
 
-function toPurgeSnapshot(body: Record<string, unknown>): PurgeSnapshot {
-  return {
-    status: (body.status as PurgeStatus) ?? 'idle',
-    mode: (body.mode as PurgeMode | null) ?? null,
-    jobId: (body.jobId as string | null) ?? null,
-    startedAt: (body.startedAt as string | null) ?? null,
-    completedAt: (body.completedAt as string | null) ?? null,
-    songsTotal: Number(body.songsTotal ?? 0),
-    songsProcessed: Number(body.songsProcessed ?? 0),
-    filesTotal: Number(body.filesTotal ?? 0),
-    filesDeleted: Number(body.filesDeleted ?? 0),
-    filesFailed: Number(body.filesFailed ?? 0),
-    spotifyMatchesCleared: Number(body.spotifyMatchesCleared ?? 0),
-    error: (body.error as string | null) ?? null
-  };
-}
-
 export async function fetchPurgeStatus(): Promise<PurgeSnapshot> {
-  const body = await requestJson<Record<string, unknown>>('/api/enrichment/purge-status');
-  return toPurgeSnapshot(body);
+  return requestJson<PurgeSnapshot>('/api/enrichment/purge-status');
 }
 
 // ── Staged-source release ────────────────────────────────────────────────────
@@ -1203,15 +1185,7 @@ export type StagedSourceReleaseStartResult =
   | { ok: false; status: number; message: string };
 
 export async function fetchStagedSourcePreview(): Promise<StagedSourceReleasePreview> {
-  const body = await requestJson<Record<string, unknown>>('/api/enrichment/staged-sources/preview');
-  return {
-    eligible: Number(body.eligible ?? 0),
-    eligibleBytes: Number(body.eligibleBytes ?? 0),
-    released: Number(body.released ?? 0),
-    releasedBytes: Number(body.releasedBytes ?? 0),
-    graceMinutes: Number(body.graceMinutes ?? 0),
-    unavailableReason: (body.unavailableReason as string | null) ?? null
-  };
+  return requestJson<StagedSourceReleasePreview>('/api/enrichment/staged-sources/preview');
 }
 
 export async function startStagedSourceRelease(): Promise<StagedSourceReleaseStartResult> {
@@ -1230,27 +1204,8 @@ export async function startStagedSourceRelease(): Promise<StagedSourceReleaseSta
   };
 }
 
-function toStagedSourceReleaseSnapshot(body: Record<string, unknown>): StagedSourceReleaseSnapshot {
-  return {
-    status: (body.status as StagedSourceReleaseStatus) ?? 'idle',
-    mode: (body.mode as 'sweep' | 'manual' | null) ?? null,
-    jobId: (body.jobId as string | null) ?? null,
-    startedAt: (body.startedAt as string | null) ?? null,
-    completedAt: (body.completedAt as string | null) ?? null,
-    candidates: Number(body.candidates ?? 0),
-    released: Number(body.released ?? 0),
-    alreadyMissing: Number(body.alreadyMissing ?? 0),
-    skippedVerification: Number(body.skippedVerification ?? 0),
-    raced: Number(body.raced ?? 0),
-    failed: Number(body.failed ?? 0),
-    bytesReclaimed: Number(body.bytesReclaimed ?? 0),
-    error: (body.error as string | null) ?? null
-  };
-}
-
 export async function fetchStagedSourceStatus(): Promise<StagedSourceReleaseSnapshot> {
-  const body = await requestJson<Record<string, unknown>>('/api/enrichment/staged-sources/status');
-  return toStagedSourceReleaseSnapshot(body);
+  return requestJson<StagedSourceReleaseSnapshot>('/api/enrichment/staged-sources/status');
 }
 
 export interface ResetEnrichmentResponse {

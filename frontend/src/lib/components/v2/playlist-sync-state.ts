@@ -18,16 +18,6 @@ export function collectionKey(c: Pick<PlaylistCollection, 'kind' | 'spotifyPlayl
   return `${c.kind}\u0000${c.spotifyPlaylistId ?? ''}`;
 }
 
-export function dedupeCollections(items: readonly PlaylistCollection[]): PlaylistCollection[] {
-  const seen = new Set<string>();
-  return items.filter((c) => {
-    const k = collectionKey(c);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-
 function kindRank(kind: PlaylistCollection['kind']): number {
   return kind === 'LikedSongs' ? 0 : 1;
 }

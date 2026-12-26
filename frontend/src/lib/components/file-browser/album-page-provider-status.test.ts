@@ -52,7 +52,6 @@ describe('AlbumPage provider status presentation', () => {
   it('formats status line across pending, error, localOnly, and linked states', () => {
     expect(
       formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'pending',
         sourceLabels: [],
         completeness: null
@@ -61,26 +60,14 @@ describe('AlbumPage provider status presentation', () => {
 
     expect(
       formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'error',
         sourceLabels: [],
         completeness: null
       })
     ).toBe('Could not check providers');
 
-    // loadingDetail takes precedence over error while a retry is in flight.
     expect(
       formatAlbumStatusLine({
-        loadingDetail: true,
-        linkStatus: 'error',
-        sourceLabels: [],
-        completeness: null
-      })
-    ).toBe('Checking providers…');
-
-    expect(
-      formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'localOnly',
         sourceLabels: [],
         completeness: null
@@ -89,7 +76,6 @@ describe('AlbumPage provider status presentation', () => {
 
     expect(
       formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'linked',
         sourceLabels: ['Spotify', 'Deezer'],
         completeness: { owned: 8, total: 10 }
@@ -98,7 +84,6 @@ describe('AlbumPage provider status presentation', () => {
 
     expect(
       formatAlbumStatusLine({
-        loadingDetail: false,
         linkStatus: 'linked',
         sourceLabels: [],
         completeness: null
@@ -108,28 +93,20 @@ describe('AlbumPage provider status presentation', () => {
 });
 
 describe('runAlbumDetailLoad transitions', () => {
-  let loadingDetail = false;
   let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
 
   beforeEach(() => {
-    loadingDetail = false;
     linkStatus = 'pending';
   });
 
   function start(promise: Promise<AlbumDetailResult>) {
     return runAlbumDetailLoad({
       fetchDetail: () => promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
       onSuccess: (d: AlbumDetailResult) => {
         linkStatus = d.status;
       },
       onError: () => {
         linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
       }
     });
   }
@@ -138,29 +115,25 @@ describe('runAlbumDetailLoad transitions', () => {
     const first = Promise.withResolvers<AlbumDetailResult>();
     start(first.promise);
 
-    expect(loadingDetail).toBe(true);
     expect(linkStatus).toBe('pending');
 
     first.reject(new Error('500 Internal Server Error'));
     await flushMicrotasks();
 
-    expect(loadingDetail).toBe(false);
     expect(linkStatus).toBe('error');
-    expect(albumSheetStatusValue(loadingDetail, linkStatus)).toBe('Could not check providers');
+    expect(albumSheetStatusValue(linkStatus)).toBe('Could not check providers');
 
-    // Retry resets to pending and enters loadingDetail before fetching again.
+    // Retry resets to pending before fetching again.
     linkStatus = 'pending';
     const retry = Promise.withResolvers<AlbumDetailResult>();
     start(retry.promise);
 
-    expect(loadingDetail).toBe(true);
     expect(linkStatus).toBe('pending');
-    expect(albumSheetStatusValue(loadingDetail, linkStatus)).toBe('Checking providers…');
+    expect(albumSheetStatusValue(linkStatus)).toBe('Checking providers…');
 
     retry.resolve({ status: 'linked', tracklist: null, grade: { graded: false } });
     await flushMicrotasks();
 
-    expect(loadingDetail).toBe(false);
     expect(linkStatus).toBe('linked');
   });
 
@@ -174,17 +147,15 @@ describe('runAlbumDetailLoad transitions', () => {
     const nextReq = Promise.withResolvers<AlbumDetailResult>();
     start(nextReq.promise);
 
-    // Stale request rejects while the new request is still in flight — must not set error or clear loadingDetail.
+    // Stale request rejects while the new request is still in flight — must not set error.
     staleReq.reject(new Error('stale failure'));
     await flushMicrotasks();
 
-    expect(loadingDetail).toBe(true);
     expect(linkStatus).toBe('pending');
 
     nextReq.resolve({ status: 'linked', tracklist: null, grade: { graded: false } });
     await flushMicrotasks();
 
-    expect(loadingDetail).toBe(false);
     expect(linkStatus).toBe('linked');
   });
 });

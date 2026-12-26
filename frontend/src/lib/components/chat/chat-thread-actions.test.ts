@@ -25,7 +25,6 @@ function makeActions(overrides: Partial<ChatThreadActionDeps> = {}) {
     getMessages: () => [],
     setMessages: () => {},
     setHasMore: () => {},
-    isLoadingOlder: () => false,
     setLoadingOlder: () => {},
     isSending: () => false,
     setSending: () => {},
@@ -66,7 +65,6 @@ describe('createChatThreadActions', () => {
       setHasMore: (next) => {
         hasMore = next;
       },
-      isLoadingOlder: () => loadingOlder,
       setLoadingOlder: (next) => {
         loadingOlder = next;
       },
@@ -372,7 +370,6 @@ describe('createShowMessage', () => {
   it('cancels an older rapid jump so only the latest quote jump focuses and announces', async () => {
     let messages: ChatMessage[] = [makeMessage(10, 'conv-a', 'Latest')];
     let hasMore = true;
-    let loadingOlder = false;
     const targets = new Map<number, ReturnType<typeof makeTarget>>([
       [3, makeTarget()],
       [5, makeTarget()]
@@ -389,10 +386,6 @@ describe('createShowMessage', () => {
       },
       setHasMore: (next) => {
         hasMore = next;
-      },
-      isLoadingOlder: () => loadingOlder,
-      setLoadingOlder: (next) => {
-        loadingOlder = next;
       },
       fetchMessages: () => firstPage.promise,
       toastError

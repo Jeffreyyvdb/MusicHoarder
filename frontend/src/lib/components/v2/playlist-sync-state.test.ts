@@ -4,7 +4,6 @@ import {
   collectionKey,
   collectionSubtitle,
   createPlaylistExportPoller,
-  dedupeCollections,
   PLAYLIST_SYNC_POLL_INTERVAL_MS,
   PLAYLIST_SYNC_POLL_TIMEOUT_MS,
   upsertCollectionSorted
@@ -82,12 +81,6 @@ describe('playlist-sync-state helpers', () => {
     const updated = upsertCollectionSorted(withLiked, updatedBeta);
     expect(updated).toHaveLength(4);
     expect(updated.filter((c) => collectionKey(c) === collectionKey(beta))).toEqual([updatedBeta]);
-  });
-
-  it('dedupes collections by (kind, spotifyPlaylistId)', () => {
-    const first = makeCollection({ id: 1, spotifyPlaylistId: 'dup', name: 'First' });
-    const second = makeCollection({ id: 2, spotifyPlaylistId: 'dup', name: 'Second' });
-    expect(dedupeCollections([first, second])).toEqual([first]);
   });
 
   it('does not show Generating… when Spotify is disconnected', () => {

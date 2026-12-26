@@ -49,14 +49,8 @@
     onHoverChange?: (hovered: boolean) => void;
   } = $props();
 
-  let lastVolumeKey: number | null = null;
   $effect(() => {
-    if (!volume) {
-      lastVolumeKey = null;
-      return;
-    }
-    if (volume.key === lastVolumeKey) return;
-    lastVolumeKey = volume.key;
+    if (!volume) return;
     liveAnnouncer.announce(videoVolumeAnnouncement(volume.level), {
       politeness: 'polite',
       channel: 'video-osd-volume',
@@ -64,14 +58,8 @@
     });
   });
 
-  let lastSkipKey: number | null = null;
   $effect(() => {
-    if (!skip || skip.total === 0) {
-      lastSkipKey = null;
-      return;
-    }
-    if (skip.key === lastSkipKey) return;
-    lastSkipKey = skip.key;
+    if (!skip) return;
     const message = videoSkipAnnouncement(skip.total);
     if (message) {
       liveAnnouncer.announce(message, {
@@ -82,28 +70,24 @@
     }
   });
 
-  let wasHolding = false;
   $effect(() => {
-    if (holding && !wasHolding) {
+    if (holding) {
       liveAnnouncer.announce('2× speed', {
         politeness: 'polite',
         channel: 'video-osd-state',
         throttleMs: 400
       });
     }
-    wasHolding = holding;
   });
 
-  let wasLoading = false;
   $effect(() => {
-    if (loading && !wasLoading) {
+    if (loading) {
       liveAnnouncer.announce('Loading video…', {
         politeness: 'polite',
         channel: 'video-osd-state',
         throttleMs: 400
       });
     }
-    wasLoading = loading;
   });
 
   function onChipKeyDown(e: KeyboardEvent) {

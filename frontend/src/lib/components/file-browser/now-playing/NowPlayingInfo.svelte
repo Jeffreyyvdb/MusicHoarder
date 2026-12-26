@@ -130,23 +130,14 @@
   let enrichError = $state<string | null>(null);
   let editOpen = $state(false);
 
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
-  let resetTimer: ReturnType<typeof setTimeout> | null = null;
-  let enrichTimer: ReturnType<typeof setTimeout> | null = null;
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let resetTimer: ReturnType<typeof setTimeout> | undefined;
+  let enrichTimer: ReturnType<typeof setTimeout> | undefined;
 
   function clearActionTimers() {
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-    if (resetTimer !== null) {
-      clearTimeout(resetTimer);
-      resetTimer = null;
-    }
-    if (enrichTimer !== null) {
-      clearTimeout(enrichTimer);
-      enrichTimer = null;
-    }
+    clearTimeout(copyTimer);
+    clearTimeout(resetTimer);
+    clearTimeout(enrichTimer);
   }
 
   // The track's detail (provider attempts, the fingerprint, and the descriptive tags the song list
@@ -296,10 +287,8 @@
         politeness: 'polite',
         channel: 'now-playing-copy'
       });
-      if (copyTimer !== null) clearTimeout(copyTimer);
+      clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {
-        copyTimer = null;
-        if (id !== song.id) return;
         copied = false;
       }, 1500);
     } catch {
@@ -411,10 +400,8 @@
         channel: 'now-playing-reset'
       });
       onResetEnrichment?.();
-      if (resetTimer !== null) clearTimeout(resetTimer);
+      clearTimeout(resetTimer);
       resetTimer = setTimeout(() => {
-        resetTimer = null;
-        if (id !== song.id) return;
         resetState = 'idle';
       }, 3000);
     } catch (err) {
@@ -425,10 +412,8 @@
         politeness: 'assertive',
         channel: 'now-playing-reset'
       });
-      if (resetTimer !== null) clearTimeout(resetTimer);
+      clearTimeout(resetTimer);
       resetTimer = setTimeout(() => {
-        resetTimer = null;
-        if (id !== song.id) return;
         resetState = 'idle';
         resetError = null;
       }, 5000);
@@ -458,10 +443,8 @@
         channel: 'now-playing-enrich'
       });
       onResetEnrichment?.();
-      if (enrichTimer !== null) clearTimeout(enrichTimer);
+      clearTimeout(enrichTimer);
       enrichTimer = setTimeout(() => {
-        enrichTimer = null;
-        if (id !== song.id) return;
         enrichState = 'idle';
         enrichOutcome = null;
       }, 4000);
@@ -473,10 +456,8 @@
         politeness: 'assertive',
         channel: 'now-playing-enrich'
       });
-      if (enrichTimer !== null) clearTimeout(enrichTimer);
+      clearTimeout(enrichTimer);
       enrichTimer = setTimeout(() => {
-        enrichTimer = null;
-        if (id !== song.id) return;
         enrichState = 'idle';
         enrichError = null;
       }, 5000);
