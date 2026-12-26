@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backPreviews } from './back-preview';
 
 /**
- * The preview cache's bound (back-preview.ts:60-63): every capture sequence of length 0-6 over 5
+ * The preview cache's bound: every capture sequence of length 0-6 over 5
  * distinct path+query keys is replayed against the real cache, which must hold exactly the 4 most
  * recently captured keys. The cache compares keys only for equality and evicts by insertion order,
  * so 5 keys and length 6 reach every eviction shape (an eviction, a refresh before eviction, a

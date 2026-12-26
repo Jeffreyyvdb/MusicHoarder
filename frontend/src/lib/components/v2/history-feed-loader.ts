@@ -113,7 +113,7 @@ export function createHistoryFeedLoader(deps: HistoryFeedLoaderDeps) {
       );
       if (seq !== reqSeq || loadMoreInFlight !== controller) return;
       // De-dupe on append. The feed merges ten sources into one timestamp-ordered list, and a
-      // duplicate key in the {#each} below is a white screen, not a cosmetic glitch — this repo has
+      // duplicate key in HistoryV2's keyed {#each} is a white screen, not a cosmetic glitch — this repo has
       // shipped that crash twice.
       const existing = deps.getSummaries();
       const seen = new Set(existing.map((s) => s.id));

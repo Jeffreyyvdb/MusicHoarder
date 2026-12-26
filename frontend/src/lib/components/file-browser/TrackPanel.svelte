@@ -586,7 +586,7 @@
   />
 {/snippet}
 
-<!-- Title (one line), the heart, "Artist — Album" as two links, then the Shared-by and AI chips.
+<!-- Title (one line), the heart, "Artist — Album" as two links, then the Shared-by badge.
      The links are one line of body text (a 20px inline box); an after: strip grows each to 44pt
      without moving anything, and the line's own padding (cancelled by a negative margin) keeps the
      strips inside its truncation clip. -->
@@ -630,7 +630,7 @@
 {/snippet}
 
 <!-- Lyrics · AirPlay (only where Safari reports a receiver) · Devices (signed in, not the demo) ·
-     Video (when watchable) · Info · Queue (while a queue is loaded here). While the music plays on
+     Video (always shown; it says why when there is none) · Info · Queue (while a queue is loaded here). While the music plays on
      another device, the line under the row says where, and opens the same picker. -->
 {#snippet bottomRow()}
   <div class="flex items-center justify-evenly" data-mh-rocker>

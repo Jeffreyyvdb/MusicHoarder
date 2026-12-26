@@ -36,7 +36,6 @@ const api = vi.hoisted(() => ({
   reportSongPlayed: vi.fn(async () => {}),
   resolveCatalogFullSong: vi.fn(async () => ({}))
 }));
-/** The library's rows; a test that needs them reactive swaps in a `SvelteMap`. */
 const library = vi.hoisted(() => ({ rows: new Map<number, unknown>() }));
 /** Whether the page runs as the installed app (the native shell, a home-screen web app). */
 const shell = vi.hoisted(() => ({ installed: false }));

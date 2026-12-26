@@ -1,12 +1,5 @@
 import { API_PREFIX } from '#lib/library-requests.ts';
 
-/**
- * Error thrown by {@link requestJson} for any non-2xx response. Carries the machine-readable
- * `code` from the API's `{ error, message }` body (e.g. "spotify_editorial_blocked",
- * "invalid_url", "demo_read_only"), or a problem body's `errorCode` (e.g.
- * "request_quota_exceeded"), so callers can branch on the failure kind, while `.message` stays the
- * human-readable text for banners. `code` is null when the body named neither.
- */
 export interface ApiErrorDiagnostics {
   /** API path that failed, kept for developer diagnostics rather than user-facing copy. */
   path?: string | null;
@@ -14,6 +7,13 @@ export interface ApiErrorDiagnostics {
   detail?: string | null;
 }
 
+/**
+ * Error thrown by {@link requestJson} for any non-2xx response. Carries the machine-readable
+ * `code` from the API's `{ error, message }` body (e.g. "spotify_editorial_blocked",
+ * "invalid_url", "demo_read_only"), or a problem body's `errorCode` (e.g.
+ * "request_quota_exceeded"), so callers can branch on the failure kind, while `.message` stays the
+ * human-readable text for banners. `code` is null when the body named neither.
+ */
 export class ApiError extends Error {
   readonly code: string | null;
   readonly status: number;

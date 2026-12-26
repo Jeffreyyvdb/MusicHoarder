@@ -525,7 +525,7 @@
 
   // Keyboard (desktop): ⇧A accept · S skip · ⇧R reject · ←/→ nav. Ignore while typing.
   // Accept and Reject write to the library, so they take a deliberate Shift chord instead of a
-  // bare letter a stray keypress can fire (Accept has an Undo toast; Reject has none). Skip only
+  // bare letter a stray keypress can fire (both have an Undo toast). Skip only
   // moves the selection, so it stays a single key. A phone has the decision toolbar instead.
   //
   // The shortcuts belong to the queue, so they stand down whenever something else has the

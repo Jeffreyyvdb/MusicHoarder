@@ -1,8 +1,7 @@
 // Dependency-free media URL helpers and minimal song-to-player mappers.
 // Kept separate from api-client.ts so public routes (like /share/[token]) and shared media
-// components (Cover, VideoBackdrop, playerStore) never pull the 6,700-line authenticated API
-// client into their initial JavaScript closure. All helpers here are also re-exported from
-// api-client.ts so existing callers keep working without changes.
+// components (Cover, VideoBackdrop, playerStore) never pull the authenticated API
+// client into their initial JavaScript closure.
 
 import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { formatOf } from '#lib/audio-formats.ts';

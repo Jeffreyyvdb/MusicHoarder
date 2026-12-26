@@ -10,8 +10,8 @@ import type { ApiSong } from '#lib/api-client.ts';
  * replaces the module's grantors and folder-cover election before it resolves.
  *
  * Invariants (navigation never waits on the server; songs.svelte.ts's own comments):
- *  ETAG   whenever the store offers a validator, the array it holds is exactly the one the server
- *         sent under that validator (songs, album cards and detail cards alike);
+ *  ETAG   the rows held, with serverRows put back, are what the server sent under the validator.
+ *         This model answers whole lists only; deltas and patches are checked in songs.changes.test.ts;
  *  PAIR   at quiescence, the grantors and folder covers describe the rows held;
  *  PLAYS  the play count shown for a song never goes down (the server's count only rises);
  *  LIKE   at quiescence after a like settled, the heart shown is the server's;

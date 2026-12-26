@@ -60,7 +60,7 @@ export const SORT_KEYS: readonly SortKey[] = [
   'dur'
 ];
 
-/** Menu labels (sentence case, shared with the Android Sort menu). */
+/** Menu labels (sentence case). */
 export const SORT_MENU_LABELS: Record<SortKey, string> = {
   added: 'Date added',
   liked: 'Date liked',
@@ -169,7 +169,7 @@ export function isTrackListSong(
 }
 
 /**
- * The compact tap rule, shared by both clients: a row that is not the loaded song plays the list
+ * The compact tap rule: a row that is not the loaded song plays the list
  * it sits in, starting from it; the loaded row opens Now Playing instead (resuming it if paused).
  * A tap never pauses and never restarts — the two things a tap on a song you are listening to
  * must not do.
@@ -220,7 +220,7 @@ export const CHIP_KEYS: readonly ChipKey[] = [
  * ("MusicHoarder Liked" became "Favourites"). The heart has one name everywhere — the Overview's
  * Favourites row, "Add to / Remove from favourites" in the row menu and on the heart — while
  * "Spotify liked" keeps Spotify's own word for its Liked Songs. The ids — and so every `?f=` link —
- * are unchanged; the Android client's CHIP_LABELS mirrors these words.
+ * are unchanged.
  */
 export const CHIP_LABELS: Record<ChipKey, string> = {
   'spotify-liked': 'Spotify liked',
@@ -400,7 +400,7 @@ export type TrackListView = ReturnType<typeof createTrackListView>;
  * and the sortable column headers — but they read and write one set of filters.
  * Keeping that state here (rather than as `$bindable` props) is what lets the
  * toolbar read *derived* values like `sorted.length` and `stats`, and what keeps
- * `toggleSpotifyOnly`'s sort coupling in the same module as `initialSortKey`.
+ * `toggleChip`'s sort coupling in the same module as `initialSortKey`.
  *
  * Deliberately store-free: this is view state, not playback. Callers own the
  * player side effects (Play / Shuffle), which keeps the module unit-testable
@@ -581,7 +581,7 @@ export function createTrackListView(opts: {
     // Read once: a rune read inside the comparator is a tracked read per comparison.
     const key = sortKey;
     const asc = sortDir === 'asc';
-    // null = "not known for this track" (only Match today); those always sort last.
+    // null = "not known for this track" (Match and Bitrate return null); those always sort last.
     const pick = (s: ApiSong): string | number | null => {
       switch (key) {
         case 'title':
@@ -687,8 +687,7 @@ export function createTrackListView(opts: {
 
     /**
      * The Spotify Liked chip carries its own order: newest save first, matching how the tracks appear
-     * in Spotify itself. Releasing it restores the list's normal ordering rather than leaving the user
-     * on a sort key nothing else can reach.
+     * in Spotify itself. Releasing it restores the list's normal ordering.
      */
     toggleChip(key: ChipKey) {
       const next = chips.includes(key)

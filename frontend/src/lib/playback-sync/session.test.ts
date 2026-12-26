@@ -113,7 +113,6 @@ describe('mayAutoResume', () => {
   });
 });
 
-// Case for case with Android's `snapshotReportFor` (PlaybackSyncTest).
 describe('snapshotReportFor', () => {
   it('a holder with the session loaded reports at once, playing or not', () => {
     expect(snapshotReportFor(session({ activeDeviceId: ME }), ME, true)).toBe('heartbeat');

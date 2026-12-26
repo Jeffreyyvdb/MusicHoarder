@@ -292,7 +292,7 @@ describe('playerStore dual-deck gapless and crossfade', () => {
     expect(deckB.play).toHaveBeenCalledTimes(1);
   });
 
-  it('cancels active crossfade cleanly on pause, seek, manual skip, queue edit, and AirPlay wireless', async () => {
+  it('cancels an active crossfade on pause and on a queue edit', async () => {
     const { playbackSettingsStore } = await import('./playback-settings.svelte');
     const { playerStore, initPlayer } = await import('./player.svelte');
 

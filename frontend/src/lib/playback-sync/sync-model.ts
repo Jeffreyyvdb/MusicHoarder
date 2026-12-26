@@ -14,12 +14,12 @@ import {
  * the client store's side of the protocol and the server's coordinator, every timer, network
  * delivery and user action an atomic event. Every decision the client store takes through a pure
  * rule calls the real one from `./session`; the glue around them is transcribed from
- * `#lib/stores/playback-sync.svelte.ts` (cited `store:<line>`) and the server from
- * `MusicHoarder.Api/Playback/PlaybackCoordinator.cs` (cited `coord:<line>`).
+ * `#lib/stores/playback-sync.svelte.ts` (cited `store:<function>`) and the server from
+ * `MusicHoarder.Api/Playback/PlaybackCoordinator.cs` (cited `coord:<function>`).
  *
  * Abstractions: one song (the session's), so a device's player is "nothing / the session's track,
  * playing or not"; time is gone, so a timer is an event that may fire whenever it is armed, the
- * claim retry window never runs out (store:411-415), and the reconnect grace is either a silent
+ * claim retry window never runs out (store:expireClaim), and the reconnect grace is either a silent
  * blip (inside it) or a full disconnect (past it). The 60-second retry window and the 20-second
  * heartbeat are therefore modelled as "eventually".
  */
@@ -74,9 +74,9 @@ export interface Client {
 }
 
 export interface Fixes {
-  /** A snapshot older than the session already applied is ignored (store:357-372). */
+  /** A snapshot older than the session already applied is ignored (store:applySession). */
   ignoreOlderSnapshot: boolean;
-  /** A claim's success clears the claim it answered, retries riding on it included (store:540). */
+  /** A claim's success clears the claim it answered, retries riding on it included (store:flushReport). */
   claimAnsweredOnce: boolean;
   /**
    * A command carries the server's claim count when it was sent; a device skips (and only
@@ -98,7 +98,7 @@ export interface World {
     session: ServerSession | null;
     /** A stream open (or inside the reconnect grace). */
     connected: Record<Dev, boolean>;
-    /** A state report since the current connection began (coord:588-589). */
+    /** A state report since the current connection began (coord:Reachability). */
     reported: Record<Dev, boolean>;
     held: Record<Dev, StreamMessage[]>;
     nextCommand: number;
@@ -201,13 +201,13 @@ export function initialWorld(
   return world;
 }
 
-/** coord:548-551 with Reachability (coord:580-602) at "within the window". */
+/** coord:IsLive with Reachability at "within the window". */
 function isLive(w: World): boolean {
   const active = w.server.session?.active;
   return !!active && w.server.connected[active] && w.server.reported[active];
 }
 
-/** coord:497-521: the DTO every stream and answer carries. */
+/** coord:SessionDto: the DTO every stream and answer carries. */
 export function sessionDto(w: World): PlaybackSession | null {
   const s = w.server.session;
   if (!s) return null;
@@ -239,8 +239,8 @@ function broadcast(w: World, message: StreamMessage): void {
 }
 
 /**
- * coord:453-486. `changed` is an accepted report. A playing session whose device is unreachable is
- * frozen paused (coord:459-467); a live or playing flip with no report still bumps the version.
+ * coord:Evaluate. `changed` is an accepted report. A playing session whose device is unreachable is
+ * frozen paused (coord:Evaluate); a live or playing flip with no report still bumps the version.
  */
 function evaluate(w: World, changed: boolean, before: { live: boolean; playing: boolean }): void {
   const s = w.server.session;
@@ -318,13 +318,13 @@ function serverCommand(
 }
 
 function holdsSessionHere(c: Client, d: Dev): boolean {
-  return c.claimPending || (c.session !== null && c.session.activeDeviceId === d); // store:327-332
+  return c.claimPending || (c.session !== null && c.session.activeDeviceId === d); // store:holdsSessionHere
 }
 
-const playsSessionHere = (c: Client) => c.loaded && c.playing; // store:343-349
-const claiming = (c: Client) => c.claimPending || c.adopting !== null; // store:351-353
+const playsSessionHere = (c: Client) => c.loaded && c.playing; // store:playsSessionHere
+const claiming = (c: Client) => c.claimPending || c.adopting !== null; // store:claiming
 
-/** store:476-490 (arming is the `flush` event becoming enabled). */
+/** store:scheduleReport (arming is the `flush` event becoming enabled). */
 function scheduleReport(
   c: Client,
   request: { claim?: boolean; inResponseTo?: string; stopped?: boolean }
@@ -336,19 +336,19 @@ function scheduleReport(
   };
 }
 
-/** store:652-658 */
+/** store:claim */
 function claim(c: Client, inResponseTo?: string, fixes: Fixes = NO_FIXES): void {
   c.claimPending = true;
   if (fixes.claimAnsweredOnce) c.claimGen++;
   scheduleReport(c, { claim: true, inResponseTo });
 }
 
-/** store:664-666 */
+/** store:onLocalChange */
 function onLocalChange(c: Client, d: Dev): void {
   if (holdsSessionHere(c, d)) scheduleReport(c, {});
 }
 
-/** store:418-435 */
+/** store:checkSuperseded */
 function checkSuperseded(c: Client, d: Dev): void {
   const s = c.session;
   if (!s) return;
@@ -362,7 +362,7 @@ function stepAside(c: Client, d: Dev, s: PlaybackSession): void {
   if (c.transferringTo !== null && s.activeDeviceId === c.transferringTo) c.transferringTo = null;
 }
 
-/** store:437-454 */
+/** store:settleCommands */
 function settleCommands(w: World, c: Client): void {
   const waiting = [...c.pending].sort((a, b) => a.seq - b.seq);
   const landed = new Set(
@@ -395,7 +395,7 @@ function checkLanded(w: World, c: Client, entry: { command: PendingCommand; seq:
     );
 }
 
-/** store:357-372 */
+/** store:applySession */
 function applySession(
   w: World,
   c: Client,
@@ -413,7 +413,7 @@ function applySession(
   checkSuperseded(c, d);
 }
 
-/** store:374-393 */
+/** store:onOverview */
 function onOverview(w: World, c: Client, d: Dev, session: PlaybackSession | null): void {
   applySession(w, c, d, session, 'snapshot');
   if (c.claimPending) {
@@ -426,7 +426,7 @@ function onOverview(w: World, c: Client, d: Dev, session: PlaybackSession | null
 }
 
 /**
- * store:505-556, up to the POST. Returns the report to send, or null when nothing goes (the queue
+ * store:flushReport, up to the POST. Returns the report to send, or null when nothing goes (the queue
  * is consumed either way).
  */
 function takeReport(
@@ -450,7 +450,7 @@ function takeReport(
   return { claim: claimNow, inResponseTo: request.inResponseTo, isPlaying: c.playing };
 }
 
-/** store:626-650 */
+/** store:handleStateResponse */
 function handleStateResponse(
   w: World,
   c: Client,
@@ -473,14 +473,14 @@ function handleStateResponse(
 }
 
 function effective(c: Client, d: Dev): PlaybackSession | null {
-  return c.claimPending && c.session ? withLocalClaim(c.session, d, d) : c.session; // store:206-208
+  return c.claimPending && c.session ? withLocalClaim(c.session, d, d) : c.session; // store:effective
 }
 
 function modeOf(c: Client, d: Dev) {
-  return deriveMode(effective(c, d), d, true); // store:207
+  return deriveMode(effective(c, d), d, true); // store:mode
 }
 
-/** store:905-921 */
+/** store:send */
 function takeTransfer(c: Client, commandId: string): void {
   if (!c.session) return;
   c.loaded = true;
@@ -488,7 +488,7 @@ function takeTransfer(c: Client, commandId: string): void {
   c.adopting = commandId;
 }
 
-/** store:864-899 */
+/** store:send */
 function execute(w: World, c: Client, d: Dev, m: Extract<StreamMessage, { t: 'command' }>): void {
   if (
     w.fixes.dropStaleCommands &&
@@ -531,7 +531,7 @@ function execute(w: World, c: Client, d: Dev, m: Extract<StreamMessage, { t: 'co
   }
 }
 
-/** store:761-810, with the server's answer arriving at once. */
+/** store:send, with the server's answer arriving at once. */
 function send(w: World, c: Client, d: Dev, command: PlaybackCommandName, target: Dev): void {
   const seq = ++w.commandSeq;
   const targetHeldSession = c.session?.activeDeviceId === target;
@@ -595,7 +595,7 @@ export function apply(world: World, e: Event): World {
       c.loaded = true;
       c.playing = true;
       w.ghost.owed[d] = true;
-      claim(c, undefined, w.fixes); // store:660-662
+      claim(c, undefined, w.fixes); // store:claim
       break;
     case 'localPause':
       c.playing = false;
@@ -611,11 +611,11 @@ export function apply(world: World, e: Event): World {
     }
     case 'remote': {
       const target = effective(c, d)?.activeDeviceId;
-      if (target) send(w, c, d, e.command, target); // store:821-833
+      if (target) send(w, c, d, e.command, target); // store:send
       break;
     }
     case 'transfer':
-      c.transferringTo = e.to; // store:852-858
+      c.transferringTo = e.to; // store:transferTo
       send(w, c, d, 'transfer', e.to);
       break;
     case 'flush': {
@@ -645,12 +645,12 @@ export function apply(world: World, e: Event): World {
           c.claimPending = false;
           if (c.queued) c.queued.claim = false;
         }
-      } else if (answer.claim && !(c.queued?.claim ?? false)) c.claimPending = false; // store:540
+      } else if (answer.claim && !(c.queued?.claim ?? false)) c.claimPending = false; // store:flushReport
       handleStateResponse(w, c, d, answer, answer.claim);
       break;
     }
     case 'heartbeat':
-      scheduleReport(c, { claim: c.claimPending }); // store:1044-1048
+      scheduleReport(c, { claim: c.claimPending }); // store:heartbeat
       break;
     case 'deliver': {
       const m = c.inbox.shift()!;
@@ -660,7 +660,7 @@ export function apply(world: World, e: Event): World {
       break;
     }
     case 'adopted': {
-      // store:913-920
+      // store:takeTransfer
       const commandId = c.adopting!;
       c.adopting = null;
       if (e.outcome === 'played') claim(c, commandId, w.fixes);
@@ -671,7 +671,7 @@ export function apply(world: World, e: Event): World {
       break;
     }
     case 'timeout': {
-      const entry = c.pending[0]; // store:798-808
+      const entry = c.pending[0]; // store:watch
       c.pending = c.pending.slice(1);
       if (entry.command.command === 'transfer' && c.transferringTo === entry.command.targetDeviceId)
         c.transferringTo = null;

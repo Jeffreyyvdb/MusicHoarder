@@ -61,8 +61,8 @@ const AUDIENCES: NavAudience[] = [
 ];
 
 /**
- * nav.ts reads an audience only through navGroupsFor and allowedPathPrefixesFor (nav.ts:461-469,
- * 510-513), i.e. through isAdmin, isDemo and canRequestMusic; tabsFor, rootTabOf, tabFor, backFor and the guard
+ * nav.ts reads an audience only through navGroupsFor and allowedPathPrefixesFor,
+ * i.e. through isAdmin, isDemo and canRequestMusic; tabsFor, rootTabOf, tabFor, backFor and the guard
  * read it through those two alone. So audiences with equal (navGroupsFor, tabsFor,
  * allowedPathPrefixesFor, hiddenPathPrefixesFor) behave identically everywhere, and the
  * per-URL checks run once per class. The first test proves the partition over all 257.

@@ -142,7 +142,7 @@ describe('FieldRow', () => {
   });
 });
 
-describe('Settings forms ARIA wiring', () => {
+describe('ProviderModulesPanel configure links', () => {
   it('renders Configure links in ProviderModulesPanel for admins and omits them for non-admins', () => {
     const categories = [
       {

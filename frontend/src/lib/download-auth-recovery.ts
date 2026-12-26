@@ -1,9 +1,9 @@
 /**
- * Shared auth-recovery flow for iOS offline downloads that failed with `.auth`.
+ * Shared auth-recovery flow for offline downloads that failed with `.auth`.
  *
  * Probes the live web session first: if the user is already authenticated (e.g. they refreshed
  * their session in another tab or the native cookie cache was stale), forces `Downloads.open` so
- * the iOS plugin refreshes cookies and retries `.auth` failures in one tap without bouncing
+ * the plugin refreshes cookies and retries `.auth` failures in one tap without bouncing
  * through `/login`. If the session is actually expired (401), routes to `/login?reauth=1`.
  */
 

@@ -608,7 +608,7 @@ describe('text and null-last sorting', () => {
     expect(v.countFor('downloaded')).toBe(1);
   });
 
-  it('recomputes only the downloaded chip count when isDownloaded changes without re-evaluating the seven other chip predicates', () => {
+  it('recomputes only the downloaded chip count when isDownloaded changes without re-evaluating the other chip predicates', () => {
     const rows = [
       spotifySong(1),
       localSong(2),
@@ -629,7 +629,7 @@ describe('text and null-last sorting', () => {
         isDownloaded: (s) => downloadedIds.has(s.id)
       });
 
-      // Initial pass computes all 8 chips.
+      // Initial pass computes every chip.
       expect(v.countFor('downloaded')).toBe(1);
       expect(v.countFor('spotify-liked')).toBe(1);
       expect(v.countFor('local')).toBe(1);
@@ -641,7 +641,7 @@ describe('text and null-last sorting', () => {
         spies[key].mockClear();
       }
 
-      // Mutating the isDownloaded source updates downloaded count with zero re-evaluations of the 7 other predicates.
+      // Mutating the isDownloaded source updates downloaded count with zero re-evaluations of the other chip predicates.
       downloadedIds.add(2);
       downloadedIds.add(4);
       expect(v.countFor('downloaded')).toBe(3);

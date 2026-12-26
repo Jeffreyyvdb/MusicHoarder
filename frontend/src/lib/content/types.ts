@@ -1,5 +1,5 @@
 /**
- * The public prose pages (About / Contact / Privacy) are authored once as data and rendered twice:
+ * The public prose pages (prose-pages.ts) are authored once as data and rendered twice:
  * as a styled Svelte page for people, and as Markdown for agents that ask for `text/markdown`.
  *
  * Keeping one source of truth is the point — a hand-maintained Markdown twin of each page would
@@ -14,7 +14,7 @@ export type ProseBlock =
 export interface ProseLink {
   label: string;
   href: string;
-  /** Short trailing explanation, rendered after an em dash in both HTML and Markdown. */
+  /** Short trailing explanation; follows an em dash in HTML and a colon in Markdown. */
   note?: string;
 }
 

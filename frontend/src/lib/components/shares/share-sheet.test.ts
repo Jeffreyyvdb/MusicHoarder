@@ -230,7 +230,7 @@ describe('ShareSheet scoped rendering', () => {
   });
 });
 
-describe('TrackRowMenu, NowPlayingMoreMenu, and AlbumPage share entry points', () => {
+describe('TrackRowMenu share entry', () => {
   it('shows one Share… item for owners and zero share items for non-owners in TrackRowMenu', () => {
     const ownerRender = render(TrackRowMenu, {
       props: {

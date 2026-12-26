@@ -1,6 +1,7 @@
 // This repo's own lint rules, loaded by .oxlintrc.json as `jsPlugins`. .oxlintrc.json's overrides
 // decide which files each rule applies to. oxlint runs JS plugins on the <script> blocks of a
-// .svelte file only; the markup half of `sideways-scroller` is checked by svelte-markup.mjs.
+// .svelte file only; svelte-markup.mjs checks the markup half of the class and search rules, plus
+// the markup-only rules.
 import { noLayoutReadBeforeResizeObserver } from './no-layout-read-before-resize-observer.mjs';
 
 /**
@@ -340,10 +341,10 @@ const noPxLineHeight = {
 // The app shell's web view shares the app's audio session, and WebKit manages it for the page as
 // soon as a page claims it: declaring `playback` took the session from the native player (Play
 // played nothing), and leaving it on `auto` let WebKit set it to ambient, so music stopped when the
-// app went to the Home Screen. Only the player store declares the category, and only the hardware
-// skin's opt-in key sounds (off in the shell, see `soundsAvailable`) open a Web Audio context.
+// app went to the Home Screen. player.svelte.ts (browser only, never with the native player) and
+// hardware/behaviors/sound.ts may open a Web Audio context; only the player touches audioSession.
 const audioMessage =
-  "Only stores/player.svelte.ts may touch navigator.audioSession and only hardware/behaviors/sound.ts may open a Web Audio context: in the app shell the page shares the app's audio session, and claiming it stops the native player.";
+  "Only stores/player.svelte.ts may touch navigator.audioSession; player.svelte.ts (browser only, never with the native player) and hardware/behaviors/sound.ts may open a Web Audio context: in the app shell the page shares the app's audio session, and claiming it stops the native player.";
 const noAudioSession = restrictedSyntax(
   'Disallow audio-session and Web Audio use outside the player.',
   [

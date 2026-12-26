@@ -197,7 +197,7 @@ describe('dirtyGroupsFor and unsavedChangesLabel', () => {
   });
 });
 
-describe('SettingsV2 and InstanceSettingsCard draft preservation wiring', () => {
+describe('InstanceSettingsCard drafts', () => {
   const here = import.meta.dirname;
   const cardSrc = readFileSync(resolve(here, 'InstanceSettingsCard.svelte'), 'utf8');
 

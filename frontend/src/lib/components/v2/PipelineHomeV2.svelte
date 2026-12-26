@@ -896,7 +896,6 @@
             { loading: inLibrary == null }
           )}
           {@render kpi('In flight', inFlight.toLocaleString(), null, { loading: !loaded })}
-          <!-- The only interactive figure: it opens the Inbox. -->
           <a
             href="/inbox"
             class="group hover:bg-accent focus-visible:ring-ring min-w-0 flex-1 px-4 py-4 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset xl:px-5"

@@ -2,7 +2,7 @@
   import { checkIcon, copyIcon } from '#lib/components/public-icons.svelte';
 
   type Props = {
-    /** The exact text copied to the clipboard (and rendered, unless `children` overrides). */
+    /** The exact text shown and copied to the clipboard. */
     text: string;
     /** Window-chrome label, e.g. "your-server : ~" or "docker-compose.yml". */
     label?: string;

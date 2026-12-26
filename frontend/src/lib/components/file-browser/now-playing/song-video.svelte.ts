@@ -133,7 +133,7 @@ export class SongVideo {
       if (this.songId === id) this.info = info;
       return true;
     } catch {
-      return false; // surfaced via info.lastError on the next poll
+      return false; // the caller tells the user
     } finally {
       this.busy = false;
     }
