@@ -325,6 +325,27 @@ public class SpotifyApiServiceTests
         Assert.Equal(0, result.Total);
     }
 
+    [Theory]
+    [InlineData(500)]
+    [InlineData(599)]
+    [Trait("Regression", "#243")]
+    public async Task A_single_server_error_of_any_5xx_code_does_not_abort_a_request(int status)
+    {
+        await using var db = NewContext();
+        SeedConnectedSettings(db);
+        var handler = new SequentialResponseHandler(
+        [
+            ((HttpStatusCode)status, "{}"),
+            (HttpStatusCode.OK, JsonSerializer.Serialize(new { total = 0, items = Array.Empty<object>() })),
+        ]);
+        var service = CreateService(db, handler);
+
+        var result = await service.GetLikedSongsAsync();
+
+        Assert.Equal(0, result.Total);
+        Assert.Equal(2, handler.Calls);
+    }
+
     [Fact]
     public async Task SendAuthenticatedRequest_Handles401WithTokenRefresh()
     {
@@ -449,6 +470,8 @@ public class SpotifyApiServiceTests
     {
         private readonly Queue<(HttpStatusCode Status, string Body)> _responses;
 
+        public int Calls { get; private set; }
+
         public SequentialResponseHandler(IEnumerable<(HttpStatusCode, string)> responses)
         {
             _responses = new Queue<(HttpStatusCode, string)>(responses);
@@ -456,6 +479,7 @@ public class SpotifyApiServiceTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Calls++;
             var (status, body) = _responses.Count > 0
                 ? _responses.Dequeue()
                 : (HttpStatusCode.OK, "{}");
