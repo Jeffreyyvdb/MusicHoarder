@@ -14,19 +14,10 @@ import java.nio.ByteBuffer;
 @OptIn(markerClass = UnstableApi.class)
 final class ReplayGainAudioProcessor extends BaseAudioProcessor {
 
-    private static final float MAX_GAIN = 10.0f;
     private volatile float gain = 1.0f;
 
     void setGain(float value) {
-        if (Float.isFinite(value) && value >= 0f) {
-            this.gain = Math.min(value, MAX_GAIN);
-        } else {
-            this.gain = 1.0f;
-        }
-    }
-
-    float getGain() {
-        return gain;
+        this.gain = value;
     }
 
     @Override
@@ -66,7 +57,7 @@ final class ReplayGainAudioProcessor extends BaseAudioProcessor {
                 pos += 2;
             }
             inputBuffer.position(limit);
-        } else if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+        } else {
             int limit = inputBuffer.limit();
             int pos = inputBuffer.position();
             while (pos + 3 < limit) {
@@ -78,8 +69,6 @@ final class ReplayGainAudioProcessor extends BaseAudioProcessor {
                 pos += 4;
             }
             inputBuffer.position(limit);
-        } else {
-            outputBuffer.put(inputBuffer);
         }
 
         outputBuffer.flip();

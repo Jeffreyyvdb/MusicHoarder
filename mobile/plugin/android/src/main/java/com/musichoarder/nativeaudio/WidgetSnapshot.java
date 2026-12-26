@@ -16,7 +16,7 @@ import org.json.JSONObject;
 final class WidgetSnapshot {
 
     static final int VERSION = 1;
-    static final int MAX_SHELF = 8;
+    static final int MAX_SHELF = 4;
 
     private WidgetSnapshot() {}
 

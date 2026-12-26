@@ -9,8 +9,6 @@ import org.junit.Test;
 
 public class ShellServerPluginTest {
 
-    private static final String ORIGIN = "https://music.example.com";
-
     @Test
     public void parseDefaultsSchemelessInputsToHttps() {
         ShellServerPlugin.ParseResult domain = ShellServerPlugin.parse("music.example.com");
@@ -106,41 +104,14 @@ public class ShellServerPluginTest {
     @Test
     public void validMusicHoarderManifestReturnsOk() {
         String manifest = "{\"name\":\"MusicHoarder\",\"short_name\":\"MusicHoarder\"}";
-        assertEquals("ok", ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, ORIGIN, manifest));
-        assertEquals("ok", ShellServerPlugin.evaluateManifestResponse(204, ORIGIN, ORIGIN, manifest));
-    }
-
-    @Test
-    public void redirectToAnotherOriginReturnsNotMusichoarder() {
-        String manifest = "{\"name\":\"MusicHoarder\"}";
-        assertEquals(
-            "not_musichoarder",
-            ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, "https://portal.hotel.example", manifest)
-        );
-    }
-
-    @Test
-    public void serverErrorsReturnNotMusichoarder() {
-        String manifest = "{\"name\":\"MusicHoarder\"}";
-        for (int status : new int[] { 302, 401, 403, 404, 500, 502, 503, 504 }) {
-            assertEquals(
-                "HTTP " + status,
-                "not_musichoarder",
-                ShellServerPlugin.evaluateManifestResponse(status, ORIGIN, ORIGIN, manifest)
-            );
-        }
+        assertEquals("ok", ShellServerPlugin.evaluateManifestResponse(manifest));
     }
 
     @Test
     public void wrongManifestNameOrInvalidJsonReturnsNotMusichoarder() {
-        assertEquals(
-            "not_musichoarder",
-            ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, ORIGIN, "{\"name\":\"OtherApp\"}")
-        );
-        assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, ORIGIN, "{}"));
-        assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, ORIGIN, "not json"));
-        assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, ORIGIN, null));
-        assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, null, "{\"name\":\"MusicHoarder\"}"));
+        assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse("{\"name\":\"OtherApp\"}"));
+        assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse("{}"));
+        assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse("not json"));
     }
 
     @Test

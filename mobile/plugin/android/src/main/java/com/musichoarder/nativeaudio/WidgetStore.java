@@ -8,8 +8,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -64,14 +62,7 @@ final class WidgetStore {
 
     /** `art/<hex>.jpg` for a cover URL: albums share a file because their tracks share a URL. */
     static String artName(String coverUrl) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(coverUrl.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(ART).append('/');
-            for (byte b : digest) hex.append(String.format("%02x", b));
-            return hex.append(".jpg").toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e); // every JVM has SHA-256
-        }
+        return ART + '/' + DownloadStore.artName(coverUrl);
     }
 
     @Nullable
