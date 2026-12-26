@@ -12,6 +12,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Spotify;
@@ -164,8 +165,13 @@ public static class ImportEndpoints
         item.LikeOnArrivalAtUtc = null;
         db.Entry(item).Property(w => w.LikeOnArrivalAtUtc).IsModified = true;
         await db.SaveChangesAsync(ct);
-        var songId = await db.WishlistItems.Where(w => w.Id == wishlistItemId).Select(w => w.DownloadedSongId).FirstOrDefaultAsync(ct);
-        return Results.Ok(new { songId });
+        var linked = await db.WishlistItems.Where(w => w.Id == wishlistItemId)
+            .Select(w => new { w.OwnerUserId, w.DownloadedSongId }).FirstOrDefaultAsync(ct);
+        if (linked?.DownloadedSongId is not { } linkedId)
+            return Results.Ok(new { songId = (int?)null });
+        // The like went to the song that stands for a duplicate, so that is the one to name.
+        var shown = await PlaylistTracks.PlayableForOwnerAsync(db, linked.OwnerUserId, [linkedId], ct);
+        return Results.Ok(new { songId = (int?)shown.GetValueOrDefault(linkedId, linkedId) });
     }
 
     internal static async Task<IResult> ImportTrack(
@@ -327,8 +333,14 @@ public static class ImportEndpoints
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
         var match = keys.Match(await db.WishlistItems.Include(w => w.DownloadedSong).Where(keys.SharesAKey()).ToListAsync(ct));
         var existing = match.Item;
+        if (hasWishes && existing is { Status: WishlistItemStatus.Downloaded, DownloadedSongId: null, DownloadedFilePath: { } file })
+            match = match with
+            {
+                SongWasRemoved = await db.Songs.IgnoreQueryFilters()
+                    .AnyAsync(s => s.OwnerUserId == currentUser.UserId && s.SourcePath == file && s.DeletedAtUtc != null, ct),
+            };
 
-        if (existing is not null && (match.LeavesTheRowAlone || (hasWishes && match.HasItsSong)))
+        if (existing is not null && (match.LeavesTheRowAlone || (hasWishes && match.HasItsSong(now))))
         {
             existing.DeezerTrackId ??= deezerTrackId;
             await db.SaveChangesAsync(ct);

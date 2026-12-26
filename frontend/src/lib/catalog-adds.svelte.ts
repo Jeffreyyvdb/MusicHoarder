@@ -6,6 +6,7 @@ import {
   type CatalogTrack,
   type ImportTrackResult
 } from '#lib/api-client.ts';
+import { ApiError } from '#lib/api/core.ts';
 import { messageOf } from '#lib/artist-discography.ts';
 import { wishlistLabel } from '#lib/catalog-status.ts';
 import { toast } from 'svelte-sonner';
@@ -150,6 +151,8 @@ async function withdrawLike(track: CatalogTrack): Promise<number | null> {
   try {
     return (await withdrawImportLike(itemId)).songId;
   } catch (err) {
+    // The request was removed, and the like with it.
+    if (err instanceof ApiError && err.status === 404) return null;
     setLiked(id, true);
     throw err;
   }

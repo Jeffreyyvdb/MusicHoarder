@@ -185,6 +185,17 @@ describe('liking a catalog track the library does not have', () => {
     expect(adds.isLiked(track)).toBe(true);
   });
 
+  it('is no longer liked when the request was removed meanwhile', async () => {
+    const { ApiError } = await import('#lib/api/core.ts');
+    api.withdrawImportLike.mockRejectedValue(new ApiError('That request is gone.', null, 404));
+    const track = { ...trackWith('Pending'), wishlistItemId: 9, likeWaiting: true };
+    adds.remember([track]);
+
+    await expect(adds.withdrawLike(track)).resolves.toBeNull();
+
+    expect(adds.isLiked(track)).toBe(false);
+  });
+
   it('reads a track a restored queue knows only by id, once', async () => {
     const track = { ...trackWith('Pending'), likeWaiting: true };
     api.fetchCatalogTrack.mockResolvedValue(track);

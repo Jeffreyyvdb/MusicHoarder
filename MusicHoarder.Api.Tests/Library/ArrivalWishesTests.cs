@@ -120,6 +120,58 @@ public sealed class ArrivalWishesTests : IAsyncLifetime
         Assert.Equal(WishlistItemStatus.Downloaded, (await db.WishlistItems.SingleAsync()).Status);
     }
 
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Liking_a_song_that_was_removed_from_the_library_fetches_it_again(bool linkCleared)
+    {
+        await ImportAsync(like: false, playlist: null);
+        var removed = await AddSongAsync(Owner);
+        await LinkAsync(removed);
+        await using (var db = _pg.NewContext())
+        {
+            var song = await db.Songs.SingleAsync(s => s.Id == removed);
+            song.SoftDelete();
+            var item = await db.WishlistItems.SingleAsync();
+            item.DownloadedFilePath = song.SourcePath;
+            // The worker's next pass takes the link off.
+            if (linkCleared) item.DownloadedSongId = null;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(StatusCodes.Status202Accepted, await ImportAsync(like: true, playlist: null));
+
+        await using var after = _pg.NewContext();
+        var asked = await after.WishlistItems.SingleAsync();
+        Assert.Equal(WishlistItemStatus.Pending, asked.Status);
+        Assert.NotNull(asked.LikeOnArrivalAtUtc);
+    }
+
+    [PostgresFact]
+    public async Task Liking_a_song_that_was_downloaded_but_is_not_listed_yet_waits_for_it()
+    {
+        await ImportAsync(like: false, playlist: null);
+        await using (var db = _pg.NewContext())
+            await db.WishlistItems.ExecuteUpdateAsync(u => u
+                .SetProperty(w => w.Status, WishlistItemStatus.Downloaded).SetProperty(w => w.DownloadedFilePath, "/downloads/new.flac"));
+
+        Assert.Equal(StatusCodes.Status200OK, await ImportAsync(like: true, playlist: null));
+    }
+
+    [PostgresFact]
+    public async Task Taking_back_a_like_names_the_song_that_got_it_not_its_hidden_copy()
+    {
+        await ImportAsync(like: true, playlist: null);
+        var shown = await AddSongAsync(Owner);
+        await LinkAsync(await AddSongAsync(Owner, duplicateOf: shown));
+        await GrantAsync();
+
+        await using var db = _pg.NewContext();
+        var result = await ImportEndpoints.WithdrawLike((await db.WishlistItems.SingleAsync()).Id, db, default);
+
+        Assert.Equal(shown, Assert.IsAssignableFrom<IValueHttpResult>(result).Value?.GetType().GetProperty("songId")?.GetValue(((IValueHttpResult)result).Value));
+    }
+
     [PostgresFact]
     public async Task A_like_taken_back_before_the_song_arrives_does_not_come_with_it()
     {
