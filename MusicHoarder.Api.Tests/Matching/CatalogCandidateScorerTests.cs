@@ -5,12 +5,6 @@ using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Matching;
 
-/// <summary>
-/// Exercises the shared <see cref="CatalogCandidateScorer"/> in isolation — the scoring algorithm the
-/// Spotify, Deezer and Apple Music providers used to each carry a near-verbatim copy of. These pin the
-/// signal-by-signal behaviour (identity → ISRC → duration → version → album → track-number) directly,
-/// without standing up a provider, a catalog stub, or options.
-/// </summary>
 public class CatalogCandidateScorerTests
 {
     private static readonly CatalogCandidateScorer.ScoringTuning SpotifyLikeTuning = new(

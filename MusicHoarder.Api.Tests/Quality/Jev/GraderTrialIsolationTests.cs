@@ -140,12 +140,12 @@ public class GraderTrialIsolationTests
         await db.SaveChangesAsync();
 
         var decisions = new TrialTestKit.FakeDecisionClient(_ => throw new HttpRequestException("busy", null, System.Net.HttpStatusCode.ServiceUnavailable));
-        // A zero-length back-off window, so each pass may ask again.
-        var runner = Runner(db, decisions, new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50, FailureBackoffSeconds = 30 });
+        var options = new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 };
         for (var i = 0; i < GraderTrialRunner.MaxDecisionAttempts + 2; i++)
         {
+            // A fresh runner has no back-off, so only the attempt cap can stop it.
+            var runner = Runner(db, decisions, options);
             await runner.RunAsync(GraderSubjectKind.Song, 10, GraderRunSource.Shadow, default);
-            runner = Runner(db, decisions, new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 }); // a fresh back-off
         }
 
         Assert.Equal(GraderTrialRunner.MaxDecisionAttempts, decisions.Requests.Count);

@@ -110,11 +110,7 @@ public static class MusicVideoPrefetchScope
         Func<T, int> id) =>
         items.OrderBy(priority).ThenByDescending(addedAt).ThenByDescending(id);
 
-    /// <summary>
-    /// Priority tier for a song: <see cref="PriorityMyTracks"/> for tracks in "My tracks",
-    /// <see cref="PriorityOtherBuilt"/> for other built library tracks (collections, album fills,
-    /// synced), and <see cref="PriorityUnbuilt"/> for unbuilt rows.
-    /// </summary>
+    /// <summary>The priority tier of a song, see <see cref="PriorityMyTracks"/>.</summary>
     public static int PriorityOf(
         Guid ownerUserId,
         int songId,

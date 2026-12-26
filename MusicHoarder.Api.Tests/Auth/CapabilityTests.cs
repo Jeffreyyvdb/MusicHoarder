@@ -131,8 +131,6 @@ public class CapabilityTests
     [InlineData(UserRole.Member, "Member")]
     public void Wire_role_is_the_role_name(UserRole role, string expected)
     {
-        // The pre-rename words (Owner, Friend) were kept only for the retired native Android
-        // client, which picked its API routes from them.
         Assert.Equal(expected, WireRole.ToWire(role));
     }
 

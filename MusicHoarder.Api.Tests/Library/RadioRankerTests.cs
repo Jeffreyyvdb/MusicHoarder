@@ -6,9 +6,7 @@ using MusicHoarder.Api.Metadata;
 namespace MusicHoarder.Api.Tests.Library;
 
 /// <summary>
-/// The rules behind "keep playing after the queue runs dry". These live once, on the server, so
-/// both clients get the same station — the pinning that <c>AlbumProjectionTests</c> exists for,
-/// applied to the same lesson.
+/// The rules behind "keep playing after the queue runs dry". These live once, on the server.
 /// </summary>
 public class RadioRankerTests
 {

@@ -8,13 +8,8 @@ using MusicHoarder.Api.Persistence;
 namespace MusicHoarder.Api.Tests.Enrichment;
 
 /// <summary>
-/// Covers build chaining in <see cref="EnrichmentBackgroundService"/>: the worker does <em>not</em>
-/// trigger a library build per matched song. A per-song trigger caused a build-run storm — a build
-/// that finds no new work completes in milliseconds and flips the Build step back out of Running, so
-/// the "no-op while running" guard almost never held and every match restarted a full run, churning
-/// the DB. The build is instead kicked once per enrichment cycle when the channel drains (covered by
-/// <see cref="EnrichmentPipelineChannelTests"/>); that single run's batch loop sweeps every matched
-/// song. These tests keep a second item in flight to prove no build fires mid-cycle.
+/// No build fires while a second item is in flight; the one build when the channel drains is
+/// covered by <see cref="EnrichmentPipelineChannelPropertyTests"/>.
 /// </summary>
 public class EnrichmentWorkerBuildTriggerTests
 {

@@ -10,7 +10,7 @@ namespace MusicHoarder.Api.Tests.Spotify;
 /// Pins how each catalog lookup reads the Web API's JSON body, observed through the public
 /// service surface over a scripted transport: which fields map where, what a missing or
 /// wrong-typed field defaults to, which rows are skipped, and the shapes that still throw.
-/// The transport itself (token, 429, 401) is pinned in <see cref="SpotifyCatalogSearchTransportTests"/>.
+/// The transport itself (token, 429, 401) is pinned in <see cref="SpotifyClientCredentialsClientTests"/>.
 /// </summary>
 public class SpotifyCatalogResponseParsingTests
 {

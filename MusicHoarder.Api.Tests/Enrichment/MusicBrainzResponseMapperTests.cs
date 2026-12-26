@@ -2,11 +2,6 @@ using MusicHoarder.Api.Enrichment;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
-/// <summary>
-/// Exercises the extracted mapper directly — DTO in, domain record out — without an
-/// HttpClient stub or JSON fixtures. Covers rules that were previously too expensive
-/// to reach through the wire format.
-/// </summary>
 public class MusicBrainzResponseMapperTests
 {
     [Fact]

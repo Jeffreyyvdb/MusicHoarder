@@ -147,15 +147,8 @@ public static partial class SongSearchText
         var numberIsName = segments.Length == 2 && StartsWithNumberedArtist(stem);
         var (title, trackNumber) = numberIsName ? (CleanName(stem), null) : ParseTrackName(stem);
 
-        // Free-text query the providers fall back to when the identity is path-derived: the filename
-        // is the most deliberately-encoded signal, so we clean it (track #, underscores, "(prod …)"
-        // credits, dashes) and let the search engine parse it rather than committing to a positional
-        // artist/title split that breaks on "20-luie_mannen-hef_(prod_by_dj_mp).mp3".
         var rawSearchText = CleanFilenameForSearch(stem, keepNumber: numberIsName);
 
-        // "Artist - Title" filename → the artist is in the filename, so the containing folder is a
-        // download-tool/bucket name to keep out of the query. Detected on the track-stripped stem; the
-        // split also feeds MusicBrainz a fielded artist/title query (free-text ranks poorly there).
         var fileSplit = SplitArtistTitle(title);
         var filenameCarriesArtist = fileSplit is not null;
 

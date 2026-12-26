@@ -61,11 +61,6 @@ public readonly record struct AlbumCompletionSweepResult(
 /// not, until it is liked; it still counts as owned, so it is never downloaded a second time.
 /// </para>
 /// <para>
-/// Each queued track is handed to <see cref="IAlbumCompletionIdentityResolver"/> first: a canonical
-/// track carries no streaming id, and without one the lossless provider cannot acquire it and the fill
-/// silently degrades to the yt-dlp floor.
-/// </para>
-/// <para>
 /// The threshold is one owned track, so the candidate set is effectively the whole library. Three
 /// independent throttles keep that from becoming a flood: a per-sweep album cap, a per-album track
 /// cap, and — the one that actually matters — a ceiling on pending album-completion items, which
@@ -448,9 +443,7 @@ public class AlbumCompletionSweep(
             .Where(k => k.Length > 0)
             .ToHashSet(StringComparer.Ordinal);
 
-        // A canonical track carries no artist of its own, so every filled track is searched under the
-        // album artist. That is correct on a real album and catastrophic on a compilation — which is
-        // exactly what AlbumCompletionEligibility refuses to let through.
+        // Album artist for the search; compilations never reach here (see AlbumCompletionEligibility).
         var artist = !string.IsNullOrWhiteSpace(canonical.DisplayArtist)
             ? canonical.DisplayArtist!
             : owned.Select(s => s.AlbumArtist ?? s.Artist).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)) ?? string.Empty;

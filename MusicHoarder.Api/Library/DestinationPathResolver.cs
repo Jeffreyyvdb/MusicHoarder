@@ -35,17 +35,7 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
         return Path.Combine(_destinationRoot, topFolder, albumFolder);
     }
 
-    /// <summary>
-    /// Resolves the destination path for a song, deriving the album-IDENTITY folder segments
-    /// (top/album-artist folder + "year - album" folder) from the reconciled
-    /// <paramref name="albumIdentity"/> when one is supplied, and the track-level file name from the
-    /// song. Passing the elected identity is what makes an album's folder DETERMINISTIC across build
-    /// runs: it no longer depends on the individual track's (drifting) album-artist / album / year, so
-    /// every track of one logical album resolves to the same folder regardless of which tracks are in
-    /// the current batch — closing the chicken-and-egg where the reconciliation grouped on a folder path
-    /// that itself depended on the unstable per-song album-artist. With <c>null</c> it reproduces the
-    /// pre-reconciliation per-song routing exactly.
-    /// </summary>
+    /// <inheritdoc/>
     public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity)
     {
         ArgumentNullException.ThrowIfNull(song);

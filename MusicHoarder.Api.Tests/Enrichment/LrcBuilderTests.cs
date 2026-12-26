@@ -6,8 +6,6 @@ public class LrcBuilderTests
 {
     private static TimedWord W(string word, double start, double end) => new(word, start, end);
 
-    // --- SplitReferenceLines ---
-
     [Fact]
     public void SplitReferenceLines_StripsLrcTimestampsAndBlankLines()
     {
@@ -17,8 +15,6 @@ public class LrcBuilderTests
 
         Assert.Equal(new[] { "First line", "Second line", "Third line" }, result);
     }
-
-    // --- BuildLinesFromWords ---
 
     [Fact]
     public void BuildLinesFromWords_BreaksOnPause_AndStampsFirstWordStart()
@@ -77,8 +73,6 @@ public class LrcBuilderTests
         Assert.Equal("a b", lines![0].Text);
     }
 
-    // --- BuildLinesFromSegments ---
-
     [Fact]
     public void BuildLinesFromSegments_KeepsNonEmptyTrimmedSegments()
     {
@@ -125,8 +119,6 @@ public class LrcBuilderTests
         Assert.False(LrcBuilder.IsDegenerate(lines));
     }
 
-    // --- SpreadRepeatedConsecutiveLines ---
-
     [Fact]
     public void SpreadRepeatedConsecutiveLines_SpreadsCollapsedRunEvenlyToNextDistinctLine()
     {
@@ -162,8 +154,6 @@ public class LrcBuilderTests
 
         Assert.Equal(snapshot, lines);
     }
-
-    // --- Format ---
 
     [Fact]
     public void Format_RendersLrcTimestamps()

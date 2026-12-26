@@ -6,9 +6,7 @@ namespace MusicHoarder.Api.Auth;
 /// <c>Member</c>.
 ///
 /// <para>
-/// Until the native Android client was retired it was the pre-rename vocabulary (<c>Owner</c>,
-/// <c>Demo</c>, <c>Friend</c>), because that client picked its API routes from it. Clients
-/// should still branch on <c>isAdmin</c> and <c>capabilities</c>, never on <c>role</c>, which is
+/// Clients should branch on <c>isAdmin</c> and <c>capabilities</c>, never on <c>role</c>, which is
 /// for display.
 /// </para>
 /// </summary>

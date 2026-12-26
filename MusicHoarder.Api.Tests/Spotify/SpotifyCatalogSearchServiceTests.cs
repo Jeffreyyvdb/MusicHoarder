@@ -28,7 +28,33 @@ public class SpotifyCatalogSearchServiceTests
         Assert.Equal(firstCount, handler.SendCount);
     }
 
-    private static SpotifyCatalogSearchService CreateService(FakeHttpHandler handler, IMemoryCache? cache = null)
+    [Fact]
+    public async Task SearchTracksAsync_ServerError_ReturnsEmptyWithoutRetrying()
+    {
+        var handler = new ScriptedHttpHandler();
+        handler.EnqueueToken();
+        handler.Enqueue(HttpStatusCode.InternalServerError, "boom");
+
+        var tracks = await CreateService(handler).SearchTracksAsync("cid", "sec", "q", CancellationToken.None);
+
+        Assert.Empty(tracks);
+        Assert.Equal(2, handler.SendCount);
+    }
+
+    [Fact]
+    public async Task GetTrackAsync_NotFound_ReturnsNullWithoutRetrying()
+    {
+        var handler = new ScriptedHttpHandler();
+        handler.EnqueueToken();
+        handler.Enqueue(HttpStatusCode.NotFound, """{"error":{"status":404}}""");
+
+        var track = await CreateService(handler).GetTrackAsync("cid", "sec", "missing", CancellationToken.None);
+
+        Assert.Null(track);
+        Assert.Equal(2, handler.SendCount);
+    }
+
+    private static SpotifyCatalogSearchService CreateService(HttpMessageHandler handler, IMemoryCache? cache = null)
     {
         cache ??= new MemoryCache(new MemoryCacheOptions());
         var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };

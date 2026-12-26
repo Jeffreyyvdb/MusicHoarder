@@ -3,10 +3,6 @@ using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
-/// <summary>
-/// Exercises the shared catalog artist / album-artist derivation in isolation — the rule that used to
-/// be copy-pasted (comment and all) into the Deezer / Apple Music / Spotify <c>BuildResult</c> methods.
-/// </summary>
 public class CatalogResultArtistsTests
 {
     [Fact]

@@ -154,14 +154,12 @@ public sealed class SmartPlaylistTests : IDisposable
 
         await using var db = Context(options, Admin);
 
-        // Preview before saving
         var previewResult = await PreviewSmartPlaylist(new PreviewSmartPlaylistRequest(rules), db, Accessor(Admin), Scope(Admin), default);
         Assert.Equal(StatusCodes.Status200OK, StatusOf(previewResult));
         var preview = Value<SmartPlaylistPreviewResponse>(previewResult);
         Assert.Equal(2, preview.MatchCount);
         Assert.Equal([2, 1], preview.SampleTracks.Select(t => t.SongId).ToArray());
 
-        // Create and verify returned DTO
         var createResult = await CreateSmartPlaylist(
             new CreateSmartPlaylistRequest("Modern Favourites", rules),
             db, Accessor(Admin), Scope(Admin), Owner, new LibraryPlaylistExportQueue(), default);
@@ -275,7 +273,6 @@ public sealed class SmartPlaylistTests : IDisposable
         // Song 3 is included (friend's own song).
         Assert.Equal([2, 3], created.SongIds);
 
-        // Revoke the grant
         await using (var revoke = new MusicHoarderDbContext(options))
         {
             var grant = await revoke.LibraryShareGrants.SingleAsync();

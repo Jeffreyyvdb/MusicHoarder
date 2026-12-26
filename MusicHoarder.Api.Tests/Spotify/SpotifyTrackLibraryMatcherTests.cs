@@ -36,10 +36,6 @@ public class SpotifyTrackLibraryMatcherTests
 
     #endregion
 
-    #region FindBestMatch tests — exact Spotify ID
-
-    #endregion
-
     #region FindBestMatch tests — normalized match
 
     [Fact]
@@ -162,10 +158,6 @@ public class SpotifyTrackLibraryMatcherTests
     }
 
     #endregion
-    #region FindBestMatch tests — no match
-
-    #endregion
-
     #region FindBestMatch tests — priority ordering
 
     [Fact]

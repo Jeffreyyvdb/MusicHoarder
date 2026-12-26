@@ -6,8 +6,7 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 
 /// <summary>
 /// Pins the MusicBrainz response-mapping rules (release types, artist credits, genre ranking,
-/// ISRC lookup semantics, release search projection) at the service's public surface, so the
-/// mapping can be restructured without changing observable behaviour.
+/// ISRC lookup semantics, release search projection) at the service's public surface.
 /// </summary>
 public class MusicBrainzWebServiceMappingTests
 {
