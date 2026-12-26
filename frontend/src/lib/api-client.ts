@@ -1267,6 +1267,39 @@ export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResp
   return request;
 }
 
+export interface UpdateSongLyricsRequest {
+  plainLyrics?: string | null;
+  syncedLyrics?: string | null;
+  isInstrumental?: boolean;
+}
+
+export interface UpdateSongLyricsResponse {
+  id: number;
+  lyricsStatus: string;
+  isInstrumental?: boolean | null;
+  synced?: string | null;
+  plain?: string | null;
+  lyricsOrigin?: string | null;
+  preferredLyricsSource?: string | null;
+  lyricsProvenance?: LyricsProvenance | null;
+  lyricsSyncStatus?: LyricsSyncStatus | null;
+  libraryBuildStatus: number;
+  retagQueued: boolean;
+}
+
+export async function updateSongLyrics(
+  songId: number,
+  request: UpdateSongLyricsRequest
+): Promise<UpdateSongLyricsResponse> {
+  return writingLyrics(
+    songId,
+    requestJson<UpdateSongLyricsResponse>(`/api/songs/${songId}/lyrics`, {
+      method: 'PUT',
+      body: JSON.stringify(request)
+    })
+  );
+}
+
 export interface RecheckLyricsResponse {
   id: number;
   /** True when a lyrics source returned something better than what was stored (first lyrics, or an LRC). */
@@ -1994,10 +2027,19 @@ export interface UpdateSongMetadataRequest {
   year?: number;
   trackNumber?: number;
   discNumber?: number;
+  totalDiscs?: number;
   genre?: string;
+  composer?: string;
+  label?: string;
+  catalogNumber?: string;
+  releaseDate?: string;
+  artistSort?: string;
+  albumArtistSort?: string;
+  isCompilation?: boolean;
   clearYear?: boolean;
   clearTrackNumber?: boolean;
   clearDiscNumber?: boolean;
+  clearTotalDiscs?: boolean;
 }
 
 export interface UpdateSongMetadataResponse {
@@ -2010,7 +2052,15 @@ export interface UpdateSongMetadataResponse {
   year?: number | null;
   trackNumber?: number | null;
   discNumber?: number | null;
+  totalDiscs?: number | null;
   genre?: string | null;
+  composer?: string | null;
+  label?: string | null;
+  catalogNumber?: string | null;
+  releaseDate?: string | null;
+  artistSort?: string | null;
+  albumArtistSort?: string | null;
+  isCompilation?: boolean | null;
   enrichmentStatus: number;
   libraryBuildStatus: number;
   isManuallyApproved: boolean;
@@ -2061,6 +2111,13 @@ export interface UpdateAlbumMetadataRequest {
   year?: number;
   genre?: string;
   clearYear?: boolean;
+  label?: string;
+  catalogNumber?: string;
+  releaseDate?: string;
+  albumArtistSort?: string;
+  isCompilation?: boolean;
+  totalDiscs?: number;
+  clearTotalDiscs?: boolean;
 }
 
 export interface UpdateAlbumMetadataResponse {
@@ -3433,6 +3490,7 @@ export interface SettingsUpdateRequest {
     automaticExplicitUpgrades?: boolean;
   };
   lyricsTranscription?: { autoSync?: boolean };
+  setupWizardCompleted?: boolean;
   libraryOutput?: { pathTemplate?: string };
 }
 
@@ -4002,6 +4060,12 @@ export interface EnrichmentDetail {
   catalogNumber?: string | null;
   /** Album barcode / UPC. */
   upc?: string | null;
+  label?: string | null;
+  releaseDate?: string | null;
+  artistSort?: string | null;
+  albumArtistSort?: string | null;
+  isCompilation?: boolean | null;
+  totalDiscs?: number | null;
   originalMetadataCaptured: boolean;
   source: EnrichmentCandidate | null;
   current: EnrichmentCandidate;
@@ -4819,13 +4883,14 @@ export async function fetchListeningStats(
 // the app instead of the environment. A secret's value never comes back, only whether one is set.
 
 export type InstanceSettingGroup =
+  | 'paths'
   | 'acoustid'
   | 'email'
   | 'ai-grading'
   | 'lyrics'
   | 'navidrome'
   | 'lastfm';
-export type InstanceSettingKind = 'text' | 'url' | 'email' | 'secret';
+export type InstanceSettingKind = 'text' | 'url' | 'email' | 'secret' | 'path';
 /** `environment` wins and locks the field; `default` is the options class's own value. */
 export type InstanceSettingSource = 'environment' | 'saved' | 'default';
 
@@ -4859,9 +4924,18 @@ export interface InstanceSettingsProblem {
   reason: string;
 }
 
+export interface LibraryPathHealthView {
+  sourceAvailable: boolean;
+  destinationAvailable: boolean;
+  sourceDirectory: string;
+  destinationDirectory: string;
+  checkedAtUtc: string;
+}
+
 export interface InstanceSettings {
   settings: InstanceSettingView[];
   problems: InstanceSettingsProblem[];
+  pathHealth?: LibraryPathHealthView | null;
 }
 
 /** `key` is null for an error about a combination of settings. */
@@ -4872,7 +4946,7 @@ export interface InstanceSettingError {
 
 export type InstanceSettingsSaveResult =
   | { ok: true; settings: InstanceSettings }
-  | { ok: false; message: string; errors: InstanceSettingError[] };
+  | { ok: false; message: string; errors: InstanceSettingError[]; conflict?: boolean };
 
 export async function fetchInstanceSettings(): Promise<InstanceSettings> {
   return requestJson<InstanceSettings>('/api/settings/instance');
@@ -4880,7 +4954,7 @@ export async function fetchInstanceSettings(): Promise<InstanceSettings> {
 
 /**
  * Applied all together or not at all. An absent key is untouched, null clears it, text sets it.
- * A 400 is a refusal to show beside the fields, not an exception.
+ * A 400 or 409 is a refusal to show beside the fields, not an exception.
  */
 export async function saveInstanceSettings(
   values: Record<string, string | null>
@@ -4892,22 +4966,105 @@ export async function saveInstanceSettings(
     body: JSON.stringify({ values }),
     cache: 'no-store'
   });
-  if (response.status === 400) {
+  if (response.status === 400 || response.status === 409) {
     const body = (await response.json().catch(() => null)) as {
       message?: string;
       errors?: InstanceSettingError[];
     } | null;
     if (body && Array.isArray(body.errors)) {
+      return response.status === 409
+        ? {
+            ok: false,
+            message: body.message ?? 'Not saved.',
+            errors: body.errors,
+            conflict: true
+          }
+        : {
+            ok: false,
+            message: body.message ?? 'Not saved.',
+            errors: body.errors
+          };
+    }
+    if (response.status === 409) {
       return {
         ok: false,
-        message: body.message ?? 'Not saved.',
-        errors: body.errors
+        message:
+          body?.message ??
+          'Library paths cannot be changed while a scan or library build is running.',
+        errors: [],
+        conflict: true
       };
     }
     throw new ApiError(body?.message ?? 'Not saved.', null, 400);
   }
   await throwIfFailed(path, response);
   return { ok: true, settings: (await response.json()) as InstanceSettings };
+}
+
+// ── Admin library path browser & preflight ──────────────────────────────────
+
+export interface DirectoryEntryView {
+  name: string;
+  path: string;
+  hasChildren: boolean;
+}
+
+export interface DirectoryBreadcrumbView {
+  label: string;
+  path: string;
+}
+
+export interface DirectoryBrowseResponse {
+  currentPath: string;
+  parentPath: string | null;
+  breadcrumbs: DirectoryBreadcrumbView[];
+  entries: DirectoryEntryView[];
+  allowedRoots: string[];
+}
+
+export interface PathPreflightView {
+  path: string;
+  exists: boolean;
+  readable: boolean;
+  writable: boolean;
+  sampleAudioCount: number | null;
+  sampleAudioCountCapped: boolean;
+  freeSpaceBytes: number | null;
+  error: string | null;
+}
+
+export interface ActivePathJobsView {
+  scanRunning: boolean;
+  buildRunning: boolean;
+  anyBlocking: boolean;
+}
+
+export interface LibraryPathsPreflightRequest {
+  sourceDirectory?: string | null;
+  destinationDirectory?: string | null;
+  downloadDirectory?: string | null;
+}
+
+export interface LibraryPathsPreflightResponse {
+  source: PathPreflightView;
+  destination: PathPreflightView;
+  download: PathPreflightView;
+  overlapError: string | null;
+  activeJobs: ActivePathJobsView;
+}
+
+export async function browseLibraryPaths(path?: string): Promise<DirectoryBrowseResponse> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : '';
+  return requestJson<DirectoryBrowseResponse>(`/api/settings/paths/browse${query}`);
+}
+
+export async function preflightLibraryPaths(
+  request: LibraryPathsPreflightRequest
+): Promise<LibraryPathsPreflightResponse> {
+  return requestJson<LibraryPathsPreflightResponse>('/api/settings/paths/preflight', {
+    method: 'POST',
+    body: JSON.stringify(request)
+  });
 }
 
 // ── Per-user scrobbling (Last.fm & ListenBrainz) ────────────────────────────

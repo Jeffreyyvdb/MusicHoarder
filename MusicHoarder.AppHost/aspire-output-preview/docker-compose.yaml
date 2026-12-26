@@ -65,7 +65,7 @@ services:
       Spotify__OAuthRelayUrl: "${SPOTIFY_OAUTH_RELAY_URL}"
       MusicEnricher__EnableWishlistDownloads: "${ENABLE_WISHLIST_DOWNLOADS:-false}"
       MusicEnricher__AutoDownloadWishlist: "${AUTO_DOWNLOAD_WISHLIST:-false}"
-      MusicEnricher__DownloadDirectory: "/data/downloads"
+      MusicEnricher__DownloadDirectory: "${DOWNLOAD_DIRECTORY:-/data/downloads}"
       MusicEnricher__YtDlpCookiesPath: "${YTDLP_COOKIES_PATH:-}"
       MusicEnricher__YtDlpExtraArgs: "${YTDLP_EXTRA_ARGS:-}"
       MusicEnricher__StorageMode: "${STORAGE_MODE:-Folders}"

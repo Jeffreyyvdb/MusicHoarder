@@ -35,22 +35,22 @@ public interface IDirectoryAvailability
 /// </summary>
 public class DirectoryAvailabilityMonitor(
     JobManager jobManager,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<DirectoryAvailabilityMonitor> logger)
     : BackgroundService, IDirectoryAvailability
 {
     private volatile DirectoryAvailabilitySnapshot _current = new(
         SourceAvailable: false,
         DestinationAvailable: false,
-        SourceDirectory: options.Value.SourceDirectory,
-        DestinationDirectory: options.Value.DestinationDirectory,
+        SourceDirectory: options.CurrentValue.SourceDirectory,
+        DestinationDirectory: options.CurrentValue.DestinationDirectory,
         CheckedAtUtc: DateTime.MinValue);
 
     public DirectoryAvailabilitySnapshot Current => _current;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var interval = TimeSpan.FromSeconds(options.Value.DirectoryProbeIntervalSeconds);
+        var interval = TimeSpan.FromSeconds(options.CurrentValue.DirectoryProbeIntervalSeconds);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -73,7 +73,7 @@ public class DirectoryAvailabilityMonitor(
 
     public async Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var timeout = TimeSpan.FromSeconds(opts.DirectoryProbeTimeoutSeconds);
 
         var previous = _current;

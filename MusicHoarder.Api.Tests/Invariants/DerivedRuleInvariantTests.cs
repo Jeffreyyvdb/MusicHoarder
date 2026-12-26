@@ -127,7 +127,7 @@ public class DerivedRuleInvariantTests
         }
 
         Assert.True(count > 9000, $"{count} combinations");
-        Assert.Equal(39_168, count);
+        Assert.Equal(52_224, count);
         Assert.True(disagreements.Count == 0, $"{disagreements.Count} disagreements:\n" + string.Join("\n", disagreements.Distinct().Take(20)));
     }
 

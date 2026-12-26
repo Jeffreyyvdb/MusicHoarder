@@ -36,7 +36,7 @@ namespace MusicHoarder.Api.Storage;
 public sealed class StorageUsageCalculator(
     MusicHoarderDbContext db,
     IFileSystem fileSystem,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IOptionsMonitor<SyncOptions> syncOptions,
     IOptions<SlskdOptions> slskdOptions,
     ICoverThumbnailService thumbnails,
@@ -114,7 +114,7 @@ public sealed class StorageUsageCalculator(
     public async Task<StorageUsageSnapshot> ComputeAsync(CancellationToken ct = default)
     {
         var stopwatch = Stopwatch.StartNew();
-        var opts = options.Value;
+        var opts = options.CurrentValue;
 
         var roots = ResolveRoots(opts);
         var index = await LoadRowIndexAsync(opts, ct);

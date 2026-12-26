@@ -15,6 +15,7 @@ export const API_ACTIONS = {
   'POST /songs/:id/played': 'song-play',
   'POST /songs/:id/like': 'song-like',
   'DELETE /songs/:id/like': 'song-unlike',
+  'PUT /api/songs/:id/rating': 'song-rate',
 
   // Playlists
   'POST /api/playlists': 'playlist-create',
@@ -29,6 +30,10 @@ export const API_ACTIONS = {
   'PUT /api/playlists/:id/songs': 'playlist-reorder',
   'POST /api/playlists/:id/songs/remove': 'playlist-remove-songs',
   'DELETE /api/playlists/:id/songs/:id': 'playlist-remove-song',
+  'POST /api/playlists/:id/collaborators': 'playlist-collaborator-add',
+  'PATCH /api/playlists/:id/collaborators/:id': 'playlist-collaborator-role-edit',
+  'DELETE /api/playlists/:id/collaborators/me': 'playlist-leave',
+  'DELETE /api/playlists/:id/collaborators/:id': 'playlist-collaborator-remove',
   'POST /api/playlist-sync/subscribe': 'playlist-sync-subscribe',
   'DELETE /api/playlist-sync/:id': 'playlist-sync-unsubscribe',
   'POST /api/playlist-sync/regenerate': 'playlist-sync-regenerate',
@@ -67,6 +72,7 @@ export const API_ACTIONS = {
   'DELETE /songs/:id': 'song-remove',
   'PATCH /songs/:id/metadata': 'song-edit-tags',
   'PUT /songs/:id/cover': 'song-edit-cover',
+  'PUT /api/songs/:id/lyrics': 'song-edit-lyrics',
   'PATCH /api/albums/metadata': 'album-edit-tags',
   'PUT /api/albums/cover': 'album-edit-cover',
   'POST /api/songs/:id/report': 'song-report',

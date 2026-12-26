@@ -17,7 +17,7 @@ public class FingerprintBackgroundService(
     IDuplicateDetectionService duplicateDetectionService,
     EnrichmentPipelineChannel enrichmentChannel,
     IDirectoryAvailability directoryAvailability,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<FingerprintBackgroundService> logger) : BackgroundService
 {
     private static readonly TimeSpan MissingFileRetry = TimeSpan.FromHours(1);
@@ -33,7 +33,7 @@ public class FingerprintBackgroundService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         logger.LogInformation(
             "Fingerprint background service started. Concurrency={Concurrency}, BatchSize={BatchSize}",
             opts.FingerprintConcurrency,
@@ -161,7 +161,7 @@ public class FingerprintBackgroundService(
 
     internal async Task<int> ProcessNextBatchAsync(Guid runId, CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
 
         if (!(await directoryAvailability.ProbeNowAsync(ct)).SourceAvailable)
         {

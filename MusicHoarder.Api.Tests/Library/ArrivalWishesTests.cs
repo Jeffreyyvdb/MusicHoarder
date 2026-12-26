@@ -75,6 +75,38 @@ public sealed class ArrivalWishesTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task A_shared_playlist_takes_the_song_from_an_editor_and_from_nobody_else()
+    {
+        var shared = await AddPlaylistAsync(TestUsers.FriendId);
+        await ShareAsync(shared, PlaylistCollaboratorRole.Viewer);
+        Assert.Equal(StatusCodes.Status403Forbidden, await ImportAsync(like: false, shared, asOwner: true));
+
+        await ShareAsync(shared, PlaylistCollaboratorRole.Editor);
+        Assert.Equal(StatusCodes.Status202Accepted, await ImportAsync(like: false, shared, asOwner: true));
+        var arrived = await AddSongAsync(Owner);
+        await LinkAsync(arrived);
+        await GrantAsync();
+
+        await using var db = _pg.NewContext();
+        var entry = await db.PlaylistEntries.SingleAsync(e => e.PlaylistId == shared);
+        Assert.Equal((arrived, (Guid?)Owner), (entry.SongId, entry.AddedByUserId));
+    }
+
+    [PostgresFact]
+    public async Task A_playlist_no_longer_shared_does_not_take_the_song()
+    {
+        var shared = await AddPlaylistAsync(TestUsers.FriendId);
+        await ShareAsync(shared, PlaylistCollaboratorRole.Editor);
+        await ImportAsync(like: false, shared, asOwner: true);
+        await ShareAsync(shared, null);
+        await LinkAsync(await AddSongAsync(Owner));
+
+        await GrantAsync();
+
+        Assert.Empty(await EntriesAsync(shared));
+    }
+
+    [PostgresFact]
     public async Task Liking_a_song_that_already_arrived_likes_it_at_once_and_downloads_nothing()
     {
         await ImportAsync(like: false, playlist: null);
@@ -167,7 +199,7 @@ public sealed class ArrivalWishesTests : IAsyncLifetime
         var body = new ImportTrackRequest(null, null, null, null, null, null, null, null, null,
             DeezerTrackId: DeezerId, Like: like, PlaylistId: playlist);
         var result = await ImportEndpoints.ImportTrack(body, db, user, new JobManager(), deezer,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),
             default, wishes: Wishes(db));
         return Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode;
     }
@@ -202,6 +234,18 @@ public sealed class ArrivalWishesTests : IAsyncLifetime
         db.Playlists.Add(playlist);
         await db.SaveChangesAsync();
         return playlist.Id;
+    }
+
+    private async Task ShareAsync(int playlistId, PlaylistCollaboratorRole? role)
+    {
+        await using var db = _pg.NewContext();
+        await db.PlaylistCollaborators.Where(c => c.PlaylistId == playlistId).ExecuteDeleteAsync();
+        if (role is not { } given) return;
+        db.PlaylistCollaborators.Add(new PlaylistCollaborator
+        {
+            PlaylistId = playlistId, UserId = Owner, Role = given, InvitedByUserId = TestUsers.FriendId, AddedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
     }
 
     private async Task<int[]> EntriesAsync(int playlistId)

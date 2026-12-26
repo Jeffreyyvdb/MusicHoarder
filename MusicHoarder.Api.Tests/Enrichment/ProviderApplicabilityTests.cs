@@ -195,7 +195,7 @@ public class ProviderApplicabilityTests
     public async Task CanHandle_ReadsOnlyCanHandleColumns()
     {
         await using var db = NewContext();
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
@@ -259,7 +259,7 @@ public class ProviderApplicabilityTests
 
         public Pipeline(MusicHoarderDbContext db)
         {
-            var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",

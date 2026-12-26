@@ -25,6 +25,7 @@ public static class LyricsOutcomes
     public const string LrclibSynced = "lrclib-synced";
     public const string GeniusSynced = "genius-synced";
     public const string AppleMusicSynced = "apple-music-synced";
+    public const string ManualSynced = "manual-synced";
     public const string AiTimedOfficial = "ai-timed-official";
     public const string AiWritten = "ai-written";
     public const string PlainOnly = "plain-only";
@@ -41,6 +42,7 @@ public static class LyricsOutcomes
         new(LrclibSynced, "Synced lyrics from LRCLIB", BackgroundTone.Good, "A community-made LRC, timing as published."),
         new(GeniusSynced, "Synced lyrics from Genius", BackgroundTone.Good, "Genius gave timed lines."),
         new(AppleMusicSynced, "Synced lyrics from Apple Music", BackgroundTone.Good, "Apple Music's own lyrics, timed line by line."),
+        new(ManualSynced, "Synced lyrics added by hand", BackgroundTone.Good, "You wrote or edited these; lookups leave them alone."),
         new(AiTimedOfficial, "Official words, timed by AI", BackgroundTone.Ai, "The published words, re-timed against the audio."),
         new(AiWritten, "Words written by AI", BackgroundTone.Ai, "Nobody published words, so the AI wrote down what it heard."),
         new(PlainOnly, "Plain text only", BackgroundTone.Neutral, "Words with no timing; the lyrics view cannot follow along."),
@@ -94,6 +96,7 @@ public static class LyricsOutcomes
     {
         LyricsOrigin.Genius => GeniusSynced,
         LyricsOrigin.AppleMusic => AppleMusicSynced,
+        LyricsOrigin.Manual => ManualSynced,
         _ => LrclibSynced,
     };
 

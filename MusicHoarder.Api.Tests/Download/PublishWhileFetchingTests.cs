@@ -419,8 +419,8 @@ public sealed class PublishWhileFetchingTests : IDisposable
         }
     }
 
-    private IOptions<MusicEnricherOptions> Options(StorageMode mode, int concurrency = 2) =>
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private MutableOptionsMonitor<MusicEnricherOptions> Options(StorageMode mode, int concurrency = 2) =>
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = Path.Combine(_root, "source"),
             DestinationDirectory = Path.Combine(_root, "destination"),

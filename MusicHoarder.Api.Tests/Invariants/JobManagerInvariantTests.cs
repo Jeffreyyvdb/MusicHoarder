@@ -210,7 +210,7 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
             jobs.PauseStep(JobType.Scan);
             var monitor = new DirectoryAvailabilityMonitor(
                 jobs,
-                Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+                new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
                 {
                     SourceDirectory = source, DestinationDirectory = dest, DirectoryProbeTimeoutSeconds = 2,
                 }),

@@ -1005,8 +1005,8 @@ public class LibraryPathTemplateTests
         Assert.Equal(Path.GetFileNameWithoutExtension(song.SourcePath), files.File.ReadAllText(path));
     }
 
-    private static Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> Options(bool electAlbums = true)
-        => Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private static MutableOptionsMonitor<MusicEnricherOptions> Options(bool electAlbums = true)
+        => new(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",

@@ -24,7 +24,7 @@ public sealed class ArrivalWishes(
 {
     private sealed record Arrival(int ItemId, Guid OwnerId, int LinkedSongId);
 
-    private sealed record Granted(bool LikeChanged, bool PlaylistsChanged);
+    private sealed record Granted(bool LikeChanged, bool ExportChanged);
 
     /// <summary>
     /// Notes the wishes on one of the caller's requests. An earlier like keeps its date and a playlist is noted
@@ -99,7 +99,7 @@ public sealed class ArrivalWishes(
             trackSync.TryEnqueue(targetId, arrival.OwnerId);
             spotifyLikes.Wake(arrival.OwnerId);
         }
-        if (granted.PlaylistsChanged && LibraryOwner.Owns(arrival.OwnerId))
+        if (granted.ExportChanged)
             playlistExport.Request();
     }
 
@@ -123,30 +123,34 @@ public sealed class ArrivalWishes(
         target.LikedAtUtc ??= item.LikeOnArrivalAtUtc;
         item.LikeOnArrivalAtUtc = null;
 
-        var playlistsChanged = false;
+        var exportChanged = false;
         var wishes = await db.WishlistItemPlaylists.IgnoreQueryFilters()
             .Include(p => p.Playlist).ThenInclude(p => p.Entries)
+            .Include(p => p.Playlist).ThenInclude(p => p.Collaborators)
+            .AsSplitQuery()
             .Where(p => p.WishlistItemId == item.Id)
             .ToListAsync(ct);
         foreach (var wish in wishes)
         {
             db.WishlistItemPlaylists.Remove(wish);
             var playlist = wish.Playlist;
-            // It may have been made a smart playlist since; those take no songs by hand.
-            if (playlist.OwnerUserId != arrival.OwnerId || playlist.IsSmart || playlist.Entries.Any(e => e.SongId == targetId))
+            // It may have been made a smart playlist since, which takes no songs by hand, or no longer be shared.
+            if (!playlist.TracksEditableBy(arrival.OwnerId) || playlist.IsSmart || playlist.Entries.Any(e => e.SongId == targetId))
                 continue;
             var now = DateTime.UtcNow;
             playlist.Entries.Add(new PlaylistEntry
             {
                 SongId = targetId,
                 Position = playlist.Entries.Count == 0 ? 0 : playlist.Entries.Max(e => e.Position) + 1,
+                AddedByUserId = arrival.OwnerId,
                 AddedAtUtc = now,
             });
             playlist.UpdatedAtUtc = now;
-            playlistsChanged = true;
+            exportChanged |= LibraryOwner.Owns(arrival.OwnerId)
+                || (playlist.ExportToLibrary && LibraryOwner.Owns(playlist.OwnerUserId));
         }
 
         await db.SaveChangesAsync(ct);
-        return new Granted(likeChanged, playlistsChanged);
+        return new Granted(likeChanged, exportChanged);
     }
 }

@@ -54,6 +54,7 @@ public class MusicRequestAccessTests
         ("POST /api/wishlist/download", Access.AdminWrite),
 
         ("POST /api/import/resolve", Access.RequestWrite),
+        ("POST /api/import/upload", Access.AdminWrite),
         ("POST /api/import", Access.RequestWrite),
         ("DELETE /api/import/{wishlistItemId:int}/like", Access.RequestWrite),
 

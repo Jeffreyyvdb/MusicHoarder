@@ -1,6 +1,6 @@
 <script lang="ts">
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
-  import { FileUp, HardDrive, Link } from '@lucide/svelte';
+  import { FileUp, HardDrive, Link, Upload } from '@lucide/svelte';
   import { page } from '$app/state';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -8,6 +8,7 @@
   import { navGroupsFor, type ManageHubSection, type NavGroupId, type NavItem } from '#lib/nav.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
+  import { uploadAudioDialog } from '#lib/stores/upload-audio-dialog.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { inboxCounts, refreshInboxNameCounts } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay, type StageKey } from '#lib/stores/pipeline-overlay.svelte.ts';
@@ -174,7 +175,9 @@
         {:else if group === 'add'}
           {#if canRequest}
             <GroupedList.Section
-              footer="Paste a Spotify track, YouTube video, or playlist link. Or import a list of songs you already have."
+              footer={admin
+                ? 'Paste a Spotify track, YouTube video, or playlist link, import a list of songs, or upload local audio files.'
+                : 'Paste a Spotify track, YouTube video, or playlist link, or import a list of songs.'}
             >
               <GroupedList.Row icon={Link} onclick={() => addLinkDialog.open()}>
                 <span class="text-body text-primary md:text-sm">Add from link…</span>
@@ -182,6 +185,11 @@
               <GroupedList.Row icon={FileUp} onclick={() => importListDialog.open()}>
                 <span class="text-body text-primary md:text-sm">Import a list…</span>
               </GroupedList.Row>
+              {#if admin}
+                <GroupedList.Row icon={Upload} onclick={() => uploadAudioDialog.open()}>
+                  <span class="text-body text-primary md:text-sm">Upload audio files…</span>
+                </GroupedList.Row>
+              {/if}
             </GroupedList.Section>
           {/if}
           <GroupedList.Section>

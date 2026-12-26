@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -100,11 +101,11 @@ public class MusicVideosInsightTests
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
             var memo = scope.ServiceProvider.GetRequiredService<MusicVideoOutcomeMemo>();
             var cache = new MusicVideoCandidateCache(
-                downloader, probe, Microsoft.Extensions.Options.Options.Create(h.Enricher), clock, memo,
+                downloader, probe, new MutableOptionsMonitor<MusicEnricherOptions>(h.Enricher), clock, memo,
                 NullLogger<MusicVideoCandidateCache>.Instance);
             var prefetch = new MusicVideoCandidatePrefetch(
                 db, cache, new MusicVideoChannel(), downloader, h.Disk, h.Settings,
-                Microsoft.Extensions.Options.Options.Create(h.Enricher),
+                new MutableOptionsMonitor<MusicEnricherOptions>(h.Enricher),
                 Microsoft.Extensions.Options.Options.Create(h.Sync),
                 memo, clock,
                 NullLogger<MusicVideoCandidatePrefetch>.Instance);
@@ -148,7 +149,7 @@ public class MusicVideosInsightTests
         using (var scope = h.Scope())
         {
             var cache = new MusicVideoCandidateCache(
-                new FakeMusicVideoDownloader(), new InstantProbe(), Microsoft.Extensions.Options.Options.Create(h.Enricher),
+                new FakeMusicVideoDownloader(), new InstantProbe(), new MutableOptionsMonitor<MusicEnricherOptions>(h.Enricher),
                 BackgroundWorkTestData.Clock(h.Now), scope.ServiceProvider.GetRequiredService<MusicVideoOutcomeMemo>(),
                 NullLogger<MusicVideoCandidateCache>.Instance);
             await cache.RecordProbeAsync(

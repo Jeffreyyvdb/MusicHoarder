@@ -58,6 +58,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/auth/quick-connect/approve",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
             "POST /api/auth/setup", "GET /api/auth/setup-status", "POST /api/auth/switch",
+            "GET /api/auth/subsonic-token", "POST /api/auth/subsonic-token", "DELETE /api/auth/subsonic-token",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "GET /api/auth/webauthn/credentials", "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "GET /api/auth/webauthn/credentials/signal", "POST /api/auth/webauthn/register/begin",
@@ -70,6 +71,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/share/{token}/visit",
             "POST /api/sync/check", "POST /api/sync/like", "POST /api/sync/upload",
             "GET /api/version", "GET /api/version/latest",
+            "GET /rest/{method}", "POST /rest/{method}",
         ],
         [Guard.Demo] =
         [
@@ -91,6 +93,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/auth/quick-connect/approve",
             "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/request-link", "POST /api/auth/switch",
+            "POST /api/auth/subsonic-token", "DELETE /api/auth/subsonic-token",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "POST /api/auth/webauthn/register/begin", "POST /api/auth/webauthn/register/complete",
@@ -114,6 +117,10 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/playlists/{id:int}/songs", "PUT /api/playlists/{id:int}/songs",
             "POST /api/playlists/{id:int}/songs/remove",
             "DELETE /api/playlists/{id:int}/songs/{songId:int}",
+            "POST /api/playlists/{id:int}/collaborators",
+            "PATCH /api/playlists/{id:int}/collaborators/{userId:guid}",
+            "DELETE /api/playlists/{id:int}/collaborators/{userId:guid}",
+            "DELETE /api/playlists/{id:int}/collaborators/me",
             "POST /api/push/devices", "POST /api/push/devices/remove",
             "POST /api/push/subscriptions", "POST /api/push/test", "POST /api/push/unsubscribe",
             "DELETE /api/scrobbling/lastfm", "POST /api/scrobbling/lastfm/test",
@@ -123,7 +130,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/scrobbling/queue/retry", "DELETE /api/scrobbling/queue/failed",
             "POST /api/scrobbling/scrobble",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
-            "POST /api/songs/{id:int}/report", "DELETE /songs/{id:int}",
+            "PUT /api/songs/{id:int}/rating", "POST /api/songs/{id:int}/report", "DELETE /songs/{id:int}",
             "PATCH /songs/{id:int}/manual-review", "POST /songs/{id:int}/reset-enrichment", "POST /songs/bulk-approve",
             "POST /songs/{id:int}/like", "DELETE /songs/{id:int}/like", "POST /songs/{id:int}/played",
         ],
@@ -269,6 +276,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/share/{token}/visit",
             "POST /api/sync/check", "POST /api/sync/like", "POST /api/sync/upload",
             "GET /api/version", "GET /api/version/latest",
+            "GET /rest/{method}", "POST /rest/{method}",
         ];
         var serving = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var label in Intended[Guard.Anonymous])

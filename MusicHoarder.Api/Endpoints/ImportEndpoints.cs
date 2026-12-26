@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -143,6 +144,14 @@ public static class ImportEndpoints
             .WithSummary("Take back a like that waits for its song. Names the song when it has arrived, whose own like is then the one to remove.")
             .RequireMusicRequest();
 
+        group.MapPost("/upload", UploadAudio)
+            .WithName("UploadAudio")
+            .WithSummary("Upload a local audio file into managed staging and trigger an immediate scan.")
+            .DisableAntiforgery()
+            // The scanner files everything it finds under the instance owner, so a member's upload would
+            // land in the owner's library instead of their own.
+            .RequireAdmin();
+
         return app;
     }
 
@@ -165,12 +174,12 @@ public static class ImportEndpoints
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
         IDeezerCatalogService deezer,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct,
         IYouTubeMetadataResolver? youTubeProbe = null,
         ArrivalWishes? wishes = null)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var showsHostDetails = HostDetails.VisibleTo(currentUser.User);
         if (!opts.EnableWishlistDownloads)
             return Results.Conflict(new
@@ -197,9 +206,11 @@ public static class ImportEndpoints
 
         if (body.PlaylistId is { } playlistId)
         {
-            var playlist = await db.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == playlistId, ct);
+            var playlist = await db.Playlists.AsNoTracking().Include(p => p.Collaborators).FirstOrDefaultAsync(p => p.Id == playlistId, ct);
             if (playlist is null)
                 return Results.NotFound(new { error = "playlist_not_found", message = "That playlist is gone." });
+            if (!playlist.TracksEditableBy(currentUser.UserId))
+                return PlaylistsEndpoints.EditorOnlyForbidden();
             if (playlist.IsSmart)
                 return Results.Conflict(new { error = "smart_playlist", message = "A smart playlist fills itself, so songs cannot be added to it." });
         }
@@ -384,9 +395,151 @@ public static class ImportEndpoints
             statusCode: StatusCodes.Status202Accepted);
     }
 
+    internal static async Task<IResult> UploadAudio(
+        HttpRequest request,
+        IBrowserUploadService uploadService,
+        ICurrentUserAccessor currentUser,
+        IOptionsMonitor<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        var opts = options.CurrentValue;
+        var showsHostDetails = HostDetails.VisibleTo(currentUser.User);
+
+        if (string.IsNullOrWhiteSpace(opts.ResolvedUploadDirectory))
+            return Results.Conflict(new
+            {
+                error = "no_upload_directory",
+                message = showsHostDetails
+                    ? "No upload directory is configured (MusicEnricher:UploadDirectory or MusicEnricher:DownloadDirectory)."
+                    : "Audio uploads are not configured on this server.",
+            });
+
+        var maxBytes = opts.MaxBrowserUploadBytes;
+        // Allow small headroom for multipart boundary headers while enforcing the exact maxBytes cap
+        // on the uploaded file itself below.
+        const long multipartOverheadBytes = 64 * 1024;
+        var maxRequestBytes = maxBytes <= long.MaxValue - multipartOverheadBytes
+            ? maxBytes + multipartOverheadBytes
+            : long.MaxValue;
+
+        var bodySizeFeature = request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+            bodySizeFeature.MaxRequestBodySize = maxRequestBytes;
+        request.HttpContext.Features.Set<IFormFeature>(new FormFeature(request, new FormOptions
+        {
+            MultipartBodyLengthLimit = maxRequestBytes,
+        }));
+
+        if (!request.HasFormContentType)
+            return Results.BadRequest(new
+            {
+                error = "multipart_required",
+                message = "Upload must be sent as multipart/form-data.",
+            });
+
+        IFormCollection form;
+        try
+        {
+            form = await request.ReadFormAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
+        {
+            return Results.Json(
+                new
+                {
+                    error = "file_too_large",
+                    message = $"File exceeds the maximum upload size ({FormatMegabytes(maxBytes)}).",
+                },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+        if (file is null)
+            return Results.BadRequest(new
+            {
+                error = "file_required",
+                message = "Select an audio file to upload.",
+            });
+
+        if (file.Length == 0)
+            return Results.BadRequest(new
+            {
+                error = "empty_file",
+                message = "The uploaded file is empty.",
+            });
+
+        if (file.Length > maxBytes)
+            return Results.Json(
+                new
+                {
+                    error = "file_too_large",
+                    message = $"File exceeds the maximum upload size ({FormatMegabytes(maxBytes)}).",
+                },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        if (BrowserUploadService.NormalizeExtension(file.FileName) is null)
+            return Results.UnprocessableEntity(new
+            {
+                error = "unsupported_format",
+                message = "Unsupported format. Supported formats: FLAC, MP3, M4A, OGG, WAV, WMA, AAC, OPUS, AIFF.",
+            });
+
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            var result = await uploadService.StageAndTriggerScanAsync(file.FileName, stream, ct);
+            return Results.Json(
+                new ImportUploadResponse(
+                    FileName: result.FileName,
+                    StoredFileName: result.StoredFileName,
+                    SizeBytes: result.SizeBytes,
+                    ScanTriggered: result.ScanTriggered,
+                    ScanJobId: result.ScanJobId),
+                statusCode: StatusCodes.Status202Accepted);
+        }
+        catch (BrowserUploadException ex) when (ex.Kind == BrowserUploadFailureKind.NoUploadDirectory)
+        {
+            return Results.Conflict(new
+            {
+                error = "no_upload_directory",
+                message = showsHostDetails
+                    ? "No upload directory is configured (MusicEnricher:UploadDirectory or MusicEnricher:DownloadDirectory)."
+                    : "Audio uploads are not configured on this server.",
+            });
+        }
+        catch (BrowserUploadException ex) when (ex.Kind == BrowserUploadFailureKind.DirectoryNotWritable)
+        {
+            return Results.Conflict(new
+            {
+                error = "upload_directory_not_writable",
+                message = showsHostDetails
+                    ? "The configured upload directory is not writable."
+                    : "Uploads are temporarily unavailable on this server.",
+            });
+        }
+        catch (BrowserUploadException ex) when (ex.Kind == BrowserUploadFailureKind.UnsupportedFormat)
+        {
+            return Results.UnprocessableEntity(new
+            {
+                error = "unsupported_format",
+                message = ex.Message,
+            });
+        }
+    }
+
+    private static string FormatMegabytes(long bytes) =>
+        $"{Math.Round(bytes / (1024d * 1024d))} MB";
+
     private static string FirstFilled(string? preferred, string? fallback) =>
         !string.IsNullOrWhiteSpace(preferred) ? preferred.Trim() : fallback?.Trim() ?? "";
 }
+
+public sealed record ImportUploadResponse(
+    string FileName,
+    string StoredFileName,
+    long SizeBytes,
+    bool ScanTriggered,
+    Guid? ScanJobId);
 
 public sealed record ImportResolveRequest(string? Url);
 

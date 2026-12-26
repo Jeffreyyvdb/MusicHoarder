@@ -384,7 +384,7 @@ public sealed class ReplacedSongStateTests : IAsyncLifetime
     private SongReportService Reports(MusicHoarderDbContext db)
     {
         var fs = new MockFileSystem();
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source", DestinationDirectory = "/dest", DownloadDirectory = "/downloads",
         });

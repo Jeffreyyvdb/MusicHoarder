@@ -61,7 +61,7 @@ public class StagedSourceReleaseService(
     MusicHoarderDbContext db,
     IFileSystem fileSystem,
     IAudioFileProbe probe,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IOptionsMonitor<SyncOptions> syncOptions,
     StagedSourceReleaseTracker tracker,
     ILogger<StagedSourceReleaseService> logger)
@@ -86,7 +86,7 @@ public class StagedSourceReleaseService(
     /// <summary>Why the release cannot run at all, or null when it can.</summary>
     public string? UnavailableReason()
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         if (opts.StorageMode == StorageMode.Hosted)
             return StagedSourceReleaseResult.IdleHostedStorage;
         if (!opts.EnableWishlistDownloads)
@@ -102,7 +102,7 @@ public class StagedSourceReleaseService(
 
     public async Task<StagedSourceReleasePreview> PreviewAsync(Guid ownerId, CancellationToken ct = default)
     {
-        var grace = options.Value.StagedSourceReleaseGraceMinutes;
+        var grace = options.CurrentValue.StagedSourceReleaseGraceMinutes;
         var reason = UnavailableReason();
         if (reason is not null)
             return new StagedSourceReleasePreview(0, 0, 0, 0, grace, reason);
@@ -112,7 +112,7 @@ public class StagedSourceReleaseService(
             .Select(g => new { Count = g.Count(), Bytes = g.Sum(s => s.FileSizeBytes) })
             .FirstOrDefaultAsync(ct);
 
-        var downloadPrefix = IndexService.NormalizeRootPrefix(options.Value.DownloadDirectory);
+        var downloadPrefix = IndexService.NormalizeRootPrefix(options.CurrentValue.DownloadDirectory);
         var released = await db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -141,7 +141,7 @@ public class StagedSourceReleaseService(
             return StagedSourceReleaseResult.Idle(reason);
         }
 
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var cutoff = DateTime.UtcNow.AddMinutes(-opts.StagedSourceReleaseGraceMinutes);
         var downloadRoot = opts.DownloadDirectory;
         var destinationRoot = opts.DestinationDirectory;
@@ -407,7 +407,7 @@ public class StagedSourceReleaseService(
 
     private IQueryable<SongMetadata> Eligible(Guid ownerId, DateTime cutoff)
     {
-        var downloadPrefix = IndexService.NormalizeRootPrefix(options.Value.DownloadDirectory);
+        var downloadPrefix = IndexService.NormalizeRootPrefix(options.CurrentValue.DownloadDirectory);
         var sync = syncOptions.CurrentValue;
         var syncedPrefix = sync.Mode == SyncMode.Receive && !string.IsNullOrWhiteSpace(sync.SyncedSourceDirectory)
             ? IndexService.NormalizeRootPrefix(sync.SyncedSourceDirectory)

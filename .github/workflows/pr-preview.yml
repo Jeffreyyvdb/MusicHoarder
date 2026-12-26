@@ -9,6 +9,13 @@
 # network Dokploy never removes itself. pr-preview-cleanup.yml catches anything this misses.
 # See scripts/dokploy-preview.sh and the README.
 #
+# OFF BY DEFAULT: opening or pushing to a PR deploys nothing unless the repository variable
+# PR_PREVIEWS_ENABLED is 'true'. To turn automatic previews back on, no commit needed:
+#   gh variable set PR_PREVIEWS_ENABLED --body true
+# (delete the variable to turn them off again). The variable gates only the automatic deploy: a
+# manual `workflow_dispatch` still deploys, and teardown and the cleanup sweep always run, so
+# previews that already exist are still removed.
+#
 # SECURITY: automatic previews run only for non-draft human PRs from branches in this repo. Fork
 # PRs, draft PRs, automated `looping/*` branches, and `github-actions[bot]` PRs are skipped — this
 # is a public repo and preview containers receive production-shared OAuth and API secrets, so we
@@ -51,14 +58,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-    # Skip on PR close (that's the teardown job). Run for manual dispatch, or for non-close PR
-    # events that are same-repo, non-draft, not from a `looping/*` branch, and not authored by
-    # `github-actions[bot]`. workflow_dispatch is an explicit escape hatch by design — only users
+    # Skip on PR close (that's the teardown job). Run for manual dispatch, or, while
+    # PR_PREVIEWS_ENABLED is 'true' (see the header), for non-close PR events that are same-repo,
+    # non-draft, not from a `looping/*` branch, and not authored by `github-actions[bot]`.
+    # workflow_dispatch is an explicit escape hatch by design — only users
     # with write access can trigger it, so a maintainer manually previewing a fork or reviewed
     # Looping PR is a trusted action.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.action != 'closed' &&
+      (vars.PR_PREVIEWS_ENABLED == 'true' &&
+       github.event.action != 'closed' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.draft == false &&
        !startsWith(github.event.pull_request.head.ref, 'looping/') &&

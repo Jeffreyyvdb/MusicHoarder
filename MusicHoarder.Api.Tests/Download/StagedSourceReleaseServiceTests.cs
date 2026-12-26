@@ -547,7 +547,7 @@ public class StagedSourceReleaseServiceTests
     private static MockFileSystem Fs(params (string Path, string Content)[] files) =>
         new(files.ToDictionary(f => f.Path, f => new MockFileData(f.Content)));
 
-    private static IOptions<MusicEnricherOptions> Options(Action<MusicEnricherOptions>? mutate = null)
+    private static IOptionsMonitor<MusicEnricherOptions> Options(Action<MusicEnricherOptions>? mutate = null)
     {
         var o = new MusicEnricherOptions
         {
@@ -559,14 +559,14 @@ public class StagedSourceReleaseServiceTests
             StagedSourceReleaseBatchSize = 200,
         };
         mutate?.Invoke(o);
-        return Microsoft.Extensions.Options.Options.Create(o);
+        return new MutableOptionsMonitor<MusicEnricherOptions>(o);
     }
 
     private static (StagedSourceReleaseService service, StagedSourceReleaseTracker tracker) Create(
         MusicHoarderDbContext db,
         IFileSystem fs,
         IAudioFileProbe? probe = null,
-        IOptions<MusicEnricherOptions>? options = null,
+        IOptionsMonitor<MusicEnricherOptions>? options = null,
         SyncOptions? sync = null)
     {
         var tracker = new StagedSourceReleaseTracker();

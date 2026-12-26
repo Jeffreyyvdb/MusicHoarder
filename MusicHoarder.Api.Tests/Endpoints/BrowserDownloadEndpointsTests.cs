@@ -35,7 +35,7 @@ public class BrowserDownloadEndpointsTests : IDisposable
         return new MusicHoarderDbContext(opts);
     }
 
-    private static IOptions<MusicEnricherOptions> OptionsOf(Action<MusicEnricherOptions>? configure = null)
+    private static MutableOptionsMonitor<MusicEnricherOptions> OptionsOf(Action<MusicEnricherOptions>? configure = null)
     {
         var opt = new MusicEnricherOptions
         {
@@ -44,7 +44,7 @@ public class BrowserDownloadEndpointsTests : IDisposable
             EnableDownloads = true,
         };
         configure?.Invoke(opt);
-        return Microsoft.Extensions.Options.Options.Create(opt);
+        return new MutableOptionsMonitor<MusicEnricherOptions>(opt);
     }
 
     private string WriteTempFile(string relativeName, byte[] payload)

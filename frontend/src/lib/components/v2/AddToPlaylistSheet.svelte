@@ -11,7 +11,7 @@
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { libraryCopyOf } from '#lib/catalog-library.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
-  import { isSmart, playlistSubtitle } from '#lib/playlists.ts';
+  import { canEditTracks, playlistSubtitle } from '#lib/playlists.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 
   // "Add to Playlist": Apple Music's sheet — New Playlist… first, then every playlist, most recently
@@ -65,7 +65,7 @@
 
   const recent = $derived(
     playlistsStore.playlists
-      .filter((p) => !isSmart(p))
+      .filter((p) => canEditTracks(p))
       .sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc))
   );
 
