@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   countLabel,
   dayLabel,
+  isExpired,
+  isRevoked,
   niceMax,
   parseDay,
   peakDay,
@@ -17,6 +19,7 @@ const url = (path: string) => new URL(path, 'https://musichoarder.test');
 describe('share links URLs', () => {
   it('reads the list view, defaulting to the live links', () => {
     expect(shareListView(url('/shares'))).toBe('active');
+    expect(shareListView(url('/shares?view=expired'))).toBe('expired');
     expect(shareListView(url('/shares?view=revoked'))).toBe('revoked');
     expect(shareListView(url('/shares?view=nonsense'))).toBe('active');
   });
@@ -30,9 +33,47 @@ describe('share links URLs', () => {
   });
 
   it('round-trips a view through its list href', () => {
-    for (const view of ['active', 'revoked'] as const) {
+    for (const view of ['active', 'expired', 'revoked'] as const) {
       expect(shareListView(url(shareListHref(view)))).toBe(view);
     }
+    expect(shareListHref('active')).toBe('/shares');
+    expect(shareListHref('expired')).toBe('/shares?view=expired');
+    expect(shareListHref('revoked')).toBe('/shares?view=revoked');
+  });
+});
+
+describe('share link lifecycle classification', () => {
+  const now = Date.parse('2026-12-26T12:00:00Z');
+
+  it('classifies active, expired, and revoked rows into disjoint buckets', () => {
+    const liveNoExpiry = { revokedAtUtc: null, expiresAtUtc: null };
+    const liveFutureExpiry = { revokedAtUtc: null, expiresAtUtc: '2026-12-27T00:00:00Z' };
+    const expiredExact = { revokedAtUtc: null, expiresAtUtc: '2026-12-26T12:00:00Z' };
+    const expiredPast = { revokedAtUtc: null, expiresAtUtc: '2026-12-16T00:00:00Z' };
+    const revokedOnly = { revokedAtUtc: '2026-12-20T00:00:00Z', expiresAtUtc: null };
+    const revokedAndExpired = {
+      revokedAtUtc: '2026-12-20T00:00:00Z',
+      expiresAtUtc: '2026-12-16T00:00:00Z'
+    };
+    const invalidExpiry = { revokedAtUtc: null, expiresAtUtc: 'not-a-date' };
+
+    const rows = [
+      liveNoExpiry,
+      liveFutureExpiry,
+      expiredExact,
+      expiredPast,
+      revokedOnly,
+      revokedAndExpired,
+      invalidExpiry
+    ];
+
+    const active = rows.filter((r) => !isRevoked(r) && !isExpired(r, now));
+    const expired = rows.filter((r) => !isRevoked(r) && isExpired(r, now));
+    const revoked = rows.filter(isRevoked);
+
+    expect(active).toEqual([liveNoExpiry, liveFutureExpiry, invalidExpiry]);
+    expect(expired).toEqual([expiredExact, expiredPast]);
+    expect(revoked).toEqual([revokedOnly, revokedAndExpired]);
   });
 });
 

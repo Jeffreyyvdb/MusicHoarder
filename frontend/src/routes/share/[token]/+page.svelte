@@ -1234,7 +1234,7 @@
       <Music class="text-muted-foreground size-10" />
       <h1 class="text-title-3">This link isn’t available</h1>
       <p class="text-subheadline text-muted-foreground max-w-sm text-center">
-        The share link doesn’t exist or has been revoked by the person who created it.
+        The share link doesn’t exist, has expired, or has been revoked by the person who created it.
       </p>
     {/if}
   </main>

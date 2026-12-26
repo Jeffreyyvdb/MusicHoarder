@@ -669,9 +669,9 @@ public static class SharesEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>Uniform 404 for unknown, revoked, and out-of-scope requests — no oracle for probing.</summary>
+    /// <summary>Uniform 404 for unknown, expired, revoked, and out-of-scope requests — no oracle for probing.</summary>
     private static IResult ShareNotFound() =>
-        Results.NotFound(new { message = "This share link does not exist or has been revoked." });
+        Results.NotFound(new { message = "This share link does not exist, has expired, or has been revoked." });
 
     private static async Task<SongShare?> ResolveShareAsync(MusicHoarderDbContext db, string token, CancellationToken ct)
     {

@@ -85,6 +85,10 @@
   const share = $derived(detail?.share ?? null);
   const title = $derived(share ? shareTitle(share) : 'Share link');
   const revoked = $derived(share ? isRevoked(share) : false);
+  const expired = $derived(share ? !revoked && isExpired(share) : false);
+  const shareNoun = $derived(
+    share?.scope === 'Playlist' ? 'playlist' : share?.scope === 'Album' ? 'album' : 'song'
+  );
   const url = $derived(share ? shareUrl(share.token) : '');
   const windowTotals = $derived(detail ? sumDaily(detail.daily) : { views: 0, plays: 0 });
   const sourceMax = $derived(Math.max(1, ...(detail?.sources ?? []).map((s) => s.views)));
@@ -341,7 +345,7 @@
       </GroupedList.Section>
     {/if}
 
-    {#if share.scope === 'Album' && detail.tracks.length > 0}
+    {#if (share.scope === 'Album' || share.scope === 'Playlist') && detail.tracks.length > 0}
       <GroupedList.Section headingLevel={2} header="Plays by track">
         {#each detail.tracks as t (t.songId)}
           {@render barRow(
@@ -359,9 +363,19 @@
         headingLevel={2}
         header="Link"
         headerTabIndex={-1}
-        footer="Revoked links stop working for everyone. Sharing the song again makes a new link."
+        footer={`Revoked links stop working for everyone. Sharing the ${shareNoun} again makes a new link.`}
       >
         <GroupedList.Row icon={Link2Off} label="Revoked" sublabel={url} />
+      </GroupedList.Section>
+    {:else if expired}
+      <GroupedList.Section
+        bind:ref={linkSectionEl}
+        headingLevel={2}
+        header="Link"
+        headerTabIndex={-1}
+        footer={`Expired links stop working for everyone. Sharing the ${shareNoun} again makes a new link.`}
+      >
+        <GroupedList.Row icon={Link2Off} label="Expired" sublabel={url} />
       </GroupedList.Section>
     {:else}
       <GroupedList.Section
