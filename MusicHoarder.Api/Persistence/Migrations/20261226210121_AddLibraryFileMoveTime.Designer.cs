@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226170143_AddDataExportIndexes")]
-partial class _20261226170143_AddDataExportIndexes
+[Migration("20261226210121_AddLibraryFileMoveTime")]
+partial class _20261226210121_AddLibraryFileMoveTime
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -976,8 +976,6 @@ partial class _20261226170143_AddDataExportIndexes
                 b.HasIndex("ReplyToMessageId");
 
                 b.HasIndex("ConversationId", "CreatedAtUtc");
-
-                b.HasIndex("SenderUserId", "Id");
 
                 b.HasIndex("ShareId", "VisibleToUserId");
 
@@ -1961,6 +1959,9 @@ partial class _20261226170143_AddDataExportIndexes
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
 
@@ -2366,6 +2367,9 @@ partial class _20261226170143_AddDataExportIndexes
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");
 
@@ -2568,6 +2572,15 @@ partial class _20261226170143_AddDataExportIndexes
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RenamedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")
@@ -3922,9 +3935,6 @@ partial class _20261226170143_AddDataExportIndexes
                     .HasFilter("\"YouTubeVideoId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Status", "Origin");
-
-                b.HasIndex(new[] { "OwnerUserId", "WishlistSourceId", "SpotifyAddedAtUtc", "Id" }, "IX_WishlistItems_Owner_Source_SpotifyAddedAt_Id")
-                    .HasFilter("\"WishlistSourceId\" IS NOT NULL");
 
                 b.ToTable("WishlistItems");
             });

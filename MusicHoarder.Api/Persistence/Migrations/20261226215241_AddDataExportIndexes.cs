@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261226170143_AddDataExportIndexes : Migration
+public partial class _20261226215241_AddDataExportIndexes : Migration
 {
     private static readonly (string Table, string Name, string Definition)[] Indexes =
     [

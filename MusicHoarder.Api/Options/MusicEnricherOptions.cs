@@ -807,6 +807,13 @@ public class MusicEnricherOptions
     /// </summary>
     public string CompilationFolderName { get; set; } = "Various Artists";
 
+    /// <summary>
+    /// How folders and files in the destination are named: a <see cref="Library.LibraryPathTemplate"/>, or
+    /// empty for the default one. Files built under another template are moved by the library builder. Tags
+    /// do not change. Overlaid at runtime by <see cref="Persistence.RuntimeSettings.LibraryPathTemplate"/>.
+    /// </summary>
+    public string LibraryPathTemplate { get; set; } = string.Empty;
+
     // --- Playlist export (Spotify Liked Songs + playlists → on-disk M3U) ---
 
     /// <summary>
