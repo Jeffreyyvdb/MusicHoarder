@@ -59,30 +59,44 @@ final class NativeAudioPluginTests: XCTestCase {
         wait(for: [done], timeout: 5)
     }
 
+    private final class IOProbe {
+        private let lock = NSLock()
+        private(set) var calls = 0
+        private(set) var sawMainThread = false
+
+        func record() {
+            lock.lock()
+            calls += 1
+            if Thread.isMainThread { sawMainThread = true }
+            lock.unlock()
+        }
+    }
+
+    private func makeEngine(store: WidgetStore) -> AudioEngine {
+        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
+        let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
+        let engine = AudioEngine(widgets: publisher, skips: skips, localArtLookup: { _ in nil })
+        addTeardownBlock { engine.shutdown() }
+        return engine
+    }
+
     // MARK: - WidgetPublisher
 
     func testWidgetPublisherRunsDiskIOOffMainThreadAndSeedsArtCache() throws {
         let store = temporaryStore()
         XCTAssertTrue(store.storeArt(Data([0xFF, 0xD8]), as: artA))
 
-        let lock = NSLock()
-        var ioCalls = 0
-        var sawMainThread = false
+        let probe = IOProbe()
         let publisher = WidgetPublisher(
             store: store,
             reloadTimelines: { _ in },
             reloadAllTimelines: {},
-            onIO: {
-                lock.lock()
-                ioCalls += 1
-                if Thread.isMainThread { sawMainThread = true }
-                lock.unlock()
-            }
+            onIO: probe.record
         )
         flush(publisher)
 
-        XCTAssertGreaterThanOrEqual(ioCalls, 1)
-        XCTAssertFalse(sawMainThread)
+        XCTAssertGreaterThanOrEqual(probe.calls, 1)
+        XCTAssertFalse(probe.sawMainThread)
         XCTAssertTrue(publisher.hasArt(artA))
         XCTAssertFalse(publisher.hasArt(artB))
 
@@ -94,9 +108,8 @@ final class NativeAudioPluginTests: XCTestCase {
     func testWidgetPublisherSkipsAgreeingNowPlayingWritesAndReloads() {
         let store = temporaryStore()
         let lock = NSLock()
-        var ioCalls = 0
+        let probe = IOProbe()
         var reloads: [String] = []
-        var sawMainThread = false
 
         let publisher = WidgetPublisher(
             store: store,
@@ -106,29 +119,24 @@ final class NativeAudioPluginTests: XCTestCase {
                 lock.unlock()
             },
             reloadAllTimelines: {},
-            onIO: {
-                lock.lock()
-                ioCalls += 1
-                if Thread.isMainThread { sawMainThread = true }
-                lock.unlock()
-            }
+            onIO: probe.record
         )
         flush(publisher)
-        let baselineIO = ioCalls
+        let baselineIO = probe.calls
 
         // First publish writes to disk and reloads NowPlaying once.
         let initial = trackSnapshot(position: 10, at: asOf)
         publisher.publish(initial)
         flush(publisher)
         XCTAssertEqual(reloads, [WidgetKind.nowPlaying])
-        XCTAssertEqual(ioCalls, baselineIO + 1)
+        XCTAssertEqual(probe.calls, baselineIO + 1)
 
         // Second publish with an agreeing snapshot (2s later, +2s position) does zero extra writes or reloads.
         let agreeing = trackSnapshot(position: 12, at: asOf.addingTimeInterval(2))
         publisher.publish(agreeing)
         flush(publisher)
         XCTAssertEqual(reloads, [WidgetKind.nowPlaying])
-        XCTAssertEqual(ioCalls, baselineIO + 1)
+        XCTAssertEqual(probe.calls, baselineIO + 1)
 
         // Two back-to-back agreeing publishes while queued also write and reload only once.
         let sought = trackSnapshot(position: 90, at: asOf.addingTimeInterval(2))
@@ -137,17 +145,16 @@ final class NativeAudioPluginTests: XCTestCase {
         publisher.publish(soughtAgreeing)
         flush(publisher)
         XCTAssertEqual(reloads, [WidgetKind.nowPlaying, WidgetKind.nowPlaying])
-        XCTAssertEqual(ioCalls, baselineIO + 2)
-        XCTAssertFalse(sawMainThread)
+        XCTAssertEqual(probe.calls, baselineIO + 2)
+        XCTAssertFalse(probe.sawMainThread)
     }
 
     func testWidgetPublisherKeepDeduplicatesAndUpdatesArtCacheOnPruneAndClear() throws {
         let store = temporaryStore()
         let lock = NSLock()
-        var ioCalls = 0
+        let probe = IOProbe()
         var reloads: [String] = []
         var clearReloads = 0
-        var sawMainThread = false
 
         let publisher = WidgetPublisher(
             store: store,
@@ -161,15 +168,10 @@ final class NativeAudioPluginTests: XCTestCase {
                 clearReloads += 1
                 lock.unlock()
             },
-            onIO: {
-                lock.lock()
-                ioCalls += 1
-                if Thread.isMainThread { sawMainThread = true }
-                lock.unlock()
-            }
+            onIO: probe.record
         )
         flush(publisher)
-        let baselineIO = ioCalls
+        let baselineIO = probe.calls
 
         // Concurrent keep calls for the same ArtFile deduplicate to one disk write and notify both on main.
         let firstDone = expectation(description: "first keep")
@@ -186,7 +188,7 @@ final class NativeAudioPluginTests: XCTestCase {
             secondDone.fulfill()
         }
         wait(for: [firstDone, secondDone], timeout: 5)
-        XCTAssertEqual(ioCalls, baselineIO + 1)
+        XCTAssertEqual(probe.calls, baselineIO + 1)
         XCTAssertTrue(publisher.hasArt(artA))
 
         // Publishing the same shelf twice writes and reloads only once.
@@ -195,12 +197,12 @@ final class NativeAudioPluginTests: XCTestCase {
         publisher.publish(shelf)
         flush(publisher)
         XCTAssertEqual(reloads, [WidgetKind.lastPlayed])
-        let afterFirstShelfIO = ioCalls
+        let afterFirstShelfIO = probe.calls
 
         publisher.publish(shelf)
         flush(publisher)
         XCTAssertEqual(reloads, [WidgetKind.lastPlayed])
-        XCTAssertEqual(ioCalls, afterFirstShelfIO)
+        XCTAssertEqual(probe.calls, afterFirstShelfIO)
 
         // Clearing removes all files and resets cachedArt.
         publisher.clear()
@@ -209,23 +211,16 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertEqual(clearReloads, 1)
         XCTAssertEqual(store.readNowPlaying(), .nothing)
         XCTAssertEqual(store.readShelf(), .empty)
-        XCTAssertFalse(sawMainThread)
+        XCTAssertFalse(probe.sawMainThread)
     }
 
     // MARK: - SkipOutboxCoordinator
 
     func testSkipOutboxCoordinatorRunsAllIOOffMainThread() {
         let outbox = temporaryOutbox()
-        let lock = NSLock()
-        var ioCalls = 0
-        var sawMainThread = false
+        let probe = IOProbe()
 
-        let coordinator = SkipOutboxCoordinator(outbox: outbox) {
-            lock.lock()
-            ioCalls += 1
-            if Thread.isMainThread { sawMainThread = true }
-            lock.unlock()
-        }
+        let coordinator = SkipOutboxCoordinator(outbox: outbox, onIO: probe.record)
 
         let appendDone = expectation(description: "append")
         var firstId = ""
@@ -273,8 +268,8 @@ final class NativeAudioPluginTests: XCTestCase {
         }
         wait(for: [emptyDone], timeout: 5)
 
-        XCTAssertEqual(ioCalls, 7)
-        XCTAssertFalse(sawMainThread)
+        XCTAssertEqual(probe.calls, 7)
+        XCTAssertFalse(probe.sawMainThread)
     }
 
     // MARK: - AudioEngine
@@ -364,10 +359,7 @@ final class NativeAudioPluginTests: XCTestCase {
 
     func testAudioEngineWidgetCommandWritesNowPlayingBeforeDone() {
         let store = temporaryStore()
-        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
-        let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
-        let engine = AudioEngine(widgets: publisher, skips: skips, localArtLookup: { _ in nil })
-        addTeardownBlock { engine.shutdown() }
+        let engine = makeEngine(store: store)
 
         let track = Track(
             url: URL(string: "https://music.example.com/tracks/99")!,
@@ -407,32 +399,35 @@ final class NativeAudioPluginTests: XCTestCase {
         }
     }
 
-    func testAudioEngineSlimTickPayloadsOmitTrailAndUpcomingWhileGetStateIncludesBoth() throws {
-        let store = temporaryStore()
-        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
-        let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
-        let engine = AudioEngine(widgets: publisher, skips: skips, localArtLookup: { _ in nil })
-        let delegate = RecordingAudioEngineDelegate()
+    private func loadAndWait(
+        _ engine: AudioEngine,
+        delegate: RecordingAudioEngineDelegate,
+        track: Track,
+        autoplay: Bool,
+        loadId: Int
+    ) {
         let loadStateEmitted = expectation(description: "initial trackChanged state emitted")
-        var fulfilledLoadState = false
+        loadStateEmitted.assertForOverFulfill = false
         delegate.onState = { _ in
-            if !fulfilledLoadState {
-                fulfilledLoadState = true
-                loadStateEmitted.fulfill()
-            }
+            loadStateEmitted.fulfill()
         }
         engine.delegate = delegate
-        addTeardownBlock { engine.shutdown() }
+        engine.load(track, position: 0, autoplay: autoplay, loadId: loadId, seq: 1)
+        // Wait for the async cookie callback and initial trackChanged() state emission.
+        wait(for: [loadStateEmitted], timeout: 5)
+    }
+
+    func testAudioEngineSlimTickPayloadsOmitTrailAndUpcomingWhileGetStateIncludesBoth() throws {
+        let store = temporaryStore()
+        let engine = makeEngine(store: store)
+        let delegate = RecordingAudioEngineDelegate()
 
         let firstTrack = Track(
             url: URL(string: "https://music.example.com/tracks/1")!,
             title: "Track 1", artist: "Artist", album: "Album",
             artworkUrl: nil, songId: 1, accountId: "acct"
         )
-        engine.load(firstTrack, position: 0, autoplay: false, loadId: 10, seq: 1)
-
-        // Wait for the async cookie callback and initial trackChanged() state emission.
-        wait(for: [loadStateEmitted], timeout: 5)
+        loadAndWait(engine, delegate: delegate, track: firstTrack, autoplay: false, loadId: 10)
         delegate.onState = nil
 
         // The first state event is emitted synchronously by trackChanged(); subsequent async KVO
@@ -443,7 +438,7 @@ final class NativeAudioPluginTests: XCTestCase {
 
         // Measure 1 Hz tick payload size with 0 upcoming tracks.
         delegate.events.removeAll()
-        engine.emitTick()
+        engine.emitState()
         let emptyQueueTick = try XCTUnwrap(delegate.events.first { $0.event == "state" })
         XCTAssertEqual(emptyQueueTick.data["loadId"] as? Int, 10)
         XCTAssertEqual(emptyQueueTick.data["seq"] as? Int, 1)
@@ -470,7 +465,7 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertEqual((fullSnapshot["upcoming"] as? [String])?.count, AudioEngine.maxUpcoming)
 
         delegate.events.removeAll()
-        engine.emitTick()
+        engine.emitState()
         let fullQueueTick = try XCTUnwrap(delegate.events.first { $0.event == "state" })
         XCTAssertNil(fullQueueTick.data["trail"], "1 Hz tick must omit trail even with queued tracks")
         XCTAssertNil(fullQueueTick.data["upcoming"], "1 Hz tick must omit upcoming even with 100 queued tracks")
@@ -491,28 +486,15 @@ final class NativeAudioPluginTests: XCTestCase {
 
     func testAudioEngineSleepTimerSchedulesPausesAndClearsOnStop() throws {
         let store = temporaryStore()
-        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
-        let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
-        let engine = AudioEngine(widgets: publisher, skips: skips, localArtLookup: { _ in nil })
+        let engine = makeEngine(store: store)
         let delegate = RecordingAudioEngineDelegate()
-        let loadStateEmitted = expectation(description: "initial trackChanged state emitted")
-        var fulfilledLoadState = false
-        delegate.onState = { _ in
-            if !fulfilledLoadState {
-                fulfilledLoadState = true
-                loadStateEmitted.fulfill()
-            }
-        }
-        engine.delegate = delegate
-        addTeardownBlock { engine.shutdown() }
 
         let track = Track(
             url: URL(string: "https://music.example.com/tracks/sleep-1")!,
             title: "Sleep Track", artist: "Artist", album: "Album",
             artworkUrl: nil, songId: 1, accountId: "acct"
         )
-        engine.load(track, position: 0, autoplay: true, loadId: 20, seq: 1)
-        wait(for: [loadStateEmitted], timeout: 5)
+        loadAndWait(engine, delegate: delegate, track: track, autoplay: true, loadId: 20)
 
         // End-of-track mode is stored and cleared on stop().
         engine.setSleepTimer(mode: "end_of_track", endsAtMs: nil)
@@ -686,7 +668,7 @@ final class NativeAudioPluginTests: XCTestCase {
         )
     }
 
-    func testShellServerParseAllowsPrivateLanHTTP() {
+    func testShellServerParseAllowsPrivateLanHTTP() throws {
         let cases: [(String, String)] = [
             ("http://10.0.0.5:3000", "http://10.0.0.5:3000"),
             ("http://172.16.0.1:3000", "http://172.16.0.1:3000"),
@@ -708,10 +690,11 @@ final class NativeAudioPluginTests: XCTestCase {
         ]
         for (input, expected) in cases {
             XCTAssertEqual(ShellServerPlugin.parse(input), .valid(URL(string: expected)!), input)
+            XCTAssertTrue(ShellServerPlugin.isAllowedServerURL(try XCTUnwrap(URL(string: input))), input)
         }
     }
 
-    func testShellServerParseRejectsPublicHTTP() {
+    func testShellServerParseRejectsPublicHTTP() throws {
         let publicURLs = [
             "http://music.example.com",
             "http://music.example.com:3000",
@@ -727,6 +710,7 @@ final class NativeAudioPluginTests: XCTestCase {
         ]
         for url in publicURLs {
             XCTAssertEqual(ShellServerPlugin.parse(url), .publicHTTP, url)
+            XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(try XCTUnwrap(URL(string: url))), url)
         }
     }
 
@@ -763,45 +747,8 @@ final class NativeAudioPluginTests: XCTestCase {
         }
     }
 
-    func testShellServerIsAllowedServerURLAllowsPrivateLanHTTP() throws {
-        let privateHTTPURLs = [
-            "http://10.0.0.5:3000",
-            "http://172.16.0.1:3000",
-            "http://172.31.255.254:3000",
-            "http://192.168.1.50:3000/overview",
-            "http://169.254.10.1:3000",
-            "http://100.64.0.1:3000",
-            "http://100.127.255.254:3000",
-            "http://127.0.0.1:3000",
-            "http://localhost:3000",
-            "http://music.localhost:3000",
-            "http://nas.local:3000",
-            "HTTP://NAS.LOCAL:3000/login",
-            "http://[::1]:3000",
-            "http://[fc00::1]:3000",
-            "http://[fd7a:115c:a1e0::1]:3000",
-            "http://[fe80::1]:3000",
-            "http://[::ffff:192.168.1.50]:3000",
-        ]
-        for raw in privateHTTPURLs {
-            let url = try XCTUnwrap(URL(string: raw), raw)
-            XCTAssertTrue(ShellServerPlugin.isAllowedServerURL(url), raw)
-        }
-    }
-
     func testShellServerIsAllowedServerURLRejectsPublicHTTPNonHTTPAndEmptyHost() throws {
         let disallowedURLs = [
-            "http://music.example.com",
-            "http://music.example.com:3000",
-            "http://8.8.8.8:3000",
-            "http://93.184.216.34",
-            "http://172.15.255.255:3000",
-            "http://172.32.0.1:3000",
-            "http://100.63.255.255:3000",
-            "http://100.128.0.1:3000",
-            "http://[2606:4700::1111]:3000",
-            "http://[::ffff:8.8.8.8]:3000",
-            "http://local:3000",
             "http://.local:3000",
             "ftp://192.168.1.50",
             "javascript://music.example.com/%0aalert(1)",
@@ -830,96 +777,36 @@ final class NativeAudioPluginTests: XCTestCase {
     // MARK: - Crossfade & Gapless Transitions
 
     func testAudioEngineEffectiveCrossfadeSeconds() {
-        XCTAssertEqual(
+        func seconds(
+            crossfadeSeconds: Double = 6,
+            preserveAlbumGapless: Bool = true,
+            repeatMode: String = "off",
+            currentAlbum: String = "Album A",
+            nextAlbum: String = "Album B",
+            currentDuration: Double = 180,
+            nextDuration: Double = 180
+        ) -> Double {
             AudioEngine.effectiveCrossfadeSeconds(
-                crossfadeSeconds: 0,
-                preserveAlbumGapless: true,
-                repeatMode: "off",
-                currentAlbum: "Album A",
-                nextAlbum: "Album B",
-                currentDuration: 180,
-                nextDuration: 180
-            ),
-            0
-        )
+                crossfadeSeconds: crossfadeSeconds,
+                preserveAlbumGapless: preserveAlbumGapless,
+                repeatMode: repeatMode,
+                currentAlbum: currentAlbum,
+                nextAlbum: nextAlbum,
+                currentDuration: currentDuration,
+                nextDuration: nextDuration
+            )
+        }
 
+        XCTAssertEqual(seconds(crossfadeSeconds: 0), 0)
+        XCTAssertEqual(seconds(), 6)
+        XCTAssertEqual(seconds(crossfadeSeconds: 20), 12)
+        XCTAssertEqual(seconds(repeatMode: "one"), 0)
+        XCTAssertEqual(seconds(currentAlbum: "Live Album", nextAlbum: " live album "), 0)
         XCTAssertEqual(
-            AudioEngine.effectiveCrossfadeSeconds(
-                crossfadeSeconds: 6,
-                preserveAlbumGapless: true,
-                repeatMode: "off",
-                currentAlbum: "Album A",
-                nextAlbum: "Album B",
-                currentDuration: 180,
-                nextDuration: 180
-            ),
+            seconds(preserveAlbumGapless: false, currentAlbum: "Live Album", nextAlbum: "Live Album"),
             6
         )
-
-        XCTAssertEqual(
-            AudioEngine.effectiveCrossfadeSeconds(
-                crossfadeSeconds: 20,
-                preserveAlbumGapless: true,
-                repeatMode: "off",
-                currentAlbum: "Album A",
-                nextAlbum: "Album B",
-                currentDuration: 180,
-                nextDuration: 180
-            ),
-            12
-        )
-
-        XCTAssertEqual(
-            AudioEngine.effectiveCrossfadeSeconds(
-                crossfadeSeconds: 6,
-                preserveAlbumGapless: true,
-                repeatMode: "one",
-                currentAlbum: "Album A",
-                nextAlbum: "Album B",
-                currentDuration: 180,
-                nextDuration: 180
-            ),
-            0
-        )
-
-        XCTAssertEqual(
-            AudioEngine.effectiveCrossfadeSeconds(
-                crossfadeSeconds: 6,
-                preserveAlbumGapless: true,
-                repeatMode: "off",
-                currentAlbum: "Live Album",
-                nextAlbum: " live album ",
-                currentDuration: 180,
-                nextDuration: 180
-            ),
-            0
-        )
-
-        XCTAssertEqual(
-            AudioEngine.effectiveCrossfadeSeconds(
-                crossfadeSeconds: 6,
-                preserveAlbumGapless: false,
-                repeatMode: "off",
-                currentAlbum: "Live Album",
-                nextAlbum: "Live Album",
-                currentDuration: 180,
-                nextDuration: 180
-            ),
-            6
-        )
-
-        XCTAssertEqual(
-            AudioEngine.effectiveCrossfadeSeconds(
-                crossfadeSeconds: 6,
-                preserveAlbumGapless: true,
-                repeatMode: "off",
-                currentAlbum: "Album A",
-                nextAlbum: "Album B",
-                currentDuration: 11.5,
-                nextDuration: 180
-            ),
-            0
-        )
+        XCTAssertEqual(seconds(currentDuration: 11.5), 0)
     }
 
     func testAudioEngineEqualPowerGains() {

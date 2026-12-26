@@ -74,7 +74,8 @@ public class WidgetStoreTest {
 
     @Test
     public void an_art_name_is_the_hash_of_the_url_and_only_that_shape_opens_a_file() {
-        assertEquals(WidgetStore.artName("https://m/1"), WidgetStore.artName("https://m/1"));
+        assertEquals("art/5ceb289edf68aa4c52244dd052bbe2ab68f7ecb66b1994e2e2c9d664489cff36.jpg",
+            WidgetStore.artName("https://m/1"));
         assertTrue(WidgetSnapshot.isArtName(WidgetStore.artName("https://m/1")));
         assertNull(store.artFile("../now-playing.json"));
         assertNull(store.artFile(null));

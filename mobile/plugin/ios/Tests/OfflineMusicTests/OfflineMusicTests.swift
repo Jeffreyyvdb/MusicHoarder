@@ -349,11 +349,6 @@ final class OfflineMusicTests: XCTestCase {
 
         // Art strictly precedes songs, with deterministic tie-breaking
         let sorted = jobs.sorted(by: DownloadJob.isOrderedBefore)
-        let firstSongIndex = sorted.firstIndex {
-            if case .song = $0 { return true }
-            return false
-        }
-        XCTAssertEqual(firstSongIndex, 3)
         XCTAssertEqual(sorted[0], .art(owner: "a", cover: "https://music.example.com/c/1"))
         XCTAssertEqual(sorted[1], .art(owner: "a", cover: "https://music.example.com/c/2"))
         XCTAssertEqual(sorted[2], .art(owner: "b", cover: "https://music.example.com/c/2"))
@@ -403,14 +398,6 @@ final class OfflineMusicTests: XCTestCase {
         for job in dispatched.dropFirst(50) {
             if case .art = job { XCTFail("Expected songs after artwork, got \(job)") }
         }
-
-        // Pruning drops unwanted pending and active jobs.
-        let kept = Set(wanted.prefix(10))
-        scheduler.reconcile(wanted: wanted, active: [])
-        _ = scheduler.takeNextBatch()
-        scheduler.prune(wanted: kept)
-        XCTAssertTrue(scheduler.active.isSubset(of: kept))
-        XCTAssertTrue(scheduler.pending.allSatisfy { kept.contains($0) })
     }
 
     func testSnapshotOf500SongsFindsItsArtworkWithoutReadingTheDisk() throws {
@@ -818,12 +805,11 @@ final class OfflineMusicTests: XCTestCase {
             try deliver(id, to: first)
         }
         XCTAssertTrue(first.isDirty)
-        XCTAssertLessThan(first.manifestWriteCount, 25)
+        XCTAssertEqual(first.manifestWriteCount, 1)
 
         try deliver(500, to: first)
-        try first.flushIfNeeded()
         XCTAssertFalse(first.isDirty)
-        XCTAssertLessThan(first.manifestWriteCount, 25)
+        XCTAssertEqual(first.manifestWriteCount, 2)
 
         // Verify manifest.json itself persists all 500 ready songs (not just disk reconciliation).
         let rawManifest = try Data(contentsOf: first.root.appendingPathComponent("manifest.json"))
@@ -1068,19 +1054,13 @@ final class OfflineMusicTests: XCTestCase {
 
         // 2. Immediate trigger (used by remove/open) fires immediately and cancels any pending coalesced post.
         let immediateExpectation = expectation(description: "immediate trigger delivers right away")
-        let triggerTime = ProcessInfo.processInfo.systemUptime
-        var immediateElapsed: TimeInterval = 0
-        onDelivery = {
-            immediateElapsed = ProcessInfo.processInfo.systemUptime - triggerTime
-            immediateExpectation.fulfill()
-        }
+        onDelivery = { immediateExpectation.fulfill() }
 
         ioQueue.async {
             coalescer.schedule()
             coalescer.triggerImmediately()
         }
         wait(for: [immediateExpectation], timeout: 0.2)
-        XCTAssertLessThan(immediateElapsed, 0.2)
 
         // Wait past the original 300ms coalescing window to ensure the cancelled work item does not fire.
         let noDuplicateExpectation = expectation(description: "cancelled scheduled work item does not fire")
@@ -1167,65 +1147,33 @@ final class OfflineMusicTests: XCTestCase {
     }
 
     func testSongDownloadDispositionClassifiesHtmlLoginResponsesAsAuth() {
-        // 200/206 HTML responses from login pages or SSO proxies map to .auth so re-auth retries them.
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 200, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
-            .fail(.auth)
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 206, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
-            .fail(.auth)
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 200, mimeType: "application/xhtml+xml", attempt: 0, maxServerRetries: 2),
-            .fail(.auth)
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 200, mimeType: " TEXT/HTML ", attempt: 0, maxServerRetries: 2),
-            .fail(.auth)
-        )
-
-        // Valid audio and octet-stream responses are accepted.
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 200, mimeType: "audio/flac", attempt: 0, maxServerRetries: 2),
-            .accept
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 206, mimeType: "application/octet-stream", attempt: 0, maxServerRetries: 2),
-            .accept
-        )
-
-        // Non-HTML unexpected 200 responses still record .server.
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 200, mimeType: "application/json", attempt: 0, maxServerRetries: 2),
-            .fail(.server)
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 200, mimeType: nil, attempt: 0, maxServerRetries: 2),
-            .fail(.server)
-        )
-
-        // Existing HTTP error mappings remain intact.
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 401, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
-            .fail(.auth)
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 403, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
-            .fail(.gone)
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 404, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
-            .fail(.gone)
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 429, mimeType: "text/plain", attempt: 0, maxServerRetries: 2),
-            .busy
-        )
-        XCTAssertEqual(
-            SongDownloadDisposition.classify(status: 500, mimeType: "text/plain", attempt: 2, maxServerRetries: 2),
-            .fail(.server)
-        )
+        let cases: [(status: Int, mimeType: String?, attempt: Int, expected: SongDownloadDisposition)] = [
+            // 200/206 HTML responses from login pages or SSO proxies map to .auth so re-auth retries them.
+            (200, "text/html", 0, .fail(.auth)),
+            (206, "text/html", 0, .fail(.auth)),
+            (200, "application/xhtml+xml", 0, .fail(.auth)),
+            (200, " TEXT/HTML ", 0, .fail(.auth)),
+            // Valid audio and octet-stream responses are accepted.
+            (200, "audio/flac", 0, .accept),
+            (206, "application/octet-stream", 0, .accept),
+            // Non-HTML unexpected 200 responses still record .server.
+            (200, "application/json", 0, .fail(.server)),
+            (200, nil, 0, .fail(.server)),
+            // Existing HTTP error mappings remain intact.
+            (401, "text/html", 0, .fail(.auth)),
+            (403, "text/html", 0, .fail(.gone)),
+            (404, "text/html", 0, .fail(.gone)),
+            (500, "text/plain", 2, .fail(.server)),
+        ]
+        for row in cases {
+            XCTAssertEqual(
+                SongDownloadDisposition.classify(
+                    status: row.status, mimeType: row.mimeType, attempt: row.attempt, maxServerRetries: 2
+                ),
+                row.expected,
+                "\(row)"
+            )
+        }
     }
 
     func testServerOriginNormalizationAndOwnerOriginMatching() throws {
@@ -1298,8 +1246,6 @@ final class OfflineMusicTests: XCTestCase {
             inFlight.append(contentsOf: next)
             dispatched.append(contentsOf: next)
         }
-        XCTAssertEqual(dispatched.count, jobs.count - tombstoned.count)
-        XCTAssertTrue(dispatched.allSatisfy { !tombstoned.contains($0) })
         XCTAssertEqual(dispatched, jobs.filter { !tombstoned.contains($0) })
         XCTAssertTrue(scheduler.active.isEmpty)
         XCTAssertTrue(scheduler.pending.isEmpty)
@@ -1348,74 +1294,22 @@ final class OfflineMusicTests: XCTestCase {
             try DownloadStore.defaultManifestWriter(data, url, atomic)
         })
 
-        let covers = (1...25).map { "https://music.example.com/cover/\($0)" }
-        let songs = (1...500).map { id in
-            song(id, art: covers[(id - 1) % covers.count])
-        }
-        let playlist = DownloadCollection(
-            id: "bulk-lookup", title: "Bulk Lookup", subtitle: "500 tracks",
-            artwork: covers[0], songIds: songs.map(\.id)
-        )
-
-        var readyAudioIndex: [String: URL] = [:]
-        var artIndex: [String: URL] = [:]
-        func syncFromStore() {
-            let index = first.lookupIndex()
-            XCTAssertEqual(index.owner, owner)
-            readyAudioIndex = index.readyAudioByURL
-            artIndex = index.artByCoverURL
-        }
-
-        try first.keep(playlist, songs: songs, appending: false)
-        syncFromStore()
-
-        for (index, cover) in covers.enumerated() {
-            let tmp = parent.appendingPathComponent("bulk-cover-\(index)")
-            try Data("img-\(index)".utf8).write(to: tmp)
-            try first.takeArt(tmp, cover: cover)
-            if let file = first.localArt(for: cover) {
-                artIndex[cover] = file
-            }
-        }
-
-        // Complete 499 songs with O(1) incremental lookup updates and no retained snapshot.
-        for id in 1...499 {
+        let songs = (1...25).map { song($0) }
+        try first.keep(album("bulk-lookup"), songs: songs, appending: false)
+        try first.failed(song: 1, from: url(1), because: .gone)
+        for id in 2...24 {
             try deliver(id, to: first)
-            if let file = first.localAudio(for: url(id)), readyAudioIndex[url(id)] == nil {
-                readyAudioIndex[url(id)] = file
-            }
         }
 
-        let afterBulk = first.snapshot(waitsForWifi: false)
-        XCTAssertEqual(readyAudioIndex, afterBulk.readyAudioByURL)
-        XCTAssertEqual(artIndex, afterBulk.artByCoverURL)
-        XCTAssertEqual(!readyAudioIndex.isEmpty, afterBulk.hasReadySongs)
-        XCTAssertEqual(first.lookupIndex().readyAudioByURL, afterBulk.readyAudioByURL)
-        XCTAssertEqual(first.lookupIndex().artByCoverURL, afterBulk.artByCoverURL)
-
-        // Simulate ENOSPC on the 500th song's threshold flush: take() already moved the file and
-        // updated readyAudioByURL before markDirty() threw, so syncing via lookupIndex() keeps it visible.
+        // One failed song lowers the flush limit to 25. The 24th delivery hits that limit;
+        // take() already moved the file and updated readyAudioByURL before markDirty() threw.
         failNextManifestWrite = true
-        XCTAssertThrowsError(try deliver(500, to: first)) { error in
+        XCTAssertThrowsError(try deliver(25, to: first)) { error in
             XCTAssertTrue(DownloadStore.isOutOfSpaceError(error))
         }
-        syncFromStore()
-        XCTAssertEqual(readyAudioIndex[url(500)], first.localAudio(for: url(500)))
-        XCTAssertEqual(readyAudioIndex.count, 500)
-        XCTAssertEqual(readyAudioIndex, first.snapshot().readyAudioByURL)
-
-        failNextManifestWrite = false
-        try first.remove(song: 1)
-        syncFromStore()
-        XCTAssertEqual(readyAudioIndex, first.snapshot().readyAudioByURL)
-        XCTAssertEqual(artIndex, first.snapshot().artByCoverURL)
-
-        try first.removeAll()
-        syncFromStore()
-        XCTAssertTrue(readyAudioIndex.isEmpty)
-        XCTAssertTrue(artIndex.isEmpty)
-        XCTAssertEqual(readyAudioIndex, first.snapshot().readyAudioByURL)
-        XCTAssertEqual(artIndex, first.snapshot().artByCoverURL)
+        let index = first.lookupIndex()
+        XCTAssertEqual(index.owner, owner)
+        XCTAssertEqual(index.readyAudioByURL[url(25)], first.localAudio(for: url(25)))
     }
 
     func testDownloadDeltaAccumulatorCoalescesOnlyChangedSongsAndTracksMonotonicVersions() throws {

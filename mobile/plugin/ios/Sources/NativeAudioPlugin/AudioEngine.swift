@@ -648,7 +648,7 @@ final class AudioEngine: NSObject {
             self.maybeStartCrossfade()
             self.tickCount += 1
             if self.tickCount % 4 == 0 {
-                self.emitTick()
+                self.emitState()
             }
         }
     }
@@ -1065,11 +1065,7 @@ final class AudioEngine: NSObject {
         delegate?.audioEngine(self, didEmit: event, data: data)
     }
 
-    func emitTick() {
-        emitState()
-    }
-
-    private func emitState(includeTrail: Bool = false) {
+    func emitState(includeTrail: Bool = false) {
         guard current != nil, !loadPending else { return }
         emit("state", statePayload(includeTrail: includeTrail, includeUpcoming: false))
     }
