@@ -15,6 +15,7 @@
 #   - deno                  → JS runtime yt-dlp REQUIRES to solve YouTube's player challenge
 #                             ("No supported JavaScript runtime could be found" → ERROR otherwise).
 #                             yt-dlp auto-detects it on PATH. Keep in sync with ./Dockerfile (preview).
+#                             See https://github.com/yt-dlp/yt-dlp/wiki/EJS
 #   - curl / unzip          → container healthchecks + fetching the deno binary.
 
 # yt-dlp is fetched in a stage of its own so that the runtime stage can take it with a plain

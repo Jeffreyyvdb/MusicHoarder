@@ -377,6 +377,24 @@ jobs:
           cache-from: type=gha
           cache-to: \${{ github.event_name == 'pull_request' && 'type=gha,mode=max' || '' }}"
 
+run_case "actions-cache-pr-only-if" 1 "invokes 'actions/cache' with 'if: github.event_name == 'pull_request'' in a pull_request workflow" \
+  "name: Preview
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/1/head
+      - if: github.event_name == 'pull_request'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-linux"
+
 # --- Cases that MUST pass ---
 
 run_case "buildx-omits-cache-to" 0 "workflow cache isolation check passed" \
@@ -427,34 +445,6 @@ jobs:
       - uses: ./.github/actions/setup-dotnet-cached
         with:
           read-only-cache: 'true'"
-
-run_case "actions-cache-pr-only-if-and-restore" 1 "invokes 'actions/cache' with 'if: github.event_name == 'pull_request'' in a pull_request workflow" \
-  "name: Preview
-on:
-  pull_request:
-  workflow_dispatch:
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/pull/1/head
-      - if: github.event_name == 'pull_request'
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-linux
-      - if: github.event_name != 'pull_request'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-linux
-      - if: \${{ github.event_name == 'pull_request' && steps.foo.outputs.hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-linux"
 
 run_case "actions-cache-restore-pr-and-dispatch" 0 "workflow cache isolation check passed" \
   "name: Preview

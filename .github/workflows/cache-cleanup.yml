@@ -12,8 +12,8 @@
 #          closed `refs/pull/*` caches (including fork PRs), and caches for deleted non-`main`
 #          branches.
 #       2. Prunes superseded `refs/heads/main` caches for keyed dependency and CodeQL prefixes
-#          (`nuget-Linux-`, `bun-`, `pip-`, `gradle-home-`, and per-language `codeql-overlay-`),
-#          always retaining the newest entry per prefix.
+#          (`nuget-Linux-`, `bun-`, `pip-`, `gradle-home-`, `playwright-Linux-`, and per-language
+#          `codeql-overlay-`), always retaining the newest entry per prefix.
 #
 # Entries that a kept cache can still point at are left to GitHub's own eviction: BuildKit layers
 # (`buildkit-blob-`, shared by every image's index) and the Gradle payloads next to `gradle-home-`
@@ -107,13 +107,7 @@ jobs:
               '[.[] | select(.ref != "refs/heads/main" and .ref == ("refs/heads/" + $branch)) | . + {reason: "non-main"}]' \
               <<< "$caches_json")"
           else
-            # schedule or workflow_dispatch:
-            #   1. Prune non-main Linux-nuget-* caches (created by GitHub's managed Automatic
-            #      Dependency Submission runs on open feature branches), refs/heads/dependabot/*
-            #      caches, closed refs/pull/* caches, and deleted non-main branch caches.
-            #   2. Prune superseded refs/heads/main caches for keyed dependency and CodeQL prefixes
-            #      (nuget-Linux-, bun-, pip-, gradle-home-, playwright-Linux-, and per-language
-            #      codeql-overlay-), keeping the newest entry per prefix.
+            # schedule or workflow_dispatch
             open_prs_json="$(gh api --paginate "/repos/${REPO}/pulls?state=open&per_page=100" | jq -s '[.[][]?.number | tostring]')"
             branches_json="$(gh api --paginate "/repos/${REPO}/branches?per_page=100" | jq -s '[.[][]?.name]')"
             targets_json="$(jq -c \

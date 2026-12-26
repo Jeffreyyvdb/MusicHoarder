@@ -113,10 +113,7 @@ updates:
       semver-patch-days: 3
       include:
         - '*'
-    # `chore(deps)` (not `fix(deps)`) so .NET bumps never trigger the
-    # frontend's semantic-release pipeline. The .NET API isn't versioned
-    # via semver tags — it ships via the docker-publish workflow's
-    # sha-tagged GHCR images, so the prefix is purely informational.
+    # chore, not fix, so a .NET bump does not cut a release.
     commit-message:
       prefix: 'chore'
       include: 'scope'

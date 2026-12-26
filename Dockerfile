@@ -30,12 +30,7 @@ RUN dotnet publish MusicHoarder.Api/MusicHoarder.Api.csproj \
     -o /app/publish \
     --no-restore
 
-# yt-dlp is fetched in a stage of its own so that the runtime stage can take it with a plain
-# `COPY --link`. Under buildx or the containerd image store that layer does not depend on the
-# ones under it, so a deno bump leaves it alone. (--link is not applied to a copy that also sets
-# a mode, hence the mode is set here.) The classic image store, which the deploy job's
-# `docker build` uses, has no independent layers: there a deno bump also replaces the yt-dlp
-# layer. --checksum fails the build on a mismatch, as `sha256sum -c` does for deno.
+# yt-dlp has a stage of its own; Dockerfile.api-base says why.
 FROM scratch AS ytdlp
 ARG YTDLP_VERSION=2026.12.12
 ARG YTDLP_SHA256=57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a
@@ -45,16 +40,7 @@ ADD --chmod=755 --checksum=sha256:${YTDLP_SHA256} \
 # Runtime stage
 FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9 AS runtime
 
-# Runtime deps:
-#   - libchromaprint-tools → fpcalc for acoustic fingerprinting (AcoustID)
-#   - ffmpeg               → audio extraction/remux for the wishlist yt-dlp downloader
-#   - yt-dlp (self-contained PyInstaller build) → fetches wishlist tracks from YouTube
-#   - deno                 → JS runtime yt-dlp REQUIRES to solve YouTube's player challenge.
-#                            Recent yt-dlp deprecated extraction without one ("No supported
-#                            JavaScript runtime could be found" → ERROR). yt-dlp auto-detects
-#                            deno on PATH, so no --js-runtimes flag is needed. See
-#                            https://github.com/yt-dlp/yt-dlp/wiki/EJS
-#   - curl / unzip         → container healthcheck + fetching the deno binary
+# Runtime deps: Dockerfile.api-base lists what each one is for.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libchromaprint-tools \
     ffmpeg \
@@ -62,16 +48,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     unzip \
     && rm -rf /var/lib/apt/lists/*
 
-# Pinned tool versions. The checksums are the ones each project publishes for the asset
-# (yt-dlp: SHA2-256SUMS, deno: <asset>.sha256sum); the build fails if a download differs.
-# .github/workflows/tool-pins.yml opens a PR when a newer release is out. Keep these four ARG
-# lines identical in Dockerfile and Dockerfile.api-base.
-#
-# The deno pair sits below the apt layer on purpose, and the yt-dlp pair in its own stage: a RUN
-# is rebuilt when any ARG declared above it changes, used or not, so pins at the top of this stage
-# would make every bump reinstall ffmpeg. Here neither bump touches the apt layer: a yt-dlp bump
-# replaces the yt-dlp layer, and a deno bump the deno layer (and, on the classic image store, the
-# yt-dlp layer above it).
+# Pinned tool versions; Dockerfile.api-base explains the checksums and the stage order. Keep these
+# four ARG lines identical in Dockerfile and Dockerfile.api-base.
 ARG DENO_VERSION=v2.9.9
 ARG DENO_SHA256=96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909
 RUN curl -fsSL "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip" -o /tmp/deno.zip \

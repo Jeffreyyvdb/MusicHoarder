@@ -8,7 +8,7 @@ running locally and the conventions we follow.
 - [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - [Docker](https://www.docker.com/) — Aspire provisions PostgreSQL as a container, so it must be running
 - [Bun](https://bun.sh/) — frontend toolchain
-- Node.js 22 — only needed for the semantic-release step
+- Node.js 26 — for semantic-release and the mobile and perf tooling
 - `fpcalc` (from `libchromaprint-tools`) — required for audio fingerprinting
 
 ## Getting started
@@ -53,6 +53,7 @@ dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
 cd frontend
 bun run check   # svelte-check + TypeScript
 bun run lint    # oxlint, type-aware
+bun run test
 bun run build   # SvelteKit + adapter-node build
 ```
 
@@ -66,7 +67,7 @@ bash scripts/install-git-hooks.sh
 ```
 
 - **`.githooks/commit-msg`**: checks that your commit subject follows Conventional Commits (matching `.github/workflows/pr-title.yml`), while allowing standard `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits.
-- **`.githooks/pre-push`**: runs fast, path-scoped checks before pushing — `scripts/check-aspire-compose-drift.sh` for AppHost/compose edits, targeted `dotnet build` (with `TreatWarningsAsErrors`) and `dotnet format whitespace` for `.NET` edits, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` edits, `bun run check` for `perf/` and `mobile/` TypeScript edits, `ruff`/`mypy` (when on `PATH`) for Python edits, `shellcheck` (when on `PATH`) for shell scripts, and `scripts/check-action-pinning.sh`, `scripts/check-workflow-permissions.sh`, `scripts/check-workflow-timeouts.sh`, `scripts/check-workflow-concurrency.sh`, and `actionlint` (when on `PATH`) for GitHub Actions workflow edits.
+- **`.githooks/pre-push`**: runs fast checks for the paths you changed; its header lists them.
 
 If you need to bypass a hook temporarily (for example, pushing a WIP branch), pass `--no-verify` to `git commit` or `git push`. CI still runs the full check suite and PR title validation.
 
@@ -76,12 +77,12 @@ Commit messages **must** follow [Conventional Commits](https://www.conventionalc
 They are load-bearing: the whole repo (API and frontend together) is versioned by
 semantic-release, and your commit subject decides the release bump.
 
-| Prefix                                              | Release bump      |
-| --------------------------------------------------- | ----------------- |
-| `fix:` / `fix(scope):`                              | patch (0.0.**X**) |
-| `feat:` / `feat(scope):`                            | minor (0.**Y**.0) |
-| `feat!:` / any commit with a `BREAKING CHANGE:` foot | major (**X**.0.0) |
-| `chore:`, `docs:`, `refactor:`, `test:`, `style:`   | no release        |
+| Prefix                                                 | Release bump      |
+| ------------------------------------------------------ | ----------------- |
+| `fix:` / `fix(scope):` / `perf:`                       | patch (0.0.**X**) |
+| `feat:` / `feat(scope):`                               | minor (0.**Y**.0) |
+| `feat!:` / any commit with a `BREAKING CHANGE:` footer | major (**X**.0.0) |
+| `chore:`, `docs:`, `refactor:`, `test:`, `style:`      | no release        |
 
 ## Pull requests
 
