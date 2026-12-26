@@ -37,7 +37,7 @@ internal static class BackgroundWorkTestData
         return song;
     }
 
-    public static SongMetadata AddSong(MusicHoarderDbContext db, int n, Action<SongMetadata>? configure = null)
+    public static SongMetadata Add(MusicHoarderDbContext db, int n, Action<SongMetadata>? configure = null)
     {
         var song = NewSong(n, configure);
         db.Songs.Add(song);

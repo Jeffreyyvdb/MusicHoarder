@@ -22,7 +22,7 @@ public sealed class ITunesThrottleCollection : ICollectionFixture<ITunesThrottle
 [Collection(ITunesThrottleCollection.Name)]
 public class AppleMusicCatalogServiceTests
 {
-    public AppleMusicCatalogServiceTests() => AppleMusicCatalogService.ResetBackoffForTests();
+    public AppleMusicCatalogServiceTests() => ITunesThrottle.ResetBackoffForTests();
 
     [Fact]
     public async Task GetAlbumAsync_KeepsEachTracksOwnArtist()

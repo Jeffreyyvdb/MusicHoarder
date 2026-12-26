@@ -386,9 +386,9 @@ public sealed class MemberRequestTests
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions());
 
         var memberJobs = PausedDownloads();
-        await WishlistEndpoints.RetryItem(mine.Id, db, new TestCurrentUserAccessor(MemberUser), memberJobs, options, default);
+        await WishlistEndpoints.RetryItem(mine.Id, null, db, new TestCurrentUserAccessor(MemberUser), memberJobs, options, default);
         var ownerJobs = PausedDownloads();
-        await WishlistEndpoints.RetryItem(theirs.Id, db, new TestCurrentUserAccessor(LibraryOwnerUser), ownerJobs, options, default);
+        await WishlistEndpoints.RetryItem(theirs.Id, null, db, new TestCurrentUserAccessor(LibraryOwnerUser), ownerJobs, options, default);
 
         AssertOnlyWoken(memberJobs);
         Assert.True(ownerJobs.IsStepPaused(JobType.Download));

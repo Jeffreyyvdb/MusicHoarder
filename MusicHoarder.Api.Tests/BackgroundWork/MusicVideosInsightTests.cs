@@ -7,14 +7,12 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Download;
 using static MusicHoarder.Api.Tests.BackgroundWork.MusicVideoTestData;
+using static MusicHoarder.Api.Tests.BackgroundWork.BackgroundWorkTestData;
 
 namespace MusicHoarder.Api.Tests.BackgroundWork;
 
 public class MusicVideosInsightTests
 {
-    private static SongMetadata Add(MusicHoarderDbContext db, int n, Action<SongMetadata>? configure = null)
-        => BackgroundWorkTestData.AddSong(db, n, configure);
-
     private static void SeedLibrary(BackgroundWorkHarness h, Action<MusicHoarderDbContext> more)
     {
         h.Seed(db =>
@@ -24,9 +22,6 @@ public class MusicVideosInsightTests
             more(db);
         });
     }
-
-    private static SeriesPanelDto Series(BackgroundJobDetailDto detail, string titleStartsWith)
-        => detail.Panel<SeriesPanelDto>(titleStartsWith);
 
     private static double[] Column(SeriesPanelDto panel, int series)
         => [.. panel.Points.Select(p => p.Values[series])];
@@ -128,7 +123,7 @@ public class MusicVideosInsightTests
         Assert.Equal(1, breakdown.Segment("empty"));
         Assert.Equal(0, breakdown.Segment("never"));
 
-        var coming = Series(detail, "Searches coming due");
+        var coming = detail.Panel<SeriesPanelDto>("Searches coming due");
         Assert.Equal(1, Column(coming, 1)[7]);
         Assert.Equal(1, Column(coming, 2)[1]);
         Assert.Equal(0, Column(coming, 0).Sum());
@@ -240,7 +235,7 @@ public class MusicVideosInsightTests
 
         var detail = await h.DescribeAsync(BackgroundJobIds.MusicVideos);
 
-        var searches = Series(detail, "Searches per day");
+        var searches = detail.Panel<SeriesPanelDto>("Searches per day");
         Assert.Equal(30, searches.Points.Count);
         Assert.Equal(h.Now.Date, searches.Points[^1].StartUtc);
         Assert.Equal(["clip", "no-clip", "empty", "unmeasured"], searches.Series.Select(s => s.Key));
@@ -274,7 +269,7 @@ public class MusicVideosInsightTests
 
         var detail = await h.DescribeAsync(BackgroundJobIds.MusicVideos);
 
-        var coming = Series(detail, "Searches coming due");
+        var coming = detail.Panel<SeriesPanelDto>("Searches coming due");
         Assert.Equal(30, coming.Points.Count);
         Assert.Equal(h.Now.Date, coming.Points[0].StartUtc);
         Assert.Equal(h.Now.Date.AddDays(29), coming.Points[^1].StartUtc);

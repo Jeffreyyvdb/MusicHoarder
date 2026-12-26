@@ -24,6 +24,7 @@ internal static class ITunesThrottle
     /// </summary>
     public static async ValueTask<RateLimitLease> AcquireAsync(MusicEnricherOptions options, CancellationToken ct)
     {
+        // Strictly smooth spacing (1 permit per interval) rather than a per-minute burst — a burst of N then idle would still trip iTunes' per-minute throttle.
         var interval = PaceForTests ?? TimeSpan.FromSeconds(60.0 / Math.Clamp(options.AppleMusicApiRequestsPerMinute, 1, 30));
         var lease = await Limiter.AcquireAsync(1, interval, ct);
         var wait = BackoffUntil - DateTime.UtcNow;

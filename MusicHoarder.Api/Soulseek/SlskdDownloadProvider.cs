@@ -59,7 +59,7 @@ public class SlskdDownloadProvider(
 
         try
         {
-            var responses = await fetcher.SearchAsync(BuildSearchQuery(req.Artist, req.Title), ct);
+            var responses = await fetcher.SearchAsync(SoulseekSearchQuery.Build(req.Artist, req.Title), ct);
             var candidates = SlskdCandidateSelector.Select(responses, req.Title, req.DurationMs, opts);
 
             // Retry pass: some peers only share album folders whose paths carry the album name but
@@ -67,7 +67,7 @@ public class SlskdDownloadProvider(
             // title-token filter still picks the right file out of the folder.
             if (candidates.Count == 0 && !string.IsNullOrWhiteSpace(req.Album))
             {
-                responses = await fetcher.SearchAsync(BuildSearchQuery(req.Artist, req.Album!), ct);
+                responses = await fetcher.SearchAsync(SoulseekSearchQuery.Build(req.Artist, req.Album!), ct);
                 candidates = SlskdCandidateSelector.Select(responses, req.Title, req.DurationMs, opts);
             }
 
@@ -169,6 +169,4 @@ public class SlskdDownloadProvider(
             .OrderByDescending(c => c.File.Filename.Contains("explicit", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-    internal static string BuildSearchQuery(string artist, string term) =>
-        SoulseekSearchQuery.Build(artist, term);
 }

@@ -254,7 +254,7 @@ public class SlskdDownloadProviderTests : IDisposable
         const string unlabelled = @"music\Album\Song.flac";
         const string labelledExplicit = @"music\Album [Explicit]\Song.flac";
         var client = new FakeSlskdClient();
-        client.SearchResponsesByQuery[SlskdDownloadProvider.BuildSearchQuery("Artist", "Song")] =
+        client.SearchResponsesByQuery[SoulseekSearchQuery.Build("Artist", "Song")] =
         [
             Response("peer-clean", RemoteFile(labelledClean, 3_000, 1_411)),
             Response("peer-plain", RemoteFile(unlabelled, 2_000, 1_000)),

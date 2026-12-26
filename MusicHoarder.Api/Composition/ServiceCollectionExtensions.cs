@@ -190,9 +190,9 @@ public static class ServiceCollectionExtensions
 
         services.AddDataProtection()
             .SetApplicationName("MusicHoarder")
-            .PersistKeysToFileSystem(ResolveDataProtectionKeysDirectory(
+            .PersistKeysToFileSystem(ResolveWritableDirectory(
                 Environment.GetEnvironmentVariable("Auth__DataProtectionKeysPath")
-                ?? "/data/dpkeys"));
+                ?? "/data/dpkeys", "dpkeys"));
         services.AddSingleton<ISecretColumnProtector, SecretColumnProtector>();
 
         // FIDO2 relying-party config is derived from the frontend's public origin (which Aspire
@@ -886,14 +886,6 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
-
-    /// <summary>
-    /// Resolves the data-protection keys directory from <see cref="AuthOptions.DataProtectionKeysPath"/>,
-    /// falling back to <c>~/.aspnet/DataProtection-Keys</c>-style local directory when the configured
-    /// path isn't writable (e.g. when the volume mount hasn't been created yet on first dev boot).
-    /// </summary>
-    private static DirectoryInfo ResolveDataProtectionKeysDirectory(string configuredPath)
-        => ResolveWritableDirectory(configuredPath, "dpkeys");
 
     /// <summary>
     /// Returns <paramref name="configuredPath"/> as a created directory, falling back to a local

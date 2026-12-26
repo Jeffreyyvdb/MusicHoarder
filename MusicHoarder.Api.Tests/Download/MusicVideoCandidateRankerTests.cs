@@ -40,9 +40,6 @@ public class MusicVideoCandidateRankerTests
         Assert.Equal(expected, MusicVideoCandidateRanker.LooksLikeAudioOnlyUpload(title, channel));
     }
 
-    private static IReadOnlyCollection<string> Tokens(string artist, string title) =>
-        MusicVideoCandidateRanker.TitleTokens(artist, title);
-
     private static MusicVideoCandidateRanker.SongTarget Target(string artist, string title) =>
         MusicVideoCandidateRanker.SongTarget.For(artist, title);
 
@@ -338,7 +335,7 @@ public class MusicVideoCandidateRankerTests
     [InlineData("Artist", "Song ft. Guest", new[] { "guest", "song" })]
     public void TitleTokens_KeepShortWordsAndDigitsAndFoldPunctuation(string artist, string title, string[] expected)
     {
-        Assert.Equal(expected, Tokens(artist, title).Order().ToArray());
+        Assert.Equal(expected, MusicVideoCandidateRanker.TitleTokens(artist, title).Order().ToArray());
     }
 
     [Fact]

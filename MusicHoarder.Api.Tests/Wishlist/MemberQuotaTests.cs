@@ -82,7 +82,7 @@ public sealed class MemberQuotaTests
         await db.SaveChangesAsync();
 
         var result = await WishlistEndpoints.RetryItem(
-            parked.Id, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 1), default);
+            parked.Id, null, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 1), default);
 
         Assert.Equal(MemberQuotas.RequestQuotaExceeded, Assert.IsType<ProblemHttpResult>(result).ProblemDetails.Extensions["errorCode"]);
         Assert.Equal(WishlistItemStatus.NotFound, (await db.WishlistItems.SingleAsync(w => w.Id == parked.Id)).Status);
@@ -97,7 +97,7 @@ public sealed class MemberQuotaTests
         await db.SaveChangesAsync();
 
         var result = await WishlistEndpoints.RetryItem(
-            downloading.Id, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 0), default);
+            downloading.Id, null, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 0), default);
 
         Assert.Equal(WishlistEndpoints.ItemDownloadingCode, Assert.IsType<ProblemHttpResult>(result).ProblemDetails.Extensions["errorCode"]);
         Assert.Equal(WishlistItemStatus.Downloading, (await db.WishlistItems.SingleAsync(w => w.Id == downloading.Id)).Status);
@@ -500,7 +500,7 @@ public sealed class MemberQuotaTests
             gateDb, Limits(requests: 2).Value, new QuotaHolder(Member, Exempt: false), default);
 
         await using var handlerDb = NewContext(name);
-        var retryTask = WishlistEndpoints.RetryItem(item.Id, handlerDb, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 2), default);
+        var retryTask = WishlistEndpoints.RetryItem(item.Id, null, handlerDb, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 2), default);
 
         // RetryItem has read the row and now waits on the held gate, so delete the row under it.
         Assert.False(retryTask.IsCompleted);

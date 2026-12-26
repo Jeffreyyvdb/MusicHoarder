@@ -5,10 +5,6 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 
 public class CanonicalAlbumSourcesTests
 {
-    private static AlbumTracklistReconciler.ReconciledSource Source(
-        EnrichmentProvider provider, string? albumId, int trackCount, bool winning) =>
-        new(provider, albumId, trackCount, winning);
-
     [Fact]
     public void Parse_ReadsThePersistedWireFormat()
     {
@@ -35,10 +31,10 @@ public class CanonicalAlbumSourcesTests
     {
         var json = CanonicalAlbumSources.Serialize(
         [
-            Source(EnrichmentProvider.MusicBrainzWeb, "a", 10, winning: true),
-            Source(EnrichmentProvider.MusicBrainzWeb, "b", 10, winning: true),
-            Source(EnrichmentProvider.Deezer, "c", 10, winning: true),
-            Source(EnrichmentProvider.SpotifyAPI, "d", 9, winning: false),
+            new(EnrichmentProvider.MusicBrainzWeb, "a", 10, InWinningCluster: true),
+            new(EnrichmentProvider.MusicBrainzWeb, "b", 10, InWinningCluster: true),
+            new(EnrichmentProvider.Deezer, "c", 10, InWinningCluster: true),
+            new(EnrichmentProvider.SpotifyAPI, "d", 9, InWinningCluster: false),
         ]);
 
         Assert.Equal(["MusicBrainzWeb", "Deezer"], CanonicalAlbumSources.WinningProviderNames(json));

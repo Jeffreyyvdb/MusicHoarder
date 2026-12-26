@@ -558,15 +558,6 @@ public static class WishlistEndpoints
         return await RetryItem(id, body, db, currentUser, jobManager, options, ct);
     }
 
-    internal static Task<IResult> RetryItem(
-        int id,
-        MusicHoarderDbContext db,
-        ICurrentUserAccessor currentUser,
-        JobManager jobManager,
-        IOptions<MusicEnricherOptions> options,
-        CancellationToken ct) =>
-        RetryItem(id, null, db, currentUser, jobManager, options, ct);
-
     internal static async Task<IResult> RetryItem(
         int id,
         RetryWishlistItemRequest? body,
