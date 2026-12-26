@@ -99,13 +99,9 @@
 
   $effect(() => {
     const onOnline = () => controller.handleOnline();
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', onOnline);
-    }
+    window.addEventListener('online', onOnline);
     return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', onOnline);
-      }
+      window.removeEventListener('online', onOnline);
       controller.destroy();
     };
   });

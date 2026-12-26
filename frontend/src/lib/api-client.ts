@@ -5045,7 +5045,6 @@ export async function updateScrobblingPreferences(
 ): Promise<ScrobblingStatusResponse> {
   return requestJson<ScrobblingStatusResponse>('/api/scrobbling/preferences', {
     method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ sendNowPlaying })
   });
 }
@@ -5072,7 +5071,6 @@ export async function saveListenBrainzSettings(payload: {
 }): Promise<ScrobblingStatusResponse> {
   return requestJson<ScrobblingStatusResponse>('/api/scrobbling/listenbrainz', {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload)
   });
 }
@@ -5083,7 +5081,6 @@ export async function testListenBrainzConnection(payload?: {
 }): Promise<ScrobbleConnectionTestResponse> {
   return requestJson<ScrobbleConnectionTestResponse>('/api/scrobbling/listenbrainz/test', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload ?? {})
   });
 }
@@ -5109,7 +5106,6 @@ export async function clearFailedScrobbles(): Promise<ScrobblingStatusResponse> 
 export async function reportScrobbleNowPlaying(songId: number): Promise<void> {
   await requestJson<unknown>('/api/scrobbling/now-playing', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ songId })
   });
 }
@@ -5121,7 +5117,6 @@ export async function submitScrobble(
 ): Promise<void> {
   await requestJson<unknown>('/api/scrobbling/scrobble', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ songId, playedAtUtc, listenedSeconds })
   });
 }

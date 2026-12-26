@@ -330,9 +330,9 @@
     // Derived entries carry prose rather than a field diff; only destination writes have old → new.
     if (c.oldValue == null && c.newValue == null) return c.detail ?? humanizeField(c.field);
     const field = humanizeField(c.field);
-    if (c.oldValue == null && c.newValue != null) return `${field} set to "${c.newValue}"`;
-    if (c.oldValue != null && c.newValue == null) return `${field} removed (was "${c.oldValue}")`;
-    return `${field} changed from "${c.oldValue ?? '—'}" to "${c.newValue ?? '—'}"`;
+    if (c.oldValue == null) return `${field} set to "${c.newValue}"`;
+    if (c.newValue == null) return `${field} removed (was "${c.oldValue}")`;
+    return `${field} changed from "${c.oldValue}" to "${c.newValue}"`;
   }
 
   // The sheet's date fields: 16px (so focusing one never zooms the page) in a 36pt pill, inside a

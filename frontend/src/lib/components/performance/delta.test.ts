@@ -46,11 +46,6 @@ describe('describeDelta', () => {
       text: 'Up slightly · better'
     });
   });
-
-  it('has nothing to say without two values', () => {
-    expect(describeDelta(5, null, { format: count, higherIsBetter: true })).toBeNull();
-    expect(describeDelta(undefined, 5, { format: count, higherIsBetter: true })).toBeNull();
-  });
 });
 
 describe('describeSeriesDelta', () => {

@@ -249,7 +249,6 @@ function scrollPageToTop(): void {
 }
 
 function saveScroll(url: ReadonlyURL | string, scrollTop: number): void {
-  if (!Number.isFinite(scrollTop)) return;
   untrack(() => commit(patchEntry(memory, url, { scrollTop: Math.max(0, Math.round(scrollTop)) })));
 }
 

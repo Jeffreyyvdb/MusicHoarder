@@ -21,11 +21,10 @@ type DeltaOptions = { format: (v: number) => string; higherIsBetter: boolean };
 const EPSILON = 0.01;
 
 export function describeDelta(
-  latest: number | null | undefined,
-  previous: number | null | undefined,
+  latest: number,
+  previous: number,
   opts: DeltaOptions
-): DeltaDescription | null {
-  if (latest == null || previous == null) return null;
+): DeltaDescription {
   const delta = latest - previous;
   // Judged at the precision the card shows: 84.2 → 84.4 reads "84%" twice, and "Up 0% · better"
   // under two identical figures would be noise dressed up as news.
@@ -60,5 +59,5 @@ export function describeSeriesDelta(
   const previous = series[series.length - 2];
   if (latest == null) return { tone: 'same', direction: 'flat', text: 'No data' };
   if (previous == null) return { tone: 'same', direction: 'flat', text: 'Nothing to compare' };
-  return describeDelta(latest, previous, opts)!;
+  return describeDelta(latest, previous, opts);
 }

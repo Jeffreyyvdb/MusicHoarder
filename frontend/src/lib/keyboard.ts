@@ -55,11 +55,7 @@ export function canTogglePlaybackWithSpace(event: KeyboardEvent): boolean {
   if (typeof document !== 'undefined' && document.fullscreenElement) return false;
   const target = event.target as TargetLike | null;
   if (target && typeof target.closest === 'function' && target.closest(SPACE_OWNERS)) return false;
-  if (
-    typeof document !== 'undefined' &&
-    typeof document.querySelector === 'function' &&
-    document.querySelector(OPEN_MENU_SELECTOR)
-  ) {
+  if (typeof document !== 'undefined' && document.querySelector(OPEN_MENU_SELECTOR)) {
     return false;
   }
   return true;
@@ -114,22 +110,14 @@ export function canTriggerCharacterShortcut(
   }
 
   if (typeof document !== 'undefined') {
-    if (
-      typeof document.querySelector === 'function' &&
-      document.querySelector(OPEN_MENU_SELECTOR)
-    ) {
+    if (document.querySelector(OPEN_MENU_SELECTOR)) {
       return false;
     }
     if (owner) {
-      if (typeof document.querySelectorAll === 'function') {
-        for (const dialog of document.querySelectorAll(OPEN_DIALOG_SELECTOR)) {
-          if (!dialog.contains(owner)) return false;
-        }
+      for (const dialog of document.querySelectorAll(OPEN_DIALOG_SELECTOR)) {
+        if (!dialog.contains(owner)) return false;
       }
-    } else if (
-      typeof document.querySelector === 'function' &&
-      document.querySelector(OPEN_DIALOG_SELECTOR)
-    ) {
+    } else if (document.querySelector(OPEN_DIALOG_SELECTOR)) {
       return false;
     }
   }
