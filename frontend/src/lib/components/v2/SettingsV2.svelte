@@ -11,7 +11,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { countEnabledProviders } from '#lib/components/settings/provider-order.ts';
-  import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
+  import { copyTextAnnounced } from '#lib/components/settings/copy-text.ts';
   import {
     resolveSettingsView,
     sectionHref,
@@ -24,9 +24,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
-  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
-  import { toast } from 'svelte-sonner';
   import {
     ArrowDownToLine,
     Check,
@@ -234,19 +232,8 @@
   let updateCmdCopied = $state(false);
 
   async function copyUpdateCommand() {
-    if (!(await copyText(UPDATE_CMD))) {
-      toast.error(COPY_FAILED_MESSAGE);
-      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
-        politeness: 'assertive',
-        channel: 'settings-copy'
-      });
-      return;
-    }
+    if (!(await copyTextAnnounced(UPDATE_CMD, 'Update command copied.', 'settings-copy'))) return;
     updateCmdCopied = true;
-    liveAnnouncer.announce('Update command copied.', {
-      politeness: 'polite',
-      channel: 'settings-copy'
-    });
     setTimeout(() => (updateCmdCopied = false), 2000);
   }
 

@@ -17,7 +17,7 @@
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
-  import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
+  import { copyTextAnnounced } from '#lib/components/settings/copy-text.ts';
   import {
     fetchAndCacheSoulseekStatus,
     fetchAndCacheSpotifyCredentials,
@@ -51,7 +51,6 @@
   } from '#lib/api-client.ts';
   import { formatDate, formatFileSize } from '#lib/formatters.ts';
   import { spotifyLoginNotice } from '#lib/spotify-login.ts';
-  import { toast } from 'svelte-sonner';
   import { Check, CircleCheck, Copy, Loader2 } from '@lucide/svelte';
 
   type Props = {
@@ -547,19 +546,8 @@
 
   // A failed copy says so (plain-http LAN hosts have no async clipboard); the text is selectable.
   async function copyRedirectUri() {
-    if (!(await copyText(redirectUri))) {
-      toast.error(COPY_FAILED_MESSAGE);
-      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
-        politeness: 'assertive',
-        channel: 'settings-copy'
-      });
-      return;
-    }
+    if (!(await copyTextAnnounced(redirectUri, 'Redirect URI copied.', 'settings-copy'))) return;
     redirectCopied = true;
-    liveAnnouncer.announce('Redirect URI copied.', {
-      politeness: 'polite',
-      channel: 'settings-copy'
-    });
     setTimeout(() => (redirectCopied = false), 2000);
   }
 

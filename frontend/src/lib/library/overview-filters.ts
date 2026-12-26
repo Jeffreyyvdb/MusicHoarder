@@ -109,84 +109,30 @@ export function overviewFilterEmptyState(
     onclick: handlers.onShowAll
   };
 
-  if (filter === 'discover') {
-    const title = 'Nothing to discover yet';
+  const discover = filter === 'discover';
+  const title = discover ? 'Nothing to discover yet' : 'Nothing in Recents yet';
+  let { hint, secondaryActions } = base;
 
-    if (isDemo(user) || !offersMusicSources()) {
-      return {
-        title,
-        hint: base.hint,
-        action: base.action,
-        secondaryActions: [...base.secondaryActions, showAllAction]
-      };
-    }
-
+  if (!isDemo(user) && offersMusicSources()) {
     if (isAdmin(user)) {
-      return {
-        title,
-        hint: 'Build your library by scanning source folders or adding tracks from a link to unlock personalized albums and artists.',
-        action: base.action,
-        secondaryActions: [
-          {
-            label: 'Browse Discover',
-            icon: Compass,
-            href: '/discover'
-          },
-          showAllAction
-        ]
-      };
+      hint = discover
+        ? 'Build your library by scanning source folders or adding tracks from a link to unlock personalized albums and artists.'
+        : 'Scan your source folders or add tracks from a link to start building your recently added and played shelves.';
+      if (discover)
+        secondaryActions = [{ label: 'Browse Discover', icon: Compass, href: '/discover' }];
+    } else if (canRequestMusic(user)) {
+      hint = discover
+        ? 'Add your first songs to see albums and artists picked for you here.'
+        : 'Add your first songs to see what you recently added and played here.';
+    } else {
+      secondaryActions = [];
     }
-
-    if (canRequestMusic(user)) {
-      return {
-        title,
-        hint: 'Add your first songs to see albums and artists picked for you here.',
-        action: base.action,
-        secondaryActions: [...base.secondaryActions, showAllAction]
-      };
-    }
-
-    return {
-      title,
-      hint: base.hint,
-      action: base.action,
-      secondaryActions: [showAllAction]
-    };
-  }
-
-  const title = 'Nothing in Recents yet';
-
-  if (isDemo(user) || !offersMusicSources()) {
-    return {
-      title,
-      hint: base.hint,
-      action: base.action,
-      secondaryActions: [...base.secondaryActions, showAllAction]
-    };
-  }
-
-  if (isAdmin(user)) {
-    return {
-      title,
-      hint: 'Scan your source folders or add tracks from a link to start building your recently added and played shelves.',
-      action: base.action,
-      secondaryActions: [...base.secondaryActions, showAllAction]
-    };
-  }
-
-  if (canRequestMusic(user)) {
-    return {
-      title,
-      hint: 'Add your first songs to see what you recently added and played here.',
-      action: base.action,
-      secondaryActions: [...base.secondaryActions, showAllAction]
-    };
   }
 
   return {
     title,
-    hint: base.hint,
+    hint,
     action: base.action,
-    secondaryActions: [showAllAction]
+    secondaryActions: [...secondaryActions, showAllAction]
   };
 }
