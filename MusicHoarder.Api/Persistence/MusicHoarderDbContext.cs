@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Subsonic;
 namespace MusicHoarder.Api.Persistence;
 
 public class MusicHoarderDbContext : DbContext
@@ -220,6 +221,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<PairingToken> PairingTokens { get; set; } = null!;
     public DbSet<QuickConnectRequest> QuickConnectRequests { get; set; } = null!;
     public DbSet<WebAuthnCredential> WebAuthnCredentials { get; set; } = null!;
+    public DbSet<SubsonicAppToken> SubsonicAppTokens { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1247,6 +1249,22 @@ public class MusicHoarderDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SubsonicAppToken>(entity =>
+        {
+            entity.HasIndex(e => e.UserId).IsUnique();
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+
+            if (_secretProtector is not null)
+                entity.Property(e => e.Token).HasConversion((ValueConverter)new ProtectedStringConverter(_secretProtector));
+
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasQueryFilter(t => !hasUser || t.UserId == FilterUserId);
         });
     }
 }

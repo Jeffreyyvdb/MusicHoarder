@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226155332_DropGraderTrial";
+    public override string LastMigrationId => "20261226170944_AddSubsonicAppTokens";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4057,6 +4057,47 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("YouTubeCookieJars");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Subsonic.SubsonicAppToken", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("LastUsedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Token")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("TokenPrefix")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.HasIndex("UserId")
+                    .IsUnique();
+
+                b.ToTable("SubsonicAppTokens");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Auth.MagicLinkToken", b =>
             {
                 b.HasOne("MusicHoarder.Api.Auth.User", "User")
@@ -4465,6 +4506,17 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("WishlistItem");
 
                 b.Navigation("WishlistSource");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Subsonic.SubsonicAppToken", b =>
+            {
+                b.HasOne("MusicHoarder.Api.Auth.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.CanonicalAlbum", b =>

@@ -62,6 +62,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", AuthLoginPasswordPattern(), Capability.None),
         new("PUT", AuthPasswordPattern(), Capability.None),
         new("DELETE", AuthPasswordPattern(), Capability.None),
+        new("POST", AuthSubsonicTokenPattern(), Capability.None),
+        new("DELETE", AuthSubsonicTokenPattern(), Capability.None),
         new("POST", AuthPairingCreatePattern(), Capability.None),
         new("POST", AuthPairingExchangePattern(), Capability.None),
         new("POST", AuthQuickConnectInitiatePattern(), Capability.None),
@@ -255,6 +257,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/auth/password/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthPasswordPattern();
+
+    [GeneratedRegex(@"^/api/auth/subsonic-token/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthSubsonicTokenPattern();
 
     [GeneratedRegex(@"^/api/auth/pairing/create/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthPairingCreatePattern();
