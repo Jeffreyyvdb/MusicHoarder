@@ -210,67 +210,16 @@ public class AuthServiceTests
 
     private static (IAuthService Service, Func<MusicHoarderDbContext> CreateCtx) MakeService(
         string? seedOwnerEmail = null,
-        int demoSessionLimit = 500,
-        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
+        int demoSessionLimit = 500)
     {
-        var dbName = Guid.NewGuid().ToString();
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName)
-            .Options;
-        var serviceOptionsBuilder = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName);
-        if (interceptor is not null)
-            serviceOptionsBuilder.AddInterceptors(interceptor);
-        var serviceOptions = serviceOptionsBuilder.Options;
-
-        // Seed Owner + Demo rows (HasData fires for relational providers only; InMemory needs an
-        // explicit seed).
-        using (var seed = new MusicHoarderDbContext(options))
+        var (auth, options) = TestAuthService.Create(o =>
         {
-            seed.Users.AddRange(
-                new User
-                {
-                    Id = WellKnownUsers.OwnerId,
-                    Email = seedOwnerEmail ?? "owner@example.com",
-                    EmailNormalized = User.Normalize(seedOwnerEmail ?? "owner@example.com"),
-                    DisplayName = "Owner",
-                    Role = UserRole.Admin,
-                    CreatedAtUtc = DateTime.UtcNow,
-                },
-                new User
-                {
-                    Id = WellKnownUsers.DemoId,
-                    Email = "demo@example.com",
-                    EmailNormalized = User.Normalize("demo@example.com"),
-                    DisplayName = "Demo",
-                    Role = UserRole.Demo,
-                    CreatedAtUtc = DateTime.UtcNow,
-                });
-            seed.SaveChanges();
-        }
-
-        var services = new ServiceCollection();
-        services.AddSingleton(serviceOptions);
-        services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
-        var sp = services.BuildServiceProvider();
-        var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-
-        var sender = new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance);
-        var auth = new AuthService(
-            scopeFactory,
-            sender,
-            new TestHostEnvironment("Development"),
-            new MutableOptionsMonitor<AuthOptions>(new AuthOptions
-            {
-                OwnerEmail = seedOwnerEmail ?? "owner@example.com",
-                DemoUserEmail = "demo@example.com",
-                MagicLinkTtlMinutes = 15,
-                SessionLifetimeDays = 30,
-                DemoSessionLimit = demoSessionLimit,
-            }),
-            NullLogger<AuthService>.Instance);
-
-        MusicHoarderDbContext CreateCtx() => new(options);
-        return (auth, CreateCtx);
+            o.OwnerEmail = seedOwnerEmail ?? "owner@example.com";
+            o.DemoUserEmail = "demo@example.com";
+            o.MagicLinkTtlMinutes = 15;
+            o.SessionLifetimeDays = 30;
+            o.DemoSessionLimit = demoSessionLimit;
+        });
+        return (auth, () => new MusicHoarderDbContext(options));
     }
 }

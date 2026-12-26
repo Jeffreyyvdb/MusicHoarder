@@ -2,10 +2,6 @@ using System.Reflection;
 using System.Reflection.Emit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
@@ -391,34 +387,11 @@ public class AuthInvariantTests
 
     private static (IAuthService Auth, Func<MusicHoarderDbContext> Ctx) MakeAuth(int demoSessionLimit)
     {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-        using (var seed = new MusicHoarderDbContext(options))
+        var (auth, options) = TestAuthService.Create(o =>
         {
-            seed.Users.AddRange(
-                new User
-                {
-                    Id = WellKnownUsers.OwnerId, Email = "owner@example.com",
-                    EmailNormalized = User.Normalize("owner@example.com"), DisplayName = "Owner",
-                    Role = UserRole.Admin, CreatedAtUtc = DateTime.UtcNow,
-                },
-                new User
-                {
-                    Id = WellKnownUsers.DemoId, Email = "demo@example.com",
-                    EmailNormalized = User.Normalize("demo@example.com"), DisplayName = "Demo",
-                    Role = UserRole.Demo, CreatedAtUtc = DateTime.UtcNow,
-                });
-            seed.SaveChanges();
-        }
-        var services = new ServiceCollection();
-        services.AddScoped(_ => new MusicHoarderDbContext(options));
-        var auth = new AuthService(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new TestHostEnvironment(),
-            new MutableOptionsMonitor<AuthOptions>(new AuthOptions { SessionLifetimeDays = 30, DemoSessionLimit = demoSessionLimit }),
-            NullLogger<AuthService>.Instance);
+            o.SessionLifetimeDays = 30;
+            o.DemoSessionLimit = demoSessionLimit;
+        });
         return (auth, () => new MusicHoarderDbContext(options));
     }
 }

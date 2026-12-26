@@ -3,8 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Update;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -333,6 +331,41 @@ public class FriendsEndpointsTests
     }
 
     [Fact]
+    public async Task Removed_member_cannot_accept_invite_minted_before_removal()
+    {
+        var (options, auth) = Setup(seedFriend: true);
+        var minted = await auth.CreateOrRotateInviteAsync(TestUsers.OwnerId, "friend@test.local", CancellationToken.None);
+        Assert.NotNull(minted);
+
+        await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
+        {
+            await FriendsEndpoints.RemoveFriend(
+                TestUsers.FriendId, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new NoOpAuthService(), CancellationToken.None);
+        }
+
+        var session = await auth.AcceptInviteAsync(minted!.RawToken, null, null, CancellationToken.None);
+        Assert.Null(session);
+
+        await using var verify = new MusicHoarderDbContext(options);
+        Assert.True((await verify.Users.SingleAsync(u => u.Id == TestUsers.FriendId)).IsDisabled);
+    }
+
+    [Fact]
+    public async Task Invite_minted_after_removal_still_lets_member_back_in()
+    {
+        var (options, auth) = Setup(seedFriend: true);
+        await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
+        {
+            await FriendsEndpoints.RemoveFriend(
+                TestUsers.FriendId, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new NoOpAuthService(), CancellationToken.None);
+        }
+
+        var minted = await auth.CreateOrRotateInviteAsync(TestUsers.OwnerId, "friend@test.local", CancellationToken.None);
+        var session = await auth.AcceptInviteAsync(minted!.RawToken, null, null, CancellationToken.None);
+        Assert.NotNull(session);
+    }
+
+    [Fact]
     public async Task ListFriends_includes_grants()
     {
         var (options, _) = Setup(seedFriend: true);
@@ -369,61 +402,24 @@ public class FriendsEndpointsTests
 
     private static (DbContextOptions<MusicHoarderDbContext> Options, IAuthService Auth) Setup(bool seedFriend = false)
     {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-
-        using (var seed = new MusicHoarderDbContext(options))
-        {
-            seed.Users.AddRange(
+        User[] extra = seedFriend
+            ?
+            [
                 new User
-                {
-                    Id = TestUsers.OwnerId,
-                    Email = "owner@example.com",
-                    EmailNormalized = User.Normalize("owner@example.com"),
-                    DisplayName = "Owner",
-                    Role = UserRole.Admin,
-                    CreatedAtUtc = DateTime.UtcNow,
-                },
-                new User
-                {
-                    Id = TestUsers.DemoId,
-                    Email = "demo@example.com",
-                    EmailNormalized = User.Normalize("demo@example.com"),
-                    DisplayName = "Demo",
-                    Role = UserRole.Demo,
-                    CreatedAtUtc = DateTime.UtcNow,
-                });
-            if (seedFriend)
-            {
-                seed.Users.Add(new User
                 {
                     Id = TestUsers.FriendId,
                     Email = "friend@test.local",
                     EmailNormalized = User.Normalize("friend@test.local"),
                     Role = UserRole.Member,
                     CreatedAtUtc = DateTime.UtcNow,
-                });
-            }
-            seed.SaveChanges();
-        }
-
-        var services = new ServiceCollection();
-        services.AddSingleton(options);
-        services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
-        var sp = services.BuildServiceProvider();
-
-        var auth = new AuthService(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
-            new TestHostEnvironment(),
-            new MutableOptionsMonitor<AuthOptions>(new AuthOptions
-            {
-                OwnerEmail = "owner@example.com",
-                DemoUserEmail = "demo@example.com",
-            }),
-            NullLogger<AuthService>.Instance);
-
+                }
+            ]
+            : [];
+        var (auth, options) = TestAuthService.Create(o =>
+        {
+            o.OwnerEmail = "owner@example.com";
+            o.DemoUserEmail = "demo@example.com";
+        }, extra);
         return (options, auth);
     }
 
