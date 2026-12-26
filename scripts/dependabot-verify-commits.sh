@@ -14,6 +14,8 @@
 #   - If `--expected-head-sha` is supplied, fails if the last commit's SHA does not match.
 #   - Fails if ANY commit on the branch does not have:
 #       * `.author.login == "dependabot[bot]"`
+#       * `.committer.login == "web-flow"` (GitHub itself): the signature vouches for the committer, so
+#         without this anyone who can push could name Dependabot as author and sign with their own key
 #       * `.commit.verification.verified == true`
 #   - Optionally writes the verified first commit's message to `--output-first-commit-message`
 #     for downstream metadata parsing on `workflow_dispatch`.
@@ -142,10 +144,11 @@ invalid_summary="$(
       | .value as $c
       | ($c.sha // "<missing-sha>") as $sha
       | ($c.author.login // "<null>") as $author
+      | ($c.committer.login // "<null>") as $committer
       | ($c.commit.verification.verified == true) as $verified
       | ($c.commit.verification.reason // "<missing>") as $reason
-      | select(($sha == "<missing-sha>") or ($author != "dependabot[bot]") or ($verified | not))
-      | "commit[\($idx)] \($sha): author=\($author), verified=\($verified) (reason=\($reason))"
+      | select(($sha == "<missing-sha>") or ($author != "dependabot[bot]") or ($committer != "web-flow") or ($verified | not))
+      | "commit[\($idx)] \($sha): author=\($author), committer=\($committer), verified=\($verified) (reason=\($reason))"
     ]
     | join("; ")
   ' <<<"$commits_json"
@@ -160,4 +163,4 @@ if [ -n "$FIRST_COMMIT_MSG_FILE" ]; then
   jq -r '.[0].commit.message // ""' <<<"$commits_json" > "$FIRST_COMMIT_MSG_FILE"
 fi
 
-echo "Verified all ${commit_count} commit(s) on PR branch are authored by dependabot[bot] with verified signatures."
+echo "Verified all ${commit_count} commit(s) on PR branch are authored by dependabot[bot] and signed by GitHub."

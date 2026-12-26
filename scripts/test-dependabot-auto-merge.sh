@@ -995,6 +995,7 @@ assert_verify_commits() {
 VERIFIED_COMMIT_1='{
   "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "author": {"login": "dependabot[bot]"},
+  "committer": {"login": "web-flow"},
   "commit": {
     "message": "fix(deps): bump svelte from 5.61.0 to 5.61.1 in /frontend\n\n---\nupdated-dependencies:\n- dependency-name: svelte\n  update-type: version-update:semver-patch\n...",
     "verification": {"verified": true, "reason": "valid"}
@@ -1003,6 +1004,7 @@ VERIFIED_COMMIT_1='{
 VERIFIED_COMMIT_2='{
   "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "author": {"login": "dependabot[bot]"},
+  "committer": {"login": "web-flow"},
   "commit": {
     "message": "fix(deps): rebase svelte",
     "verification": {"verified": true, "reason": "valid"}
@@ -1011,6 +1013,7 @@ VERIFIED_COMMIT_2='{
 HUMAN_SECOND_COMMIT='{
   "sha": "cccccccccccccccccccccccccccccccccccccccc",
   "author": {"login": "Jeffreyyvdb"},
+  "committer": {"login": "web-flow"},
   "commit": {
     "message": "chore: manual tweak",
     "verification": {"verified": true, "reason": "valid"}
@@ -1019,6 +1022,7 @@ HUMAN_SECOND_COMMIT='{
 UNSIGNED_SECOND_COMMIT='{
   "sha": "dddddddddddddddddddddddddddddddddddddddd",
   "author": {"login": "dependabot[bot]"},
+  "committer": {"login": "web-flow"},
   "commit": {
     "message": "fix(deps): unsigned commit",
     "verification": {"verified": false, "reason": "unsigned"}
@@ -1027,8 +1031,18 @@ UNSIGNED_SECOND_COMMIT='{
 NULL_AUTHOR_COMMIT='{
   "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   "author": null,
+  "committer": {"login": "web-flow"},
   "commit": {
     "message": "fix(deps): unlinked author",
+    "verification": {"verified": true, "reason": "valid"}
+  }
+}'
+FORGED_AUTHOR_COMMIT='{
+  "sha": "9999999999999999999999999999999999999999",
+  "author": {"login": "dependabot[bot]"},
+  "committer": {"login": "someone-with-push-access"},
+  "commit": {
+    "message": "fix(deps): dependabot named as author, signed with a personal key",
     "verification": {"verified": true, "reason": "valid"}
   }
 }'
@@ -1045,6 +1059,8 @@ assert_verify_commits "second-commit-unsigned-fails" 1 "verified=false" \
   "[${VERIFIED_COMMIT_1}, ${UNSIGNED_SECOND_COMMIT}]" "dddddddddddddddddddddddddddddddddddddddd"
 assert_verify_commits "null-author-commit-fails" 1 "author=<null>" \
   "[${VERIFIED_COMMIT_1}, ${NULL_AUTHOR_COMMIT}]" "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+assert_verify_commits "forged-author-signed-by-a-person-fails" 1 "committer=someone-with-push-access" \
+  "[${VERIFIED_COMMIT_1}, ${FORGED_AUTHOR_COMMIT}]" "9999999999999999999999999999999999999999"
 assert_verify_commits "empty-commits-fails" 1 "0 commits" "[]"
 assert_verify_commits "head-sha-mismatch-fails" 1 "does not match expected head SHA" \
   "[${VERIFIED_COMMIT_1}]" "ffffffffffffffffffffffffffffffffffffffff"
