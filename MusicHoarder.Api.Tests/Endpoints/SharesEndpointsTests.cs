@@ -445,7 +445,6 @@ public class SharesEndpointsTests
                 IdentityStamp: File.GetLastWriteTimeUtc(videoThumb).Ticks,
                 VideoThumbnailPath: videoThumb,
                 Version: version,
-                ResolvedAtUtc: DateTime.UtcNow,
                 LastStatAtUtc: DateTime.UtcNow));
 
             var resolver = new CountingCoverResolver(null);

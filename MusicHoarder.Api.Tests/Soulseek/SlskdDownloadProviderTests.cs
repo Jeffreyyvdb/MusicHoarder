@@ -306,16 +306,14 @@ public class SlskdDownloadProviderTests : IDisposable
     private DownloadRequest Request(string artist = "Artist", string title = "Song", string? album = "Album") =>
         new(artist, title, album, Isrc: null, DurationMs: 200_000, DestinationDirectory: _destinationDir);
 
-    private static SlskdFile RemoteFile(string filename, long size, int? bitRate, int? length = 200) =>
-        new(filename, size, bitRate, length, Extension: null);
+    private static SlskdFile RemoteFile(string filename, long size, int? bitRate) =>
+        new(filename, size, bitRate, 200, Extension: null);
 
     private static SlskdSearchResponse Response(
         string username,
         SlskdFile file,
-        bool hasFreeSlot = true,
-        int queueLength = 0,
         long uploadSpeed = 100) =>
-        new(username, hasFreeSlot, queueLength, uploadSpeed, [file]);
+        new(username, true, 0, uploadSpeed, [file]);
 
     private void WriteCompletedFile(string remotePath, long size)
     {

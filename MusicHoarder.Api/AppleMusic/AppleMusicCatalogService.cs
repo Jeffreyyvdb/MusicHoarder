@@ -327,6 +327,6 @@ public sealed class AppleMusicCatalogService(
         if (track.TryGetProperty("releaseDate", out var rd) && rd.ValueKind == JsonValueKind.String)
             releaseYear = ReleaseDateParser.ParseYear(rd.GetString());
 
-        return new AppleMusicCatalogTrack(id, title, artist, albumName, releaseYear, trackNumber, durationMs, null);
+        return new AppleMusicCatalogTrack(id, title, artist, albumName, releaseYear, trackNumber, durationMs);
     }
 }

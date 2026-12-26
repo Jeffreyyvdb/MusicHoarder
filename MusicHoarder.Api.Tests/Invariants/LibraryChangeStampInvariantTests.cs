@@ -310,14 +310,11 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         }
         else if (underlying == typeof(long)) values.Add(current is long l ? l + 1 : 1L);
         else if (underlying == typeof(double)) values.Add(current is double d ? d + 0.5 : 0.5);
-        else if (underlying == typeof(float)) values.Add(current is float f ? f + 0.5f : 0.5f);
-        else if (underlying == typeof(decimal)) values.Add(current is decimal m ? m + 1 : 1m);
         else if (underlying == typeof(DateTime)) values.Add(current is DateTime t ? t.AddDays(1) : new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc));
         else if (underlying == typeof(string))
             values.AddRange([current is string s ? s + "x" : "x", current is string s2 ? s2.ToUpperInvariant() : "X", ""]);
         else if (underlying == typeof(string[]))
             values.AddRange([current is string[] a ? [.. a, "x"] : new[] { "x" }, Array.Empty<string>()]);
-        else if (underlying == typeof(DateOnly)) values.Add(current is DateOnly o ? o.AddDays(1) : new DateOnly(2026, 5, 1));
         return values.Where(v => !Equals(v, current)).Distinct();
     }
 

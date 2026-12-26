@@ -70,11 +70,10 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
 
     public List<DeezerAlbumCandidate> AlbumSearchResults { get; } = [];
 
-    /// <summary>Thrown by the artist, album, top-track and release reads when set, as a transport failure would.</summary>
+    /// <summary>Thrown by the artist, album and top-track reads when set, as a transport failure would.</summary>
     public Exception? ArtistSearchFailure { get; set; }
     public Exception? AlbumSearchFailure { get; set; }
     public Exception? TopTracksFailure { get; set; }
-    public Exception? ReleasesFailure { get; set; }
     public Exception? AlbumFailure { get; set; }
     public Exception? ArtistFailure { get; set; }
 
@@ -108,10 +107,8 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     }
 
     public Task<IReadOnlyList<DeezerArtistRelease>?> GetArtistReleasesAsync(string artistId, CancellationToken ct = default) =>
-        ReleasesFailure is { } failure
-            ? Task.FromException<IReadOnlyList<DeezerArtistRelease>?>(failure)
-            : Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>(
-                ArtistReleases.TryGetValue(artistId, out var releases) ? releases : []);
+        Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>(
+            ArtistReleases.TryGetValue(artistId, out var releases) ? releases : []);
 
     public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default) =>
         Task.FromResult<string?>(null);

@@ -15,17 +15,15 @@ internal static class TestChat
     public static ChatService Service(
         MusicHoarderDbContext db,
         ChatHub? hub = null,
-        RecordingNotificationQueue? queue = null,
-        ILinkPreviewService? previews = null,
-        TimeProvider? time = null) =>
+        RecordingNotificationQueue? queue = null) =>
         new(
             db,
             hub ?? new ChatHub(),
             queue ?? new RecordingNotificationQueue(),
-            previews ?? new StubLinkPreviews(),
+            new StubLinkPreviews(),
             new ChatSendLimiter(),
             Microsoft.Extensions.Options.Options.Create(new FrontendOptions { PublicBaseUrl = PublicBaseUrl }),
-            time ?? TimeProvider.System);
+            TimeProvider.System);
 
     /// <summary>A direct conversation between the owner and <paramref name="peer"/>.</summary>
     public static ChatConversation Conversation(Guid id, Guid peer, DateTime createdAt, DateTime? lastMessageAt = null) => new()

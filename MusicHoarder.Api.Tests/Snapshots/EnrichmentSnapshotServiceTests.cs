@@ -141,7 +141,7 @@ public class EnrichmentSnapshotServiceTests
     public async Task Capture_PrunesToRetentionCap()
     {
         var db = NewContext();
-        // 55 pre-existing snapshots, oldest first; distinct metrics so the new one won't de-dup.
+        // 55 pre-existing snapshots, oldest first; distinct config hashes, so the new one adds a point.
         var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         for (var i = 0; i < 55; i++)
         {
@@ -152,7 +152,6 @@ public class EnrichmentSnapshotServiceTests
                 Trigger = SnapshotTrigger.PipelineRun,
                 ConfigJson = "{}",
                 ConfigHash = $"hash-{i}",
-                MatchedCount = 999,
             });
         }
         AddSong(db, EnrichmentStatus.Matched, confidence: 0.9);
@@ -162,7 +161,7 @@ public class EnrichmentSnapshotServiceTests
 
         Assert.NotNull(snap);
         Assert.Equal(50, await db.EnrichmentSnapshots.CountAsync()); // capped
-        // The freshly-captured one (real metrics) survives; the oldest manual ones were pruned.
+        // The freshly-captured one survives; the oldest were pruned.
         Assert.True(await db.EnrichmentSnapshots.AnyAsync(e => e.Id == snap!.Id));
         Assert.False(await db.EnrichmentSnapshots.AnyAsync(e => e.ConfigHash == "hash-0"));
     }
@@ -180,7 +179,7 @@ public class EnrichmentSnapshotServiceTests
 
     internal static SongMetadata AddSong(
         MusicHoarderDbContext db, EnrichmentStatus status, double? confidence = null,
-        string? matchedBy = null, bool isDuplicate = false)
+        string? matchedBy = null)
     {
         var n = Interlocked.Increment(ref _seq);
         var song = new SongMetadata
@@ -197,7 +196,6 @@ public class EnrichmentSnapshotServiceTests
             EnrichmentStatus = status,
             MatchConfidence = confidence,
             MatchedBy = matchedBy,
-            IsDuplicate = isDuplicate,
         };
         db.Songs.Add(song);
         return song;

@@ -169,9 +169,8 @@ public class WishlistSyncBackgroundService(
                         if (source is null)
                             return;
 
-                        var isLibraryOwner = LibraryOwner.Owns(item.OwnerId);
-                        Func<int, CancellationToken, Task>? onBatchPersisted = isLibraryOwner
-                            ? (batchAdded, batchCt) => MaybeKickDownloadOnceAsync(batchAdded, batchCt)
+                        Func<int, CancellationToken, Task>? onBatchPersisted = LibraryOwner.Owns(item.OwnerId)
+                            ? MaybeKickDownloadOnceAsync
                             : null;
 
                         WishlistSyncResult result;
@@ -186,8 +185,6 @@ public class WishlistSyncBackgroundService(
                             throw new SpotifyRateLimitException(ex.Message);
                         }
                         Interlocked.Add(ref added, result.Added);
-                        if (isLibraryOwner && result.Added > 0)
-                            await MaybeKickDownloadOnceAsync(result.Added, itemCt);
                     }
                     catch (SpotifyRateLimitException ex)
                     {

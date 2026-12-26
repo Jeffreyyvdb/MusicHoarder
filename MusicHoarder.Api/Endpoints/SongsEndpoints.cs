@@ -1880,7 +1880,6 @@ public static class SongsEndpoints
                 IdentityStamp: identityStamp,
                 VideoThumbnailPath: videoThumbnail,
                 Version: version ?? CoverVersionStamp.ForMedia(song),
-                ResolvedAtUtc: DateTime.UtcNow,
                 LastStatAtUtc: DateTime.UtcNow));
         }
 

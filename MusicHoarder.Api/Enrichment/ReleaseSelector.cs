@@ -22,7 +22,7 @@ namespace MusicHoarder.Api.Enrichment;
 public static class ReleaseSelector
 {
     /// <summary>Fuzzy ratio (0–100) above which two album titles are treated as the same release.</summary>
-    public const double DefaultAlbumIdentityThreshold = 85.0;
+    private const double DefaultAlbumIdentityThreshold = 85.0;
 
     public sealed record Selection(
         string? Album,
@@ -48,8 +48,7 @@ public static class ReleaseSelector
         IReadOnlyList<EnrichmentProviderResult> cluster,
         string? embeddedAlbum,
         int? embeddedYear,
-        bool preferOriginalRelease,
-        double albumIdentityThreshold = DefaultAlbumIdentityThreshold)
+        bool preferOriginalRelease)
     {
         // Only candidates that name an album can vote on a release.
         var withAlbum = cluster.Where(c => !string.IsNullOrWhiteSpace(c.Album)).ToList();
@@ -64,7 +63,7 @@ public static class ReleaseSelector
             var placed = false;
             foreach (var g in groups)
             {
-                if (FuzzyTextMatch.Ratio(g[0].Album, c.Album) is double r && r >= albumIdentityThreshold)
+                if (FuzzyTextMatch.Ratio(g[0].Album, c.Album) is double r && r >= DefaultAlbumIdentityThreshold)
                 {
                     g.Add(c);
                     placed = true;
@@ -82,7 +81,7 @@ public static class ReleaseSelector
             .OrderByDescending(DistinctProviders)
             .ThenByDescending(g => preferOriginalRelease && IsCompilationGroup(g) ? 0 : 1)
             .ThenBy(g => preferOriginalRelease ? EarliestYear(g) ?? int.MaxValue : 0)
-            .ThenByDescending(g => MatchesEmbedded(g, embeddedAlbum, albumIdentityThreshold) ? 1 : 0)
+            .ThenByDescending(g => MatchesEmbedded(g, embeddedAlbum) ? 1 : 0)
             .ThenByDescending(g => g.Sum(c => c.MatchConfidence))
             .First();
 
@@ -92,10 +91,7 @@ public static class ReleaseSelector
         // Album: every member of the winning group agrees (that's how the group formed), so the album
         // is corroborated when ≥2 providers backed it. Keep the curated edition string when the file's
         // tag is one of those editions, so "(Expanded Edition)" isn't dropped for a barer title.
-        string? album = !string.IsNullOrWhiteSpace(embeddedAlbum)
-            && best.Any(c => FuzzyTextMatch.Ratio(embeddedAlbum, c.Album) is double r && r >= albumIdentityThreshold)
-                ? embeddedAlbum
-                : MostVotedString(best, c => c.Album);
+        string? album = MatchesEmbedded(best, embeddedAlbum) ? embeddedAlbum : MostVotedString(best, c => c.Album);
         if (groupProviders >= 2)
             corroborated.Add("Album");
 
@@ -141,9 +137,9 @@ public static class ReleaseSelector
         return years.Count == 0 ? null : years.Min();
     }
 
-    private static bool MatchesEmbedded(List<EnrichmentProviderResult> group, string? embeddedAlbum, double threshold)
+    private static bool MatchesEmbedded(List<EnrichmentProviderResult> group, string? embeddedAlbum)
         => !string.IsNullOrWhiteSpace(embeddedAlbum)
-            && group.Any(c => FuzzyTextMatch.Ratio(embeddedAlbum, c.Album) is double r && r >= threshold);
+            && group.Any(c => FuzzyTextMatch.Ratio(embeddedAlbum, c.Album) is double r && r >= DefaultAlbumIdentityThreshold);
 
     private static string? MostVotedString(List<EnrichmentProviderResult> group, Func<EnrichmentProviderResult, string?> select)
         => MostVotedString(group, select, out _);

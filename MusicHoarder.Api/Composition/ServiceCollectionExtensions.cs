@@ -851,8 +851,6 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient(ApnsSender.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
-            client.DefaultRequestVersion = System.Net.HttpVersion.Version20;
-            client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         });
         services.AddSingleton<PushTestLimiter>();
         services.AddScoped<IPushDispatcher, PushDispatcher>();

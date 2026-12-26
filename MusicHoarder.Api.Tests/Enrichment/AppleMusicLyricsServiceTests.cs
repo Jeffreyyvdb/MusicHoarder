@@ -56,7 +56,7 @@ public class AppleMusicLyricsServiceTests
 
     private static AppleMusicCatalogTrack Hit(
         string id = "555", string title = "Invented Song", string artist = "Invented Artist", int durationMs = 200_000) =>
-        new(id, title, artist, "Invented Album", 2020, 1, durationMs, null);
+        new(id, title, artist, "Invented Album", 2020, 1, durationMs);
 
     private static AppleMusicLyricsService Create(Handler handler, StubCatalog catalog, TimeProvider? clock = null) => new(
         new HttpClient(handler) { BaseAddress = new Uri("https://lyrics.example.test/") },

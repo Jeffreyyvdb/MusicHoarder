@@ -20,7 +20,6 @@ public sealed record CoverResolutionEntry(
     long IdentityStamp,
     string? VideoThumbnailPath,
     string Version,
-    DateTime ResolvedAtUtc,
     DateTime LastStatAtUtc);
 
 public interface ICoverResolutionCache

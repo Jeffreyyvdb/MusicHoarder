@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
@@ -139,7 +138,7 @@ public class DeezerEnrichmentProviderTests
 
         var result = await provider.TryEnrichAsync(song);
 
-        var matched = Assert.IsType<ProviderMatched>(result);
+        Assert.IsType<ProviderMatched>(result);
         Assert.Equal(1, catalog.SearchCalls);
         Assert.NotNull(seenQuery);
         Assert.Contains("Lucid Dreams", seenQuery);
@@ -247,10 +246,9 @@ public class DeezerEnrichmentProviderTests
         Assert.Equal(TimeSpan.FromSeconds(30), rateLimited.RetryAfter);
     }
 
-    private static DeezerEnrichmentProvider CreateProvider(
-        IDeezerCatalogService catalog, IOptions<MusicEnricherOptions>? opts = null)
+    private static DeezerEnrichmentProvider CreateProvider(IDeezerCatalogService catalog)
     {
-        opts ??= Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
+        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
         return new DeezerEnrichmentProvider(catalog, opts, NullLogger<DeezerEnrichmentProvider>.Instance);
     }
 

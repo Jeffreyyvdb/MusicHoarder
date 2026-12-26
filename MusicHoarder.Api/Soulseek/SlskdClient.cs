@@ -106,8 +106,7 @@ public sealed class SlskdClient(
     {
         var body = JsonSerializer.Serialize(new[] { new { filename, size } }, JsonOpts);
         var json = await SendAsync(
-            HttpMethod.Post, $"/api/v0/transfers/downloads/{Uri.EscapeDataString(username)}", body, ct,
-            treatBodyAsOptional: true);
+            HttpMethod.Post, $"/api/v0/transfers/downloads/{Uri.EscapeDataString(username)}", body, ct);
         return json is not null;
     }
 
@@ -135,7 +134,7 @@ public sealed class SlskdClient(
         await SendAsync(
             HttpMethod.Delete,
             $"/api/v0/transfers/downloads/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(transferId)}?remove={(remove ? "true" : "false")}",
-            null, ct, treatBodyAsOptional: true);
+            null, ct);
     }
 
     public async Task<SlskdApplicationState?> GetApplicationStateAsync(CancellationToken ct)
@@ -165,12 +164,11 @@ public sealed class SlskdClient(
     /// <summary>
     /// One request against the configured base URL. Returns the response body, or null when the
     /// integration is unconfigured, the request failed, or slskd answered non-2xx.
-    /// <paramref name="treatBodyAsOptional"/> makes an empty 2xx body count as success ("").
     /// <paramref name="throwOnFailure"/> throws instead of returning null, for a search: "slskd is down"
     /// must not read as "nobody shares this song".
     /// </summary>
     private async Task<string?> SendAsync(
-        HttpMethod method, string path, string? jsonBody, CancellationToken ct, bool treatBodyAsOptional = false,
+        HttpMethod method, string path, string? jsonBody, CancellationToken ct,
         bool throwOnFailure = false)
     {
         var opts = options.CurrentValue;
@@ -195,7 +193,7 @@ public sealed class SlskdClient(
                     throw new HttpRequestException($"slskd answered HTTP {(int)response.StatusCode}", null, response.StatusCode);
                 return null;
             }
-            return string.IsNullOrEmpty(body) && treatBodyAsOptional ? "" : body;
+            return body;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

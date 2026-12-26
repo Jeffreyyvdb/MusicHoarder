@@ -580,14 +580,11 @@ public class PipelinePurgeServiceTests
         return song;
     }
 
-    private static MusicHoarderDbContext CreateDbContext(
-        MusicHoarder.Api.Auth.ICurrentUserAccessor? currentUser = null)
+    private static MusicHoarderDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
-        return currentUser is null
-            ? new MusicHoarderDbContext(options)
-            : new MusicHoarderDbContext(options, currentUser);
+        return new MusicHoarderDbContext(options);
     }
 }
