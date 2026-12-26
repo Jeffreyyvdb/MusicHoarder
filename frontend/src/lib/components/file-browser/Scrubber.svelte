@@ -1,17 +1,20 @@
 <script lang="ts">
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
-  import { playerStore } from '#lib/stores/player.svelte.ts';
   import { isPlaybackBusy } from '#lib/playback-status.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
-  import { cn, mediaFocusRingClass } from '#lib/utils.ts';
-  import { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
+  import type { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
 
   type Props = {
     /** Whether this is the currently-loaded track. When false, the fill locks at 0%. */
     isActive: boolean;
-    /** Optional standalone playback bridge (used by lazy video controls on `/share/[token]`). */
-    playback?: SharePlaybackBridge;
+    /**
+     * The player to show and seek. Passed in, not imported, so `/share/[token]` can use the scrubber
+     * without loading `playerStore`.
+     */
+    player: Pick<SharePlaybackBridge, 'currentTime' | 'duration' | 'playbackStatus' | 'seek'>;
+    /** The app's glass thumb, passed in for the same reason. */
+    glass?: typeof glassSeek;
     /** Optional fixed duration (seconds) override when no audio is loaded. */
     fallbackDuration?: number;
     /**
@@ -36,13 +39,13 @@
 
   const {
     isActive,
-    playback,
+    player,
+    glass,
     fallbackDuration = 0,
     onSeek,
     onscrub,
     onScrubLeave
   }: Props = $props();
-  const player = $derived(playback ?? playerStore);
 
   // Drives the thumb + thickened track on a touch drag, which produces no `:hover` at all
   // (Tailwind gates `hover:` behind `@media (hover: hover)`).
@@ -148,11 +151,11 @@
   aria-label="Track progress"
   aria-disabled={!canSeek || undefined}
   data-dragging={dragging || undefined}
-  class={cn(
+  class={[
     "group/seek relative z-10 flex h-4 w-full touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-top-5 after:-bottom-2 after:content-['']",
-    mediaFocusRingClass,
+    'focus-visible:outline-ring focus-visible:ring-background focus-visible:ring-2 focus-visible:outline-2 focus-visible:outline-offset-2',
     canSeek ? 'cursor-pointer' : 'cursor-default'
-  )}
+  ]}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
@@ -165,13 +168,13 @@
     }
   }}
   onkeydown={onKeyDown}
-  {@attach glassSeek(() => progress)}
+  {@attach glass?.(() => progress)}
 >
   <div
-    class={cn(
-      'bg-slider-track relative h-1 w-full overflow-hidden rounded-full transition-[height] duration-150 ease-out group-focus-visible/seek:h-2 motion-reduce:transition-none forced-colors:border forced-colors:border-[CanvasText] pointer-fine:group-hover/seek:h-2',
-      dragging && 'h-2'
-    )}
+    class={[
+      'bg-slider-track relative w-full overflow-hidden rounded-full transition-[height] duration-150 ease-out group-focus-visible/seek:h-2 motion-reduce:transition-none forced-colors:border forced-colors:border-[CanvasText] pointer-fine:group-hover/seek:h-2',
+      dragging ? 'h-2' : 'h-1'
+    ]}
   >
     <div
       class="bg-foreground absolute inset-0 origin-left rounded-full"
@@ -186,10 +189,10 @@
   </div>
   <div
     aria-hidden="true"
-    class={cn(
+    class={[
       'border-ring pointer-events-none absolute size-2.5 -translate-x-1/2 rounded-full border bg-white shadow-[0_1px_4px_rgb(0_0_0/0.35)] transition-transform duration-150 group-focus-visible/seek:scale-125 motion-reduce:transition-none pointer-fine:group-hover/seek:scale-125',
       dragging && 'scale-125'
-    )}
+    ]}
     style="left: {progress * 100}%"
   ></div>
 </div>

@@ -10,6 +10,7 @@
   import VolumeControl from '#lib/components/file-browser/now-playing/VolumeControl.svelte';
   import Scrubber from '#lib/components/file-browser/Scrubber.svelte';
   import { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
+  import { playerStore } from '#lib/stores/player.svelte.ts';
 
   let wifi = $state(true);
   let small = $state(false);
@@ -52,7 +53,13 @@
   <section class="mt-8 flex max-w-md flex-col gap-6" data-probe="sliders">
     <div data-probe="volume"><VolumeControl /></div>
     <div data-probe="scrubber">
-      <Scrubber isActive={false} fallbackDuration={200} onSeek={(s) => (seeked = s)} />
+      <Scrubber
+        player={playerStore}
+        glass={glassSeek}
+        isActive={false}
+        fallbackDuration={200}
+        onSeek={(s) => (seeked = s)}
+      />
     </div>
     <p>seeked: <span data-probe="seeked">{seeked}</span></p>
     <Progress value={40} data-probe="progress" aria-label="Import progress" />
