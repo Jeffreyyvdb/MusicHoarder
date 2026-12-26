@@ -7,15 +7,6 @@ vi.mock('$app/state', () => ({
   }
 }));
 
-vi.mock('svelte-sonner', () => ({
-  toast: Object.assign(vi.fn(), {
-    error: vi.fn(),
-    success: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn()
-  })
-}));
-
 import ScrobblingCard from '#lib/components/settings/ScrobblingCard.svelte';
 import { createSettingsState } from '#lib/components/settings/settings-state.svelte.ts';
 import type { ScrobblingStatusResponse } from '#lib/api-client.ts';

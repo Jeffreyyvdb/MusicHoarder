@@ -52,15 +52,7 @@ describe('playbackSettingsStore', () => {
     expect(stored).not.toBeNull();
 
     playbackSettingsStore.setEnabled(false);
-    storage.setItem(
-      'musichoarder.playback.normalization.v1',
-      JSON.stringify({
-        enabled: true,
-        mode: 'album',
-        preventClipping: false,
-        untaggedPreampDb: -6.5
-      })
-    );
+    storage.setItem('musichoarder.playback.normalization.v1', stored!);
     playbackSettingsStore.reloadFromStorage(storage);
 
     expect(playbackSettingsStore.current).toEqual({
@@ -122,10 +114,7 @@ describe('playbackSettingsStore', () => {
 
     playbackSettingsStore.setCrossfadeSeconds(0);
     playbackSettingsStore.setPreserveAlbumGapless(true);
-    storage.setItem(
-      'musichoarder.playback.transitions.v1',
-      JSON.stringify({ crossfadeSeconds: 5, preserveAlbumGapless: false })
-    );
+    storage.setItem('musichoarder.playback.transitions.v1', stored!);
     playbackSettingsStore.reloadFromStorage(storage);
 
     expect(playbackSettingsStore.transitions).toEqual({

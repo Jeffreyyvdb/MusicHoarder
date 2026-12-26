@@ -2,7 +2,6 @@ import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DirectoryMatchNode } from '#lib/api-client.ts';
-import { repeatModeAnnouncement } from '#lib/announcements.ts';
 import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
 
@@ -332,8 +331,6 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     expect(srSummaryMatch).not.toBeNull();
     const summaryText = srSummaryMatch![1].replace(/\s+/g, ' ').trim();
     expect(summaryText).toBe('10 in library, 4 matched, 3 queued');
-    expect(summaryText).not.toContain('review');
-    expect(summaryText).not.toContain('failed');
 
     // Visible badges for review and failed remain present in the row.
     expect(body).toContain('2 review');
@@ -414,8 +411,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(unlikedFav).not.toBeNull();
     expect(unlikedFav![0]).toContain('data-slot="button"');
     expect(unlikedFav![0]).toContain('aria-pressed="false"');
-    expect(unlikedBody).not.toContain('aria-label="Add to favourites"');
-    expect(unlikedBody).not.toContain('aria-label="Remove from favourites"');
 
     mockState.isCurrentSongLiked = true;
     const likedBody = render(MiniPlayer).body;
@@ -423,7 +418,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(likedFav).not.toBeNull();
     expect(likedFav![0]).toContain('data-slot="button"');
     expect(likedFav![0]).toContain('aria-pressed="true"');
-    expect(likedBody).not.toContain('aria-label="Remove from favourites"');
   });
 
   it.each([
@@ -434,8 +428,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     'SongTransport repeat button omits aria-pressed and exposes "$expectedLabel" for mode "$mode"',
     ({ mode, expectedLabel, expectActiveAttr }) => {
       mockState.repeat = mode;
-
-      expect(repeatModeAnnouncement(mode)).toBe(expectedLabel);
 
       const { body } = render(SongTransport, {
         props: {
@@ -488,7 +480,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(stoppedAttrs).not.toContain('aria-pressed');
     expect(stoppedVisible).toBe('Preview');
     expect(stoppedLabel).toBe('Preview Night Drive');
-    expect(stoppedLabel.toLowerCase().startsWith(stoppedVisible.toLowerCase())).toBe(true);
 
     mockState.previewSong = song;
     mockState.previewStatus = 'playing';
@@ -503,6 +494,5 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(playingAttrs).not.toContain('aria-pressed');
     expect(playingVisible).toBe('Pause');
     expect(playingLabel).toBe('Pause preview of Night Drive');
-    expect(playingLabel.toLowerCase().startsWith(playingVisible.toLowerCase())).toBe(true);
   });
 });

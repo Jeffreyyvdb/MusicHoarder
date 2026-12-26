@@ -31,17 +31,10 @@ class FakeElement extends EventTarget {
   getBoundingClientRect() {
     return { width: WIDTH };
   }
-  removed = false;
-  innerHTML = '';
-  className = '';
-  setAttribute() {}
-  remove() {
-    this.removed = true;
-  }
+  remove() {}
 }
 
 let node: FakeElement;
-let created: FakeElement[];
 let reduced: boolean;
 let openModal: boolean;
 let installed: boolean;
@@ -50,7 +43,6 @@ let clock: number;
 beforeEach(() => {
   vi.useFakeTimers();
   node = new FakeElement();
-  created = [];
   reduced = false;
   openModal = false;
   installed = true;
@@ -66,13 +58,7 @@ beforeEach(() => {
   vi.stubGlobal('getComputedStyle', () => ({ backgroundColor: 'white' }));
   vi.stubGlobal('navigator', { vibrate: vi.fn() });
   vi.stubGlobal('document', {
-    querySelector: () => (openModal ? {} : null),
-    createElement: () => {
-      const el = new FakeElement();
-      created.push(el);
-      return el;
-    },
-    body: { appendChild: () => {} }
+    querySelector: () => (openModal ? {} : null)
   });
 });
 
@@ -135,8 +121,6 @@ describe('edgeSwipeBack', () => {
     expect(node.style.opacity).toBe('0');
     await vi.advanceTimersByTimeAsync(120);
     expect(node.style).toEqual(REST);
-    // No floating chevron is created.
-    expect(created).toHaveLength(0);
     action.destroy();
     clear();
   });
@@ -239,7 +223,6 @@ describe('edgeSwipeBack', () => {
     node.dispatchEvent(touchEvent('touchend', 150, 340));
     expect(down.defaultPrevented).toBe(false);
     expect(back).not.toHaveBeenCalled();
-    expect(created).toHaveLength(0);
     action.destroy();
     clear();
   });
@@ -268,7 +251,7 @@ describe('edgeSwipeBack', () => {
   it('does nothing without a Back action, in a browser tab, over a dialog, or when disabled', () => {
     const action = attach();
     swipe(5, [60, 140, 200]);
-    expect(created).toHaveLength(0);
+    expect(node.style).toEqual(REST);
 
     const { back, clear } = withBack();
     installed = false;

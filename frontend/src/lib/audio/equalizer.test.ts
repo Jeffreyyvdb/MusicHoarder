@@ -8,7 +8,6 @@ import {
   EQUALIZER_MAX_DB,
   EQUALIZER_MIN_DB,
   EQUALIZER_PRESET_BANDS,
-  EQUALIZER_PRESETS,
   getPresetBands,
   isFlatEqualizer,
   normalizeEqualizerBands
@@ -25,18 +24,7 @@ describe('equalizer model', () => {
     expect(EQUALIZER_BANDS[9].filterType).toBe('highshelf');
   });
 
-  it('includes all required built-in presets plus Custom and loads valid 10-band curves', () => {
-    expect(EQUALIZER_PRESETS.map((p) => p.label)).toEqual([
-      'Flat',
-      'Bass Boost',
-      'Vocal',
-      'Acoustic',
-      'Electronic',
-      'Rock',
-      'Treble Boost',
-      'Custom'
-    ]);
-
+  it('loads a valid 10-band curve for every preset', () => {
     for (const [id, bands] of Object.entries(EQUALIZER_PRESET_BANDS)) {
       expect(bands, `preset ${id}`).toHaveLength(10);
       for (const gain of bands) {

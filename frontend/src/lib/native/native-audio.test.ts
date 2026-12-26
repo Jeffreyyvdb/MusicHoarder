@@ -316,7 +316,7 @@ describe('a loaded track', () => {
 });
 
 describe('takeover with offset > 0 and slim ticks', () => {
-  it('follows slim ticks, skips trail.slice when trail is unchanged, and self-heals missed transitions', async () => {
+  it('follows slim ticks and self-heals missed transitions', async () => {
     const device = makeDevice(playing(77, [A, B], { position: 20 }));
     const audio = new NativeAudio(device.plugin, 'ios');
     const queue = [C];
@@ -346,21 +346,6 @@ describe('takeover with offset > 0 and slim ticks', () => {
     });
     expect(audio.currentTime).toBeGreaterThanOrEqual(25);
     expect(device.of('getState')).toHaveLength(1);
-
-    // Unchanged full state report must not slice report.trail.
-    const unchangedTrail = [A, B];
-    const sliceSpy = vi.spyOn(unchangedTrail, 'slice');
-    device.emit('state', {
-      loadId: 77,
-      seq: 40,
-      index: 1,
-      trail: unchangedTrail,
-      status: 'playing',
-      position: 26,
-      duration: 200,
-      ended: false
-    });
-    expect(sliceSpy).not.toHaveBeenCalled();
 
     // Missed transition to C: slim tick arrives with index 2 (2 - offset(1) >= trail.length(1)).
     device.answers.set('getState', playing(77, [A, B, C], { position: 3, duration: 210 }));

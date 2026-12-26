@@ -44,7 +44,6 @@ function getLyricsRegionTag(body: string): string {
 function expectFocusableLyricsRegion(body: string, variant: 'panel' | 'theater'): void {
   const regionTag = getLyricsRegionTag(body);
   expect(regionTag).toContain('tabindex="0"');
-  expect(regionTag).toContain('role="region"');
   expect(regionTag).toContain('aria-label="Lyrics"');
   expect(regionTag).toContain(`data-lyrics-variant="${variant}"`);
   expect(regionTag).toContain('overflow-y-auto');

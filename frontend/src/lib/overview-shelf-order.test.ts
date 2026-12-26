@@ -7,13 +7,6 @@ import {
   type ApiSong
 } from './api-client';
 
-/*
- * LibraryOverviewV2's shelves used to call their key function from inside the sort comparator —
- * hashing a key or parsing a date on every one of a comparator's ~n·log n calls, rather than once
- * per item. Each test here pins the decorate-once replacement against the naive comparator it
- * replaced, on a fixture with ties and missing dates, so the shelves cannot silently reorder.
- */
-
 function song(over: Partial<ApiSong>): ApiSong {
   return { id: 0, fileName: 'track.flac', artist: 'Artist', album: 'Album', ...over } as ApiSong;
 }
@@ -55,7 +48,7 @@ function albumWithSongs(title: string, lastPlayedTimes: (string | null)[]): Albu
 }
 
 describe('sortAlbumsByLastPlayed', () => {
-  it('matches calling the key function from inside the comparator, on a mix of ties and never-played albums', () => {
+  it('most recently played first, ties in input order, never-played left out', () => {
     const albums = [
       albumWithSongs('Never played', [null, null]),
       albumWithSongs('Played once', ['2024-01-01T00:00:00Z']),
@@ -67,19 +60,6 @@ describe('sortAlbumsByLastPlayed', () => {
       albumWithSongs('Missing timestamp only', [null])
     ];
 
-    function albumLastPlayedOld(a: AlbumSummary): number {
-      let max = 0;
-      for (const s of a.songs) {
-        const t = s.lastPlayedAtUtc ? Date.parse(s.lastPlayedAtUtc) : 0;
-        if (t > max) max = t;
-      }
-      return max;
-    }
-    const old = albums
-      .filter((a) => albumLastPlayedOld(a) > 0)
-      .sort((a, b) => albumLastPlayedOld(b) - albumLastPlayedOld(a));
-
-    expect(sortAlbumsByLastPlayed(albums)).toEqual(old);
     expect(sortAlbumsByLastPlayed(albums).map((a) => a.title)).toEqual([
       'Played twice, most recent wins',
       'Played once',

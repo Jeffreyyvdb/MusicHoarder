@@ -34,15 +34,6 @@ vi.mock('#lib/analytics/tracking-choice.svelte.ts', () => ({
   }
 }));
 
-vi.mock('svelte-sonner', () => ({
-  toast: Object.assign(vi.fn(), {
-    error: vi.fn(),
-    success: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn()
-  })
-}));
-
 import PreferencesSection from '#lib/components/settings/PreferencesSection.svelte';
 import { createSettingsState } from '#lib/components/settings/settings-state.svelte.ts';
 

@@ -235,6 +235,9 @@ describe('Settings forms ARIA wiring', () => {
     expect(adminBody).toContain('Configure in Sources');
     expect(adminBody).toContain('href="/settings?tab=instance&amp;group=navidrome"');
     expect(adminBody).toContain('Configure in Keys and integrations · Navidrome');
+    const labels = adminBody.match(/<label\b[\s\S]*?<\/label>/g) ?? [];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) expect(label).not.toMatch(/<a\b/);
 
     const nonAdminBody = html(ProviderModulesPanel, {
       categories,

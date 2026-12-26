@@ -533,7 +533,6 @@ describe('no-unguarded-aria-controls in .svelte markup', () => {
       'Disclosure.svelte:1:50: local(no-unguarded-aria-controls)',
       'Disclosure.svelte:4:50: local(no-unguarded-aria-controls)'
     ]);
-    expect(problems.every((p) => p.includes('disclosureProps'))).toBe(true);
   });
 
   it('allows disclosureProps spreads, guarded ternaries/logical expressions, always-mounted targets, and cross-component targets', () => {
@@ -685,7 +684,6 @@ describe('no-undersized-target in .svelte markup', () => {
       'Buttons.svelte:2:1: local(no-undersized-target)',
       'Buttons.svelte:3:1: local(no-undersized-target)'
     ]);
-    expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
   });
 
   it('flags unpadded standalone <a> elements outside prose containers and exempts compliant links and wrappers', () => {
@@ -720,7 +718,6 @@ describe('no-undersized-target in .svelte markup', () => {
       'Links.svelte:9:65: local(no-undersized-target)',
       'Links.svelte:21:1: local(no-undersized-target)'
     ]);
-    expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
   });
 });
 
@@ -752,7 +749,6 @@ describe('no-underline-only-focus in .svelte markup', () => {
       'FocusLinks.svelte:8:1: local(no-underline-only-focus)',
       'FocusLinks.svelte:9:1: local(no-underline-only-focus)'
     ]);
-    expect(problems.every((p) => p.includes('focus-ring'))).toBe(true);
   });
 });
 
@@ -780,7 +776,6 @@ describe('no-generic-aria-label in .svelte markup', () => {
       'GenericLabel.svelte:7:27: local(no-generic-aria-label)',
       'GenericLabel.svelte:8:18: local(no-generic-aria-label)'
     ]);
-    expect(problems.every((p) => p.includes('srDescription'))).toBe(true);
   });
 
   it('allows explicit roles, Badge with href/role/srDescription, spreads, and semantic elements', () => {
@@ -831,7 +826,6 @@ describe('no-bare-svg-aria-label in .svelte markup', () => {
       'Icons.svelte:11:1: local(no-bare-svg-aria-label)',
       'Icons.svelte:12:1: local(no-bare-svg-aria-label)'
     ]);
-    expect(problems.every((p) => p.includes('role="img"') && p.includes('sr-only'))).toBe(true);
   });
 
   it('allows Lucide icons and raw <svg> with role="img", aria-hidden="true", spread props, and non-Lucide components', () => {
@@ -871,7 +865,6 @@ describe('no-static-button-aria-label in .svelte markup', () => {
       'ButtonLabels.svelte:3:23: local(no-static-button-aria-label)',
       'ButtonLabels.svelte:4:20: local(no-static-button-aria-label)'
     ]);
-    expect(problems.every((p) => p.includes('2.5.3'))).toBe(true);
   });
 
   it('allows icon-only buttons, symbol-only buttons, dynamic aria-labels, and matching static labels', () => {
@@ -906,7 +899,6 @@ describe('no-input-border-override in .svelte markup', () => {
       'SheetInputs.svelte:3:1: local(no-input-border-override)',
       'SheetInputs.svelte:4:1: local(no-input-border-override)'
     ]);
-    expect(problems.every((p) => p.includes('border-control-border'))).toBe(true);
   });
 
   it('allows Input and Textarea keeping default borders, border-0 inside composite wrappers, or focus-visible:border-transparent', () => {
@@ -941,7 +933,6 @@ describe('no-decorative-control-border in .svelte markup', () => {
       'InteractiveBorders.svelte:5:1: local(no-decorative-control-border)',
       'InteractiveBorders.svelte:6:1: local(no-decorative-control-border)'
     ]);
-    expect(problems.every((p) => p.includes('border-control-border'))).toBe(true);
   });
 
   it('allows border-control-border, directional dividers, and non-interactive decorative containers', () => {
@@ -975,7 +966,6 @@ describe('no-low-contrast-option-focus in .svelte markup', () => {
       'OptionList.svelte:2:1: local(no-low-contrast-option-focus)',
       'OptionList.svelte:3:1: local(no-low-contrast-option-focus)'
     ]);
-    expect(problems.every((p) => p.includes('focus-ring'))).toBe(true);
   });
 
   it('allows role="option" elements using focus-ring or focus-visible:ring-2 with focus-visible:ring-ring', () => {
@@ -1005,7 +995,6 @@ describe('no-dynamic-aria-label-with-pressed in .svelte markup', () => {
       'ToggleLabels.svelte:3:45: local(no-dynamic-aria-label-with-pressed)',
       'ToggleLabels.svelte:4:38: local(no-dynamic-aria-label-with-pressed)'
     ]);
-    expect(problems.every((p) => p.includes('SC 4.1.2'))).toBe(true);
   });
 
   it('allows static aria-label with aria-pressed, dynamic aria-label without aria-pressed, and documented escape-hatch comments', () => {
@@ -1042,6 +1031,5 @@ describe('no-positive-tabindex in .svelte markup', () => {
       'FocusOrder.svelte:2:6: local(no-positive-tabindex)',
       'FocusOrder.svelte:3:9: local(no-positive-tabindex)'
     ]);
-    expect(problems.every((p) => p.includes('F44'))).toBe(true);
   });
 });

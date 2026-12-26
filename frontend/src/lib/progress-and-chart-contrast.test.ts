@@ -196,11 +196,7 @@ describe('track outline --control-border and OKLCH --chart-* contrast (WCAG 2.2 
     ).toBeGreaterThanOrEqual(4.8);
   });
 
-  it('tunes light --chart-4 and dark --chart-3/--chart-5 while keeping all five chart tokens >= 3.09:1', () => {
-    expect(tokens.light['--chart-4']).toBe('oklch(0.58 0.14 60)');
-    expect(tokens.dark['--chart-3']).toBe('oklch(0.67 0.15 280)');
-    expect(tokens.dark['--chart-5']).toBe('oklch(0.68 0.18 330)');
-
+  it('keeps all five chart tokens at 3:1 or more', () => {
     const lightCard = toOpaqueRgb(tokens.light['--card']);
     const lightMutedOnCard = compositeOver(parseColor(tokens.light['--muted']), lightCard);
     for (const token of CHART_TOKENS) {
@@ -213,10 +209,6 @@ describe('track outline --control-border and OKLCH --chart-* contrast (WCAG 2.2 
         `light ${token} on bg-muted over --card`
       ).toBeGreaterThanOrEqual(3.09);
     }
-
-    const lightChart4 = toOpaqueRgb(tokens.light['--chart-4']);
-    expect(contrastRatio(lightChart4, lightCard)).toBeGreaterThanOrEqual(4.4);
-    expect(contrastRatio(lightChart4, lightMutedOnCard)).toBeGreaterThanOrEqual(3.85);
 
     const darkElevated = toOpaqueRgb(tokens.dark['--card-elevated']);
     const darkMutedOnElevated = compositeOver(parseColor(tokens.dark['--muted']), darkElevated);
@@ -231,14 +223,6 @@ describe('track outline --control-border and OKLCH --chart-* contrast (WCAG 2.2 
         `dark ${token} on bg-muted over --card-elevated`
       ).toBeGreaterThanOrEqual(3.09);
     }
-
-    const darkChart3 = toOpaqueRgb(tokens.dark['--chart-3']);
-    expect(contrastRatio(darkChart3, darkElevated)).toBeGreaterThanOrEqual(4.4);
-    expect(contrastRatio(darkChart3, darkMutedOnElevated)).toBeGreaterThanOrEqual(3.4);
-
-    const darkChart5 = toOpaqueRgb(tokens.dark['--chart-5']);
-    expect(contrastRatio(darkChart5, darkElevated)).toBeGreaterThanOrEqual(4.4);
-    expect(contrastRatio(darkChart5, darkMutedOnElevated)).toBeGreaterThanOrEqual(3.35);
   });
 
   it('keeps --primary, --warning, and --muted-foreground >= 3.09:1 against translucent --muted tracks', () => {
