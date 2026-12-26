@@ -70,24 +70,19 @@ export interface PreferredTranscodeOptions {
 }
 
 /**
- * Picks the best compressed streaming codec for this client:
- * - `'aac'` (`audio/mp4` with faststart) on iOS native shell and Safari/WebKit browsers;
- * - `'opus'` (`audio/ogg`) on Android native shell, Chrome, Firefox, and Edge.
+ * Picks the best compressed streaming codec for live playback:
+ * - `'mp3'` (`audio/mpeg`, 48 kHz CBR) across all platforms and browsers.
+ *
+ * CBR MP3 has an exact deterministic byte length before encoding starts, so the server streams
+ * frames while ffmpeg encodes them (~150 ms to first sound) instead of waiting 3–8+ s for a whole
+ * MP4/Ogg transcode and faststart rewrite, while remaining universally supported with byte-range
+ * seeking across iOS AVPlayer, Safari, Android ExoPlayer, Chrome, Firefox, and Edge. Offline
+ * downloads continue to request `'aac'` directly.
  */
-export function preferredTranscodeFormat(options: PreferredTranscodeOptions = {}): 'aac' | 'opus' {
-  if (options.platform === 'ios') return 'aac';
-  if (options.platform === 'android') return 'opus';
-
-  const ua = options.userAgent ?? '';
-  if (/(iPhone|iPad|iPod)/i.test(ua)) return 'aac';
-  // Safari on macOS/iPadOS (desktop UA): has Safari/ but not Chrome/Chromium/CriOS/FxiOS/Edg/Android.
-  if (/Safari/i.test(ua) && !/(Chrome|Chromium|CriOS|FxiOS|Firefox|Edg|Android)/i.test(ua)) {
-    return 'aac';
-  }
-  if (options.canPlayType && options.canPlayType('audio/ogg; codecs="opus"') === '') {
-    return 'aac';
-  }
-  return 'opus';
+export function preferredTranscodeFormat(
+  _options: PreferredTranscodeOptions = {}
+): TranscodeFormat {
+  return 'mp3';
 }
 
 /**
