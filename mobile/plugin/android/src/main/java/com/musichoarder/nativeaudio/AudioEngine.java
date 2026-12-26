@@ -854,11 +854,14 @@ final class AudioEngine implements Player.Listener {
             finishAtEndOfTrack();
             return;
         }
+        // Unplugged headphones and a lost audio focus pause this player only, not the song fading out.
+        if (!playWhenReady) cancelCrossfade();
         emitState();
     }
 
     @Override
     public void onPlaybackSuppressionReasonChanged(int playbackSuppressionReason) {
+        if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) cancelCrossfade();
         emitState();
     }
 

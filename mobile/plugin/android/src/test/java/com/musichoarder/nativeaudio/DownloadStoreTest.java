@@ -61,6 +61,15 @@ public class DownloadStoreTest {
     }
 
     @Test
+    public void files_a_killed_app_left_half_downloaded_are_deleted_on_reload() throws Exception {
+        File tmp = new DownloadStore(parent, OWNER, 1).tmpDir();
+        assertTrue(tmp.mkdirs() || tmp.isDirectory());
+        Files.write(new File(tmp, "song-1-abc.part").toPath(), new byte[] { 1, 2, 3 });
+
+        assertEquals(0, new DownloadStore(parent, OWNER, 1).tmpDir().list().length);
+    }
+
+    @Test
     public void missing_file_recovery_marks_ready_song_waiting_on_reload() throws Exception {
         DownloadStore store = new DownloadStore(parent, OWNER, 1);
         DownloadManifest.Song s1 = song(1, "flac", null);

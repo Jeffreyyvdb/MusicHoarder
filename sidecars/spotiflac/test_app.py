@@ -233,7 +233,7 @@ class FailureClassificationTests(unittest.TestCase):
                     failures=[sidecar._ProviderFailure("tidal", f"Wrong track: got '{name}'")]
                 )
                 res = sidecar._classify_acquire_failure("https://open.spotify.com/track/abc", outcome)
-                self.assertNotEqual(res["status"], "unavailable")
+                self.assertEqual(res["status"], "not_found")
 
     def test_missing_search_query_maps_to_error_not_not_found(self) -> None:
         outcome = sidecar._AcquireOutcome(
