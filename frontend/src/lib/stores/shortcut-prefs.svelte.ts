@@ -6,27 +6,11 @@
  * convention, see video-backdrop-prefs) and synced across open tabs via the `storage` event.
  */
 
+import { readFlag, writeFlag } from '#lib/stored-flag.ts';
+
 export const SHORTCUT_PREFS_STORAGE_KEY = 'mh:character-shortcuts';
 
-function readPersisted(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    return window.localStorage.getItem(SHORTCUT_PREFS_STORAGE_KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
-
-function persist(value: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SHORTCUT_PREFS_STORAGE_KEY, value ? '1' : '0');
-  } catch {
-    /* ignore quota / privacy mode errors */
-  }
-}
-
-let enabled = $state(readPersisted());
+let enabled = $state(readFlag(SHORTCUT_PREFS_STORAGE_KEY, true));
 
 // A toggle in another tab shows here at once (the event only fires in the other tabs).
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -34,7 +18,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     if (e.key === SHORTCUT_PREFS_STORAGE_KEY) {
       enabled = e.newValue !== '0';
     } else if (e.key === null) {
-      enabled = readPersisted();
+      enabled = readFlag(SHORTCUT_PREFS_STORAGE_KEY, true);
     }
   });
 }
@@ -46,6 +30,6 @@ export const shortcutPrefs = {
   setEnabled(value: boolean) {
     if (enabled === value) return;
     enabled = value;
-    persist(value);
+    writeFlag(SHORTCUT_PREFS_STORAGE_KEY, value);
   }
 };

@@ -338,7 +338,7 @@ public static class EnrichmentEndpoints
                 var cancelled = jobManager.Cancel();
                 // Enrichment workers aren't driven by the job CTS — drain the channel and end the
                 // cycle explicitly so the Enrich step doesn't stay stuck Running.
-                channel.ResetCycle(cancelled: true);
+                channel.ResetCycle();
 
                 if (!cancelled)
                     return Results.Ok(new { message = "No job is currently running." });
@@ -559,11 +559,10 @@ public static class EnrichmentEndpoints
                     && s.DeletedAtUtc == null && !s.IsManuallyApproved)
                 .ToListAsync(ct);
 
-            var candidates = new List<(SongMetadata Song, string Artist, string Title, string? Album, string? Isrc, string? AlbumArt, string? ResolvedAlbum)>();
+            var candidates = new List<(SongMetadata Song, string Artist, string Title, string? Isrc, string? AlbumArt, string? ResolvedAlbum)>();
             foreach (var song in songs)
             {
-                if (!identityLookup.TryGetValue(song.Id, out var id))
-                    continue;
+                var id = identityLookup[song.Id];
                 if (string.IsNullOrWhiteSpace(id.Artist) && string.IsNullOrWhiteSpace(id.Title))
                     continue; // nothing authoritative to stamp
 
@@ -571,7 +570,7 @@ public static class EnrichmentEndpoints
                 // filed as a single named after the track — this is also what heals a download that
                 // already landed in a shared "Unknown Album" folder. File and DB get the same value.
                 var album = DownloadTagWriter.ResolveAlbum(id.Album, id.Title);
-                candidates.Add((song, id.Artist, id.Title, id.Album, id.Isrc, id.AlbumArt, album));
+                candidates.Add((song, id.Artist, id.Title, id.Isrc, id.AlbumArt, album));
             }
 
             if (candidates.Count == 0)
@@ -662,11 +661,8 @@ public static class EnrichmentEndpoints
                 await db.SaveChangesAsync(ct);
             }
 
-            if (batchRequeued.Count > 0)
-            {
-                enqueue(batchRequeued);
-                totalRequeued += batchRequeued.Count;
-            }
+            enqueue(batchRequeued);
+            totalRequeued += batchRequeued.Count;
         }
 
         logger.LogInformation(
@@ -741,7 +737,7 @@ public static class EnrichmentEndpoints
         PurgeStatusTracker tracker,
         Guid ownerUserId,
         ILoggerFactory loggerFactory,
-        Func<IPipelinePurgeService, Guid, Guid, CancellationToken, Task<PurgeResult>> run)
+        Func<PipelinePurgeService, Guid, Guid, CancellationToken, Task<PurgeResult>> run)
     {
         if (!jobManager.TryStartJob(JobType.Purge, out var jobId, out var cancellationToken))
             return Results.Conflict(new { message = "A purge is already running. Wait for it to finish." });
@@ -753,7 +749,7 @@ public static class EnrichmentEndpoints
             try
             {
                 using var scope = scopeFactory.CreateScope();
-                var service = scope.ServiceProvider.GetRequiredService<IPipelinePurgeService>();
+                var service = scope.ServiceProvider.GetRequiredService<PipelinePurgeService>();
                 await run(service, jobId, ownerUserId, cancellationToken);
                 jobManager.SignalComplete(JobType.Purge, jobId);
             }

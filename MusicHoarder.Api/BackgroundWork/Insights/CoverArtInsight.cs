@@ -118,9 +118,6 @@ public sealed class CoverArtInsight(
         return new Sweep(counts, due, considered);
     }
 
-    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => SummarizeAsync(db, ct);
-
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
         => Summarize(await LoadLibraryAsync(context, ct));
 

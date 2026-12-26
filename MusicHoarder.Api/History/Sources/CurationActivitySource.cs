@@ -9,16 +9,13 @@ namespace MusicHoarder.Api.History.Sources;
 /// Tidying the library: merges and splits from the dedup tools, duplicate pairs the detector found,
 /// AI quality grades, and tracks that vanished from the source share.
 /// </summary>
-public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActionHistory dedupHistory)
+public sealed class CurationActivitySource(IDedupActionHistory dedupHistory)
     : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Curation };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

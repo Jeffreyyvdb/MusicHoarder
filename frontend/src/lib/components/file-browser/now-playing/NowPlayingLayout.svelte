@@ -51,12 +51,10 @@
     /** Show the MH-1 console's built-in LCD queue preview. */
     showQueuePreview?: boolean;
     queuePreview?: readonly QueuePreviewEntry[];
-    /** When provided (in-app overlay): renders the grabber, close button and drag handles. */
-    onClose?: () => void;
+    onClose: () => void;
     /** Tap on the condensed top-bar track header returns to the artwork. */
     onShowArtwork: () => void;
-    headerLeft?: Snippet;
-    headerCenter?: Snippet;
+    headerCenter: Snippet;
     headerRight?: Snippet;
     /** Compact condensed top bar trailing item before `headerRight` (e.g. Heart in-app). */
     condensedRight?: Snippet;
@@ -65,10 +63,6 @@
     consoleLike?: Snippet;
     transport: Snippet<[layout?: Snippet<[Snippet, Snippet, Snippet]>]>;
     bottomRow: Snippet;
-    /** Accessible name for the desktop player column landmark. */
-    playerLabel?: string;
-    /** Optional heading level wrapping the compact condensed top-bar button when `stage !== null`. */
-    condensedTitleTag?: 'h1' | 'h2';
     modeContent: Snippet;
   };
   const {
@@ -88,7 +82,6 @@
     queuePreview = [],
     onClose,
     onShowArtwork,
-    headerLeft,
     headerCenter,
     headerRight,
     condensedRight,
@@ -96,8 +89,6 @@
     consoleLike,
     transport,
     bottomRow,
-    playerLabel = 'Now playing',
-    condensedTitleTag,
     modeContent
   }: Props = $props();
 
@@ -157,18 +148,16 @@
 </script>
 
 {#snippet closeButton()}
-  {#if onClose}
-    <Button
-      variant="ghost"
-      size="icon"
-      onclick={onClose}
-      class="focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2"
-      aria-label="Close"
-      title="Close (Esc)"
-    >
-      <ChevronDown class="size-7" />
-    </Button>
-  {/if}
+  <Button
+    variant="ghost"
+    size="icon"
+    onclick={onClose}
+    class="focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2"
+    aria-label="Close"
+    title="Close (Esc)"
+  >
+    <ChevronDown class="size-7" />
+  </Button>
 {/snippet}
 
 {#snippet coverArt(size: number, className: string, playing = artPlaying)}
@@ -244,10 +233,7 @@
 {#snippet condensedTrackButton()}
   <button
     type="button"
-    class={cn(
-      'focus-visible:ring-ring relative z-10 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left focus-visible:ring-2 focus-visible:outline-hidden',
-      !onClose && 'pl-2'
-    )}
+    class="focus-visible:ring-ring relative z-10 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left focus-visible:ring-2 focus-visible:outline-hidden"
     aria-label={`${trackTitle} by ${trackArtist}. Show the artwork`}
     onclick={onShowArtwork}
   >
@@ -268,45 +254,31 @@
   </button>
 {/snippet}
 
-<!-- Compact top bar, where a mouse can drag Now Playing down when dismissible (a touch can
+<!-- Compact top bar, where a mouse can drag Now Playing down (a touch can
      anywhere): the grabber (a tap closes too), ⌄, and the ⋯ menu. Outside the artwork the song is
      condensed into the bar — tap it to go back to the art. -->
 {#snippet topBar()}
-  <div class="shrink-0 touch-none select-none" data-drag-handle={onClose ? '' : undefined}>
-    {#if onClose}
-      <!-- 12pt tall with a 44pt hit strip (16pt above and below). It fades while a sheet is up
+  <div class="shrink-0 touch-none select-none" data-drag-handle="">
+    <!-- 12pt tall with a 44pt hit strip (16pt above and below). It fades while a sheet is up
            over Now Playing, so two grabbers never stack (see the style block). -->
-      <button
-        type="button"
-        tabindex="-1"
-        aria-hidden="true"
-        class="np-grabber relative mx-auto flex h-3 w-24 justify-center transition-opacity duration-200 after:absolute after:inset-x-0 after:-top-4 after:-bottom-4 focus-visible:outline-hidden"
-        onclick={onClose}
-      >
-        <span
-          class="bg-sheet-grabber mt-1.5 block h-[5px] w-9 rounded-full forced-colors:bg-[CanvasText]"
-        ></span>
-      </button>
-    {/if}
+    <button
+      type="button"
+      tabindex="-1"
+      aria-hidden="true"
+      class="np-grabber relative mx-auto flex h-3 w-24 justify-center transition-opacity duration-200 after:absolute after:inset-x-0 after:-top-4 after:-bottom-4 focus-visible:outline-hidden"
+      onclick={onClose}
+    >
+      <span
+        class="bg-sheet-grabber mt-1.5 block h-[5px] w-9 rounded-full forced-colors:bg-[CanvasText]"
+      ></span>
+    </button>
     <div class="flex h-14 items-center gap-1 px-2">
-      {#if onClose}
-        {@render closeButton()}
-      {:else if stage === null && headerLeft}
-        {@render headerLeft()}
-      {/if}
+      {@render closeButton()}
       {#if stage !== null}
-        {#if condensedTitleTag}
-          <svelte:element this={condensedTitleTag} class="flex min-w-0 flex-1">
-            {@render condensedTrackButton()}
-          </svelte:element>
-        {:else}
-          {@render condensedTrackButton()}
-        {/if}
+        {@render condensedTrackButton()}
         {@render condensedRight?.()}
-      {:else if headerCenter}
-        {@render headerCenter()}
       {:else}
-        <div class="flex-1"></div>
+        {@render headerCenter()}
       {/if}
       {@render headerRight?.()}
     </div>
@@ -317,20 +289,10 @@
 <div class="flex h-full max-h-full min-h-0 flex-col" data-drag-ignore={wide || undefined}>
   {#if wide}
     {@const mh1 = skinHousing(playerDevice, skinForced())}
-    <!-- lg: close (or brand) and ⋯ in a bar; art, title and transport on the left; the mode on the right. -->
+    <!-- lg: close and ⋯ in a bar; art, title and transport on the left; the mode on the right. -->
     <header class="flex shrink-0 items-center justify-between px-5 pt-3 pb-1">
-      {#if onClose}
-        {@render closeButton()}
-      {:else if headerLeft}
-        {@render headerLeft()}
-      {:else}
-        <div class="w-11 shrink-0"></div>
-      {/if}
-      {#if headerCenter}
-        {@render headerCenter()}
-      {:else}
-        <div class="flex-1"></div>
-      {/if}
+      {@render closeButton()}
+      {@render headerCenter()}
       {@render headerRight?.()}
     </header>
     <div
@@ -349,7 +311,7 @@
            while it fits and lets it overflow downward only, so its top is never unreachable —
            which is why the ScrollArea's content element is made a flex column. -->
       <aside
-        aria-label={playerLabel}
+        aria-label="Now playing"
         class="-mx-12 -mb-8 flex min-h-0 flex-col"
         bind:this={asideEl}
       >
@@ -418,7 +380,7 @@
           {#if stage === null}
             <div
               class="flex min-h-0 flex-1 touch-none items-center justify-center pb-3 select-none"
-              data-drag-handle={onClose ? '' : undefined}
+              data-drag-handle=""
             >
               <div class="w-[min(100%,calc(100svh-120px))]" data-mh-np="screen" bind:this={artEl}>
                 {@render coverArt(360, 'w-full')}
@@ -465,7 +427,7 @@
             <!-- The artwork and title, where a mouse can drag Now Playing down too. -->
             <div
               class="np-compact-stage flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto px-8 py-2 select-none"
-              data-drag-handle={onClose ? '' : undefined}
+              data-drag-handle=""
             >
               <div
                 class="np-compact-art-stack mx-auto my-auto flex w-full max-w-[min(100%,40svh,329px)] flex-col md:max-w-[min(100%,40svh,440px)]"

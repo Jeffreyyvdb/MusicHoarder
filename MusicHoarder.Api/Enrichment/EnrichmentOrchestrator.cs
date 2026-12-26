@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
-using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Observability;
 using MusicHoarder.Api.Options;
@@ -183,7 +183,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         var now = DateTime.UtcNow;
         var deferralWindow = TimeSpan.FromMinutes(_options.Value.RateLimitDeferralMinutes);
         var relaxDownloadDuration = _options.Value.RelaxDownloadDurationMismatch
-            && IsDownloadOrigin(song, _options.Value.DownloadDirectory);
+            && SongOriginResolver.IsUnder(song.SourcePath, _options.Value.DownloadDirectory);
         var consensus = ConsensusEvaluator.Evaluate(
             song, enabledEnums, BuildIdentityOptions(), _options.Value.ConsensusCorroborationFloor,
             _options.Value.PreferOriginalRelease, now, deferralWindow, relaxDownloadDuration,
@@ -290,23 +290,6 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     {
         var o = _options.Value;
         return new IdentityMatchOptions(o.IdentityArtistThreshold, o.IdentityTitleThreshold, o.IdentityDurationDeltaSeconds);
-    }
-
-    /// <summary>
-    /// True when the song was ingested from the wishlist download staging dir (Spotify-Like sync →
-    /// downloader), identified by its <see cref="SongMetadata.SourcePath"/> sitting under
-    /// <see cref="MusicEnricherOptions.DownloadDirectory"/>. Those files are YouTube rips stamped with a
-    /// known Spotify identity, so a duration gap to the canonical master is expected — see
-    /// <see cref="MusicEnricherOptions.RelaxDownloadDurationMismatch"/>.
-    /// </summary>
-    private static bool IsDownloadOrigin(SongMetadata song, string? downloadDirectory)
-    {
-        if (string.IsNullOrWhiteSpace(downloadDirectory))
-            return false;
-
-        var prefix = downloadDirectory.TrimEnd('/', '\\');
-        return song.SourcePath.StartsWith(prefix + "/", StringComparison.Ordinal)
-            || song.SourcePath.StartsWith(prefix + "\\", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -674,9 +657,6 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
     }
 
-    private Task<LyricsFetchOutcome> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct) =>
-        _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct);
-
     /// <returns>Whether the answer was stored (false when the song stopped needing it meanwhile).</returns>
     private async Task<bool> FetchLyricsForSongAsync(
         SongMetadata song, MusicHoarderDbContext dbContext, CancellationToken ct, bool retagIfBuilt = false)
@@ -693,7 +673,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         Exception? failure = null;
         try
         {
-            outcome = await FetchFromSourcesAsync(song, songHasNoLyrics: true, ct);
+            outcome = await _lyricsFetcher.FetchAsync(song, songHasNoLyrics: true, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -780,7 +760,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         try
         {
             var songHasNoLyrics = string.IsNullOrWhiteSpace(song.SyncedLyrics) && string.IsNullOrWhiteSpace(song.PlainLyrics);
-            outcome = await FetchFromSourcesAsync(song, songHasNoLyrics, ct);
+            outcome = await _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

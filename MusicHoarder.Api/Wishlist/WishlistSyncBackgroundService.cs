@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
@@ -46,14 +47,8 @@ public class WishlistSyncBackgroundService(
         // Tick at the fast-poll cadence when enabled; otherwise the loop just does full sweeps.
         var tickPeriod = fastPollSeconds > 0 ? TimeSpan.FromSeconds(fastPollSeconds) : fullSweepPeriod;
 
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(45), stoppingToken);
-        }
-        catch (OperationCanceledException)
-        {
+        if (!await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(45), stoppingToken))
             return;
-        }
 
         var lastFullSweepUtc = DateTime.MinValue; // first tick runs a full sweep
 
@@ -87,14 +82,8 @@ public class WishlistSyncBackgroundService(
                 logger.LogError(ex, "Wishlist sync failed");
             }
 
-            try
-            {
-                await Task.Delay(tickPeriod, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
+            if (!await BackgroundDelay.DelayAsync(tickPeriod, stoppingToken))
                 break;
-            }
         }
     }
 

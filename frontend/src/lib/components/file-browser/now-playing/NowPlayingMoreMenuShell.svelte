@@ -8,16 +8,15 @@
 
   type Props = {
     open?: boolean;
-    onOpenChange?: (open: boolean) => void;
     class?: string;
     children: Snippet;
   };
-  let { open = $bindable(false), onOpenChange, class: className, children }: Props = $props();
+  let { open = $bindable(false), class: className, children }: Props = $props();
 
   const skinForced = useSkinOverride();
 </script>
 
-<DropdownMenu.Root bind:open {onOpenChange}>
+<DropdownMenu.Root bind:open>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
       <Button

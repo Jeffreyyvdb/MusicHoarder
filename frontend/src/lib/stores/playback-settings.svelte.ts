@@ -35,103 +35,77 @@ const VALID_MODES = new Set<NormalizationMode>(['auto', 'track', 'album']);
 type ChangeListener = (settings: PlaybackNormalizationSettings) => void;
 type EqualizerChangeListener = (settings: EqualizerSettings) => void;
 
-function readStoredTransitions(storage: Storage | null): PlaybackTransitionSettings {
-  if (!storage) return { ...DEFAULT_TRANSITION_SETTINGS };
+/** The object stored under `key`, or null when there is none that can be read. */
+function readObject<T>(storage: Storage | null, key: string): Partial<T> | null {
   try {
-    const raw = storage.getItem(TRANSITIONS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_TRANSITION_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<PlaybackTransitionSettings> | null;
-    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_TRANSITION_SETTINGS };
-    return {
-      crossfadeSeconds:
-        typeof parsed.crossfadeSeconds === 'number'
-          ? clampCrossfadeSeconds(parsed.crossfadeSeconds)
-          : DEFAULT_TRANSITION_SETTINGS.crossfadeSeconds,
-      preserveAlbumGapless:
-        typeof parsed.preserveAlbumGapless === 'boolean'
-          ? parsed.preserveAlbumGapless
-          : DEFAULT_TRANSITION_SETTINGS.preserveAlbumGapless
-    };
+    const parsed = JSON.parse(storage?.getItem(key) ?? 'null') as Partial<T> | null;
+    return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
-    return { ...DEFAULT_TRANSITION_SETTINGS };
+    return null;
   }
+}
+
+function readStoredTransitions(storage: Storage | null): PlaybackTransitionSettings {
+  const parsed = readObject<PlaybackTransitionSettings>(storage, TRANSITIONS_STORAGE_KEY);
+  if (!parsed) return { ...DEFAULT_TRANSITION_SETTINGS };
+  return {
+    crossfadeSeconds:
+      typeof parsed.crossfadeSeconds === 'number'
+        ? clampCrossfadeSeconds(parsed.crossfadeSeconds)
+        : DEFAULT_TRANSITION_SETTINGS.crossfadeSeconds,
+    preserveAlbumGapless:
+      typeof parsed.preserveAlbumGapless === 'boolean'
+        ? parsed.preserveAlbumGapless
+        : DEFAULT_TRANSITION_SETTINGS.preserveAlbumGapless
+  };
 }
 
 function readStoredSettings(storage: Storage | null): PlaybackNormalizationSettings {
-  if (!storage) return { ...DEFAULT_NORMALIZATION_SETTINGS };
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_NORMALIZATION_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<PlaybackNormalizationSettings> | null;
-    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_NORMALIZATION_SETTINGS };
-    const mode =
-      typeof parsed.mode === 'string' && VALID_MODES.has(parsed.mode as NormalizationMode)
-        ? (parsed.mode as NormalizationMode)
-        : DEFAULT_NORMALIZATION_SETTINGS.mode;
-    return {
-      enabled:
-        typeof parsed.enabled === 'boolean'
-          ? parsed.enabled
-          : DEFAULT_NORMALIZATION_SETTINGS.enabled,
-      mode,
-      preventClipping:
-        typeof parsed.preventClipping === 'boolean'
-          ? parsed.preventClipping
-          : DEFAULT_NORMALIZATION_SETTINGS.preventClipping,
-      untaggedPreampDb:
-        typeof parsed.untaggedPreampDb === 'number'
-          ? clampPreampDb(parsed.untaggedPreampDb)
-          : DEFAULT_NORMALIZATION_SETTINGS.untaggedPreampDb
-    };
-  } catch {
-    return { ...DEFAULT_NORMALIZATION_SETTINGS };
-  }
+  const parsed = readObject<PlaybackNormalizationSettings>(storage, STORAGE_KEY);
+  if (!parsed) return { ...DEFAULT_NORMALIZATION_SETTINGS };
+  const mode =
+    typeof parsed.mode === 'string' && VALID_MODES.has(parsed.mode as NormalizationMode)
+      ? (parsed.mode as NormalizationMode)
+      : DEFAULT_NORMALIZATION_SETTINGS.mode;
+  return {
+    enabled:
+      typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_NORMALIZATION_SETTINGS.enabled,
+    mode,
+    preventClipping:
+      typeof parsed.preventClipping === 'boolean'
+        ? parsed.preventClipping
+        : DEFAULT_NORMALIZATION_SETTINGS.preventClipping,
+    untaggedPreampDb:
+      typeof parsed.untaggedPreampDb === 'number'
+        ? clampPreampDb(parsed.untaggedPreampDb)
+        : DEFAULT_NORMALIZATION_SETTINGS.untaggedPreampDb
+  };
 }
 
 function readStoredEqualizer(storage: Storage | null): EqualizerSettings {
-  if (!storage) {
+  const parsed = readObject<EqualizerSettings>(storage, EQUALIZER_STORAGE_KEY);
+  if (!parsed) {
     return {
       ...DEFAULT_EQUALIZER_SETTINGS,
       bands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands
     };
   }
-  try {
-    const raw = storage.getItem(EQUALIZER_STORAGE_KEY);
-    if (!raw) {
-      return {
-        ...DEFAULT_EQUALIZER_SETTINGS,
-        bands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<EqualizerSettings> | null;
-    if (!parsed || typeof parsed !== 'object') {
-      return {
-        ...DEFAULT_EQUALIZER_SETTINGS,
-        bands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands
-      };
-    }
-    const preset: EqualizerPresetId =
-      typeof parsed.preset === 'string' &&
-      VALID_EQUALIZER_PRESETS.has(parsed.preset as EqualizerPresetId)
-        ? (parsed.preset as EqualizerPresetId)
-        : DEFAULT_EQUALIZER_SETTINGS.preset;
-    const bands = Array.isArray(parsed.bands)
-      ? normalizeEqualizerBands(parsed.bands)
-      : isBuiltInPreset(preset)
-        ? getPresetBands(preset)
-        : ([...FLAT_EQUALIZER_BANDS] as EqualizerBands);
-    return {
-      enabled:
-        typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_EQUALIZER_SETTINGS.enabled,
-      preset,
-      bands
-    };
-  } catch {
-    return {
-      ...DEFAULT_EQUALIZER_SETTINGS,
-      bands: [...FLAT_EQUALIZER_BANDS] as EqualizerBands
-    };
-  }
+  const preset: EqualizerPresetId =
+    typeof parsed.preset === 'string' &&
+    VALID_EQUALIZER_PRESETS.has(parsed.preset as EqualizerPresetId)
+      ? (parsed.preset as EqualizerPresetId)
+      : DEFAULT_EQUALIZER_SETTINGS.preset;
+  const bands = Array.isArray(parsed.bands)
+    ? normalizeEqualizerBands(parsed.bands)
+    : isBuiltInPreset(preset)
+      ? getPresetBands(preset)
+      : ([...FLAT_EQUALIZER_BANDS] as EqualizerBands);
+  return {
+    enabled:
+      typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_EQUALIZER_SETTINGS.enabled,
+    preset,
+    bands
+  };
 }
 
 function getLocalStorage(): Storage | null {

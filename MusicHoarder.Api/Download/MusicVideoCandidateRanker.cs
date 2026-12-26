@@ -216,7 +216,7 @@ internal static partial class MusicVideoCandidateRanker
             // Multi-word / punctuated names written run-together in a title ("JuiceWRLD", "TayK", "ACDC").
             if (key.Contains(' ', StringComparison.Ordinal))
             {
-                var squashed = key.Replace(" ", "", StringComparison.Ordinal);
+                var squashed = Squash(key);
                 if (squashed.Length >= 3 && padded.Contains($" {squashed} ", StringComparison.Ordinal))
                     return true;
             }
@@ -239,26 +239,11 @@ internal static partial class MusicVideoCandidateRanker
         if (raw.EndsWith(" - Topic", StringComparison.OrdinalIgnoreCase))
             raw = raw[..^" - Topic".Length];
 
-        var channelNames = new HashSet<string>(StringComparer.Ordinal);
-        var rawKey = NameKey(raw);
-        if (rawKey.Length > 0) channelNames.Add(rawKey);
-        var strippedKey = StripChannelAffixes(rawKey);
-        if (strippedKey.Length > 0) channelNames.Add(strippedKey);
-        foreach (var part in ArtistKeys(raw))
-        {
-            channelNames.Add(part);
-            var strippedPart = StripChannelAffixes(part);
-            if (strippedPart.Length > 0) channelNames.Add(strippedPart);
-        }
-
-        var squashedNames = channelNames
-            .Select(n => n.Replace(" ", "", StringComparison.Ordinal))
-            .Where(s => s.Length > 0)
+        var channelNames = ArtistKeys(raw)
+            .SelectMany(key => new[] { Squash(key), Squash(StripChannelAffixes(key)) })
             .ToHashSet(StringComparer.Ordinal);
 
-        return artistKeys.Any(key =>
-            channelNames.Contains(key)
-            || squashedNames.Contains(key.Replace(" ", "", StringComparison.Ordinal)));
+        return artistKeys.Any(key => channelNames.Contains(Squash(key)));
     }
 
     /// <summary>

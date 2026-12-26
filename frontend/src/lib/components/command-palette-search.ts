@@ -7,9 +7,13 @@ import {
   type PaletteArtistSummary
 } from '#lib/api-client.ts';
 import { sourceLabel } from '#lib/playlists.ts';
-import { normalizeFields, searchEntryFor, type SearchEntry } from '#lib/search/match.ts';
-
-export const WARM_SLICE = 300;
+import {
+  normalizeFields,
+  scheduleIdle,
+  searchEntryFor,
+  WARM_SLICE,
+  type SearchEntry
+} from '#lib/search/match.ts';
 
 export type FoldedArtistLabel = {
   fields: string[];
@@ -55,15 +59,6 @@ export function createPaletteSearchCaches(): PaletteSearchCaches {
     artistSummaries: new WeakMap<readonly ApiSong[], PaletteArtistSummary[]>(),
     partialArtistBuilds: new WeakMap<readonly ApiSong[], PartialArtistBuild>()
   };
-}
-
-export function scheduleIdle(fn: () => void): () => void {
-  if (typeof requestIdleCallback === 'function') {
-    const id = requestIdleCallback(fn, { timeout: 200 });
-    return () => cancelIdleCallback(id);
-  }
-  const id = setTimeout(fn, 16);
-  return () => clearTimeout(id);
 }
 
 /**

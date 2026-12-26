@@ -75,9 +75,6 @@ public sealed class AlbumFillFollowsInsight(
         return new Data(now, groups, downloaded, off);
     }
 
-    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => SummarizeAsync(db, ct);
-
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
         => Summarize(await LoadAsync(context, ct));
 

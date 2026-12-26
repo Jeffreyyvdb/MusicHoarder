@@ -116,40 +116,14 @@ function createSlot(songId: number, initial: DownloadState | null): SongStateSlo
   return slot;
 }
 
-function sameCollectionIdSet(
-  prev: ReadonlySet<string>,
-  collections: DownloadLibrary['collections']
-): ReadonlySet<string> | null {
-  if (collections.length === 0) {
-    return prev.size === 0 ? null : EMPTY_COLLECTION_IDS;
-  }
-  const next = new Set<string>();
-  for (const collection of collections) next.add(collection.id);
+/** The ids as a set, or null when they are the ones `prev` already holds. */
+function changedIds<T>(prev: ReadonlySet<T>, ids: Iterable<T>): ReadonlySet<T> | null {
+  const next = new Set(ids);
   if (next.size !== prev.size) return next;
   for (const id of next) {
     if (!prev.has(id)) return next;
   }
   return null;
-}
-
-function sameSongIdSet(
-  prev: ReadonlySet<number>,
-  songs: DownloadLibrary['songs']
-): ReadonlySet<number> | null {
-  if (songs.size === 0) {
-    return prev.size === 0 ? null : EMPTY_SONG_IDS;
-  }
-  if (songs.size === prev.size) {
-    let changed = false;
-    for (const id of songs.keys()) {
-      if (!prev.has(id)) {
-        changed = true;
-        break;
-      }
-    }
-    if (!changed) return null;
-  }
-  return new Set(songs.keys());
 }
 
 function nextReadyPicked(prev: readonly number[], next: DownloadLibrary): readonly number[] | null {
@@ -195,10 +169,13 @@ function applyLibrary(next: DownloadLibrary): void {
   lastVersion = next.version ?? null;
   pickedCollectionSongIds = buildPickedSongIdSet(next.collections);
 
-  const updatedCollections = sameCollectionIdSet(downloadedCollectionIds, next.collections);
+  const updatedCollections = changedIds(
+    downloadedCollectionIds,
+    next.collections.map((c) => c.id)
+  );
   if (updatedCollections !== null) downloadedCollectionIds = updatedCollections;
 
-  const updatedSongs = sameSongIdSet(downloadedSongIds, songsMap);
+  const updatedSongs = changedIds(downloadedSongIds, songsMap.keys());
   if (updatedSongs !== null) downloadedSongIds = updatedSongs;
 
   const updatedReadyPicked = nextReadyPicked(readyPickedSongIds, normalized);
@@ -295,7 +272,10 @@ function applyDelta(delta: DownloadDelta): void {
 
   const nextCollections = delta.collections ?? library.collections;
   if (delta.collections !== null) {
-    const updatedCollections = sameCollectionIdSet(downloadedCollectionIds, nextCollections);
+    const updatedCollections = changedIds(
+      downloadedCollectionIds,
+      nextCollections.map((c) => c.id)
+    );
     if (updatedCollections !== null) downloadedCollectionIds = updatedCollections;
     pickedCollectionSongIds = buildPickedSongIdSet(nextCollections);
   }

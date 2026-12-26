@@ -9,6 +9,7 @@ import {
 } from '#lib/api-client.ts';
 import {
   createPipelineErrorsController,
+  type EditableErrorItem,
   type PipelineErrorsState
 } from './pipeline-errors-controller.ts';
 
@@ -70,8 +71,18 @@ function makeMetadataResponse(id: number): UpdateSongMetadataResponse {
   };
 }
 
-function createHarness(initial?: Partial<PipelineErrorsState>) {
-  const state: PipelineErrorsState = {
+/** What the controller reads, plus what the page keeps for its setters. */
+type HarnessState = PipelineErrorsState & {
+  loading: boolean;
+  loadError: string | null;
+  retryingAll: boolean;
+  rebuildingAll: boolean;
+  editTarget: EditableErrorItem | null;
+  editOpen: boolean;
+};
+
+function createHarness(initial?: Partial<HarnessState>) {
+  const state: HarnessState = {
     failedEnrichment: [],
     quarantined: [],
     loading: false,

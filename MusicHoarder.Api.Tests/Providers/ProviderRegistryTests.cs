@@ -160,7 +160,6 @@ public class ProviderRegistryTests
                 DestinationDirectory = "/dst",
                 EnableDeezerProvider = true,
             }),
-            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = true }),
             new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions()),
             registry);
 
@@ -548,12 +547,6 @@ public class ProviderRegistryTests
             Assert.Equal("instance", aiChat.SettingsTab);
             Assert.Equal("ai-grading", aiChat.SettingsGroup);
             Assert.DoesNotContain("QualityGrading:ApiKey", aiChat.ReadinessReason ?? "", StringComparison.Ordinal);
-
-            var aiJev = byId[ProviderModuleIds.AiGradingJev];
-            Assert.False(aiJev.Ready);
-            Assert.Equal("instance", aiJev.SettingsTab);
-            Assert.Equal("ai-grading", aiJev.SettingsGroup);
-            Assert.Contains("JevGrading:Models", aiJev.ReadinessReason ?? "", StringComparison.Ordinal);
 
             var navidrome = byId[ProviderModuleIds.IntegrationNavidrome];
             Assert.False(navidrome.Ready);

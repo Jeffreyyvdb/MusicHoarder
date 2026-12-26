@@ -1,4 +1,3 @@
-using MusicHoarder.Api.Tests.Download;
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,6 +14,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Download;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -117,7 +117,7 @@ public class QualityAggregationPostgresTests
             await using (var pgDb = user is null ? pg.NewContext() : pg.NewContextFor(user))
             {
                 var insight = new QualityGradingInsight(pgDb, effectiveOpts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
-                pgSummary = await insight.SummarizeAsync(CancellationToken.None);
+                pgSummary = await insight.SummarizeAsync(pgDb, CancellationToken.None);
                 pgDetail = await insight.DescribeAsync(CancellationToken.None);
             }
 
@@ -126,7 +126,7 @@ public class QualityAggregationPostgresTests
                 : new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(user)))
             {
                 var insight = new QualityGradingInsight(memDb, effectiveOpts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
-                memSummary = await insight.SummarizeAsync(CancellationToken.None);
+                memSummary = await insight.SummarizeAsync(memDb, CancellationToken.None);
                 memDetail = await insight.DescribeAsync(CancellationToken.None);
             }
 
@@ -216,7 +216,7 @@ public class QualityAggregationPostgresTests
         await using (var db = pg.NewContext(null, summaryTracker))
         {
             var insight = new QualityGradingInsight(db, opts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
-            var summary = await insight.SummarizeAsync(CancellationToken.None);
+            var summary = await insight.SummarizeAsync(db, CancellationToken.None);
             Assert.Equal(songCount - 2, summary.Headline.Value);
             Assert.Equal(songCount, summary.Headline.Of);
         }
@@ -225,7 +225,6 @@ public class QualityAggregationPostgresTests
         Assert.Single(rawResponseQueries);
         Assert.Equal(3, rawResponseQueries[0].RowsRead);
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("CanonicalAlbums", StringComparison.Ordinal));
-        Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("GraderComparisonRuns", StringComparison.Ordinal));
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("\"B0\"", StringComparison.Ordinal));
 
         // 3. QualityGradingInsight.DescribeAsync must transfer bounded rows and only fetch RawResponseJson for MaybeBlank (2 rows).
@@ -458,12 +457,6 @@ public class QualityAggregationPostgresTests
         {
             CanonicalAlbumId = a1.Id, OwnerUserId = Owner.Id, Score = 88, Verdict = SongQualityVerdict.Good,
             GradedAtUtc = Now.AddDays(-1),
-        });
-        db.GraderComparisonRuns.Add(new GraderComparisonRun
-        {
-            OwnerUserId = Owner.Id, SubjectKind = GraderSubjectKind.Song, SubjectId = songs[0].Id,
-            Arm = GraderArm.Decision, Model = "shadow/model",
-            InputFingerprint = "fp", CreatedAtUtc = Now.AddDays(-2),
         });
         await db.SaveChangesAsync();
     }

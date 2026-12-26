@@ -22,8 +22,7 @@ public static class SongChangeAudit
     /// <summary>A user's album merge (<c>POST /api/library/albums/merge</c>).</summary>
     public const string AlbumMerge = "album-merge";
 
-    /// <summary>The split-album heal (<c>AlbumSplitHealer</c>, which still writes its rows by hand under
-    /// its own copy of this spelling).</summary>
+    /// <summary>The split-album heal (<c>AlbumSplitHealer</c>).</summary>
     public const string AlbumIdentityHeal = "album-identity-heal";
 
     /// <summary>The discrete-artists backfill from provider attempts (<c>ArtistCreditHealer</c>).</summary>

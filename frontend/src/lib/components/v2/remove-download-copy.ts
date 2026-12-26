@@ -52,14 +52,10 @@ export function removeDownloadDescription(input: RemoveDownloadDescriptionInput)
   const affected = affectedDownloadCollections(songId, collections);
   const scope = formatAffectedCollections(affected);
 
-  if (state === 'waiting') {
+  if (state === 'waiting' || state === 'failed') {
+    const kind = state === 'waiting' ? 'pending' : 'failed';
     const target = scope ? `from ${scope}` : 'from this phone';
-    return `Removes the pending download of “${songTitle}” ${target}. It stays in your library and requires Wi-Fi to download again.`;
-  }
-
-  if (state === 'failed') {
-    const target = scope ? `from ${scope}` : 'from this phone';
-    return `Removes the failed download of “${songTitle}” ${target}. It stays in your library and requires Wi-Fi to download again.`;
+    return `Removes the ${kind} download of “${songTitle}” ${target}. It stays in your library and requires Wi-Fi to download again.`;
   }
 
   if (scope) {

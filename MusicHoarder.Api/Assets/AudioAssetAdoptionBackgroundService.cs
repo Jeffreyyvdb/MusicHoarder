@@ -28,14 +28,8 @@ public sealed class AudioAssetAdoptionBackgroundService(
         status.Idle(BackgroundJobIds.AudioAssets, DateTime.UtcNow + delay);
         while (!stoppingToken.IsCancellationRequested)
         {
-            try
-            {
-                await Task.Delay(delay, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
+            if (!await BackgroundDelay.DelayAsync(delay, stoppingToken))
                 return;
-            }
 
             delay = TimeSpan.FromMinutes(options.Value.AudioAssetAdoptionIntervalMinutes);
             status.Working(BackgroundJobIds.AudioAssets);

@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
-using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -22,19 +21,13 @@ public sealed class CanonicalAlbumFetchService(
     IEnumerable<IAlbumTracklistProvider> providers,
     IOptions<MusicEnricherOptions> options,
     ILogger<CanonicalAlbumFetchService> logger,
-    IProviderRegistry? providerRegistry = null) : BackgroundService
+    IProviderRegistry providerRegistry) : BackgroundService
 {
     private readonly IReadOnlyList<IAlbumTracklistProvider> _providers = providers.ToList();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
-        if (providerRegistry is null && !opts.EnableCanonicalAlbumFetch)
-        {
-            logger.LogInformation("Canonical-album fetch service disabled (EnableCanonicalAlbumFetch=false)");
-            return;
-        }
-
         logger.LogInformation(
             "Canonical-album fetch service started. BatchSize={BatchSize}, IdleDelay={IdleDelay}s",
             opts.CanonicalAlbumFetchBatchSize, opts.CanonicalAlbumFetchIdleDelaySeconds);
@@ -45,12 +38,11 @@ public sealed class CanonicalAlbumFetchService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.AlbumTracklist);
+            var observedChange = providerRegistry.ObserveChanges(ProviderCategory.AlbumTracklist);
             int processed;
             try
             {
-                if (providerRegistry is not null
-                    && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumTracklist, stoppingToken))
+                if (!await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumTracklist, stoppingToken))
                 {
                     if (!await providerRegistry.WaitForChangeOrDelayAsync(
                             ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(maxIdle), stoppingToken, observedChange))
@@ -78,11 +70,8 @@ public sealed class CanonicalAlbumFetchService(
                 continue;
             }
 
-            var waited = providerRegistry is not null
-                ? await providerRegistry.WaitForChangeOrDelayAsync(
-                    ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(currentIdle), stoppingToken, observedChange)
-                : await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(currentIdle), stoppingToken);
-            if (!waited)
+            if (!await providerRegistry.WaitForChangeOrDelayAsync(
+                    ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(currentIdle), stoppingToken, observedChange))
                 break;
 
             // Nothing to do — back off (doubling, capped) so an idle library doesn't re-scan every 30s.
@@ -101,11 +90,10 @@ public sealed class CanonicalAlbumFetchService(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-        var enabledProviders = providerRegistry is not null
-            ? await providerRegistry.GetEnabledAsync(ProviderCategory.AlbumTracklist, _providers, p => p.ModuleId, ct)
-            : _providers.Where(p => p.IsEnabled(opts)).ToList();
+        var enabledProviders = await providerRegistry.GetEnabledAsync(
+            ProviderCategory.AlbumTracklist, _providers, p => p.ModuleId, ct);
 
-        var sourcesChangedAt = enabledProviders.Count == 0 || providerRegistry is null
+        var sourcesChangedAt = enabledProviders.Count == 0
             ? null
             : await providerRegistry.GetLatestChangeAsync(enabledProviders.Select(p => p.ModuleId), ct);
 
@@ -131,18 +119,12 @@ public sealed class CanonicalAlbumFetchService(
         //    at least one matched owner song.
         var retryBudget = batchSize - missingKeys.Count;
         var retryCandidates = enabledProviders.Count > 0 && retryBudget > 0
-            ? await (sourcesChangedAt is { } changedAt
-                ? db.CanonicalAlbums.AsNoTracking()
-                    .Where(a => a.Status != CanonicalAlbumStatus.Fetched
-                        && (a.Status == CanonicalAlbumStatus.Pending
-                            || a.NextRetryAfterUtc == null
-                            || a.NextRetryAfterUtc <= now
-                            || a.FetchedAtUtc < changedAt))
-                : db.CanonicalAlbums.AsNoTracking()
-                    .Where(a => a.Status != CanonicalAlbumStatus.Fetched
-                        && (a.Status == CanonicalAlbumStatus.Pending
-                            || a.NextRetryAfterUtc == null
-                            || a.NextRetryAfterUtc <= now)))
+            ? await db.CanonicalAlbums.AsNoTracking()
+                .Where(a => a.Status != CanonicalAlbumStatus.Fetched
+                    && (a.Status == CanonicalAlbumStatus.Pending
+                        || a.NextRetryAfterUtc == null
+                        || a.NextRetryAfterUtc <= now
+                        || a.FetchedAtUtc < sourcesChangedAt))
                 .Where(a => ownerSongs.Any(s =>
                     s.NormalizedArtistKey == a.ArtistKey && s.NormalizedAlbumKey == a.AlbumKey))
                 .OrderBy(a => a.Id)
@@ -249,7 +231,7 @@ public sealed class CanonicalAlbumFetchService(
                 && s.NormalizedArtistKey != null && s.NormalizedArtistKey != ""
                 && s.NormalizedAlbumKey != null && s.NormalizedAlbumKey != "");
 
-    private static async Task<Dictionary<(string ArtistKey, string AlbumKey), List<(SongHint Hint, string? ArtistRaw, string Album)>>>
+    private static async Task<Dictionary<(string ArtistKey, string AlbumKey), List<SongHint>>>
         LoadSongHintsByKeyAsync(
             MusicHoarderDbContext db,
             IReadOnlyCollection<(string ArtistKey, string AlbumKey)> keys,
@@ -278,7 +260,7 @@ public sealed class CanonicalAlbumFetchService(
             })
             .ToListAsync(ct);
 
-        var result = new Dictionary<(string ArtistKey, string AlbumKey), List<(SongHint Hint, string? ArtistRaw, string Album)>>();
+        var result = new Dictionary<(string ArtistKey, string AlbumKey), List<SongHint>>();
         foreach (var r in rows)
         {
             var pair = (r.ArtistKey, r.AlbumKey);
@@ -295,10 +277,8 @@ public sealed class CanonicalAlbumFetchService(
                 result[pair] = list;
             }
 
-            var hint = new SongHint(
-                r.AlbumArtist, r.Artist, r.Album, r.Title, r.AcquisitionIntent,
-                r.MusicBrainzReleaseId, r.SpotifyId);
-            list.Add((hint, artistRaw, r.Album));
+            list.Add(new SongHint(
+                artistRaw, r.Album, r.Title, r.AcquisitionIntent, r.MusicBrainzReleaseId, r.SpotifyId));
         }
 
         return result;
@@ -460,24 +440,18 @@ public sealed class CanonicalAlbumFetchService(
 
     // What a candidate's tracklist is checked against. Album-fill downloads are left out: they exist
     // because of a canonical album, so they cannot vouch for one (see CanonicalAlbumMatch).
-    private static List<string?> OwnedTitles(IEnumerable<(SongHint Hint, string? ArtistRaw, string Album)> members) =>
+    private static List<string?> OwnedTitles(IEnumerable<SongHint> members) =>
         members
-            .Where(m => m.Hint.Intent != SongAcquisitionIntent.AlbumFill)
-            .Select(m => m.Hint.Title)
+            .Where(m => m.Intent != SongAcquisitionIntent.AlbumFill)
+            .Select(m => m.Title)
             .ToList();
 
-    private static AlbumQuery BuildQuery(List<(SongHint Hint, string? ArtistRaw, string Album)> members)
-    {
-        var artist = members.Select(m => m.ArtistRaw).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)) ?? "";
-        var album = members[0].Album;
-        var hints = members.Select(m => m.Hint).ToList();
-
-        return new AlbumQuery(
-            AlbumArtist: artist,
-            Album: album,
-            MusicBrainzReleaseId: hints.Select(h => h.MusicBrainzReleaseId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)),
-            SpotifyTrackId: hints.Select(h => h.SpotifyId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)));
-    }
+    private static AlbumQuery BuildQuery(List<SongHint> members) =>
+        new(
+            AlbumArtist: members[0].Artist,
+            Album: members[0].Album,
+            MusicBrainzReleaseId: members.Select(h => h.MusicBrainzReleaseId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)),
+            SpotifyTrackId: members.Select(h => h.SpotifyId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)));
 
     private static void UpsertReconciled(
         MusicHoarderDbContext db, ref CanonicalAlbum? existing, (string ArtistKey, string AlbumKey) key,
@@ -552,9 +526,8 @@ public sealed class CanonicalAlbumFetchService(
         string? DisplayArtist);
 
     private sealed record SongHint(
-        string? AlbumArtist,
-        string? Artist,
-        string? Album,
+        string Artist,
+        string Album,
         string? Title,
         SongAcquisitionIntent Intent,
         string? MusicBrainzReleaseId,

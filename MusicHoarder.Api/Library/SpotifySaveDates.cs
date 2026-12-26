@@ -108,82 +108,10 @@ public sealed class SpotifySaveDates
         MusicHoarderDbContext db,
         IEnumerable<int> songIds,
         IEnumerable<string?> spotifyTrackIds,
-        CancellationToken ct)
-    {
-        var songIdList = songIds.Distinct().ToList();
-        var trackIdSet = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var id in spotifyTrackIds)
-        {
-            if (!string.IsNullOrEmpty(id))
-                trackIdSet.Add(id);
-        }
-
-        if (songIdList.Count == 0 && trackIdSet.Count == 0)
-            return Empty;
-
-        var items = songIdList.Count == 0
-            ? []
-            : await db.WishlistItems
-                .AsNoTracking()
-                .Where(w => w.DownloadedSongId != null && songIdList.Contains(w.DownloadedSongId.Value))
-                .Select(w => new ItemRow(w.Id, w.OwnerUserId, w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyTrackId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album))
-                .ToListAsync(ct);
-
-        var itemSourceIds = items
-            .Where(w => w.WishlistSourceId != null)
-            .Select(w => w.WishlistSourceId!.Value)
-            .Distinct()
-            .ToList();
-
-        var sources = itemSourceIds.Count == 0
-            ? new Dictionary<int, SourceRow>()
-            : await db.WishlistSources
-                .AsNoTracking()
-                .Where(s => itemSourceIds.Contains(s.Id) || s.SourceType == WishlistSourceType.LikedSongs)
-                .Select(s => new SourceRow(s.Id, s.OwnerUserId, s.SourceType, s.Name, s.TracksRecordedAtUtc != null))
-                .ToDictionaryAsync(s => s.Id, ct);
-
-        var listings = await LoadListingsAsync(
-            db.WishlistSourceTracks.AsNoTracking(), sources, items, ct);
-
-        foreach (var item in items)
-        {
-            if (!string.IsNullOrEmpty(item.SpotifyTrackId))
-                trackIdSet.Add(item.SpotifyTrackId);
-        }
-
-        var trackIdList = trackIdSet.ToList();
-        var baseMatches = db.SpotifyTrackLibraryMatches
-            .AsNoTracking()
-            .Where(m => m.Source == SpotifyLibraryComparisonService.SourceLikedSync
-                && m.SpotifyAddedAtUtc != null);
-
-        List<LikedMatchRow> likedRows;
-        if (songIdList.Count > 0 && trackIdList.Count > 0)
-        {
-            likedRows = await baseMatches
-                .Where(m => (m.MatchedSongId != null && songIdList.Contains(m.MatchedSongId.Value))
-                    || trackIdList.Contains(m.SpotifyTrackId))
-                .Select(m => new LikedMatchRow(m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, m.SpotifyAddedAtUtc!.Value))
-                .ToListAsync(ct);
-        }
-        else if (songIdList.Count > 0)
-        {
-            likedRows = await baseMatches
-                .Where(m => m.MatchedSongId != null && songIdList.Contains(m.MatchedSongId.Value))
-                .Select(m => new LikedMatchRow(m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, m.SpotifyAddedAtUtc!.Value))
-                .ToListAsync(ct);
-        }
-        else
-        {
-            likedRows = await baseMatches
-                .Where(m => trackIdList.Contains(m.SpotifyTrackId))
-                .Select(m => new LikedMatchRow(m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, m.SpotifyAddedAtUtc!.Value))
-                .ToListAsync(ct);
-        }
-
-        return Build(sources, items, listings, likedRows);
-    }
+        CancellationToken ct) =>
+        await LoadScopedAsync(
+            db.WishlistItems, db.WishlistSources, db.WishlistSourceTracks, db.SpotifyTrackLibraryMatches,
+            songIds.Distinct().ToList(), spotifyTrackIds, ct);
 
     /// <summary>
     /// Owner-scoped counterpart to <see cref="LoadAsync"/> that reads provenance only for a bounded
@@ -197,60 +125,73 @@ public sealed class SpotifySaveDates
         CancellationToken ct)
     {
         var songIdList = songIds.Distinct().ToList();
-        if (songIdList.Count == 0)
+        return songIdList.Count == 0
+            ? Empty
+            : await LoadScopedAsync(
+                db.WishlistItems.IgnoreQueryFilters().ExcludingDemoTenant().Where(w => w.OwnerUserId == ownerId),
+                db.WishlistSources.IgnoreQueryFilters().Where(s => s.OwnerUserId == ownerId),
+                db.WishlistSourceTracks.IgnoreQueryFilters(),
+                db.SpotifyTrackLibraryMatches.IgnoreQueryFilters().Where(m => m.OwnerUserId == ownerId),
+                songIdList, spotifyIds, ct);
+    }
+
+    /// <summary>Reads the rows about these songs and Spotify ids from sets already narrowed to one owner.</summary>
+    private static async Task<SpotifySaveDates> LoadScopedAsync(
+        IQueryable<WishlistItem> wishlistItems,
+        IQueryable<WishlistSource> wishlistSources,
+        IQueryable<WishlistSourceTrack> listingRows,
+        IQueryable<SpotifyTrackLibraryMatch> libraryMatches,
+        List<int> songIds,
+        IEnumerable<string?> spotifyTrackIds,
+        CancellationToken ct)
+    {
+        var items = songIds.Count == 0
+            ? []
+            : await wishlistItems
+                .AsNoTracking()
+                .Where(w => w.DownloadedSongId != null && songIds.Contains(w.DownloadedSongId.Value))
+                .Select(w => new ItemRow(w.Id, w.OwnerUserId, w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyTrackId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album))
+                .ToListAsync(ct);
+
+        var trackIds = spotifyTrackIds
+            .Concat(items.Select(w => w.SpotifyTrackId))
+            .Where(id => !string.IsNullOrEmpty(id))
+            .Select(id => id!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (songIds.Count == 0 && trackIds.Count == 0)
             return Empty;
 
-        var items = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .ExcludingDemoTenant()
-            .Where(w => w.OwnerUserId == ownerId
-                && w.DownloadedSongId != null
-                && songIdList.Contains(w.DownloadedSongId.Value))
-            .Select(w => new ItemRow(w.Id, w.OwnerUserId, w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyTrackId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album))
-            .ToListAsync(ct);
-
-        var sources = items.Count == 0
+        var itemSourceIds = items
+            .Where(w => w.WishlistSourceId != null)
+            .Select(w => w.WishlistSourceId!.Value)
+            .Distinct()
+            .ToList();
+        var sources = itemSourceIds.Count == 0
             ? new Dictionary<int, SourceRow>()
-            : await db.WishlistSources
-                .IgnoreQueryFilters()
+            : await wishlistSources
                 .AsNoTracking()
-                .Where(s => s.OwnerUserId == ownerId)
+                .Where(s => itemSourceIds.Contains(s.Id) || s.SourceType == WishlistSourceType.LikedSongs)
                 .Select(s => new SourceRow(s.Id, s.OwnerUserId, s.SourceType, s.Name, s.TracksRecordedAtUtc != null))
                 .ToDictionaryAsync(s => s.Id, ct);
 
-        var listings = await LoadListingsAsync(
-            db.WishlistSourceTracks.IgnoreQueryFilters().AsNoTracking(), sources, items, ct);
+        var listings = await LoadListingsAsync(listingRows.AsNoTracking(), sources, items, ct);
 
-        var allSpotifyIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var id in spotifyIds)
-        {
-            if (!string.IsNullOrEmpty(id))
-                allSpotifyIds.Add(id);
-        }
-        foreach (var item in items)
-        {
-            if (!string.IsNullOrEmpty(item.SpotifyTrackId))
-                allSpotifyIds.Add(item.SpotifyTrackId);
-        }
-
-        var matchBase = db.SpotifyTrackLibraryMatches
-            .IgnoreQueryFilters()
+        var liked = libraryMatches
             .AsNoTracking()
-            .Where(m => m.OwnerUserId == ownerId
-                && m.Source == SpotifyLibraryComparisonService.SourceLikedSync
+            .Where(m => m.Source == SpotifyLibraryComparisonService.SourceLikedSync
                 && m.SpotifyAddedAtUtc != null);
-
-        var likedRows = allSpotifyIds.Count == 0
-            ? await matchBase
-                .Where(m => m.MatchedSongId != null && songIdList.Contains(m.MatchedSongId.Value))
-                .Select(m => new LikedMatchRow(m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, m.SpotifyAddedAtUtc!.Value))
-                .ToListAsync(ct)
-            : await matchBase
-                .Where(m => (m.MatchedSongId != null && songIdList.Contains(m.MatchedSongId.Value))
-                    || allSpotifyIds.Contains(m.SpotifyTrackId))
-                .Select(m => new LikedMatchRow(m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, m.SpotifyAddedAtUtc!.Value))
-                .ToListAsync(ct);
+        // An empty list gets its own query, so neither index lookup is paired with a condition that never matches.
+        if (trackIds.Count == 0)
+            liked = liked.Where(m => m.MatchedSongId != null && songIds.Contains(m.MatchedSongId.Value));
+        else if (songIds.Count == 0)
+            liked = liked.Where(m => trackIds.Contains(m.SpotifyTrackId));
+        else
+            liked = liked.Where(m => (m.MatchedSongId != null && songIds.Contains(m.MatchedSongId.Value))
+                || trackIds.Contains(m.SpotifyTrackId));
+        var likedRows = await liked
+            .Select(m => new LikedMatchRow(m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, m.SpotifyAddedAtUtc!.Value))
+            .ToListAsync(ct);
 
         return Build(sources, items, listings, likedRows);
     }

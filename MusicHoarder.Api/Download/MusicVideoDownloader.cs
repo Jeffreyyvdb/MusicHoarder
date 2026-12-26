@@ -472,16 +472,12 @@ public class MusicVideoDownloader(
                 var id = entry.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
                 if (string.IsNullOrWhiteSpace(id)) continue;
                 var title = entry.TryGetProperty("title", out var titleEl) ? titleEl.GetString() ?? "" : "";
-                var channel = entry.TryGetProperty("channel", out var chEl) && chEl.ValueKind == JsonValueKind.String
-                    ? chEl.GetString() ?? ""
-                    : entry.TryGetProperty("uploader", out var upEl) && upEl.ValueKind == JsonValueKind.String
-                        ? upEl.GetString() ?? ""
-                        : "";
+                var channel = entry.StringOrNull("channel") ?? entry.StringOrNull("uploader") ?? "";
                 double? duration = entry.TryGetProperty("duration", out var durEl) && durEl.ValueKind == JsonValueKind.Number
                     ? durEl.GetDouble()
                     : null;
                 var verified = entry.TryGetProperty("channel_is_verified", out var verEl) && verEl.ValueKind == JsonValueKind.True;
-                result.Add(new SearchCandidate(id!, title, channel, duration, FlatThumbnail(entry), verified));
+                result.Add(new SearchCandidate(id!, title, channel, duration, WidestThumbnail(entry), verified));
             }
         }
         catch (JsonException)
@@ -491,8 +487,8 @@ public class MusicVideoDownloader(
         return result;
     }
 
-    /// <summary>Largest thumbnail on a flat-search row, so the picker can show a still without probing.</summary>
-    private static string? FlatThumbnail(JsonElement entry)
+    /// <summary>Largest thumbnail in a yt-dlp entry's list, whether from a flat search or a probe.</summary>
+    internal static string? WidestThumbnail(JsonElement entry)
     {
         if (!entry.TryGetProperty("thumbnails", out var list) || list.ValueKind != JsonValueKind.Array)
             return null;

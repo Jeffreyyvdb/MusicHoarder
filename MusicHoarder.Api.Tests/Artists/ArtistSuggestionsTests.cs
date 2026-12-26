@@ -74,7 +74,7 @@ public class ArtistSuggestionsTests
             .SelectMany(a => new[] { Play(a * 10, $"Artist {a}", 1), Play(a * 10 + 1, $"Artist {a}", 2), Play(a * 10 + 2, $"Artist {a}", 3) })
             .Concat([Play(900, "Beyoncé", 1), Play(901, "Beyonce", 1), Play(902, "BEYONCÉ", 1)])
             .ToList();
-        var followed = new HashSet<string>(StringComparer.Ordinal) { ArtistSuggestions.KeyOf("Beyonce") };
+        var followed = new HashSet<string>(StringComparer.Ordinal) { "beyonce" };
 
         var ranked = ArtistSuggestions.Rank(plays, followed, Now);
 

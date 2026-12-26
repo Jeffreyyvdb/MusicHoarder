@@ -76,3 +76,35 @@ export function createVideoFollower({
     }
   };
 }
+
+const LOAD_RETRY_DELAYS_MS = [1000, 3000];
+
+/**
+ * Reloads a `<video>` whose stream request was dropped (proxy blip, API restarting) a couple of
+ * times before giving up on it.
+ */
+export function createVideoRetry(options: {
+  songId: () => number;
+  reload: () => void;
+  giveUp: () => void;
+}) {
+  let retries = 0;
+  return {
+    onError(): void {
+      const delay = LOAD_RETRY_DELAYS_MS[retries];
+      if (delay === undefined) {
+        options.giveUp();
+        return;
+      }
+      retries += 1;
+      const id = options.songId();
+      setTimeout(() => {
+        if (options.songId() === id) options.reload();
+      }, delay);
+    },
+    /** A new song or file, or a video that plays again: the next failure gets fresh retries. */
+    reset(): void {
+      retries = 0;
+    }
+  };
+}

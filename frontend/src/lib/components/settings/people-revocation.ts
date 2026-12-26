@@ -73,103 +73,91 @@ export function describeInviteRevokeConfirmation(
   };
 }
 
-export type GrantRevocationDeps = {
-  getRevokingId(): number | null;
-  setRevokingId(id: number | null): void;
+type RevocationDeps<Id> = {
+  getRevokingId(): Id | null;
+  setRevokingId(id: Id | null): void;
   closeDialog(): void;
-  captureHandoff(friend: FriendView, grant: FriendGrantView): RevocationFocusHandoff;
-  restoreOnError?(grantId: number): void;
-  revokeGrant(friendId: string, grantId: number): Promise<void>;
+  restoreOnError?(id: Id): void;
   refresh(): Promise<void>;
   toast: RevocationToast;
 };
 
-/**
- * Executes a confirmed friend grant revocation with a per-item busy guard, immediate dialog
- * closure before the network request starts, a success toast, focus handoff, and plain-language
- * error formatting via `describePeopleError`.
- */
-export async function executeGrantRevocation(
-  pending: PendingGrantRevocation,
-  deps: GrantRevocationDeps
-): Promise<boolean> {
-  const { friend, grant } = pending;
-  if (deps.getRevokingId() === grant.id) return false;
+export type GrantRevocationDeps = RevocationDeps<number> & {
+  captureHandoff(friend: FriendView, grant: FriendGrantView): RevocationFocusHandoff;
+  revokeGrant(friendId: string, grantId: number): Promise<void>;
+};
 
-  const handoff = deps.captureHandoff(friend, grant);
+export type InviteRevocationDeps = RevocationDeps<string> & {
+  captureHandoff(invite: FriendInviteView): RevocationFocusHandoff;
+  revokeInvite(inviteId: string): Promise<void>;
+};
+
+/**
+ * Executes a confirmed revocation with a per-item busy guard, immediate dialog closure before the
+ * network request starts, a success toast, focus handoff, and plain-language error formatting via
+ * `describePeopleError`.
+ */
+async function executeRevocation<Id>(
+  id: Id,
+  deps: RevocationDeps<Id>,
+  action: {
+    captureHandoff(): RevocationFocusHandoff;
+    revoke(): Promise<void>;
+    successMessage: string;
+    errorMessage: string;
+  }
+): Promise<boolean> {
+  if (deps.getRevokingId() === id) return false;
+
+  const handoff = action.captureHandoff();
   deps.closeDialog();
-  deps.setRevokingId(grant.id);
+  deps.setRevokingId(id);
 
   let succeeded = false;
   try {
-    await deps.revokeGrant(friend.id, grant.id);
+    await action.revoke();
     succeeded = true;
-    deps.toast.success(
-      `Stopped sharing ${formatGrantLabel(grant)} with ${formatFriendName(friend)}.`
-    );
+    deps.toast.success(action.successMessage);
     await deps.refresh();
     await handoff.complete();
   } catch (err) {
-    deps.toast.error(describePeopleError(err, 'Could not revoke that grant.'));
+    deps.toast.error(describePeopleError(err, action.errorMessage));
   } finally {
-    if (deps.getRevokingId() === grant.id) {
+    if (deps.getRevokingId() === id) {
       deps.setRevokingId(null);
     }
     if (!succeeded && deps.restoreOnError && handoff.shouldMove()) {
       await tick();
       if (handoff.shouldMove()) {
-        deps.restoreOnError(grant.id);
+        deps.restoreOnError(id);
       }
     }
   }
   return succeeded;
 }
 
-export type InviteRevocationDeps = {
-  getRevokingId(): string | null;
-  setRevokingId(id: string | null): void;
-  closeDialog(): void;
-  captureHandoff(invite: FriendInviteView): RevocationFocusHandoff;
-  restoreOnError?(inviteId: string): void;
-  revokeInvite(inviteId: string): Promise<void>;
-  refresh(): Promise<void>;
-  toast: RevocationToast;
-};
+/** Stops one of a friend's shares. */
+export function executeGrantRevocation(
+  { friend, grant }: PendingGrantRevocation,
+  deps: GrantRevocationDeps
+): Promise<boolean> {
+  return executeRevocation(grant.id, deps, {
+    captureHandoff: () => deps.captureHandoff(friend, grant),
+    revoke: () => deps.revokeGrant(friend.id, grant.id),
+    successMessage: `Stopped sharing ${formatGrantLabel(grant)} with ${formatFriendName(friend)}.`,
+    errorMessage: 'Could not revoke that grant.'
+  });
+}
 
-/**
- * Executes a confirmed pending invite revocation with a per-item busy guard, immediate dialog
- * closure before the network request starts, a success toast, focus handoff, and plain-language
- * error formatting via `describePeopleError`.
- */
-export async function executeInviteRevocation(
+/** Revokes a pending invite. */
+export function executeInviteRevocation(
   invite: FriendInviteView,
   deps: InviteRevocationDeps
 ): Promise<boolean> {
-  if (deps.getRevokingId() === invite.id) return false;
-
-  const handoff = deps.captureHandoff(invite);
-  deps.closeDialog();
-  deps.setRevokingId(invite.id);
-
-  let succeeded = false;
-  try {
-    await deps.revokeInvite(invite.id);
-    succeeded = true;
-    deps.toast.success(`Invite for ${invite.email} revoked.`);
-    await deps.refresh();
-    await handoff.complete();
-  } catch (err) {
-    deps.toast.error(describePeopleError(err, 'Could not revoke the invite.'));
-  } finally {
-    if (deps.getRevokingId() === invite.id) {
-      deps.setRevokingId(null);
-    }
-    if (!succeeded && deps.restoreOnError && handoff.shouldMove()) {
-      await tick();
-      if (handoff.shouldMove()) {
-        deps.restoreOnError(invite.id);
-      }
-    }
-  }
-  return succeeded;
+  return executeRevocation(invite.id, deps, {
+    captureHandoff: () => deps.captureHandoff(invite),
+    revoke: () => deps.revokeInvite(invite.id),
+    successMessage: `Invite for ${invite.email} revoked.`,
+    errorMessage: 'Could not revoke the invite.'
+  });
 }

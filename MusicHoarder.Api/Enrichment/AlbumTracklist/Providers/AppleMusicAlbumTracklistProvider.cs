@@ -1,5 +1,4 @@
 using MusicHoarder.Api.AppleMusic;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
@@ -9,8 +8,6 @@ public sealed class AppleMusicAlbumTracklistProvider(
     IAppleMusicCatalogService apple) : IAlbumTracklistProvider
 {
     public EnrichmentProvider Source => EnrichmentProvider.AppleMusic;
-
-    public bool IsEnabled(MusicEnricherOptions options) => options.EnableAppleMusicProvider;
 
     public async Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
     {

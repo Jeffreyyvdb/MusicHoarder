@@ -174,7 +174,7 @@ export function inboxCounts(): InboxCounts {
   };
 }
 
-/** The tab bar's and the sidebar group's badge: {@link InboxCounts.total}. */
+/** The sidebar group's badge: {@link InboxCounts.total}. */
 export function inboxBadgeCount(): number | null {
   return inboxCounts().total;
 }

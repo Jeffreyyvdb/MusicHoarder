@@ -67,16 +67,10 @@ public class MusicVideoBackgroundService(
     /// </summary>
     internal static void SettleInterruptedFetch(SongMusicVideo row, string reason)
     {
-        if (row.FilePath is not null && File.Exists(row.FilePath))
-        {
-            row.Status = MusicVideoStatus.Ready;
-            row.LastError = reason;
-        }
-        else
-        {
-            row.Status = MusicVideoStatus.Failed;
-            row.LastError = reason;
-        }
+        row.Status = row.FilePath is not null && File.Exists(row.FilePath)
+            ? MusicVideoStatus.Ready
+            : MusicVideoStatus.Failed;
+        row.LastError = reason;
     }
 
     private async Task TrySettleFailedFetchAsync(int songId, string error, CancellationToken ct)

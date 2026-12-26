@@ -14,12 +14,7 @@ public record MatchValidationResult(
         : null;
 }
 
-public interface IAcoustIdMatchValidator
-{
-    MatchValidationResult Validate(AcoustIdMatch match, SongMetadata track);
-}
-
-public class AcoustIdMatchValidator : IAcoustIdMatchValidator
+public class AcoustIdMatchValidator
 {
     private const float LowScoreThreshold = 0.7f;
     private const float MatchedThreshold = 0.85f;

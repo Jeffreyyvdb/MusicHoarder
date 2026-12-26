@@ -306,6 +306,32 @@
   }
 </script>
 
+{#snippet textField(
+  field: 'album' | 'albumArtist' | 'artist' | 'genre',
+  idSuffix: string,
+  label: string,
+  mixedLabel = 'Mixed values'
+)}
+  <div>
+    <div class="mb-1 flex items-center justify-between gap-2">
+      <Label for="{uid}-{idSuffix}" class="text-muted-foreground text-xs font-medium">
+        {label}
+      </Label>
+      {#if mixed[field] && values[field] === ''}
+        <span class="text-muted-foreground-dim text-nav-xs">{mixedLabel}</span>
+      {/if}
+    </div>
+    <Input
+      id="{uid}-{idSuffix}"
+      type="text"
+      placeholder={mixed[field] ? 'Multiple values' : undefined}
+      bind:value={values[field]}
+      busy={saving}
+      class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
+    />
+  </div>
+{/snippet}
+
 <DialogPrimitive.Root {open} onOpenChange={handleDialogOpenChange}>
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay
@@ -421,62 +447,9 @@
 
           <!-- Shared album tag inputs (per-track fields like Title, Track #, Disc # are excluded) -->
           <div class="space-y-3.5">
-            <div>
-              <div class="mb-1 flex items-center justify-between gap-2">
-                <Label for="{uid}-album" class="text-muted-foreground text-xs font-medium">
-                  Album
-                </Label>
-                {#if mixed.album && values.album === ''}
-                  <span class="text-muted-foreground-dim text-nav-xs">Mixed values</span>
-                {/if}
-              </div>
-              <Input
-                id="{uid}-album"
-                type="text"
-                placeholder={mixed.album ? 'Multiple values' : undefined}
-                bind:value={values.album}
-                busy={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <div class="mb-1 flex items-center justify-between gap-2">
-                <Label for="{uid}-album-artist" class="text-muted-foreground text-xs font-medium">
-                  Album artist
-                </Label>
-                {#if mixed.albumArtist && values.albumArtist === ''}
-                  <span class="text-muted-foreground-dim text-nav-xs">Mixed values</span>
-                {/if}
-              </div>
-              <Input
-                id="{uid}-album-artist"
-                type="text"
-                placeholder={mixed.albumArtist ? 'Multiple values' : undefined}
-                bind:value={values.albumArtist}
-                busy={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <div class="mb-1 flex items-center justify-between gap-2">
-                <Label for="{uid}-artist" class="text-muted-foreground text-xs font-medium">
-                  Artist
-                </Label>
-                {#if mixed.artist && values.artist === ''}
-                  <span class="text-muted-foreground-dim text-nav-xs">Mixed values</span>
-                {/if}
-              </div>
-              <Input
-                id="{uid}-artist"
-                type="text"
-                placeholder={mixed.artist ? 'Multiple values' : undefined}
-                bind:value={values.artist}
-                busy={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-              />
-            </div>
+            {@render textField('album', 'album', 'Album')}
+            {@render textField('albumArtist', 'album-artist', 'Album artist')}
+            {@render textField('artist', 'artist', 'Artist')}
 
             <div class="grid grid-cols-2 gap-3">
               <div>
@@ -502,24 +475,7 @@
                   class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
-              <div>
-                <div class="mb-1 flex items-center justify-between gap-2">
-                  <Label for="{uid}-genre" class="text-muted-foreground text-xs font-medium">
-                    Genre
-                  </Label>
-                  {#if mixed.genre && values.genre === ''}
-                    <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
-                  {/if}
-                </div>
-                <Input
-                  id="{uid}-genre"
-                  type="text"
-                  placeholder={mixed.genre ? 'Multiple values' : undefined}
-                  bind:value={values.genre}
-                  busy={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-                />
-              </div>
+              {@render textField('genre', 'genre', 'Genre', 'Mixed')}
             </div>
           </div>
 

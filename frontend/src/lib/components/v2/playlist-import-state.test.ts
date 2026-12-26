@@ -5,7 +5,6 @@ import {
   MAX_LIST_FILE_BYTES,
   MAX_M3U_FILE_BYTES,
   areAllImportTracksSelected,
-  clearImportExclusions,
   countSelectedImportTracks,
   createPlaylistImportPreviewController,
   excludeAllImportTracks,
@@ -166,7 +165,7 @@ function matchedTrack(sourceIndex: number, songId = sourceIndex + 100): Playlist
 describe('bulk selection helpers', () => {
   it('deselects and re-selects all matched tracks while tracking selection counts', () => {
     const tracks = [matchedTrack(0), matchedTrack(1), matchedTrack(2)];
-    const initial = clearImportExclusions();
+    const initial = new Set<number>();
     expect(areAllImportTracksSelected(tracks, initial)).toBe(true);
     expect(countSelectedImportTracks(tracks.length, initial.size)).toBe(3);
 
@@ -182,7 +181,7 @@ describe('bulk selection helpers', () => {
     expect(countSelectedImportTracks(tracks.length, oneSelected.size)).toBe(1);
 
     // Restoring all matched tracks clears exclusions and re-enables import.
-    const restored = clearImportExclusions();
+    const restored = new Set<number>();
     expect(areAllImportTracksSelected(tracks, restored)).toBe(true);
     expect(countSelectedImportTracks(tracks.length, restored.size)).toBe(3);
     expect(importPlan(preview({ matchedCount: 3 }), restored.size, false)).toMatchObject({

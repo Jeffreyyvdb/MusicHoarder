@@ -1,4 +1,5 @@
 using System.IO.Abstractions;
+using MusicHoarder.Api.Artwork;
 
 namespace MusicHoarder.Api.Library;
 
@@ -11,8 +12,6 @@ public class LibraryDestinationCleaner(
     IFileSystem fileSystem,
     ILogger<LibraryDestinationCleaner>? logger = null) : ILibraryDestinationCleaner
 {
-    private static readonly string[] CoverImageExtensions = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"];
-
     public void DeleteManagedPathAndPrune(string path, string destinationRoot)
     {
         // Hard guard: this only ever deletes files the library builder *manages* (under the
@@ -98,7 +97,7 @@ public class LibraryDestinationCleaner(
         var name = fileSystem.Path.GetFileNameWithoutExtension(path);
         var ext = fileSystem.Path.GetExtension(path);
         return string.Equals(name, "cover", StringComparison.OrdinalIgnoreCase)
-            && CoverImageExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
+            && CoverArtResolver.ImageExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The root as a full path with no trailing separator, so "/music/library/" and "/music/library" are one folder.</summary>

@@ -211,11 +211,11 @@ public class DuplicateDetectionServiceTests
         var mp3NoBitrate = CreateSong(5, "/c/track.mp3", ".mp3", "FP", bitrate: null, size: 4_000_000);
         var unknown = CreateSong(6, "/a/track.xyz", ".xyz", "FP", bitrate: null, size: 10_000_000);
 
-        Assert.True(IDuplicateDetectionService.QualityScore(flac) > IDuplicateDetectionService.QualityScore(wav));
-        Assert.True(IDuplicateDetectionService.QualityScore(wav) > IDuplicateDetectionService.QualityScore(mp3High));
-        Assert.True(IDuplicateDetectionService.QualityScore(mp3High) > IDuplicateDetectionService.QualityScore(mp3Low));
-        Assert.True(IDuplicateDetectionService.QualityScore(mp3Low) > IDuplicateDetectionService.QualityScore(mp3NoBitrate));
-        Assert.True(IDuplicateDetectionService.QualityScore(mp3NoBitrate) > IDuplicateDetectionService.QualityScore(unknown));
+        Assert.True(AudioQuality.Score(flac) > AudioQuality.Score(wav));
+        Assert.True(AudioQuality.Score(wav) > AudioQuality.Score(mp3High));
+        Assert.True(AudioQuality.Score(mp3High) > AudioQuality.Score(mp3Low));
+        Assert.True(AudioQuality.Score(mp3Low) > AudioQuality.Score(mp3NoBitrate));
+        Assert.True(AudioQuality.Score(mp3NoBitrate) > AudioQuality.Score(unknown));
     }
 
     // --- Detection v2: per-owner scoping, similarity confirmation, links table ---
@@ -250,7 +250,7 @@ public class DuplicateDetectionServiceTests
             CreateSong(2, "/b/track.mp3", ".mp3", "ENC_B", bitrate: 320, size: 10_000_000, durationSeconds: 201));
         await db.SaveChangesAsync();
 
-        var service = CreateService(db, gate: new FakeGate(["ENC_A", "ENC_B"], similarity: 0.95));
+        var service = CreateService(db, gate: new DuplicatePairConfirmerTests.ScriptedGate(["ENC_A", "ENC_B"], similarity: 0.95));
         var result = await service.DetectDuplicatesAsync();
 
         Assert.Equal(1, result.GroupsFound);
@@ -518,25 +518,5 @@ public class DuplicateDetectionServiceTests
 
             return result;
         }
-    }
-
-    /// <summary>Decodes only the listed fingerprint strings; every comparison returns the fixed
-    /// similarity. Lets tests steer the confirm/suspect/reject verdict without real Chromaprints.</summary>
-    private sealed class FakeGate(IEnumerable<string> decodable, double similarity) : IFingerprintSimilarityGate
-    {
-        private readonly HashSet<string> _decodable = [.. decodable];
-
-        public bool TryDecode(string? compressed, out uint[] frames)
-        {
-            if (compressed is not null && _decodable.Contains(compressed))
-            {
-                frames = [1u];
-                return true;
-            }
-            frames = [];
-            return false;
-        }
-
-        public double Similarity(uint[] a, uint[] b) => similarity;
     }
 }

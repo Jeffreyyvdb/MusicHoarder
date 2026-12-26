@@ -96,14 +96,12 @@ public class FingerprintBackgroundService(
                 }
             }
 
-            var runStarted = false;
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, jobToken);
             var ct = linkedCts.Token;
 
             try
             {
                 progressTracker.StartRun(jobId, pendingCount);
-                runStarted = true;
 
                 logger.LogInformation(
                     "Starting fingerprint run {RunId} with {PendingCount} pending tracks",
@@ -143,7 +141,7 @@ public class FingerprintBackgroundService(
             // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                if (runStarted) progressTracker.CompleteRun(jobId);
+                progressTracker.CompleteRun(jobId);
                 _stopped = !jobManager.IsStepPaused(JobType.Fingerprint);
                 jobManager.SignalComplete(JobType.Fingerprint, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
@@ -153,7 +151,7 @@ public class FingerprintBackgroundService(
             }
             catch (Exception ex)
             {
-                if (runStarted) progressTracker.CompleteRun(jobId);
+                progressTracker.CompleteRun(jobId);
                 jobManager.SignalFailed(JobType.Fingerprint, jobId);
                 logger.LogError(ex, "Fingerprint run {RunId} failed", jobId);
                 await Task.Delay(TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);

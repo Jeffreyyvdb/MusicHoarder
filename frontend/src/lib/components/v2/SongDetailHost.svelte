@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FOCUSABLE_SELECTOR } from '#lib/actions/modal-contain.ts';
   import { holdAppHidden, holdAppInert } from '#lib/actions/inert-app.ts';
   import { tick, untrack } from 'svelte';
   import { Dialog as DialogPrimitive } from 'bits-ui';
@@ -174,20 +175,16 @@
     event.preventDefault();
     const dialog = contentEl;
     if (!dialog) return;
-    if (!focusFirst(dialog.querySelectorAll<HTMLElement>(FOCUSABLE))) {
+    if (!focusFirst(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
       dialog.focus({ preventScroll: true });
     }
     focusedIn = true;
   }
 
-  const FOCUSABLE = ['button', '[href]', 'input', 'select', 'textarea', '[tabindex]']
-    .map((tag) => `${tag}:not([disabled]):not([tabindex="-1"])`)
-    .join(', ');
-
   /** Focuses the first that takes it: one hidden by CSS for another layout does not. */
   function focusFirst(candidates: Iterable<HTMLElement>): boolean {
     for (const el of candidates) {
-      if (!el.matches(FOCUSABLE) || el.closest('[aria-hidden="true"]')) continue;
+      if (!el.matches(FOCUSABLE_SELECTOR) || el.closest('[aria-hidden="true"]')) continue;
       el.focus({ preventScroll: true });
       if (document.activeElement === el) return true;
     }
@@ -303,10 +300,6 @@
   function retryDetailAlbums() {
     void songsStore.reloadDetailAlbums();
     if (songsStore.error) void songsStore.loadSongs();
-  }
-
-  function onResetEnrichment() {
-    void songsStore.loadSongs();
   }
 
   // "Now playing" when the overlay shows the loaded song; "Song details" for a browsed one — the
@@ -429,6 +422,22 @@
   });
 </script>
 
+{#snippet problem(message: string, actionLabel: string, onAction: () => unknown)}
+  <div
+    role="alert"
+    aria-live="off"
+    class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+  >
+    <p class="text-body text-muted-foreground max-w-xs text-balance">
+      {message}
+    </p>
+    <div class="flex gap-3">
+      <Button variant="gray" size="pill" onclick={() => songDetail.close()}>Close</Button>
+      <Button variant="gray" size="pill" onclick={onAction}>{actionLabel}</Button>
+    </div>
+  </div>
+{/snippet}
+
 <DialogPrimitive.Root open={songDetail.isOpen} onOpenChange={(open) => !open && songDetail.close()}>
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay
@@ -509,7 +518,7 @@
             playFromList={songDetail.target?.play}
             {video}
             onClose={() => songDetail.close()}
-            {onResetEnrichment}
+            onResetEnrichment={() => void songsStore.loadSongs()}
             timelineHref={`/track/${r.song.id}`}
             onAddToPlaylist={addToPlaylist}
             onReport={reportSong}
@@ -542,59 +551,25 @@
               />
             {/snippet}
             {#snippet error(retry, info)}
-              <div
-                role="alert"
-                aria-live="off"
-                class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
-              >
-                <p class="text-body text-muted-foreground max-w-xs text-balance">
-                  {info.updateReady
-                    ? 'MusicHoarder was updated. Refresh to open this song.'
-                    : 'Couldn’t load this song.'}
-                </p>
-                <div class="flex gap-3">
-                  <Button variant="gray" size="pill" onclick={() => songDetail.close()}>
-                    Close
-                  </Button>
-                  <Button
-                    variant="gray"
-                    size="pill"
-                    onclick={info.updateReady ? info.reload : retry}
-                  >
-                    {info.updateReady ? 'Refresh' : 'Retry'}
-                  </Button>
-                </div>
-              </div>
+              {#if info.updateReady}
+                {@render problem(
+                  'MusicHoarder was updated. Refresh to open this song.',
+                  'Refresh',
+                  info.reload
+                )}
+              {:else}
+                {@render problem('Couldn’t load this song.', 'Retry', retry)}
+              {/if}
             {/snippet}
           </LazyOverlay>
         {:else if detailState === 'error'}
-          <div
-            role="alert"
-            aria-live="off"
-            class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
-          >
-            <p class="text-body text-muted-foreground max-w-xs text-balance">
-              Couldn’t load this song.
-            </p>
-            <div class="flex gap-3">
-              <Button variant="gray" size="pill" onclick={() => songDetail.close()}>Close</Button>
-              <Button variant="gray" size="pill" onclick={retryDetailAlbums}>Retry</Button>
-            </div>
-          </div>
+          {@render problem('Couldn’t load this song.', 'Retry', retryDetailAlbums)}
         {:else if unresolvedTimedOut && !songsStore.isLoading}
-          <div
-            role="alert"
-            aria-live="off"
-            class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
-          >
-            <p class="text-body text-muted-foreground max-w-xs text-balance">
-              This song isn’t in your library view any more.
-            </p>
-            <div class="flex gap-3">
-              <Button variant="gray" size="pill" onclick={() => songDetail.close()}>Close</Button>
-              <Button variant="gray" size="pill" onclick={retryResolve}>Try again</Button>
-            </div>
-          </div>
+          {@render problem(
+            'This song isn’t in your library view any more.',
+            'Try again',
+            retryResolve
+          )}
         {:else}
           <SheetStatusNotice
             kind="loading"

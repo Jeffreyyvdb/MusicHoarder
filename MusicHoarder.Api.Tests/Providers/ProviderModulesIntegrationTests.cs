@@ -166,7 +166,7 @@ public class ProviderModulesIntegrationTests
 
         var fetcher = new ExternalCoverArtFetcher(
             [spotify, deezer],
-            new NullSpotifyCredentialsProvider(),
+            new FakeSpotifyCredentials(),
             registry,
             NullLogger<ExternalCoverArtFetcher>.Instance);
 
@@ -604,12 +604,6 @@ public class ProviderModulesIntegrationTests
             => Task.FromResult(onFetch(artistName));
     }
 
-    private sealed class NullSpotifyCredentialsProvider : ISpotifyAppCredentialsProvider
-    {
-        public Task<(string? ClientId, string? ClientSecret)> ResolveAsync(CancellationToken ct = default)
-            => Task.FromResult<(string?, string?)>((null, null));
-    }
-
     private sealed class AlwaysKnownArtistIndex : IKnownArtistIndex
     {
         public bool IsKnown(string normalizedName) => true;
@@ -646,7 +640,6 @@ public class ProviderModulesIntegrationTests
     private sealed class FakeTracklistProvider(Action onFetch) : IAlbumTracklistProvider
     {
         public EnrichmentProvider Source => EnrichmentProvider.MusicBrainzWeb;
-        public bool IsEnabled(MusicEnricherOptions options) => true;
         public Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
         {
             onFetch();

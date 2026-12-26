@@ -6,7 +6,7 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 
 public class EnrichmentPipelineChannelPropertyTests
 {
-    private enum Ending { LastSongProcessed, ResetUncancelled, Cancelled }
+    private enum Ending { LastSongProcessed, Cancelled }
 
     private static readonly Gen<int[][]> Batches = Gen.Int[1, 15].Array[1, 6].Array[1, 4];
 
@@ -14,7 +14,7 @@ public class EnrichmentPipelineChannelPropertyTests
     [Trait("Regression", "#123")]
     public void A_build_starts_exactly_once_when_an_enrich_cycle_finishes_and_never_when_it_is_cancelled()
     {
-        Gen.Select(Batches, Gen.OneOf(Ending.LastSongProcessed, Ending.ResetUncancelled, Ending.Cancelled))
+        Gen.Select(Batches, Gen.OneOf(Ending.LastSongProcessed, Ending.Cancelled))
             .Sample((batches, ending) =>
             {
                 var jobs = new JobManager();
@@ -24,15 +24,14 @@ public class EnrichmentPipelineChannelPropertyTests
 
                 for (var left = channel.InFlight; left > 1; left--)
                 {
-                    channel.MarkProcessed();
+                    channel.MarkProcessed(0);
                     Assert.Equal("Idle", jobs.GetStepSnapshot(JobType.Build).Status);
                 }
 
                 switch (ending)
                 {
-                    case Ending.LastSongProcessed: channel.MarkProcessed(); break;
-                    case Ending.ResetUncancelled: channel.ResetCycle(cancelled: false); break;
-                    case Ending.Cancelled: channel.ResetCycle(cancelled: true); break;
+                    case Ending.LastSongProcessed: channel.MarkProcessed(0); break;
+                    case Ending.Cancelled: channel.ResetCycle(); break;
                 }
 
                 var triggers = 0;

@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Common;
 namespace MusicHoarder.Api.Spotify;
 
 /// <summary>
@@ -12,19 +13,9 @@ public sealed class SpotifyLikeSweepGate
     public async Task<IDisposable> EnterAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
-        return new Turn(_gate);
+        return new SemaphoreRelease(_gate);
     }
 
     /// <summary>Null while a sweep runs, which can take minutes.</summary>
-    public IDisposable? TryEnter() => _gate.Wait(0) ? new Turn(_gate) : null;
-
-    private sealed class Turn(SemaphoreSlim gate) : IDisposable
-    {
-        private int _left;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _left, 1) == 0) gate.Release();
-        }
-    }
+    public IDisposable? TryEnter() => _gate.Wait(0) ? new SemaphoreRelease(_gate) : null;
 }

@@ -6,6 +6,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Chat;
 
@@ -342,20 +343,6 @@ public sealed class ChatServiceQueryTests
                 return false;
             }
             return _inner.TryGetValue(key, out value);
-        }
-    }
-
-    private sealed class SaveChangesCountingInterceptor : SaveChangesInterceptor
-    {
-        public int Count { get; private set; }
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData,
-            InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            Count++;
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
 

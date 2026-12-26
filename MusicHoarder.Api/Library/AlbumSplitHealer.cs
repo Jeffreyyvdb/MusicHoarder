@@ -60,8 +60,6 @@ public sealed class AlbumSplitHealer(
     IOptions<MusicEnricherOptions> options,
     ILogger<AlbumSplitHealer> logger) : IAlbumSplitHealer
 {
-    internal const string ChangeSource = "album-identity-heal";
-
     /// <summary>
     /// Every song column the dry run reads, and so all it loads: what <see cref="AlbumGroupKey.For"/>
     /// keys on, what <see cref="IAlbumIdentityReconciler.Reconcile"/> votes over and
@@ -75,24 +73,10 @@ public sealed class AlbumSplitHealer(
     /// run reads those copies and the rows are thrown away, so they are left out.
     /// </para>
     /// </summary>
-    internal static readonly SongColumnSet DetectColumns = new(
+    internal static readonly SongColumnSet DetectColumns = LibraryBuilderService.AlbumElectionColumns.With(
         nameof(SongMetadata.Id),
-        nameof(SongMetadata.OwnerUserId),
-        nameof(SongMetadata.Album),
-        nameof(SongMetadata.AlbumArtist),
-        nameof(SongMetadata.AlbumArtistMusicBrainzId),
-        nameof(SongMetadata.Artist),
         nameof(SongMetadata.Artists),
         nameof(SongMetadata.Title),
-        nameof(SongMetadata.Year),
-        nameof(SongMetadata.IsCompilation),
-        nameof(SongMetadata.TrackNumber),
-        nameof(SongMetadata.DiscNumber),
-        nameof(SongMetadata.TotalDiscs),
-        nameof(SongMetadata.ReleaseTypePrimary),
-        nameof(SongMetadata.ReleaseTypes),
-        nameof(SongMetadata.MusicBrainzReleaseId),
-        nameof(SongMetadata.MusicBrainzReleaseGroupId),
         nameof(SongMetadata.AcquisitionIntent),
         // The destination path only: the file name, and the folder of an unreleased track.
         nameof(SongMetadata.FileName),
@@ -206,19 +190,7 @@ public sealed class AlbumSplitHealer(
                 groupTouched = true;
                 correctedIds.Add(song.Id);
                 foreach (var (field, oldValue, newValue) in changes)
-                {
-                    db.SongMetadataChanges.Add(new SongMetadataChange
-                    {
-                        SongId = song.Id,
-                        FieldName = field,
-                        OldValue = oldValue,
-                        NewValue = newValue,
-                        Source = ChangeSource,
-                        Confidence = 1.0,
-                        CreatedAtUtc = now,
-                        AppliedAtUtc = now,
-                    });
-                }
+                    SongChangeAudit.Record(db, SongChangeAudit.AlbumIdentityHeal, now, song.Id, field, oldValue, newValue);
 
                 // Re-tag/relocate the already-built file so the on-disk tags converge too.
                 // RequeueForRetag sets PreviousDestinationPath (the force-rebuild signal) and moves
@@ -337,7 +309,7 @@ public sealed class AlbumSplitHealer(
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(c => idList.Contains(c.SongId)
-                && c.Source == ChangeSource
+                && c.Source == SongChangeAudit.AlbumIdentityHeal
                 && c.FieldName == nameof(SongMetadata.AlbumArtist)
                 && c.NewValue != null)
             .Select(c => new { c.SongId, NewValue = c.NewValue! })
@@ -363,12 +335,6 @@ public sealed class AlbumSplitHealer(
         AlbumIdentity identity, IReadOnlyList<SongMetadata> members, ILookup<int, string> healHistory)
     {
         if (string.IsNullOrWhiteSpace(identity.AlbumArtist))
-        {
-            return identity;
-        }
-
-        // Only worth a lookup when the election would actually change some member's album-artist.
-        if (members.All(m => string.Equals(m.AlbumArtist, identity.AlbumArtist, StringComparison.Ordinal)))
         {
             return identity;
         }
@@ -432,9 +398,6 @@ public sealed class AlbumSplitHealer(
     private static AlbumIdentity ApplyArtistAlias(
         AlbumIdentity identity, Guid ownerUserId, ArtistAliasMap aliases)
     {
-        if (aliases.IsEmpty || string.IsNullOrWhiteSpace(identity.AlbumArtist))
-            return identity;
-
         var canonical = aliases.ResolveName(ownerUserId, identity.AlbumArtist);
         return canonical is null ? identity : identity with { AlbumArtist = canonical };
     }
@@ -676,7 +639,7 @@ public sealed class AlbumSplitHealer(
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(c => suspectIds.Contains(c.SongId)
-                    && c.Source == ChangeSource
+                    && c.Source == SongChangeAudit.AlbumIdentityHeal
                     && c.FieldName == nameof(SongMetadata.AlbumArtist))
                 .Select(c => new { c.Id, c.SongId, c.CreatedAtUtc, c.OldValue, c.NewValue })
                 .ToListAsync(ct))
@@ -709,17 +672,7 @@ public sealed class AlbumSplitHealer(
             logger.LogInformation(
                 "Restored the album artist of song {SongId} on {Album}: {Previous} came from a canonical album of a different album; back to {RestoredTo}",
                 song.Id, song.Album, previous, restoreTo);
-            db.SongMetadataChanges.Add(new SongMetadataChange
-            {
-                SongId = song.Id,
-                FieldName = nameof(SongMetadata.AlbumArtist),
-                OldValue = previous,
-                NewValue = restoreTo,
-                Source = ChangeSource,
-                Confidence = 1.0,
-                CreatedAtUtc = now,
-                AppliedAtUtc = now,
-            });
+            SongChangeAudit.Record(db, SongChangeAudit.AlbumIdentityHeal, now, song.Id, nameof(SongMetadata.AlbumArtist), previous, restoreTo);
             if (song.LibraryBuildStatus == LibraryBuildStatus.Done)
             {
                 song.RequeueForRetag();

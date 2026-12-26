@@ -75,11 +75,6 @@
     'album-identity-heal': 'Album heal'
   };
 
-  // The app's one date-and-time style ("Sep 12, 2026, 6:51 AM"), as History and Settings use.
-  function when(action: DedupAction): string {
-    return formatDateTime(action.createdAtUtc);
-  }
-
   const hasAutoHeal = $derived(actions.some((a) => !a.revertible && !a.reverted));
 </script>
 
@@ -117,9 +112,11 @@
       <GroupedList.Row
         data-queue-item={action.revertible ? key : undefined}
         label={SOURCE_LABELS[action.source] ?? action.source}
-        sublabel="{when(action)} · {action.songCount} track{action.songCount === 1
-          ? ''
-          : 's'}{action.reverted ? ' · Reverted' : ''}"
+        sublabel="{formatDateTime(
+          action.createdAtUtc
+        )} · {action.songCount} track{action.songCount === 1 ? '' : 's'}{action.reverted
+          ? ' · Reverted'
+          : ''}"
       >
         {#if action.highlights.length > 0}
           <span

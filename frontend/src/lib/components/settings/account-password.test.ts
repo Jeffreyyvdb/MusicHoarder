@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import { createSettingsState } from './settings-state.svelte.ts';
+import { SettingsState } from './settings-state.svelte.ts';
 
 const pageState = vi.hoisted(() => ({
   url: new URL('http://localhost/settings?tab=account'),
@@ -50,7 +50,7 @@ describe('AccountSection password controls and copy', () => {
     };
 
     const { body } = render(AccountSection, {
-      props: { admin: true, demo: false, settingsState: createSettingsState() }
+      props: { admin: true, demo: false, settingsState: new SettingsState() }
     });
 
     expect(body).toContain('You sign in with your password, an emailed link, or a passkey.');
@@ -74,7 +74,7 @@ describe('AccountSection password controls and copy', () => {
     };
 
     const { body } = render(AccountSection, {
-      props: { admin: false, demo: false, settingsState: createSettingsState() }
+      props: { admin: false, demo: false, settingsState: new SettingsState() }
     });
 
     expect(body).toContain('Password');
@@ -95,7 +95,7 @@ describe('AccountSection password controls and copy', () => {
     };
 
     const { body } = render(AccountSection, {
-      props: { admin: false, demo: true, settingsState: createSettingsState() }
+      props: { admin: false, demo: true, settingsState: new SettingsState() }
     });
 
     expect(body).not.toContain('Change password');

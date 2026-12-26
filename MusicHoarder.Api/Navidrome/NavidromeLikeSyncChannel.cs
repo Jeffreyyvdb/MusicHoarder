@@ -1,4 +1,4 @@
-using System.Threading.Channels;
+using MusicHoarder.Api.Common;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -11,31 +11,7 @@ namespace MusicHoarder.Api.Navidrome;
 /// periodic <see cref="NavidromeLikeSyncBackgroundService"/> sweep is the backstop and owns the
 /// Navidrome → MH direction.
 /// </summary>
-public sealed class NavidromeLikeSyncChannel
-{
-    private readonly Channel<int> _channel = Channel.CreateUnbounded<int>(
-        new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
-
-    private readonly Lock _lock = new();
-    private readonly HashSet<int> _queued = [];
-
-    public ChannelReader<int> Reader => _channel.Reader;
-
-    public void Enqueue(int songId)
-    {
-        lock (_lock)
-        {
-            if (!_queued.Add(songId)) return;
-        }
-        _channel.Writer.TryWrite(songId);
-    }
-
-    /// <summary>Called when the push of a song starts, so a toggle during it queues the song again.</summary>
-    public void MarkProcessed(int songId)
-    {
-        lock (_lock) { _queued.Remove(songId); }
-    }
-}
+public sealed class NavidromeLikeSyncChannel : SongIdQueue;
 
 /// <summary>
 /// Thin gate the like endpoint calls after a toggle commits. A no-op unless Navidrome is configured

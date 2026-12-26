@@ -37,9 +37,6 @@ public sealed class InboxNameSuggestionsInsight(
         return new Data(time.GetUtcNow().UtcDateTime, detectedAt, perKind);
     }
 
-    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => SummarizeAsync(db, ct);
-
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
         => Summarize(await LoadAsync(context, ct));
 

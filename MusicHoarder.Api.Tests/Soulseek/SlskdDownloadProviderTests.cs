@@ -5,6 +5,7 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Soulseek;
+using MusicHoarder.Api.Tests.Download;
 
 namespace MusicHoarder.Api.Tests.Soulseek;
 
@@ -67,7 +68,7 @@ public class SlskdDownloadProviderTests : IDisposable
         Assert.NotNull(result.FilePath);
         Assert.True(File.Exists(result.FilePath));
         Assert.Equal(["pink floyd time", "pink floyd dark side"], client.SearchQueries);
-        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("slskd downloaded"));
+        Assert.Contains(logger.Messages, e => e.Level == LogLevel.Information && e.Message.Contains("slskd downloaded"));
     }
 
     [Fact]
@@ -83,7 +84,7 @@ public class SlskdDownloadProviderTests : IDisposable
         Assert.True(result.NotFound);
         Assert.Equal("no acceptable Soulseek result", result.Error);
         Assert.Single(client.SearchQueries);
-        Assert.Contains(logger.Entries, e =>
+        Assert.Contains(logger.Messages, e =>
             e.Level == LogLevel.Information && e.Message.Contains("slskd found no acceptable candidate"));
     }
 
@@ -104,7 +105,7 @@ public class SlskdDownloadProviderTests : IDisposable
         Assert.True(result.NotFound);
         Assert.Equal("no strictly better copy found on Soulseek", result.Error);
         Assert.Empty(client.EnqueuedPeers);
-        Assert.Empty(logger.Entries);
+        Assert.Empty(logger.Messages);
     }
 
     [Fact]
@@ -136,7 +137,7 @@ public class SlskdDownloadProviderTests : IDisposable
         Assert.True(File.Exists(result.FilePath));
         Assert.Equal(["artist song", "artist album"], client.SearchQueries);
         Assert.Equal(["peer-flac"], client.EnqueuedPeers);
-        Assert.Contains(logger.Entries, e =>
+        Assert.Contains(logger.Messages, e =>
             e.Level == LogLevel.Information && e.Message.Contains("slskd upgrade candidate"));
     }
 
@@ -226,9 +227,9 @@ public class SlskdDownloadProviderTests : IDisposable
         Assert.True(upgradeResult.Unavailable);
         Assert.Equal("slskd unreachable", upgradeResult.Error);
 
-        Assert.Contains(logger.Entries, e =>
+        Assert.Contains(logger.Messages, e =>
             e.Level == LogLevel.Warning && e.Message.Contains("slskd download failed"));
-        Assert.Contains(logger.Entries, e =>
+        Assert.Contains(logger.Messages, e =>
             e.Level == LogLevel.Warning && e.Message.Contains("slskd upgrade search failed"));
     }
 
@@ -374,21 +375,5 @@ public class SlskdDownloadProviderTests : IDisposable
 
         public Task<SlskdApplicationState?> GetApplicationStateAsync(CancellationToken ct) =>
             Task.FromResult<SlskdApplicationState?>(new SlskdApplicationState("Connected, LoggedIn", "0.0.0"));
-    }
-
-    private sealed class RecordingLogger<T> : ILogger<T>
-    {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, formatter(state, exception)));
     }
 }

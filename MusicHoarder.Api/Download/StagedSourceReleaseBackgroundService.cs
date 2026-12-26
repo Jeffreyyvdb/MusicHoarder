@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Settings;
@@ -23,14 +24,8 @@ public class StagedSourceReleaseBackgroundService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
-        {
-            await Task.Delay(InitialDelay, stoppingToken);
-        }
-        catch (OperationCanceledException)
-        {
+        if (!await BackgroundDelay.DelayAsync(InitialDelay, stoppingToken))
             return;
-        }
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -48,14 +43,8 @@ public class StagedSourceReleaseBackgroundService(
             }
 
             var minutes = Math.Clamp(options.CurrentValue.StagedSourceReleaseSweepIntervalMinutes, 1, 1440);
-            try
-            {
-                await Task.Delay(TimeSpan.FromMinutes(minutes), stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
+            if (!await BackgroundDelay.DelayAsync(TimeSpan.FromMinutes(minutes), stoppingToken))
                 return;
-            }
         }
     }
 

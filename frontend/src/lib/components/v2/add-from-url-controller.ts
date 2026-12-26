@@ -161,13 +161,9 @@ export function createAddFromUrlController(deps: AddFromUrlControllerDeps) {
       deps.onPlaylistSubscribed(p, res);
       const downloadsEnabled = deps.getDownloadsEnabled();
       deps.setDone(
-        p.provider === 'youtube'
-          ? `Subscribed to “${p.title}”. Its videos go on your wishlist${
-              downloadsEnabled ? ' and download automatically' : ' as they are read'
-            }.`
-          : `Subscribed to “${p.title}”. Its tracks go on your wishlist${
-              downloadsEnabled ? ' and download automatically' : ' as they are read'
-            }.`
+        `Subscribed to “${p.title}”. Its ${p.provider === 'youtube' ? 'videos' : 'tracks'} go on your wishlist${
+          downloadsEnabled ? ' and download automatically' : ' as they are read'
+        }.`
       );
     } catch (err) {
       if (seq !== requestSeq) return;

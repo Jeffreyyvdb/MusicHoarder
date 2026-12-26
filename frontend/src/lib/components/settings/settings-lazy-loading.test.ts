@@ -36,7 +36,6 @@ const lazyCalls = vi.hoisted(
   () =>
     [] as Array<{
       active: boolean;
-      keepMounted?: boolean;
       loadSource: string;
     }>
 );
@@ -78,19 +77,17 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
     _renderer: unknown,
     props: {
       active: boolean;
-      keepMounted?: boolean;
       load: () => Promise<unknown>;
     }
   ) => {
     lazyCalls.push({
       active: props.active,
-      keepMounted: props.keepMounted,
       loadSource: props.load.toString()
     });
   }
 }));
 
-const { createSettingsState } = await import('./settings-state.svelte.ts');
+const { SettingsState } = await import('./settings-state.svelte.ts');
 const {
   fetchAndCacheSoulseekStatus,
   fetchAndCacheSpotifyCredentials,
@@ -187,7 +184,7 @@ describe('SettingsState shared loaders and synchronization', () => {
   beforeEach(resetAllMocks);
 
   it('skips fetchSettings and fetchProviderModules for non-admin users', async () => {
-    const state = createSettingsState();
+    const state = new SettingsState();
 
     expect(await state.ensureSettings(false)).toBeNull();
     expect(await state.ensureProviderModules(false)).toBeNull();
@@ -204,7 +201,7 @@ describe('SettingsState shared loaders and synchronization', () => {
         })
     );
 
-    const state = createSettingsState();
+    const state = new SettingsState();
     const first = state.ensureSettings(true);
     const second = state.ensureSettings(true);
 
@@ -228,7 +225,7 @@ describe('SettingsState shared loaders and synchronization', () => {
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ categories: SAMPLE_CATEGORIES });
 
-    const state = createSettingsState();
+    const state = new SettingsState();
 
     expect(await state.ensureSettings(true)).toBeNull();
     expect(state.settingsFailed).toBe(true);
@@ -248,7 +245,7 @@ describe('SettingsState shared loaders and synchronization', () => {
   });
 
   it('syncSettingsForModule updates featuresStore and shared settings state', () => {
-    const state = createSettingsState();
+    const state = new SettingsState();
     state.settings = structuredClone(SAMPLE_SETTINGS);
 
     const spotifyMod = {
@@ -278,7 +275,7 @@ describe('unsaved text survives leaving a section', () => {
   // Each render is a fresh mount, which is what coming back to a section does.
   it('keeps the typed Spotify credentials', async () => {
     const { default: SourcesSection } = await import('./SourcesSection.svelte');
-    const settingsState = createSettingsState();
+    const settingsState = new SettingsState();
     settingsState.sources.loaded = true;
     settingsState.drafts.clientId = 'typed-client-id';
     settingsState.drafts.clientSecret = 'typed-secret';
@@ -290,7 +287,7 @@ describe('unsaved text survives leaving a section', () => {
 
   it('keeps the account name being edited ', async () => {
     const { default: AccountSection } = await import('./AccountSection.svelte');
-    const settingsState = createSettingsState();
+    const settingsState = new SettingsState();
     const props = { admin: true, demo: false, settingsState };
     expect(render(AccountSection, { props }).body).not.toContain('id="account-name"');
 
@@ -330,35 +327,31 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
   });
 
   it.each([
-    ['account', 'AccountSection.svelte', false],
-    ['playback', 'PlaybackSection.svelte', false],
-    ['preferences', 'PreferencesSection.svelte', false],
-    ['sources', 'SourcesSection.svelte', false],
-    ['providers', 'ProvidersSection.svelte', true],
-    ['output', 'OutputSection.svelte', false],
-    ['people', 'PeopleCard.svelte', false],
-    ['whats-new', 'WhatsNewSection.svelte', false],
-    ['instance', 'InstanceSettingsCard.svelte', true]
-  ] as const)(
-    'admin opening ?tab=%s activates only %s with keepMounted=%s',
-    (tab, expectedFile, expectedKeepMounted) => {
-      pageState.url = new URL(`http://localhost/settings?tab=${tab}`);
+    ['account', 'AccountSection.svelte'],
+    ['playback', 'PlaybackSection.svelte'],
+    ['preferences', 'PreferencesSection.svelte'],
+    ['sources', 'SourcesSection.svelte'],
+    ['providers', 'ProvidersSection.svelte'],
+    ['output', 'OutputSection.svelte'],
+    ['people', 'PeopleCard.svelte'],
+    ['whats-new', 'WhatsNewSection.svelte'],
+    ['instance', 'InstanceSettingsCard.svelte']
+  ] as const)('admin opening ?tab=%s activates only %s', (tab, expectedFile) => {
+    pageState.url = new URL(`http://localhost/settings?tab=${tab}`);
 
-      // Server rendering runs only when the body is read.
-      void render(SettingsV2).body;
-      expect(lazyCalls).toHaveLength(1);
-      expect(lazyCalls[0]?.active).toBe(true);
-      expect(lazyCalls[0]?.keepMounted).toBe(expectedKeepMounted);
-      expect(lazyCalls[0]?.loadSource).toContain(expectedFile);
-    }
-  );
+    // Server rendering runs only when the body is read.
+    void render(SettingsV2).body;
+    expect(lazyCalls).toHaveLength(1);
+    expect(lazyCalls[0]?.active).toBe(true);
+    expect(lazyCalls[0]?.loadSource).toContain(expectedFile);
+  });
 });
 
 describe('Settings per-endpoint failure tracking and retry recovery', () => {
   beforeEach(resetAllMocks);
 
   it('tracks Spotify credentials and status failures without caching synthetic defaults and recovers on retry', async () => {
-    const state = createSettingsState();
+    const state = new SettingsState();
     apiMocks.fetchSpotifyCredentials
       .mockRejectedValueOnce(new Error('timeout'))
       .mockResolvedValueOnce({ clientId: 'cid-123', hasClientSecret: true });
@@ -403,7 +396,7 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
   });
 
   it('isolates Soulseek and sync failures so healthy endpoints stay cached across revisits', async () => {
-    const state = createSettingsState();
+    const state = new SettingsState();
     apiMocks.fetchSpotifyCredentials.mockResolvedValueOnce({
       clientId: 'cid',
       hasClientSecret: true
@@ -457,7 +450,7 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
   });
 
   it('tracks initial staged preview failure and preserves healthy preview if a later refresh fails', async () => {
-    const state = createSettingsState();
+    const state = new SettingsState();
     const preview = {
       eligible: 4,
       eligibleBytes: 4096,
@@ -498,7 +491,7 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
 
   it('renders inline LoadErrorState rows in SourcesSection instead of false defaults', async () => {
     const { default: SourcesSection } = await import('./SourcesSection.svelte');
-    const settingsState = createSettingsState();
+    const settingsState = new SettingsState();
     settingsState.settings = structuredClone(SAMPLE_SETTINGS);
     settingsState.sources.spotifyCredentialsFailed = true;
     settingsState.sources.spotifyStatusFailed = true;

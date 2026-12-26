@@ -1323,10 +1323,6 @@ function cancelCrossfade() {
   stopCrossfade(true);
 }
 
-function finishCrossfade() {
-  stopCrossfade(true);
-}
-
 function nextQueueTarget(): { song: PlayerSong; index: number } | null {
   if (repeatMode === 'one' || queueIndex < 0 || queue.length === 0) return null;
   if (queueIndex < queue.length - 1) {
@@ -1499,7 +1495,7 @@ function promoteStandbyDeck(
       const elapsed = Math.max(0, (Date.now() - fade.startedAtMs) / 1000);
       const progress = Math.min(1, elapsed / fade.durationSeconds);
       applyCrossfadeGains(fade, progress);
-      if (progress >= 1) finishCrossfade();
+      if (progress >= 1) cancelCrossfade();
     }, CROSSFADE_TICK_MS);
   } else {
     detachDeck(outgoingEl);
@@ -3014,11 +3010,7 @@ function updateSleepTimerRemaining() {
 }
 
 function fireSleepTimer() {
-  clearSleepTimerHandles();
-  sleepTimerMode = 'off';
-  sleepTimerEndsAt = null;
-  sleepTimerRemainingSeconds = 0;
-  syncNativeSleepTimer();
+  cancelSleepTimer();
   pauseLocal();
 }
 

@@ -726,30 +726,24 @@
         title={row.value}
       />
     {:else if row.copy}
-      <!-- Stacked, so a 36-character id is readable whole; the row is the copy button. -->
-      <GroupedList.Row
-        onclick={() => copyToClipboardWithToast(row.label, row.full ?? row.value)}
-        label={row.label}
-        aria-label={`Copy ${row.label}, ${row.value}`}
-      >
-        <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs">
-          {row.value}
-        </span>
-        {#snippet trailing()}
-          <Copy class="text-muted-foreground size-4" aria-hidden="true" />
-        {/snippet}
-      </GroupedList.Row>
+      {@render copyRow(
+        row.label,
+        row.value,
+        row.full ?? row.value,
+        `Copy ${row.label}, ${row.value}`
+      )}
     {:else}
       <GroupedList.Row label={row.label} value={row.value} title={row.value} />
     {/if}
   {/each}
 {/snippet}
 
-{#snippet pathRow(label: string, value: string)}
+<!-- Stacked, so a 36-character id is readable whole; the row is the copy button. -->
+{#snippet copyRow(label: string, value: string, copied: string, ariaLabel: string)}
   <GroupedList.Row
-    onclick={() => copyToClipboardWithToast(label, value)}
+    onclick={() => copyToClipboardWithToast(label, copied)}
     {label}
-    aria-label={`Copy ${label}`}
+    aria-label={ariaLabel}
   >
     <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs">
       {value}
@@ -821,8 +815,18 @@
       <GroupedList.Section header="File">{@render rows(fileRows)}</GroupedList.Section>
       {#if song.destinationPath || song.sourcePath || isOwner}
         <GroupedList.Section header="Library">
-          {#if song.destinationPath}{@render pathRow('Destination path', song.destinationPath)}{/if}
-          {#if song.sourcePath}{@render pathRow('Source path', song.sourcePath)}{/if}
+          {#if song.destinationPath}{@render copyRow(
+              'Destination path',
+              song.destinationPath,
+              song.destinationPath,
+              'Copy Destination path'
+            )}{/if}
+          {#if song.sourcePath}{@render copyRow(
+              'Source path',
+              song.sourcePath,
+              song.sourcePath,
+              'Copy Source path'
+            )}{/if}
           {#if isOwner}
             <GroupedList.Row
               onclick={() => (editOpen = true)}

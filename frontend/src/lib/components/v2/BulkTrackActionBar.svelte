@@ -7,7 +7,6 @@
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { titleOf } from '#lib/track-list-view.svelte.ts';
   import type { TrackSelection } from '#lib/track-selection.svelte.ts';
-  import { cn } from '#lib/utils.ts';
 
   type Props = {
     selection: TrackSelection;
@@ -17,19 +16,11 @@
     onRemove?: () => void;
     /** Number of currently selected tracks that are removable (for mixed synced/added playlists). */
     removableCount?: number;
-    /** Fallback focus target(s) when the floating bar closes while holding keyboard focus. */
-    fallbackFocus?: FocusTargetCandidate | readonly FocusTargetCandidate[];
-    class?: string;
+    /** Fallback focus target when the floating bar closes while holding keyboard focus. */
+    fallbackFocus?: FocusTargetCandidate;
   };
 
-  const {
-    selection,
-    totalCount,
-    onRemove,
-    removableCount,
-    fallbackFocus,
-    class: className
-  }: Props = $props();
+  const { selection, totalCount, onRemove, removableCount, fallbackFocus }: Props = $props();
 
   let barEl = $state<HTMLDivElement | null>(null);
   let playlistOpen = $state(false);
@@ -55,17 +46,11 @@
       : `${selectedCount.toLocaleString()} tracks`
   );
 
-  function resolvedFallbacks(): readonly FocusTargetCandidate[] {
-    if (!fallbackFocus) return [];
-    if (Array.isArray(fallbackFocus)) return fallbackFocus as readonly FocusTargetCandidate[];
-    return [fallbackFocus as FocusTargetCandidate];
-  }
-
   /** Capture focus before the bar unmounts (e.g. Escape or Clear) and hand it to fallbacks. */
   export function handoffOnDismiss(): void {
     const handoff = captureBannerDismissHandoff({
       containers: barEl,
-      fallbacks: resolvedFallbacks(),
+      fallbacks: fallbackFocus ? [fallbackFocus] : [],
       fallbackToMain: true
     });
     void handoff.complete();
@@ -116,11 +101,7 @@
     role="toolbar"
     aria-label="Track selection actions"
     data-mh-bulk-action-bar=""
-    class={cn(
-      'mh-glass border-border/80 fixed inset-x-3 z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_12px_32px_rgb(0_0_0/0.24)] md:inset-x-6 md:px-4',
-      'bottom-[calc(var(--mh-content-pad,80px))] md:bottom-[max(1rem,var(--mh-content-pad,0px))]',
-      className
-    )}
+    class="mh-glass border-border/80 fixed inset-x-3 bottom-[calc(var(--mh-content-pad,80px))] z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_12px_32px_rgb(0_0_0/0.24)] md:inset-x-6 md:bottom-[max(1rem,var(--mh-content-pad,0px))] md:px-4"
   >
     <div class="flex min-w-0 items-center gap-1.5">
       <Button

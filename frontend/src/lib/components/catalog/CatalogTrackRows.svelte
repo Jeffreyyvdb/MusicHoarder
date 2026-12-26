@@ -31,10 +31,6 @@
 
   type RowMenu = { openAt: (point: LongPressPoint) => void };
   const menus: Record<string, RowMenu | undefined> = {};
-
-  function statusOf(track: CatalogTrack, song: ApiSong | undefined): string | null {
-    return song ? 'In library' : catalogAdds.labelOf(track);
-  }
 </script>
 
 <ol {id} aria-label={label}>
@@ -43,7 +39,7 @@
     {@const song = ownedSong(owned, track)}
     {@const isLoaded = playerStore.currentSong?.id === entry.id}
     {@const isLoading = playerStore.loadingSong?.id === entry.id}
-    {@const status = statusOf(track, song)}
+    {@const status = song ? 'In library' : catalogAdds.labelOf(track)}
     {@const artist = numbered && track.artist === albumArtist ? null : track.artist}
     <li
       use:longpress={{ onlongpress: (p) => menus[track.deezerId]?.openAt(p) }}

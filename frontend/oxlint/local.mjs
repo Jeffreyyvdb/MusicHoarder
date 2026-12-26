@@ -22,6 +22,22 @@ function restrictedSyntax(description, selectors) {
   };
 }
 
+/** Builds a rule that reports every string and template literal whose text `matches`. */
+function classStringRule(description, matches, message) {
+  return {
+    meta: { type: 'problem', docs: { description }, schema: [] },
+    create(context) {
+      const check = (node, text) => {
+        if (typeof text === 'string' && matches(text)) context.report({ node, message });
+      };
+      return {
+        Literal: (node) => check(node, node.value),
+        TemplateElement: (node) => check(node, node.value.raw)
+      };
+    }
+  };
+}
+
 // The library is thousands of rows. A component that filters, searches or folds the whole of
 // `songsStore.songs` repeats that walk on every refresh, like and patchSong, once per mounted
 // copy. The store computes the shared cuts once; read those. Lookups by id go through
@@ -152,23 +168,11 @@ export function isSidewaysWithoutY(text) {
   return /overflow-x-(auto|scroll)/.test(text) && !/overflow-y-/.test(text);
 }
 
-const sidewaysScroller = {
-  meta: {
-    type: 'problem',
-    docs: { description: 'Require overflow-y-* beside overflow-x-auto / overflow-x-scroll.' },
-    schema: []
-  },
-  create(context) {
-    const check = (node, text) => {
-      if (typeof text === 'string' && isSidewaysWithoutY(text))
-        context.report({ node, message: sidewaysMessage });
-    };
-    return {
-      Literal: (node) => check(node, node.value),
-      TemplateElement: (node) => check(node, node.value.raw)
-    };
-  }
-};
+const sidewaysScroller = classStringRule(
+  'Require overflow-y-* beside overflow-x-auto / overflow-x-scroll.',
+  isSidewaysWithoutY,
+  sidewaysMessage
+);
 
 // Muted text dimmed with an opacity modifier multiplies an already-muted grey down to 2 to 3:1,
 // translucent focus rings (ring-ring/*, ring-destructive/*) and translucent aria-invalid
@@ -188,23 +192,11 @@ export function hasTokenOpacity(text) {
   return OPACITY_CLASS.test(text);
 }
 
-const noClassOpacity = {
-  meta: {
-    type: 'problem',
-    docs: { description: 'Disallow opacity modifiers on text and fill tokens.' },
-    schema: []
-  },
-  create(context) {
-    const check = (node, text) => {
-      if (typeof text === 'string' && hasTokenOpacity(text))
-        context.report({ node, message: opacityMessage });
-    };
-    return {
-      Literal: (node) => check(node, node.value),
-      TemplateElement: (node) => check(node, node.value.raw)
-    };
-  }
-};
+const noClassOpacity = classStringRule(
+  'Disallow opacity modifiers on text and fill tokens.',
+  hasTokenOpacity,
+  opacityMessage
+);
 
 // Tailwind CSS v4 replaces `bg-gradient-to-*` with `bg-linear-to-*` and moves the important
 // modifier from a leading `!` (`!w-full`) to a trailing `!` (`w-full!`).
@@ -229,36 +221,25 @@ function stripTailwindVariants(token) {
   return lastColon === -1 ? token : token.slice(lastColon + 1);
 }
 
-/** Whether a class string contains a deprecated Tailwind v3 utility (`bg-gradient-to-*` or leading `!`). */
-export function hasTailwindV3Utility(text) {
-  for (const token of text.split(/\s+/)) {
-    if (!token) continue;
-    const base = stripTailwindVariants(token);
-    if (BG_GRADIENT_V3.test(base)) return true;
-    if (base !== '!important' && LEADING_IMPORTANT_V3.test(base)) return true;
-  }
-  return false;
+/** Whether any class in `text` passes `test`, its variants (`md:`, `hover:`) left out. */
+function someUtility(text, test) {
+  return text.split(/\s+/).some((token) => token !== '' && test(stripTailwindVariants(token)));
 }
 
-const noTailwindV3Utilities = {
-  meta: {
-    type: 'problem',
-    docs: {
-      description: 'Disallow deprecated Tailwind v3 bg-gradient-to-* and leading ! modifiers.'
-    },
-    schema: []
-  },
-  create(context) {
-    const check = (node, text) => {
-      if (typeof text === 'string' && hasTailwindV3Utility(text))
-        context.report({ node, message: tailwindV3Message });
-    };
-    return {
-      Literal: (node) => check(node, node.value),
-      TemplateElement: (node) => check(node, node.value.raw)
-    };
-  }
-};
+/** Whether a class string contains a deprecated Tailwind v3 utility (`bg-gradient-to-*` or leading `!`). */
+export function hasTailwindV3Utility(text) {
+  return someUtility(
+    text,
+    (base) =>
+      BG_GRADIENT_V3.test(base) || (base !== '!important' && LEADING_IMPORTANT_V3.test(base))
+  );
+}
+
+const noTailwindV3Utilities = classStringRule(
+  'Disallow deprecated Tailwind v3 bg-gradient-to-* and leading ! modifiers.',
+  hasTailwindV3Utility,
+  tailwindV3Message
+);
 
 // Pixel-based font-size utilities (`text-[13px]`, `md:text-[11px]`, …) ignore the browser's
 // root font size setting and fail WCAG 2.2 SC 1.4.4 (Resize Text) on desktop and Android.
@@ -269,33 +250,14 @@ const PX_FONT_SIZE = /^text-\[(?:length:)?[^\]]*\b\d+(?:\.\d+)?px\b[^\]]*\](?:\/
 
 /** Whether a class string contains a pixel-based font-size utility (`text-[...px]`). */
 export function hasPxFontSize(text) {
-  for (const token of text.split(/\s+/)) {
-    if (!token) continue;
-    const base = stripTailwindVariants(token);
-    if (PX_FONT_SIZE.test(base)) return true;
-  }
-  return false;
+  return someUtility(text, (base) => PX_FONT_SIZE.test(base));
 }
 
-const noPxFontSize = {
-  meta: {
-    type: 'problem',
-    docs: {
-      description: 'Disallow pixel-based font-size utilities (text-[...px]).'
-    },
-    schema: []
-  },
-  create(context) {
-    const check = (node, text) => {
-      if (typeof text === 'string' && hasPxFontSize(text))
-        context.report({ node, message: pxFontSizeMessage });
-    };
-    return {
-      Literal: (node) => check(node, node.value),
-      TemplateElement: (node) => check(node, node.value.raw)
-    };
-  }
-};
+const noPxFontSize = classStringRule(
+  'Disallow pixel-based font-size utilities (text-[...px]).',
+  hasPxFontSize,
+  pxFontSizeMessage
+);
 
 // Pixel-based line-height utilities (`leading-[22px]`, `sm:leading-[24px]`, `text-body/[22px]`, …)
 // do not scale with browser text resizing or iOS Dynamic Type (`--mh-dt`) and cause vertical text
@@ -309,34 +271,14 @@ const PX_TEXT_LINE_HEIGHT =
 
 /** Whether a class string contains a pixel-based line-height utility (`leading-[...px]` or `text-<size>/[...px]`). */
 export function hasPxLineHeight(text) {
-  for (const token of text.split(/\s+/)) {
-    if (!token) continue;
-    const base = stripTailwindVariants(token);
-    if (PX_LEADING.test(base) || PX_TEXT_LINE_HEIGHT.test(base)) return true;
-  }
-  return false;
+  return someUtility(text, (base) => PX_LEADING.test(base) || PX_TEXT_LINE_HEIGHT.test(base));
 }
 
-const noPxLineHeight = {
-  meta: {
-    type: 'problem',
-    docs: {
-      description:
-        'Disallow pixel-based line-height utilities (leading-[...px] and text-*/[...px]).'
-    },
-    schema: []
-  },
-  create(context) {
-    const check = (node, text) => {
-      if (typeof text === 'string' && hasPxLineHeight(text))
-        context.report({ node, message: pxLineHeightMessage });
-    };
-    return {
-      Literal: (node) => check(node, node.value),
-      TemplateElement: (node) => check(node, node.value.raw)
-    };
-  }
-};
+const noPxLineHeight = classStringRule(
+  'Disallow pixel-based line-height utilities (leading-[...px] and text-*/[...px]).',
+  hasPxLineHeight,
+  pxLineHeightMessage
+);
 
 // The app shell's web view shares the app's audio session, and WebKit manages it for the page as
 // soon as a page claims it: declaring `playback` took the session from the native player (Play

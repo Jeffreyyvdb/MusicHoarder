@@ -5,6 +5,10 @@ using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Downloads;
 
+/// <summary>What a song's archive entry is found and named by. A null track number numbers it by position.</summary>
+internal sealed record ZipSong(
+    string? DestinationPath, string SourcePath, string FileName, string Extension, string? Title, string? Artist, int? TrackNumber);
+
 /// <summary>One resolved audio file to stream into a ZIP archive under a sanitized entry name.</summary>
 internal sealed record ZipTrackEntry(string EntryName, string FilePath, long ByteSize);
 
@@ -23,6 +27,53 @@ internal sealed class ZipArchiveStreamResult(
 
     internal string ArchiveFileName => archiveFileName;
     internal IReadOnlyList<ZipTrackEntry> Entries => entries;
+
+    /// <summary>
+    /// The archive of the songs that still have an audio file, numbered in the given order, or a 404 when
+    /// none has one and a 413 when they exceed the limits. <paramref name="collection"/> names the kind of
+    /// list ("album", "playlist") in the 404's message.
+    /// </summary>
+    internal static IResult ForSongs(
+        string archiveFileName,
+        IEnumerable<ZipSong> songs,
+        bool includeArtist,
+        string collection,
+        MusicEnricherOptions options,
+        ZipDownloadConcurrencyGate? gate)
+    {
+        var entries = new List<ZipTrackEntry>();
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var song in songs)
+        {
+            if (SongsEndpoints.ResolveAudioFilePath(song.DestinationPath, song.SourcePath) is not { } filePath)
+                continue;
+
+            var fileInfo = new FileInfo(filePath);
+            if (!fileInfo.Exists)
+                continue;
+
+            var ext = Path.GetExtension(filePath);
+            if (string.IsNullOrWhiteSpace(ext))
+                ext = song.Extension;
+
+            var entryName = DownloadFilename.UniqueZipEntryName(
+                entries.Count + 1,
+                song.TrackNumber,
+                song.Artist,
+                song.Title,
+                song.FileName,
+                ext,
+                includeArtist,
+                usedNames);
+
+            entries.Add(new ZipTrackEntry(entryName, filePath, fileInfo.Length));
+        }
+
+        if (entries.Count == 0)
+            return Results.NotFound(new { message = $"No downloadable audio files found for this {collection}." });
+
+        return ValidateLimits(entries, options) ?? new ZipArchiveStreamResult(archiveFileName, entries, gate);
+    }
 
     /// <summary>
     /// Validates track count and total uncompressed byte limits before starting any response stream.

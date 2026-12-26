@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Common;
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
@@ -40,18 +41,7 @@ public class WishlistDownloadProcessor(
     {
         var gate = AccountClaims.GetOrAdd(ownerId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
-        return new AccountClaim(gate);
-    }
-
-    private sealed class AccountClaim(SemaphoreSlim gate) : IDisposable
-    {
-        private int _released;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-                gate.Release();
-        }
+        return new SemaphoreRelease(gate);
     }
 
     /// <summary>
@@ -1056,12 +1046,7 @@ public class WishlistDownloadProcessor(
     {
         var left = (await DownloadsLeftTodayAsync(db, [ownerId], ct))[ownerId];
         if (left == 0) return 0;
-        var claimable = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == ownerId)
-            .ExcludingDemoTenant()
-            .Where(IsClaimableAt(DateTime.UtcNow))
-            .CountAsync(ct);
+        var claimable = (await ClaimableCountsAsync(db, [ownerId], ct))[0].Claimable;
         return Math.Min(claimable, left);
     }
 

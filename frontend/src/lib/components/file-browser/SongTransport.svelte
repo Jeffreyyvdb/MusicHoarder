@@ -15,6 +15,7 @@
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import Scrubber from './Scrubber.svelte';
   import SongTransportSpeedMenu from './SongTransportSpeedMenu.svelte';
+  import { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { repeatModeAnnouncement } from '#lib/announcements.ts';
@@ -89,7 +90,7 @@
 </script>
 
 {#snippet scrubber()}
-  <Scrubber {isActive} fallbackDuration={duration} />
+  <Scrubber player={playerStore} glass={glassSeek} {isActive} fallbackDuration={duration} />
 {/snippet}
 
 {#snippet times()}

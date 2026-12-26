@@ -21,21 +21,3 @@ export function resolveSettingsFeedbackTarget(
 export function feedbackAnnouncementPoliteness(feedback: WishlistFeedback): LivePoliteness {
   return feedback.type === 'error' ? 'assertive' : 'polite';
 }
-
-export function autoSyncFeedbackMessage(sourceName: string, autoSync: boolean): string {
-  return autoSync ? `Auto-sync on for “${sourceName}”.` : `Auto-sync off for “${sourceName}”.`;
-}
-
-export function removeSourceFeedbackMessage(sourceName: string): string {
-  return `Removed “${sourceName}”.`;
-}
-
-export function retryItemErrorToast(
-  title: string,
-  err: unknown
-): { message: string; description: string | undefined } {
-  return {
-    message: `Couldn't retry “${title}”`,
-    description: err instanceof Error ? err.message : undefined
-  };
-}

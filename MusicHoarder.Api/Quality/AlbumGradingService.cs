@@ -3,7 +3,6 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Quality.Jev;
 
 namespace MusicHoarder.Api.Quality;
 
@@ -14,8 +13,7 @@ public sealed class AlbumGradingService(
     IOwnerLookupService ownerLookup,
     IOptions<MusicEnricherOptions> enricherOptions,
     IOptionsMonitor<QualityGradingOptions> options,
-    ILogger<AlbumGradingService> logger,
-    IGraderTrialRecorder? trialRecorder = null) : IAlbumGradingService
+    ILogger<AlbumGradingService> logger) : IAlbumGradingService
 {
     public async Task<GradeAlbumResult> GradeAlbumAsync(int canonicalAlbumId, bool force = false, CancellationToken ct = default)
     {
@@ -43,10 +41,7 @@ public sealed class AlbumGradingService(
             chatClient,
             opts,
             logger,
-            trialRecorder,
-            GraderSubjectKind.Album,
-            album.Id,
-            owner,
+            $"canonical album {album.Id}",
             AlbumGradingPrompt.Version,
             dossier,
             force,

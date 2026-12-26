@@ -12,15 +12,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// bury every other category; the Overview page is where listening belongs.
 /// </para>
 /// </summary>
-public sealed class ListeningActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class ListeningActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Listening };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

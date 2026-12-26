@@ -101,48 +101,6 @@ public class LibraryInsightsReportTests
     }
 
     [Fact]
-    public void Artists_PreferAlbumArtist_Trimmed_CaseInsensitive_FirstSpellingWins()
-    {
-        var json = Build(new LibraryInsightsInputs
-        {
-            BuiltTracks =
-            [
-                new("Band", "Band feat. Guest", null),
-                new(null, "  band ", null),
-                new("BAND", null, null),
-                new(null, null, null),
-                new("   ", "ignored", null), // blank album artist still wins over the artist tag
-                new(null, "Solo", null),
-            ],
-        });
-
-        Assert.Equal(["Band=3", "Solo=1"], Pairs(json["top"]!["artists"], "name", "tracks"));
-        Assert.Equal(2, json["totals"]!["distinctArtists"]!.GetValue<int>());
-    }
-
-    [Fact]
-    public void Albums_GroupOnTrimmedAlbumAndArtist_CaseInsensitive_SkippingUntitled()
-    {
-        var json = Build(new LibraryInsightsInputs
-        {
-            BuiltTracks =
-            [
-                new("Band", null, " Debut "),
-                new(null, "band", "debut"),
-                new("Band", null, "Debut"),
-                new("Other", null, "Debut"),   // same title, different artist: its own album
-                new("Band", null, "  "),       // untitled: skipped
-                new("Band", null, null),
-            ],
-        });
-
-        Assert.Equal(
-            ["Debut/Band=3", "Debut/Other=1"],
-            json["top"]!["albums"]!.AsArray().Select(x => $"{x!["album"]}/{x["artist"]}={x["tracks"]}"));
-        Assert.Equal(2, json["totals"]!["distinctAlbums"]!.GetValue<int>());
-    }
-
-    [Fact]
     public void LikedStatusBreakdown_SplitsDownloadedFromInLibrary_NeverBelowZero()
     {
         var json = Build(new LibraryInsightsInputs

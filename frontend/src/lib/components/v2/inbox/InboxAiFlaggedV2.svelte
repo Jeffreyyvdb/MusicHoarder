@@ -234,7 +234,7 @@
   async function undoDismissFlag(item: QualitySongRow, title: string) {
     try {
       await undismissQualitySongFlag(item.songId);
-      await loader.refresh();
+      await loader.load();
       publishInboxQueueCount('ai', offenders.length);
       selection.select(item.songId);
       toast.success(`Restored AI flag for “${title}”`);
@@ -293,7 +293,7 @@
 {/snippet}
 
 {#snippet refreshItem()}
-  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.refresh()}>
+  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.load()}>
     <RefreshCw class={cn(loader.refreshing && 'animate-spin')} /> Refresh
   </DropdownMenu.Item>
 {/snippet}
@@ -306,7 +306,7 @@
     title="Refresh"
     data-queue-fallback=""
     busy={loader.refreshing}
-    onclick={() => void loader.refresh()}
+    onclick={() => void loader.load()}
   >
     <RefreshCw class={cn(loader.refreshing && 'animate-spin')} />
   </Button>
@@ -351,7 +351,7 @@
   {#if loader.loading}
     <InboxQueueStates state="loading" label="Loading AI grades…" {compact} />
   {:else if loader.error}
-    <InboxQueueStates state="error" message={loader.error} onretry={() => void loader.retry()} />
+    <InboxQueueStates state="error" message={loader.error} onretry={() => void loader.load()} />
   {:else}
     <InboxQueueStates
       state="empty"
@@ -384,7 +384,7 @@
   showDesktopStates={!loader.loading && (loader.error != null || offenders.length === 0)}
   refreshError={loader.refreshError}
   refreshing={loader.refreshing}
-  onRetryRefresh={() => void loader.retry()}
+  onRetryRefresh={() => void loader.load()}
   onDismissRefreshError={loader.dismissRefreshError}
   {queueList}
   {queueStates}

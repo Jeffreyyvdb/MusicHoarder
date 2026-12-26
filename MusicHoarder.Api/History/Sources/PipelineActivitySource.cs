@@ -11,15 +11,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// build work it cascaded into — plus the two things that explain a change the owner did not make,
 /// namely the app updating and the pipeline's own settings moving.
 /// </summary>
-public sealed class PipelineActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class PipelineActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Pipeline };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

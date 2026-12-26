@@ -260,7 +260,6 @@ public class MatchingInvariantTests
         var healer = typeof(AlbumSplitHealer).GetMethod("OwnedTitles", BindingFlags.NonPublic | BindingFlags.Static)!;
         var fetch = typeof(CanonicalAlbumFetchService).GetMethod("OwnedTitles", BindingFlags.NonPublic | BindingFlags.Static)!;
         var hintType = typeof(CanonicalAlbumFetchService).GetNestedType("SongHint", BindingFlags.NonPublic)!;
-        var tupleType = typeof(ValueTuple<,,>).MakeGenericType(hintType, typeof(string), typeof(string));
 
         var pool = new[] { "A", null, "B" }
             .SelectMany(t => Enum.GetValues<SongAcquisitionIntent>().Select(i => (Title: t, Intent: i)))
@@ -272,12 +271,9 @@ public class MatchingInvariantTests
             var rows = songs.Select(s => new SongMetadata { SourcePath = "", FileName = "", Extension = "", FileSizeBytes = 0, LastModifiedUtc = default, IndexedAtUtc = default, Title = s.Title, AcquisitionIntent = s.Intent }).ToList();
             Assert.Equal(expected, (List<string?>)healer.Invoke(null, [rows])!);
 
-            var members = Array.CreateInstance(tupleType, songs.Length);
+            var members = Array.CreateInstance(hintType, songs.Length);
             for (var i = 0; i < songs.Length; i++)
-            {
-                var hint = Activator.CreateInstance(hintType, "Daft Punk", "Daft Punk", "Discovery", songs[i].Title, songs[i].Intent, null, null);
-                members.SetValue(Activator.CreateInstance(tupleType, hint, "Daft Punk", "Discovery"), i);
-            }
+                members.SetValue(Activator.CreateInstance(hintType, "Daft Punk", "Discovery", songs[i].Title, songs[i].Intent, null, null), i);
             Assert.Equal(expected, (List<string?>)fetch.Invoke(null, [members])!);
         }
     }

@@ -10,6 +10,7 @@
  * so a closed-drawer idle app stays fully quiet on the wire.
  */
 
+import { readFlag, writeFlag } from '#lib/stored-flag.ts';
 import { toast } from 'svelte-sonner';
 import {
   cancelJob,
@@ -37,24 +38,6 @@ type RateSample = {
   enriched: number;
   built: number;
 };
-
-function readPersistedOpen(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function persistOpen(open: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, open ? '1' : '0');
-  } catch {
-    /* ignore quota / privacy mode errors */
-  }
-}
 
 export type SetOpenOptions = {
   opener?: HTMLElement | null;
@@ -404,7 +387,7 @@ function setOpen(value: boolean, options?: SetOpenOptions): void {
 
   if (isOpen === value) return;
   isOpen = value;
-  persistOpen(value);
+  writeFlag(STORAGE_KEY, value);
   reconcileLifecycle();
 }
 
@@ -422,7 +405,7 @@ function consumeOpener(): HTMLElement | null {
 
 function mount(): () => void {
   if (refCount === 0) {
-    isOpen = readPersistedOpen();
+    isOpen = readFlag(STORAGE_KEY, false);
     pendingFocusOnOpen = false;
     openerEl = null;
   }

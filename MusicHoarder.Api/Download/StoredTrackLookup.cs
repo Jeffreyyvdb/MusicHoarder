@@ -327,7 +327,7 @@ internal static partial class StoredTrackLookup
     private static string AlbumKey(string? album) => TitleNormalizer.NormalizeArtistKey(album);
 
     // The qualifiers that can mean other audio. An edit is one here: it is often censored, and within seconds of the original.
-    private static VersionQualifiers AudioVersions(string? name) => VersionQualifier.Detect(name)
+    internal static VersionQualifiers AudioVersions(string? name) => VersionQualifier.Detect(name)
         & (VersionQualifier.StrongMask | VersionQualifiers.Edit | VersionQualifiers.Radio | VersionQualifiers.Extended);
 
     private static IEnumerable<string> SpeedWordsIn(string? name) =>

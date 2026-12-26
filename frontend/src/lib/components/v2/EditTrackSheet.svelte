@@ -93,9 +93,11 @@
   let formError = $state<FormError | null>(null);
   let uploadedCoverVersion = $state<string | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
-  let yearInputEl = $state<HTMLInputElement | null>(null);
-  let trackNumberInputEl = $state<HTMLInputElement | null>(null);
-  let discNumberInputEl = $state<HTMLInputElement | null>(null);
+  let numericInputs = $state<Record<NumericField, HTMLInputElement | null>>({
+    year: null,
+    trackNumber: null,
+    discNumber: null
+  });
   let formEl = $state<HTMLFormElement | null>(null);
   let confirmDiscardOpen = $state(false);
   let discardingChanges = false;
@@ -184,15 +186,6 @@
       });
   });
 
-  function focusNumericField(field: NumericField) {
-    const inputByField: Record<NumericField, HTMLInputElement | null> = {
-      year: yearInputEl,
-      trackNumber: trackNumberInputEl,
-      discNumber: discNumberInputEl
-    };
-    inputByField[field]?.focus();
-  }
-
   function clearFieldError(field: NumericField) {
     if (formError?.field === field) {
       formError = null;
@@ -275,7 +268,7 @@
         field,
         message: err instanceof Error ? err.message : 'Check the highlighted fields.'
       };
-      if (field) focusNumericField(field);
+      if (field) numericInputs[field]?.focus();
       return;
     }
 
@@ -367,6 +360,46 @@
     dragActive = false;
   }
 </script>
+
+{#snippet textField(field: Exclude<TagField, NumericField>, idSuffix: string, label: string)}
+  <div>
+    <Label for="{uid}-{idSuffix}" class="text-muted-foreground mb-1 block text-xs font-medium">
+      {label}
+    </Label>
+    <Input
+      id="{uid}-{idSuffix}"
+      type="text"
+      bind:value={values[field]}
+      oninput={() => markDirty(field)}
+      busy={saving}
+      class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
+    />
+  </div>
+{/snippet}
+
+{#snippet numericField(field: NumericField, idSuffix: string, label: string)}
+  <div>
+    <Label for="{uid}-{idSuffix}" class="text-muted-foreground mb-1 block text-xs font-medium">
+      {label}
+    </Label>
+    <Input
+      bind:ref={numericInputs[field]}
+      id="{uid}-{idSuffix}"
+      type="text"
+      inputmode="numeric"
+      placeholder="None"
+      bind:value={values[field]}
+      oninput={() => {
+        markDirty(field);
+        clearFieldError(field);
+      }}
+      busy={saving}
+      aria-invalid={formError?.field === field || undefined}
+      aria-describedby={formError?.field === field ? `${uid}-form-error` : undefined}
+      class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
+    />
+  </div>
+{/snippet}
 
 <DialogPrimitive.Root {open} onOpenChange={handleDialogOpenChange}>
   <DialogPrimitive.Portal>
@@ -490,164 +523,19 @@
 
           <!-- Grouped tag inputs -->
           <div class="space-y-3.5">
-            <div>
-              <Label for="{uid}-title" class="text-muted-foreground mb-1 block text-xs font-medium">
-                Title
-              </Label>
-              <Input
-                id="{uid}-title"
-                type="text"
-                bind:value={values.title}
-                oninput={() => markDirty('title')}
-                busy={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-              />
-            </div>
+            {@render textField('title', 'title', 'Title')}
+            {@render textField('artist', 'artist', 'Artist')}
+            {@render textField('albumArtist', 'album-artist', 'Album artist')}
+            {@render textField('album', 'album', 'Album')}
 
-            <div>
-              <Label
-                for="{uid}-artist"
-                class="text-muted-foreground mb-1 block text-xs font-medium"
-              >
-                Artist
-              </Label>
-              <Input
-                id="{uid}-artist"
-                type="text"
-                bind:value={values.artist}
-                oninput={() => markDirty('artist')}
-                busy={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <Label
-                for="{uid}-album-artist"
-                class="text-muted-foreground mb-1 block text-xs font-medium"
-              >
-                Album artist
-              </Label>
-              <Input
-                id="{uid}-album-artist"
-                type="text"
-                bind:value={values.albumArtist}
-                oninput={() => markDirty('albumArtist')}
-                busy={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <Label for="{uid}-album" class="text-muted-foreground mb-1 block text-xs font-medium">
-                Album
-              </Label>
-              <Input
-                id="{uid}-album"
-                type="text"
-                bind:value={values.album}
-                oninput={() => markDirty('album')}
-                busy={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-              />
+            <div class="grid grid-cols-2 gap-3">
+              {@render numericField('year', 'year', 'Year')}
+              {@render numericField('trackNumber', 'track-number', 'Track #')}
             </div>
 
             <div class="grid grid-cols-2 gap-3">
-              <div>
-                <Label
-                  for="{uid}-year"
-                  class="text-muted-foreground mb-1 block text-xs font-medium"
-                >
-                  Year
-                </Label>
-                <Input
-                  bind:ref={yearInputEl}
-                  id="{uid}-year"
-                  type="text"
-                  inputmode="numeric"
-                  placeholder="None"
-                  bind:value={values.year}
-                  oninput={() => {
-                    markDirty('year');
-                    clearFieldError('year');
-                  }}
-                  busy={saving}
-                  aria-invalid={formError?.field === 'year' || undefined}
-                  aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-                />
-              </div>
-              <div>
-                <Label
-                  for="{uid}-track-number"
-                  class="text-muted-foreground mb-1 block text-xs font-medium"
-                >
-                  Track #
-                </Label>
-                <Input
-                  bind:ref={trackNumberInputEl}
-                  id="{uid}-track-number"
-                  type="text"
-                  inputmode="numeric"
-                  placeholder="None"
-                  bind:value={values.trackNumber}
-                  oninput={() => {
-                    markDirty('trackNumber');
-                    clearFieldError('trackNumber');
-                  }}
-                  busy={saving}
-                  aria-invalid={formError?.field === 'trackNumber' || undefined}
-                  aria-describedby={formError?.field === 'trackNumber'
-                    ? `${uid}-form-error`
-                    : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-                />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <Label
-                  for="{uid}-disc-number"
-                  class="text-muted-foreground mb-1 block text-xs font-medium"
-                >
-                  Disc #
-                </Label>
-                <Input
-                  bind:ref={discNumberInputEl}
-                  id="{uid}-disc-number"
-                  type="text"
-                  inputmode="numeric"
-                  placeholder="None"
-                  bind:value={values.discNumber}
-                  oninput={() => {
-                    markDirty('discNumber');
-                    clearFieldError('discNumber');
-                  }}
-                  busy={saving}
-                  aria-invalid={formError?.field === 'discNumber' || undefined}
-                  aria-describedby={formError?.field === 'discNumber'
-                    ? `${uid}-form-error`
-                    : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-                />
-              </div>
-              <div>
-                <Label
-                  for="{uid}-genre"
-                  class="text-muted-foreground mb-1 block text-xs font-medium"
-                >
-                  Genre
-                </Label>
-                <Input
-                  id="{uid}-genre"
-                  type="text"
-                  bind:value={values.genre}
-                  oninput={() => markDirty('genre')}
-                  busy={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-                />
-              </div>
+              {@render numericField('discNumber', 'disc-number', 'Disc #')}
+              {@render textField('genre', 'genre', 'Genre')}
             </div>
           </div>
 

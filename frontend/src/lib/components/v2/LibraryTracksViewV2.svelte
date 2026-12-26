@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
   import { page } from '$app/state';
   import { afterNavigate } from '$app/navigation';
   import { isFavouritesView } from '#lib/nav.ts';
@@ -9,7 +10,6 @@
     ArrowDownToLine,
     ArrowUpDown,
     AudioLines,
-    CheckSquare,
     ChevronRight,
     FileText,
     HardDrive,
@@ -242,15 +242,6 @@
     tracks: () => listView.sorted,
     onBeforeEscapeClear: () => bulkBar?.handoffOnDismiss()
   });
-
-  function toggleSelectionMode() {
-    if (selection.active) {
-      bulkBar?.handoffOnDismiss();
-      selection.clear();
-    } else {
-      selection.enterMode();
-    }
-  }
 
   function playListFrom(song: ApiSong) {
     const list = queueSongs(song);
@@ -504,27 +495,7 @@
         />
       {/if}
       {#if listView.sorted.length > 0}
-        {#if compact}
-          <Button
-            variant={selection.active ? 'secondary' : 'ghost'}
-            size="sm"
-            onclick={toggleSelectionMode}
-            class="h-9 rounded-full px-3 text-xs font-medium"
-          >
-            {selection.active ? 'Done' : 'Select'}
-          </Button>
-        {:else}
-          <Button
-            variant={selection.active ? 'secondary' : 'ghost'}
-            size="icon"
-            aria-pressed={selection.active}
-            aria-label="Select tracks"
-            title="Select tracks"
-            onclick={toggleSelectionMode}
-          >
-            <CheckSquare />
-          </Button>
-        {/if}
+        <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
       {/if}
       {@render tracksMenu()}
     {/snippet}

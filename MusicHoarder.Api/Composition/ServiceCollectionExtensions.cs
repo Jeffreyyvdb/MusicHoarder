@@ -32,7 +32,6 @@ using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Quality;
-using MusicHoarder.Api.Quality.Jev;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Settings;
@@ -72,11 +71,6 @@ public static class ServiceCollectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<QualityGradingOptions>, QualityGradingOptionsValidator>();
-        services
-            .AddOptions<JevGradingOptions>()
-            .BindConfiguration(JevGradingOptions.SectionName)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
 
         services
             .AddOptions<LyricsTranscriptionOptions>()
@@ -228,7 +222,6 @@ public static class ServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(15);
         });
         services.AddSingleton<ReleaseUpdateMonitor>();
-        services.AddSingleton<IReleaseUpdateMonitor>(sp => sp.GetRequiredService<ReleaseUpdateMonitor>());
         services.AddHostedService(sp => sp.GetRequiredService<ReleaseUpdateMonitor>());
         services.AddSingleton<ScanProgressTracker>();
         services.AddSingleton<FingerprintProgressTracker>();
@@ -238,7 +231,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Downloads.ZipDownloadConcurrencyGate>();
         services.AddSingleton<PurgeStatusTracker>();
         services.AddSingleton<IFpcalcService, FpcalcService>();
-        services.AddSingleton<IAcoustIdMatchValidator, AcoustIdMatchValidator>();
+        services.AddSingleton<AcoustIdMatchValidator>();
         services.AddSingleton<IEnrichmentProvider, AcoustIdEnrichmentProvider>();
         services.AddSingleton<IEnrichmentProvider, MusicBrainzWebEnrichmentProvider>();
         services.AddSingleton<IEnrichmentProvider, SpotifyApiEnrichmentProvider>();
@@ -355,7 +348,7 @@ public static class ServiceCollectionExtensions
                 : sp.GetRequiredService<LibraryBuilderService>());
         services.AddSingleton<Assets.AudioAssetRegistry>();
         services.AddScoped<Assets.UnusedFiles>();
-        services.AddScoped<IPipelinePurgeService, PipelinePurgeService>();
+        services.AddScoped<PipelinePurgeService>();
 
         // Demo seeder runs first so its data is in place before background workers (which are
         // idempotent — synthetic rows are skipped anyway).
@@ -582,20 +575,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAlbumGradingService, AlbumGradingService>();
         services.AddHostedService<AlbumGradingBackgroundService>();
 
-        // The grader trial (Quality/Jev): decision models grade the same dossiers in shadow, into
-        // GraderComparisonRuns only. Shares the QualityGrading OpenRouter key.
-        services.AddSingleton<IDecisionClient>(sp => new OpenRouterDecisionsClient(
-            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
-            sp.GetRequiredService<IOptionsMonitor<JevGradingOptions>>(),
-            sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
-            sp.GetRequiredService<ILogger<OpenRouterDecisionsClient>>(),
-            sp.GetRequiredService<IProviderRegistry>()));
-        services.AddSingleton<IJevGradingService, JevGradingService>();
-        services.AddSingleton<IGraderTrialRecorder, GraderTrialRecorder>();
-        services.AddSingleton<GraderTrialRunner>();
-        services.AddScoped<GraderTrialService>();
-        services.AddHostedService<JevShadowGradingBackgroundService>();
-
         services.AddHealthChecks()
             .AddCheck<LibraryDirectoriesHealthCheck>("library-directories", tags: ["pipeline"])
             .AddCheck<SpotifyTokenRefreshHealthCheck>("spotify-token-refresh", tags: ["pipeline"]);
@@ -652,7 +631,7 @@ public static class ServiceCollectionExtensions
         });
         services.AddSingleton<ILrcLibEntryReader>(sp => (LrcLibService)sp.GetRequiredService<ILrcLibService>());
 
-        services.AddSingleton<IGeniusLyricsService>(sp =>
+        services.AddSingleton(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 timeout: TimeSpan.FromSeconds(15),
@@ -666,7 +645,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<TimeProvider>());
         });
 
-        services.AddSingleton<IAppleMusicLyricsService>(sp =>
+        services.AddSingleton(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 timeout: TimeSpan.FromSeconds(20),

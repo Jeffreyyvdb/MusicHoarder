@@ -1,24 +1,17 @@
 namespace MusicHoarder.Api.Providers;
 
-public enum ProviderReadinessState
-{
-    Ready,
-    NotConfigured,
-}
-
 public sealed record ProviderReadiness(
-    ProviderReadinessState State,
+    bool IsReady,
     string? Reason = null,
     string? SettingsTab = null,
     string? SettingsGroup = null)
 {
-    public static readonly ProviderReadiness Ready = new(ProviderReadinessState.Ready);
+    public static readonly ProviderReadiness Ready = new(true);
     public static ProviderReadiness NotConfigured(
         string reason,
         string? settingsTab = null,
         string? settingsGroup = null) =>
-        new(ProviderReadinessState.NotConfigured, reason, settingsTab, settingsGroup);
-    public bool IsReady => State == ProviderReadinessState.Ready;
+        new(false, reason, settingsTab, settingsGroup);
 }
 
 /// <summary>

@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    binShares,
     mapTicks,
     placeMarkers,
     positionOnMap,
@@ -69,29 +68,21 @@
     )
   );
 
+  const layers = $derived([
+    { key: 'done', label: panel.doneLabel, fill: done, tone: 'good' },
+    { key: 'waiting', label: panel.waitingLabel, fill: waiting, tone: 'neutral' },
+    { key: 'excluded', label: panel.excludedLabel, fill: excluded, tone: 'muted' }
+  ] as const);
+
   const readout = $derived.by(() => {
     if (selected === null) return null;
     const bin = panel.bins[selected];
     if (!bin) return null;
-    const songs = binShares(bin).total;
+    const songs = bin.done + bin.waiting + bin.excluded;
     return {
       when: `${formatMonthYear(bin.fromUtc)} to ${formatMonthYear(bin.toUtc)}`,
       songs: formatCount(songs),
-      rows: [
-        { label: panel.doneLabel, value: formatCount(bin.done), fill: done, tone: 'good' as const },
-        {
-          label: panel.waitingLabel,
-          value: formatCount(bin.waiting),
-          fill: waiting,
-          tone: 'neutral' as const
-        },
-        {
-          label: panel.excludedLabel,
-          value: formatCount(bin.excluded),
-          fill: excluded,
-          tone: 'muted' as const
-        }
-      ]
+      rows: layers.map((layer) => ({ ...layer, value: formatCount(bin[layer.key]) }))
     };
   });
 
@@ -198,27 +189,15 @@
   </div>
 
   <ul class="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
-    <li class="flex items-center gap-1.5">
-      <Swatch fill={done} tone="good" />
-      <span class="text-footnote text-muted-foreground md:text-xs">
-        {panel.doneLabel}
-        {formatCount(totals.done)}
-      </span>
-    </li>
-    <li class="flex items-center gap-1.5">
-      <Swatch fill={waiting} tone="neutral" />
-      <span class="text-footnote text-muted-foreground md:text-xs">
-        {panel.waitingLabel}
-        {formatCount(totals.waiting)}
-      </span>
-    </li>
-    <li class="flex items-center gap-1.5">
-      <Swatch fill={excluded} tone="muted" />
-      <span class="text-footnote text-muted-foreground md:text-xs">
-        {panel.excludedLabel}
-        {formatCount(totals.excluded)}
-      </span>
-    </li>
+    {#each layers as layer (layer.key)}
+      <li class="flex items-center gap-1.5">
+        <Swatch fill={layer.fill} tone={layer.tone} />
+        <span class="text-footnote text-muted-foreground md:text-xs">
+          {layer.label}
+          {formatCount(totals[layer.key])}
+        </span>
+      </li>
+    {/each}
   </ul>
 
   {#snippet table()}

@@ -63,8 +63,18 @@ public sealed record AlbumGroupKey(Guid OwnerUserId, string ArtistKey, string Al
         string? albumArtist,
         string? artist,
         bool isCompilation)
+        => For(ownerUserId, album, albumArtist, artist, isCompilation, ComputeAlbumKey, ComputeArtistKey);
+
+    private static AlbumGroupKey? For(
+        Guid ownerUserId,
+        string? album,
+        string? albumArtist,
+        string? artist,
+        bool isCompilation,
+        Func<string?, string> albumKeyOf,
+        Func<string?, string> artistKeyOf)
     {
-        var albumKey = ComputeAlbumKey(album);
+        var albumKey = albumKeyOf(album);
         if (albumKey.Length == 0)
         {
             return null;
@@ -74,7 +84,7 @@ public sealed record AlbumGroupKey(Guid OwnerUserId, string ArtistKey, string Al
         // no separate GetPrimaryArtist pass here.
         var artistKey = DestinationPathResolver.IsVariousArtists(isCompilation, albumArtist)
             ? VariousArtistsKey
-            : ComputeArtistKey(albumArtist ?? artist);
+            : artistKeyOf(albumArtist ?? artist);
         if (artistKey.Length == 0)
         {
             return null;
@@ -92,40 +102,18 @@ public sealed record AlbumGroupKey(Guid OwnerUserId, string ArtistKey, string Al
         SongMetadata song,
         Dictionary<string, string> albumKeyCache,
         Dictionary<string, string> artistKeyCache)
+        => For(
+            song.OwnerUserId, song.Album, song.AlbumArtist, song.Artist, song.IsCompilation,
+            album => Cached(albumKeyCache, album, ComputeAlbumKey),
+            artist => Cached(artistKeyCache, artist, ComputeArtistKey));
+
+    private static string Cached(Dictionary<string, string> cache, string? value, Func<string?, string> compute)
     {
-        ArgumentNullException.ThrowIfNull(song);
-
-        if (string.IsNullOrWhiteSpace(song.Album))
-            return null;
-
-        if (!albumKeyCache.TryGetValue(song.Album, out var albumKey))
-        {
-            albumKey = ComputeAlbumKey(song.Album);
-            albumKeyCache[song.Album] = albumKey;
-        }
-        if (albumKey.Length == 0)
-            return null;
-
-        string artistKey;
-        if (DestinationPathResolver.IsVariousArtists(song))
-        {
-            artistKey = VariousArtistsKey;
-        }
-        else
-        {
-            var rawArtist = song.AlbumArtist ?? song.Artist;
-            if (string.IsNullOrWhiteSpace(rawArtist))
-                return null;
-            if (!artistKeyCache.TryGetValue(rawArtist, out artistKey!))
-            {
-                artistKey = ComputeArtistKey(rawArtist);
-                artistKeyCache[rawArtist] = artistKey;
-            }
-            if (artistKey.Length == 0)
-                return null;
-        }
-
-        return new AlbumGroupKey(song.OwnerUserId, artistKey, albumKey);
+        if (string.IsNullOrWhiteSpace(value))
+            return "";
+        if (!cache.TryGetValue(value, out var key))
+            cache[value] = key = compute(value);
+        return key;
     }
 
     /// <summary>

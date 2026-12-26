@@ -2,10 +2,7 @@
   import { untrack, type Component, type Snippet } from 'svelte';
   import { isNewBuildLive, reloadApp } from '#lib/app-update.ts';
   import { toastLoadFailure } from '#lib/load-failure-toast.ts';
-  import {
-    announceLazyOverlayError,
-    announceLazyOverlayLoading
-  } from '#lib/components/lazy-overlay-announce.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
     createLazyOverlayController,
     type LazyOverlayErrorInfo
@@ -69,7 +66,9 @@
       load: () => load(),
       isNewBuildLive,
       onLoadStart: () => {
-        announceLazyOverlayLoading(loadingAnnouncement);
+        if (loadingAnnouncement) {
+          liveAnnouncer.announce(loadingAnnouncement, { politeness: 'polite' });
+        }
       },
       onLoaded: (component) => {
         Loaded = component;
@@ -82,7 +81,9 @@
       },
       onExhaustedError: (err) => {
         onError?.(err);
-        announceLazyOverlayError(errorAnnouncement);
+        if (errorAnnouncement) {
+          liveAnnouncer.announce(errorAnnouncement, { politeness: 'assertive' });
+        }
         if (errorMessage) toastLoadFailure(errorMessage, updateReady);
       }
     })

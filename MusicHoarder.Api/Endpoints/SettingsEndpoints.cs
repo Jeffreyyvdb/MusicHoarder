@@ -93,9 +93,6 @@ public static class SettingsEndpoints
                 IRuntimeSettingsService runtimeSettings,
                 CancellationToken ct) =>
             {
-                if (request is null)
-                    return Results.BadRequest(new { message = "Request body required." });
-
                 var update = new RuntimeSettingsUpdate
                 {
                     EnableAcoustIdProvider = request.Providers?.AcoustId,
@@ -182,9 +179,6 @@ public static class SettingsEndpoints
         IProviderRegistry registry,
         CancellationToken ct)
     {
-        if (request is null)
-            return Results.BadRequest(new { message = "Request body required." });
-
         var updated = await registry.SetEnabledAsync(id, request.Enabled, ct);
         return updated is null
             ? Results.NotFound(new { message = $"Unknown provider module '{id}'." })

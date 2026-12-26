@@ -7,25 +7,13 @@
     indexPaletteArtists,
     playlistSearchFields,
     trackSearchFields,
-    warmPaletteSearchCache as warmPaletteSearchCacheWithCaches
+    warmPaletteSearchCache
   } from '#lib/components/command-palette-search.ts';
 
   // Per-row search entry caches for playlists, tracks, and albums (object-identity WeakMaps), plus
   // a string-keyed normalized-label cache for artists so unchanged artist names survive `builtSongs`
   // refreshes without repeating Unicode normalization.
   const paletteSearchCaches = createPaletteSearchCaches();
-  const trackSearchCache = paletteSearchCaches.tracks;
-  const albumSearchCache = paletteSearchCaches.albums;
-  const artistSearchCache = paletteSearchCaches.artists;
-  const playlistSearchCache = paletteSearchCaches.playlists;
-
-  function warmPaletteSearchCache(
-    songs: Parameters<typeof warmPaletteSearchCacheWithCaches>[0],
-    albumList: Parameters<typeof warmPaletteSearchCacheWithCaches>[1],
-    playlistList: Parameters<typeof warmPaletteSearchCacheWithCaches>[2]
-  ): () => void {
-    return warmPaletteSearchCacheWithCaches(songs, albumList, playlistList, paletteSearchCaches);
-  }
 </script>
 
 <script lang="ts">
@@ -120,13 +108,6 @@
           icon: FlaskConical,
           keywords: 'settings diagnostics benchmarks developer tools',
           group: 'Settings'
-        },
-        {
-          label: 'Grader trial',
-          href: '/grader-trial',
-          icon: FlaskConical,
-          keywords: 'settings diagnostics jev decision model ai grader benchmark compare label',
-          group: 'Diagnostics'
         },
         {
           label: 'Performance',
@@ -296,7 +277,12 @@
     if (currentSongs.length === 0 && currentAlbums.length === 0 && currentPlaylists.length === 0) {
       return;
     }
-    return warmPaletteSearchCache(currentSongs, currentAlbums, currentPlaylists);
+    return warmPaletteSearchCache(
+      currentSongs,
+      currentAlbums,
+      currentPlaylists,
+      paletteSearchCaches
+    );
   });
 
   // Only built songs can be opened/browsed from here, so scope every index to
@@ -316,11 +302,15 @@
   // (or normalized artist label) so unchanged rows skip Unicode normalization. Fields are passed
   // most-significant first, which ranks a title hit over an album hit (`#lib/search/match.ts`).
   const playlistIndex = $derived(
-    indexForSearch(playlists, playlistSearchFields, playlistSearchCache)
+    indexForSearch(playlists, playlistSearchFields, paletteSearchCaches.playlists)
   );
-  const trackIndex = $derived(indexForSearch(builtSongs, trackSearchFields, trackSearchCache));
-  const albumIndex = $derived(indexForSearch(albums, albumSearchFields, albumSearchCache));
-  const artistIndex = $derived(indexPaletteArtists(artists, artistSearchCache));
+  const trackIndex = $derived(
+    indexForSearch(builtSongs, trackSearchFields, paletteSearchCaches.tracks)
+  );
+  const albumIndex = $derived(
+    indexForSearch(albums, albumSearchFields, paletteSearchCaches.albums)
+  );
+  const artistIndex = $derived(indexPaletteArtists(artists, paletteSearchCaches.artists));
   const navIndex = $derived(indexForSearch(NAV_COMMANDS, (c) => [c.label, c.keywords]));
   const actionIndex = indexForSearch(
     [

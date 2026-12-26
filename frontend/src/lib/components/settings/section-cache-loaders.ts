@@ -1,13 +1,4 @@
 import type {
-  PasskeyView,
-  SoulseekStatus,
-  SpotifyCredentialsResponse,
-  SpotifyStatusResponse,
-  StagedSourceReleasePreview,
-  StagedSourceReleaseSnapshot,
-  SyncStatus
-} from '#lib/api-client.ts';
-import type {
   AccountSectionCache,
   SourcesSectionCache
 } from '#lib/components/settings/settings-state.svelte.ts';
@@ -33,147 +24,74 @@ export function hasUnsettledSourcesEndpoints(cache: SourcesSectionCache): boolea
   );
 }
 
-export async function fetchAndCacheSpotifyCredentials(
-  cache: SourcesSectionCache,
-  fetcher: () => Promise<SpotifyCredentialsResponse>,
-  isCancelled?: () => boolean
-): Promise<boolean> {
-  try {
-    const creds = await fetcher();
-    if (isCancelled?.()) return false;
-    cache.savedCredentials = creds;
-    cache.spotifyCredentialsLoaded = true;
-    cache.spotifyCredentialsFailed = false;
-    return true;
-  } catch {
-    if (isCancelled?.()) return false;
-    if (!cache.spotifyCredentialsLoaded) {
-      cache.spotifyCredentialsFailed = true;
+/** The keys of `Cache` whose value is a flag, and so can hold "loaded" or "failed". */
+type FlagKey<Cache> = {
+  [K in keyof Cache]-?: Cache[K] extends boolean ? K : never;
+}[keyof Cache];
+
+/**
+ * Builds the loader for one endpoint of a section cache. A failure is only recorded while nothing is
+ * loaded yet, so a background refresh that fails keeps the healthy value.
+ */
+function cacheLoader<Cache, Key extends keyof Cache>(
+  value: Key,
+  loaded: FlagKey<Cache>,
+  failed: FlagKey<Cache>
+) {
+  return async (
+    cache: Cache,
+    fetcher: () => Promise<NonNullable<Cache[Key]>>,
+    isCancelled?: () => boolean
+  ): Promise<boolean> => {
+    const setFlag = (key: FlagKey<Cache>, on: boolean) => {
+      cache[key] = on as Cache[FlagKey<Cache>];
+    };
+    try {
+      const answer = await fetcher();
+      if (isCancelled?.()) return false;
+      cache[value] = answer;
+      setFlag(loaded, true);
+      setFlag(failed, false);
+      return true;
+    } catch {
+      if (!isCancelled?.() && !cache[loaded]) setFlag(failed, true);
+      return false;
     }
-    return false;
-  }
+  };
 }
 
-export async function fetchAndCacheSpotifyStatus(
-  cache: SourcesSectionCache,
-  fetcher: () => Promise<SpotifyStatusResponse>,
-  isCancelled?: () => boolean
-): Promise<boolean> {
-  try {
-    const status = await fetcher();
-    if (isCancelled?.()) return false;
-    cache.spotifyStatus = status;
-    cache.spotifyStatusLoaded = true;
-    cache.spotifyStatusFailed = false;
-    return true;
-  } catch {
-    if (isCancelled?.()) return false;
-    if (!cache.spotifyStatusLoaded) {
-      cache.spotifyStatusFailed = true;
-    }
-    return false;
-  }
-}
-
-export async function fetchAndCacheStagedStatus(
-  cache: SourcesSectionCache,
-  fetcher: () => Promise<StagedSourceReleaseSnapshot>,
-  isCancelled?: () => boolean
-): Promise<boolean> {
-  try {
-    const snapshot = await fetcher();
-    if (isCancelled?.()) return false;
-    cache.stagedSnapshot = snapshot;
-    cache.stagedStatusLoaded = true;
-    cache.stagedStatusFailed = false;
-    return true;
-  } catch {
-    if (isCancelled?.()) return false;
-    if (!cache.stagedStatusLoaded) {
-      cache.stagedStatusFailed = true;
-    }
-    return false;
-  }
-}
-
-export async function fetchAndCacheSoulseekStatus(
-  cache: SourcesSectionCache,
-  fetcher: () => Promise<SoulseekStatus>,
-  isCancelled?: () => boolean
-): Promise<boolean> {
-  try {
-    const status = await fetcher();
-    if (isCancelled?.()) return false;
-    cache.soulseekStatus = status;
-    cache.soulseekLoaded = true;
-    cache.soulseekFailed = false;
-    return true;
-  } catch {
-    if (isCancelled?.()) return false;
-    if (!cache.soulseekLoaded) {
-      cache.soulseekFailed = true;
-    }
-    return false;
-  }
-}
-
-export async function fetchAndCacheSyncStatus(
-  cache: SourcesSectionCache,
-  fetcher: () => Promise<SyncStatus>,
-  isCancelled?: () => boolean
-): Promise<boolean> {
-  try {
-    const status = await fetcher();
-    if (isCancelled?.()) return false;
-    cache.syncStatus = status;
-    cache.syncLoaded = true;
-    cache.syncFailed = false;
-    return true;
-  } catch {
-    if (isCancelled?.()) return false;
-    if (!cache.syncLoaded) {
-      cache.syncFailed = true;
-    }
-    return false;
-  }
-}
-
-export async function fetchAndCacheStagedPreview(
-  cache: SourcesSectionCache,
-  fetcher: () => Promise<StagedSourceReleasePreview>,
-  isCancelled?: () => boolean
-): Promise<boolean> {
-  try {
-    const preview = await fetcher();
-    if (isCancelled?.()) return false;
-    cache.stagedPreview = preview;
-    cache.stagedPreviewLoaded = true;
-    cache.stagedPreviewFailed = false;
-    return true;
-  } catch {
-    if (isCancelled?.()) return false;
-    // Preserve an already-loaded healthy preview if a later background refresh fails.
-    if (!cache.stagedPreviewLoaded) {
-      cache.stagedPreviewFailed = true;
-    }
-    return false;
-  }
-}
-
-export async function fetchAndCachePasskeys(
-  cache: AccountSectionCache,
-  fetcher: () => Promise<PasskeyView[]>
-): Promise<boolean> {
-  try {
-    const list = await fetcher();
-    cache.passkeys = list;
-    cache.passkeysLoaded = true;
-    cache.passkeysFailed = false;
-    return true;
-  } catch {
-    if (!cache.passkeysLoaded) {
-      cache.passkeysFailed = true;
-    }
-    return false;
-  }
-}
+export const fetchAndCacheSpotifyCredentials = cacheLoader<SourcesSectionCache, 'savedCredentials'>(
+  'savedCredentials',
+  'spotifyCredentialsLoaded',
+  'spotifyCredentialsFailed'
+);
+export const fetchAndCacheSpotifyStatus = cacheLoader<SourcesSectionCache, 'spotifyStatus'>(
+  'spotifyStatus',
+  'spotifyStatusLoaded',
+  'spotifyStatusFailed'
+);
+export const fetchAndCacheStagedStatus = cacheLoader<SourcesSectionCache, 'stagedSnapshot'>(
+  'stagedSnapshot',
+  'stagedStatusLoaded',
+  'stagedStatusFailed'
+);
+export const fetchAndCacheSoulseekStatus = cacheLoader<SourcesSectionCache, 'soulseekStatus'>(
+  'soulseekStatus',
+  'soulseekLoaded',
+  'soulseekFailed'
+);
+export const fetchAndCacheSyncStatus = cacheLoader<SourcesSectionCache, 'syncStatus'>(
+  'syncStatus',
+  'syncLoaded',
+  'syncFailed'
+);
+export const fetchAndCacheStagedPreview = cacheLoader<SourcesSectionCache, 'stagedPreview'>(
+  'stagedPreview',
+  'stagedPreviewLoaded',
+  'stagedPreviewFailed'
+);
+export const fetchAndCachePasskeys = cacheLoader<AccountSectionCache, 'passkeys'>(
+  'passkeys',
+  'passkeysLoaded',
+  'passkeysFailed'
+);

@@ -49,12 +49,8 @@ public class FileScanner(
                 hasEmbeddedCover = tag.Pictures?.Length > 0;
 
                 album = NullIfEmpty(tag.Album);
-                albumArtist = tag.AlbumArtists?.Length > 0
-                    ? NullIfEmpty(tag.AlbumArtists[0])
-                    : null;
-                artist = tag.Performers?.Length > 0
-                    ? NullIfEmpty(tag.Performers[0])
-                    : NullIfEmpty(tag.FirstPerformer);
+                albumArtist = NullIfEmpty(tag.FirstAlbumArtist);
+                artist = NullIfEmpty(tag.FirstPerformer);
                 artist ??= albumArtist;
                 albumArtist ??= ArtistCreditNormalizer.GetPrimaryArtist(artist);
                 title = NullIfEmpty(tag.Title);

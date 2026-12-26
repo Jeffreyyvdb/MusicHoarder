@@ -12,15 +12,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// is nothing to derive an entry from without adding a column.
 /// </para>
 /// </summary>
-public sealed class SyncActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class SyncActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Sync };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)

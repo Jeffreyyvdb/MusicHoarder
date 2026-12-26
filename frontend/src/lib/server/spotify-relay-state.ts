@@ -11,13 +11,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * attacker-chosen origin, so a missing/invalid signature must fail closed.
  */
 
-function base64UrlDecode(value: string): Buffer {
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/');
-  return Buffer.from(padded, 'base64');
-}
-
-/** Default state TTL in seconds, mirroring the C# `SpotifyOptions.OAuthStateTtlMinutes` default (10 min). */
-const DEFAULT_MAX_AGE_SECONDS = 600;
+/** State TTL in seconds, mirroring the C# `SpotifyOptions.OAuthStateTtlMinutes` default (10 min). */
+const MAX_AGE_SECONDS = 600;
 
 /** Clock-skew tolerance for future-dated states, mirroring the C# protector's `age < -1min` guard. */
 const CLOCK_SKEW_TOLERANCE_SECONDS = 60;
@@ -29,11 +24,7 @@ const CLOCK_SKEW_TOLERANCE_SECONDS = 60;
  * TTL is enforced here (not just in the C# callback) so the relay fails closed on a stale or replayed
  * `state` before it bounces the OAuth `code` — defense in depth that mirrors the C# protector's TTL check.
  */
-export function verifyRelayState(
-  state: string | null,
-  signingKey: string,
-  maxAgeSeconds: number = DEFAULT_MAX_AGE_SECONDS
-): string | null {
+export function verifyRelayState(state: string | null, signingKey: string): string | null {
   if (!state || !signingKey) return null;
 
   const dot = state.indexOf('.');
@@ -42,19 +33,13 @@ export function verifyRelayState(
   const payloadSegment = state.slice(0, dot);
   const signatureSegment = state.slice(dot + 1);
 
-  let provided: Buffer;
-  try {
-    provided = base64UrlDecode(signatureSegment);
-  } catch {
-    return null;
-  }
-
+  const provided = Buffer.from(signatureSegment, 'base64url');
   const expected = createHmac('sha256', signingKey).update(payloadSegment, 'ascii').digest();
   if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return null;
 
   let parsed: { ro?: unknown; iat?: unknown };
   try {
-    parsed = JSON.parse(base64UrlDecode(payloadSegment).toString('utf8'));
+    parsed = JSON.parse(Buffer.from(payloadSegment, 'base64url').toString('utf8'));
   } catch {
     return null;
   }
@@ -63,7 +48,7 @@ export function verifyRelayState(
 
   if (typeof parsed.iat !== 'number' || !Number.isFinite(parsed.iat)) return null;
   const ageSeconds = Math.floor(Date.now() / 1000) - parsed.iat;
-  if (ageSeconds > maxAgeSeconds || ageSeconds < -CLOCK_SKEW_TOLERANCE_SECONDS) return null;
+  if (ageSeconds > MAX_AGE_SECONDS || ageSeconds < -CLOCK_SKEW_TOLERANCE_SECONDS) return null;
 
   try {
     // Normalize to an origin (scheme://host[:port]) so any path/query smuggled into `ro` is dropped before we

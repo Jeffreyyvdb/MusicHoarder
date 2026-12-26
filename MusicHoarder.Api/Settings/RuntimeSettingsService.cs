@@ -10,9 +10,8 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IOptionsMonitor<MusicEnricherOptions> _options;
-    private readonly IOptionsMonitor<QualityGradingOptions> _qualityOptions;
     private readonly IOptionsMonitor<LyricsTimingOptions> _lyricsTimingOptions;
-    private readonly IProviderRegistry? _providerRegistry;
+    private readonly IProviderRegistry _providerRegistry;
 
     private readonly SemaphoreSlim _cacheLock = new(1, 1);
     private sealed record CachedSettings(long Version, EffectiveSettings Value);
@@ -23,17 +22,15 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
     public RuntimeSettingsService(
         IServiceScopeFactory scopeFactory,
         IOptionsMonitor<MusicEnricherOptions> options,
-        IOptionsMonitor<QualityGradingOptions> qualityOptions,
         IOptionsMonitor<LyricsTimingOptions> lyricsTimingOptions,
-        IProviderRegistry? providerRegistry = null)
+        IProviderRegistry providerRegistry)
     {
         _scopeFactory = scopeFactory;
         _options = options;
-        _qualityOptions = qualityOptions;
         _lyricsTimingOptions = lyricsTimingOptions;
         _providerRegistry = providerRegistry;
 
-        _providerRegistry?.Changed += OnProviderChanged;
+        _providerRegistry.Changed += OnProviderChanged;
     }
 
     private void OnProviderChanged(ProviderCategory category)
@@ -101,29 +98,21 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
                 row.UpdatedAtUtc = DateTime.UtcNow;
             }
 
-            if (_providerRegistry is ProviderRegistry registry)
+            var changedModules = new List<string>();
+            void AddIfChanged(string id, bool? enabled)
             {
-                var changedModules = new List<string>();
-                void AddIfChanged(string id, bool? enabled)
-                {
-                    if (enabled.HasValue)
-                        changedModules.Add(id);
-                }
+                if (enabled.HasValue)
+                    changedModules.Add(id);
+            }
 
-                AddIfChanged(ProviderModuleIds.EnrichmentAcoustId, update.EnableAcoustIdProvider);
-                AddIfChanged(ProviderModuleIds.EnrichmentMusicBrainz, update.EnableMusicBrainzWebProvider);
-                AddIfChanged(ProviderModuleIds.EnrichmentSpotify, update.EnableSpotifyApiProvider);
-                AddIfChanged(ProviderModuleIds.EnrichmentTracker, update.EnableTrackerProvider);
-                AddIfChanged(ProviderModuleIds.EnrichmentDeezer, update.EnableDeezerProvider);
-                AddIfChanged(ProviderModuleIds.EnrichmentAppleMusic, update.EnableAppleMusicProvider);
-                AddIfChanged(ProviderModuleIds.AiGradingChat, update.QualityGradingEnabled);
-                await registry.SaveLegacySettingsAsync(db, StageSettingsAsync, changedModules, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                await StageSettingsAsync().ConfigureAwait(false);
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            }
+            AddIfChanged(ProviderModuleIds.EnrichmentAcoustId, update.EnableAcoustIdProvider);
+            AddIfChanged(ProviderModuleIds.EnrichmentMusicBrainz, update.EnableMusicBrainzWebProvider);
+            AddIfChanged(ProviderModuleIds.EnrichmentSpotify, update.EnableSpotifyApiProvider);
+            AddIfChanged(ProviderModuleIds.EnrichmentTracker, update.EnableTrackerProvider);
+            AddIfChanged(ProviderModuleIds.EnrichmentDeezer, update.EnableDeezerProvider);
+            AddIfChanged(ProviderModuleIds.EnrichmentAppleMusic, update.EnableAppleMusicProvider);
+            AddIfChanged(ProviderModuleIds.AiGradingChat, update.QualityGradingEnabled);
+            await ((ProviderRegistry)_providerRegistry).SaveLegacySettingsAsync(db, StageSettingsAsync, changedModules, ct).ConfigureAwait(false);
 
             Interlocked.Increment(ref _version);
             return await BuildAsync(row, ct).ConfigureAwait(false);
@@ -137,30 +126,15 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
     private async Task<EffectiveSettings> BuildAsync(RuntimeSettings? row, CancellationToken ct)
     {
         var defaults = _options.CurrentValue;
-        var qualityDefaults = _qualityOptions.CurrentValue;
         var autoSync = row?.LyricsAutoSyncEnabled ?? _lyricsTimingOptions.CurrentValue.EnableAutoSync;
 
-        var acoustId = _providerRegistry is not null
-            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentAcoustId, ct).ConfigureAwait(false)
-            : row?.EnableAcoustIdProvider ?? defaults.EnableAcoustIdProvider;
-        var mbWeb = _providerRegistry is not null
-            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentMusicBrainz, ct).ConfigureAwait(false)
-            : row?.EnableMusicBrainzWebProvider ?? defaults.EnableMusicBrainzWebProvider;
-        var spotify = _providerRegistry is not null
-            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentSpotify, ct).ConfigureAwait(false)
-            : row?.EnableSpotifyApiProvider ?? defaults.EnableSpotifyApiProvider;
-        var tracker = _providerRegistry is not null
-            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentTracker, ct).ConfigureAwait(false)
-            : row?.EnableTrackerProvider ?? defaults.EnableTrackerProvider;
-        var deezer = _providerRegistry is not null
-            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentDeezer, ct).ConfigureAwait(false)
-            : row?.EnableDeezerProvider ?? defaults.EnableDeezerProvider;
-        var apple = _providerRegistry is not null
-            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentAppleMusic, ct).ConfigureAwait(false)
-            : row?.EnableAppleMusicProvider ?? defaults.EnableAppleMusicProvider;
-        var qualityGrading = _providerRegistry is not null
-            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.AiGradingChat, ct).ConfigureAwait(false)
-            : row?.QualityGradingEnabled ?? qualityDefaults.Enabled;
+        var acoustId = await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentAcoustId, ct).ConfigureAwait(false);
+        var mbWeb = await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentMusicBrainz, ct).ConfigureAwait(false);
+        var spotify = await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentSpotify, ct).ConfigureAwait(false);
+        var tracker = await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentTracker, ct).ConfigureAwait(false);
+        var deezer = await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentDeezer, ct).ConfigureAwait(false);
+        var apple = await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentAppleMusic, ct).ConfigureAwait(false);
+        var qualityGrading = await _providerRegistry.IsEnabledAsync(ProviderModuleIds.AiGradingChat, ct).ConfigureAwait(false);
 
         return new EffectiveSettings(
             EnableAcoustIdProvider: acoustId,

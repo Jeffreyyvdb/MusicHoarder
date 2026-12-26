@@ -108,7 +108,7 @@ public static class AuthEndpoints
                 if (string.IsNullOrWhiteSpace(body.Email))
                     return Results.BadRequest(new { error = "email_required" });
 
-                var frontendBase = ResolveFrontendBaseUrl(ctx, frontendOptions.Value);
+                var frontendBase = FrontendUrlResolver.NormalizePublicBaseUrl(frontendOptions.Value.PublicBaseUrl);
                 if (string.IsNullOrEmpty(frontendBase))
                     return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
 
@@ -426,9 +426,6 @@ public static class AuthEndpoints
         });
     }
 
-    private static string ResolveFrontendBaseUrl(HttpContext ctx, FrontendOptions opts) =>
-        FrontendUrlResolver.Resolve(ctx, opts);
-
     internal static async Task<IResult> CreatePairingToken(
         HttpContext ctx,
         ICurrentUserAccessor accessor,
@@ -443,7 +440,7 @@ public static class AuthEndpoints
         if (current.IsDemo)
             return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
 
-        var frontendBase = ResolveFrontendBaseUrl(ctx, frontendOptions.Value);
+        var frontendBase = FrontendUrlResolver.NormalizePublicBaseUrl(frontendOptions.Value.PublicBaseUrl);
         if (string.IsNullOrEmpty(frontendBase))
             return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
 
@@ -490,7 +487,7 @@ public static class AuthEndpoints
         if (string.IsNullOrWhiteSpace(body.Token))
             return Results.BadRequest(new { error = "token_required" });
 
-        var configuredOrigin = ResolveFrontendBaseUrl(ctx, frontendOptions.Value);
+        var configuredOrigin = FrontendUrlResolver.NormalizePublicBaseUrl(frontendOptions.Value.PublicBaseUrl);
         var expectedOrigin = string.IsNullOrEmpty(configuredOrigin) ? null : configuredOrigin;
         var result = await authService.ExchangePairingTokenAsync(
             body.Token,

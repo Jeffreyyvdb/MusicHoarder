@@ -1,3 +1,4 @@
+import { vibrateTick } from '#lib/actions/horizontal-swipe.ts';
 import { EASE_OUT, prefersReducedMotion } from '#lib/motion.ts';
 
 /**
@@ -143,11 +144,7 @@ export function longpress(
     stopListening();
     press = null;
     swallowClick = true;
-    try {
-      navigator.vibrate?.(10);
-    } catch {
-      // vibrate can throw without a user activation in some browsers; the menu matters, not it
-    }
+    vibrateTick();
     options.onlongpress(point);
   }
 

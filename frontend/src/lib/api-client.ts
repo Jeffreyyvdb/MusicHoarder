@@ -23,11 +23,13 @@ import type { LyricsProvenance, LyricsSyncStatus } from '#lib/types.ts';
 import {
   apiFetch,
   ApiError,
+  authRequest,
   isPermissionError,
   nextStreamBackoff,
   PLAYBACK_STREAM_MAX_BACKOFF_MS,
   requestJson,
   requestVoid,
+  startJob,
   throwIfFailed
 } from '#lib/api/core.ts';
 import { fetchCurrentUser, type AuthMe, type AuthRole } from '#lib/api/auth.ts';
@@ -86,6 +88,7 @@ import {
 } from '#lib/api/settings.ts';
 import {
   albumKeyForSong,
+  albumNameHref,
   artistLabelForSong,
   buildArtistGroups,
   currentGrantors,
@@ -124,6 +127,7 @@ import { fetchLatestVersion, getVersion, type LatestVersionInfo } from '#lib/api
 
 export {
   albumKeyForSong,
+  albumNameHref,
   ApiError,
   artistLabelForSong,
   buildArtistGroups,
@@ -857,195 +861,6 @@ export async function fetchCleanEditProgress(): Promise<CleanEditProgress> {
   return requestJson<CleanEditProgress>('/api/clean-edits/progress');
 }
 
-// ---------------------------------------------------------------- grader trial (admin)
-// The chat grader against decision models (Jev) on the same dossiers. Nothing here changes a
-// song's or album's grade; see MusicHoarder.Api/Quality/Jev.
-
-export type GraderTrialKind = 'song' | 'album';
-
-export interface GraderTrialStatus {
-  enabled: boolean;
-  configured: boolean;
-  models: string[];
-  primaryModel: string | null;
-  incumbentModel: string;
-  shadowSampleRate: number;
-  gradeAlbums: boolean;
-  maxStateBytes: number;
-  songQuestionVersion: number;
-  albumQuestionVersion: number;
-}
-
-export interface GraderTrialArmSummary {
-  arm: string;
-  model: string;
-  isIncumbent: boolean;
-  answers: number;
-  errors: number;
-  noGradeRate: number;
-  latencyP50Ms: number | null;
-  latencyP95Ms: number | null;
-  averageAttempts: number | null;
-  costKnown: number;
-  costPerSubjectUsd: number | null;
-  costPer1000Usd: number | null;
-  averageInputTokens: number | null;
-  averageOutputTokens: number | null;
-  coverage: {
-    requests: number;
-    fitWithoutShedding: number;
-    fitAfterShedding: number;
-    averageStateBytes: number;
-    maxStateBytes: number;
-  } | null;
-  stability: { pairs: number; flips: number; flipRate: number | null };
-}
-
-export interface GraderTrialQuality {
-  labelled: number;
-  labelledWrong: number;
-  precision: number | null;
-  recall: number | null;
-  unsupportedLabelled: number;
-  unsupportedRecall: number | null;
-  brier: number | null;
-  calibration: {
-    from: number;
-    to: number;
-    count: number;
-    meanPredicted: number | null;
-    observed: number | null;
-  }[];
-}
-
-export type GraderTrialCheckStatus = 'pass' | 'fail' | 'insufficient';
-
-export interface GraderTrialComparison {
-  arm: string;
-  model: string;
-  pairs: number;
-  /** Rows: incumbent verdict; columns: this model's verdict; both in the report's verdictOrder. */
-  confusion: number[][];
-  kappa: number | null;
-  scoreMae: number | null;
-  flagAgreement: number | null;
-  disagreements: number;
-  incumbent: GraderTrialQuality;
-  challenger: GraderTrialQuality;
-  checks: { name: string; status: GraderTrialCheckStatus; detail: string }[];
-  recommendation: 'switch' | 'keep-incumbent' | 'need-more-data' | 'rerun-with-fewer-questions';
-}
-
-export interface GraderTrialReport {
-  kind: string;
-  generatedAtUtc: string;
-  primaryModel: string | null;
-  verdictOrder: QualityVerdict[];
-  arms: GraderTrialArmSummary[];
-  comparisons: GraderTrialComparison[];
-  labels: {
-    labelled: number;
-    disagreements: number;
-    disagreementsLabelled: number;
-    agreements: number;
-    agreementsLabelled: number;
-  };
-}
-
-export interface GraderTrialAnswer {
-  model: string;
-  verdict: QualityVerdict | null;
-  score: number | null;
-  flagProbability: number | null;
-  unsupportedIdentity: number | null;
-  summary: string | null;
-  issues: string[];
-  latencyMs: number | null;
-  costUsd: number | null;
-}
-
-export interface GraderTrialQueueItem {
-  kind: string;
-  subjectId: number;
-  fingerprint: string;
-  stratum: 'Disagreement' | 'Agreement';
-  title: string | null;
-  artist: string | null;
-  album: string | null;
-  fileName: string | null;
-  incumbent: GraderTrialAnswer;
-  challenger: GraderTrialAnswer;
-}
-
-export type GraderTrialLabelValue = 'right' | 'wrong' | 'unsure';
-
-export interface GraderTrialPass {
-  graded: number;
-  failed: number;
-  stale: number;
-  backfilled: number;
-  touched: number;
-}
-
-export async function fetchGraderTrialStatus(): Promise<GraderTrialStatus> {
-  return requestJson<GraderTrialStatus>('/api/quality/trial/status');
-}
-
-export async function fetchGraderTrialReport(kind: GraderTrialKind): Promise<GraderTrialReport> {
-  return requestJson<GraderTrialReport>(`/api/quality/trial/report?kind=${kind}`);
-}
-
-export async function fetchGraderTrialQueue(
-  kind: GraderTrialKind,
-  limit = 20
-): Promise<GraderTrialQueueItem[]> {
-  return requestJson<GraderTrialQueueItem[]>(
-    `/api/quality/trial/labels/queue?kind=${kind}&limit=${limit}`
-  );
-}
-
-export async function saveGraderTrialLabel(
-  item: Pick<GraderTrialQueueItem, 'subjectId' | 'fingerprint'>,
-  kind: GraderTrialKind,
-  label: GraderTrialLabelValue,
-  unsupportedIdentity: boolean
-): Promise<void> {
-  await requestJson<unknown>('/api/quality/trial/labels', {
-    method: 'PUT',
-    body: JSON.stringify({
-      kind,
-      subjectId: item.subjectId,
-      fingerprint: item.fingerprint,
-      label,
-      unsupportedIdentity
-    })
-  });
-}
-
-/** Grades up to `limit` subjects with each decision model now, paired with their existing grades. */
-export async function runGraderTrial(kind: GraderTrialKind, limit = 50): Promise<GraderTrialPass> {
-  return requestJson<GraderTrialPass>(`/api/quality/trial/run?kind=${kind}&limit=${limit}`, {
-    method: 'POST'
-  });
-}
-
-/** Grades already-answered subjects again on the same input; `includeIncumbent` also re-asks the chat grader. */
-export async function runGraderTrialStability(
-  kind: GraderTrialKind,
-  limit = 100,
-  includeIncumbent = false
-): Promise<GraderTrialPass> {
-  return requestJson<GraderTrialPass>(
-    `/api/quality/trial/stability?kind=${kind}&limit=${limit}&includeIncumbent=${includeIncumbent}`,
-    { method: 'POST' }
-  );
-}
-
-/** Same-origin URL of the trial's CSV export (a plain link downloads it). */
-export function graderTrialCsvUrl(kind: GraderTrialKind): string {
-  return `${API_PREFIX}/api/quality/trial/export.csv?kind=${kind}`;
-}
-
 async function copyJsonToClipboard(path: string): Promise<void> {
   const textPromise = requestJson<unknown>(path).then((data) => JSON.stringify(data, null, 2));
 
@@ -1079,19 +894,11 @@ export type RebuildAlbumResult =
  */
 export async function rebuildAlbum(artist: string, album: string): Promise<RebuildAlbumResult> {
   const qs = new URLSearchParams({ artist, album }).toString();
-  const response = await apiFetch(`/api/enrichment/rebuild/album?${qs}`, {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const { response, body, refusal } = await startJob(`/api/enrichment/rebuild/album?${qs}`);
   if (response.ok) {
     return { ok: true, requeued: Number(body.requeued ?? 0), jobId: String(body.jobId ?? '') };
   }
-  return {
-    ok: false,
-    status: response.status,
-    message: (body.message as string) ?? `Request failed: ${response.status}`
-  };
+  return refusal;
 }
 
 export type PurgeStatus = 'idle' | 'running' | 'completed' | 'failed';
@@ -1117,19 +924,11 @@ export type PurgeStartResult =
   | { ok: false; status: number; message: string };
 
 async function startPurge(path: string, mode: PurgeMode): Promise<PurgeStartResult> {
-  const response = await apiFetch(path, {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const { response, body, refusal } = await startJob(path);
   if (response.status === 202) {
     return { ok: true, jobId: String(body.jobId ?? ''), mode };
   }
-  return {
-    ok: false,
-    status: response.status,
-    message: (body.message as string) ?? `Request failed: ${response.status}`
-  };
+  return refusal;
 }
 
 export async function purgePostFingerprint(): Promise<PurgeStartResult> {
@@ -1187,19 +986,11 @@ export async function fetchStagedSourcePreview(): Promise<StagedSourceReleasePre
 }
 
 export async function startStagedSourceRelease(): Promise<StagedSourceReleaseStartResult> {
-  const response = await apiFetch('/api/enrichment/staged-sources/release', {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const { response, body, refusal } = await startJob('/api/enrichment/staged-sources/release');
   if (response.status === 202) {
     return { ok: true, jobId: String(body.jobId ?? '') };
   }
-  return {
-    ok: false,
-    status: response.status,
-    message: (body.message as string) ?? `Request failed: ${response.status}`
-  };
+  return refusal;
 }
 
 export async function fetchStagedSourceStatus(): Promise<StagedSourceReleaseSnapshot> {
@@ -3303,32 +3094,18 @@ export async function setAccountPassword(input: {
   newPassword: string;
   revokeOtherSessions?: boolean;
 }): Promise<UpdateAccountPasswordResult> {
-  const response = await apiFetch('/api/auth/password', {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
+  const { response, body, refusal } = await authRequest<{ revokedOtherSessions: number }>(
+    '/api/auth/password',
+    'password_update_failed',
+    {
       currentPassword: input.currentPassword ?? null,
       newPassword: input.newPassword,
       revokeOtherSessions: input.revokeOtherSessions ?? false
-    }),
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as {
-    error?: string;
-    revokedOtherSessions?: number;
-  };
-  if (response.ok) {
-    return {
-      ok: true,
-      hasPassword: true,
-      revokedOtherSessions: body.revokedOtherSessions ?? 0
-    };
-  }
-  return {
-    ok: false,
-    code: body.error ?? 'password_update_failed',
-    status: response.status
-  };
+    },
+    'PUT'
+  );
+  if (!response.ok) return refusal;
+  return { ok: true, hasPassword: true, revokedOtherSessions: body.revokedOtherSessions ?? 0 };
 }
 
 export type RemoveAccountPasswordResult =
@@ -3339,21 +3116,13 @@ export type RemoveAccountPasswordResult =
 export async function removeAccountPassword(
   currentPassword: string
 ): Promise<RemoveAccountPasswordResult> {
-  const response = await apiFetch('/api/auth/password', {
-    method: 'DELETE',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ currentPassword: currentPassword || null }),
-    cache: 'no-store'
-  });
-  if (response.ok) {
-    return { ok: true, hasPassword: false };
-  }
-  const body = (await response.json().catch(() => ({}))) as { error?: string };
-  return {
-    ok: false,
-    code: body.error ?? 'password_remove_failed',
-    status: response.status
-  };
+  const { response, refusal } = await authRequest(
+    '/api/auth/password',
+    'password_remove_failed',
+    { currentPassword: currentPassword || null },
+    'DELETE'
+  );
+  return response.ok ? { ok: true, hasPassword: false } : refusal;
 }
 
 /** Whether the signed-in account asked to be deleted. `onlyAdmin`: no request is taken from them. */

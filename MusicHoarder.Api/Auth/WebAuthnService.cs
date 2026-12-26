@@ -275,15 +275,8 @@ public sealed class WebAuthnService : IWebAuthnService
         credential.LastUsedAtUtc = nowUtc;
         credential.User.LastLoginAtUtc = nowUtc;
 
-        var session = new Session
-        {
-            Id = Guid.NewGuid(),
-            UserId = ownerUserId,
-            IssuedAtUtc = nowUtc,
-            ExpiresAtUtc = nowUtc.AddDays(_authOptions.CurrentValue.SessionLifetimeDays),
-            IpAddress = ip,
-            UserAgent = AuthService.ClampUserAgent(userAgent),
-        };
+        var session = AuthService.BuildSession(
+            ownerUserId, ip, userAgent, nowUtc, _authOptions.CurrentValue.SessionLifetimeDays);
         db.Sessions.Add(session);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return PasskeySignInResult.Ok(session);

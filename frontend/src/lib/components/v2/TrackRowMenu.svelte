@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
@@ -114,16 +115,6 @@
   let removeSongOpen = $state(false);
   let removeDownloadOpen = $state(false);
 
-  async function toggleLike() {
-    try {
-      await songsStore.toggleLike(song.id);
-    } catch (err) {
-      toast.error('Could not update favourites', {
-        description: err instanceof Error ? err.message : undefined
-      });
-    }
-  }
-
   async function keepDownload() {
     try {
       await downloadsStore.keepSong(song);
@@ -163,8 +154,12 @@
     if (online) {
       library.push(
         isLiked
-          ? { label: 'Remove from favourites', icon: HeartOff, run: toggleLike }
-          : { label: 'Add to favourites', icon: Heart, run: toggleLike },
+          ? {
+              label: 'Remove from favourites',
+              icon: HeartOff,
+              run: () => toggleLikeWithToast(song.id)
+            }
+          : { label: 'Add to favourites', icon: Heart, run: () => toggleLikeWithToast(song.id) },
         { label: 'Add to playlist…', icon: ListPlus, run: () => (playlistOpen = true) }
       );
     }

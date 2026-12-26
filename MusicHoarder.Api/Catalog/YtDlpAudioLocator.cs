@@ -60,7 +60,7 @@ public sealed class YtDlpAudioLocator(
                 throw new CatalogResolveException(CatalogResolveFailure.YtDlpFailed, YtDlpErrors.Describe(exitCode, stderr));
             }
 
-            var streamUrl = FirstLine(stdout);
+            var streamUrl = YtDlpDownloadProvider.ParseFirstLine(stdout);
             if (!CatalogHosts.IsGoogleVideo(streamUrl))
                 throw new CatalogResolveException(CatalogResolveFailure.YtDlpFailed, "yt-dlp did not return a YouTube audio URL.");
 
@@ -88,9 +88,6 @@ public sealed class YtDlpAudioLocator(
         psi.ArgumentList.Add(watchUrl);
         return YtDlpProcess.RunAsync(psi, ct);
     }
-
-    internal static string? FirstLine(string stdout) =>
-        stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
 
     /// <summary>googlevideo URLs carry their media type as <c>mime=audio%2Fmp4</c>.</summary>
     internal static string ContentTypeOf(string streamUrl)

@@ -32,7 +32,7 @@ public static class VersionEndpoints
     private static IResult GetVersion() =>
         Results.Ok(new { version = EnrichmentSnapshotService.ResolveVersion(null) });
 
-    internal static IResult GetLatestVersion(IReleaseUpdateMonitor monitor)
+    internal static IResult GetLatestVersion(ReleaseUpdateMonitor monitor)
     {
         var current = EnrichmentSnapshotService.ResolveVersion(null);
         var snapshot = monitor.Current;

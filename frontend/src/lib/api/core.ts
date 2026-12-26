@@ -91,6 +91,53 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
   return response;
 }
 
+/** What an auth call answers when the server refuses it: its own error code, or the caller's. */
+export type AuthRefusal = { ok: false; code: string; status: number };
+
+/**
+ * An uncached auth call whose refusal is data rather than an exception. The body is `{}` when there is
+ * none; `refusal` is what to return when `response` is not the answer the caller wanted.
+ */
+export async function authRequest<T>(
+  path: string,
+  fallbackCode: string,
+  payload?: unknown,
+  method = 'POST'
+): Promise<{ response: Response; body: Partial<T>; refusal: AuthRefusal }> {
+  const response = await apiFetch(path, {
+    method,
+    ...(payload === undefined
+      ? {}
+      : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }),
+    cache: 'no-store'
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<T> & { error?: string };
+  return {
+    response,
+    body,
+    refusal: { ok: false, code: body.error ?? fallbackCode, status: response.status }
+  };
+}
+
+type JobRefusal = { ok: false; status: number; message: string };
+
+/** Starts a server job. `refusal` is what to return when it was not started. */
+export async function startJob(
+  path: string
+): Promise<{ response: Response; body: Record<string, unknown>; refusal: JobRefusal }> {
+  const response = await apiFetch(path, { method: 'POST', cache: 'no-store' });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  return {
+    response,
+    body,
+    refusal: {
+      ok: false,
+      status: response.status,
+      message: (body.message as string) ?? `Request failed: ${response.status}`
+    }
+  };
+}
+
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const isBodyMethod = method !== 'GET' && method !== 'HEAD';

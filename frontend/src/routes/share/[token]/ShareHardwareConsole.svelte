@@ -3,7 +3,7 @@
   import { formatDuration } from '#lib/formatters.ts';
   import type { ShareAudioController } from './share-audio-controller.svelte.ts';
   import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
-  import ShareVolumeControl from './ShareVolumeControl.svelte';
+  import VolumeSlider from '#lib/components/file-browser/now-playing/VolumeSlider.svelte';
 
   type Props = {
     controller: ShareAudioController;
@@ -56,7 +56,7 @@
     <div data-mh-console-rocker>{@render buttons()}</div>
     <div data-mh-console-like>
       <div class={volumeClass} data-mh-np="volume">
-        <ShareVolumeControl {controller} />
+        <VolumeSlider player={controller} />
       </div>
     </div>
     <div data-mh-console-scrub data-drag-ignore>

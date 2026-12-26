@@ -63,10 +63,6 @@ public sealed class YouTubePlaylistReader(
     public async Task<YouTubePlaylistOutcome> ReadAsync(string playlistId, int? maxEntries, Guid requestedBy, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(playlistId)) return YouTubePlaylistOutcome.Failed(null, null);
-        var sanitizedPlaylistId = playlistId
-            .Replace("\r", string.Empty)
-            .Replace("\n", string.Empty)
-            .Replace("\t", " ");
         var opts = options.Value;
         var url = PlaylistUrl(playlistId.Trim());
 
@@ -90,7 +86,7 @@ public sealed class YouTubePlaylistReader(
                 psi, maxEntries is null ? FullReadTimeout : PreviewTimeout, ct);
             if (timedOut)
             {
-                logger.LogWarning("yt-dlp timed out listing YouTube playlist {PlaylistId}", sanitizedPlaylistId);
+                logger.LogWarning("yt-dlp timed out listing YouTube playlist {PlaylistId}", LogSanitizer.ForLog(playlistId));
                 return YouTubePlaylistOutcome.Failed("Timed out reading the playlist.", null);
             }
 
@@ -102,7 +98,7 @@ public sealed class YouTubePlaylistReader(
 
             logger.LogInformation(
                 "yt-dlp could not list YouTube playlist {PlaylistId} (exit {Code}): {Error}",
-                sanitizedPlaylistId, exitCode, LogSanitizer.ForLog(YtDlpErrors.Tail(stderr)));
+                LogSanitizer.ForLog(playlistId), exitCode, LogSanitizer.ForLog(YtDlpErrors.Tail(stderr)));
             return YouTubePlaylistOutcome.Failed(YtDlpErrors.Classify(stderr), YtDlpErrors.Tail(stderr));
         }
         catch (Win32Exception ex)

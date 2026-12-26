@@ -1,3 +1,6 @@
+import { toast } from 'svelte-sonner';
+import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+
 /**
  * Put text on the clipboard and say whether it worked, so a copy button can own up when it did
  * not rather than doing nothing.
@@ -44,4 +47,22 @@ function legacyCopy(text: string): boolean {
 }
 
 /** What a failed copy tells the person: the text is on screen and selectable, so they can. */
-export const COPY_FAILED_MESSAGE = 'Couldn’t copy — select the text and copy it instead.';
+const COPY_FAILED_MESSAGE = 'Couldn’t copy — select the text and copy it instead.';
+
+/**
+ * {@link copyText} for a copy button: announces `copiedMessage`, or shows and announces that the
+ * copy failed. Resolves to whether it worked.
+ */
+export async function copyTextAnnounced(
+  text: string,
+  copiedMessage: string,
+  channel: string
+): Promise<boolean> {
+  const copied = await copyText(text);
+  if (!copied) toast.error(COPY_FAILED_MESSAGE);
+  liveAnnouncer.announce(copied ? copiedMessage : COPY_FAILED_MESSAGE, {
+    politeness: copied ? 'polite' : 'assertive',
+    channel
+  });
+  return copied;
+}

@@ -124,42 +124,23 @@ public sealed class ScrobbleOutboxProcessor(
         foreach (var item in dueItems)
         {
             var settings = settingsByUser.GetValueOrDefault(item.UserId);
-            if (settings is null)
+            var (status, error) = (item.Provider, settings) switch
             {
-                item.Status = ScrobbleDeliveryStatus.Cancelled;
-                item.SetError("Provider disconnected.");
-                hasImmediateUpdates = true;
+                (_, null) => (ScrobbleDeliveryStatus.Cancelled, "Provider disconnected."),
+                (ScrobbleProvider.LastFm, { IsLastFmConnected: false }) => (ScrobbleDeliveryStatus.Cancelled, "Last.fm disconnected."),
+                (ScrobbleProvider.ListenBrainz, { IsListenBrainzConnected: false }) => (ScrobbleDeliveryStatus.Cancelled, "ListenBrainz disconnected."),
+                (ScrobbleProvider.LastFm or ScrobbleProvider.ListenBrainz, _) => (item.Status, (string?)null),
+                _ => (ScrobbleDeliveryStatus.Failed, $"Unknown provider: {item.Provider}"),
+            };
+            if (error is null)
+            {
+                deliverableItems.Add(item);
                 continue;
             }
 
-            if (item.Provider == ScrobbleProvider.LastFm)
-            {
-                if (!settings.IsLastFmConnected)
-                {
-                    item.Status = ScrobbleDeliveryStatus.Cancelled;
-                    item.SetError("Last.fm disconnected.");
-                    hasImmediateUpdates = true;
-                    continue;
-                }
-                deliverableItems.Add(item);
-            }
-            else if (item.Provider == ScrobbleProvider.ListenBrainz)
-            {
-                if (!settings.IsListenBrainzConnected)
-                {
-                    item.Status = ScrobbleDeliveryStatus.Cancelled;
-                    item.SetError("ListenBrainz disconnected.");
-                    hasImmediateUpdates = true;
-                    continue;
-                }
-                deliverableItems.Add(item);
-            }
-            else
-            {
-                item.Status = ScrobbleDeliveryStatus.Failed;
-                item.SetError($"Unknown provider: {item.Provider}");
-                hasImmediateUpdates = true;
-            }
+            item.Status = status;
+            item.SetError(error);
+            hasImmediateUpdates = true;
         }
 
         var completedOutcomes = new ConcurrentBag<(ScrobbleOutboxItem Item, ScrobbleDeliveryOutcome Outcome)>();

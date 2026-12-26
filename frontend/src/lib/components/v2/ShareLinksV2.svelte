@@ -114,15 +114,6 @@
   }
 </script>
 
-{#snippet message(title: string, body?: string)}
-  <div class="mx-auto max-w-md px-6 py-14 text-center">
-    <p class="text-headline md:text-sm md:font-medium">{title}</p>
-    {#if body}
-      <p class="text-callout text-muted-foreground mt-1 md:text-sm">{body}</p>
-    {/if}
-  </div>
-{/snippet}
-
 <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
   {#if detailId != null}
     {#key detailId}
@@ -158,10 +149,15 @@
         class="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6"
       >
         {#if forbidden}
-          {@render message(
-            'Share links are for administrators',
-            'This page lists the public links an administrator has made to songs and albums, and how often each was opened.'
-          )}
+          <div class="mx-auto max-w-md px-6 py-14 text-center">
+            <p class="text-headline md:text-sm md:font-medium">
+              Share links are for administrators
+            </p>
+            <p class="text-callout text-muted-foreground mt-1 md:text-sm">
+              This page lists the public links an administrator has made to songs and albums, and
+              how often each was opened.
+            </p>
+          </div>
         {:else if error && !loaded}
           <LoadErrorState
             variant="row"

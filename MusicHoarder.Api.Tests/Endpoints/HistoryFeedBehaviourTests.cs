@@ -34,7 +34,7 @@ public class HistoryFeedBehaviourTests
         DateTime? from = null, DateTime? to = null, string? artist = null, string? album = null,
         string? category = null, bool? problems = null, string? cursor = null, int? take = null)
         => Value(await HistoryEndpoints.GetHistory(
-            db, sources ?? [new LibraryWriteActivitySource(db)],
+            db.SameStoreFactory(), sources ?? [new LibraryWriteActivitySource()],
             from ?? Now.AddDays(-1), to ?? Now.AddDays(1), artist, album, category, problems, cursor, take, ct: default));
 
     private static SongMetadata AddSong(MusicHoarderDbContext db, string title, Guid? owner = null)
@@ -428,9 +428,6 @@ public class HistoryFeedBehaviourTests
     private sealed class FixedSource(IReadOnlyList<HistorySummary> summaries) : IActivitySource
     {
         public IReadOnlySet<string> Categories { get; } = new HashSet<string>(ActivityCategory.All, StringComparer.Ordinal);
-
-        public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-            => Task.FromResult(summaries);
 
         public Task<IReadOnlyList<HistorySummary>> CollectAsync(
             MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)

@@ -14,15 +14,12 @@ namespace MusicHoarder.Api.History.Sources;
 /// <see cref="MusicVideoSyncSource"/> already records.
 /// </para>
 /// </summary>
-public sealed class MusicVideoActivitySource(MusicHoarderDbContext db) : IActivitySource
+public sealed class MusicVideoActivitySource : IActivitySource
 {
     private static readonly IReadOnlySet<string> DeclaredCategories =
         new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Video };
 
     public IReadOnlySet<string> Categories => DeclaredCategories;
-
-    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
-        => CollectAsync(db, window, ct);
 
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
