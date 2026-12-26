@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WishlistItem, WishlistItemsResponse } from '#lib/api-client.ts';
 import {
   createWishlistItemsLoader,
+  WISHLIST_PAGE_CONCURRENCY,
   WISHLIST_PAGE_SIZE,
   type WishlistItemsLoaderDeps,
   type WishlistPageSource
@@ -58,6 +59,7 @@ function createHarness<TFilter extends string>(
     albumFillItems: options.albumFillItems ?? [],
     albumFillTotal: options.albumFillTotal ?? 0,
     failedCount: 0,
+    hasOutstanding: undefined as boolean | undefined,
     loadingMore: { user: false, albumfill: false } as Record<WishlistPageSource, boolean>,
     loadMoreError: { user: null, albumfill: null } as Record<WishlistPageSource, string | null>
   };
@@ -93,6 +95,7 @@ function createHarness<TFilter extends string>(
       state.items = res.items;
       state.total = res.total;
       state.failedCount = res.failedCount;
+      state.hasOutstanding = res.hasOutstanding;
       state.albumFillItems = res.albumFillItems;
       state.albumFillTotal = res.albumFillTotal;
     },
@@ -455,5 +458,316 @@ describe('createWishlistItemsLoader', () => {
 
     await loader.loadItems(false);
     expect(onErrorAnnounce).toHaveBeenLastCalledWith('Initial load failed');
+  });
+
+  it('fetches remaining pages concurrently up to WISHLIST_PAGE_CONCURRENCY after page 0', async () => {
+    const totalPages = 10;
+    const total = totalPages * WISHLIST_PAGE_SIZE;
+    const pending = new Map<
+      number,
+      ReturnType<typeof Promise.withResolvers<WishlistItemsResponse>>
+    >();
+    const startedOffsets: number[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const { state, loader } = createHarness<'All'>({
+      filter: 'All',
+      items: Array.from({ length: total }, (_, idx) => makeItem(idx + 1)),
+      total,
+      fetchPage: (_status, offset) => {
+        startedOffsets.push(offset);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        const deferred = Promise.withResolvers<WishlistItemsResponse>();
+        pending.set(offset, deferred);
+        return deferred.promise;
+      }
+    });
+
+    const resolveOffset = (offset: number) => {
+      const deferred = pending.get(offset);
+      if (!deferred) throw new Error(`No pending request for offset ${offset}`);
+      pending.delete(offset);
+      inFlight -= 1;
+      const pageItems = Array.from({ length: WISHLIST_PAGE_SIZE }, (_, idx) =>
+        makeItem(offset + idx + 1)
+      );
+      deferred.resolve(makePage(pageItems, total, { offset }));
+    };
+
+    const loadPromise = loader.loadItems(true);
+
+    // Page 0 must be fetched alone first to learn total/metadata.
+    expect(startedOffsets).toEqual([0]);
+    expect(maxInFlight).toBe(1);
+
+    resolveOffset(0);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Remaining pages start concurrently up to WISHLIST_PAGE_CONCURRENCY.
+    expect(inFlight).toBe(WISHLIST_PAGE_CONCURRENCY);
+    expect(maxInFlight).toBe(WISHLIST_PAGE_CONCURRENCY);
+    expect(startedOffsets).toEqual([
+      0,
+      WISHLIST_PAGE_SIZE,
+      WISHLIST_PAGE_SIZE * 2,
+      WISHLIST_PAGE_SIZE * 3,
+      WISHLIST_PAGE_SIZE * 4
+    ]);
+
+    // Drain remaining pages as they become in-flight.
+    while (pending.size > 0) {
+      const batch = [...pending.keys()];
+      for (const offset of batch) resolveOffset(offset);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    await loadPromise;
+
+    expect(maxInFlight).toBe(WISHLIST_PAGE_CONCURRENCY);
+    expect(startedOffsets).toHaveLength(totalPages);
+    expect(state.items).toHaveLength(total);
+    expect(state.items[0].id).toBe(1);
+    expect(state.items[total - 1].id).toBe(total);
+  });
+
+  it('merges out-of-order parallel pages in strict offset order with single-pass deduplication and metadata precedence', async () => {
+    const total = WISHLIST_PAGE_SIZE * 4;
+    const resolvers = new Map<
+      number,
+      ReturnType<typeof Promise.withResolvers<WishlistItemsResponse>>
+    >();
+
+    const { state, loader } = createHarness<'All'>({
+      filter: 'All',
+      items: Array.from({ length: total }, (_, idx) => makeItem(idx + 1)),
+      total,
+      fetchPage: (_status, offset) => {
+        const deferred = Promise.withResolvers<WishlistItemsResponse>();
+        resolvers.set(offset, deferred);
+        return deferred.promise;
+      }
+    });
+
+    const page0 = Array.from({ length: WISHLIST_PAGE_SIZE }, (_, idx) =>
+      makeItem(idx + 1, idx === WISHLIST_PAGE_SIZE - 1 ? 'Downloaded' : 'Pending')
+    );
+    // Page 1 repeats page 0's last item (id=200) with a stale status, simulating shifted offsets.
+    const page1 = [
+      makeItem(WISHLIST_PAGE_SIZE, 'Pending'),
+      ...Array.from({ length: WISHLIST_PAGE_SIZE - 1 }, (_, idx) =>
+        makeItem(WISHLIST_PAGE_SIZE + idx + 1, 'Pending')
+      )
+    ];
+    // Page 2 repeats page 1's last item (id=399).
+    const page2 = [
+      makeItem(WISHLIST_PAGE_SIZE * 2 - 1, 'Failed'),
+      ...Array.from({ length: WISHLIST_PAGE_SIZE - 1 }, (_, idx) =>
+        makeItem(WISHLIST_PAGE_SIZE * 2 + idx, 'Pending')
+      )
+    ];
+    const page3 = Array.from({ length: 50 }, (_, idx) =>
+      makeItem(WISHLIST_PAGE_SIZE * 3 + idx, 'Pending')
+    );
+
+    const loadPromise = loader.loadItems(true);
+
+    resolvers.get(0)!.resolve(
+      makePage(page0, total, {
+        offset: 0,
+        failedCount: 3,
+        hasOutstanding: true
+      })
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Resolve pages 1..3 out of order: page 3 first, then page 1, then page 2.
+    resolvers.get(WISHLIST_PAGE_SIZE * 3)!.resolve(
+      makePage(page3, 648, {
+        offset: WISHLIST_PAGE_SIZE * 3
+      })
+    );
+    resolvers.get(WISHLIST_PAGE_SIZE)!.resolve(
+      makePage(page1, 650, {
+        offset: WISHLIST_PAGE_SIZE,
+        failedCount: 7,
+        hasOutstanding: true
+      })
+    );
+    resolvers.get(WISHLIST_PAGE_SIZE * 2)!.resolve(
+      makePage(page2, 649, {
+        offset: WISHLIST_PAGE_SIZE * 2,
+        failedCount: 9,
+        hasOutstanding: false
+      })
+    );
+
+    await loadPromise;
+
+    // Strict offset order: page 0 -> page 1 (deduped) -> page 2 (deduped) -> page 3.
+    const expectedIds = [
+      ...page0.map((i) => i.id),
+      ...page1.slice(1).map((i) => i.id),
+      ...page2.slice(1).map((i) => i.id),
+      ...page3.map((i) => i.id)
+    ];
+    expect(state.items.map((i) => i.id)).toEqual(expectedIds);
+    // First-seen copy from page 0 wins for duplicated id=200.
+    expect(state.items[WISHLIST_PAGE_SIZE - 1].status).toBe('Downloaded');
+    // Metadata precedence follows strict offset order: total from page 3, failedCount & hasOutstanding from page 2.
+    expect(state.total).toBe(648);
+    expect(state.failedCount).toBe(9);
+    expect(state.hasOutstanding).toBe(false);
+  });
+
+  it('respects total bounds returned by page 0 and avoids fetching pages beyond total', async () => {
+    const requestedOffsets: number[] = [];
+    const { state, loader } = createHarness<'All'>({
+      filter: 'All',
+      // Previously expanded to 5 pages (1,000 items), but server now has only 450 items (3 pages).
+      items: Array.from({ length: WISHLIST_PAGE_SIZE * 5 }, (_, idx) => makeItem(idx + 1)),
+      total: WISHLIST_PAGE_SIZE * 5,
+      fetchPage: (_status, offset) => {
+        requestedOffsets.push(offset);
+        const remaining = Math.max(0, 450 - offset);
+        const count = Math.min(WISHLIST_PAGE_SIZE, remaining);
+        const items = Array.from({ length: count }, (_, idx) => makeItem(offset + idx + 1));
+        return Promise.resolve(makePage(items, 450, { offset }));
+      }
+    });
+
+    await loader.loadItems(true);
+
+    expect(requestedOffsets).toEqual([0, WISHLIST_PAGE_SIZE, WISHLIST_PAGE_SIZE * 2]);
+    expect(state.items).toHaveLength(450);
+    expect(state.total).toBe(450);
+  });
+
+  it('stops scheduling queued parallel pages when superseded by a newer load', async () => {
+    const total = WISHLIST_PAGE_SIZE * 10;
+    const requestedOffsets: number[] = [];
+    const resolvers: Array<ReturnType<typeof Promise.withResolvers<WishlistItemsResponse>>> = [];
+    let isSecondLoad = false;
+
+    const { state, loader } = createHarness<'All'>({
+      filter: 'All',
+      items: Array.from({ length: total }, (_, idx) => makeItem(idx + 1)),
+      total,
+      fetchPage: (_status, offset) => {
+        if (isSecondLoad) {
+          return Promise.resolve(makePage([makeItem(9999)], 1, { offset: 0 }));
+        }
+        requestedOffsets.push(offset);
+        const deferred = Promise.withResolvers<WishlistItemsResponse>();
+        resolvers.push(deferred);
+        return deferred.promise;
+      }
+    });
+
+    const firstLoad = loader.loadItems(true);
+    // Resolve page 0 so the first concurrent batch of 4 pages starts.
+    resolvers[0].resolve(
+      makePage(
+        Array.from({ length: WISHLIST_PAGE_SIZE }, (_, idx) => makeItem(idx + 1)),
+        total,
+        { offset: 0 }
+      )
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(requestedOffsets).toHaveLength(1 + WISHLIST_PAGE_CONCURRENCY);
+
+    // Supersede with an explicit reload before the first batch settles.
+    isSecondLoad = true;
+    await loader.loadItems(false);
+
+    // Settle the aborted first batch; workers must exit without requesting pages 5..9.
+    for (let i = 1; i < resolvers.length; i += 1) {
+      resolvers[i].reject(new DOMException('Aborted', 'AbortError'));
+    }
+    await firstLoad;
+
+    expect(requestedOffsets).toHaveLength(1 + WISHLIST_PAGE_CONCURRENCY);
+    expect(state.items.map((i) => i.id)).toEqual([9999]);
+    expect(state.total).toBe(1);
+  });
+
+  it('does not abort an in-flight loadMore during a quiet poll, while an explicit filter switch aborts it', async () => {
+    type Filter = 'All' | 'Failed';
+    const firstMore = Promise.withResolvers<WishlistItemsResponse>();
+    const secondMore = Promise.withResolvers<WishlistItemsResponse>();
+    const filterReload = Promise.withResolvers<WishlistItemsResponse>();
+    const loadMoreSignals: AbortSignal[] = [];
+
+    let more1Captured = false;
+    let more2Captured = false;
+
+    const { state, loader } = createHarness<Filter>({
+      filter: 'All',
+      items: Array.from({ length: WISHLIST_PAGE_SIZE }, (_, idx) => makeItem(idx + 1)),
+      total: 600,
+      fetchPage: (status, offset, _limit, _source, signal) => {
+        if (status === 'Failed') return filterReload.promise;
+        if (offset === WISHLIST_PAGE_SIZE && !more1Captured) {
+          more1Captured = true;
+          loadMoreSignals.push(signal);
+          return firstMore.promise;
+        }
+        if (offset === WISHLIST_PAGE_SIZE * 2 && !more2Captured) {
+          more2Captured = true;
+          loadMoreSignals.push(signal);
+          return secondMore.promise;
+        }
+        return Promise.resolve(
+          makePage(
+            Array.from({ length: WISHLIST_PAGE_SIZE }, (_, idx) => makeItem(offset + idx + 1)),
+            600,
+            { offset }
+          )
+        );
+      }
+    });
+
+    const more1 = loader.loadMore('user');
+    expect(loadMoreSignals).toHaveLength(1);
+    expect(loadMoreSignals[0].aborted).toBe(false);
+
+    // Quiet poll must NOT abort the in-flight loadMore request.
+    await loader.loadItems(true);
+    expect(loadMoreSignals[0].aborted).toBe(false);
+    expect(state.loadingMore.user).toBe(true);
+
+    firstMore.resolve(
+      makePage(
+        Array.from({ length: WISHLIST_PAGE_SIZE }, (_, idx) =>
+          makeItem(WISHLIST_PAGE_SIZE + idx + 1)
+        ),
+        600,
+        { offset: WISHLIST_PAGE_SIZE }
+      )
+    );
+    await more1;
+    expect(state.items).toHaveLength(WISHLIST_PAGE_SIZE * 2);
+
+    // Now start another loadMore and perform an explicit filter switch: this MUST abort loadMore.
+    const more2 = loader.loadMore('user');
+    expect(loadMoreSignals).toHaveLength(2);
+    expect(loadMoreSignals[1].aborted).toBe(false);
+
+    state.filter = 'Failed';
+    const explicitSwitch = loader.loadItems(false, true);
+    expect(loadMoreSignals[1].aborted).toBe(true);
+    expect(state.loadingMore.user).toBe(false);
+
+    filterReload.resolve(makePage([makeItem(77, 'Failed')], 1));
+    await explicitSwitch;
+    secondMore.reject(new DOMException('Aborted', 'AbortError'));
+    await more2;
+
+    expect(state.items.map((i) => i.id)).toEqual([77]);
   });
 });
