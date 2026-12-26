@@ -1023,33 +1023,17 @@
             >
               <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
               <dl class="space-y-1.5">
-                <div
-                  class={cn(
-                    'flex items-center justify-between gap-3',
-                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                  )}
-                >
-                  <dt>Accept</dt>
-                  <dd class="font-mono">⇧A</dd>
-                </div>
-                <div
-                  class={cn(
-                    'flex items-center justify-between gap-3',
-                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                  )}
-                >
-                  <dt>Skip</dt>
-                  <dd class="font-mono">S</dd>
-                </div>
-                <div
-                  class={cn(
-                    'flex items-center justify-between gap-3',
-                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                  )}
-                >
-                  <dt>{rejectLabel}</dt>
-                  <dd class="font-mono">⇧R</dd>
-                </div>
+                {#each [['Accept', '⇧A'], ['Skip', 'S'], [rejectLabel, '⇧R']] as [label, key] (key)}
+                  <div
+                    class={cn(
+                      'flex items-center justify-between gap-3',
+                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                    )}
+                  >
+                    <dt>{label}</dt>
+                    <dd class="font-mono">{key}</dd>
+                  </div>
+                {/each}
                 <div class="flex items-center justify-between gap-3">
                   <dt>Navigate queue</dt>
                   <dd class="font-mono">← →</dd>
