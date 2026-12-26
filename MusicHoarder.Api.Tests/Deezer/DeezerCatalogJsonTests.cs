@@ -32,7 +32,6 @@ public class DeezerCatalogJsonTests
 
         Assert.Empty(DeezerCatalogJson.ParseSearchResponse(broken));
         Assert.Null(DeezerCatalogJson.ParseTrackDetail(broken));
-        Assert.Null(DeezerCatalogJson.ParseFirstAlbumId(broken));
         Assert.Empty(DeezerCatalogJson.ParseAlbumCandidates(broken));
         Assert.Null(DeezerCatalogJson.ParseAlbum(broken));
         Assert.Empty(DeezerCatalogJson.ParseArtistCandidates(broken));

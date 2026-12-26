@@ -376,18 +376,13 @@ public class LyricsProbeShiftRepairTests
     [PostgresFact]
     public async Task an_unrecorded_shift_is_not_undone_onto_lyrics_that_replaced_it_on_postgres()
     {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await AssertLegacyShiftUnderReplacedLyricsIsKept(database.NewContext());
-    }
+        // Sol's case: an old shift, then other lyrics stored without clearing its offset, then a verify. Undoing
+        // the offset would pull the new lyrics' 0:35 to 0:15; the LRCLIB entry for them does not reproduce the
+        // stored lines once shifted, so the song is left as it is.
 
-    /// <summary>
-    /// Sol's case: an old shift, then other lyrics stored without clearing its offset, then a verify. Undoing
-    /// the offset would pull the new lyrics' 0:35 to 0:15; the LRCLIB entry for them does not reproduce the
-    /// stored lines once shifted, so the song is left as it is.
-    /// </summary>
-    private static async Task AssertLegacyShiftUnderReplacedLyricsIsKept(MusicHoarderDbContext db)
-    {
-        await using var _ = db;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+
         db.Songs.Add(LegacyShiftUnderReplacedLyrics());
         await db.SaveChangesAsync();
         var before = Snapshot((await Reload(db))[1]);
@@ -398,23 +393,19 @@ public class LyricsProbeShiftRepairTests
         Assert.Equal(before, Snapshot((await Reload(db))[1]));
     }
 
+
     [PostgresFact]
     public async Task lyrics_saved_while_the_repair_runs_are_not_overwritten_on_postgres()
     {
+        // While the repair asks LRCLIB about song 1, another writer stores new lyrics on song 1, sets song 2's LRC
+        // without clearing its offset (the way the sync ingest used to), deletes song 3 outright, soft-deletes song
+        // 4, points song 5 at another LRCLIB entry and probes song 6 again. All six were read before that, so writing
+        // the repair from what was read would put old lyrics back or repair a song the plan no longer fits.
+
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         await using var other = database.NewContext();
-        await AssertLaterWritesSurvive(db, other);
-    }
 
-    /// <summary>
-    /// While the repair asks LRCLIB about song 1, another writer stores new lyrics on song 1, sets song 2's LRC
-    /// without clearing its offset (the way the sync ingest used to), deletes song 3 outright, soft-deletes song
-    /// 4, points song 5 at another LRCLIB entry and probes song 6 again. All six were read before that, so writing
-    /// the repair from what was read would put old lyrics back or repair a song the plan no longer fits.
-    /// </summary>
-    private static async Task AssertLaterWritesSurvive(MusicHoarderDbContext db, MusicHoarderDbContext other)
-    {
         db.Songs.AddRange(
             ShiftedSong(1, offsetSeconds: -45),
             ShiftedSong(2, offsetSeconds: 63.8),
@@ -454,6 +445,7 @@ public class LyricsProbeShiftRepairTests
         Assert.All(new[] { after[4], after[5], after[6] }, s => Assert.NotNull(s.LyricsSyncOffsetMs));
     }
 
+
     [Fact]
     public async Task a_timing_verdict_about_lyrics_that_changed_meanwhile_is_not_saved()
     {
@@ -487,15 +479,11 @@ public class LyricsProbeShiftRepairTests
     [PostgresFact]
     public async Task a_timing_verdict_about_a_song_deleted_meanwhile_is_not_saved_on_postgres()
     {
+        // Song 1 is deleted outright and song 2 soft-deleted while their timing is checked.
         await using var database = await PostgresTestDatabase.CreateAsync();
-        await AssertVerdictOnDeletedSongIsRefused(database.NewContext(), database.NewContext());
-    }
+        await using var db = database.NewContext();
+        await using var other = database.NewContext();
 
-    /// <summary>Song 1 is deleted outright and song 2 soft-deleted while their timing is checked.</summary>
-    private static async Task AssertVerdictOnDeletedSongIsRefused(MusicHoarderDbContext db, MusicHoarderDbContext other)
-    {
-        await using var _ = db;
-        await using var __ = other;
         db.Songs.AddRange(NewSong(1), NewSong(2));
         await db.SaveChangesAsync();
         var songs = await db.Songs.IgnoreQueryFilters().OrderBy(s => s.Id).ToListAsync();
@@ -516,6 +504,7 @@ public class LyricsProbeShiftRepairTests
         Assert.False(after.ContainsKey(1));
         Assert.Equal(LyricsSyncStatus.NotChecked, after[2].LyricsSyncStatus);
     }
+
 
     [Fact]
     public async Task a_timing_verdict_about_the_current_lyrics_is_saved()

@@ -165,7 +165,7 @@ public static class ForcedLyricsAligner
         return result;
     }
 
-    private static string Normalize(string word)
+    internal static string Normalize(string word)
     {
         var sb = new StringBuilder(word.Length);
         foreach (var c in word)

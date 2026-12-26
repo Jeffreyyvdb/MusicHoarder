@@ -42,7 +42,7 @@ public sealed class DeezerCatalogService(
         if (json is null)
             return null; // a failed request is not remembered as "not found"
         var track = DeezerCatalogJson.ParseTrackDetail(json);
-        CacheTrack(cacheKey, track);
+        CacheFor(cacheKey, track, options.Value.DeezerApiSearchCacheMinutes);
         return track;
     }
 
@@ -96,7 +96,7 @@ public sealed class DeezerCatalogService(
         if (json is null)
             return null; // a failed request is not remembered as "not found"
         var track = DeezerCatalogJson.ParseTrackDetail(json);
-        CacheTrack(cacheKey, track);
+        CacheFor(cacheKey, track, options.Value.DeezerApiSearchCacheMinutes);
         return track;
     }
 
@@ -105,7 +105,7 @@ public sealed class DeezerCatalogService(
         if (string.IsNullOrWhiteSpace(album)) return null;
         var query = $"{artist} {album}".Trim();
         var json = await GetAsync($"{BaseUrl}/search/album?q={Uri.EscapeDataString(query)}&limit=5", ct);
-        return json is null ? null : DeezerCatalogJson.ParseFirstAlbumId(json);
+        return json is null ? null : DeezerCatalogJson.ParseAlbumCandidates(json).FirstOrDefault()?.Id;
     }
 
     public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default) =>
@@ -403,12 +403,6 @@ public sealed class DeezerCatalogService(
         }
         return null;
     }
-
-    private void CacheTrack(string cacheKey, DeezerCatalogTrack? track) =>
-        cache.Set(cacheKey, track, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, options.Value.DeezerApiSearchCacheMinutes)),
-        });
 
     /// <summary>GET with rate limiting + retry; returns the raw JSON body or null on failure.
     /// Throws <see cref="ProviderRateLimitedException"/> when Deezer signals quota exhaustion.

@@ -419,13 +419,10 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [PostgresFact]
     public async Task probe_pass_reaches_past_a_full_batch_of_songs_whose_audio_is_missing_on_postgres()
     {
+
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
-        await AssertProbeReachesPastMissingAudio(db);
-    }
 
-    private async Task AssertProbeReachesPastMissingAudio(MusicHoarderDbContext db)
-    {
         var older = AddSong(db, 1, LyricsSyncStatus.Suspect);
         AddSong(db, 2, LyricsSyncStatus.Suspect, fileMissing: true);
         AddSong(db, 3, LyricsSyncStatus.Suspect, fileMissing: true);
@@ -437,6 +434,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.True(await service.RunProbePassAsync(CancellationToken.None));
         Assert.Equal([older.SourcePath!], transcriber.ClipCalls);
     }
+
 
     // --- Re-sync pass ---
 
@@ -681,13 +679,10 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [PostgresFact]
     public async Task resync_pass_reaches_an_older_song_past_newer_ones_whose_audio_is_missing_on_postgres()
     {
+
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
-        await AssertResyncReachesPastMissingAudio(db);
-    }
 
-    private async Task AssertResyncReachesPastMissingAudio(MusicHoarderDbContext db)
-    {
         var older = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1);
         var missing = Enumerable.Range(2, 3)
             .Select(id => AddSong(db, id, LyricsSyncStatus.Suspect, probeAttempts: 1, fileMissing: true))
@@ -703,6 +698,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal(TranscriptionStatus.Completed, older.TranscriptionStatus);
         Assert.All(missing, s => Assert.Equal(TranscriptionStatus.NotRequested, s.TranscriptionStatus));
     }
+
 
     [Fact]
     public async Task a_rate_limited_resync_is_not_recorded_and_gives_its_audio_back()
@@ -1194,42 +1190,10 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [PostgresFact]
     public async Task ai_sync_pass_takes_only_songs_without_an_lrc_that_were_never_transcribed_on_postgres()
     {
+
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
-        await AssertAutoSyncTakesOnlyDueSongs(db);
-    }
 
-    [PostgresFact]
-    public async Task the_song_row_lock_holds_off_another_writer_until_the_result_is_saved()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await using var db = database.NewContext();
-        AddUnsynced(db, 1);
-        await db.SaveChangesAsync();
-
-        await using var recheck = database.NewContext();
-        await recheck.Database.OpenConnectionAsync();
-        await recheck.Database.ExecuteSqlRawAsync("SET lock_timeout = '300ms'");
-
-        var blocked = await db.WithSongLockedAsync(1, async () =>
-        {
-            try
-            {
-                await recheck.Database.ExecuteSqlRawAsync("UPDATE \"Songs\" SET \"PlainLyrics\" = 'new words' WHERE \"Id\" = 1");
-                return false;
-            }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState == "55P03")
-            {
-                return true;
-            }
-        }, CancellationToken.None);
-
-        Assert.True(blocked);
-        Assert.Equal(1, await recheck.Database.ExecuteSqlRawAsync("UPDATE \"Songs\" SET \"PlainLyrics\" = 'new words' WHERE \"Id\" = 1"));
-    }
-
-    private async Task AssertAutoSyncTakesOnlyDueSongs(MusicHoarderDbContext db)
-    {
         AddUnsynced(db, 1);
         AddUnsynced(db, 2, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         AddUnsynced(db, 3, plainLyrics: null, lyricsStatus: LyricsStatus.NotFetched, title: null);
@@ -1262,6 +1226,36 @@ public class LyricsTimingCheckServiceTests : IDisposable
             new[] { 1, 2, 3, 14, 16, 17 }.Select(PathOf).Order(StringComparer.Ordinal).ToList(),
             transcriber.FullCalls.Order(StringComparer.Ordinal).ToList());
     }
+
+    [PostgresFact]
+    public async Task the_song_row_lock_holds_off_another_writer_until_the_result_is_saved()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        AddUnsynced(db, 1);
+        await db.SaveChangesAsync();
+
+        await using var recheck = database.NewContext();
+        await recheck.Database.OpenConnectionAsync();
+        await recheck.Database.ExecuteSqlRawAsync("SET lock_timeout = '300ms'");
+
+        var blocked = await db.WithSongLockedAsync(1, async () =>
+        {
+            try
+            {
+                await recheck.Database.ExecuteSqlRawAsync("UPDATE \"Songs\" SET \"PlainLyrics\" = 'new words' WHERE \"Id\" = 1");
+                return false;
+            }
+            catch (Npgsql.PostgresException ex) when (ex.SqlState == "55P03")
+            {
+                return true;
+            }
+        }, CancellationToken.None);
+
+        Assert.True(blocked);
+        Assert.Equal(1, await recheck.Database.ExecuteSqlRawAsync("UPDATE \"Songs\" SET \"PlainLyrics\" = 'new words' WHERE \"Id\" = 1"));
+    }
+
 
     [Fact]
     public async Task ai_sync_pass_retimes_ai_words_once_a_recheck_brings_official_ones()

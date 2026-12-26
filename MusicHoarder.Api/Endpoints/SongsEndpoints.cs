@@ -1317,30 +1317,6 @@ public static class SongsEndpoints
     /// reflection test that pins that DTO cannot see this code path.
     /// </para>
     /// </param>
-    internal static Task<IResult> StreamSongFileAsync(
-        SongMetadata song,
-        string? format,
-        IPcmDecoder decoder,
-        CancellationToken ct,
-        bool includePaths = false,
-        DecodePool decodePool = DecodePool.Library,
-        int? bitrate = null,
-        bool skipSmaller = true,
-        ITranscodeCacheService? transcodeCache = null) =>
-        StreamSongFileAsync(
-            song.DestinationPath,
-            song.SourcePath,
-            format,
-            decoder,
-            ct,
-            includePaths,
-            decodePool,
-            bitrate,
-            song.Extension,
-            song.Bitrate,
-            skipSmaller,
-            transcodeCache);
-
     internal static async Task<IResult> StreamSongFileAsync(
         string? destinationPath,
         string? sourcePath,
@@ -1519,20 +1495,7 @@ public static class SongsEndpoints
             return AudioFileNotFound(sourcePath, destinationPath, includePaths);
 
         var (stream, filePath) = opened.Value;
-        var mimeType = Path.GetExtension(filePath)?.ToLowerInvariant() switch
-        {
-            ".mp3" => "audio/mpeg",
-            ".flac" => "audio/flac",
-            ".ogg" => "audio/ogg",
-            // An .opus file is Ogg Opus, whose media type is audio/ogg (RFC 7845); audio/opus names
-            // the RTP payload, which a browser choosing a decoder from this header may not accept.
-            ".opus" => "audio/ogg",
-            ".m4a" => "audio/mp4",
-            ".aac" => "audio/aac",
-            ".wav" => "audio/wav",
-            ".wma" => "audio/x-ms-wma",
-            _ => "application/octet-stream"
-        };
+        var mimeType = DownloadFilename.MimeTypeForExtension(Path.GetExtension(filePath));
 
         return Results.Stream(stream, contentType: mimeType, enableRangeProcessing: true);
     }

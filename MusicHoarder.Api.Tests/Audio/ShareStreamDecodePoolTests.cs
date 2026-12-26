@@ -136,7 +136,7 @@ public sealed class ShareStreamDecodePoolTests : IDisposable
             await Task.Delay(500);
 
             // The owner's wav playback (a small data range) must still get a decoder.
-            var owner = await SongsEndpoints.StreamSongFileAsync(Song(Cap * 2 + 1), "wav", decoder, CancellationToken.None);
+            var owner = await SongsEndpoints.StreamSongFileAsync(null, Song(Cap * 2 + 1).SourcePath, "wav", decoder, CancellationToken.None);
             var ownerHttp = new DefaultHttpContext();
             ownerHttp.Request.Headers.Range = "bytes=44-1067";
             ownerHttp.Response.Body = new MemoryStream();

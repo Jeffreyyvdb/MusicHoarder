@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Persistence;
 
@@ -33,15 +32,7 @@ public static class WinningCandidateApplier
             a.Provider == providerEnum.Value && a.Status == ProviderAttemptStatus.Matched);
         if (attempt is null || string.IsNullOrWhiteSpace(attempt.MatchedDataJson)) return false;
 
-        EnrichmentProviderResult? candidate;
-        try
-        {
-            candidate = JsonSerializer.Deserialize<EnrichmentProviderResult>(attempt.MatchedDataJson);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
+        var candidate = ConsensusEvaluator.TryDeserialize(attempt.MatchedDataJson);
         if (candidate is null) return false;
 
         // A candidate stored before the MusicBrainz mapping took the album artist from the first

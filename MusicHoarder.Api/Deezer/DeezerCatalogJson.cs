@@ -83,24 +83,14 @@ internal static class DeezerCatalogJson
         if (track.ValueKind != JsonValueKind.Object)
             return null;
 
-        var id = track.TryGetProperty("id", out var idProp)
-            ? idProp.ValueKind switch
-            {
-                JsonValueKind.Number => idProp.GetInt64().ToString(),
-                JsonValueKind.String => idProp.GetString() ?? "",
-                _ => "",
-            }
-            : "";
+        var id = ReadIdAsString(track) ?? "";
         if (string.IsNullOrEmpty(id))
             return null;
 
-        var title = track.TryGetProperty("title", out var tProp) && tProp.ValueKind == JsonValueKind.String
-            ? tProp.GetString() ?? ""
-            : "";
+        var title = track.StringOrNull("title") ?? "";
 
-        var durationSec = track.TryGetProperty("duration", out var dur) && dur.ValueKind == JsonValueKind.Number
-            ? dur.GetInt32()
-            : 0;
+        var durationSec = ReadInt(track, "duration");
+        string? coverUrl = null;
 
         var artist = "";
         string? artistId = null;
@@ -116,6 +106,7 @@ internal static class DeezerCatalogJson
         {
             albumName = albumEl.StringOrNull("title") ?? "";
             albumId = ReadIdAsString(albumEl);
+            coverUrl = FirstString(albumEl, "cover_medium", "cover_big");
         }
 
         // ISRC, release date, track position and contributors are only present on full track detail.
@@ -136,10 +127,6 @@ internal static class DeezerCatalogJson
 
             artists = ParseContributors(track);
         }
-
-        string? coverUrl = null;
-        if (track.TryGetProperty("album", out var coverAlbum) && coverAlbum.ValueKind == JsonValueKind.Object)
-            coverUrl = FirstString(coverAlbum, "cover_medium", "cover_big");
 
         var preview = FirstString(track, "preview");
         var isExplicit = track.TryGetProperty("explicit_lyrics", out var expl) && expl.ValueKind == JsonValueKind.True;
@@ -187,25 +174,6 @@ internal static class DeezerCatalogJson
     }
 
     // --- Albums ---
-
-    /// <summary>The first album search hit's id (<c>GET /search/album</c>), or null.</summary>
-    internal static string? ParseFirstAlbumId(string json)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in data.EnumerateArray())
-                {
-                    if (item.TryGetProperty("id", out var id) && id.ValueKind is JsonValueKind.Number or JsonValueKind.String)
-                        return id.ValueKind == JsonValueKind.Number ? id.GetInt64().ToString() : id.GetString();
-                }
-            }
-        }
-        catch (JsonException) { /* fall through */ }
-        return null;
-    }
 
     /// <summary>Album search hits (<c>GET /search/album</c>) that carry an id.</summary>
     internal static IReadOnlyList<DeezerAlbumCandidate> ParseAlbumCandidates(string json)
@@ -341,11 +309,7 @@ internal static class DeezerCatalogJson
             foreach (var item in data.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                // picture_xl is 1000x1000 (hero), picture_big 500x500 (grid tiles at 2× DPR),
-                // picture_medium 250x250 (last resort).
-                var large = item.StringOrNull("picture_xl") ?? item.StringOrNull("picture_big") ?? item.StringOrNull("picture_medium");
-                var small = item.StringOrNull("picture_big") ?? item.StringOrNull("picture_medium") ?? item.StringOrNull("picture_xl");
-                candidates.Add(ParseArtist(item, small, large));
+                candidates.Add(ParseArtist(item));
             }
 
             return candidates;
@@ -356,8 +320,14 @@ internal static class DeezerCatalogJson
         }
     }
 
-    private static DeezerArtistCandidate ParseArtist(JsonElement item, string? picture, string? pictureLarge) =>
-        new(item.StringOrNull("name"), picture, ReadIdAsString(item), ReadInt(item, "nb_fan"), ReadInt(item, "nb_album"), pictureLarge);
+    private static DeezerArtistCandidate ParseArtist(JsonElement item)
+    {
+        // picture_xl is 1000x1000 (hero), picture_big 500x500 (grid tiles at 2× DPR),
+        // picture_medium 250x250 (last resort).
+        var large = item.StringOrNull("picture_xl") ?? item.StringOrNull("picture_big") ?? item.StringOrNull("picture_medium");
+        var small = item.StringOrNull("picture_big") ?? item.StringOrNull("picture_medium") ?? item.StringOrNull("picture_xl");
+        return new(item.StringOrNull("name"), small, ReadIdAsString(item), ReadInt(item, "nb_fan"), ReadInt(item, "nb_album"), large);
+    }
 
     /// <summary>One artist (<c>GET /artist/{id}</c>), or null for an error body.</summary>
     internal static DeezerArtistCandidate? ParseArtistDetail(string json)
@@ -367,9 +337,7 @@ internal static class DeezerCatalogJson
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object || ReadIdAsString(root) is null) return null;
-            var large = root.StringOrNull("picture_xl") ?? root.StringOrNull("picture_big") ?? root.StringOrNull("picture_medium");
-            var small = root.StringOrNull("picture_big") ?? root.StringOrNull("picture_medium") ?? root.StringOrNull("picture_xl");
-            return ParseArtist(root, small, large);
+            return ParseArtist(root);
         }
         catch (JsonException)
         {

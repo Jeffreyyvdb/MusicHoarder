@@ -1,4 +1,3 @@
-using System.Text;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Enrichment;
@@ -115,7 +114,7 @@ internal static class LyricsTimingEvidence
         // is the claimed text: two lines on time amid thirty words of something else would align perfectly.
         // So most of the window's words must be this part of the lyric (or the tail of the line before it).
         var expected = sung.Where(l => l.Start >= start - MaxSlotSeconds && l.Start < end).SelectMany(l => Tokens(l.Text)).ToList();
-        var heard = words.Select(w => Normalize(w.Word)).Where(n => n.Length > 0).Select((n, h) => (h, n)).ToList();
+        var heard = words.Select(w => ForcedLyricsAligner.Normalize(w.Word)).Where(n => n.Length > 0).Select((n, h) => (h, n)).ToList();
         if (heard.Count == 0 || (double)Matches(expected, heard).Count / heard.Count < opts.MinCorrectionConfidence)
             return null;
 
@@ -145,7 +144,7 @@ internal static class LyricsTimingEvidence
         IReadOnlyList<LrcLine> sung, IReadOnlyList<TimedWord> words, double start, double end, double shift, LyricsTimingOptions opts)
     {
         var tolerance = opts.OkToleranceSeconds;
-        var heard = words.Select(w => (Norm: Normalize(w.Word), w.Start)).Where(w => w.Norm.Length > 0).ToList();
+        var heard = words.Select(w => (Norm: ForcedLyricsAligner.Normalize(w.Word), w.Start)).Where(w => w.Norm.Length > 0).ToList();
         var lines = LinesInWindow(sung, start, end, shift).ToList();
         var repeated = RepeatedLines(sung);
 
@@ -324,7 +323,7 @@ internal static class LyricsTimingEvidence
                 reference.Add((tokens[t], lineStart + (span * t / tokens.Count)));
         }
 
-        var hyp = words.Select(w => (Norm: Normalize(w.Word), w.Start)).Where(w => w.Norm.Length > 0).ToList();
+        var hyp = words.Select(w => (Norm: ForcedLyricsAligner.Normalize(w.Word), w.Start)).Where(w => w.Norm.Length > 0).ToList();
         if (reference.Count == 0 || hyp.Count == 0)
             return null;
 
@@ -424,14 +423,6 @@ internal static class LyricsTimingEvidence
     }
 
     private static List<string> Tokens(string text)
-        => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Normalize).Where(t => t.Length > 0).ToList();
+        => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(ForcedLyricsAligner.Normalize).Where(t => t.Length > 0).ToList();
 
-    private static string Normalize(string word)
-    {
-        var sb = new StringBuilder(word.Length);
-        foreach (var c in word)
-            if (char.IsLetterOrDigit(c))
-                sb.Append(char.ToLowerInvariant(c));
-        return sb.ToString();
-    }
 }
