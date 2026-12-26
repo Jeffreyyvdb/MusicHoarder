@@ -76,7 +76,7 @@ public class EnrichmentPipelineChannelPriorityTests
     {
         var channel = NewChannel();
         channel.EnqueueRange([1, 2]);
-        channel.ResetCycle(cancelled: true);
+        channel.ResetCycle();
 
         Assert.Equal(0, channel.Waiting);
         Assert.Equal(1, channel.EnqueueRange([1]));

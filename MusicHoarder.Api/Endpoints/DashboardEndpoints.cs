@@ -66,9 +66,6 @@ public static class DashboardEndpoints
         ICurrentUserAccessor currentUser,
         CancellationToken ct)
     {
-        if (currentUser.UserId == Guid.Empty)
-            return Results.Unauthorized();
-
         // Normalize to the same forward-slash, no-trailing-slash form the tree node Path uses.
         var path = (request.Path ?? string.Empty).Replace('\\', '/').TrimEnd('/');
 

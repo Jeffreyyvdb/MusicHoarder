@@ -223,7 +223,6 @@ public static class WishlistEndpoints
                                 await SnapshotConcurrency.WaitAsync(stopping);
                                 acquired = true;
                                 using var scope = scopeFactory.CreateScope();
-                                var logger = loggerFactory.CreateLogger("WishlistSourceSnapshot");
                                 var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
                                 var svc = scope.ServiceProvider.GetRequiredService<IWishlistService>();
                                 var src = await db.WishlistSources
@@ -257,15 +256,12 @@ public static class WishlistEndpoints
                                             jobManager.TryStartJob(JobType.Download, out _, out _);
                                     }
 
-                                    var result = await svc.SyncSourceAsync(
+                                    await svc.SyncSourceAsync(
                                         ownerId,
                                         src,
                                         stopping,
                                         onBatchPersisted: (batchAdded, batchCt) =>
                                             batchAdded > 0 ? KickDownloadsOnceAsync(batchCt) : Task.CompletedTask);
-
-                                    if (result.Added > 0)
-                                        await KickDownloadsOnceAsync(stopping);
                                 }
                             }
                             catch (OperationCanceledException) when (stopping.IsCancellationRequested)

@@ -43,8 +43,7 @@ public static class AlbumTracklistReconciler
         bool InWinningCluster);
 
     public static ReconciledTracklist? Reconcile(
-        IReadOnlyList<AlbumTracklistCandidate> candidates,
-        double identityThreshold = DefaultIdentityThreshold)
+        IReadOnlyList<AlbumTracklistCandidate> candidates)
     {
         var usable = candidates.Where(c => c.Tracks.Count > 0).ToList();
         if (usable.Count == 0)
@@ -60,7 +59,7 @@ public static class AlbumTracklistReconciler
                 // No title on either side → group by track-count proximity so a title-less candidate
                 // still joins the album it clearly belongs to instead of starting a lone cluster.
                 var agree = !string.IsNullOrWhiteSpace(g[0].Title) && !string.IsNullOrWhiteSpace(c.Title)
-                    ? FuzzyTextMatch.Ratio(g[0].Title, c.Title) is double r && r >= identityThreshold
+                    ? FuzzyTextMatch.Ratio(g[0].Title, c.Title) is double r && r >= DefaultIdentityThreshold
                     : Math.Abs(g[0].Tracks.Count - c.Tracks.Count) <= 1;
                 if (agree)
                 {
@@ -111,9 +110,9 @@ public static class AlbumTracklistReconciler
                 .Select(x => (x.Source, Track: x.Track!))
                 .ToList();
 
-            var title = MostVotedTitle(atSlot);
+            var title = MostVotedString(atSlot.Select(x => x.Track.Title));
             var corroborating = atSlot
-                .Where(x => FuzzyTextMatch.Ratio(title, x.Track.Title) is not double r || r >= identityThreshold)
+                .Where(x => FuzzyTextMatch.Ratio(title, x.Track.Title) is not double r || r >= DefaultIdentityThreshold)
                 .Select(x => x.Source)
                 .Distinct()
                 .ToList();
@@ -141,8 +140,7 @@ public static class AlbumTracklistReconciler
             ResolvedTrackCount: resolvedCount,
             TrackCountContested: trackCountContested,
             Tracks: tracks,
-            Sources: candidates
-                .Where(c => c.Tracks.Count > 0)
+            Sources: usable
                 .Select(c => new ReconciledSource(c.Source, c.ProviderAlbumId, c.Tracks.Count, winning.Contains(c)))
                 .ToList());
     }
@@ -152,10 +150,6 @@ public static class AlbumTracklistReconciler
         var years = cluster.Where(c => c.Year is > 0).Select(c => c.Year!.Value).ToList();
         return years.Count == 0 ? null : years.Min();
     }
-
-    /// <summary>Most-voted track title at a slot (distinct providers, then most complete string).</summary>
-    private static string? MostVotedTitle(List<(EnrichmentProvider Source, CandidateTrack Track)> atSlot)
-        => MostVotedString(atSlot.Select(x => x.Track.Title));
 
     /// <summary>Most-voted non-empty string by frequency, falling back to the longest sample.</summary>
     private static string? MostVotedString(IEnumerable<string?> values)

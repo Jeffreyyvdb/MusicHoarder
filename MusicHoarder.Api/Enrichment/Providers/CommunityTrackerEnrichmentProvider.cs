@@ -152,12 +152,7 @@ public abstract partial class CommunityTrackerEnrichmentProvider(
         var artist = string.IsNullOrWhiteSpace(song.Artist)
             ? ArtistCreditNormalizer.NormalizeDisplayCredit(BuildTrackerCredit(track))
             : song.Artist;
-        // Album-artist is album-level — don't derive it from the track credit (a featured guest on
-        // compilations/collabs, and comma-names get truncated). Keep the song's curated album-artist;
-        // fall back to the track's primary artist only for genuinely untagged files.
-        var albumArtist = !string.IsNullOrWhiteSpace(song.AlbumArtist)
-            ? song.AlbumArtist
-            : ArtistCreditNormalizer.GetPrimaryArtist(artist) ?? artist;
+        var albumArtist = CatalogResultArtists.Resolve(song, artist).AlbumArtist;
 
         var resultWarnings = new List<string>(warnings);
         if (!string.IsNullOrWhiteSpace(track.Category))

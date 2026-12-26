@@ -205,26 +205,21 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
     /// Called by a worker once per dequeued item, regardless of outcome. Releases the song, and queues
     /// it again when it was queued while the worker held it.
     /// </summary>
-    public void MarkProcessed(int songId) => Processed(songId);
-
-    /// <summary>Counts one item processed without releasing a song (for an item never read).</summary>
-    public void MarkProcessed() => Processed(null);
-
-    private void Processed(int? songId)
+    public void MarkProcessed(int songId)
     {
         bool completed;
         lock (_lock)
         {
-            if (songId is { } id && _held.Remove(id) && _parked.Remove(id, out var priority))
+            if (_held.Remove(songId) && _parked.Remove(songId, out var priority))
             {
                 // Before the decrement below, so the cycle cannot end between release and re-queue.
-                _waiting[id] = priority;
-                (priority ? _priorityChannel : _channel).Writer.TryWrite(id);
+                _waiting[songId] = priority;
+                (priority ? _priorityChannel : _channel).Writer.TryWrite(songId);
                 BeginItemsLocked(1, label: null);
             }
 
             // Its cycle was cancelled while the worker held it: it is not part of the count of this one.
-            if (songId is { } released && _abandoned.Remove(released))
+            if (_abandoned.Remove(songId))
                 return;
 
             if (_inFlight == 0)
@@ -242,9 +237,8 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
     /// Drain any queued items and end the cycle. Used by the cancel path so a cancelled enrich
     /// doesn't leave the step stuck Running.
     /// </summary>
-    public void ResetCycle(bool cancelled)
+    public void ResetCycle()
     {
-        bool completed;
         lock (_lock)
         {
             while (_channel.Reader.TryRead(out _)) { }
@@ -253,11 +247,8 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
             _abandoned.UnionWith(_held);
             _parked.Clear(); // held songs stay held: their workers still report them processed
             _inFlight = 0;
-            completed = CompleteLocked(cancelled);
+            CompleteLocked(cancelled: true);
         }
-
-        if (completed && !cancelled)
-            TriggerBuild();
     }
 
     /// <summary>Returns true when an active cycle was just completed (so the caller can chain a build).</summary>

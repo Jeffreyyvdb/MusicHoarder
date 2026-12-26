@@ -11,7 +11,7 @@ using OpenTelemetry.Trace;
 
 namespace MusicHoarder.ServiceDefaults;
 
-// Adds common Aspire services: service discovery, resilience, health checks, and OpenTelemetry.
+// Adds common Aspire services: resilience, health checks, and OpenTelemetry.
 public static class Extensions
 {
     private const string HealthEndpointPath = "/health";
@@ -23,15 +23,10 @@ public static class Extensions
 
         builder.AddDefaultHealthChecks();
 
-        builder.Services.AddServiceDiscovery();
-
         builder.Services.ConfigureHttpClientDefaults(http =>
         {
             // Turn on resilience by default
             http.AddStandardResilienceHandler();
-
-            // Turn on service discovery by default
-            http.AddServiceDiscovery();
         });
 
         return builder;

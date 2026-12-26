@@ -47,8 +47,8 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         new("SignalComplete(current)", step, r => { if (r.Current.TryGetValue(step, out var id)) r.Jobs.SignalComplete(step, id); return null; }),
         new("SignalComplete(stale)", step, r => { r.Jobs.SignalComplete(step, r.Previous[step].LastOrDefault(Guid.NewGuid())); return null; }),
         new("SignalFailed(current)", step, r => { if (r.Current.TryGetValue(step, out var id)) r.Jobs.SignalFailed(step, id); return null; }),
-        new("PauseStep", step, r => r.Jobs.PauseStep(step)),
-        new("ResumeStep", step, r => r.Jobs.ResumeStep(step)),
+        new("PauseStep", step, r => { r.Jobs.PauseStep(step); return null; }),
+        new("ResumeStep", step, r => { r.Jobs.ResumeStep(step); return null; }),
     ];
 
     private static readonly Action[] AllActions =

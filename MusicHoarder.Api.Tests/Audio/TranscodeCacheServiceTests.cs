@@ -45,7 +45,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         int shareConcurrency = 2,
         long maxBytes = 1024 * 1024 * 10,
         TimeSpan? maxWait = null,
-        TimeSpan? lruTouchCooldown = null,
         Func<CancellationToken, Task>? onBeforeEvictionScanAsync = null)
     {
         var service = new TranscodeCacheService(
@@ -60,7 +59,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
             NullLogger<TranscodeCacheService>.Instance)
         {
             MaxWait = maxWait ?? WavStreamResult.ReplyWithin,
-            LruTouchCooldown = lruTouchCooldown ?? TimeSpan.FromMinutes(1),
             OnBeforeEvictionScanAsync = onBeforeEvictionScanAsync,
         };
         _services.Add(service);
@@ -443,7 +441,7 @@ public sealed class TranscodeCacheServiceTests : IDisposable
             "for last; do true; done\n" +
             "printf 'FAKE-AAC-STREAM' > \"$last\"");
 
-        var service = CreateService(ffmpeg, lruTouchCooldown: TimeSpan.FromMinutes(1));
+        var service = CreateService(ffmpeg);
 
         var initial = await service.GetOrTranscodeAsync(source, StreamFormat.Aac, 192);
         Assert.Equal(TranscodeOutcome.Ok, initial.Outcome);

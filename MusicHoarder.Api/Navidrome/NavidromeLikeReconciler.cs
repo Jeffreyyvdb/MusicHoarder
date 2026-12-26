@@ -29,7 +29,7 @@ public sealed class NavidromeLikeReconciler(
     internal const int DbUpdateChunkSize = 1_000;
 
     private enum PullAction { None, SetLiked, ClearLiked }
-    private readonly record struct PersistGroupKey(PullAction Pull, bool? BaseValue, bool ClearNavId);
+    private readonly record struct PersistGroupKey(PullAction Pull, bool BaseValue, bool ClearNavId);
 
     // Turning the options switch off stops a sweep in flight, as a changed connection does. With the
     // provider registry the runtime module is the switch, checked once at the start of each sweep.
@@ -484,8 +484,7 @@ public sealed class NavidromeLikeReconciler(
         CancellationToken ct)
     {
         var pullMap = pulls.ToDictionary(p => p.Id, p => p.Liked);
-        var ids = newBase.Keys.Union(pullMap.Keys).Distinct().ToList();
-        if (ids.Count == 0)
+        if (newBase.Count == 0)
             return;
 
         if (db.Database.IsRelational())
@@ -495,14 +494,13 @@ public sealed class NavidromeLikeReconciler(
             // Rows with a resolved NavidromeSongId (pushStar) each carry a distinct navId; group by
             // (navId, baseValue) and update in chunks without touching tracked entities.
             var handledWithNavId = new HashSet<int>();
-            var navIdGroups = new Dictionary<(string NavId, bool? BaseValue), List<int>>();
+            var navIdGroups = new Dictionary<(string NavId, bool BaseValue), List<int>>();
             foreach (var (id, navId) in resolvedNavId)
             {
                 if (pullMap.ContainsKey(id))
                     continue;
                 handledWithNavId.Add(id);
-                var baseVal = newBase.TryGetValue(id, out var b) ? b : (bool?)null;
-                var key = (navId, baseVal);
+                var key = (navId, newBase[id]);
                 if (!navIdGroups.TryGetValue(key, out var list))
                 {
                     list = [];
@@ -519,11 +517,8 @@ public sealed class NavidromeLikeReconciler(
                         .Where(s => s.OwnerUserId == ownerId && chunk.Contains(s.Id))
                         .ExecuteUpdateAsync(s =>
                         {
-                            if (baseVal is { } b)
-                            {
-                                s.SetProperty(x => x.LikeLastSyncedValue, b);
-                                s.SetProperty(x => x.LikeLastSyncedTarget, targetKey);
-                            }
+                            s.SetProperty(x => x.LikeLastSyncedValue, baseVal);
+                            s.SetProperty(x => x.LikeLastSyncedTarget, targetKey);
                             s.SetProperty(x => x.NavidromeSongId, navId);
                         }, ct);
                 }
@@ -532,7 +527,7 @@ public sealed class NavidromeLikeReconciler(
             // Remaining rows share uniform column updates; group by exact column update signature
             // and apply in bounded ExecuteUpdateAsync chunks.
             var uniformGroups = new Dictionary<PersistGroupKey, List<int>>();
-            foreach (var id in ids)
+            foreach (var (id, baseVal) in newBase)
             {
                 if (handledWithNavId.Contains(id))
                     continue;
@@ -540,7 +535,6 @@ public sealed class NavidromeLikeReconciler(
                 var pullAction = pullMap.TryGetValue(id, out var liked)
                     ? (liked ? PullAction.SetLiked : PullAction.ClearLiked)
                     : PullAction.None;
-                var baseVal = newBase.TryGetValue(id, out var b) ? b : (bool?)null;
                 var clearNavId = !resolvedNavId.ContainsKey(id) && switchedTargets.Contains(id);
                 var key = new PersistGroupKey(pullAction, baseVal, clearNavId);
                 if (!uniformGroups.TryGetValue(key, out var list))
@@ -564,11 +558,8 @@ public sealed class NavidromeLikeReconciler(
                             else if (key.Pull == PullAction.ClearLiked)
                                 s.SetProperty(x => x.LikedAtUtc, (DateTime?)null);
 
-                            if (key.BaseValue is { } b)
-                            {
-                                s.SetProperty(x => x.LikeLastSyncedValue, b);
-                                s.SetProperty(x => x.LikeLastSyncedTarget, targetKey);
-                            }
+                            s.SetProperty(x => x.LikeLastSyncedValue, key.BaseValue);
+                            s.SetProperty(x => x.LikeLastSyncedTarget, targetKey);
 
                             if (key.ClearNavId)
                                 s.SetProperty(x => x.NavidromeSongId, (string?)null);
@@ -580,7 +571,7 @@ public sealed class NavidromeLikeReconciler(
         }
 
         // Non-relational fallback (EF InMemory tests): chunk tracked loads and SaveChangesAsync.
-        foreach (var chunk in ids.Chunk(DbUpdateChunkSize))
+        foreach (var chunk in newBase.Keys.Chunk(DbUpdateChunkSize))
         {
             var songs = await db.Songs.IgnoreQueryFilters()
                 .Where(s => s.OwnerUserId == ownerId && chunk.Contains(s.Id))
@@ -591,8 +582,7 @@ public sealed class NavidromeLikeReconciler(
                 var switchedTarget = !SyncedAgainst(song.LikeLastSyncedTarget, targetKey);
                 if (pullMap.TryGetValue(song.Id, out var liked))
                     song.SetLiked(liked);
-                if (newBase.TryGetValue(song.Id, out var b))
-                    song.MarkLikeSynced(b, targetKey);
+                song.MarkLikeSynced(newBase[song.Id], targetKey);
                 if (resolvedNavId.TryGetValue(song.Id, out var navId))
                     song.NavidromeSongId = navId;
                 else if (switchedTarget)

@@ -1449,13 +1449,10 @@ public static class AlbumsEndpoints
             .Select(f => f.EndsWith(separator) ? f : f + separator)
             .ToList();
 
-        var affectedSongs = await db.Songs
-            .IgnoreQueryFilters()
-            .OnlyLibraryOwner()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && s.DestinationPath != null)
-            .ToListAsync(ct);
-
-        var updatedTracks = affectedSongs
+        // FlagFolderAsync has just loaded and stamped every song of these folders in this context.
+        var updatedTracks = db.Songs.Local
+            .Where(s => LibraryOwner.Owns(s.OwnerUserId)
+                && s.DeletedAtUtc == null && !s.IsSynthetic && s.DestinationPath != null)
             .Where(s => prefixes.Any(p => s.DestinationPath!.StartsWith(p, StringComparison.Ordinal)))
             .OrderBy(s => s.Id)
             .Select(s => new

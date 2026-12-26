@@ -23,9 +23,6 @@ public sealed class RequestedTrackIdentity(
     IDeezerCatalogService deezer,
     ILogger<RequestedTrackIdentity> logger)
 {
-    private const VersionQualifiers AudioVersions =
-        VersionQualifier.StrongMask | VersionQualifiers.Edit | VersionQualifiers.Radio | VersionQualifiers.Extended;
-
     /// <summary>Fills in the items in place; the caller saves them.</summary>
     public async Task FillAsync(IReadOnlyCollection<WishlistItem> items, int concurrency, CancellationToken ct)
     {
@@ -101,5 +98,5 @@ public sealed class RequestedTrackIdentity(
     private static bool IsSameTrack(WishlistItem item, DeezerCatalogTrack hit) =>
         ListImporter.TrackName(item.Artist, item.Title) is { } wanted
         && ListImporter.TrackName(hit.Artist, hit.Title) == wanted
-        && (VersionQualifier.Detect(item.Title) & AudioVersions) == (VersionQualifier.Detect(hit.Title) & AudioVersions);
+        && StoredTrackLookup.AudioVersions(item.Title) == StoredTrackLookup.AudioVersions(hit.Title);
 }

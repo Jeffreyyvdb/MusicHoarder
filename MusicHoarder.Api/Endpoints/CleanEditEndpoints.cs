@@ -217,9 +217,6 @@ public static class CleanEditEndpoints
         IProviderRegistry? providerRegistry = null,
         ILoggerFactory? loggerFactory = null)
     {
-        if (request is null)
-            return Results.BadRequest(new { error = "Request body required." });
-
         var check = await db.CleanEditChecks
             .Include(c => c.Song)
             .FirstOrDefaultAsync(c => c.SongId == songId

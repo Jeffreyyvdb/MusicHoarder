@@ -19,7 +19,7 @@ public class SlskdOptions
 {
     public const string SectionName = "Slskd";
 
-    /// <summary>Master switch. Off unless connection settings are present (see <see cref="IsConfigured"/>).</summary>
+    /// <summary>Master switch. Off unless connection settings are present (see <see cref="HasConnection"/>).</summary>
     public bool Enabled { get; set; } = true;
 
     /// <summary>slskd web/API base URL, e.g. <c>http://slskd:5030</c>. Empty disables the integration.</summary>
@@ -89,6 +89,4 @@ public class SlskdOptions
         && !string.IsNullOrWhiteSpace(ApiKey)
         && !string.IsNullOrWhiteSpace(DownloadsDirectory);
 
-    /// <summary>True when connection settings are present and the feature is enabled.</summary>
-    public bool IsConfigured => Enabled && HasConnection;
 }

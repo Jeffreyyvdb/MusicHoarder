@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using static MusicHoarder.Api.History.ActivityText;
 
 namespace MusicHoarder.Api.History;
 
@@ -126,9 +127,6 @@ internal static class LibraryWriteRollUp
             .Take(MaxWindowRows)
             .ToListAsync(ct);
 
-        if (events.Count == 0)
-            return (events, new Dictionary<int, string?>());
-
         var songIds = events.Where(e => e.SongId is not null).Select(e => e.SongId!.Value).Distinct().ToList();
         if (songIds.Count == 0)
             return (events, new Dictionary<int, string?>());
@@ -197,10 +195,6 @@ internal static class LibraryWriteRollUp
         "Year" => "year",
         _ => "tags",
     };
-
-    private static string Quote(string? value) => ActivityText.Quote(value);
-
-    private static string Plural(int count, string noun) => ActivityText.Plural(count, noun);
 
     private static string StableId(string kind, string? album, string? a, string? b)
         => $"{kind}|{album}|{a}|{b}";

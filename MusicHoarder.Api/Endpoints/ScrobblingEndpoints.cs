@@ -460,9 +460,6 @@ public static class ScrobblingEndpoints
         if (settings.IsListenBrainzConnected)
             items.Add(CreateOutboxItem(callerId, ScrobbleProvider.ListenBrainz, payload, playedAt, now));
 
-        if (items.Count == 0)
-            return Results.Ok(new { queued = 0, reason = "no_providers" });
-
         db.ScrobbleOutboxItems.AddRange(items);
         await db.SaveChangesAsync(ct);
         signal.WakeOutbox();

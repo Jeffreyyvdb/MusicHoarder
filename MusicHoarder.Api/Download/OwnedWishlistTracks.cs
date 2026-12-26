@@ -116,7 +116,12 @@ internal static class OwnedWishlistTracks
     public static async Task<Dictionary<int, int>> KeepersAsync(
         MusicHoarderDbContext db, Guid ownerId, IEnumerable<int> songIds, CancellationToken ct)
     {
-        var keepers = await HiddenCopyKeepersAsync(db, ownerId, songIds, ct);
+        var ids = songIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+        var keepers = await HiddenCopyKeepers(db, ownerId)
+            .Where(k => ids.Contains(k.Copy))
+            .ToDictionaryAsync(k => k.Copy, k => k.Keeper, ct);
         if (keepers.Count == 0)
             return keepers;
         var censored = await CensoredAsync(db, ownerId, ct);
@@ -131,17 +136,6 @@ internal static class OwnedWishlistTracks
                 && (c.Verdict == CleanEditVerdict.CleanMaster || c.Verdict == CleanEditVerdict.MutedWords))
             .Select(c => c.SongId)
             .ToListAsync(ct)).ToHashSet();
-
-    private static async Task<Dictionary<int, int>> HiddenCopyKeepersAsync(
-        MusicHoarderDbContext db, Guid ownerId, IEnumerable<int> songIds, CancellationToken ct)
-    {
-        var ids = songIds.Distinct().ToList();
-        if (ids.Count == 0)
-            return [];
-        return await HiddenCopyKeepers(db, ownerId)
-            .Where(k => ids.Contains(k.Copy))
-            .ToDictionaryAsync(k => k.Copy, k => k.Keeper, ct);
-    }
 
     // Each of the owner's songs that duplicate detection hid, with its keeper when that is a live song of theirs.
     private static IQueryable<HiddenCopy> HiddenCopyKeepers(MusicHoarderDbContext db, Guid ownerId) =>
