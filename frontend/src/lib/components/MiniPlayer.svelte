@@ -1,5 +1,6 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
+  import { setRatingWithToast } from '#lib/library/set-rating.ts';
   import {
     Disc3,
     EyeOff,
@@ -29,6 +30,7 @@
   import { glassSeek, glassSlider } from '#lib/glass/glass-controls.svelte.ts';
   import { barGlass } from '#lib/glass/surfaces.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import DevicePicker from '#lib/components/playback-sync/DevicePicker.svelte';
   import { DEVICE_ICONS } from '#lib/components/playback-sync/device-icons.ts';
@@ -39,6 +41,7 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
+  import { StarRating } from '#lib/components/ui/star-rating/index.ts';
   import { albumKeyForSong } from '#lib/api-client.ts';
   import { isCatalogSong } from '#lib/catalog-song.ts';
   import { artistOf } from '#lib/track-list-view.svelte.ts';
@@ -108,12 +111,18 @@
     return id == null ? undefined : songsStore.songsById.get(id);
   });
   const isLiked = $derived(librarySong ? Boolean(songsStore.likedAtOf(librarySong)) : false);
+  const rating = $derived(librarySong ? songsStore.ratingOf(librarySong) : null);
+  const online = $derived(offlineStore.canMutate);
   const streamsFromCatalog = $derived(
     playerStore.currentSong !== null && isCatalogSong(playerStore.currentSong)
   );
 
   async function toggleLike() {
     if (librarySong) await toggleLikeWithToast(librarySong.id);
+  }
+
+  async function updateRating(next: number | null) {
+    if (librarySong) await setRatingWithToast(librarySong.id, next);
   }
 
   const prefetchNowPlaying = prefetchOnIntent(loadSongDetail);
@@ -655,6 +664,18 @@
           }}
         >
           {#if librarySong}
+            {#if online}
+              <div class="flex items-center justify-between gap-3 px-2.5 py-1.5">
+                <span class="text-muted-foreground text-xs font-medium">Rate track</span>
+                <StarRating
+                  value={rating}
+                  size="sm"
+                  label="Rate {song.title}"
+                  onchange={(next) => void updateRating(next)}
+                />
+              </div>
+              <DropdownMenu.Separator />
+            {/if}
             <DropdownMenu.Group>
               <DropdownMenu.Item onSelect={toggleLike}>
                 {#if isLiked}
@@ -690,7 +711,7 @@
     <div
       bind:this={wideBarEl}
       data-mh-mini="wide"
-      class="mh-mini-enter mh-glass mh-chrome fixed bottom-3 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 overflow-hidden rounded-2xl"
+      class="mh-mini-enter mh-glass mh-chrome fixed bottom-3 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-4xl -translate-x-1/2 overflow-hidden rounded-2xl"
       out:fly={miniExit()}
       {@attach glassSurface(barGlass)}
     >
@@ -975,6 +996,14 @@
           {#if !streamsFromCatalog}
             <!-- Disabled, not missing, until the song's library row arrives (a session picked up
                  before the library loaded): its arrival must not move the buttons beside it. -->
+            <StarRating
+              value={rating}
+              size="xs"
+              disabled={!librarySong || !online}
+              label="Rate {song.title}"
+              onchange={(next) => void updateRating(next)}
+              class="hidden lg:inline-flex"
+            />
             <FavouriteButton
               liked={isLiked}
               class="{isLiked

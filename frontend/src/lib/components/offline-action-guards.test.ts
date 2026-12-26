@@ -22,7 +22,9 @@ const { mockSongsState, mockPlaylistsState, mockDownloadState, capturedRowGroups
       startLive: vi.fn(),
       stopLive: vi.fn(),
       likedAtOf: vi.fn(() => null as string | null),
-      toggleLike: vi.fn()
+      toggleLike: vi.fn(),
+      ratingOf: vi.fn(() => null as number | null),
+      setRating: vi.fn()
     },
     mockPlaylistsState: {
       playlists: [] as LibraryPlaylist[],

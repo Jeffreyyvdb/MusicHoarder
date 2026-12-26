@@ -140,6 +140,7 @@ public static class DataExportEndpoints
                     s.DurationSeconds,
                     s.Isrc,
                     s.LikedAtUtc,
+                    s.Rating,
                     s.PlayCount,
                     s.LastPlayedAtUtc,
                 })));
@@ -153,6 +154,7 @@ public static class DataExportEndpoints
                     s.Song.Artist,
                     s.Song.Album,
                     s.LikedAtUtc,
+                    s.Rating,
                     s.PlayCount,
                     s.LastPlayedAtUtc,
                 })));

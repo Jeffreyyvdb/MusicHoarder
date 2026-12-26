@@ -315,7 +315,14 @@
                   : mode === 'number' || mode === 'days'
                     ? 'number'
                     : 'text'}
-                min={mode === 'days' ? 1 : mode === 'number' ? 0 : undefined}
+                min={mode === 'days'
+                  ? 1
+                  : field === 'rating' && mode === 'number'
+                    ? 1
+                    : mode === 'number'
+                      ? 0
+                      : undefined}
+                max={field === 'rating' && mode === 'number' ? 5 : undefined}
                 value={node.value ?? ''}
                 placeholder={mode === 'days' ? '30' : (fieldDef.placeholder ?? 'Value')}
                 aria-label={`Value for ${fieldDef.label} rule ${idx + 1}`}

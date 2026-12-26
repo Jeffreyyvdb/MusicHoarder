@@ -310,6 +310,9 @@ public class MusicHoarderDbContext : DbContext
                 .HasFilter("\"LibraryBuildLastAttemptedAtUtc\" IS NOT NULL");
             entity.HasIndex(e => new { e.OwnerUserId, e.LikedAtUtc })
                 .HasFilter("\"LikedAtUtc\" IS NOT NULL");
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_Songs_Rating_Range",
+                "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 5)"));
 
             // PipelineSnapshot.ComputeRecentActivityAsync top-K partial indexes: each activity
             // branch performs a bounded index-ordered scan instead of a full-table COALESCE sort.
@@ -1016,6 +1019,9 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.UserId, e.SongId }).IsUnique();
             // The friend's liked list / recently-played sorts.
             entity.HasIndex(e => new { e.UserId, e.LikedAtUtc });
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_UserSongStates_Rating_Range",
+                "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 5)"));
 
             entity.HasOne(e => e.Song)
                 .WithMany()

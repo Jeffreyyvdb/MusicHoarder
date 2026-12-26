@@ -371,6 +371,7 @@ public static class SharedSongProjection
             IsBuilt = row.IsBuilt,
             SharedByUserId = sharedByUserId,
             LikedAtUtc = state?.LikedAtUtc,
+            Rating = state?.Rating,
             PlayCount = state?.PlayCount ?? 0,
             LastPlayedAtUtc = state?.LastPlayedAtUtc,
         };

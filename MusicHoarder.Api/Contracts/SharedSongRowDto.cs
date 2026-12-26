@@ -101,6 +101,7 @@ public sealed record SharedSongRowDto
     // like/play columns. Projected under the same key names the owner rows use so liked and
     // recently-played work identically on both.
     public DateTime? LikedAtUtc { get; init; }
+    public int? Rating { get; init; }
     public int PlayCount { get; init; }
     public DateTime? LastPlayedAtUtc { get; init; }
 }

@@ -55,8 +55,8 @@ public class SongsListContractTests
         // Lyrics flags: the player's Lyrics button and badge, before any text is fetched.
         "LyricsStatus", "HasSyncedLyrics", "HasPlainLyrics", "IsInstrumental", "HasTranscribedLyrics",
         "PreferredLyricsSource", "LyricsProvenance", "LyricsSyncStatus", "LyricsSyncOffsetMs",
-        // Likes and plays: Liked Songs, Recently played, the heart on every row.
-        "LikedAtUtc", "PlayCount", "LastPlayedAtUtc",
+        // Likes, ratings, and plays: Liked Songs, Recently played, the heart and stars on every row.
+        "LikedAtUtc", "Rating", "PlayCount", "LastPlayedAtUtc",
         // Provenance and Spotify save dates: the library's "Spotify Liked" and "My music" filters.
         "OriginKind", "OriginSource", "OriginDetail", "SpotifyAddedAtUtc", "SpotifyLikedAtUtc",
         "AcquisitionIntent", "IsAlbumFill",

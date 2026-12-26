@@ -524,4 +524,95 @@ public sealed class SmartPlaylistTests : IDisposable
             Assert.Equal(JsonValueKind.Object, rulesProp.ValueKind);
         }
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(6)]
+    public void Rating_rule_outside_one_to_five_is_rejected_by_validator(int invalidRating)
+    {
+        var rules = new SmartPlaylistRules(
+            Root: new SmartRuleGroup("all", [Cond("rating", "gte", invalidRating)]),
+            SortBy: "rating",
+            SortDirection: "desc");
+
+        var (normalized, error) = SmartPlaylistValidator.Validate(rules);
+        Assert.Null(normalized);
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public async Task Rating_rules_filter_sort_unrated_last_and_isolate_per_user_ratings()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            var s1 = MakeSong(1, TestUsers.OwnerId, "Radiohead", "Kid A", "Everything In Its Right Place", genre: "Rock");
+            s1.Rating = 5;
+            var s2 = MakeSong(2, TestUsers.OwnerId, "Radiohead", "In Rainbows", "Weird Fishes", genre: "Rock");
+            s2.Rating = 4;
+            var s3 = MakeSong(3, TestUsers.OwnerId, "Radiohead", "Pablo Honey", "Creep", genre: "Rock");
+            s3.Rating = 2;
+            var s4 = MakeSong(4, TestUsers.OwnerId, "Radiohead", "OK Computer", "Let Down", genre: "Rock");
+            s4.Rating = null;
+            seed.Songs.AddRange(s1, s2, s3, s4);
+
+            seed.LibraryShareGrants.Add(new LibraryShareGrant
+            {
+                OwnerUserId = TestUsers.OwnerId,
+                GranteeUserId = TestUsers.FriendId,
+                Scope = ShareGrantScope.Library,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            // Friend rates only track 3 as 5 stars; must not see owner's ratings on tracks 1 and 2.
+            seed.UserSongStates.Add(new UserSongState
+            {
+                UserId = TestUsers.FriendId,
+                SongId = 3,
+                Rating = 5,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var topRatedRules = new SmartPlaylistRules(
+            Root: new SmartRuleGroup("all", [Cond("rating", "gte", 4)]),
+            SortBy: "rating",
+            SortDirection: "desc");
+
+        await using (var ownerDb = Context(options, Admin))
+        {
+            var ownerRes = await PreviewSmartPlaylist(
+                new PreviewSmartPlaylistRequest(topRatedRules), ownerDb, Accessor(Admin), Scope(Admin), default);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(ownerRes));
+            var preview = Value<SmartPlaylistPreviewResponse>(ownerRes);
+            Assert.Equal([1, 2], preview.SampleTracks.Select(t => t.SongId).ToArray());
+
+            // Sort all Rock tracks by rating desc: rated tracks 5, 4, 2 first, unrated track 4 last.
+            var allRockSorted = new SmartPlaylistRules(
+                Root: new SmartRuleGroup("all", [Cond("genre", "equals", "Rock")]),
+                SortBy: "rating",
+                SortDirection: "desc");
+            var sortedRes = await PreviewSmartPlaylist(
+                new PreviewSmartPlaylistRequest(allRockSorted), ownerDb, Accessor(Admin), Scope(Admin), default);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(sortedRes));
+            Assert.Equal([1, 2, 3, 4], Value<SmartPlaylistPreviewResponse>(sortedRes).SampleTracks.Select(t => t.SongId).ToArray());
+
+            // isEmpty matches only unrated track 4.
+            var unratedRules = new SmartPlaylistRules(
+                Root: new SmartRuleGroup("all", [Cond("rating", "isEmpty")]),
+                SortBy: "title",
+                SortDirection: "asc");
+            var unratedRes = await PreviewSmartPlaylist(
+                new PreviewSmartPlaylistRequest(unratedRules), ownerDb, Accessor(Admin), Scope(Admin), default);
+            Assert.Equal([4], Value<SmartPlaylistPreviewResponse>(unratedRes).SampleTracks.Select(t => t.SongId).ToArray());
+        }
+
+        // Friend sees only track 3 (rated 5 by friend), never owner's ratings on tracks 1 and 2.
+        await using (var friendDb = Context(options, Friend))
+        {
+            var friendRes = await PreviewSmartPlaylist(
+                new PreviewSmartPlaylistRequest(topRatedRules), friendDb, Accessor(Friend), Scope(Friend), default);
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(friendRes));
+            Assert.Equal([3], Value<SmartPlaylistPreviewResponse>(friendRes).SampleTracks.Select(t => t.SongId).ToArray());
+        }
+    }
 }

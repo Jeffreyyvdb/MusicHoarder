@@ -1,5 +1,6 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
+  import { setRatingWithToast } from '#lib/library/set-rating.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
@@ -23,6 +24,7 @@
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
+  import { StarRating } from '#lib/components/ui/star-rating/index.ts';
   import { albumKeyForSong, type ApiSong } from '#lib/api/songs.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { canBrowserDownload, triggerBrowserDownload } from '#lib/browser-download.ts';
@@ -95,6 +97,8 @@
 
   const title = $derived(titleOf(song));
   const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
+  const rating = $derived(songsStore.ratingOf(song));
+  const online = $derived(offlineStore.canMutate);
   const albumHref = $derived(
     song.album ? `/library?album=${encodeURIComponent(albumKeyForSong(song))}` : null
   );
@@ -233,9 +237,22 @@
   });
 </script>
 
+{#snippet ratingHeader()}
+  <div class="flex items-center justify-between gap-3 px-3 py-2 md:px-2.5 md:py-1.5">
+    <span class="text-muted-foreground text-xs font-medium">Rate track</span>
+    <StarRating
+      value={rating}
+      size="sm"
+      label="Rate {title}"
+      onchange={(next) => void setRatingWithToast(song.id, next)}
+    />
+  </div>
+{/snippet}
+
 <RowActionMenuShell
   bind:this={shell}
   {groups}
+  header={online ? ratingHeader : undefined}
   triggerLabel="More for {title}"
   triggerClass={className}
   {triggerProps}
