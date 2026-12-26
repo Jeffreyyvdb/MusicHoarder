@@ -67,6 +67,8 @@ export interface TrackSelection {
   toggle(songId: number, index?: number): void;
   selectRange(index: number): void;
   selectAll(): void;
+  /** Deselects every track but stays in selection mode, unlike `clear`. */
+  selectNone(): void;
   clear(opts?: { silent?: boolean }): void;
   handleRowClick(songId: number, index: number, event: MouseEvent): boolean;
   handleCheckboxClick(songId: number, index: number, event: MouseEvent): void;
@@ -183,6 +185,13 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     announce(next.size, list.length > maxSelection);
   }
 
+  function selectNone(): void {
+    selectedIds = new Set();
+    anchorId = null;
+    modeActive = true;
+    announce(0);
+  }
+
   function clear(opts?: { silent?: boolean }): void {
     const hadAny = selectedIds.size > 0 || modeActive;
     selectedIds = new Set();
@@ -273,6 +282,7 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     toggle,
     selectRange,
     selectAll,
+    selectNone,
     clear,
     handleRowClick,
     handleCheckboxClick,
