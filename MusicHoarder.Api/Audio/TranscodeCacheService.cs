@@ -201,7 +201,7 @@ public sealed class TranscodeCacheService(
         var slots = pool == DecodePool.Share ? _shareSlots : _librarySlots;
         if (await TryJoinLiveMp3Async(
                 key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
-                bitrate, declaredLength, rangeStart, etag, slots, heldSlot: false, ct).ConfigureAwait(false) is { } joined)
+                bitrate, declaredLength, rangeStart, etag, slots, ct).ConfigureAwait(false) is { } joined)
             return joined;
 
         // Wait for a decode slot, waking early if another request starts or finishes the same key.
@@ -221,7 +221,7 @@ public sealed class TranscodeCacheService(
 
                 if (await TryJoinLiveMp3Async(
                         key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
-                        bitrate, declaredLength, rangeStart, etag, slots, heldSlot: false, ct).ConfigureAwait(false) is { } joinedWhileWaiting)
+                        bitrate, declaredLength, rangeStart, etag, slots, ct).ConfigureAwait(false) is { } joinedWhileWaiting)
                     return joinedWhileWaiting;
 
                 await Task.WhenAny(slotTask, added).ConfigureAwait(false);
@@ -242,7 +242,7 @@ public sealed class TranscodeCacheService(
                 return new LiveMp3OpenResult(LiveMp3Outcome.Cached, CachedFilePath: cacheFile, ETag: etag);
             if (await TryJoinLiveMp3Async(
                     key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
-                    bitrate, declaredLength, rangeStart, etag, slots, heldSlot: false, ct).ConfigureAwait(false) is { } lastChance)
+                    bitrate, declaredLength, rangeStart, etag, slots, ct).ConfigureAwait(false) is { } lastChance)
                 return lastChance;
             return new LiveMp3OpenResult(LiveMp3Outcome.Busy);
         }
@@ -300,11 +300,22 @@ public sealed class TranscodeCacheService(
             if (seekAhead is not null)
                 return seekAhead;
 
-            // Seek-ahead failed to spawn (slot already released inside StartSeekAheadSession); fall back to existing.
-            if (await TryJoinLiveMp3Async(
-                    key, cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
-                    bitrate, declaredLength, rangeStart, etag, slots, heldSlot: false, ct).ConfigureAwait(false) is { } fallback)
-                return fallback;
+            // Seek-ahead failed to spawn (slot already released inside StartSeekAheadSession); fall back
+            // directly to the running session or freshly promoted cache file without re-trying seek-ahead.
+            bool joinedExisting = false;
+            lock (_liveLock)
+            {
+                if (!existing!.Failed && !existing.HandleDisposed)
+                {
+                    existing.Readers++;
+                    existing.LastUsed = ++_liveUseCounter;
+                    joinedExisting = true;
+                }
+            }
+            if (joinedExisting)
+                return await AwaitJoinedSessionAsync(existing!, rangeStart, etag, ct).ConfigureAwait(false);
+            if (TryTouchCacheHit(cacheFile))
+                return new LiveMp3OpenResult(LiveMp3Outcome.Cached, CachedFilePath: cacheFile, ETag: etag);
             return new LiveMp3OpenResult(LiveMp3Outcome.Failed);
         }
 
@@ -333,7 +344,6 @@ public sealed class TranscodeCacheService(
         long rangeStart,
         string etag,
         SemaphoreSlim slots,
-        bool heldSlot,
         CancellationToken ct)
     {
         LiveMp3Session? session;
@@ -354,7 +364,7 @@ public sealed class TranscodeCacheService(
 
         if (trySeekAhead)
         {
-            if (heldSlot || slots.Wait(0, ct))
+            if (slots.Wait(0, ct))
             {
                 var seekResult = StartSeekAheadSession(
                     cacheFile, sourcePath, sourceLength, sourceLastWriteTicks,
@@ -376,10 +386,6 @@ public sealed class TranscodeCacheService(
                     return null;
                 }
             }
-        }
-        else if (heldSlot)
-        {
-            slots.Release();
         }
 
         return await AwaitJoinedSessionAsync(session, rangeStart, etag, ct).ConfigureAwait(false);
@@ -439,10 +445,12 @@ public sealed class TranscodeCacheService(
             bitrate, startByte: fileStart, capacity: capacity, prerollBytes: prerollBytes, promote: false)
         {
             Readers = 1,
-            LastUsed = ++_liveUseCounter,
         };
         lock (_liveLock)
+        {
+            session.LastUsed = ++_liveUseCounter;
             _activeLiveSessions.Add(session);
+        }
 
         var result = StartReservedSession(session, etag, rangeStart, slots, seekSeconds);
         return result.Outcome is LiveMp3Outcome.Ok or LiveMp3Outcome.Unavailable ? result : null;
@@ -724,12 +732,20 @@ public sealed class TranscodeCacheService(
     {
         bool disposeNow;
         bool idle;
+        bool cancelImmediately = false;
         long seen;
         lock (_liveLock)
         {
             session.Readers--;
             seen = session.LastUsed = ++_liveUseCounter;
             idle = session.Readers == 0 && !session.Ended;
+            // Unkeyed seek-ahead sessions can never be rejoined or promoted, so stop ffmpeg immediately
+            // once their sole reader leaves instead of holding a slot for LiveAbandonAfter.
+            if (idle && session.Key.Length == 0)
+            {
+                idle = false;
+                cancelImmediately = true;
+            }
             disposeNow = session.Readers == 0 && session.Ended && !session.HandleDisposed;
             if (disposeNow)
             {
@@ -740,6 +756,11 @@ public sealed class TranscodeCacheService(
 
         if (disposeNow)
             DisposeLiveSession(session);
+        else if (cancelImmediately)
+        {
+            try { session.Stop.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
         else if (idle)
             _ = StopLiveIfStillIdleAsync(session, seen);
     }

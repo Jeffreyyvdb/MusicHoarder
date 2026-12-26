@@ -451,6 +451,19 @@ public sealed class Mp3StreamResultTests : IDisposable
         Assert.All(seekServed.Body[..(3 * frameBytes)], b => Assert.Equal((byte)'S', b));
         Assert.Equal(Mp3StreamResult.SilentFrame(192), seekServed.Body[(3 * frameBytes)..]);
 
+        // Even while slot 1 is still held by mix.flac's paused main encode, slot 2 was released promptly
+        // by the seek-ahead encode, so another song can stream immediately with a short wait.
+        var other = Path.Combine(_root.FullName, "other.flac");
+        await File.WriteAllBytesAsync(other, new byte[1024]);
+        var otherFrames = 1152L * 4 - Mp3StreamResult.EncoderDelaySamples + 1;
+        var otherRes = new Mp3StreamResult(other, otherFrames, 192, service)
+        {
+            MaxWait = TimeSpan.FromSeconds(1),
+        };
+        var otherServed = await ServeAsync(otherRes, range: $"bytes=0-{frameBytes - 1}");
+        Assert.Equal(StatusCodes.Status206PartialContent, otherServed.Status);
+        Assert.Equal(frameBytes, otherServed.Body.Length);
+
         await File.WriteAllTextAsync(releaseFile, "go");
     }
 
