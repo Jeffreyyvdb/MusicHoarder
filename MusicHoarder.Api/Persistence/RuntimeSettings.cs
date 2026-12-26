@@ -66,10 +66,10 @@ public class RuntimeSettings
     public bool? AutomaticExplicitUpgradesEnabled { get; set; }
 
     /// <summary>
-    /// Overlays <see cref="Options.MusicEnricherOptions.TrackFileNameFormat"/>: how track files are named
-    /// in the destination. Changing it makes the library builder rename the files already there.
+    /// Overlays <see cref="Options.MusicEnricherOptions.LibraryPathTemplate"/>: how folders and files
+    /// in the destination are named. Changing it makes the library builder move the files already there.
     /// </summary>
-    public Options.TrackFileNameFormat? TrackFileNameFormat { get; set; }
+    public string? LibraryPathTemplate { get; set; }
 
     public DateTime? UpdatedAtUtc { get; set; }
 }

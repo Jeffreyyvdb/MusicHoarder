@@ -19,21 +19,20 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
 
     public string ResolvePath(SongMetadata song) => ResolvePath(song, null);
 
-    public string ResolveDirectory(SongMetadata song) => ResolveDirectory(song, null);
+    public string ResolveDirectory(SongMetadata song) => Path.GetDirectoryName(ResolvePath(song)) ?? string.Empty;
 
     /// <inheritdoc/>
     public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity)
-        => Path.Combine(ResolveDirectory(song, albumIdentity), ResolveFileName(song, TrackFileNameFormat.Numbered));
+        => ResolvePath(song, albumIdentity, LibraryPathTemplate.Default);
 
     /// <inheritdoc/>
-    public string ResolveFileName(SongMetadata song, TrackFileNameFormat format)
-    {
-        var title = NormalizeSegment(song.Title, TitleFallback(song));
-        var trackPrefix = song.IsUnreleased || format == TrackFileNameFormat.TitleOnly ? "" : BuildTrackPrefix(song);
-        return $"{trackPrefix}{title}{NormalizeExtension(song.Extension)}";
-    }
+    public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity, LibraryPathTemplate template)
+        => Path.Combine([_destinationRoot, .. template.Render(field => ValueOf(field, song, albumIdentity))])
+            + NormalizeExtension(song.Extension);
 
-    private string ResolveDirectory(SongMetadata song, AlbumIdentity? albumIdentity)
+    // An unreleased track is filed under its artist's "Unreleased" album, which has no year and no order.
+    // The disc is only there on an album with several, and only beside a track number.
+    private string? ValueOf(LibraryPathField field, SongMetadata song, AlbumIdentity? albumIdentity)
     {
         // Album-identity fields come from the elected identity when present, else the song itself.
         var isCompilation = albumIdentity?.IsCompilation ?? song.IsCompilation;
@@ -45,11 +44,20 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
             ? NormalizeSegment(_compilationFolder, "Various Artists")
             : ResolveAlbumArtistSegment(albumArtist, song.Artist);
 
-        if (song.IsUnreleased)
-            return Path.Combine(_destinationRoot, topFolder, "Unreleased");
-
-        var album = NormalizeSegment(albumTitle, "Unknown Album");
-        return Path.Combine(_destinationRoot, topFolder, year is > 0 ? $"{year.Value} - {album}" : album);
+        return field switch
+        {
+            LibraryPathField.AlbumArtist => topFolder,
+            LibraryPathField.Artist => NormalizeSegment(song.Artist, "Unknown Artist"),
+            LibraryPathField.Title => NormalizeSegment(song.Title, TitleFallback(song)),
+            LibraryPathField.Album => song.IsUnreleased ? "Unreleased" : NormalizeSegment(albumTitle, "Unknown Album"),
+            _ when song.IsUnreleased => null,
+            LibraryPathField.Year => year is > 0 ? year.Value.ToString() : null,
+            LibraryPathField.Track => song.TrackNumber is > 0 ? song.TrackNumber.Value.ToString() : null,
+            LibraryPathField.Disc => song.TotalDiscs is > 1 && song.DiscNumber is > 0 && song.TrackNumber is > 0
+                ? song.DiscNumber.Value.ToString()
+                : null,
+            _ => throw new ArgumentOutOfRangeException(nameof(field), field, null),
+        };
     }
 
     /// <summary>
@@ -89,20 +97,6 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
             artist,
             albumFolder,
             $"{trackPrefix}{title}{extension}");
-    }
-
-    // Multi-disc albums prefix the disc number so disc 2's "01" doesn't collide with disc 1's "01"
-    // within a single album folder; single-disc albums keep the plain "NN - " prefix.
-    private static string BuildTrackPrefix(SongMetadata song)
-    {
-        if (song.TrackNumber is not > 0)
-        {
-            return string.Empty;
-        }
-
-        return song.TotalDiscs is > 1 && song.DiscNumber is > 0
-            ? $"{song.DiscNumber.Value}-{song.TrackNumber.Value:00} - "
-            : $"{song.TrackNumber.Value:00} - ";
     }
 
     public static string Sanitize(string value)

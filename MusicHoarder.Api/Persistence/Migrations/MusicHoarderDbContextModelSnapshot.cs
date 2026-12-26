@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226193607_AddLibraryFileMoveRecord";
+    public override string LastMigrationId => "20261226203804_AddLibraryPathTemplate";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1961,6 +1961,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
 
@@ -1969,9 +1972,6 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool?>("ReleaseStagedSourcesEnabled")
                     .HasColumnType("boolean");
-
-                b.Property<int?>("TrackFileNameFormat")
-                    .HasColumnType("integer");
 
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -2368,6 +2368,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
 
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");

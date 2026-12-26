@@ -514,7 +514,14 @@ public class SongMetadata
     public string? PreviousDestinationPath { get; set; }
 
     /// <summary>
-    /// The last move of the library file to another name (<see cref="Library.TrackFileRenamer"/>), saved before
+    /// The <see cref="Library.LibraryPathTemplate"/> that named the library file, or null for the default one.
+    /// Files are moved only when this differs from the chosen template, so a file at a path that no template
+    /// gives (an older layout, tags changed since) stays where it is.
+    /// </summary>
+    public string? LibraryPathTemplate { get; set; }
+
+    /// <summary>
+    /// The last move of the library file to another name (<see cref="Library.LibraryFileMover"/>), saved before
     /// the file moves and kept until the next build. If the move is never saved, or a request that read the
     /// song before it writes the old path back, this still says where the file went.
     /// </summary>

@@ -808,13 +808,11 @@ public class MusicEnricherOptions
     public string CompilationFolderName { get; set; } = "Various Artists";
 
     /// <summary>
-    /// How track files are named inside their album folder. With
-    /// <see cref="Options.TrackFileNameFormat.TitleOnly"/> a track keeps its number in the name only when
-    /// another track of the folder already has the plain one (two interludes with one title). Files built
-    /// under the other format are renamed by the library builder. Folder names and tags do not change.
-    /// Overlaid at runtime by <see cref="Persistence.RuntimeSettings.TrackFileNameFormat"/>.
+    /// How folders and files in the destination are named: a <see cref="Library.LibraryPathTemplate"/>, or
+    /// empty for the default one. Files built under another template are moved by the library builder. Tags
+    /// do not change. Overlaid at runtime by <see cref="Persistence.RuntimeSettings.LibraryPathTemplate"/>.
     /// </summary>
-    public TrackFileNameFormat TrackFileNameFormat { get; set; } = TrackFileNameFormat.Numbered;
+    public string LibraryPathTemplate { get; set; } = string.Empty;
 
     // --- Playlist export (Spotify Liked Songs + playlists → on-disk M3U) ---
 

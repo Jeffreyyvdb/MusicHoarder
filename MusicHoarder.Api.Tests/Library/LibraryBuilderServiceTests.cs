@@ -1971,7 +1971,7 @@ public class LibraryBuilderServiceTests
         bool enableBuildNeedsReview = false,
         IServiceScopeFactory? scopeFactoryOverride = null,
         Func<IDestinationPathResolver, IDestinationPathResolver>? wrapPathResolver = null,
-        TrackFileNameFormat fileNameFormat = TrackFileNameFormat.Numbered)
+        LibraryPathTemplate? pathTemplate = null)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -2008,7 +2008,7 @@ public class LibraryBuilderServiceTests
             coverWriter,
             new AlbumIdentityReconciler(),
             options,
-            new Download.FakeRuntimeSettings { TrackFileNameFormat = fileNameFormat },
+            new Download.FakeRuntimeSettings { LibraryPath = pathTemplate },
             TestPipelineMetrics.Create(),
             new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);

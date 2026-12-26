@@ -88,7 +88,9 @@ public sealed class WorkerCancellationTests
             .AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }))
             .AddSingleton<IFileSystem>(new MockFileSystem())
             .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
-            .AddScoped<TrackFileRenamer>()
+            .AddSingleton<IAlbumIdentityReconciler, AlbumIdentityReconciler>()
+            .AddSingleton<ILibraryDestinationCleaner, LibraryDestinationCleaner>()
+            .AddScoped<LibraryFileMover>()
             .AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")))
             .BuildServiceProvider();
         var jobs = new JobManager();

@@ -44,45 +44,25 @@ public sealed class LibraryBuilderBackgroundServiceTests
     }
 
     [Fact]
-    public async Task Changing_the_file_name_format_renames_built_files_without_a_restart()
+    public async Task Changing_the_path_template_moves_built_files_without_a_restart()
     {
         await using var run = await StartIdleWorkerAsync(autoStart: true,
             Built("Song", 2, "02 - Song.mp3"));
 
-        run.Settings.TrackFileNameFormat = TrackFileNameFormat.TitleOnly;
+        run.Settings.LibraryPath = LibraryPathTemplate.Parse("{albumartist}/[{year} - ]{album}/{title}");
 
         await run.WaitForPathsAsync("Song.mp3");
         Assert.Equal("Completed", run.Jobs.GetStepSnapshot(JobType.Build).Status);
     }
 
     [Fact]
-    public async Task A_later_build_renames_a_file_whose_new_name_has_become_free()
-    {
-        await using var run = await StartIdleWorkerAsync(autoStart: false,
-            Built("Intro", 1, "Intro.mp3"), Built("01 - Intro", null, "01 - Intro.mp3"));
-        await run.BuildAsync();
-        await run.WaitForPathsAsync("Intro.mp3", "01 - Intro.mp3");
-
-        await using (var scope = run.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            (await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.TrackNumber == null)).DeletedAtUtc = DateTime.UtcNow;
-            await db.SaveChangesAsync();
-            run.Files.File.Delete($"{Album}/01 - Intro.mp3");
-        }
-        await run.BuildAsync();
-
-        await run.WaitForPathsAsync("01 - Intro.mp3");
-    }
-
-    [Fact]
-    public async Task A_run_settles_the_file_names_before_it_builds_anything()
+    public async Task A_run_settles_the_paths_before_it_builds_anything()
     {
         var cutOff = Built("Intro", 1, "01 - Intro.mp3");
         cutOff.PlanLibraryFileMove($"{Album}/Intro.mp3");
         await using var run = await StartIdleWorkerAsync(autoStart: false, cutOff, Built("Song", 2, "02 - Song.mp3"));
         run.Files.File.Move($"{Album}/01 - Intro.mp3", $"{Album}/Intro.mp3");
-        run.Settings.TrackFileNameFormat = TrackFileNameFormat.TitleOnly;
+        run.Settings.LibraryPath = LibraryPathTemplate.Parse("{albumartist}/[{year} - ]{album}/{title}");
 
         await run.BuildAsync();
 
@@ -117,7 +97,9 @@ public sealed class LibraryBuilderBackgroundServiceTests
             .AddSingleton(options)
             .AddSingleton<IFileSystem>(files)
             .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
-            .AddScoped<TrackFileRenamer>()
+            .AddSingleton<IAlbumIdentityReconciler, AlbumIdentityReconciler>()
+            .AddSingleton<ILibraryDestinationCleaner, LibraryDestinationCleaner>()
+            .AddScoped<LibraryFileMover>()
             .AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(database))
             .BuildServiceProvider();
         await using (var scope = services.CreateAsyncScope())
@@ -203,7 +185,9 @@ public sealed class LibraryBuilderBackgroundServiceTests
             .AddSingleton(Options())
             .AddSingleton<IFileSystem>(new MockFileSystem())
             .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
-            .AddScoped<TrackFileRenamer>()
+            .AddSingleton<IAlbumIdentityReconciler, AlbumIdentityReconciler>()
+            .AddSingleton<ILibraryDestinationCleaner, LibraryDestinationCleaner>()
+            .AddScoped<LibraryFileMover>()
             .AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")))
             .BuildServiceProvider();
         var worker = new LibraryBuilderBackgroundService(

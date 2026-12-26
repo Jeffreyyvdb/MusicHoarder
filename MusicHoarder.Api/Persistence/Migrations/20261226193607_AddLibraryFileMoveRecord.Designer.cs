@@ -1968,9 +1968,6 @@ partial class _20261226193607_AddLibraryFileMoveRecord
                 b.Property<bool?>("ReleaseStagedSourcesEnabled")
                     .HasColumnType("boolean");
 
-                b.Property<int?>("TrackFileNameFormat")
-                    .HasColumnType("integer");
-
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 

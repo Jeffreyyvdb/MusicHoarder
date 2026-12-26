@@ -4,7 +4,6 @@ using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
@@ -457,7 +456,7 @@ internal sealed record CoverPassEntry(
     string SourcePath, Guid OwnerUserId, int SongId, string? Album, string? AlbumArtist,
     string? MusicBrainzReleaseId, string? MusicBrainzReleaseGroupId, string? SpotifyId);
 
-public partial class LibraryBuilderService(
+public class LibraryBuilderService(
     IServiceScopeFactory scopeFactory,
     IDestinationPathResolver destinationPathResolver,
     IFileSystem fileSystem,
@@ -480,7 +479,7 @@ public partial class LibraryBuilderService(
     {
         var startedAt = DateTime.UtcNow;
         var opts = options.Value;
-        var fileNameFormat = (await runtimeSettings.GetAsync(ct)).TrackFileNameFormat;
+        var template = (await runtimeSettings.GetAsync(ct)).LibraryPath;
 
         List<LibraryBuildTrackCandidate> candidates;
         using (var scope = scopeFactory.CreateScope())
@@ -518,10 +517,12 @@ public partial class LibraryBuilderService(
             var collisionTitleThreshold = opts.IdentityTitleThreshold;
             var resolved = rawCandidates
                 .Select(s => (Song: s, Identity: ResolveElectedIdentity(s, identityByLogicalAlbum)))
-                .Select(x => (x.Song, x.Identity, DestinationPath: destinationPathResolver.ResolvePath(x.Song, x.Identity, FormatToBuild(x.Song, fileNameFormat))))
+                .Select(x => (x.Song, x.Identity, DestinationPath: destinationPathResolver.ResolvePath(x.Song, x.Identity, template)))
                 .ToList();
-            if (rawCandidates.Any(s => FormatToBuild(s, fileNameFormat) == TrackFileNameFormat.TitleOnly))
-                resolved = await GiveEachTrackItsOwnNameAsync(db, resolved, ct);
+            // The default template puts a track's number in its name, so there only a file from another
+            // template can be in the way.
+            if (!template.IsDefault || rawCandidates.Any(s => s.LibraryPathTemplate is not null))
+                resolved = await GiveEachTrackItsOwnNameAsync(db, resolved, template, ct);
             foreach (var byPath in resolved
                 .GroupBy(x => x.DestinationPath, StringComparer.Ordinal))
             {
@@ -573,7 +574,7 @@ public partial class LibraryBuilderService(
 
             pathDeduped = await ApplyCrossBatchPathGuardAsync(db, pathDeduped, ct);
 
-            candidates = await ApplyPositionGuardAsync(db, pathDeduped, ct);
+            candidates = await ApplyPositionGuardAsync(db, pathDeduped, template, ct);
 
             // On disk before any file is: a crash can take back a track's own commits (SaveTrackAsync) but
             // not its finished file, and this is how the next run knows that file is a build it must redo.
@@ -619,7 +620,7 @@ public partial class LibraryBuilderService(
                     LibraryBuildTrackResult result;
                     using (await AcquireDestinationLockAsync(candidate.DestinationPath, token))
                     {
-                        result = await ProcessTrackAsync(candidate, runId, token);
+                        result = await ProcessTrackAsync(candidate, template, runId, token);
                     }
 
                     switch (result.Outcome)
@@ -681,12 +682,13 @@ public partial class LibraryBuilderService(
         return new LibraryBuildBatchResult(candidates.Count, done, failed, duration);
     }
 
-    /// <summary>What <see cref="IDestinationPathResolver.ResolveFileName"/> and the name guard below read.</summary>
+    /// <summary>What <see cref="LibraryFileNames"/> and <see cref="GiveEachTrackItsOwnNameAsync"/> read.</summary>
     private static readonly SongColumnSet NameHolderColumns = new(
         nameof(SongMetadata.Id),
         nameof(SongMetadata.DestinationPath),
         nameof(SongMetadata.PreviousDestinationPath),
         nameof(SongMetadata.Title),
+        nameof(SongMetadata.Year),
         nameof(SongMetadata.FileName),
         nameof(SongMetadata.Extension),
         nameof(SongMetadata.IsUnreleased),
@@ -694,46 +696,21 @@ public partial class LibraryBuilderService(
         nameof(SongMetadata.DiscNumber),
         nameof(SongMetadata.TotalDiscs));
 
-    /// <summary>A track's file names in both formats. Two songs with the same pair would share a file in
-    /// either format, so they are copies of one track for the duplicate guards to judge.</summary>
-    private sealed record TrackNames(string Plain, string Numbered);
-
-    [GeneratedRegex(@"^(\d+-)?\d{2,} - ")]
-    private static partial Regex TrackPrefix { get; }
-
-    // A song that has a file is rebuilt in the format that file has. Only TrackFileRenamer changes the format
-    // of an existing file, because it never writes over anything.
-    private TrackFileNameFormat FormatToBuild(SongMetadata song, TrackFileNameFormat wanted)
-    {
-        if ((song.DestinationPath ?? song.PreviousDestinationPath) is not { } path)
-            return wanted;
-
-        var current = Path.GetFileName(path);
-        var plain = destinationPathResolver.ResolveFileName(song, TrackFileNameFormat.TitleOnly);
-        var numbered = destinationPathResolver.ResolveFileName(song, TrackFileNameFormat.Numbered);
-        if (plain == numbered)
-            return wanted;
-        if (string.Equals(current, plain, StringComparison.OrdinalIgnoreCase))
-            return TrackFileNameFormat.TitleOnly;
-        // The title or number can have changed since the file was named.
-        return TrackPrefix.IsMatch(current) ? TrackFileNameFormat.Numbered : TrackFileNameFormat.TitleOnly;
-    }
-
     // Two released tracks with different numbers are different tracks, even when one's title reads like the
     // other's numbered name ("01 - Intro") and both want one path.
     private static bool CanBeOneTrack(bool aUnreleased, int? aNumber, bool bUnreleased, int? bNumber)
         => aUnreleased || bUnreleased || aNumber is not > 0 || bNumber is not > 0 || aNumber == bNumber;
 
-    // Without track numbers in the file names, two tracks of one album with the same title (an "Intro" on
-    // each disc) resolve to one path, and the guards below would retire one as a copy of the other. So every
-    // track gets a name no other track of the folder has: the one it asks for, else the numbered one, else the
-    // numbered one with a counter. The track that already has the plain name keeps it; then come tracks
-    // without a number, which have no other name to fall back on; then the first by position. A path a
-    // requeued row still has its file at counts as taken, so no build overwrites that file. Names are
-    // compared without case, because the library often sits on a share that ignores it.
+    // A template without track numbers gives two tracks of one album with the same title (an "Intro" on each
+    // disc) one path, and the guards below would retire one as a copy of the other. So every track gets a
+    // name no other track of the folder has (LibraryFileNames.Free). The track that already has the name
+    // keeps it; then come tracks without a number, which have no other name to fall back on; then the first
+    // by position. A path a requeued row still has its file at counts as taken, so no build overwrites that
+    // file, and so does a file nobody knows when the song leaves its own path for it.
     private async Task<List<(SongMetadata Song, AlbumIdentity? Identity, string DestinationPath)>> GiveEachTrackItsOwnNameAsync(
         MusicHoarderDbContext db,
         List<(SongMetadata Song, AlbumIdentity? Identity, string DestinationPath)> resolved,
+        LibraryPathTemplate template,
         CancellationToken ct)
     {
         if (resolved.Count == 0)
@@ -743,74 +720,56 @@ public partial class LibraryBuilderService(
             .Select(x => Path.GetDirectoryName(x.DestinationPath)! + Path.DirectorySeparatorChar)
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        var holders = await db.Songs
-            .IgnoreQueryFilters()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
-            .Where(BuildPathStartsWithAnyPredicate(
-                folderPrefixes, ignoreCase: true, nameof(SongMetadata.DestinationPath), nameof(SongMetadata.PreviousDestinationPath)))
-            .WithOnly(db, NameHolderColumns)
-            .ToListAsync(ct);
+        var holders = (await db.Songs
+                .IgnoreQueryFilters()
+                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
+                .Where(BuildPathStartsWithAnyPredicate(
+                    folderPrefixes, ignoreCase: true, nameof(SongMetadata.DestinationPath), nameof(SongMetadata.PreviousDestinationPath)))
+                .WithOnly(db, NameHolderColumns)
+                .ToListAsync(ct))
+            .SelectMany(h => new[] { h.DestinationPath, h.PreviousDestinationPath }.OfType<string>().Select(path => (Song: h, Path: path)))
+            .ToList();
 
-        var takenBy = new Dictionary<string, HashSet<TrackNames>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var holder in holders)
-        {
-            foreach (var path in new[] { holder.DestinationPath, holder.PreviousDestinationPath }.OfType<string>())
-                Take(path, NamesOf(holder, path));
-        }
+        var names = new LibraryFileNames(destinationPathResolver, template);
         var batchIds = resolved.Select(x => x.Song.Id).ToHashSet();
         // How a copy of the same track outside this batch spells its path. A later copy whose title differs
         // only in case takes that spelling, so the guards below see one path.
-        var builtSpelling = holders
-            .Where(h => !batchIds.Contains(h.Id))
-            .SelectMany(h => new[] { h.DestinationPath, h.PreviousDestinationPath }.OfType<string>().Select(p => (Path: p, Names: NamesOf(h, p))))
-            .DistinctBy(x => x.Names)
-            .ToDictionary(x => x.Names, x => x.Path);
+        var builtSpelling = new Dictionary<string, string>();
+        foreach (var (holder, path) in holders)
+        {
+            var track = names.TrackAt(path, holder, holder.Year);
+            names.Take(path, holder.Id, track);
+            if (!batchIds.Contains(holder.Id))
+                builtSpelling.TryAdd(track, path);
+        }
 
-        var pathOf = new Dictionary<TrackNames, string>();
+        var pathOf = new Dictionary<string, string>();
         var tracks = resolved
-            .Select(x => (x.Song, x.DestinationPath, Names: NamesOf(x.Song, x.DestinationPath)))
-            .OrderBy(x => takenBy.TryGetValue(x.DestinationPath, out var by) && by.Contains(x.Names) ? 0 : 1)
-            .ThenBy(x => x.Names.Plain == x.Names.Numbered ? 0 : 1)
+            .Select(x => (x.Song, x.DestinationPath, Track: TrackOf(x)))
+            .OrderBy(x => names.IsTaken(x.DestinationPath) && names.IsFree(x.DestinationPath, x.Song.Id, x.Track) ? 0 : 1)
+            .ThenBy(x => x.Song.TrackNumber is > 0 && !x.Song.IsUnreleased ? 1 : 0)
             .ThenBy(x => x.Song.DiscNumber ?? 1)
             .ThenBy(x => x.Song.TrackNumber ?? 0)
             .ThenBy(x => x.Song.Id);
-        foreach (var (song, wantedPath, names) in tracks)
+        foreach (var (song, wanted, track) in tracks)
         {
-            if (pathOf.ContainsKey(names))
+            if (pathOf.ContainsKey(track))
                 continue;
 
-            var numberedPath = Path.Combine(
-                Path.GetDirectoryName(wantedPath)!, destinationPathResolver.ResolveFileName(song, TrackFileNameFormat.Numbered));
-            var path = IsFree(wantedPath, names) ? wantedPath : numberedPath;
-            for (var counter = 2; !IsFree(path, names); counter++)
-                path = TrackFileRenamer.WithCounter(numberedPath, counter);
-
-            if (builtSpelling.TryGetValue(names, out var spelled) && string.Equals(spelled, path, StringComparison.OrdinalIgnoreCase))
+            var current = song.DestinationPath ?? song.PreviousDestinationPath;
+            var path = names.Free(wanted, song, track, isUnknownFile: candidate =>
+                current is not null && !string.Equals(candidate, current, StringComparison.OrdinalIgnoreCase)
+                && !names.IsTaken(candidate) && fileSystem.File.Exists(candidate));
+            if (builtSpelling.TryGetValue(track, out var spelled) && string.Equals(spelled, path, StringComparison.OrdinalIgnoreCase))
                 path = spelled;
-            pathOf[names] = path;
-            Take(path, names);
+            pathOf[track] = path;
+            names.Take(path, song.Id, track);
         }
 
-        return resolved.Select(x => x with { DestinationPath = pathOf[NamesOf(x.Song, x.DestinationPath)] }).ToList();
+        return resolved.Select(x => x with { DestinationPath = pathOf[TrackOf(x)] }).ToList();
 
-        // Upper-cased, so names that differ only in case are one name.
-        TrackNames NamesOf(SongMetadata song, string path)
-        {
-            var folder = Path.GetDirectoryName(path)!;
-            return new TrackNames(
-                Path.Combine(folder, destinationPathResolver.ResolveFileName(song, TrackFileNameFormat.TitleOnly)).ToUpperInvariant(),
-                Path.Combine(folder, destinationPathResolver.ResolveFileName(song, TrackFileNameFormat.Numbered)).ToUpperInvariant());
-        }
-
-        void Take(string path, TrackNames names)
-        {
-            if (!takenBy.TryGetValue(path, out var by))
-                takenBy[path] = by = [];
-            by.Add(names);
-        }
-
-        bool IsFree(string path, TrackNames names) =>
-            !takenBy.TryGetValue(path, out var by) || by.All(other => other == names);
+        string TrackOf((SongMetadata Song, AlbumIdentity? Identity, string DestinationPath) x)
+            => names.TrackAt(x.DestinationPath, x.Song, x.Identity is { } identity ? identity.Year : x.Song.Year);
     }
 
     // The in-batch path grouping above can only see THIS batch: a candidate can equally resolve to a
@@ -937,8 +896,13 @@ public partial class LibraryBuilderService(
     private async Task<List<LibraryBuildTrackCandidate>> ApplyPositionGuardAsync(
         MusicHoarderDbContext db,
         List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)> candidates,
+        LibraryPathTemplate template,
         CancellationToken ct)
     {
+        // Two albums with one name share a folder when the template leaves the year out of it, and their
+        // tracks are no copies of each other.
+        bool CanBeOneAlbum(int? aYear, int? bYear) => template.FoldersNameYear || aYear is not > 0 || bYear is not > 0 || aYear == bYear;
+
         var titleThreshold = options.Value.IdentityTitleThreshold;
         var accepted = new List<LibraryBuildTrackCandidate>();
         var guarded = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
@@ -968,7 +932,7 @@ public partial class LibraryBuilderService(
             var kept = new List<(SongMetadata Song, string DestinationPath, string FolderKey, AlbumIdentity? Identity)>();
             foreach (var candidate in ranked)
             {
-                if (kept.Any(k => TitlesMatch(k.Song.Title, candidate.Song.Title, titleThreshold)))
+                if (kept.Any(k => CanBeOneAlbum(k.Song.Year, candidate.Song.Year) && TitlesMatch(k.Song.Title, candidate.Song.Title, titleThreshold)))
                 {
                     logger.LogWarning(
                         "Deferring song {SongId}: another copy of {Folder} disc {Disc} track {Track} builds in this batch",
@@ -1011,6 +975,7 @@ public partial class LibraryBuilderService(
                     s.DiscNumber,
                     s.TrackNumber!.Value,
                     s.Title,
+                    s.Year,
                     s.FileSizeBytes,
                     s.Extension,
                     s.Bitrate))
@@ -1033,7 +998,7 @@ public partial class LibraryBuilderService(
             var key = PositionKey(candidate.Song.OwnerUserId, candidate.FolderKey, candidate.Song.DiscNumber, candidate.Song.TrackNumber!.Value);
             var occupant = occupantsByPosition.TryGetValue(key, out var list)
                 ? list
-                    .Where(o => o.Id != candidate.Song.Id && TitlesMatch(o.Title, candidate.Song.Title, titleThreshold))
+                    .Where(o => o.Id != candidate.Song.Id && CanBeOneAlbum(o.Year, candidate.Song.Year) && TitlesMatch(o.Title, candidate.Song.Title, titleThreshold))
                     .OrderByDescending(o => AudioQuality.Score(o.Extension, o.Bitrate))
                     .ThenByDescending(o => o.FileSizeBytes)
                     .FirstOrDefault()
@@ -1125,6 +1090,7 @@ public partial class LibraryBuilderService(
         int? DiscNumber,
         int TrackNumber,
         string? Title,
+        int? Year,
         long FileSizeBytes,
         string Extension,
         int? Bitrate);
@@ -1230,7 +1196,7 @@ public partial class LibraryBuilderService(
     }
 
     private async Task<LibraryBuildTrackResult> ProcessTrackAsync(
-        LibraryBuildTrackCandidate candidate, Guid runId, CancellationToken ct)
+        LibraryBuildTrackCandidate candidate, LibraryPathTemplate template, Guid runId, CancellationToken ct)
     {
         var (songId, destinationPath, _, albumIdentity, triedBefore) = candidate;
         using var scope = scopeFactory.CreateScope();
@@ -1313,7 +1279,7 @@ public partial class LibraryBuilderService(
         var identity = albumIdentity ?? AlbumIdentity.FromSong(song);
 
         var legacyPath = destinationPathResolver.ResolveLegacyPath(song);
-        var currentManagedPath = ResolveCurrentManagedPath(song, destinationPath, legacyPath);
+        var currentManagedPath = ResolveCurrentManagedPath(song, destinationPath, template.IsDefault ? legacyPath : null);
 
         if (currentManagedPath is not null && !PathsEqual(currentManagedPath, destinationPath))
         {
@@ -1371,6 +1337,7 @@ public partial class LibraryBuilderService(
                     // No tags were rewritten, so emit no LibraryWriteEvent and leave the written-tags
                     // snapshot intact — the prior write's record stays accurate.
                     song.MarkBuildDone(destinationPath);
+                    song.LibraryPathTemplate = template.Stored;
                     YieldToBuiltSong(duplicateHolders, songId, destinationPath);
                     await SaveTrackAsync(db, canBuildAgain, ct);
                     logger.LogInformation(
@@ -1415,6 +1382,7 @@ public partial class LibraryBuilderService(
             RecordTrackWrite(db, song, identity, destinationPath, runId);
 
             song.MarkBuildDone(destinationPath);
+            song.LibraryPathTemplate = template.Stored;
             YieldToBuiltSong(duplicateHolders, songId, destinationPath);
             await SaveTrackAsync(db, canBuildAgain, ct);
             // Only now: until the row names the new file, a stopped build must still find the old one.
@@ -1872,7 +1840,7 @@ public partial class LibraryBuilderService(
         return semaphore.Wait(0) ? new SemaphoreRelease(semaphore) : null;
     }
 
-    private string? ResolveCurrentManagedPath(SongMetadata song, string desiredPath, string legacyPath)
+    private string? ResolveCurrentManagedPath(SongMetadata song, string desiredPath, string? legacyPath)
     {
         if (!string.IsNullOrWhiteSpace(song.DestinationPath))
         {
@@ -1884,15 +1852,9 @@ public partial class LibraryBuilderService(
             return desiredPath;
         }
 
-        // A title-only name beside a numbered one is no relocation: historic builds always numbered, so that
-        // file may be anyone's, and what is returned here is deleted after the build.
-        if (string.Equals(fileSystem.Path.GetDirectoryName(legacyPath), fileSystem.Path.GetDirectoryName(desiredPath), StringComparison.OrdinalIgnoreCase)
-            && fileSystem.Path.GetFileName(desiredPath) == destinationPathResolver.ResolveFileName(song, TrackFileNameFormat.TitleOnly))
-        {
-            return null;
-        }
-
-        return fileSystem.File.Exists(legacyPath) ? legacyPath : null;
+        // Only the default template continues the historic one. Beside another, the file at that path may be
+        // anyone's, and what is returned here is deleted after the build.
+        return legacyPath is not null && fileSystem.File.Exists(legacyPath) ? legacyPath : null;
     }
 
     private static bool PathsEqual(string a, string b)

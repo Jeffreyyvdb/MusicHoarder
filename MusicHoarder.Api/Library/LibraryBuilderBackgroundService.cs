@@ -22,8 +22,8 @@ public class LibraryBuilderBackgroundService(
     // that were split by builds pre-dating the safeguard.
     private DateTime _lastHealUtc = DateTime.MinValue;
 
-    // The settings the built files were last renamed for. Null until the first check of this process.
-    private (TrackFileNameFormat Format, DateTime? SavedAtUtc)? _renamedFor;
+    // The settings the built files were last moved for. Null until the first check of this process.
+    private (string Template, DateTime? SavedAtUtc)? _movedFor;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -81,7 +81,7 @@ public class LibraryBuilderBackgroundService(
                 // 2. Auto-poll: check if there is pending work.
                 var pendingCount = await CountPendingAsync(stoppingToken);
 
-                if (pendingCount == 0 && !await RenamesDueAsync(stoppingToken))
+                if (pendingCount == 0 && !await MovesDueAsync(stoppingToken))
                 {
                     // Fully built, nothing pending — the run-start heal below would never be
                     // reached, so legacy split albums (all rows Done) would persist forever.
@@ -115,10 +115,10 @@ public class LibraryBuilderBackgroundService(
                 logger.LogInformation("Starting library build run {RunId}", jobId);
 
                 // Before any build: until then a build could take the name of a file whose move was cut off,
-                // or a name that a file in the old format is about to give up. A failure ends the run.
-                await RecoverRenamesAsync(ct);
-                if (await RenamesDueAsync(ct))
-                    await RenameFilesAsync(ct);
+                // or a path that a file of the old template is about to give up. A failure ends the run.
+                await RecoverMovesAsync(ct);
+                if (await MovesDueAsync(ct))
+                    await MoveFilesAsync(ct);
 
                 // Credit repair first: a repaired album artist moves the song into another logical
                 // album, so the split heal below must see it this pass or the moved row is corrected —
@@ -147,9 +147,9 @@ public class LibraryBuilderBackgroundService(
                     for (var i = 0; i < result.Failed; i++) progressTracker.IncrementFailed();
                 }
 
-                // Again, for the files this run rebuilt under their old name and the names it gave up.
+                // Again, for a template changed while this run was building.
                 if (!ct.IsCancellationRequested)
-                    await RenameFilesAsync(ct);
+                    await MoveFilesAsync(ct);
 
                 progressTracker.CompleteRun(jobId);
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
@@ -270,27 +270,27 @@ public class LibraryBuilderBackgroundService(
         }
     }
 
-    private async Task RecoverRenamesAsync(CancellationToken ct)
+    private async Task RecoverMovesAsync(CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>().RecoverAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<LibraryFileMover>().RecoverAsync(ct);
     }
 
-    // Whether the settings changed since the last renames and some file still has the other format's name.
-    // The save time counts too: a format changed and changed back during a batch left files behind.
-    private async Task<bool> RenamesDueAsync(CancellationToken ct)
+    // Whether the settings changed since the last moves and some file may still have another template's path.
+    // The save time counts too: a template changed and changed back during a batch left files behind.
+    private async Task<bool> MovesDueAsync(CancellationToken ct)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var settings = await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsService>().GetAsync(ct);
-            var wanted = (settings.TrackFileNameFormat, settings.UpdatedAtUtc);
-            if (_renamedFor == wanted)
+            var wanted = (settings.LibraryPath.Source, settings.UpdatedAtUtc);
+            if (_movedFor == wanted)
                 return false;
-            if (await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>().HasWorkAsync(settings.TrackFileNameFormat, ct))
+            if (await scope.ServiceProvider.GetRequiredService<LibraryFileMover>().HasWorkAsync(settings.LibraryPath, ct))
                 return true;
 
-            _renamedFor = wanted;
+            _movedFor = wanted;
             return false;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -299,35 +299,35 @@ public class LibraryBuilderBackgroundService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Could not check library files for the configured file name format");
+            logger.LogError(ex, "Could not check library files for the chosen path template");
             return false;
         }
     }
 
-    // A failure never stops the build: the old names still work, and the next run tries again.
-    private async Task RenameFilesAsync(CancellationToken ct)
+    // A failure never stops the build: the old paths still work, and the next run tries again.
+    private async Task MoveFilesAsync(CancellationToken ct)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var settings = await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsService>().GetAsync(ct);
-            _renamedFor = (settings.TrackFileNameFormat, settings.UpdatedAtUtc);
-            var renamed = await scope.ServiceProvider.GetRequiredService<TrackFileRenamer>()
-                .RenameAsync(settings.TrackFileNameFormat, ct);
-            if (renamed > 0)
+            _movedFor = (settings.LibraryPath.Source, settings.UpdatedAtUtc);
+            var moved = await scope.ServiceProvider.GetRequiredService<LibraryFileMover>()
+                .MoveAsync(settings.LibraryPath, ct);
+            if (moved > 0)
             {
                 logger.LogInformation(
-                    "Renamed {Count} library files to the {Format} file name format", renamed, settings.TrackFileNameFormat);
+                    "Moved {Count} library files to the paths of {Template}", moved, settings.LibraryPath.Source);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _renamedFor = null;
+            _movedFor = null;
             throw;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Could not rename library files to the configured file name format");
+            logger.LogError(ex, "Could not move library files to the chosen path template");
         }
     }
 

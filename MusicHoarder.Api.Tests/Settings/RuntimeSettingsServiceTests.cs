@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Library;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -115,18 +116,18 @@ public class RuntimeSettingsServiceTests
     }
 
     [Fact]
-    public async Task TrackFileNameFormat_FollowsTheConfiguredValueUntilTheRowSaysOtherwise()
+    public async Task LibraryPath_FollowsTheConfiguredTemplateUntilTheRowSaysOtherwise()
     {
         var db = NewContext();
-        var service = CreateService(db, qualityEnabledDefault: true, trackFileNameFormatConfigured: TrackFileNameFormat.TitleOnly);
+        var service = CreateService(db, qualityEnabledDefault: true, libraryPathConfigured: "{albumartist}/{album}/{title}");
 
-        Assert.Equal(TrackFileNameFormat.TitleOnly, (await service.GetAsync()).TrackFileNameFormat);
+        Assert.Equal("{albumartist}/{album}/{title}", (await service.GetAsync()).LibraryPath.Source);
 
-        await service.UpdateAsync(new RuntimeSettingsUpdate { TrackFileNameFormat = TrackFileNameFormat.Numbered });
+        await service.UpdateAsync(new RuntimeSettingsUpdate { LibraryPath = LibraryPathTemplate.Default });
         // Saving another setting leaves it alone.
         await service.UpdateAsync(new RuntimeSettingsUpdate { AutoDownloadWishlist = true });
 
-        Assert.Equal(TrackFileNameFormat.Numbered, (await service.GetAsync()).TrackFileNameFormat);
+        Assert.True((await service.GetAsync()).LibraryPath.IsDefault);
     }
 
     // --- helpers ---
@@ -134,7 +135,7 @@ public class RuntimeSettingsServiceTests
     private static RuntimeSettingsService CreateService(
         MusicHoarderDbContext db, bool qualityEnabledDefault, bool? autoSyncConfigured = null,
         bool autoDownloadMusicVideosConfigured = false, bool automaticExplicitUpgradesConfigured = true,
-        TrackFileNameFormat trackFileNameFormatConfigured = TrackFileNameFormat.Numbered) =>
+        string libraryPathConfigured = "") =>
         new(new FixedScopeFactory(db),
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
@@ -142,7 +143,7 @@ public class RuntimeSettingsServiceTests
                 DestinationDirectory = "/dst",
                 AutoDownloadMusicVideos = autoDownloadMusicVideosConfigured,
                 EnableAutomaticExplicitUpgrades = automaticExplicitUpgradesConfigured,
-                TrackFileNameFormat = trackFileNameFormatConfigured,
+                LibraryPathTemplate = libraryPathConfigured,
             }),
             new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }),
             new ProviderRegistry(new FixedScopeFactory(db),

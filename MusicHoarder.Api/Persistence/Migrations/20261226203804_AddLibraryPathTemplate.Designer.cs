@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226183956_AddTrackFileNameFormatSetting")]
-partial class _20261226183956_AddTrackFileNameFormatSetting
+[Migration("20261226203804_AddLibraryPathTemplate")]
+partial class _20261226203804_AddLibraryPathTemplate
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1959,6 +1959,9 @@ partial class _20261226183956_AddTrackFileNameFormatSetting
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
 
@@ -1967,9 +1970,6 @@ partial class _20261226183956_AddTrackFileNameFormatSetting
 
                 b.Property<bool?>("ReleaseStagedSourcesEnabled")
                     .HasColumnType("boolean");
-
-                b.Property<int?>("TrackFileNameFormat")
-                    .HasColumnType("integer");
 
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -2367,6 +2367,9 @@ partial class _20261226183956_AddTrackFileNameFormatSetting
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");
 
@@ -2569,6 +2572,12 @@ partial class _20261226183956_AddTrackFileNameFormatSetting
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")

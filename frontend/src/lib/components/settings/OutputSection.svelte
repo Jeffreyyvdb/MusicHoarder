@@ -12,7 +12,7 @@
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
   import SettingsFailedBanner from '#lib/components/settings/SettingsFailedBanner.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
-  import TrackFileNamesCard from '#lib/components/settings/TrackFileNamesCard.svelte';
+  import LibraryPathCard from '#lib/components/settings/LibraryPathCard.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -227,7 +227,7 @@
   </GroupedList.Section>
 
   {#if settingsState.settings?.libraryOutput}
-    <TrackFileNamesCard {settingsState} saved={settingsState.settings.libraryOutput} />
+    <LibraryPathCard {settingsState} saved={settingsState.settings.libraryOutput} />
   {/if}
 
   <!-- An API too old to report the setting would ignore the switch, so it is not offered there. -->
