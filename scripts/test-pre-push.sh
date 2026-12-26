@@ -209,6 +209,10 @@ run_hook_case "route-lint-shell-and-workflows" \
   "scripts/lint-shell-and-workflows.sh" \
   "scripts/test-pre-push.sh"
 
+run_hook_case "route-dotnet-test-shard" \
+  "scripts/dotnet-test-shard.sh" \
+  "scripts/check-looping-verify-parity.sh,scripts/test-dotnet-test-shard.sh"
+
 run_hook_case "failure-propagates-from-test-suite" \
   ".github/actions/budget/action.yml" \
   "scripts/test-budget-action.sh" \
