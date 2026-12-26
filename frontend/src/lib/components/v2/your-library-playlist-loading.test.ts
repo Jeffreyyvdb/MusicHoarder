@@ -5,9 +5,11 @@ import type {
   LibraryPinnedItem,
   LibraryViewMode
 } from '#lib/library-feed.ts';
+import { albumItem, likedPin } from '#lib/testing/your-library.ts';
 
 let mockViewMode: LibraryViewMode = 'list';
 let mockHasSynced = false;
+let mockLikedCount = 0;
 let mockPinned: LibraryPinnedItem[] = [];
 let mockItems: LibraryCollectionItem[] = [];
 
@@ -42,41 +44,7 @@ const { mockPage, mockSongsStore, mockPlaylistsStore } = vi.hoisted(() => ({
   }
 }));
 
-const albumItem: LibraryCollectionItem = {
-  kind: 'album',
-  id: 'album:mac-miller/circles',
-  title: 'Circles',
-  subtitle: 'Album · Mac Miller',
-  href: '/library?album=mac-miller%2Fcircles',
-  isSynced: false,
-  hasLocal: true,
-  lastPlayedAtMs: 0,
-  addedAtMs: 1_700_000_000_000,
-  searchTerms: ['circles', 'mac', 'miller'],
-  album: {
-    key: 'mac-miller/circles',
-    folderKeys: ['mac-miller/circles'],
-    nameKey: 'mac miller::circles',
-    title: 'Circles',
-    artist: 'Mac Miller',
-    year: 2020,
-    trackCount: 12,
-    durationSeconds: 2900,
-    byteSize: 120_000_000,
-    genre: null,
-    label: null,
-    catalogNumber: null,
-    upc: null,
-    releaseDate: null,
-    musicBrainzReleaseId: null,
-    coverSongId: null,
-    addedAtUtc: null,
-    playCount: 0,
-    trackIds: [],
-    coverUrl: null,
-    songs: []
-  }
-};
+const circles = albumItem('Mac Miller', 'Circles');
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
@@ -101,7 +69,7 @@ vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
       items: mockItems,
       localTrackCount: 0,
       localNeedsReviewCount: 0,
-      likedCount: 0,
+      likedCount: mockLikedCount,
       hasSynced: mockHasSynced
     })
   }
@@ -122,8 +90,9 @@ describe('YourLibraryV2 playlist loading and error states', () => {
   beforeEach(() => {
     mockViewMode = 'list';
     mockHasSynced = false;
+    mockLikedCount = 0;
     mockPinned = [];
-    mockItems = [albumItem];
+    mockItems = [circles];
     mockPage.url = new URL('http://localhost/library?filter=playlists');
     mockSongsStore.isLoading = false;
     mockSongsStore.loaded = true;
@@ -192,5 +161,47 @@ describe('YourLibraryV2 playlist loading and error states', () => {
     expect(body).toContain('Retry');
     expect(body).not.toContain('data-slot="skeleton-region"');
     expect(body).not.toContain('No playlists yet');
+  });
+});
+
+describe('YourLibraryV2 overflow menu button accessibility', () => {
+  beforeEach(() => {
+    mockViewMode = 'grid';
+    mockHasSynced = false;
+    mockLikedCount = 12;
+    mockPinned = [likedPin];
+    mockItems = [circles];
+    mockPage.url = new URL('http://localhost/library');
+    mockSongsStore.isLoading = false;
+    mockSongsStore.loaded = true;
+    mockSongsStore.error = null;
+    mockPlaylistsStore.playlists = [];
+    mockPlaylistsStore.isLoading = false;
+    mockPlaylistsStore.hasLoaded = true;
+    mockPlaylistsStore.error = null;
+    setRememberedLibraryQuery('');
+  });
+
+  it('renders More actions buttons on pinned and collection tiles in grid view', () => {
+    const rendered = render(YourLibraryV2);
+
+    for (const title of ['Liked Songs', 'Circles']) {
+      const match = rendered.body.match(
+        new RegExp(`<button[^>]*aria-label="More actions for ${title}"[^>]*>`)
+      );
+      expect(match, `expected More actions button for ${title}`).not.toBeNull();
+      expect(match?.[0]).toContain('aria-haspopup="menu"');
+      expect(match?.[0]).toContain('aria-expanded="false"');
+      expect(match?.[0]).toContain('size-9');
+      expect(match?.[0]).not.toContain('pointer-coarse:hidden');
+    }
+
+    // Buttons must be siblings of <a>, never nested inside <a>.
+    const anchors = rendered.body.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];
+    expect(anchors.length).toBeGreaterThanOrEqual(2);
+    for (const anchor of anchors) {
+      expect(anchor).not.toContain('<button');
+      expect(anchor).not.toContain('More actions for');
+    }
   });
 });

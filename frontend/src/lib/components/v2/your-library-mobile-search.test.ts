@@ -1,93 +1,16 @@
 import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
+import { albumItem, likedPin } from '#lib/testing/your-library.ts';
 
 let mockIsMobile = true;
 const capturedButtonOnclick = new Map<string, () => void>();
 
-const mockPinned: LibraryPinnedItem[] = [
-  {
-    kind: 'pinned-liked',
-    id: 'pinned:liked',
-    title: 'Liked Songs',
-    subtitle: 'Playlist · 12 songs',
-    href: '/tracks?f=mh-liked',
-    trackCount: 12,
-    searchTerms: ['liked', 'songs']
-  }
-];
+const mockPinned: LibraryPinnedItem[] = [likedPin];
 
 const mockItems: LibraryCollectionItem[] = [
-  {
-    kind: 'album',
-    id: 'album:mac-miller/circles',
-    title: 'Circles',
-    subtitle: 'Album · Mac Miller',
-    href: '/library?album=mac-miller%2Fcircles',
-    isSynced: false,
-    hasLocal: true,
-    lastPlayedAtMs: 0,
-    addedAtMs: 1_700_000_000_000,
-    searchTerms: ['circles', 'mac', 'miller'],
-    album: {
-      key: 'mac-miller/circles',
-      folderKeys: ['mac-miller/circles'],
-      nameKey: 'mac miller::circles',
-      title: 'Circles',
-      artist: 'Mac Miller',
-      year: 2020,
-      trackCount: 12,
-      durationSeconds: 2900,
-      byteSize: 120_000_000,
-      genre: null,
-      label: null,
-      catalogNumber: null,
-      upc: null,
-      releaseDate: null,
-      musicBrainzReleaseId: null,
-      coverSongId: null,
-      addedAtUtc: null,
-      playCount: 0,
-      trackIds: [],
-      coverUrl: null,
-      songs: []
-    }
-  },
-  {
-    kind: 'album',
-    id: 'album:frank-ocean/blonde',
-    title: 'Blonde',
-    subtitle: 'Album · Frank Ocean',
-    href: '/library?album=frank-ocean%2Fblonde',
-    isSynced: false,
-    hasLocal: true,
-    lastPlayedAtMs: 0,
-    addedAtMs: 1_699_000_000_000,
-    searchTerms: ['blonde', 'frank', 'ocean'],
-    album: {
-      key: 'frank-ocean/blonde',
-      folderKeys: ['frank-ocean/blonde'],
-      nameKey: 'frank ocean::blonde',
-      title: 'Blonde',
-      artist: 'Frank Ocean',
-      year: 2016,
-      trackCount: 17,
-      durationSeconds: 3600,
-      byteSize: 150_000_000,
-      genre: null,
-      label: null,
-      catalogNumber: null,
-      upc: null,
-      releaseDate: null,
-      musicBrainzReleaseId: null,
-      coverSongId: null,
-      addedAtUtc: null,
-      playCount: 0,
-      trackIds: [],
-      coverUrl: null,
-      songs: []
-    }
-  }
+  albumItem('Mac Miller', 'Circles'),
+  albumItem('Frank Ocean', 'Blonde')
 ];
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
