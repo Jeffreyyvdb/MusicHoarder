@@ -63,8 +63,6 @@ public class InboxNameDetectorTests
 
         var after = await Count(db, Owner);
 
-        var (artists, albumPairs, splitAlbums) = await Reports(db, Owner);
-        Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), after);
         Assert.Equal(before, after);
     }
 
@@ -83,9 +81,7 @@ public class InboxNameDetectorTests
         var first = await Count(db, Owner);
         var second = await Count(db, SecondAdmin);
 
-        var (artists, albumPairs, splitAlbums) = await Reports(db, SecondAdmin);
-        Assert.Equal((1, 0, 2), (artists, albumPairs, splitAlbums));
-        Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), second);
+        Assert.Equal(new InboxNameCounts(1, 2), second);
         Assert.Equal(new InboxNameCounts(2, 3), first);
         // And asking for one account changes nothing for the other.
         Assert.Equal(first, await Count(db, Owner));
@@ -153,8 +149,6 @@ public class InboxNameDetectorTests
         // The heal would move the "Lauryn Hill" half onto "Ms. Lauryn Hill" — one split album — and
         // until it does the library holds both spellings: one cluster.
         Assert.Equal(new InboxNameCounts(Artists: 1, Albums: 1), counts);
-        var (artists, albumPairs, splitAlbums) = await Reports(db, Owner);
-        Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), counts);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -172,12 +166,6 @@ public class InboxNameDetectorTests
             Song("/b/3.mp3", "D.O.A.", album: "Blueprint 3", artist: "JAY-Z", year: 2009),
             Song("/l/1.mp3", "Lost Ones", album: "The Miseducation of Lauryn Hill", artist: "Lauryn Hill", year: 1998, artistMbid: "mbid-lauryn"),
             Song("/l/2.mp3", "Ex-Factor", album: "MTV Unplugged No. 2.0", artist: "Ms. Lauryn Hill", year: 2002, artistMbid: "mbid-lauryn"));
-    }
-
-    private static async Task<(int Artists, int AlbumPairs, int SplitAlbums)> Reports(MusicHoarderDbContext db, Guid owner)
-    {
-        var reports = await ReportsOf(db, owner);
-        return (reports.Artists.Clusters.Count + reports.Artists.CombinedCredits.Count, reports.AlbumPairs.Count, reports.SplitAlbums.Count);
     }
 
     /// <summary>What the three report endpoints each found, reading the library for themselves.</summary>

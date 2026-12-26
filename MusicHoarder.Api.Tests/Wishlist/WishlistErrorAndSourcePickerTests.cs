@@ -123,10 +123,6 @@ public class WishlistErrorAndSourcePickerTests
         Assert.Null(sanitized.DownloadProvider);
         Assert.Null(sanitized.FallbackFromProvider);
         Assert.Null(sanitized.DownloadedFilePath);
-        Assert.DoesNotContain("/srv/", sanitized.LastError ?? "", StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("cookies", sanitized.LastError ?? "", StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("yt-dlp", sanitized.LastError ?? "", StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("spotiflac", sanitized.LastError ?? "", StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

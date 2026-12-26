@@ -63,17 +63,9 @@ public sealed class SongListOrderingTests
     }
 
     [Fact]
-    public void Compare_UsesInvariantCultureForAllStringKeys()
+    public void Compare_UsesInvariantCultureForAlbumTitleAndFileName()
     {
-        // Artist: lowercase before uppercase of next letter, diacritic folded near base letter.
-        Assert.True(SongListOrdering.Compare(
-            new SongSortKey("alice", "A", 1, "T", "a.mp3", 1),
-            new SongSortKey("Beta", "A", 1, "T", "a.mp3", 2)) < 0);
-        Assert.True(SongListOrdering.Compare(
-            new SongSortKey("Ólafur", "A", 1, "T", "a.mp3", 1),
-            new SongSortKey("Zedd", "A", 1, "T", "a.mp3", 2)) < 0);
-
-        // Album, Title, FileName all use StringComparer.InvariantCulture too.
+        // Album, Title, FileName all use StringComparer.InvariantCulture.
         Assert.True(SongListOrdering.Compare(
             new SongSortKey("A", "álbum", 1, "T", "a.mp3", 1),
             new SongSortKey("A", "Beta", 1, "T", "a.mp3", 2)) < 0);

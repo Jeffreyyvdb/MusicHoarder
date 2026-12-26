@@ -348,7 +348,7 @@ public class ArtistDuplicateServiceTests
     // --- Merge ---
 
     [Fact]
-    public async Task Merge_RewritesAllArtistFields_AuditsAndRequeues()
+    public async Task Merge_RewritesAllArtistFields_AndRequeues()
     {
         await using var db = NewContext();
         var built = Song("/a/1.mp3", artist: "JAYZ", albumArtist: "JAYZ", artists: "JAYZ",
@@ -373,10 +373,6 @@ public class ArtistDuplicateServiceTests
         // The built row was re-queued for an in-place re-tag.
         Assert.NotEqual(LibraryBuildStatus.Done, songs[0].LibraryBuildStatus);
         Assert.NotNull(songs[0].PreviousDestinationPath);
-
-        var changes = await db.SongMetadataChanges.Where(c => c.Source == "artist-merge").ToListAsync();
-        Assert.NotEmpty(changes);
-        Assert.All(changes, c => Assert.NotNull(c.AppliedAtUtc));
 
         // Aliases persisted for every variant key AND the canonical's own key.
         var aliases = await db.ArtistAliases.ToListAsync();

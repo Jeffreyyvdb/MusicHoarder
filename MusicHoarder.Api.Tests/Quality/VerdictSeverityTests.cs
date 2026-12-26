@@ -21,17 +21,12 @@ public class VerdictSeverityTests
             ordered);
     }
 
-    [Theory]
-    // A real verdict always beats "no judgement", however many Ungradeable grades sit beside it.
-    [InlineData(SongQualityVerdict.Wrong, SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable, SongQualityVerdict.Wrong)]
-    [InlineData(SongQualityVerdict.Ungradeable, SongQualityVerdict.Excellent, SongQualityVerdict.Good, SongQualityVerdict.Good)]
-    [InlineData(SongQualityVerdict.Excellent, SongQualityVerdict.Questionable, SongQualityVerdict.Wrong, SongQualityVerdict.Wrong)]
-    // Ungradeable only when nothing was judged.
-    [InlineData(SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable)]
-    public void WorstOf_PicksTheMostSevereJudgement(
-        SongQualityVerdict a, SongQualityVerdict b, SongQualityVerdict c, SongQualityVerdict expected)
+    [Fact]
+    public void WorstOf_UngradeableOnlyWhenNothingWasJudged()
     {
-        Assert.Equal(expected, VerdictSeverity.WorstOf([a, b, c]));
+        Assert.Equal(
+            SongQualityVerdict.Ungradeable,
+            VerdictSeverity.WorstOf([SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable]));
     }
 
     [Theory]

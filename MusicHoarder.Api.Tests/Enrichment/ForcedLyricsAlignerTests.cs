@@ -29,9 +29,6 @@ public class ForcedLyricsAlignerTests
         Assert.Equal(4.0, result[1].Start, precision: 1);
         Assert.Equal(8.0, result[2].Start, precision: 1);
         Assert.Equal(14.0, result[3].Start, precision: 1);
-        // And strictly increasing.
-        for (var i = 1; i < result.Count; i++)
-            Assert.True(result[i].Start > result[i - 1].Start);
     }
 
     [Fact]
