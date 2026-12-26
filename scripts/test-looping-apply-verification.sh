@@ -219,6 +219,7 @@ if expect_pass "fail-spotiflac-checks" "$dir" "false" "$spotiflac_checks"; then
 fi
 
 dir="$tmp_dir/fail-all-checks-long-body"
+# shellcheck disable=SC2016 # the backticks are Markdown, not a command
 long_body="$(python3 -c 'print("x" * 31950 + "\n\n<sub>Looping report `lp_abc2345678`</sub>")')"
 write_pr_fixture "$dir" "$long_body"
 all_checks='["bash frontend/scripts/ci-checks.sh","dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"","bun --cwd mobile run check","bun --cwd mobile run lint","bun --cwd mobile run test","ruff check sidecars/spotiflac","ruff format --check sidecars/spotiflac","mypy sidecars/spotiflac","python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v"]'
