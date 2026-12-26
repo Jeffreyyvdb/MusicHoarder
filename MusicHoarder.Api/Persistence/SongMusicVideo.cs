@@ -53,7 +53,6 @@ public enum MusicVideoPick
 /// </summary>
 public class SongMusicVideo
 {
-    [Key]
     public int Id { get; set; }
 
     /// <summary>One video per song (unique index).</summary>

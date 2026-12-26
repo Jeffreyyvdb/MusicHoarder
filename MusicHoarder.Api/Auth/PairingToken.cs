@@ -8,7 +8,6 @@ namespace MusicHoarder.Api.Auth;
 /// </summary>
 public class PairingToken
 {
-    [Key]
     public Guid Id { get; set; }
 
     public Guid UserId { get; set; }

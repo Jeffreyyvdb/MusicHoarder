@@ -33,7 +33,6 @@ public enum SongQualityVerdict
 /// </summary>
 public class SongQualityGrade
 {
-    [Key]
     public int Id { get; set; }
 
     public int SongId { get; set; }

@@ -165,7 +165,6 @@ public sealed class DemoSeederHostedService : IHostedService
         var coverResolver = scope.ServiceProvider.GetRequiredService<ICoverArtResolver>();
         var lrcLib = scope.ServiceProvider.GetRequiredService<ILrcLibService>();
         var now = DateTime.UtcNow;
-        var folderCoverCache = new Dictionary<string, bool>(StringComparer.Ordinal);
         var batch = new List<SongMetadata>(files.Count);
 
         foreach (var path in files)
@@ -185,18 +184,7 @@ public sealed class DemoSeederHostedService : IHostedService
             // HasCoverArt already reflects embedded art; OR in a sibling cover/folder/front.* image
             // (mirrors IndexService so the grid shows art whether it's embedded or in the directory).
             if (!meta.HasCoverArt)
-            {
-                var dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir))
-                {
-                    if (!folderCoverCache.TryGetValue(dir, out var hasCover))
-                    {
-                        hasCover = coverResolver.DirectoryHasCoverImage(dir);
-                        folderCoverCache[dir] = hasCover;
-                    }
-                    meta.HasCoverArt = hasCover;
-                }
-            }
+                meta.HasCoverArt = coverResolver.DirectoryHasCoverImage(Path.GetDirectoryName(path));
 
             // Demo media is curated as <artist>/<album>/<file>, so the top-level folder is the album's
             // canonical artist. Force AlbumArtist to it for every track so inconsistently-tagged embedded

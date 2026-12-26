@@ -10,7 +10,6 @@ namespace MusicHoarder.Api.Auth;
 /// </summary>
 public class User
 {
-    [Key]
     public Guid Id { get; set; }
 
     [Required, MaxLength(256)]

@@ -233,7 +233,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongMetadata>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.SourcePath }).IsUnique();
             // Owner-scoped active prefix index for folder drill-down and folder enrichment queries (StartsWith / LIKE 'prefix%').
             entity.HasIndex(e => new { e.OwnerUserId, e.SourcePath }, "IX_Songs_OwnerUserId_SourcePath_Active_Prefix")
@@ -355,7 +354,6 @@ public class MusicHoarderDbContext : DbContext
         // AudioAssetId, which the songs' filter already scopes.
         modelBuilder.Entity<AudioAsset>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.Property(e => e.Sha256).HasMaxLength(64);
             entity.HasIndex(e => e.Sha256).IsUnique();
             entity.HasIndex(e => e.StoragePath);
@@ -372,7 +370,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongDuplicateLink>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Pairs are stored in canonical (low, high) order, so this uniquely keys the pair.
             entity.HasIndex(e => new { e.SongIdLow, e.SongIdHigh }).IsUnique();
             entity.HasIndex(e => e.OwnerUserId);
@@ -397,7 +394,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<ArtistAlias>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.AliasKey }).IsUnique();
 
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
@@ -405,7 +401,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<DedupDismissal>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.ScopeKey, e.KeyLow, e.KeyHigh }).IsUnique();
 
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
@@ -413,7 +408,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<InboxNameSuggestion>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Unique, so a second API process writing the same set (both run for a moment during a
             // deploy) fails its save rather than doubling every suggestion.
             entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.Position }).IsUnique();
@@ -428,7 +422,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongProviderAttempt>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.SongId, e.Provider }).IsUnique();
             entity.HasIndex(e => new { e.Status, e.RetryAfterUtc });
             entity.HasIndex(e => new { e.AttemptedAtUtc, e.SongId });
@@ -449,7 +442,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongMusicVideo>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.SongId).IsUnique();
             entity.HasIndex(e => new { e.FetchedAtUtc, e.Status });
 
@@ -464,7 +456,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongVideoCandidateSet>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.SongId).IsUnique();
 
             entity.HasOne(e => e.Song)
@@ -480,7 +471,6 @@ public class MusicHoarderDbContext : DbContext
         // users — no OwnerUserId query filter (unlike Songs). The fetch service sweeps by Status.
         modelBuilder.Entity<CanonicalAlbum>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.ArtistKey, e.AlbumKey }).IsUnique();
             entity.HasIndex(e => new { e.Status, e.NextRetryAfterUtc });
             entity.HasIndex(e => new { e.Status, e.ValidationSignature });
@@ -493,28 +483,24 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<CanonicalAlbumTrack>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.CanonicalAlbumId, e.DiscNumber, e.TrackNumber });
             entity.HasIndex(e => e.MusicBrainzRecordingId);
         });
 
         modelBuilder.Entity<AlbumCoverFetchAttempt>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.AlbumFolder).IsUnique();
             entity.HasIndex(e => new { e.LastAttemptAtUtc, e.Status });
         });
 
         modelBuilder.Entity<ArtistImage>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.NormalizedName).IsUnique();
         });
 
         // Owner-scoped AI grade of an album's reconciliation (judged against the owner's library).
         modelBuilder.Entity<CanonicalAlbumQualityGrade>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.CanonicalAlbumId, e.GradedAtUtc });
             entity.HasIndex(e => new { e.OwnerUserId, e.GradedAtUtc });
             entity.HasIndex(e => e.Verdict);
@@ -529,7 +515,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<AlbumCompletionState>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.CanonicalAlbumId }).IsUnique();
             // The sweep picks candidates by "never swept, or due for another look".
             entity.HasIndex(e => new { e.OwnerUserId, e.NextSweepAfterUtc });
@@ -545,7 +530,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongMetadataChange>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.SongId, e.CreatedAtUtc });
             // Speeds up batched album-identity-heal lookups in AlbumSplitHealer.
             entity.HasIndex(e => new { e.Source, e.FieldName, e.SongId });
@@ -562,7 +546,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongQualityGrade>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Latest-grade-per-song lookups and rollups order by GradedAtUtc within a song.
             entity.HasIndex(e => new { e.SongId, e.GradedAtUtc });
             entity.HasIndex(e => new { e.OwnerUserId, e.SongId, e.GradedAtUtc });
@@ -581,7 +564,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<CleanEditCheck>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.SongId).IsUnique();
             entity.HasIndex(e => new { e.OwnerUserId, e.Verdict });
 
@@ -595,7 +577,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<DirectoryPreference>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // One preference row per (user, folder); looked up by path when toggling and rendering the tree.
             entity.HasIndex(e => new { e.OwnerUserId, e.Path }).IsUnique();
 
@@ -604,7 +585,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SpotifySettings>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.OwnerUserId).IsUnique();
 
             if (_secretProtector is not null)
@@ -620,7 +600,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<UserScrobbleSettings>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.OwnerUserId).IsUnique();
 
             if (_secretProtector is not null)
@@ -635,7 +614,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<ScrobbleOutboxItem>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc });
             entity.HasIndex(e => new { e.UserId, e.Status, e.CreatedAtUtc });
             entity.HasIndex(e => new { e.UserId, e.Provider, e.Status });
@@ -656,7 +634,6 @@ public class MusicHoarderDbContext : DbContext
         // Instance-wide singleton row: yt-dlp's cookies belong to the instance, not to an account.
         modelBuilder.Entity<YouTubeCookieJar>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).ValueGeneratedNever();
             if (_secretProtector is not null)
                 entity.Property(e => e.Content).HasConversion((ValueConverter)new ProtectedStringConverter(_secretProtector));
@@ -680,7 +657,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SpotifyLikeMirror>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.SongId }).IsUnique();
 
             entity.HasOne(e => e.Song)
@@ -693,7 +669,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<WishlistSource>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // One source row per (user, kind, playlist); playlists are keyed by their Spotify id.
             entity.HasIndex(e => new { e.OwnerUserId, e.SourceType, e.SpotifyPlaylistId }).IsUnique();
             // LikedSongs has no playlist id, and nulls never collide in the index above.
@@ -718,7 +693,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<FollowedArtist>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.DeezerArtistId }).IsUnique();
             entity.HasIndex(e => new { e.OwnerUserId, e.ArtistKey });
             // The monitor claims whichever follows are due.
@@ -734,7 +708,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<FollowedArtistRelease>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.FollowedArtistId, e.ReleaseKey }).IsUnique();
             entity.HasIndex(e => e.DecidedAtUtc);
 
@@ -743,7 +716,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongReport>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAtUtc });
             entity.HasIndex(e => e.SongId);
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
@@ -752,13 +724,11 @@ public class MusicHoarderDbContext : DbContext
         // Catalog data, like CanonicalAlbum: one row per normalized artist name, not user-scoped.
         modelBuilder.Entity<ArtistCatalogLink>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.ArtistKey).IsUnique();
         });
 
         modelBuilder.Entity<WishlistItem>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Natural cross-source dedupe: one wishlist row per (user, spotify track). Filtered so the
             // many Deezer-sourced rows with a null Spotify id don't collide on the unique constraint.
             entity.HasIndex(e => new { e.OwnerUserId, e.SpotifyTrackId })
@@ -814,7 +784,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<ExportedPlaylist>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // One export row per (user, kind, playlist). Playlists are keyed by their Spotify id, so a
             // rename keeps the same row (and the old .m3u8 is deleted when the computed path changes).
             entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.SpotifyPlaylistId }).IsUnique();
@@ -830,7 +799,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<WishlistSourceTrack>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.WishlistSourceId, e.Position });
 
             // The sync rewrites a source's rows wholesale; they go with the source, and a track goes
@@ -849,7 +817,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<Playlist>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.OwnerUserId);
             // One playlist per collected source.
             entity.HasIndex(e => new { e.OwnerUserId, e.WishlistSourceId })
@@ -868,7 +835,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<PlaylistEntry>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.PlaylistId, e.SongId }).IsUnique();
             entity.HasIndex(e => new { e.PlaylistId, e.Position });
 
@@ -887,11 +853,6 @@ public class MusicHoarderDbContext : DbContext
             entity.HasQueryFilter(e => !hasUser || e.Playlist.OwnerUserId == FilterUserId);
         });
 
-        modelBuilder.Entity<RuntimeSettings>(entity =>
-        {
-            entity.HasKey(e => e.Id);
-        });
-
         modelBuilder.Entity<ProviderModuleSetting>(entity =>
         {
             entity.HasKey(e => e.ModuleId);
@@ -900,7 +861,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<IngestRun>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.StartedAtUtc });
             // The filter is PipelineActivitySource.ReportsAChange: most runs change nothing, and History skips them.
             entity.HasIndex(e => new { e.OwnerUserId, e.StartedAtUtc }, "IX_IngestRuns_ReportsAChange")
@@ -911,7 +871,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<TrackSyncState>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // One outbox row per song; the sweep joins Songs → TrackSyncStates on this.
             entity.HasIndex(e => e.SongId).IsUnique();
             entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc });
@@ -930,7 +889,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<UpgradeRequest>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // "Is there an active request for this song?" + the merge sweep's status scan.
             entity.HasIndex(e => new { e.SongId, e.Status });
             entity.HasIndex(e => e.Status);
@@ -947,7 +905,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<LibraryWriteEvent>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Primary feed query: owner + date window, newest first.
             entity.HasIndex(e => new { e.OwnerUserId, e.WrittenAtUtc });
             // Per-album/artist filter within the feed.
@@ -970,7 +927,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<EnrichmentSnapshot>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Timeline reads order by capture time within an owner.
             entity.HasIndex(e => new { e.OwnerUserId, e.CapturedAtUtc });
 
@@ -984,7 +940,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<EnrichmentSnapshotSong>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.SnapshotId, e.SongId });
 
             // Mirror the parent snapshot's tenancy filter so a child is filtered exactly when its
@@ -994,7 +949,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongShare>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.ToTable(t => t.HasCheckConstraint(
                 "CK_SongShares_Target",
                 "(\"Scope\" = 2 AND \"PlaylistId\" IS NOT NULL AND \"SongId\" IS NULL) OR (\"Scope\" IN (0, 1) AND \"SongId\" IS NOT NULL AND \"PlaylistId\" IS NULL)"));
@@ -1022,7 +976,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<ShareVisit>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // The stats reads: one share's rows by kind, and a window of them by time.
             entity.HasIndex(e => new { e.ShareId, e.Kind, e.OccurredAtUtc });
             // The beacon's repeat check: has this visitor done this to this share recently.
@@ -1040,14 +993,12 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<TranscriptionAudioSpend>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // The meter reads the last day by time, and prunes what is older.
             entity.HasIndex(e => e.AtUtc);
         });
 
         modelBuilder.Entity<LibraryShareGrant>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Friend-side resolution: "my active grants".
             entity.HasIndex(e => new { e.GranteeUserId, e.RevokedAtUtc });
             // Owner-side management: "what did I share with this friend".
@@ -1061,7 +1012,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<UserSongState>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // One state row per (friend, song); the friend-side reads join by these two.
             entity.HasIndex(e => new { e.UserId, e.SongId }).IsUnique();
             // The friend's liked list / recently-played sorts.
@@ -1082,7 +1032,6 @@ public class MusicHoarderDbContext : DbContext
         // number (no FK) so history outlives whatever happens to the song.
         modelBuilder.Entity<ListeningEvent>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.Property(e => e.Title).HasMaxLength(SongTags.MaxTextLength);
             entity.Property(e => e.Artist).HasMaxLength(SongTags.MaxTextLength);
             entity.Property(e => e.AlbumArtist).HasMaxLength(SongTags.MaxTextLength);
@@ -1094,7 +1043,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<SongSkip>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.Property(e => e.Title).HasMaxLength(SongTags.MaxTextLength);
             entity.Property(e => e.Artist).HasMaxLength(SongTags.MaxTextLength);
             entity.Property(e => e.AlbumArtist).HasMaxLength(SongTags.MaxTextLength);
@@ -1110,7 +1058,6 @@ public class MusicHoarderDbContext : DbContext
         // IgnoreQueryFilters() and an explicit OwnerUserId, because it runs outside any request.
         modelBuilder.Entity<PlaybackSession>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.OwnerUserId).IsUnique();
 
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
@@ -1127,7 +1074,6 @@ public class MusicHoarderDbContext : DbContext
         // looping). Push delivery runs outside any request and reads with IgnoreQueryFilters().
         modelBuilder.Entity<ChatConversation>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.DirectKey).IsUnique();
             entity.HasIndex(e => e.LastMessageAtUtc);
         });
@@ -1146,7 +1092,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<ChatMessage>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // A conversation's messages, newest first, and the unread counts after a timestamp.
             entity.HasIndex(e => new { e.ConversationId, e.CreatedAtUtc });
             // "Has this share already been put in this person's chats?"
@@ -1175,7 +1120,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<WebPushSubscription>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.UserId, e.Endpoint }).IsUnique();
 
             entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
@@ -1183,7 +1127,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<ApnsDevice>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.UserId, e.Token }).IsUnique();
 
             entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
@@ -1191,12 +1134,10 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<WebPushKeys>(entity =>
         {
-            entity.HasKey(e => e.Id);
         });
 
         modelBuilder.Entity<User>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.EmailNormalized).IsUnique();
 
             // Stored as the raw [Flags] int. The seeded rows below get 0 and rely on
@@ -1234,7 +1175,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<Session>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.UserId);
             entity.HasIndex(e => e.ExpiresAtUtc);
 
@@ -1246,7 +1186,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<MagicLinkToken>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.TokenHash).IsUnique();
             entity.HasIndex(e => new { e.UserId, e.ConsumedAtUtc, e.ExpiresAtUtc });
             entity.Property(e => e.ConsumedAtUtc).IsConcurrencyToken();
@@ -1259,7 +1198,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<PairingToken>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.TokenHash).IsUnique();
             entity.HasIndex(e => new { e.UserId, e.ConsumedAtUtc, e.ExpiresAtUtc });
             entity.Property(e => e.ConsumedAtUtc).IsConcurrencyToken();
@@ -1272,7 +1210,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<QuickConnectRequest>(entity =>
         {
-            entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.CodeHash).IsUnique();
             entity.HasIndex(e => e.SecretHash).IsUnique();
             entity.HasIndex(e => new { e.Status, e.ExpiresAtUtc });
@@ -1286,7 +1223,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<Invite>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Anonymous acceptance is a point lookup by hash (via IgnoreQueryFilters — the
             // clicker may carry a stale demo/friend cookie whose filter would hide the row).
             entity.HasIndex(e => e.TokenHash).IsUnique();
@@ -1303,7 +1239,6 @@ public class MusicHoarderDbContext : DbContext
 
         modelBuilder.Entity<WebAuthnCredential>(entity =>
         {
-            entity.HasKey(e => e.Id);
             // Looked up by the authenticator-issued id during assertion; unique across all users.
             entity.HasIndex(e => e.CredentialId).IsUnique();
             entity.HasIndex(e => e.UserId);

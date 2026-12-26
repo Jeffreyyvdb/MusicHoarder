@@ -23,7 +23,6 @@ public enum SnapshotTrigger
 /// </summary>
 public class EnrichmentSnapshot
 {
-    [Key]
     public int Id { get; set; }
 
     public Guid OwnerUserId { get; set; }

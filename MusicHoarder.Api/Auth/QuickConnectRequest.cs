@@ -17,7 +17,6 @@ public enum QuickConnectStatus
 /// </summary>
 public class QuickConnectRequest
 {
-    [Key]
     public Guid Id { get; set; }
 
     /// <summary>SHA-256 of the normalized 6-digit code. 32 bytes.</summary>

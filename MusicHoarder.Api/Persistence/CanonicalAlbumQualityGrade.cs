@@ -12,7 +12,6 @@ namespace MusicHoarder.Api.Persistence;
 /// </summary>
 public class CanonicalAlbumQualityGrade
 {
-    [Key]
     public int Id { get; set; }
 
     public int CanonicalAlbumId { get; set; }

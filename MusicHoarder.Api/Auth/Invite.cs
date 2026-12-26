@@ -12,7 +12,6 @@ namespace MusicHoarder.Api.Auth;
 /// </summary>
 public class Invite
 {
-    [Key]
     public Guid Id { get; set; }
 
     /// <summary>The owner who minted the invite (scopes the management endpoints).</summary>

@@ -1,5 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-
 namespace MusicHoarder.Api.Persistence;
 
 /// <summary>
@@ -10,7 +8,6 @@ namespace MusicHoarder.Api.Persistence;
 /// </summary>
 public class RuntimeSettings
 {
-    [Key]
     public int Id { get; set; }
 
     public bool? EnableAcoustIdProvider { get; set; }

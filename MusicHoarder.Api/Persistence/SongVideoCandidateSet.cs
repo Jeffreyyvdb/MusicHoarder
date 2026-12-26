@@ -16,7 +16,6 @@ namespace MusicHoarder.Api.Persistence;
 /// </summary>
 public class SongVideoCandidateSet
 {
-    [Key]
     public int Id { get; set; }
 
     /// <summary>One set per song (unique index).</summary>

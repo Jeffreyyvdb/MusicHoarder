@@ -26,7 +26,6 @@ public enum AlbumCompletionStatus
 /// </summary>
 public class AlbumCompletionState
 {
-    [Key]
     public int Id { get; set; }
 
     /// <summary>Owner whose library the verdict was computed against.</summary>

@@ -233,6 +233,23 @@ public sealed class MusicVideoCandidatePrefetch(
         var queued = 0;
         var failures = 0;
 
+        // Queues a confident pick, if there is one and the drive can take it.
+        async Task QueueAsync(int songId, CachedVideoCandidate? pick)
+        {
+            if (pick is null)
+                return;
+            switch (await TryQueuePickAsync(songId, pick, opts, budget, ct))
+            {
+                case QueueOutcome.Queued:
+                    downloadSlots--;
+                    queued++;
+                    break;
+                case QueueOutcome.CapacityFull:
+                    downloadSlots = 0;
+                    break;
+            }
+        }
+
         // Walk the single priority-ordered sequence once: My tracks first, then other built tracks,
         // then unbuilt rows, newest first within each. Fresh searches and stored confident picks
         // follow that one order and share the same download-slot and disk budgets.
@@ -262,26 +279,15 @@ public sealed class MusicVideoCandidatePrefetch(
                     if (list.Candidates.Count > 0)
                     {
                         stored++;
-                        if (MusicVideoAutoPick.OutcomeOf(
-                                list.Candidates, entity.Artist, entity.DurationMs, entity.DurationSeconds, gates)
-                            == MusicVideoSearchOutcome.Unmeasured)
+                        var (pick, verdict) = MusicVideoAutoPick.Evaluate(
+                            list.Candidates, entity.Artist, entity.DurationMs, entity.DurationSeconds, gates);
+                        if (verdict.Outcome == MusicVideoSearchOutcome.Unmeasured)
                             unmeasured++;
                         if (autoDownload
                             && !failedVideos.ContainsKey(song.Id)
                             && downloadSlots > 0
                             && !budget.ShortnessLogged)
-                        {
-                            var outcome = await TryQueueAutomaticAsync(entity, list, opts, budget, ct);
-                            if (outcome == QueueOutcome.Queued)
-                            {
-                                downloadSlots--;
-                                queued++;
-                            }
-                            else if (outcome == QueueOutcome.CapacityFull)
-                            {
-                                downloadSlots = 0;
-                            }
-                        }
+                            await QueueAsync(song.Id, pick);
                         continue;
                     }
                     if (refusal is null)
@@ -321,19 +327,7 @@ public sealed class MusicVideoCandidatePrefetch(
                     memo.Remember(song.Id, entry.Rewrites, key, verdict);
                 }
 
-                if (pick is { EstimatedBytes: { } })
-                {
-                    var outcome = await TryQueuePickAsync(song.Id, pick, opts, budget, ct);
-                    if (outcome == QueueOutcome.Queued)
-                    {
-                        downloadSlots--;
-                        queued++;
-                    }
-                    else if (outcome == QueueOutcome.CapacityFull)
-                    {
-                        downloadSlots = 0;
-                    }
-                }
+                await QueueAsync(song.Id, pick);
             }
 
             if (dueById.Count == 0 && (!autoDownload || downloadSlots <= 0 || budget.ShortnessLogged))
@@ -418,15 +412,6 @@ public sealed class MusicVideoCandidatePrefetch(
     {
         public long QueuedBytes { get; set; }
         public bool ShortnessLogged { get; set; }
-    }
-
-    /// <summary>Queues the list's confident pick, if it has one and the drive can take it.</summary>
-    private Task<QueueOutcome> TryQueueAutomaticAsync(
-        SongMetadata song, VideoCandidateList list, MusicEnricherOptions opts, DiskBudget budget, CancellationToken ct)
-    {
-        return MusicVideoAutoPick.Choose(list.Candidates, song, opts) is { EstimatedBytes: { } } pick
-            ? TryQueuePickAsync(song.Id, pick, opts, budget, ct)
-            : Task.FromResult(QueueOutcome.NotQueued);
     }
 
     private async Task<QueueOutcome> TryQueuePickAsync(

@@ -100,40 +100,28 @@ public sealed class InboxNameSuggestionRefresher(
     public async Task SettleAsync(Guid ownerUserId, InboxNameDecision? decision, CancellationToken ct = default)
     {
         var everyOwner = decision?.EveryOwner ?? false;
-        if (everyOwner)
+        var slot = SlotFor(ownerUserId);
+        List<SemaphoreSlim> locks = everyOwner
+            ? [.. _owners.OrderBy(static kv => kv.Key).Select(static kv => kv.Value.CommitLock)]
+            : [slot.CommitLock];
+        var acquired = new List<SemaphoreSlim>(locks.Count);
+        try
         {
-            SlotFor(ownerUserId);
-            var locks = _owners.OrderBy(static kv => kv.Key).Select(static kv => kv.Value.CommitLock).ToList();
-            var acquired = new List<SemaphoreSlim>(locks.Count);
-            try
+            foreach (var commitLock in locks)
             {
-                foreach (var commitLock in locks)
-                {
-                    await commitLock.WaitAsync(ct);
-                    acquired.Add(commitLock);
-                }
+                await commitLock.WaitAsync(ct);
+                acquired.Add(commitLock);
+            }
+            if (everyOwner)
                 Interlocked.Increment(ref _globalGeneration);
-                await CommitSettleAsync(ownerUserId, decision, everyOwner: true, ct);
-            }
-            finally
-            {
-                for (var i = acquired.Count - 1; i >= 0; i--)
-                    acquired[i].Release();
-            }
-        }
-        else
-        {
-            var slot = SlotFor(ownerUserId);
-            await slot.CommitLock.WaitAsync(ct);
-            try
-            {
+            else
                 Interlocked.Increment(ref slot.Generation);
-                await CommitSettleAsync(ownerUserId, decision, everyOwner: false, ct);
-            }
-            finally
-            {
-                slot.CommitLock.Release();
-            }
+            await CommitSettleAsync(ownerUserId, decision, everyOwner, ct);
+        }
+        finally
+        {
+            for (var i = acquired.Count - 1; i >= 0; i--)
+                acquired[i].Release();
         }
 
         if (decision is null)

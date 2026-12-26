@@ -122,14 +122,14 @@ public sealed class PlaylistExportService(
                     // (another Spotify account connected, a short answer), and dropping deletes the
                     // subscription and its file, so ask Spotify about this playlist directly.
                     var confirmation = await ConfirmPlaylistAsync(sub, ct);
-                    if (confirmation.Status == PlaylistConfirmationStatus.NotFound)
+                    if (confirmation is null)
+                        continue;
+                    if (confirmation is not { Found: true, Playlist: { } playlist })
                     {
                         confirmedMissing.Add(sub);
                         continue;
                     }
-                    if (confirmation.Status != PlaylistConfirmationStatus.Found || confirmation.Playlist is null)
-                        continue;
-                    name = confirmation.Playlist.Name;
+                    name = playlist.Name;
                 }
             }
             else
@@ -340,24 +340,12 @@ public sealed class PlaylistExportService(
 
     private sealed record Subscription(int Id, ExportedPlaylistKind Kind, string? SpotifyPlaylistId, string Name);
 
-    private enum PlaylistConfirmationStatus
-    {
-        Found,
-        NotFound,
-        TransientFailure,
-    }
-
-    private readonly record struct PlaylistConfirmation(
-        PlaylistConfirmationStatus Status,
-        SpotifyPlaylistItem? Playlist);
-
     /// <summary>
-    /// Looks up a subscribed playlist that <c>/me/playlists</c> did not list. Returns <see cref="PlaylistConfirmationStatus.Found"/>
-    /// when Spotify still serves it, <see cref="PlaylistConfirmationStatus.NotFound"/> only on Spotify's
-    /// definite "not found" (a 404) so the commit phase drops the subscription and file, and
-    /// <see cref="PlaylistConfirmationStatus.TransientFailure"/> on any other failure so it is kept as-is.
+    /// Looks up a subscribed playlist that <c>/me/playlists</c> did not list. Returns the playlist when
+    /// Spotify still serves it, a result without one only on Spotify's definite "not found" (a 404) so the
+    /// commit phase drops the subscription and file, and null on any other failure so it is kept as-is.
     /// </summary>
-    private async Task<PlaylistConfirmation> ConfirmPlaylistAsync(Subscription sub, CancellationToken ct)
+    private async Task<SpotifyPlaylistLookupResult?> ConfirmPlaylistAsync(Subscription sub, CancellationToken ct)
     {
         SpotifyPlaylistLookupResult lookup;
         try
@@ -369,7 +357,7 @@ public sealed class PlaylistExportService(
             logger.LogWarning(ex,
                 "Could not confirm subscribed playlist {Name} ({PlaylistId}); keeping it and skipping this run",
                 sub.Name, sub.SpotifyPlaylistId);
-            return new PlaylistConfirmation(PlaylistConfirmationStatus.TransientFailure, null);
+            return null;
         }
 
         if (lookup.Found && lookup.Playlist is not null)
@@ -377,10 +365,10 @@ public sealed class PlaylistExportService(
             logger.LogInformation(
                 "Subscribed playlist {Name} ({PlaylistId}) is not in /me/playlists but still exists; keeping it",
                 sub.Name, sub.SpotifyPlaylistId);
-            return new PlaylistConfirmation(PlaylistConfirmationStatus.Found, lookup.Playlist);
+            return lookup;
         }
 
-        return new PlaylistConfirmation(PlaylistConfirmationStatus.NotFound, null);
+        return lookup;
     }
 
     /// <summary>The file names MusicHoarder's own playlists hold in the shared folder, so this run never takes one.</summary>
