@@ -451,6 +451,7 @@
          padding box. -->
     <DialogPrimitive.Content
       bind:ref={contentEl}
+      data-mh-allow-global-shortcuts=""
       data-mh-desk={skinLook(undefined, '')}
       data-mh-tv-on={videoShowing || undefined}
       class={[

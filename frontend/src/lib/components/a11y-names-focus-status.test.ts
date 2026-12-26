@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRawSnippet } from 'svelte';
 import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
@@ -182,9 +183,9 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 const { default: MiniPlayer } = await import('./MiniPlayer.svelte');
 const { default: SongTransport } = await import('./file-browser/SongTransport.svelte');
 const { default: InboxPreviewButton } = await import('./v2/inbox/InboxPreviewButton.svelte');
-const { default: LibraryAlbumsViewV2 } = await import('./v2/LibraryAlbumsViewV2.svelte');
 const { default: PipelineErrorsV2 } = await import('./v2/PipelineErrorsV2.svelte');
 const { default: ScrobblingCard } = await import('./settings/ScrobblingCard.svelte');
+const { default: LibraryAlbumsViewV2 } = await import('./v2/LibraryAlbumsViewV2.svelte');
 
 function isAriaHidden(element: AST.RegularElement): boolean {
   return element.attributes.some(
@@ -548,6 +549,19 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(playingAttrs).not.toContain('aria-pressed');
     expect(playingVisible).toBe('Pause');
     expect(playingLabel).toBe('Pause preview of Night Drive');
+  });
+
+  it('SleepTimerSubmenu uses DropdownMenu.CheckboxItem for End of track, liveAnnouncer, and focus handoff', () => {
+    const source = readFileSync(
+      new URL('file-browser/now-playing/SleepTimerSubmenu.svelte', import.meta.url),
+      'utf8'
+    );
+    expect(source).toContain('<DropdownMenu.CheckboxItem');
+    expect(source).toContain('checked={isEndOfTrack}');
+    expect(source).toContain('onCheckedChange={handleEndOfTrackChange}');
+    expect(source).toContain("channel: 'sleep-timer'");
+    expect(source).toContain('captureFocusHandoff(subContentEl)');
+    expect(source).not.toContain('<Check');
   });
 });
 
