@@ -22,6 +22,11 @@ public static class DataExportEndpoints
     /// <summary>Rows read at a time: a list is written page by page, so a large library is never held whole.</summary>
     private const int PageSize = 500;
 
+    /// <summary>Playlists batched per chunk when streaming source tracks and playlist entries.</summary>
+    private const int PlaylistBatchSize = 50;
+
+    private static readonly List<string> EmptyRecipients = [];
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -66,6 +71,8 @@ public static class DataExportEndpoints
     }
 
     private sealed record Row<T>(long Id, T Value);
+
+    private sealed record BatchRow<T>(int ParentId, int Position, int Id, T Value);
 
     private sealed class Exporter(
         MusicHoarderDbContext db, User me, ILibraryScope scope, Utf8JsonWriter writer, PipeWriter output, CancellationToken ct)
@@ -198,23 +205,7 @@ public static class DataExportEndpoints
                 .Where(r => r.OwnerUserId == _me && r.Id > after)
                 .OrderBy(r => r.Id)
                 .Select(r => new Row<object>(r.Id, new { r.Title, r.Artist, r.Album, r.Reason, r.Note, r.CreatedAtUtc })));
-            await WriteListAsync("shareLinks", after => Own(db.SongShares)
-                .Where(s => s.OwnerUserId == _me && s.Id > after)
-                .OrderBy(s => s.Id)
-                .Select(s => new Row<object>(s.Id, new
-                {
-                    s.Scope,
-                    Title = s.Scope == ShareScope.Playlist
-                        ? (s.Playlist != null ? s.Playlist.Name : null)
-                        : (s.Song != null ? s.Song.Title : null),
-                    Artist = s.Song != null ? s.Song.Artist : null,
-                    Album = s.Song != null ? s.Song.Album : null,
-                    s.CreatedAtUtc,
-                    s.ExpiresAtUtc,
-                    s.RevokedAtUtc,
-                    Opened = db.ShareVisits.Count(v => v.ShareId == s.Id && v.Kind == ShareVisitKind.View),
-                    Played = db.ShareVisits.Count(v => v.ShareId == s.Id && v.Kind == ShareVisitKind.Play),
-                })));
+            await WriteShareLinksAsync();
             await WriteListAsync("librarySharing", after => Own(db.LibraryShareGrants)
                 .Where(g => g.OwnerUserId == _me && g.Id > after)
                 .OrderBy(g => g.Id)
@@ -238,24 +229,7 @@ public static class DataExportEndpoints
                     Album = g.AlbumDisplay,
                     g.CreatedAtUtc,
                 })));
-            // A line saying that a link was opened carries the link owner's id, but they did not write it.
-            await WriteListAsync("messagesSent", after => Own(db.ChatMessages)
-                .Where(m => m.SenderUserId == _me && m.Kind != ChatMessageKind.ShareOpened && m.Id > after)
-                .OrderBy(m => m.Id)
-                .Select(m => new Row<object>(m.Id, new
-                {
-                    m.CreatedAtUtc,
-                    To = db.Users
-                        .Where(u => u.Id != _me && u.DisplayName != null
-                            && db.ChatParticipants.Any(p => p.ConversationId == m.ConversationId && p.UserId == u.Id))
-                        .Select(u => u.DisplayName)
-                        .ToList(),
-                    m.Kind,
-                    m.Text,
-                    m.LinkUrl,
-                    m.LinkTitle,
-                    SharedSong = m.Share == null ? null : new { m.Share.Song!.Title, m.Share.Song.Artist },
-                })));
+            await WriteMessagesSentAsync();
 
             writer.WriteEndObject();
             await SendAsync();
@@ -310,6 +284,137 @@ public static class DataExportEndpoints
             });
         }
 
+        private async Task WriteShareLinksAsync()
+        {
+            writer.WriteStartArray("shareLinks");
+            int last = 0;
+            while (true)
+            {
+                var page = await Own(db.SongShares)
+                    .Where(s => s.OwnerUserId == _me && s.Id > last)
+                    .OrderBy(s => s.Id)
+                    .Take(PageSize)
+                    .Select(s => new
+                    {
+                        s.Id,
+                        s.Scope,
+                        Title = s.Scope == ShareScope.Playlist
+                            ? (s.Playlist != null ? s.Playlist.Name : null)
+                            : (s.Song != null ? s.Song.Title : null),
+                        Artist = s.Song != null ? s.Song.Artist : null,
+                        Album = s.Song != null ? s.Song.Album : null,
+                        s.CreatedAtUtc,
+                        s.ExpiresAtUtc,
+                        s.RevokedAtUtc,
+                    })
+                    .ToListAsync(ct);
+
+                if (page.Count > 0)
+                {
+                    var shareIds = page.Select(s => s.Id).ToArray();
+                    var visitCounts = await Own(db.ShareVisits)
+                        .Where(v => v.OwnerUserId == _me && shareIds.Contains(v.ShareId))
+                        .GroupBy(v => new { v.ShareId, v.Kind })
+                        .Select(g => new { g.Key.ShareId, g.Key.Kind, Count = g.Count() })
+                        .ToListAsync(ct);
+
+                    var countsByShare = new Dictionary<int, (int Opened, int Played)>(page.Count);
+                    foreach (var row in visitCounts)
+                    {
+                        countsByShare.TryGetValue(row.ShareId, out var current);
+                        countsByShare[row.ShareId] = row.Kind switch
+                        {
+                            ShareVisitKind.View => (current.Opened + row.Count, current.Played),
+                            ShareVisitKind.Play => (current.Opened, current.Played + row.Count),
+                            _ => current,
+                        };
+                    }
+
+                    foreach (var s in page)
+                    {
+                        countsByShare.TryGetValue(s.Id, out var counts);
+                        JsonSerializer.Serialize(writer, new
+                        {
+                            s.Scope,
+                            s.Title,
+                            s.Artist,
+                            s.Album,
+                            s.CreatedAtUtc,
+                            s.ExpiresAtUtc,
+                            s.RevokedAtUtc,
+                            counts.Opened,
+                            counts.Played,
+                        }, Json);
+                    }
+                }
+
+                await SendAsync();
+                if (page.Count < PageSize) break;
+                last = page[^1].Id;
+            }
+            writer.WriteEndArray();
+        }
+
+        private async Task WriteMessagesSentAsync()
+        {
+            var myConversationIds = Own(db.ChatParticipants)
+                .Where(p => p.UserId == _me)
+                .Select(p => p.ConversationId);
+            var recipientRows = await Own(db.ChatParticipants)
+                .Where(p => p.UserId != _me && myConversationIds.Contains(p.ConversationId))
+                .Join(
+                    Own(db.Users).Where(u => u.DisplayName != null),
+                    p => p.UserId,
+                    u => u.Id,
+                    (p, u) => new { p.ConversationId, DisplayName = u.DisplayName! })
+                .ToListAsync(ct);
+            var recipientsByConversation = recipientRows
+                .GroupBy(r => r.ConversationId)
+                .ToDictionary(g => g.Key, g => g.Select(r => r.DisplayName).ToList());
+
+            // A line saying that a link was opened carries the link owner's id, but they did not write it.
+            writer.WriteStartArray("messagesSent");
+            long last = 0;
+            while (true)
+            {
+                var page = await Own(db.ChatMessages)
+                    .Where(m => m.SenderUserId == _me && m.Kind != ChatMessageKind.ShareOpened && m.Id > last)
+                    .OrderBy(m => m.Id)
+                    .Take(PageSize)
+                    .Select(m => new
+                    {
+                        m.Id,
+                        m.CreatedAtUtc,
+                        m.ConversationId,
+                        m.Kind,
+                        m.Text,
+                        m.LinkUrl,
+                        m.LinkTitle,
+                        SharedSong = m.Share == null ? null : new { m.Share.Song!.Title, m.Share.Song.Artist },
+                    })
+                    .ToListAsync(ct);
+
+                foreach (var m in page)
+                {
+                    JsonSerializer.Serialize(writer, new
+                    {
+                        m.CreatedAtUtc,
+                        To = recipientsByConversation.TryGetValue(m.ConversationId, out var to) ? to : EmptyRecipients,
+                        m.Kind,
+                        m.Text,
+                        m.LinkUrl,
+                        m.LinkTitle,
+                        m.SharedSong,
+                    }, Json);
+                }
+
+                await SendAsync();
+                if (page.Count < PageSize) break;
+                last = page[^1].Id;
+            }
+            writer.WriteEndArray();
+        }
+
         private async Task WritePlaylistsAsync()
         {
             writer.WriteStartArray("playlists");
@@ -318,66 +423,109 @@ public static class DataExportEndpoints
                 .OrderBy(p => p.Id)
                 .Select(p => new { p.Id, p.Name, p.Description, p.SmartRulesJson, p.WishlistSourceId, p.CreatedAtUtc, p.UpdatedAtUtc })
                 .ToListAsync(ct);
-            foreach (var playlist in playlists)
+
+            var sourceIds = playlists
+                .Where(p => p.WishlistSourceId.HasValue)
+                .Select(p => p.WishlistSourceId!.Value)
+                .Distinct()
+                .ToArray();
+            var sourcesById = sourceIds.Length == 0
+                ? new Dictionary<int, (WishlistSourceType SourceType, DateTime? TracksRecordedAtUtc)>()
+                : await Own(db.WishlistSources)
+                    .Where(s => s.OwnerUserId == _me && sourceIds.Contains(s.Id))
+                    .Select(s => new { s.Id, s.SourceType, s.TracksRecordedAtUtc })
+                    .ToDictionaryAsync(s => s.Id, s => (s.SourceType, s.TracksRecordedAtUtc), ct);
+
+            foreach (var chunk in playlists.Chunk(PlaylistBatchSize))
             {
-                writer.WriteStartObject();
-                Write("name", playlist.Name);
-                if (playlist.Description is not null) Write("description", playlist.Description);
-                // A smart playlist has no songs of its own: its rules are what it is.
-                if (SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson) is { } rules) Write("smartRules", rules);
-                Write("createdAtUtc", playlist.CreatedAtUtc);
-                Write("updatedAtUtc", playlist.UpdatedAtUtc);
-                writer.WriteStartArray("songs");
-                if (playlist.WishlistSourceId is { } sourceId) await WriteSourceTracksAsync(sourceId);
-                var (position, id) = (int.MinValue, 0);
-                while (true)
+                var batchPlaylistIds = chunk.Select(p => p.Id).ToArray();
+                var batchRecordedPlaylistIds = chunk
+                    .Where(p => p.WishlistSourceId is { } sid
+                        && sourcesById.TryGetValue(sid, out var src)
+                        && src.TracksRecordedAtUtc is not null)
+                    .Select(p => p.Id)
+                    .ToArray();
+
+                var sourceTrackStream = new BatchKeysetCursor<object>(batchRecordedPlaylistIds, FetchSourceTracksPageAsync);
+                var entryStream = new BatchKeysetCursor<object>(batchPlaylistIds, FetchPlaylistEntriesPageAsync);
+
+                foreach (var playlist in chunk)
                 {
-                    var entries = await Own(db.PlaylistEntries)
-                        .Where(e => e.PlaylistId == playlist.Id && _readable.Contains(e.SongId)
-                            && (e.Position > position || (e.Position == position && e.Id > id)))
-                        .OrderBy(e => e.Position).ThenBy(e => e.Id)
-                        .Take(PageSize)
-                        .Select(e => new { e.Position, e.Id, Value = new { e.Song.Title, e.Song.Artist, e.Song.Album, e.AddedAtUtc } })
-                        .ToListAsync(ct);
-                    foreach (var entry in entries) JsonSerializer.Serialize(writer, entry.Value, Json);
-                    await SendAsync();
-                    if (entries.Count < PageSize) break;
-                    (position, id) = (entries[^1].Position, entries[^1].Id);
+                    writer.WriteStartObject();
+                    Write("name", playlist.Name);
+                    if (playlist.Description is not null) Write("description", playlist.Description);
+                    // A smart playlist has no songs of its own: its rules are what it is.
+                    if (SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson) is { } rules) Write("smartRules", rules);
+                    Write("createdAtUtc", playlist.CreatedAtUtc);
+                    Write("updatedAtUtc", playlist.UpdatedAtUtc);
+                    writer.WriteStartArray("songs");
+                    if (playlist.WishlistSourceId is { } sourceId && sourcesById.TryGetValue(sourceId, out var source))
+                    {
+                        if (source.TracksRecordedAtUtc is null)
+                            await WriteIntroducedTracksAsync(sourceId, newestFirst: source.SourceType == WishlistSourceType.LikedSongs);
+                        else
+                            await sourceTrackStream.WriteForParentAsync(playlist.Id, writer, SendAsync);
+                    }
+                    await entryStream.WriteForParentAsync(playlist.Id, writer, SendAsync);
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
                 }
-                writer.WriteEndArray();
-                writer.WriteEndObject();
+
+                await SendAsync();
             }
             writer.WriteEndArray();
         }
 
-        /// <summary>A synced or imported playlist's own tracks, also those not in the library yet.</summary>
-        private async Task WriteSourceTracksAsync(int sourceId)
+        private Task<List<BatchRow<object>>> FetchSourceTracksPageAsync(
+            int[] playlistIds, (int ParentId, int Position, int Id)? cursor)
         {
-            var source = await Own(db.WishlistSources)
-                .Where(s => s.Id == sourceId && s.OwnerUserId == _me)
-                .Select(s => new { s.SourceType, s.TracksRecordedAtUtc })
-                .FirstOrDefaultAsync(ct);
-            if (source is null) return;
-            if (source.TracksRecordedAtUtc is null)
+            var query = Own(db.Playlists)
+                .Where(p => p.OwnerUserId == _me && playlistIds.Contains(p.Id) && p.WishlistSourceId != null)
+                .Join(
+                    Own(db.WishlistSourceTracks).Where(t => t.WishlistSource.OwnerUserId == _me),
+                    p => p.WishlistSourceId!.Value,
+                    t => t.WishlistSourceId,
+                    (p, t) => new
+                    {
+                        ParentId = p.Id,
+                        t.Position,
+                        t.Id,
+                        t.WishlistItem.Title,
+                        t.WishlistItem.Artist,
+                        t.WishlistItem.Album,
+                    });
+
+            if (cursor is { } c)
             {
-                await WriteIntroducedTracksAsync(sourceId, newestFirst: source.SourceType == WishlistSourceType.LikedSongs);
-                return;
+                query = query.Where(x => x.ParentId > c.ParentId
+                    || (x.ParentId == c.ParentId && (x.Position > c.Position || (x.Position == c.Position && x.Id > c.Id))));
             }
-            var (position, id) = (int.MinValue, 0);
-            while (true)
+
+            return query
+                .OrderBy(x => x.ParentId).ThenBy(x => x.Position).ThenBy(x => x.Id)
+                .Take(PageSize)
+                .Select(x => new BatchRow<object>(x.ParentId, x.Position, x.Id, new { x.Title, x.Artist, x.Album }))
+                .ToListAsync(ct);
+        }
+
+        private Task<List<BatchRow<object>>> FetchPlaylistEntriesPageAsync(
+            int[] playlistIds, (int ParentId, int Position, int Id)? cursor)
+        {
+            var query = Own(db.PlaylistEntries)
+                .Where(e => playlistIds.Contains(e.PlaylistId) && _readable.Contains(e.SongId));
+
+            if (cursor is { } c)
             {
-                var tracks = await Own(db.WishlistSourceTracks)
-                    .Where(t => t.WishlistSourceId == sourceId && t.WishlistSource.OwnerUserId == _me
-                        && (t.Position > position || (t.Position == position && t.Id > id)))
-                    .OrderBy(t => t.Position).ThenBy(t => t.Id)
-                    .Take(PageSize)
-                    .Select(t => new { t.Position, t.Id, Value = new { t.WishlistItem.Title, t.WishlistItem.Artist, t.WishlistItem.Album } })
-                    .ToListAsync(ct);
-                foreach (var track in tracks) JsonSerializer.Serialize(writer, track.Value, Json);
-                await SendAsync();
-                if (tracks.Count < PageSize) return;
-                (position, id) = (tracks[^1].Position, tracks[^1].Id);
+                query = query.Where(e => e.PlaylistId > c.ParentId
+                    || (e.PlaylistId == c.ParentId && (e.Position > c.Position || (e.Position == c.Position && e.Id > c.Id))));
             }
+
+            return query
+                .OrderBy(e => e.PlaylistId).ThenBy(e => e.Position).ThenBy(e => e.Id)
+                .Take(PageSize)
+                .Select(e => new BatchRow<object>(
+                    e.PlaylistId, e.Position, e.Id, new { e.Song.Title, e.Song.Artist, e.Song.Album, e.AddedAtUtc }))
+                .ToListAsync(ct);
         }
 
         /// <summary>
@@ -386,18 +534,93 @@ public static class DataExportEndpoints
         /// </summary>
         private async Task WriteIntroducedTracksAsync(int sourceId, bool newestFirst)
         {
-            var items = Own(db.WishlistItems).Where(w => w.WishlistSourceId == sourceId && w.OwnerUserId == _me);
-            var ordered = newestFirst
-                ? items.OrderByDescending(w => w.SpotifyAddedAtUtc ?? DateTime.MinValue).ThenBy(w => w.Id)
-                : items.OrderBy(w => w.SpotifyAddedAtUtc ?? DateTime.MaxValue).ThenBy(w => w.Id);
-            for (var written = 0; ; written += PageSize)
+            var hasCursor = false;
+            DateTime? lastAddedAt = null;
+            var lastId = 0;
+            while (true)
             {
-                var tracks = await ordered.Skip(written).Take(PageSize)
-                    .Select(w => new { w.Title, w.Artist, w.Album })
+                var query = Own(db.WishlistItems)
+                    .Where(w => w.OwnerUserId == _me && w.WishlistSourceId == sourceId);
+                if (hasCursor)
+                {
+                    query = (newestFirst, lastAddedAt) switch
+                    {
+                        (_, null) => query.Where(w => w.SpotifyAddedAtUtc == null && w.Id > lastId),
+                        (true, { } ts) => query.Where(w =>
+                            w.SpotifyAddedAtUtc == null
+                            || w.SpotifyAddedAtUtc < ts
+                            || (w.SpotifyAddedAtUtc == ts && w.Id > lastId)),
+                        (false, { } ts) => query.Where(w =>
+                            w.SpotifyAddedAtUtc == null
+                            || w.SpotifyAddedAtUtc > ts
+                            || (w.SpotifyAddedAtUtc == ts && w.Id > lastId)),
+                    };
+                }
+                var ordered = newestFirst
+                    ? query.OrderByDescending(w => w.SpotifyAddedAtUtc ?? DateTime.MinValue).ThenBy(w => w.Id)
+                    : query.OrderBy(w => w.SpotifyAddedAtUtc ?? DateTime.MaxValue).ThenBy(w => w.Id);
+                var tracks = await ordered
+                    .Take(PageSize)
+                    .Select(w => new { w.Id, w.SpotifyAddedAtUtc, Value = new { w.Title, w.Artist, w.Album } })
                     .ToListAsync(ct);
-                foreach (var track in tracks) JsonSerializer.Serialize(writer, track, Json);
+                foreach (var track in tracks) JsonSerializer.Serialize(writer, track.Value, Json);
                 await SendAsync();
                 if (tracks.Count < PageSize) return;
+                hasCursor = true;
+                lastAddedAt = tracks[^1].SpotifyAddedAtUtc;
+                lastId = tracks[^1].Id;
+            }
+        }
+
+        private sealed class BatchKeysetCursor<T>(
+            int[] parentIds,
+            Func<int[], (int ParentId, int Position, int Id)?, Task<List<BatchRow<T>>>> fetchPage)
+        {
+            private List<BatchRow<T>>? _page;
+            private int _index;
+            private bool _noMorePages = parentIds.Length == 0;
+            private (int ParentId, int Position, int Id)? _cursor;
+
+            public async Task WriteForParentAsync(int parentId, Utf8JsonWriter writer, Func<Task> flushAsync)
+            {
+                while (true)
+                {
+                    if (_page is null || _index >= _page.Count)
+                    {
+                        if (_noMorePages) break;
+                        var remainingIds = _cursor is { } c
+                            ? parentIds.Where(id => id >= c.ParentId).ToArray()
+                            : parentIds;
+                        if (remainingIds.Length == 0)
+                        {
+                            _noMorePages = true;
+                            break;
+                        }
+                        _page = await fetchPage(remainingIds, _cursor);
+                        _index = 0;
+                        if (_page.Count < PageSize)
+                            _noMorePages = true;
+                        else
+                        {
+                            var last = _page[^1];
+                            _cursor = (last.ParentId, last.Position, last.Id);
+                        }
+                        if (_page.Count == 0) break;
+                    }
+
+                    var wroteAny = false;
+                    while (_index < _page.Count && _page[_index].ParentId < parentId)
+                        _index++;
+                    while (_index < _page.Count && _page[_index].ParentId == parentId)
+                    {
+                        JsonSerializer.Serialize(writer, _page[_index].Value, Json);
+                        _index++;
+                        wroteAny = true;
+                    }
+                    if (wroteAny) await flushAsync();
+
+                    if (_index < _page.Count || _noMorePages) break;
+                }
             }
         }
 

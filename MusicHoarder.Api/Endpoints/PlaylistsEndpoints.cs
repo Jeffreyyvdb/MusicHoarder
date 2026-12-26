@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Downloads;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
@@ -145,6 +146,8 @@ public static class PlaylistsEndpoints
 
     public sealed record SmartPlaylistPreviewResponse(
         int MatchCount,
+        int TotalMatchCount,
+        int IncludedCount,
         IReadOnlyList<SmartPlaylistPreviewTrackDto> SampleTracks);
 
     public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary, string? Description = null);
@@ -686,7 +689,11 @@ public static class PlaylistsEndpoints
                 t.DurationSeconds))
             .ToList();
 
-        return Results.Ok(new SmartPlaylistPreviewResponse(evaluated.TotalMatchCount, samples));
+        return Results.Ok(new SmartPlaylistPreviewResponse(
+            MatchCount: evaluated.TotalMatchCount,
+            TotalMatchCount: evaluated.TotalMatchCount,
+            IncludedCount: evaluated.IncludedCount,
+            SampleTracks: samples));
     }
 
     internal const int MaxPreviewRows = 500;
@@ -1387,10 +1394,11 @@ public static class PlaylistsEndpoints
         List<PlaylistCollaboratorAccountDto> eligibleUsers = [];
         if (IsPlaylistOwner(playlist, currentUser))
         {
-            var excludeIds = knownIds.ToHashSet();
+            var invitable = await InvitableIdsAsync(db, currentUser, ct);
+            invitable.ExceptWith(knownIds);
             var candidates = await db.Users
                 .AsNoTracking()
-                .Where(u => !u.IsDisabled && u.DeletedAtUtc == null && u.Role != UserRole.Demo && !excludeIds.Contains(u.Id))
+                .Where(u => u.DeletedAtUtc == null && invitable.Contains(u.Id))
                 .Select(u => new { u.Id, u.DisplayName, u.Email })
                 .ToListAsync(ct);
 
@@ -1402,6 +1410,14 @@ public static class PlaylistsEndpoints
 
         return Results.Ok(new PlaylistCollaboratorsResponse(owner, collaborators, eligibleUsers));
     }
+
+    /// <summary>
+    /// Who the caller may invite: the people they can already see in chat. Anyone else gets the same
+    /// answer as an unknown account, so the invite form can't be used to find out who has one.
+    /// </summary>
+    private static async Task<HashSet<Guid>> InvitableIdsAsync(
+        MusicHoarderDbContext db, ICurrentUserAccessor currentUser, CancellationToken ct) =>
+        currentUser.User is { } me ? await ChatService.ContactIdsAsync(db, me, ct) : [];
 
     internal static async Task<IResult> AddCollaborator(
         int id,
@@ -1425,18 +1441,19 @@ public static class PlaylistsEndpoints
         if (!TryParseCollaboratorRole(body.Role ?? "editor", out var role))
             return Results.BadRequest(new { message = "Invalid role. Allowed values: viewer, editor." });
 
+        var invitable = await InvitableIdsAsync(db, currentUser, ct);
         User? target = null;
         if (body.UserId is { } targetUserId && targetUserId != Guid.Empty)
         {
             target = await db.Users.AsNoTracking().FirstOrDefaultAsync(
-                u => u.Id == targetUserId && !u.IsDisabled && u.DeletedAtUtc == null && u.Role != UserRole.Demo, ct);
+                u => u.Id == targetUserId && u.DeletedAtUtc == null && invitable.Contains(u.Id), ct);
         }
         else if (!string.IsNullOrWhiteSpace(body.Identifier))
         {
             var raw = body.Identifier.Trim();
             var normalized = User.Normalize(raw);
             var activeUsers = await db.Users.AsNoTracking()
-                .Where(u => !u.IsDisabled && u.DeletedAtUtc == null && u.Role != UserRole.Demo)
+                .Where(u => u.DeletedAtUtc == null && invitable.Contains(u.Id))
                 .ToListAsync(ct);
             target = activeUsers.FirstOrDefault(u =>
                 u.EmailNormalized == normalized

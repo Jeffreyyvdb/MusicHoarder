@@ -385,6 +385,71 @@ public class PlaylistCollaboratorsTests
         }
     }
 
+    [Fact]
+    public async Task A_member_can_only_find_and_invite_people_they_already_know()
+    {
+        var options = NewOptions();
+        await SeedUsersAsync(options, Alex, Maya, Sam, Jordan);
+        await SeedLibraryGrantAsync(options, Maya.Id, Jordan.Id);
+
+        await using var db = Context(options, Maya);
+        var playlist = Value<PlaylistDto>(await CreatePlaylist(
+            new CreatePlaylistRequest("Mine", []),
+            db, Accessor(Maya), Scope(Maya), OwnerLookup, new LibraryPlaylistExportQueue(), default));
+
+        // The admin and the person she shares her library with, but not Sam.
+        var listed = Value<PlaylistCollaboratorsResponse>(await ListCollaborators(playlist.Id, db, Accessor(Maya), default));
+        Assert.Equal(["Alex", "Jordan"], listed.EligibleUsers.Select(u => u.DisplayName).ToList());
+
+        // Sam answers exactly like an account that does not exist, however they are named.
+        foreach (var request in new[]
+        {
+            new AddPlaylistCollaboratorRequest(Sam.Id, "viewer"),
+            new AddPlaylistCollaboratorRequest(null, "viewer", Sam.Email),
+            new AddPlaylistCollaboratorRequest(null, "viewer", Sam.DisplayName),
+            new AddPlaylistCollaboratorRequest(null, "viewer", "nobody@test.local"),
+        })
+        {
+            Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await AddCollaborator(
+                playlist.Id, request, db, Accessor(Maya), Scope(Maya), default)));
+        }
+
+        var invited = Value<PlaylistDto>(await AddCollaborator(
+            playlist.Id, new AddPlaylistCollaboratorRequest(null, "viewer", Jordan.Email),
+            db, Accessor(Maya), Scope(Maya), default));
+        Assert.Equal("Jordan", Assert.Single(invited.Collaborators!).DisplayName);
+    }
+
+    [Fact]
+    public async Task A_collaborator_cannot_publish_the_owners_playlist_as_a_share_link()
+    {
+        var options = NewOptions();
+        await SeedUsersAsync(options, Alex, Maya);
+
+        int playlistId;
+        await using (var db = Context(options, Alex))
+        {
+            playlistId = Value<PlaylistDto>(await CreatePlaylist(
+                new CreatePlaylistRequest("Private", []),
+                db, Accessor(Alex), Scope(Alex), OwnerLookup, new LibraryPlaylistExportQueue(), default)).Id;
+            await AddCollaborator(
+                playlistId, new AddPlaylistCollaboratorRequest(Maya.Id, "editor"),
+                db, Accessor(Alex), Scope(Alex), default);
+        }
+
+        await using (var db = Context(options, Maya))
+        {
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(await GetPlaylist(playlistId, db, Scope(Maya), default)));
+            Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await SharesEndpoints.CreateShare(
+                new SharesEndpoints.CreateShareRequest(null, "playlist", PlaylistId: playlistId), db, Accessor(Maya), default)));
+            Assert.Empty(await db.SongShares.IgnoreQueryFilters().ToListAsync());
+        }
+
+        await using (var db = Context(options, Alex))
+            Assert.Equal(StatusCodes.Status200OK, StatusOf(await SharesEndpoints.CreateShare(
+                new SharesEndpoints.CreateShareRequest(null, "playlist", PlaylistId: playlistId), db, Accessor(Alex), default)));
+    }
+
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))

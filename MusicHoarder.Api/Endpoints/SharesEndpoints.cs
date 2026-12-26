@@ -94,10 +94,10 @@ public static class SharesEndpoints
             if (body.PlaylistId is not { } playlistId)
                 return Results.BadRequest(new { message = "PlaylistId is required for playlist shares." });
 
-            // Query filter scopes playlists to the current user, so this doubles as the ownership check.
+            // The query filter also lets collaborators read a playlist, but only its owner may publish it.
             var playlist = await db.Playlists.AsNoTracking()
                 .Include(p => p.WishlistSource)
-                .FirstOrDefaultAsync(p => p.Id == playlistId, ct);
+                .FirstOrDefaultAsync(p => p.Id == playlistId && p.OwnerUserId == currentUser.UserId, ct);
             if (playlist is null)
                 return Results.NotFound(new { message = $"Playlist with id {playlistId} not found." });
             // A smart playlist is worked out from the whole library on every read, which every anonymous
@@ -669,9 +669,9 @@ public static class SharesEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>Uniform 404 for unknown, revoked, and out-of-scope requests — no oracle for probing.</summary>
+    /// <summary>Uniform 404 for unknown, expired, revoked, and out-of-scope requests — no oracle for probing.</summary>
     private static IResult ShareNotFound() =>
-        Results.NotFound(new { message = "This share link does not exist or has been revoked." });
+        Results.NotFound(new { message = "This share link does not exist, has expired, or has been revoked." });
 
     private static async Task<SongShare?> ResolveShareAsync(MusicHoarderDbContext db, string token, CancellationToken ct)
     {

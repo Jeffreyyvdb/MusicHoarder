@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226170859_AddPlaylistCollaborators")]
-partial class _20261226170859_AddPlaylistCollaborators
+[Migration("20261226222800_AddUnusedFilesPurgeConfirmationAndIndexes")]
+partial class _20261226222800_AddUnusedFilesPurgeConfirmationAndIndexes
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -661,6 +661,9 @@ partial class _20261226170859_AddPlaylistCollaborators
                 b.PrimitiveCollection<List<string>>("OwnerLeftPaths")
                     .HasColumnType("text[]");
 
+                b.Property<DateTime?>("PurgeConfirmedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<DateTime?>("PurgedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -680,6 +683,9 @@ partial class _20261226170859_AddPlaylistCollaborators
                     .HasColumnType("text");
 
                 b.HasKey("Id");
+
+                b.HasIndex("PurgedAtUtc")
+                    .HasFilter("\"PurgedAtUtc\" IS NOT NULL AND \"PurgeConfirmedAtUtc\" IS NULL");
 
                 b.HasIndex("Sha256")
                     .IsUnique();
@@ -976,6 +982,8 @@ partial class _20261226170859_AddPlaylistCollaborators
                 b.HasIndex("ReplyToMessageId");
 
                 b.HasIndex("ConversationId", "CreatedAtUtc");
+
+                b.HasIndex("SenderUserId", "Id");
 
                 b.HasIndex("ShareId", "VisibleToUserId");
 
@@ -1869,39 +1877,6 @@ partial class _20261226170859_AddPlaylistCollaborators
                 b.ToTable("Playlists");
             });
 
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.PlaylistCollaborator", b =>
-            {
-                var id = b.Property<int>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
-
-                b.Property<DateTime>("AddedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("InvitedByUserId")
-                    .HasColumnType("uuid");
-
-                b.Property<int>("PlaylistId")
-                    .HasColumnType("integer");
-
-                b.Property<int>("Role")
-                    .HasColumnType("integer");
-
-                b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
-
-                b.HasKey("Id");
-
-                b.HasIndex("UserId");
-
-                b.HasIndex("PlaylistId", "UserId")
-                    .IsUnique();
-
-                b.ToTable("PlaylistCollaborators");
-            });
-
         modelBuilder.Entity("MusicHoarder.Api.Persistence.PlaylistEntry", b =>
             {
                 var id = b.Property<int>("Id")
@@ -1912,9 +1887,6 @@ partial class _20261226170859_AddPlaylistCollaborators
 
                 b.Property<DateTime>("AddedAtUtc")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid?>("AddedByUserId")
-                    .HasColumnType("uuid");
 
                 b.Property<int>("PlaylistId")
                     .HasColumnType("integer");
@@ -1994,6 +1966,9 @@ partial class _20261226170859_AddPlaylistCollaborators
 
                 b.Property<bool?>("EnableTrackerProvider")
                     .HasColumnType("boolean");
+
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
 
                 b.Property<bool?>("LyricsAutoSyncEnabled")
                     .HasColumnType("boolean");
@@ -2400,6 +2375,9 @@ partial class _20261226170859_AddPlaylistCollaborators
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("LibraryPathTemplate")
+                    .HasColumnType("text");
+
                 b.Property<string>("LikeLastSyncedTarget")
                     .HasColumnType("text");
 
@@ -2602,6 +2580,15 @@ partial class _20261226170859_AddPlaylistCollaborators
                     .HasColumnType("text");
 
                 b.Property<string>("ReleaseTypes")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RenamedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RenamedFromPath")
+                    .HasColumnType("text");
+
+                b.Property<string>("RenamedToPath")
                     .HasColumnType("text");
 
                 b.Property<double?>("ReplayGainAlbumGain")
@@ -2922,6 +2909,9 @@ partial class _20261226170859_AddPlaylistCollaborators
                     .HasColumnType("character varying(32)");
 
                 b.HasKey("Id");
+
+                b.HasIndex("FilePath")
+                    .HasFilter("\"FilePath\" IS NOT NULL");
 
                 b.HasIndex("SongId")
                     .IsUnique();
@@ -3926,6 +3916,9 @@ partial class _20261226170859_AddPlaylistCollaborators
                 b.HasIndex("DownloadedSourceId")
                     .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
 
+                b.HasIndex("DownloadedVideoFilePath")
+                    .HasFilter("\"DownloadedVideoFilePath\" IS NOT NULL");
+
                 b.HasIndex("SpotifyTrackId")
                     .HasFilter("\"SpotifyTrackId\" IS NOT NULL");
 
@@ -3956,6 +3949,9 @@ partial class _20261226170859_AddPlaylistCollaborators
                     .HasFilter("\"YouTubeVideoId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Status", "Origin");
+
+                b.HasIndex(new[] { "OwnerUserId", "WishlistSourceId", "SpotifyAddedAtUtc", "Id" }, "IX_WishlistItems_Owner_Source_SpotifyAddedAt_Id")
+                    .HasFilter("\"WishlistSourceId\" IS NOT NULL");
 
                 b.ToTable("WishlistItems");
             });
@@ -4280,17 +4276,6 @@ partial class _20261226170859_AddPlaylistCollaborators
                 b.Navigation("WishlistSource");
             });
 
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.PlaylistCollaborator", b =>
-            {
-                b.HasOne("MusicHoarder.Api.Persistence.Playlist", "Playlist")
-                    .WithMany("Collaborators")
-                    .HasForeignKey("PlaylistId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.Navigation("Playlist");
-            });
-
         modelBuilder.Entity("MusicHoarder.Api.Persistence.PlaylistEntry", b =>
             {
                 b.HasOne("MusicHoarder.Api.Persistence.Playlist", "Playlist")
@@ -4536,8 +4521,6 @@ partial class _20261226170859_AddPlaylistCollaborators
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.Playlist", b =>
             {
-                b.Navigation("Collaborators");
-
                 b.Navigation("Entries");
             });
 
