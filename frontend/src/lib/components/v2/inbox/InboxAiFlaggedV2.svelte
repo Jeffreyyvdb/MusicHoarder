@@ -29,6 +29,7 @@
   import { issueLabel } from '#lib/quality-ui.ts';
   import { formatDate } from '#lib/formatters.ts';
   import { coverUrlForSongId } from './song-cover';
+  import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -45,6 +46,8 @@
   import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
+  import InboxVirtualList from './InboxVirtualList.svelte';
+  import { inboxRowHeight } from './virtual-window';
   import { createInboxQueueLoader } from './inbox-queue-loader.svelte';
   import { qualityRowToPlayerSong } from './inbox-preview';
   import { QueueSelection } from './queue-selection.svelte';
@@ -62,6 +65,20 @@
   let offenders = $state<QualitySongRow[]>([]);
   let configured = $state(true);
   let queueContainer = $state<HTMLElement | null>(null);
+  let listScroller = $state<HTMLElement | null>(null);
+  let virtualList = $state<{
+    scrollToKey: (
+      key: string | number,
+      opts?: { align?: 'nearest' | 'start' | 'center' }
+    ) => boolean;
+  } | null>(null);
+  let typeScale = $state(dynamicTypeScale());
+  $effect(() => {
+    const onChange = () => (typeScale = dynamicTypeScale());
+    window.addEventListener(DYNAMIC_TYPE_CHANGE, onChange);
+    return () => window.removeEventListener(DYNAMIC_TYPE_CHANGE, onChange);
+  });
+  const rowH = $derived(inboxRowHeight(compact, typeScale));
   const queueFocus = new QueueFocus({
     container: () => queueContainer,
     items: () => offenderIds
@@ -105,6 +122,19 @@
     ready: () => !loader.loading
   });
   const selected = $derived(offenders.find((o) => o.songId === selection.selectedId) ?? null);
+
+  // Keep the selected row mounted and scrolled into view for deep links (?song=) and auto-advance.
+  let initialScrolled = false;
+  $effect(() => {
+    const id = selection.selectedId;
+    const list = virtualList;
+    const count = offenders.length;
+    if (id == null || !list || count === 0) return;
+    untrack(() => {
+      list.scrollToKey(id, { align: initialScrolled ? 'nearest' : 'center' });
+      initialScrolled = true;
+    });
+  });
 
   // One status signal: a small coloured dot AND the verdict word — colour never carries it alone.
   function verdictDot(v: QualityVerdict | undefined): string {
@@ -215,6 +245,7 @@
       const next = nextAfterDecision(item.songId, offenderIds);
       offenders = offenders.filter((o) => o.songId !== item.songId);
       selection.select(next);
+      if (next != null) virtualList?.scrollToKey(next);
       publishInboxQueueCount('ai', offenders.length);
       const title = item.title ?? item.fileName;
       toast.success(`Dismissed AI flag for “${title}”`, {
@@ -237,6 +268,7 @@
       await loader.load();
       publishInboxQueueCount('ai', offenders.length);
       selection.select(item.songId);
+      virtualList?.scrollToKey(item.songId);
       toast.success(`Restored AI flag for “${title}”`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Undo failed');
@@ -272,24 +304,44 @@
 {/snippet}
 
 {#snippet queueList(openRow: (event: MouseEvent, id: number) => void)}
-  {#each offenders as o (o.songId)}
-    <InboxQueueRow
-      href={selection.href(o.songId)}
-      onclick={(e) => openRow(e, o.songId)}
-      selected={selection.selectedId === o.songId}
-      {compact}
-      cover={{
-        artist: o.artist ?? 'Unknown',
-        title: o.title ?? o.fileName,
-        url: coverUrlForSongId(o.songId)
-      }}
-      title={o.title ?? o.fileName}
-    >
-      {#snippet detail()}
-        {@render verdictLine(o, o.artist ?? '—')}
-      {/snippet}
-    </InboxQueueRow>
-  {/each}
+  <InboxVirtualList
+    bind:this={virtualList}
+    items={offenders}
+    getKey={(o) => o.songId}
+    itemHeight={rowH}
+    scrollEl={listScroller}
+    listLabel="Flagged tracks"
+  >
+    {#snippet row(o, index, top, height)}
+      <div
+        role="listitem"
+        aria-setsize={offenders.length}
+        aria-posinset={index + 1}
+        style="top: {top}px; height: {height}px;"
+        class="absolute inset-x-0 md:pb-0.5"
+      >
+        <InboxQueueRow
+          href={selection.href(o.songId)}
+          onclick={(e) => openRow(e, o.songId)}
+          selected={selection.selectedId === o.songId}
+          {compact}
+          eager
+          virtual
+          lastInGroup={index === offenders.length - 1}
+          cover={{
+            artist: o.artist ?? 'Unknown',
+            title: o.title ?? o.fileName,
+            url: coverUrlForSongId(o.songId)
+          }}
+          title={o.title ?? o.fileName}
+        >
+          {#snippet detail()}
+            {@render verdictLine(o, o.artist ?? '—')}
+          {/snippet}
+        </InboxQueueRow>
+      </div>
+    {/snippet}
+  </InboxVirtualList>
 {/snippet}
 
 {#snippet refreshItem()}
@@ -371,6 +423,7 @@
 
 <InboxQueueShell
   bind:queueContainer
+  bind:listScroller
   {compact}
   loading={loader.loading}
   hasSelection={selected != null}
