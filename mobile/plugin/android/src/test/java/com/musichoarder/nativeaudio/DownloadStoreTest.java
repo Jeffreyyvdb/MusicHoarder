@@ -100,12 +100,17 @@ public class DownloadStoreTest {
 
         // Take song without flushing (threshold is 25, so manifest.json still says WAITING).
         File tmp = writeTempBytes("s1-unflushed.part", new byte[] { 10, 20, 30, 40 });
+        long downloadedAt = System.currentTimeMillis() + 60_000L;
+        assertTrue(tmp.setLastModified(downloadedAt));
         store.take(tmp, 1, s1.url);
         assertTrue(store.isDirty());
+        long persistedTimestamp = store.audioFile(s1).lastModified();
+        assertEquals(persistedTimestamp, store.manifest().song(1).lastUsedAt);
 
         DownloadStore recovered = new DownloadStore(parent, OWNER);
         assertEquals(DownloadManifest.State.READY, recovered.manifest().song(1).state);
         assertEquals(4L, recovered.manifest().song(1).bytes);
+        assertEquals(persistedTimestamp, recovered.manifest().song(1).lastUsedAt);
         assertEquals(4L, recovered.readyBytes());
         assertNotNull(recovered.localAudio(s1.url));
     }

@@ -139,10 +139,13 @@ public final class DownloadStore {
                 manifest.lost(song: song.id)
                 reconciled = true
             } else if song.state == .waiting && exists(file),
-                      let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                      let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
                       values.isRegularFile == true,
                       let size = values.fileSize, size > 0 {
-                manifest.arrived(song: song.id, from: song.address, bytes: Int64(size))
+                manifest.arrived(
+                    song: song.id, from: song.address, bytes: Int64(size),
+                    now: Self.modificationTimeMs(values)
+                )
                 reconciled = true
             }
         }
@@ -308,18 +311,24 @@ public final class DownloadStore {
     }
 
     /// Take the file a transfer left at `temporary`. Throws when the disk refuses it.
-    public func take(_ temporary: URL, song id: Int, from url: String, now: Int64 = DownloadManifest.nowMs()) throws {
+    public func take(_ temporary: URL, song id: Int, from url: String) throws {
         guard let song = manifest.songs[id], song.address == url else { return }
         let previousBytes = song.state == .ready ? song.bytes : 0
         let file = audioFile(song)
         try move(temporary, to: file)
-        let size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
-        manifest.arrived(song: id, from: url, bytes: size, now: now)
+        let values = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = Int64(values.fileSize ?? 0)
+        manifest.arrived(song: id, from: url, bytes: size, now: Self.modificationTimeMs(values))
         readyBytes += size - previousBytes
         if readyAudioByURL[song.url] == nil {
             readyAudioByURL[song.url] = file
         }
         try markDirty()
+    }
+
+    // The file survives a crash before the batched manifest write, so both paths can recover its timestamp.
+    private static func modificationTimeMs(_ values: URLResourceValues) -> Int64 {
+        Int64((values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000)
     }
 
     public func takeArt(_ temporary: URL, cover: String) throws {

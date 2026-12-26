@@ -160,7 +160,7 @@ final class DownloadStore {
                 manifest.lost(song.id);
                 reconciled = true;
             } else if (song.state == DownloadManifest.State.WAITING && file.isFile() && file.length() > 0L) {
-                manifest.arrived(song.id, song.address(), file.length());
+                manifest.arrived(song.id, song.address(), file.length(), file.lastModified());
                 reconciled = true;
             }
         }
@@ -311,10 +311,6 @@ final class DownloadStore {
 
     /** Take the file a transfer left at {@code temporary}. Throws when the disk refuses it. */
     void take(File temporary, int songId, String url) throws IOException {
-        take(temporary, songId, url, System.currentTimeMillis());
-    }
-
-    void take(File temporary, int songId, String url, long nowMs) throws IOException {
         DownloadManifest.Song song = manifest.song(songId);
         if (song == null || !song.address().equals(url)) {
             temporary.delete();
@@ -324,7 +320,8 @@ final class DownloadStore {
         File destination = audioFile(song);
         move(temporary, destination);
         long size = destination.length();
-        manifest.arrived(songId, url, size, nowMs);
+        // Use the timestamp crash recovery can read even before the manifest is flushed.
+        manifest.arrived(songId, url, size, destination.lastModified());
         readyBytes += size - previousBytes;
         if (!readyAudioByUrl.containsKey(song.url)) {
             readyAudioByUrl.put(song.url, destination);
