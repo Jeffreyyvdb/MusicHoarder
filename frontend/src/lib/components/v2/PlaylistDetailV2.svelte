@@ -8,7 +8,6 @@
   import {
     ArrowDownToLine,
     ArrowUpDown,
-    Check,
     ExternalLink,
     FileSpreadsheet,
     FileText,
@@ -34,6 +33,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
+  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
   import AddTracksSheet from '#lib/components/v2/AddTracksSheet.svelte';
   import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
@@ -744,18 +744,7 @@
             : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
         )}
       >
-        <span
-          class={cn(
-            'grid size-4 place-items-center rounded-[4px] border transition-colors',
-            isChecked
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-          )}
-        >
-          {#if isChecked}
-            <Check class="size-3 stroke-[3]" aria-hidden="true" />
-          {/if}
-        </span>
+        <SelectionCheckbox checked={isChecked} />
       </button>
     {/if}
     <button
@@ -772,19 +761,7 @@
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
     >
       {#if compact && selecting}
-        <span
-          aria-hidden="true"
-          class={cn(
-            'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
-            isChecked
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-muted-foreground/50 bg-transparent'
-          )}
-        >
-          {#if isChecked}
-            <Check class="size-3 stroke-[3]" />
-          {/if}
-        </span>
+        <SelectionCheckbox variant="circular" checked={isChecked} />
       {/if}
       <TrackRowCover
         artist={artistOf(song)}

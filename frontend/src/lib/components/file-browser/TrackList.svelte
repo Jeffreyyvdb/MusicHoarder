@@ -1,13 +1,14 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import { untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Check, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
   import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
   import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
@@ -332,20 +333,10 @@
               sorted.length === 0 && 'opacity-40'
             )}
           >
-            <span
-              class={cn(
-                'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                selection.allSelected || selection.count > 0
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-              )}
-            >
-              {#if selection.allSelected}
-                <Check class="size-3 stroke-[3]" aria-hidden="true" />
-              {:else if selection.count > 0}
-                <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
-              {/if}
-            </span>
+            <SelectionCheckbox
+              checked={selection.allSelected}
+              indeterminate={!selection.allSelected && selection.count > 0}
+            />
           </button>
         {/if}
         <span class="text-nav-xs text-right font-medium">#</span>
@@ -468,19 +459,7 @@
                 class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
                 {#if selecting}
-                  <span
-                    aria-hidden="true"
-                    class={cn(
-                      'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 bg-transparent'
-                    )}
-                  >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" />
-                    {/if}
-                  </span>
+                  <SelectionCheckbox variant="circular" checked={isChecked} />
                 {/if}
                 <TrackRowCover
                   eager
@@ -539,18 +518,7 @@
                       : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
                   )}
                 >
-                  <span
-                    class={cn(
-                      'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-                    )}
-                  >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" aria-hidden="true" />
-                    {/if}
-                  </span>
+                  <SelectionCheckbox checked={isChecked} />
                 </button>
               {/if}
               <!-- # / play -->
