@@ -745,8 +745,6 @@ public class LibraryBuilderServiceTests
         Assert.False(fileSystem.Directory.Exists("/dest/Artist A; Artist B/2026 - Album"));
     }
 
-    // --- Destination-write history capture (LibraryWriteEvent) ---
-
     [Fact]
     public async Task ProcessNextBatchAsync_RecordsWriteEvent_DiffedAgainstOriginal_OnFirstBuild()
     {
@@ -1217,8 +1215,6 @@ public class LibraryBuilderServiceTests
         }
     }
 
-    // --- Deterministic album folder from elected identity (build hot-loop / split fix) ---
-
     [Fact]
     public async Task ProcessNextBatchAsync_ConsolidatesYearDriftedAlbum_IntoOneFolder_AndStaysDone()
     {
@@ -1258,8 +1254,6 @@ public class LibraryBuilderServiceTests
         var reloaded = await db.Songs.OrderBy(s => s.Id).ToListAsync();
         Assert.All(reloaded, s => Assert.Null(s.PreviousDestinationPath));
     }
-
-    // --- Post-selection race: a candidate flips to non-Matched before build (#330) ---
 
     [Fact]
     public async Task ProcessNextBatchAsync_TwoCopiesResolveToSameDestinationPath_RetiresLoserInSameSweep()

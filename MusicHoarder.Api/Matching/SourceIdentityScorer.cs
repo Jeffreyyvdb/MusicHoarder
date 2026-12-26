@@ -8,8 +8,8 @@ namespace MusicHoarder.Api.Matching;
 /// so the embedded-tag-vs-path-guess decision can't drift between them.
 /// <para>
 /// <b>Embedded tags</b> are treated as the file declaring its own identity: a disagreement emits the
-/// blocking <c>artist_mismatch</c>/<c>title_mismatch</c>/<c>artist_unknown</c> warnings (unchanged
-/// behaviour). <b>Path-derived</b> artist/title are only a guess — a disagreement must not block. Those
+/// blocking <c>artist_mismatch</c>/<c>title_mismatch</c>/<c>artist_unknown</c> warnings.
+/// <b>Path-derived</b> artist/title are only a guess — a disagreement must not block. Those
 /// candidates are instead corroborated by token-presence against the cleaned filename free-text
 /// (<see cref="SongSearchText.Resolved.RawSearchText"/>) and flagged
 /// <see cref="MatchWarnings.IdentityUnverified"/> (non-blocking) so the
@@ -35,7 +35,6 @@ public static class SourceIdentityScorer
         return ScoreTagged(source.Artist, source.Title, candidateArtist, candidateTitle, fuzzyThreshold, warnings);
     }
 
-    // Embedded-tag path: identical to the long-standing per-provider logic.
     private static double ScoreTagged(
         string? sourceArtist,
         string? sourceTitle,

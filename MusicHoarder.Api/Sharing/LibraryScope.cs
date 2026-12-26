@@ -67,7 +67,6 @@ public interface ILibraryScope
     IQueryable<SongMetadata> SongsFor(MusicHoarderDbContext db, LibrarySlice slice);
 }
 
-/// <summary>Minimal projection for stream/cover point lookups — avoids reading 100+ columns.</summary>
 /// <summary>
 /// What serving a song's media needs: its files, and the columns its cover URL version is made
 /// from (<see cref="Artwork.CoverVersionStamp"/>). Only the cover endpoint's lookups fill the latter.

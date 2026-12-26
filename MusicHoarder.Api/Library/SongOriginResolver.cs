@@ -182,8 +182,7 @@ public static class SongOriginResolver
 
     /// <summary>
     /// Whether <paramref name="source"/> is a pipeline collection rather than an individual track the
-    /// owner chose. <c>SongOriginTests.IsFetchedForCollection_DecidesEveryOriginSource</c> pins every
-    /// <see cref="SongOriginSource"/> value so adding a new origin forces a decision here.
+    /// owner chose. An undecided value throws, so a new origin needs a decision here.
     /// </summary>
     public static bool IsFetchedForCollection(SongOriginSource source) => source switch
     {

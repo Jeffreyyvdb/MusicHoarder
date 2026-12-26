@@ -20,7 +20,7 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task One_admin_never_sees_another_admins_library()
     {
-        // L4. If the self slice is ever "optimized" into IgnoreQueryFilters() with a hand-written
+        // If the self slice is ever "optimized" into IgnoreQueryFilters() with a hand-written
         // predicate, this is the test that catches it.
         var options = NewDb();
         await Seed(options,
@@ -46,7 +46,7 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task Grants_never_cross_grantors_on_an_identical_album_title()
     {
-        // L3. Two accounts each own "Daft Punk / Discovery"; a grant from one must not surface the
+        // Two accounts each own "Daft Punk / Discovery"; a grant from one must not surface the
         // other's copy.
         var options = NewDb();
         await Seed(options,
@@ -77,7 +77,7 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task Grantor_without_a_display_name_never_falls_back_to_their_email()
     {
-        // L8. Falling back to Email would publish the grantor's address to every grantee.
+        // Falling back to Email would publish the grantor's address to every grantee.
         var options = NewDb();
         await SeedUser(options, TestUsers.OwnerId, "private@example.com", displayName: null);
         await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
@@ -93,7 +93,7 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task A_revoked_grant_disappears_on_the_next_request()
     {
-        // L9. Grants must be re-read per request. A cached scope — or a grant predicate baked into
+        // Grants must be re-read per request. A cached scope — or a grant predicate baked into
         // the compiled EF model — would keep serving a revoked album with no symptom.
         var options = NewDb();
         await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
@@ -146,7 +146,6 @@ public class LibraryScopeResolverTests
     [Fact]
     public async Task ResolveSong_refuses_a_song_that_was_never_granted()
     {
-        // L2.
         var options = NewDb();
         await Seed(options,
             Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "granted"),

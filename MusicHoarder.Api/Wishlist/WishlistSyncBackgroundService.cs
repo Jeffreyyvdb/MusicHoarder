@@ -17,7 +17,6 @@ namespace MusicHoarder.Api.Wishlist;
 /// of every auto-synced source (playlists included, paged to completion) to reconcile playlist edits and any
 /// older likes the shallow window missed. New tracks are appended as Pending items; when any were added and
 /// auto-download is enabled it kicks the download worker directly so it doesn't wait out its idle poll.
-/// Mirrors the structure of <see cref="SpotifyLibraryMatchBackgroundService"/>.
 /// <para>
 /// A full sweep also syncs the public sources (Deezer, YouTube, archived Spotify playlists) of every
 /// other account whose requests are fetched (<see cref="DownloadOwners"/>), and every source an

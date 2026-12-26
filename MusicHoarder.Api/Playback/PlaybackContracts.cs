@@ -1,12 +1,12 @@
 namespace MusicHoarder.Api.Playback;
 
-// The playback-sync wire contract, shared by the web client and the Android client. Every
-// property name here is a JSON field name both of them read (camelCase via the web serializer
-// defaults), so a rename is a breaking change for two codebases, and for Android builds already in
-// the field. Only song ids and display hints travel: never a stream URL, share token or path.
+// The playback-sync wire contract, read by the web client (also inside the app shell). Every
+// property name here is a JSON field name it reads (camelCase via the web serializer
+// defaults), so a rename is a breaking change for tabs from older builds. Only song ids and
+// display hints travel: never a stream URL, share token or path.
 
-/// <summary>One player instance of the caller's account: a browser tab, or an Android install.</summary>
-/// <param name="InstallId">One per browser profile (web) or install (Android), so another tab of the same browser can be labelled "Another tab".</param>
+/// <summary>One player instance of the caller's account: a browser tab (the app shell's web view is one too).</summary>
+/// <param name="InstallId">One per browser profile, so another tab of the same browser can be labelled "Another tab".</param>
 /// <param name="Kind"><c>computer</c>, <c>phone</c>, <c>tablet</c> or <c>unknown</c>: drives the icon only.</param>
 /// <param name="Client"><c>web</c> or <c>android</c>.</param>
 /// <param name="Online">There to be picked, so a <c>transfer</c> can reach it: an open stream (or one that closed seconds ago, as a routine reconnect does), and heard from — a report, a connect or a stream write — within the reachability window. For the active device this is not <see cref="PlaybackSessionDto.Live"/>: a holder that reconnected with nothing to report is online while its session stays remembered until it reports.</param>

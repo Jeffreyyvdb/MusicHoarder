@@ -317,7 +317,6 @@ public class FingerprintBackgroundService(
         return batch.Count;
     }
 
-    /// <summary>Idle delay that returns false if the app is shutting down.</summary>
     /// <summary>
     /// The download staging root as a <see cref="SongMetadata.SourcePath"/> prefix (forward
     /// slashes, trailing separator so "…/downloads-other" never matches), or null when unset.

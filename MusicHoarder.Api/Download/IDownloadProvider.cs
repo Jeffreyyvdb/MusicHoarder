@@ -78,13 +78,12 @@ public record DownloadResult(
 }
 
 /// <summary>
-/// Pluggable acquisition backend. yt-dlp is the first implementation; slskd / torrents / spotiflac
-/// can drop in later behind the same interface, resolved by <see cref="Name"/> from
-/// <c>MusicEnricher:DownloadProvider</c>.
+/// An acquisition backend (yt-dlp, slskd, spotiflac), matched by <see cref="Name"/> against the
+/// <c>MusicEnricher:DownloadProviders</c> chain.
 /// </summary>
 public interface IDownloadProvider
 {
-    /// <summary>Stable identifier matched against <c>MusicEnricher:DownloadProvider</c>, e.g. "yt-dlp".</summary>
+    /// <summary>Stable identifier matched against <c>MusicEnricher:DownloadProviders</c>, e.g. "yt-dlp".</summary>
     string Name { get; }
 
     Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct);

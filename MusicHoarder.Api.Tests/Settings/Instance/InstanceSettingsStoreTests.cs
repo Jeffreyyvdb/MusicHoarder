@@ -351,8 +351,6 @@ public class InstanceSettingsStoreTests
         Assert.Contains("last configuration source", ex.Message);
     }
 
-    // ── Review regression tests (Findings 1, 2, 4) ──────────────────────────
-
     [Fact]
     public async Task Bare_api_install_with_only_transcription_key_keeps_openai_and_whisper1()
     {

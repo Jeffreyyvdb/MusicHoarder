@@ -458,8 +458,7 @@ public sealed class ChatService(
 
         if (songId is { } id)
         {
-            // The query filter scopes songs to the caller, so this is also the ownership check: you
-            // can send what is in your own library, and nobody else's.
+            // You can send what is in your own library, and nobody else's.
             var owned = await db.Songs.IgnoreQueryFilters().AsNoTracking()
                 .AnyAsync(s => s.Id == id && s.OwnerUserId == me.Id && s.DeletedAtUtc == null, ct);
             if (!owned) return ChatError.NotFound("Song");

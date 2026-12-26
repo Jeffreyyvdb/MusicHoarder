@@ -5,7 +5,7 @@ namespace MusicHoarder.Api.Playback;
 /// <summary>
 /// The pure rules of playback sync: the queue cap, the stale-playing rule, position extrapolation
 /// and the limits on what a device may send. No state and no clock of their own, so each one is
-/// tested case by case, and the web and Android clients port the queue trim from here.
+/// tested case by case, and the web client ports the queue trim from here.
 /// </summary>
 public static partial class PlaybackRules
 {
