@@ -146,7 +146,6 @@ export interface PlaylistImportMatchedTrack {
 export interface PlaylistImportUnmatchedEntry {
   sourceIndex: number;
   displayText: string;
-  rawLocation: string;
 }
 
 /** `matched` and `unmatched` hold the first rows only; the counts cover the whole file. */

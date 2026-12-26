@@ -566,9 +566,6 @@ export interface AlbumTimelineApiEvent {
   /** Rollup counts: e.g. tracks matched / total tracks in the album. */
   matchedCount?: number | null;
   totalCount?: number | null;
-  /** Rollup span — first/last underlying per-track timestamp. */
-  firstAtUtc?: string | null;
-  lastAtUtc?: string | null;
 }
 
 export interface AlbumTimelineResponse {
@@ -626,7 +623,6 @@ export interface ProvenanceFill {
   /** The album completion was filling in (can differ from the album the tracks ended up under). */
   album?: string | null;
   artist?: string | null;
-  queuedAtUtc?: string | null;
   seeds: ProvenanceSeed[];
   /** Every seed found; `seeds` holds the first few. */
   seedCount: number;
@@ -671,7 +667,6 @@ export interface AlbumQualityGradeView {
   ownedTrackCount?: number;
   canonicalTrackCount?: number;
   gradedAtUtc?: string;
-  historyCount?: number;
 }
 
 /** One graded album row for the album-quality workbench. */
@@ -697,7 +692,6 @@ export interface AlbumQualityOverview {
   gradeableTotal: number;
   coverage: number;
   library: QualityRollupView;
-  wrongCount: number;
   outdatedCount: number;
   worstOffenders: AlbumQualityRow[];
 }
@@ -766,7 +760,6 @@ export interface ExplicitVersionSearch {
     | 'needsLosslessProvider'
     | 'kept';
   detail?: string | null;
-  triedAtUtc?: string | null;
 }
 
 export interface CleanEditItem {
@@ -783,7 +776,6 @@ export interface CleanEditItem {
   /** Absent when automatic replacement is switched off and no search or keep state applies. */
   explicitVersion?: ExplicitVersionSearch | null;
   kept?: boolean;
-  keptAtUtc?: string | null;
   canRetry?: boolean;
   extension?: string | null;
 }
@@ -805,7 +797,6 @@ export interface CleanEditList {
 export interface SetCleanEditKeptResponse {
   songId: number;
   kept: boolean;
-  keptAtUtc?: string | null;
   explicitVersion?: ExplicitVersionSearch | null;
   canRetry: boolean;
 }
@@ -827,7 +818,6 @@ export interface CleanEditProgress {
   current?: string | null;
   stoppedReason?: string | null;
   startedAtUtc?: string | null;
-  completedAtUtc?: string | null;
 }
 
 export async function fetchCleanEdits(
@@ -1270,7 +1260,6 @@ export interface ResetEnrichmentResponse {
   fileName: string;
   enrichmentStatus: number;
   libraryBuildStatus: number;
-  restoredOriginalMetadata: boolean;
   message: string;
 }
 
@@ -1289,7 +1278,6 @@ export async function resetSongEnrichment(
 export interface ResetEnrichmentBatchResponse {
   resetCount: number;
   target: string;
-  restoredOriginalMetadata: boolean;
   message: string;
 }
 
@@ -1308,7 +1296,6 @@ export interface StuckCounts {
   quarantined: number;
   failedEnrichment: number;
   needsReview: number;
-  staleRunning: number;
   total: number;
 }
 
@@ -1406,7 +1393,6 @@ export interface TrackLyricsResponse {
    * shows it in place of `transcribedSynced`.
    */
   lineTimedSynced?: string | null;
-  transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
   transcriptionModel?: string | null;
   preferredLyricsSource?: string | null;
@@ -1420,8 +1406,6 @@ export interface TrackLyricsResponse {
   lyricsSyncIssue?: string | null;
   /** The constant shift the AI probe measured and applied, in ms. Non-null means the timing is AI-derived. */
   lyricsSyncOffsetMs?: number | null;
-  lyricsSyncConfidence?: number | null;
-  lyricsSyncCheckedAtUtc?: string | null;
   romanizedSynced?: string | null;
   romanizedPlain?: string | null;
   translatedSynced?: string | null;
@@ -1523,8 +1507,6 @@ export interface RecheckLyricsResponse {
   lyricsStatus: string;
   hasSyncedLyrics: boolean;
   hasPlainLyrics: boolean;
-  lyricsLastAttemptedAtUtc?: string | null;
-  lyricsNextRecheckAfterUtc?: string | null;
 }
 
 /**
@@ -1547,8 +1529,6 @@ export interface VerifyLyricsTimingResponse {
   lyricsSyncStatus: LyricsSyncStatus;
   lyricsSyncIssue?: string | null;
   lyricsSyncOffsetMs?: number | null;
-  lyricsSyncConfidence?: number | null;
-  lyricsSyncCheckedAtUtc?: string | null;
   lyricsProvenance?: LyricsProvenance | null;
   /** True when the check rewrote every timestamp — the caller must reload the lyrics text. */
   repaired: boolean;
@@ -1593,18 +1573,12 @@ export interface TranscribeLyricsResponse {
   /** The official lines with only the heard ones timed; null unless the line timer retimed the song. */
   lineTimedSynced?: string | null;
   plain?: string | null;
-  transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
   model?: string | null;
-  hasExistingLyrics?: boolean | null;
   /** True when this run re-timed the song's official lyrics rather than inventing its own words. */
   resynced?: boolean | null;
   /** The server's (possibly just-updated) display default — "Lrclib" or "Transcribed". */
   preferredLyricsSource?: string | null;
-  /** True when the re-sync was auto-promoted to the display/file default. */
-  promoted?: boolean | null;
-  /** True when the built destination file was queued for a re-tag with the new lyrics. */
-  retagQueued?: boolean | null;
   /** True when the fresh transcription made an existing pronunciation/translation stale. */
   lyricsTranslationStale?: boolean | null;
 }
@@ -1761,8 +1735,6 @@ export interface SongVideoCandidates {
   /** How many leading candidates the client should measure via {@link probeSongVideoCandidate}. */
   probeLimit: number;
   candidates: SongVideoCandidate[];
-  /** When this list was searched (ISO). */
-  searchedAtUtc: string;
   /** Served from the list the server remembers for the song, not searched just now. */
   remembered: boolean;
 }
@@ -1787,8 +1759,6 @@ export interface StoredVideoAuditRow {
   artist: string | null;
   title: string | null;
   motion: VideoMotion;
-  /** Mean luma change between sampled frames; null when the file could not be measured. */
-  medianFrameDelta: number | null;
   fileBytes: number;
   durationSeconds: number | null;
   youTubeVideoId: string | null;
@@ -2204,7 +2174,6 @@ export async function reportSongPlayed(
 
 export interface ManualReviewRequest {
   decision: 'approve' | 'reject';
-  rejectReason?: string;
   artist?: string;
   albumArtist?: string;
   album?: string;
@@ -2361,7 +2330,6 @@ export async function uploadAlbumCover(
 export interface BulkApproveResponse {
   minConfidence: number;
   approvedCount: number;
-  approvedIds: number[];
   skippedCount: number;
   skippedIds: number[];
 }
@@ -2655,7 +2623,6 @@ export interface WishlistItem {
   spotifyAddedAtUtc?: string | null;
   status: WishlistItemStatus;
   downloadProvider?: string | null;
-  downloadedFilePath?: string | null;
   downloadedSongId?: number | null;
   attemptCount: number;
   lastError?: string | null;
@@ -3232,8 +3199,6 @@ export interface SyncOutboxCounts {
 
 export interface SyncStatus {
   mode: SyncMode;
-  receiveConfigured: boolean;
-  pushConfigured: boolean;
   outbox: SyncOutboxCounts;
 }
 
@@ -3264,7 +3229,6 @@ export interface SoulseekUpgradeRequest {
 
 export interface SoulseekUpgradeResult {
   queued: number;
-  skippedActive: number;
 }
 
 /** Per-track sync state surfaced on the enrichment detail (Push deployments only). */
@@ -3272,7 +3236,6 @@ export interface TrackSyncView {
   status: 'Pending' | 'Uploading' | 'Synced' | 'SkippedRemoteBetter' | 'Failed';
   attempts: number;
   lastError?: string | null;
-  remoteQualityScore?: number | null;
   updatedAtUtc: string;
 }
 
@@ -3281,7 +3244,6 @@ export interface SongUpgradeView {
   id: number;
   status: SoulseekUpgradeStatus;
   active: boolean;
-  candidateInfoJson?: string | null;
   error?: string | null;
   updatedAtUtc: string;
 }
@@ -3542,7 +3504,6 @@ export async function signInAsDemo(): Promise<void> {
 export interface PasskeyView {
   id: string;
   displayName: string;
-  aaGuid: string;
   createdAtUtc: string;
   lastUsedAtUtc: string | null;
 }
@@ -3733,7 +3694,6 @@ export interface YouTubeCookieStatus {
   uploadedAtUtc: string | null;
   refreshedAtUtc: string | null;
   fileModifiedAtUtc: string | null;
-  cookieCount: number;
   /** The earliest expiry among the sign-in cookies; null when they all last only for the session. */
   signInExpiresAtUtc: string | null;
   hasSignIn: boolean;
@@ -3808,7 +3768,6 @@ export interface DuplicateMember {
   /** The first characters of the file's fingerprint; null when it was never fingerprinted. */
   fingerprintStart?: string | null;
   isDuplicate: boolean;
-  duplicateOfId?: number | null;
   enrichmentStatus?: string | number | null;
   destinationPath?: string | null;
   /** True when this copy was already built to the destination library. */
@@ -3951,9 +3910,7 @@ export interface ArtistDuplicateReport {
 }
 
 export interface ArtistMergeResult {
-  songsUpdated: number;
   songsRequeued: number;
-  aliasesStored: number;
 }
 
 /** Clusters of artist-name spellings that likely refer to the same artist. */
@@ -4000,7 +3957,6 @@ export interface AlbumSplitGroup {
   albumKey: string;
   memberCount: number;
   membersNeedingCorrection: number;
-  distinctReleaseIds: string[];
   distinctFolders: string[];
   electedIdentity: {
     album?: string | null;
@@ -4116,15 +4072,12 @@ export interface EnrichmentCandidate {
   matchedBy?: string | null;
   matchConfidence?: number | null;
   matchWarnings?: string[] | null;
-  recommendedStatus?: string | null;
 }
 
 export interface ProviderAttempt {
   provider: string;
   status: string;
   attemptedAtUtc: string;
-  retryAfterUtc?: string | null;
-  nextRetryAfterUtc?: string | null;
   error?: string | null;
   /** The term the provider searched (resolved artist/title, or tracker title-only). Null for AcoustID. */
   searchQuery?: string | null;
@@ -4148,7 +4101,6 @@ export interface ChangeLogEntry {
   confidence?: number | null;
   createdAtUtc: string;
   appliedAtUtc?: string | null;
-  revertedAtUtc?: string | null;
   applied: boolean;
   proposed: boolean;
 }
@@ -4239,8 +4191,6 @@ export interface QualityWorstOffender {
 export interface QualityDirectoryRollup {
   directory: string;
   rollup: QualityRollupView;
-  worstVerdict: QualityVerdict;
-  wrongCount: number;
 }
 
 export interface QualityOverview {
@@ -4383,7 +4333,6 @@ export interface SongQualityGradeView {
   durationMs?: number | null;
   gradedAtUtc?: string;
   isOutdated?: boolean;
-  historyCount?: number;
 }
 
 export interface QualityGradeResult {
@@ -4409,8 +4358,6 @@ export async function fetchSongQualityGrade(songId: number): Promise<SongQuality
 
 export interface QualityGradeDismissResponse {
   songId: number;
-  gradeId: number;
-  dismissedAtUtc: string | null;
 }
 
 export async function gradeSong(songId: number): Promise<QualityGradeResult> {
@@ -4474,16 +4421,13 @@ export interface SnapshotSummary {
   triggerLabel?: string | null;
   version?: string | null;
   configHash: string;
-  totalSongs: number;
   matched: number;
   needsReview: number;
   failed: number;
   pending: number;
   duplicates: number;
-  buildDone: number;
   matchRate?: number | null;
   avgMatchConfidence?: number | null;
-  providerMatched?: Record<string, number> | null;
   graded: number;
   avgAiScore?: number | null;
   ai: SnapshotAiBreakdown;
@@ -4506,8 +4450,6 @@ export interface SnapshotSongState {
   status: string;
   confidence?: number | null;
   matchedBy?: string | null;
-  aiScore?: number | null;
-  aiVerdict?: string | null;
 }
 
 export interface SnapshotSongDiff {
@@ -4584,8 +4526,6 @@ export interface HistoryRawChange {
   field: string;
   oldValue?: string | null;
   newValue?: string | null;
-  isAlbumIdentity: boolean;
-  writtenAtUtc: string;
   /** Free text for entries that aren't a field diff — a provider name, an error, a reason. */
   detail?: string | null;
 }
@@ -4843,7 +4783,6 @@ export async function unfollowArtist(id: number): Promise<void> {
 }
 
 export interface ArtistMonitorResult {
-  artistsChecked: number;
   newReleases: number;
   tracksQueued: number;
   idleReason: string | null;

@@ -123,8 +123,6 @@ export interface ApiSong {
   originKind?: SongOriginKind | null;
   /** Which collection asked for it — the wishlist link behind a download. */
   originSource?: SongOriginSource | null;
-  /** Names the specific collection ("Liked Songs", a playlist name, a URL host) when there is one. */
-  originDetail?: string | null;
   /**
    * When the track was saved on Spotify — Spotify's own timestamp, NOT {@link likedAtUtc} (the local
    * heart). Covers any Spotify collection: a playlist you collect contributes the date the track
