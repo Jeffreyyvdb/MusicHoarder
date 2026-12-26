@@ -661,6 +661,9 @@ partial class _20261226223648_AddSubsonicAppTokens
                 b.PrimitiveCollection<List<string>>("OwnerLeftPaths")
                     .HasColumnType("text[]");
 
+                b.Property<DateTime?>("PurgeConfirmedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<DateTime?>("PurgedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -680,6 +683,9 @@ partial class _20261226223648_AddSubsonicAppTokens
                     .HasColumnType("text");
 
                 b.HasKey("Id");
+
+                b.HasIndex("PurgedAtUtc")
+                    .HasFilter("\"PurgedAtUtc\" IS NOT NULL AND \"PurgeConfirmedAtUtc\" IS NULL");
 
                 b.HasIndex("Sha256")
                     .IsUnique();
@@ -2904,6 +2910,9 @@ partial class _20261226223648_AddSubsonicAppTokens
 
                 b.HasKey("Id");
 
+                b.HasIndex("FilePath")
+                    .HasFilter("\"FilePath\" IS NOT NULL");
+
                 b.HasIndex("SongId")
                     .IsUnique();
 
@@ -3906,6 +3915,9 @@ partial class _20261226223648_AddSubsonicAppTokens
 
                 b.HasIndex("DownloadedSourceId")
                     .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
+
+                b.HasIndex("DownloadedVideoFilePath")
+                    .HasFilter("\"DownloadedVideoFilePath\" IS NOT NULL");
 
                 b.HasIndex("SpotifyTrackId")
                     .HasFilter("\"SpotifyTrackId\" IS NOT NULL");

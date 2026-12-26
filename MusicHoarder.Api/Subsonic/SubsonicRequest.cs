@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace MusicHoarder.Api.Subsonic;
 
@@ -6,7 +7,7 @@ namespace MusicHoarder.Api.Subsonic;
 /// Unified parameter bag for Subsonic GET (query string) and POST (form-urlencoded + query string)
 /// requests, preserving multi-value parameters such as repeated <c>id</c> or <c>songIdToAdd</c>.
 /// </summary>
-public sealed class SubsonicRequest
+public sealed partial class SubsonicRequest
 {
     public const string HttpContextItemKey = "__mh_subsonic_request";
 
@@ -18,8 +19,18 @@ public sealed class SubsonicRequest
         string.Equals(Format, "json", StringComparison.OrdinalIgnoreCase)
         || string.Equals(Format, "jsonp", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The JSONP function name, or null (plain JSON) when it is not one. It is written into a script
+    /// response from this origin, so anything but a dotted identifier would let a link run its own code.
+    /// </summary>
     public string? Callback =>
-        string.Equals(Format, "jsonp", StringComparison.OrdinalIgnoreCase) ? Get("callback") : null;
+        string.Equals(Format, "jsonp", StringComparison.OrdinalIgnoreCase)
+        && Get("callback") is { } name && CallbackName().IsMatch(name)
+            ? name
+            : null;
+
+    [GeneratedRegex(@"\A[A-Za-z_$][A-Za-z0-9_$.]{0,63}\z")]
+    private static partial Regex CallbackName();
 
     public static async Task<SubsonicRequest> ParseAsync(HttpRequest httpRequest, CancellationToken ct)
     {

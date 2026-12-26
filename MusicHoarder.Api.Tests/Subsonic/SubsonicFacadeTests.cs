@@ -481,6 +481,26 @@ public sealed class SubsonicFacadeTests : IAsyncLifetime
     // 3. System endpoints
     // -------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData("jQuery123.cb_1", true)]
+    [InlineData("alert(document.domain)//", false)]
+    [InlineData("cb;evil", false)]
+    [InlineData("cb\n", false)]
+    public async Task Jsonp_OnlyWrapsTheResponseInAPlainFunctionName(string callback, bool wrapped)
+    {
+        // Both the success and the error writer echo the callback.
+        var token = await IssueTokenAsync(_owner);
+        foreach (var apiKey in new[] { token, "not-a-token" })
+        {
+            var response = await _client.GetAsync(
+                $"/rest/ping.view?apiKey={Uri.EscapeDataString(apiKey)}&f=jsonp&callback={Uri.EscapeDataString(callback)}");
+            var body = await response.Content.ReadAsStringAsync();
+
+            Assert.Equal(wrapped ? "application/javascript" : "application/json", response.Content.Headers.ContentType?.MediaType);
+            Assert.StartsWith(wrapped ? $"{callback}({{" : "{", body);
+        }
+    }
+
     [Fact]
     public async Task SystemEndpoints_ReturnExpectedPayloads()
     {
