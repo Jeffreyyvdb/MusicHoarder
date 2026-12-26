@@ -294,15 +294,23 @@ describe('what is not a skip', () => {
   });
 
   it('a press on a song that has played out and waits for the next one', async () => {
-    const { playerStore, audio } = await playing([song(1)]);
     const api = await import('#lib/api-client.ts');
-    vi.mocked(api.fetchRadio).mockImplementation(() => new Promise(() => {}));
+    const mediaUrls = await import('#lib/media-urls.ts');
+    const { songsStore } = await import('#lib/stores/songs.svelte.ts');
+    vi.mocked(mediaUrls.toPlayerSong).mockImplementation((row) => song((row as { id: number }).id));
+    (songsStore.songsById as Map<number, unknown>).set(7, { id: 7 });
+    vi.mocked(api.fetchRadio).mockRejectedValue(new TypeError('Load failed'));
+    const { playerStore, audio } = await playing([song(1)]);
+    await settle();
     audio.playFrom(200);
     audio.loopToStart();
+    await settle();
 
+    vi.mocked(api.fetchRadio).mockResolvedValue([7]);
     playerStore.playNext();
     await settle();
 
+    expect(playerStore.currentSong?.id).toBe(7);
     expect(recorded).toEqual([]);
   });
 

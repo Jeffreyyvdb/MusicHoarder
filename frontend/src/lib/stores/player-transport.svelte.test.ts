@@ -460,9 +460,13 @@ describe('repeat mode', () => {
 
     // Out-of-bounds indices are ignored.
     const beforeId = player.currentSong?.id;
-    player.skipToRepeatLoop(-1);
-    player.skipToRepeatLoop(player.repeatLoop.length);
-    expect(player.currentSong?.id).toBe(beforeId);
+    for (const index of [-1, player.repeatLoop.length]) {
+      player.seek(45);
+      player.skipToRepeatLoop(index);
+      await settle();
+      expect(player.currentSong?.id).toBe(beforeId);
+      expect(player.currentTime).toBe(45);
+    }
 
     // Jumping to index 0 plays the first track in the queue and preserves shuffle & queuedBlock.
     const expectedFirstId = player.repeatLoop[0].id;
@@ -477,6 +481,7 @@ describe('repeat mode', () => {
     // Turning shuffle off still restores the original unshuffled order cleanly.
     player.toggleShuffle();
     expect(player.shuffle).toBe(false);
+    expect(player.upNext.map((s) => s.id)).toEqual([99, 2, 3]);
   });
 
   it('restarts a single-track queue via skipToRepeatLoop(0) and ignores calls outside Repeat All', async () => {
@@ -485,13 +490,15 @@ describe('repeat mode', () => {
     await settle();
 
     // Repeat Off: skipToRepeatLoop is a no-op.
+    player.seek(45);
     player.skipToRepeatLoop(0);
     await settle();
     expect(player.currentSong?.id).toBe(1);
+    expect(player.currentTime).toBe(45);
 
     player.cycleRepeat(); // all
     expect(player.repeatLoop.map((s) => s.id)).toEqual([1]);
-    audio.currentTime = 45;
+    player.seek(45);
     player.skipToRepeatLoop(0);
     await settle();
     expect(player.currentSong?.id).toBe(1);

@@ -198,9 +198,9 @@ describe('popularSongs', () => {
       a: { plays: 1, lastPlayed: 0, liked: false },
       b: { plays: 9, lastPlayed: 0, liked: false },
       c: { plays: 1, lastPlayed: 0, liked: true },
-      d: { plays: 0, lastPlayed: 5, liked: false }
+      d: { plays: 1, lastPlayed: 5, liked: false }
     };
-    expect(popularSongs(['a', 'b', 'c', 'd'], (s) => stats[s], 3)).toEqual(['b', 'c', 'a']);
+    expect(popularSongs(['a', 'b', 'c', 'd'], (s) => stats[s], 3)).toEqual(['b', 'c', 'd']);
   });
 });
 

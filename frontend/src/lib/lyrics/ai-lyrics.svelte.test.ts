@@ -298,6 +298,8 @@ describe('syncToSong', () => {
     expect(ai.syncOffsetMs).toBe(350);
     expect(ai.translation).toMatchObject({ romanizedSynced: '[00:01.00] ro', language: 'ja' });
     expect(ai.translationStale).toBe(true);
+    ai.setLyricsView('pronunciation');
+    expect(ai.secondarySynced).toBeUndefined();
   });
 
   it('shows a remembered transcription at once, and drops it when the fresh answer has none', async () => {
@@ -1142,11 +1144,12 @@ describe('viewer document selection', () => {
 
   it('shows the AI version when it is all there is, and a re-timed one reads AI-enhanced', async () => {
     const { ai } = setup({
-      song: makeSong({ hasSyncedLyrics: true, preferredLyricsSource: null })
+      song: makeSong(),
+      api: { fetchTrackLyrics: vi.fn(async () => ({ id: 1, lyricsStatus: 'NotFound' })) }
     });
     ai.syncToSong();
     await ai.enhance(); // stub transcribes with resynced: true
-    // preferred stays lrclib, but with hasLyrics false-ish it would show AI; here lyrics exist so:
+    expect(ai.showAiInViewer).toBe(true);
     expect(ai.aiProvenance).toBe('AiEnhanced');
   });
 
@@ -1167,7 +1170,7 @@ describe('viewer document selection', () => {
     expect(ai.lrclibProvenance).toBe('AiEnhanced');
   });
 
-  it('stacks the secondary document by view, but never a stale one and never inside compare', async () => {
+  it('stacks the secondary document by view, but never inside compare', async () => {
     const { ai } = setup();
     ai.syncToSong();
     await ai.enhance();

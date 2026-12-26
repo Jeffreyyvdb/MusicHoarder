@@ -209,7 +209,8 @@ describe('PlaylistDetailV2 error state', () => {
     expect(body).toContain('role="alert"');
     expect(body).toContain("Couldn't load playlist");
     expect(body).toContain('Retry');
-    expect(body).toContain('disabled');
+    const retry = body.match(/<button\b[^>]*>(?=(?:(?!<\/button>)[\s\S])*Retry)/)?.[0];
+    expect(retry).toContain('aria-busy="true"');
     expect(body).not.toContain('Loading playlist…');
   });
 
@@ -250,7 +251,8 @@ describe('PlaylistDetailV2 error state', () => {
 
     expect(body).toContain('role="alert"');
     expect(body).toContain('Retry');
-    expect(body).toContain('disabled');
+    const retry = body.match(/<button\b[^>]*>(?=(?:(?!<\/button>)[\s\S])*Retry)/)?.[0];
+    expect(retry).toContain('aria-busy="true"');
   });
 });
 

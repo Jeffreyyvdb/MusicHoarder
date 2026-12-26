@@ -107,7 +107,8 @@ describe('CatalogArtistPage recovery actions', () => {
     expect(body).toContain('Could not load releases');
     expect(body).toContain('The catalog is not answering right now.');
     expect(body).toContain('Retry');
-    expect(body).toContain('disabled');
+    const retry = body.match(/<button\b[^>]*>(?=(?:(?!<\/button>)[\s\S])*Retry)/)?.[0];
+    expect(retry).toContain('aria-busy="true"');
   });
 });
 

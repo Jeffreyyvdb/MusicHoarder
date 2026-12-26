@@ -220,6 +220,8 @@ describe('play intents', () => {
 
     playerStore.pause();
     element().dispatch('pause');
+    expect(sync.changed).toHaveBeenCalled();
+    sync.changed.mockClear();
     playerStore.seek(30);
     expect(sync.playIntent).not.toHaveBeenCalled();
     expect(sync.changed).toHaveBeenCalled();

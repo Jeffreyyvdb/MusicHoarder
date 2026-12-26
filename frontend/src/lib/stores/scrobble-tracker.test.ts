@@ -13,7 +13,9 @@ describe('ScrobbleTracker', () => {
 
     // Switching to another track resets accumulated progress
     expect(tracker.startTrack(43, 200, new Date('2026-06-01T12:00:11.000Z'))).toBe(true);
-    expect(tracker.recordProgress(42, 110, 200, true)).toBeNull();
+    for (let s = 0; s <= 95; s += 1) {
+      expect(tracker.recordProgress(43, s, 200, true)).toBeNull();
+    }
   });
 
   it('never scrobbles tracks shorter than 30 seconds even when played to completion', () => {

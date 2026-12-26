@@ -173,9 +173,12 @@ describe('usage analytics', () => {
     expect(view('/tracks')).toBe(true);
   });
 
-  it('collects page errors on the web, not in the app shells', () => {
-    umami.startAnalytics('ios-app');
-    expect(page.scripts[0].dataset).toMatchObject({ errors: 'false', tag: 'ios-app' });
+  it.each([
+    ['browser', 'true'],
+    ['ios-app', 'false']
+  ] as const)('collects page errors on the web, not in the app shells (%s)', (shell, errors) => {
+    umami.startAnalytics(shell);
+    expect(page.scripts[0].dataset).toMatchObject({ errors, tag: shell });
   });
 
   it('classifies secret-URL routes as non-recordable and normal app routes as recordable', () => {

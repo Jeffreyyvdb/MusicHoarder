@@ -310,9 +310,11 @@ describe('library feed building & querying', () => {
       query: ''
     });
     expect(playlistsPinned.map((p) => p.kind)).toEqual(['pinned-liked']);
-    expect(playlistsItems.every((i) => i.kind === 'playlist' || i.kind === 'spotify-liked')).toBe(
-      true
-    );
+    expect(playlistsItems.map((i) => i.title).sort()).toEqual([
+      'Late Night Focus',
+      'Midnight Grooves',
+      'Spotify Liked'
+    ]);
 
     const localPinned = queryLibraryPinned(pinned, { filter: 'local', query: '' });
     const localItems = queryLibraryItems(base.items, {

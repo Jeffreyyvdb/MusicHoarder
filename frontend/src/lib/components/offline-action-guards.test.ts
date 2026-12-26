@@ -439,9 +439,9 @@ describe('TrackPanel offline guard', () => {
     expect(offlineBody).toContain('aria-label="Favourite — Requires connection"');
     expect(offlineBody).toContain('title="Requires connection"');
     expect(offlineBody).toContain('Favourites require a connection');
-    expect(offlineBody).toMatch(
-      /<button\b[^>]*disabled[^>]*aria-label="Favourite — Requires connection"|<button\b[^>]*aria-label="Favourite — Requires connection"[^>]*disabled/
-    );
+    expect(
+      offlineBody.match(/<button\b[^>]*aria-label="Favourite — Requires connection"[^>]*>/)?.[0]
+    ).toMatch(/\sdisabled(?:=|\s|>)/);
     expect(offlineBody).toContain('aria-label="Lyrics — unavailable offline"');
     expect(offlineBody).toContain('aria-label="Video — unavailable offline"');
     expect(offlineBody).not.toContain('No lyrics for this song');
@@ -460,12 +460,16 @@ describe('PlaylistsV2 offline guard', () => {
     offlineStore.disconnect(true);
 
     const offlineBody = render(PlaylistsV2).body;
-    expect(offlineBody).toMatch(
-      /<button\b[^>]*aria-label="Import list — Requires connection"[^>]*title="Requires connection"[^>]*disabled|<button\b[^>]*disabled[^>]*aria-label="Import list — Requires connection"[^>]*title="Requires connection"/
-    );
-    expect(offlineBody).toMatch(
-      /<button\b[^>]*aria-label="New playlist — Requires connection"[^>]*title="Requires connection"[^>]*disabled|<button\b[^>]*disabled[^>]*aria-label="New playlist — Requires connection"[^>]*title="Requires connection"/
-    );
+    const importButton = offlineBody.match(
+      /<button\b[^>]*aria-label="Import list — Requires connection"[^>]*>/
+    )?.[0];
+    expect(importButton).toContain('title="Requires connection"');
+    expect(importButton).toMatch(/\sdisabled(?:=|\s|>)/);
+    const newButton = offlineBody.match(
+      /<button\b[^>]*aria-label="New playlist — Requires connection"[^>]*>/
+    )?.[0];
+    expect(newButton).toContain('title="Requires connection"');
+    expect(newButton).toMatch(/\sdisabled(?:=|\s|>)/);
     expect(offlineBody).toContain('aria-label="New Playlist — Requires connection"');
     expect(offlineBody).toContain('Creating or importing playlists requires a connection.');
 

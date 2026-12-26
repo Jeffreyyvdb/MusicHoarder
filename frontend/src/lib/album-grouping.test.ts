@@ -62,17 +62,17 @@ describe('sortAlbums', () => {
   // Cards as the API sends them — the grid orders what it is given, it no longer builds it.
   const albums = hydrated([
     card({
-      artist: 'Zappa',
+      artist: 'Aphex Twin',
       title: 'Hot Rats',
       year: 1969,
-      playCount: 10,
+      playCount: 1,
       addedAtUtc: '2020-01-01T00:00:00Z'
     }),
     card({
-      artist: 'Aphex Twin',
+      artist: 'Zappa',
       title: 'Drukqs',
       year: 2001,
-      playCount: 1,
+      playCount: 10,
       addedAtUtc: '2026-01-01T00:00:00Z'
     })
   ]);
@@ -81,10 +81,10 @@ describe('sortAlbums', () => {
 
   it('orders by each key', () => {
     expect(titles('recent')).toEqual(['Drukqs', 'Hot Rats']);
-    expect(titles('artist')).toEqual(['Drukqs', 'Hot Rats']);
+    expect(titles('artist')).toEqual(['Hot Rats', 'Drukqs']);
     expect(titles('title')).toEqual(['Drukqs', 'Hot Rats']);
     expect(titles('year')).toEqual(['Drukqs', 'Hot Rats']);
-    expect(titles('played')).toEqual(['Hot Rats', 'Drukqs']);
+    expect(titles('played')).toEqual(['Drukqs', 'Hot Rats']);
   });
 
   it('breaks ties alphabetically instead of leaving the order it was handed', () => {

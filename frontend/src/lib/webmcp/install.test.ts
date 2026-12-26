@@ -76,13 +76,19 @@ describe('webmcp install', () => {
   it('does nothing when the browser has no WebMCP context or there is no user', async () => {
     vi.stubGlobal('document', {});
     vi.stubGlobal('navigator', {});
-    expect(() => installWebMcp(adminUser)()).not.toThrow();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const noContext = installWebMcp(memberUser);
 
     const context = fakeContext();
     vi.stubGlobal('document', { modelContext: context });
-    installWebMcp(null)();
-    await Promise.resolve();
+    const noUser = installWebMcp(null);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
     expect(context.registerTool).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    noContext();
+    noUser();
+    warn.mockRestore();
   });
 
   it('cancels registration cleanly if cleanup runs while dynamic tool loading is in flight', async () => {

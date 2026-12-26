@@ -216,7 +216,7 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
     const moreButtonMatch = gridWithMenu.body.match(
       /<button[^>]*aria-label="More actions for Album 0"[^>]*>/
     );
-    expect(moreButtonMatch?.[0]).toContain('size-9');
+    expect(gridWithMenu.body).not.toMatch(/<a\b(?:(?!<\/a>)[\s\S])*<button/);
     expect(moreButtonMatch?.[0]).not.toContain('pointer-coarse:hidden');
 
     const gridWithoutMenu = render(LibraryAlbumsGridV2, {
