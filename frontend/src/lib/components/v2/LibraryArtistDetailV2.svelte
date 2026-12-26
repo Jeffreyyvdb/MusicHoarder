@@ -23,7 +23,7 @@
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
-  import { titleOf } from '#lib/track-list-view.svelte.ts';
+  import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import {
     getArtistImageUrl,
     rowCoverFallbackForSong,
@@ -41,7 +41,6 @@
   import { canRequestMusic } from '#lib/auth/capabilities.ts';
   import {
     albumHref,
-    fallbackArtist,
     playAll,
     playQueue,
     useGridScrollRestoration
@@ -352,7 +351,7 @@
         </span>
       {/if}
       <TrackRowCover
-        artist={fallbackArtist(song)}
+        artist={artistOf(song)}
         title={song.album ?? titleOf(song)}
         coverUrl={rowCoverUrlForSong(song)}
         fallbackUrl={rowCoverFallbackForSong(song)}

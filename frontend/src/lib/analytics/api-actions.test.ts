@@ -26,6 +26,15 @@ const NOT_REPORTED = [
   'POST /api/auth/quick-connect/poll'
 ];
 
+/** The api/core.ts helpers that send a request, with the method each uses when its call names none. */
+const SENDERS: Record<string, string | undefined> = {
+  apiFetch: undefined,
+  requestJson: undefined,
+  requestVoid: undefined,
+  authRequest: 'POST',
+  startJob: 'POST'
+};
+
 /** Calls whose path comes in as an argument: `METHOD` and the function that makes them. */
 const PATH_FROM_CALLER: Record<string, string[]> = {
   triggerEnrichmentJob: ['POST /api/enrichment/scan'],
@@ -41,15 +50,16 @@ function mutations(): string[] {
   );
   for (const file of files) {
     const text = readFileSync(join(LIB, file), 'utf8');
-    if (!/\b(apiFetch|requestJson|requestVoid)\b/.test(text)) continue;
+    if (!Object.keys(SENDERS).some((name) => text.includes(name))) continue;
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
-      if (
-        ts.isCallExpression(node) &&
-        ['apiFetch', 'requestJson', 'requestVoid'].includes(node.expression.getText())
-      ) {
-        const [path, init] = node.arguments;
-        const method = init && /method: '(POST|PUT|PATCH|DELETE)'/.exec(init.getText())?.[1];
+      if (ts.isCallExpression(node) && node.expression.getText() in SENDERS) {
+        const [path, ...rest] = node.arguments;
+        const method =
+          rest
+            .map((arg) => /^'(PUT|DELETE)'$|method: '(POST|PUT|PATCH|DELETE)'/.exec(arg.getText()))
+            .map((match) => match?.[1] ?? match?.[2])
+            .find(Boolean) ?? SENDERS[node.expression.getText()];
         if (method) found.push(...paths(path, node).map((p) => `${method} ${p}`));
       }
       ts.forEachChild(node, visit);

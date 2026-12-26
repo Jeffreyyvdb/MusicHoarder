@@ -9,7 +9,7 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import type { LibraryPlaylist } from '#lib/api/playlists.ts';
-  import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
+  import { rowCoverFallbackForSong, rowCoverUrlForSong } from '#lib/api/songs.ts';
   import { formatDuration } from '#lib/formatters.ts';
   import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -101,10 +101,6 @@
     error: () => hasLoadError,
     enabled: () => open
   });
-
-  function fallbackArtist(song: ApiSong): string {
-    return (song.albumArtist ?? song.artist ?? '').trim() || 'Unknown Artist';
-  }
 
   function toggleSong(songId: number): void {
     if (submitting) return;
@@ -288,7 +284,7 @@
               )}
             >
               <Cover
-                artist={fallbackArtist(song)}
+                artist={artistOf(song)}
                 title={song.album ?? titleOf(song)}
                 coverUrl={rowCoverUrlForSong(song)}
                 fallbackUrl={rowCoverFallbackForSong(song)}

@@ -71,7 +71,7 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
-  import { titleOf } from '#lib/track-list-view.svelte.ts';
+  import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
@@ -317,9 +317,6 @@
   });
 
   // ── playback ────────────────────────────────────────────────────────────────
-  function fallbackArtist(s: ApiSong): string {
-    return (s.albumArtist ?? s.artist ?? '').trim() || 'Unknown Artist';
-  }
   const favouritesSource = {
     label: 'Favourite tracks',
     href: '/tracks?f=mh-liked',
@@ -328,7 +325,7 @@
 
   function playFavorite(target: ApiSong) {
     void playerStore.startQueue(
-      favoriteTracks.map((s) => toPlayerSong(s, fallbackArtist(s))),
+      favoriteTracks.map((s) => toPlayerSong(s, artistOf(s))),
       favoriteTracks.findIndex((s) => s.id === target.id),
       { source: favouritesSource }
     );
@@ -339,14 +336,9 @@
       activateTrack(song.id, () => playFavorite(song));
       return;
     }
-    const queue = favoriteTracks.map((s) => toPlayerSong(s, fallbackArtist(s)));
+    const queue = favoriteTracks.map((s) => toPlayerSong(s, artistOf(s)));
     const index = favoriteTracks.findIndex((s) => s.id === song.id);
-    void playerStore.playSong(
-      toPlayerSong(song, fallbackArtist(song)),
-      queue,
-      index,
-      favouritesSource
-    );
+    void playerStore.playSong(toPlayerSong(song, artistOf(song)), queue, index, favouritesSource);
   }
 
   type RowMenu = { openAt: (point: LongPressPoint) => void };
@@ -824,7 +816,7 @@
                     class="focus-visible:ring-ring flex min-h-14 min-w-0 flex-1 items-center gap-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:pl-1"
                   >
                     <Cover
-                      artist={fallbackArtist(song)}
+                      artist={artistOf(song)}
                       title={song.album ?? song.title ?? song.fileName}
                       coverUrl={rowCoverUrlForSong(song)}
                       fallbackUrl={rowCoverFallbackForSong(song)}
@@ -838,7 +830,7 @@
                       loaded={isLoaded}
                       heart={false}
                       opensPlayer={isLoaded && isMobile.current}
-                      secondary={fallbackArtist(song)}
+                      secondary={artistOf(song)}
                     />
                   </button>
                   <TrackRowMenu

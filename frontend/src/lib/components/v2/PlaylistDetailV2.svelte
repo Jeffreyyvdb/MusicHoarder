@@ -354,9 +354,6 @@
   }
 
   // ── playback ────────────────────────────────────────────────────────────────
-  function fallbackArtist(s: ApiSong): string {
-    return (s.albumArtist ?? s.artist ?? '').trim() || 'Unknown Artist';
-  }
   // Each playlist remembers its own Shuffle, off until turned on.
   const shuffleScope = $derived(shuffleScopes.playlist(id));
   /**
@@ -366,7 +363,7 @@
   function playQueue(list: ApiSong[], from = 0, shuffle?: boolean) {
     if (!playlist) return;
     void playerStore.startQueue(
-      list.map((s) => toPlayerSong(s, fallbackArtist(s))),
+      list.map((s) => toPlayerSong(s, artistOf(s))),
       from,
       { shuffle, source: { label: playlist.name, href: `/playlists/${id}`, shuffleScope } }
     );
@@ -799,7 +796,7 @@
         </span>
       {/if}
       <TrackRowCover
-        artist={fallbackArtist(song)}
+        artist={artistOf(song)}
         title={song.album ?? titleOf(song)}
         coverUrl={rowCoverUrlForSong(song)}
         fallbackUrl={rowCoverFallbackForSong(song)}
