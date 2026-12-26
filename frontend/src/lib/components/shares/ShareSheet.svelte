@@ -10,10 +10,27 @@
   import { can, isAdmin } from '#lib/auth/capabilities.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { offersChats } from '#lib/native/ios-limits.ts';
-  import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
+  import { shareLink, type ShareLink } from '#lib/share-links.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
   import { shareSheet, type ShareAlbumInfo } from '#lib/stores/share-sheet.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import {
+    EXPIRATION_OPTIONS,
+    createInitialSnapshot,
+    createShareExpirationController,
+    getExpiryStatus,
+    getPublicLinkFooter,
+    getPublicLinkSublabel,
+    getSheetActionLabel,
+    type ShareExpirationSnapshot
+  } from './share-expiration.ts';
+
+  type Props = {
+    /** Optional pre-resolved link used by SSR tests and previews without triggering a network lookup. */
+    initialLink?: ShareLink | null;
+  };
+
+  let { initialLink }: Props = $props();
 
   // One scoped Share sheet for the whole app (mounted lazily by the (app) layout).
   // Every sharing option states its audience and item scope before minting a link or grant:
@@ -35,46 +52,31 @@
   );
   const albumTarget = $derived(canShareWithPeople ? (item?.album ?? null) : null);
 
-  type ExpirationPreset = 'never' | '24h' | '7d' | '30d';
-  const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string; ms: number | null }[] = [
-    { value: 'never', label: 'Never', ms: null },
-    { value: '24h', label: '24h', ms: 24 * 60 * 60 * 1000 },
-    { value: '7d', label: '7 days', ms: 7 * 24 * 60 * 60 * 1000 },
-    { value: '30d', label: '30 days', ms: 30 * 24 * 60 * 60 * 1000 }
-  ];
+  let controllerState = $state<ShareExpirationSnapshot | null>(null);
+  const expiryState = $derived(controllerState ?? createInitialSnapshot(item, initialLink ?? null));
+  const expiryController = createShareExpirationController({
+    onChange: (next) => {
+      controllerState = next;
+    }
+  });
 
-  let expiration = $state<ExpirationPreset>('never');
-  let expirationTouched = $state(false);
-  let prefetched = $state<{ key: string; link: ShareLink | null } | null>(null);
-  const targetKey = $derived(
-    item ? `${item.scope}:${item.scope === 'playlist' ? item.playlistId : item.songId}` : null
+  const hasExistingLink = $derived(expiryState.existingLink !== null);
+  const expiryStatus = $derived(getExpiryStatus(expiryState));
+  const publicLinkSublabel = $derived(getPublicLinkSublabel(expiryState));
+  const publicLinkFooter = $derived(
+    item ? getPublicLinkFooter(item.scope, hasExistingLink) : undefined
   );
-
-  // The expiration the existing link already has: it stays as it is unless another one is picked.
-  const currentExpiry = $derived(
-    prefetched?.key === targetKey ? (prefetched?.link?.expiresAtUtc ?? null) : null
-  );
-  const expiryNote = $derived(
-    currentExpiry && !expirationTouched
-      ? `Now ${new Date(currentExpiry).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
-      : undefined
-  );
+  const actionLabel = $derived(getSheetActionLabel(hasExistingLink));
 
   $effect(() => {
     const current = item;
-    const key = targetKey;
-    expiration = 'never';
-    expirationTouched = false;
-    if (!shareSheet.open || !current || !key) {
-      prefetched = null;
+    if (!shareSheet.open || !current) {
+      expiryController.reset();
       return;
     }
-    let cancelled = false;
-    void findShareLink(current.lookupSongIds, current.scope).then((link) => {
-      if (!cancelled) prefetched = { key, link };
-    });
+    void expiryController.load(current, initialLink);
     return () => {
-      cancelled = true;
+      expiryController.reset();
     };
   });
 
@@ -134,11 +136,7 @@
   function handlePublicLink() {
     const current = item;
     if (!current) return;
-    const known = prefetched?.key === targetKey ? prefetched.link : null;
-    const preset = EXPIRATION_OPTIONS.find((opt) => opt.value === expiration);
-    const expiresAtUtc =
-      preset?.ms != null ? new Date(Date.now() + preset.ms).toISOString() : undefined;
-    const clearExpiration = expirationTouched && expiration === 'never' ? true : undefined;
+    const { known, expiresAtUtc, clearExpiration } = expiryController.getPublicLinkOptions();
     // Call shareLink synchronously inside the click gesture so navigator.share keeps activation.
     shareLink({
       known,
@@ -148,7 +146,7 @@
       expiresAtUtc,
       clearExpiration
     });
-    prefetched = null;
+    expiryController.reset();
     shareSheet.open = false;
   }
 
@@ -191,8 +189,8 @@
   onCloseAutoFocus={handleCloseAutoFocus}
 >
   {#snippet trailing()}
-    <BottomSheet.Action prominent onclick={() => (shareSheet.open = false)}>
-      Done
+    <BottomSheet.Action prominent={hasExistingLink} onclick={() => (shareSheet.open = false)}>
+      {actionLabel}
     </BottomSheet.Action>
   {/snippet}
 
@@ -202,14 +200,34 @@
         <ShareItemPreviewRow {item} />
       </GroupedList.Section>
 
-      <GroupedList.Section
-        header="Public link"
-        footer={isPlaylist
-          ? 'Creates a public web link for this live playlist. Anyone with the URL can stream your tracks in playlist order and read lyrics.'
-          : isAlbum
-            ? 'Creates a public web link for the full album. Anyone with the URL can stream it and read lyrics.'
-            : 'Creates a public web link for this song only. Anyone with the URL can stream it and read lyrics.'}
-      >
+      <GroupedList.Section header="Public link" footer={publicLinkFooter}>
+        <GroupedList.Row label="Link expires" class="py-3">
+          {#if expiryStatus}
+            <span
+              role={expiryStatus.tone === 'error' ? 'alert' : 'status'}
+              class={[
+                'text-subheadline break-words md:text-xs',
+                expiryStatus.tone === 'saved'
+                  ? 'text-primary'
+                  : expiryStatus.tone === 'error'
+                    ? 'text-destructive-text'
+                    : 'text-muted-foreground'
+              ]}
+            >
+              {expiryStatus.text}
+            </span>
+          {/if}
+          <SegmentedControl
+            class="mt-2.5 w-full [&>button]:px-1"
+            label="Link expiration"
+            role="radiogroup"
+            items={EXPIRATION_OPTIONS}
+            value={expiryState.selectedPreset}
+            onValueChange={(next) => {
+              void expiryController.selectPreset(next);
+            }}
+          />
+        </GroupedList.Row>
         <GroupedList.Row
           icon={Link2}
           label={isPlaylist
@@ -217,23 +235,9 @@
             : isAlbum
               ? 'Public link (full album)'
               : 'Public link (this song)'}
-          sublabel="Anyone with the URL can stream and read lyrics"
+          sublabel={publicLinkSublabel}
           onclick={handlePublicLink}
         />
-        <GroupedList.Row label="Link expires" sublabel={expiryNote}>
-          {#snippet trailing()}
-            <SegmentedControl
-              label="Link expiration"
-              role="radiogroup"
-              items={EXPIRATION_OPTIONS}
-              value={expiryNote ? undefined : expiration}
-              onValueChange={(next) => {
-                expiration = next;
-                expirationTouched = true;
-              }}
-            />
-          {/snippet}
-        </GroupedList.Row>
       </GroupedList.Section>
 
       {#if offersChats() && !isPlaylist}
