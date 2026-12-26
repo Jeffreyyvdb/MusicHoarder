@@ -12,6 +12,7 @@ import Disc from '@lucide/svelte/icons/disc';
 import Disc3 from '@lucide/svelte/icons/disc-3';
 import FileMusic from '@lucide/svelte/icons/file-music';
 import Flag from '@lucide/svelte/icons/flag';
+import Folder from '@lucide/svelte/icons/folder';
 import FolderTree from '@lucide/svelte/icons/folder-tree';
 import Gauge from '@lucide/svelte/icons/gauge';
 import Gift from '@lucide/svelte/icons/gift';
@@ -99,6 +100,11 @@ export function isFavouritesView(url: ReadonlyURL): boolean {
     url.searchParams.get('f') === 'mh-liked' &&
     !isSharedTracksView(url)
   );
+}
+
+/** The Library Folders view: `/library?filter=folders` (optionally with `&folder=...`). */
+export function isFoldersView(url: ReadonlyURL): boolean {
+  return under('/library')(url) && url.searchParams.get('filter') === 'folders';
 }
 
 /** Everything one person shares with you: `/tracks?from=<their account id>`, whatever its chips. */
@@ -201,9 +207,20 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Disc3,
         keywords: 'library home releases',
         // The source view lives at the same path but is deliberately NOT "Albums" — it lists
-        // what's on the source share, not what the builder produced. Nor is an artist view.
+        // what's on the source share, not what the builder produced. Nor is an artist or folders view.
         match: (url) =>
-          under('/library')(url) && url.searchParams.get('view') !== 'source' && !isArtistView(url)
+          under('/library')(url) &&
+          url.searchParams.get('view') !== 'source' &&
+          !isArtistView(url) &&
+          !isFoldersView(url)
+      },
+      {
+        id: 'library-folders',
+        label: 'Folders',
+        href: '/library?filter=folders',
+        icon: Folder,
+        keywords: 'folders directories directory tree browse files mixtapes archives',
+        match: isFoldersView
       },
       {
         id: 'artists',

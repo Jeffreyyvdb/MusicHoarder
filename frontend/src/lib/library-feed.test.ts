@@ -191,11 +191,13 @@ describe('library feed building & querying', () => {
     });
     expect(friendBase.localTrackCount).toBe(0);
     expect(friendBase.items.some((i) => i.kind === 'spotify-liked')).toBe(false);
+    expect(availableLibraryFilters({ isAdmin: false, hasSynced: true })).toContain('folders');
     expect(availableLibraryFilters({ isAdmin: false, hasSynced: true })).not.toContain('local');
     expect(availableLibraryFilters({ isAdmin: true, hasSynced: true })).toEqual([
       'playlists',
       'albums',
       'artists',
+      'folders',
       'genres',
       'decades',
       'local',
@@ -476,7 +478,7 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
   it('exposes the Downloaded filter pill only when hasDownloaded is true and filters downloaded collections', () => {
     expect(
       availableLibraryFilters({ isAdmin: false, hasSynced: false, hasDownloaded: true })
-    ).toEqual(['playlists', 'albums', 'artists', 'genres', 'decades', 'downloaded']);
+    ).toEqual(['playlists', 'albums', 'artists', 'folders', 'genres', 'decades', 'downloaded']);
     expect(
       availableLibraryFilters({ isAdmin: false, hasSynced: false, hasDownloaded: false })
     ).not.toContain('downloaded');
