@@ -26,10 +26,6 @@ export function versionUpdateAnnouncement(version: string): string {
   return `MusicHoarder ${version} is available.`;
 }
 
-export function offlineDownloadsAnnouncement(): string {
-  return 'You’re offline. Play your downloaded music without a connection.';
-}
-
 export function repeatModeAnnouncement(mode: RepeatMode): string {
   if (mode === 'one') return 'Repeat one';
   if (mode === 'all') return 'Repeat all';
@@ -165,10 +161,6 @@ export function videoSkipAnnouncement(totalSeconds: number): string | null {
   const abs = Math.abs(totalSeconds);
   const unit = abs === 1 ? 'second' : 'seconds';
   return totalSeconds < 0 ? `Back ${abs} ${unit}` : `Forward ${abs} ${unit}`;
-}
-
-export function videoClipEndedAnnouncement(): string {
-  return 'Clip ended — song continues.';
 }
 
 export function musicVideoAuditAnnouncement(audit: {

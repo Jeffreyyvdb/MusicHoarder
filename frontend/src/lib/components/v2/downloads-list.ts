@@ -4,6 +4,7 @@ import {
   type ApiSong,
   type LibraryPlaylist
 } from '#lib/api-client.ts';
+import { formatSongCount } from '#lib/download-status.ts';
 import { albumHref } from '#lib/library/last-played.ts';
 import {
   FAVOURITES_COLLECTION_ID,
@@ -37,10 +38,6 @@ export interface BuildDownloadCollectionRowsInput {
 
 const titleCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
 const idCollator = new Intl.Collator();
-
-function formatSongCount(count: number): string {
-  return count === 1 ? '1 song' : `${count.toLocaleString()} songs`;
-}
 
 function classifyCollection(id: string): DownloadCollectionKind {
   if (id === PICKED_COLLECTION_ID) return 'songs';

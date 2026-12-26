@@ -589,6 +589,8 @@ export function apply(world: World, e: Event): World {
   const d = e.d;
   switch (e.kind) {
     case 'intent':
+    case 'playHere':
+      // store:adoptHere (play() is called in the same task; listen counting is separate)
       c.loaded = true;
       c.playing = true;
       w.ghost.owed[d] = true;
@@ -598,14 +600,6 @@ export function apply(world: World, e: Event): World {
       c.playing = false;
       onLocalChange(c, d);
       break;
-    case 'playHere': {
-      // store:726-744 (adoptHere's play() is called in the same task; listen counting is separate)
-      c.loaded = true;
-      c.playing = true;
-      w.ghost.owed[d] = true;
-      claim(c, undefined, w.fixes);
-      break;
-    }
     case 'remote': {
       const target = effective(c, d)?.activeDeviceId;
       if (target) send(w, c, d, e.command, target); // store:send
@@ -627,12 +621,10 @@ export function apply(world: World, e: Event): World {
       };
       break;
     }
-    case 'flushOffline': {
-      const report = takeReport(c, d);
-      if (!report) break;
-      // A network failure: the claim stays pending and rides on the next report (store:550).
+    case 'flushOffline':
+      takeReport(c, d);
+      // A network failure: the claim stays pending and rides on the next report (store:flushReport).
       break;
-    }
     case 'respond': {
       const answer = c.inFlight!;
       c.inFlight = null;

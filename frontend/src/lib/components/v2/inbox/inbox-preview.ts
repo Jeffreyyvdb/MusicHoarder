@@ -6,7 +6,7 @@ import {
   type ReviewQueueSong
 } from '#lib/api-client.ts';
 import { formatOf } from '#lib/audio-formats.ts';
-import { inboxPreviewStore, type InboxPreviewStatus } from '#lib/stores/inbox-preview.svelte.ts';
+import type { InboxPreviewStatus } from '#lib/stores/inbox-preview.svelte.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 import { coverUrlForSongId } from './song-cover';
 
@@ -82,9 +82,4 @@ export function previewStatusForSong(
     return 'idle';
   }
   return status;
-}
-
-/** Plays, pauses, cancels, or retries `song` through the isolated {@link inboxPreviewStore}. */
-export function toggleInboxPreview(song: PlayerSong): Promise<void> {
-  return inboxPreviewStore.toggle(song);
 }

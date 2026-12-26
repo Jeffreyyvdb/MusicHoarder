@@ -1,6 +1,7 @@
 import { ApiError, type CatalogArtist } from '#lib/api-client.ts';
 import { messageOf } from '#lib/artist-discography.ts';
 import type { LivePoliteness } from '#lib/stores/live-announcer.svelte.ts';
+import { isAbortError } from '#lib/utils.ts';
 
 export const FOLLOWING_SEARCH_DEBOUNCE_MS = 300;
 export const FOLLOWING_SEARCH_FALLBACK_ERROR = 'Search is unavailable right now.';
@@ -11,10 +12,6 @@ export type FollowingArtistSearchError = {
   message: string;
   retryable: boolean;
 };
-
-export function isAbortError(err: unknown): boolean {
-  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
-}
 
 export function classifyFollowingSearchError(err: unknown): FollowingArtistSearchError {
   if (err instanceof ApiError && err.code === 'provider_disabled') {

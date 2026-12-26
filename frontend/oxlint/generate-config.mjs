@@ -202,12 +202,16 @@ function buildConfig(off) {
           ...offRules(kind.name)
         }
       })),
-      { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-bare-poll': 'error' } },
-      { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-silent-fetch-catch': 'error' } },
       {
         files: SOURCES,
         excludeFiles: TESTS,
-        rules: { 'local/no-dynamic-aria-label-with-pressed': 'error' }
+        rules: {
+          'local/no-bare-poll': 'error',
+          'local/no-silent-fetch-catch': 'error',
+          'local/no-dynamic-aria-label-with-pressed': 'error',
+          'local/no-px-font-size': 'error',
+          'local/no-px-line-height': 'error'
+        }
       },
       {
         files: SOURCES,
@@ -235,17 +239,7 @@ function buildConfig(off) {
       },
       {
         files: SOURCES,
-        excludeFiles: ['src/**/*.spec.ts', ...TESTS],
-        rules: { 'local/no-px-font-size': 'error' }
-      },
-      {
-        files: SOURCES,
-        excludeFiles: ['src/**/*.spec.ts', ...TESTS],
-        rules: { 'local/no-px-line-height': 'error' }
-      },
-      {
-        files: SOURCES,
-        excludeFiles: [`${TAILWIND_V3_EXEMPT_PREFIX}**`, 'src/**/*.spec.ts', ...TESTS],
+        excludeFiles: [`${TAILWIND_V3_EXEMPT_PREFIX}**`, ...TESTS],
         rules: { 'local/no-tailwind-v3-utilities': 'error' }
       },
       { files: TESTS, rules: { 'local/no-global-assignment-in-tests': 'error' } },

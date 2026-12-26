@@ -74,7 +74,8 @@
   } from './share-audio-controller.svelte.ts';
   import ShareButton from './ShareButton.svelte';
   import ShareCover from './ShareCover.svelte';
-  import ShareNowPlayingShell, { type QueuePreviewEntry } from './ShareNowPlayingShell.svelte';
+  import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import ShareNowPlayingShell from './ShareNowPlayingShell.svelte';
   import ShareTransport from './ShareTransport.svelte';
   import type { PageProps } from './$types';
 

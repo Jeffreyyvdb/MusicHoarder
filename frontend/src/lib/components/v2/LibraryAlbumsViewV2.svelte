@@ -23,7 +23,7 @@
     fetchAlbums,
     hydrateAlbums,
     type AlbumSummary,
-    type AudioFormatFilter
+    type AlbumQuery
   } from '#lib/api/songs.ts';
   import { parseBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
   import { formatCount } from '#lib/formatters.ts';
@@ -112,17 +112,7 @@
       albumFilter.unreleased
   );
   const albumFilterResource = createAsyncResource(
-    async (
-      key: string,
-      requested: {
-        artist: string | null;
-        year: string | null;
-        genre: string | null;
-        decade: string | null;
-        format: AudioFormatFilter | null;
-        unreleased: boolean;
-      }
-    ) => ({
+    async (key: string, requested: AlbumQuery) => ({
       key,
       dtos: await fetchAlbums(requested)
     }),

@@ -7,7 +7,7 @@ type Step = 'next' | 'previous';
 /** A deliberate flick toward the next cover or back toward the current one, in px/ms. */
 const FLICK_SPEED = 0.5;
 
-type ArtworkSwipe = {
+export type ArtworkSwipe = {
   songId: number | null;
   loadingSongId: number | null;
   onstart: () => void;

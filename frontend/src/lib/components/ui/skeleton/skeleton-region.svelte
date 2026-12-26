@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import type { WithElementRef } from '#lib/utils.ts';
-  import { announceSkeletonLoading } from './announce.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   type Props = WithElementRef<Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'role'>> & {
     /** Contextual screen-reader loading label (e.g. `Loading conversations…`). */
@@ -26,7 +26,8 @@
   }: Props = $props();
 
   $effect(() => {
-    announceSkeletonLoading({ announce, label });
+    if (!announce) return;
+    liveAnnouncer.announce(label);
   });
 </script>
 

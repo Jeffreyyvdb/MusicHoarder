@@ -4,7 +4,7 @@
   import { inboxPreviewStore } from '#lib/stores/inbox-preview.svelte.ts';
   import type { PlayerSong } from '#lib/stores/player.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { previewStatusForSong, toggleInboxPreview } from './inbox-preview';
+  import { previewStatusForSong } from './inbox-preview';
 
   type Props = {
     song: PlayerSong;
@@ -46,7 +46,7 @@
   aria-label={accessibleLabel}
   aria-busy={loading ? 'true' : undefined}
   title={errorMessage ?? undefined}
-  onclick={() => void toggleInboxPreview(song)}
+  onclick={() => void inboxPreviewStore.toggle(song)}
 >
   {#if loading}
     <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />

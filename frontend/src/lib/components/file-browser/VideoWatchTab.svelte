@@ -20,7 +20,6 @@
 
 <script lang="ts">
   import { Pause, Play } from '@lucide/svelte';
-  import { videoClipEndedAnnouncement } from '#lib/announcements.ts';
   import { getSongVideoStreamUrl } from '#lib/media-urls.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
@@ -271,7 +270,7 @@
   $effect(() => {
     const showingClipOver = clipOver && isCurrentSong;
     if (showingClipOver && !wasClipOverNotice) {
-      liveAnnouncer.announce(videoClipEndedAnnouncement(), {
+      liveAnnouncer.announce('Clip ended — song continues.', {
         politeness: 'polite',
         channel: 'video-clip-ended'
       });

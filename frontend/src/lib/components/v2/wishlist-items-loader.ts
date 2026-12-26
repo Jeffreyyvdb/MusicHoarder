@@ -4,6 +4,7 @@ import type {
   WishlistItemsResponse,
   WishlistSourceFilter
 } from '#lib/api-client.ts';
+import { isAbortError } from '#lib/utils.ts';
 
 export const WISHLIST_PAGE_SIZE = 200;
 
@@ -51,10 +52,6 @@ export interface WishlistItemsLoaderDeps<TFilter extends string> {
     failedCount?: number
   ) => void;
   onErrorAnnounce: (message: string, source?: WishlistPageSource) => void;
-}
-
-function isAbortError(err: unknown): boolean {
-  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
 }
 
 function countFailed(items: WishlistItem[]): number {

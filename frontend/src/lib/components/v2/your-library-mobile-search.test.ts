@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
 import { albumItem, likedPin } from '#lib/testing/your-library.ts';
 
-let mockIsMobile = true;
 const capturedButtonOnclick = new Map<string, () => void>();
 
 const mockPinned: LibraryPinnedItem[] = [likedPin];
@@ -22,9 +21,7 @@ vi.mock('$app/state', async () => {
 });
 vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
   IsMobile: class {
-    get current() {
-      return mockIsMobile;
-    }
+    readonly current = true;
   }
 }));
 vi.mock('#lib/components/ui/button/index.ts', () => ({
@@ -111,7 +108,6 @@ import YourLibraryV2, { setRememberedLibraryQuery } from './YourLibraryV2.svelte
 
 describe('YourLibraryV2 compact search state persistence', () => {
   beforeEach(() => {
-    mockIsMobile = true;
     capturedButtonOnclick.clear();
     setRememberedLibraryQuery('');
   });

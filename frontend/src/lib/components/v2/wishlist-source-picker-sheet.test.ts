@@ -7,18 +7,11 @@ vi.mock('#lib/components/ui/bottom-sheet/index.ts', () => ({
   }
 }));
 
-const sheetModule = (await import('./WishlistSourcePickerSheet.svelte')) as unknown as {
-  default: typeof import('./WishlistSourcePickerSheet.svelte').default;
-  WISHLIST_PICKER_SEARCH_CHANNEL: string;
-  formatCandidateCountAnnouncement: (count: number) => string;
-  announceCandidateSearchResult: (count: number, error: string | null) => boolean;
-};
-
-const {
-  WISHLIST_PICKER_SEARCH_CHANNEL,
+import {
+  announceCandidateSearchResult,
   formatCandidateCountAnnouncement,
-  announceCandidateSearchResult
-} = sheetModule;
+  WISHLIST_PICKER_SEARCH_CHANNEL
+} from './WishlistSourcePickerSheet.svelte';
 
 beforeEach(() => {
   liveAnnouncer.reset();

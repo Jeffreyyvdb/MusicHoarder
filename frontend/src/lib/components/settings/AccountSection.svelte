@@ -61,9 +61,6 @@
   const user = $derived(page.data.user);
   const displayName = $derived(user ? user.displayName?.trim() || user.email : '');
 
-  async function handleSignOut(allSessions = false) {
-    await accountActions.signOutWithFeedback(allSessions);
-  }
   let signOutEverywhereOpen = $state(false);
 
   // ── accounts on this browser (account switcher) ────────────────────────────────
@@ -1010,7 +1007,7 @@
     footer="Sign out ends this account’s session here; if another account is remembered on this device you switch to it. Sign out everywhere ends all of this account’s sessions — the MusicHoarder app on your phones included — and forgets the other accounts remembered here."
   >
     <GroupedList.Row
-      onclick={() => handleSignOut(false)}
+      onclick={() => accountActions.signOutWithFeedback(false)}
       label="Sign out"
       destructive
       busy={accountActions.busy}
@@ -1056,7 +1053,7 @@
           busy={accountActions.busy}
           onclick={() => {
             signOutEverywhereOpen = false;
-            void handleSignOut(true);
+            void accountActions.signOutWithFeedback(true);
           }}
         >
           Sign out everywhere

@@ -1,17 +1,12 @@
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  LibraryCollectionItem,
-  LibraryPinnedItem,
-  LibraryViewMode
-} from '#lib/library-feed.ts';
+import type { LibraryPinnedItem, LibraryViewMode } from '#lib/library-feed.ts';
 import { albumItem, likedPin } from '#lib/testing/your-library.ts';
 
 let mockViewMode: LibraryViewMode = 'list';
 let mockHasSynced = false;
 let mockLikedCount = 0;
 let mockPinned: LibraryPinnedItem[] = [];
-let mockItems: LibraryCollectionItem[] = [];
 
 const { mockPage, mockSongsStore, mockPlaylistsStore } = vi.hoisted(() => ({
   mockPage: {
@@ -66,7 +61,7 @@ vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
   libraryFeedStore: {
     feedFor: () => ({
       pinned: mockPinned,
-      items: mockItems,
+      items: [circles],
       localTrackCount: 0,
       localNeedsReviewCount: 0,
       likedCount: mockLikedCount,
@@ -92,7 +87,6 @@ describe('YourLibraryV2 playlist loading and error states', () => {
     mockHasSynced = false;
     mockLikedCount = 0;
     mockPinned = [];
-    mockItems = [circles];
     mockPage.url = new URL('http://localhost/library?filter=playlists');
     mockSongsStore.isLoading = false;
     mockSongsStore.loaded = true;
@@ -170,7 +164,6 @@ describe('YourLibraryV2 overflow menu button accessibility', () => {
     mockHasSynced = false;
     mockLikedCount = 12;
     mockPinned = [likedPin];
-    mockItems = [circles];
     mockPage.url = new URL('http://localhost/library');
     mockSongsStore.isLoading = false;
     mockSongsStore.loaded = true;

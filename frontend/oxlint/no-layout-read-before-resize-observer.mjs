@@ -55,15 +55,7 @@ function walkSync(node, visit, keys) {
   if (visit(node) === false) return;
   for (const key of keys[node.type] ?? Object.keys(node)) {
     if (key === 'parent') continue;
-    const child = node[key];
-    if (Array.isArray(child)) {
-      for (const c of child) {
-        if (c && typeof c.type === 'string' && !FUNCTION_TYPES.has(c.type))
-          walkSync(c, visit, keys);
-      }
-    } else if (child && typeof child.type === 'string' && !FUNCTION_TYPES.has(child.type)) {
-      walkSync(child, visit, keys);
-    }
+    for (const child of [node[key]].flat()) walkSync(child, visit, keys);
   }
 }
 

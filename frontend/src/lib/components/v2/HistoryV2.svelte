@@ -129,7 +129,7 @@
 
   // Last-writer-wins guard shared by load() and loadMore(): switching range/category in quick
   // succession or while paginating aborts stale requests and discards late payloads/errors.
-  const historyLoader = createHistoryFeedLoader({
+  const { load, loadMore, abort } = createHistoryFeedLoader({
     getDateWindow: () => dateWindow,
     getSelectedCategories: () => selected,
     getProblemsOnly: () => problemsOnly,
@@ -174,15 +174,7 @@
     }
   });
 
-  function load() {
-    return historyLoader.load();
-  }
-
-  function loadMore() {
-    return historyLoader.loadMore();
-  }
-
-  $effect(() => () => historyLoader.abort());
+  $effect(() => () => abort());
 
   function toggleExpanded(id: string) {
     const next = new Set(expanded);

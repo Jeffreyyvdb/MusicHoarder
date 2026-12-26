@@ -14,7 +14,6 @@ import {
   pipelineStateAnnouncement,
   qualityListAnnouncement,
   quoteJumpAnnouncement,
-  videoClipEndedAnnouncement,
   videoSkipAnnouncement,
   videoVolumeAnnouncement,
   wishlistFilterAnnouncement,
@@ -124,8 +123,6 @@ describe('announcement copy for video, quality, history, albums and people', () 
     expect(videoSkipAnnouncement(10)).toBe('Forward 10 seconds');
     expect(videoSkipAnnouncement(-1)).toBe('Back 1 second');
     expect(videoSkipAnnouncement(-15)).toBe('Back 15 seconds');
-
-    expect(videoClipEndedAnnouncement()).toBe('Clip ended — song continues.');
 
     expect(
       musicVideoAuditAnnouncement({

@@ -351,31 +351,12 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
   // Artist signals follow the same credited-song membership as buildArtistGroups: every artist
   // credited on a song (guest spots included) inherits its plays and scanned-local presence, and
   // the album's added date. One pass over the album songs, not a re-scan per artist.
-  const artistMeta = new Map<
-    string,
-    { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
-  >();
-  function credit(key: string, played: number, addedAtMs: number, local: boolean) {
-    const prev = artistMeta.get(key);
-    if (!prev) {
-      artistMeta.set(key, { lastPlayedAtMs: played, addedAtMs, hasLocal: local });
-      return;
-    }
-    if (played > prev.lastPlayedAtMs) prev.lastPlayedAtMs = played;
-    if (addedAtMs > prev.addedAtMs) prev.addedAtMs = addedAtMs;
-    if (local) prev.hasLocal = true;
-  }
-
-  const genreMeta = new Map<
-    string,
-    { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
-  >();
-  const decadeMeta = new Map<
-    string,
-    { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
-  >();
-  function creditBucket(
-    map: Map<string, { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }>,
+  type CollectionMeta = { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean };
+  const artistMeta = new Map<string, CollectionMeta>();
+  const genreMeta = new Map<string, CollectionMeta>();
+  const decadeMeta = new Map<string, CollectionMeta>();
+  function credit(
+    map: Map<string, CollectionMeta>,
     key: string,
     played: number,
     addedAtMs: number,
@@ -415,7 +396,7 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
       if (trackAlbumArtistFallback) recordFallbackSong(albumArtistKey, song.id);
       for (const label of discreteArtistsForSong(song)) {
         const normKey = label.trim().toLowerCase();
-        credit(normKey, played, addedAtMs, local);
+        credit(artistMeta, normKey, played, addedAtMs, local);
         const artistIds = artistIdsByLabelKey.get(normKey);
         if (artistIds) {
           for (const artistId of artistIds) indexSong(song.id, artistId);
@@ -424,19 +405,19 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
       }
       if (hasGenres) {
         for (const g of genresForSong(song)) {
-          creditBucket(genreMeta, g.toLowerCase(), played, addedAtMs, local);
+          credit(genreMeta, g.toLowerCase(), played, addedAtMs, local);
           const genreId = genreIds.get(g.toLowerCase());
           if (genreId) indexSong(song.id, genreId);
         }
       }
       if (hasDecades) {
         const decadeKey = decadeKeyForYear(song.year);
-        creditBucket(decadeMeta, decadeKey, played, addedAtMs, local);
+        credit(decadeMeta, decadeKey, played, addedAtMs, local);
         const decadeId = decadeIds.get(decadeKey);
         if (decadeId) indexSong(song.id, decadeId);
       }
     }
-    credit(albumArtistKey, lastPlayedAtMs, addedAtMs, hasLocal);
+    credit(artistMeta, albumArtistKey, lastPlayedAtMs, addedAtMs, hasLocal);
 
     return {
       kind: 'album',

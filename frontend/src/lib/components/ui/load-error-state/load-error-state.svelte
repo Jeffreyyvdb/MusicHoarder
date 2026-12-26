@@ -3,7 +3,7 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { announceLoadError } from './announce.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
   type Props = {
@@ -35,10 +35,9 @@
   }: Props = $props();
 
   $effect(() => {
-    announceLoadError({
-      announce,
-      title,
-      detail
+    if (!announce) return;
+    liveAnnouncer.announce(detail ? `${title}. ${detail}` : title, {
+      politeness: 'assertive'
     });
   });
 

@@ -4,6 +4,7 @@ import {
   type HistoryFeedResponse,
   type HistorySummary
 } from '#lib/api-client.ts';
+import { isAbortError } from '#lib/utils.ts';
 
 export type HistoryDateWindow = { from?: string; to?: string };
 
@@ -31,10 +32,6 @@ export interface HistoryFeedLoaderDeps {
   onError: (message: string) => void;
   onLoadMoreErrorChange: (message: string | null) => void;
   onAppendPage: (summaries: HistorySummary[], nextCursor: string | null) => void;
-}
-
-function isAbortError(err: unknown): boolean {
-  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
 }
 
 /**

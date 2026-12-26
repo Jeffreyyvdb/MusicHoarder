@@ -350,18 +350,9 @@ export const playbackSettingsStore = {
     equalizerPreset = nextEq.preset;
     equalizerBands = nextEq.bands;
   },
-  /** Reset to defaults without writing to storage (used by tests). */
+  /** Resets to defaults and removes the stored keys, without notifying listeners. */
   resetForTest() {
-    enabled = DEFAULT_NORMALIZATION_SETTINGS.enabled;
-    mode = DEFAULT_NORMALIZATION_SETTINGS.mode;
-    preventClipping = DEFAULT_NORMALIZATION_SETTINGS.preventClipping;
-    untaggedPreampDb = DEFAULT_NORMALIZATION_SETTINGS.untaggedPreampDb;
-    crossfadeSeconds = DEFAULT_TRANSITION_SETTINGS.crossfadeSeconds;
-    preserveAlbumGapless = DEFAULT_TRANSITION_SETTINGS.preserveAlbumGapless;
-
-    equalizerEnabled = DEFAULT_EQUALIZER_SETTINGS.enabled;
-    equalizerPreset = DEFAULT_EQUALIZER_SETTINGS.preset;
-    equalizerBands = [...FLAT_EQUALIZER_BANDS] as EqualizerBands;
+    this.reloadFromStorage(null);
 
     const storage = getLocalStorage();
     try {
