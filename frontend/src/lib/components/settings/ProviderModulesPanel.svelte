@@ -96,18 +96,10 @@
   // Ordered-list element refs for scoped view transitions and pointer drag geometry.
   const listRefs = new Map<string, HTMLOListElement>();
   function registerList(node: HTMLOListElement, categoryId: string) {
-    let currentId = categoryId;
-    listRefs.set(currentId, node);
+    listRefs.set(categoryId, node);
     return {
-      update(nextId: string) {
-        if (nextId !== currentId) {
-          listRefs.delete(currentId);
-          currentId = nextId;
-          listRefs.set(currentId, node);
-        }
-      },
       destroy() {
-        if (listRefs.get(currentId) === node) listRefs.delete(currentId);
+        if (listRefs.get(categoryId) === node) listRefs.delete(categoryId);
       }
     };
   }

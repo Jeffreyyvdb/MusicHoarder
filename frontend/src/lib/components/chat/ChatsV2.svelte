@@ -35,7 +35,6 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
-    clearPushAskDismissed,
     disablePush,
     enablePush,
     pushState,
@@ -116,7 +115,6 @@
       const next = await enablePush(userId);
       push = next;
       if (next === 'on') {
-        clearPushAskDismissed(userId);
         toast.success('Notifications are on');
       } else if (next === 'denied') {
         toast.error(`Notifications are blocked. ${unblockHint}`);

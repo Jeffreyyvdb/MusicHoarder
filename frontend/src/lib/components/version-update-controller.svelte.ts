@@ -32,7 +32,6 @@ export function createVersionUpdateController(
   let info = $state<LatestVersionInfo | null>(null);
   let lastSuccessAt: number | null = null;
   let inFlight = false;
-  let mounted = false;
   let wasSuppressed = false;
 
   function isStale(): boolean {
@@ -62,25 +61,19 @@ export function createVersionUpdateController(
   function onSuppressedChange(suppressed: boolean): void {
     const prev = wasSuppressed;
     wasSuppressed = suppressed;
-    if (mounted && prev && !suppressed && isStale()) {
+    if (prev && !suppressed && isStale()) {
       void refresh();
     }
   }
 
   function mount(): () => void {
-    mounted = true;
     wasSuppressed = isSuppressed();
     if (!wasSuppressed) {
       void refresh();
     }
-    if (typeof window !== 'undefined') {
-      window.addEventListener('focus', onFocus);
-    }
+    window.addEventListener('focus', onFocus);
     return () => {
-      mounted = false;
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('focus', onFocus);
-      }
+      window.removeEventListener('focus', onFocus);
     };
   }
 

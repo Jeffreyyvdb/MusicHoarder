@@ -65,7 +65,7 @@ describe('indexAfterKey', () => {
     expect(indexAfterKey('ArrowRight', 9, 10)).toBe(9);
     expect(indexAfterKey('Home', 5, 10)).toBe(0);
     expect(indexAfterKey('End', 5, 10)).toBe(9);
-    expect(indexAfterKey('Escape', 5, 10)).toBeNull();
+    expect(indexAfterKey('Escape', 5, 10)).toBeUndefined();
   });
 
   it('skips null gaps and clamps to selectable bounds in sparse series', () => {
@@ -82,7 +82,7 @@ describe('indexAfterKey', () => {
     expect(indexAfterKey('ArrowRight', 3, values.length, isSelectable)).toBe(3);
     expect(indexAfterKey('Home', 3, values.length, isSelectable)).toBe(1);
     expect(indexAfterKey('End', 1, values.length, isSelectable)).toBe(3);
-    expect(indexAfterKey('Escape', 3, values.length, isSelectable)).toBeNull();
+    expect(indexAfterKey('Escape', 3, values.length, isSelectable)).toBeUndefined();
   });
 
   it('leaves other keys and empty or all-null series to the browser', () => {
@@ -110,7 +110,7 @@ describe('scrub', () => {
   it('selects the latest selectable index on keyboard focus and steps over null gaps', () => {
     const values = [null, 10, null, 20, null];
     const isSelectable = (i: number) => values[i] !== null;
-    const { node, dispatch } = createMockNode({ focusVisible: true });
+    const { node, dispatch, dispatchDocument } = createMockNode({ focusVisible: true });
     let current: number | null = null;
     const onchange = vi.fn((next: number | null) => {
       current = next;
@@ -127,7 +127,7 @@ describe('scrub', () => {
     expect(preventDefault).toHaveBeenCalledTimes(1);
     expect(current).toBe(1);
 
-    dispatch('keydown', { key: 'Escape', preventDefault });
+    dispatchDocument('keydown', { key: 'Escape', preventDefault });
     expect(current).toBeNull();
 
     action.destroy();

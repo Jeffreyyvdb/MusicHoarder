@@ -13,8 +13,6 @@
     Loader2,
     Pencil
   } from '@lucide/svelte';
-  import { page } from '$app/state';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import {
     fetchAllQualitySongs,
@@ -59,7 +57,6 @@
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
-  const isOwner = $derived(isAdmin(page.data.user));
   let editOpen = $state(false);
 
   let offenders = $state<QualitySongRow[]>([]);
@@ -319,11 +316,9 @@
      the item. -->
 {#snippet detailMore()}
   {#if selected}
-    {#if isOwner}
-      <DropdownMenu.Item onSelect={() => (editOpen = true)}>
-        <Pencil /> Edit tags
-      </DropdownMenu.Item>
-    {/if}
+    <DropdownMenu.Item onSelect={() => (editOpen = true)}>
+      <Pencil /> Edit tags
+    </DropdownMenu.Item>
     <InboxTrackDetailMenu songId={selected.songId} />
   {/if}
 {/snippet}
@@ -604,11 +599,9 @@
         <Button variant="outline" href={timelineHref(selected.songId)} class="gap-1.5">
           <History class="size-3.5" /> View timeline
         </Button>
-        {#if isOwner}
-          <Button variant="outline" onclick={() => (editOpen = true)} class="gap-1.5">
-            <Pencil class="size-3.5" /> Edit tags
-          </Button>
-        {/if}
+        <Button variant="outline" onclick={() => (editOpen = true)} class="gap-1.5">
+          <Pencil class="size-3.5" /> Edit tags
+        </Button>
         <Button
           variant="outline"
           busy={dismissing != null || reenriching != null}
@@ -629,7 +622,7 @@
   {/snippet}
 </InboxQueueShell>
 
-{#if isOwner && selected}
+{#if selected}
   <LazyOverlay
     active={editOpen}
     load={() => import('#lib/components/v2/EditTrackSheet.svelte')}

@@ -96,15 +96,9 @@
     if (target) void replaceUrl(target, { reset: true });
   });
 
-  // A member has one section, so the desktop gets no pane list for them (a list of one row is
-  // not navigation) — and the page keeps the name they reached it by.
   const showPaneList = $derived(!stacked && visible.length > 1);
   const barTitle = $derived(
-    person
-      ? (personTitle ?? 'Person')
-      : visible.length === 1 || section === null
-        ? 'Settings'
-        : labelOf(section)
+    person ? (personTitle ?? 'Person') : section === null ? 'Settings' : labelOf(section)
   );
   // A person's page names its list at every width (a desktop bar otherwise has no Back, and a
   // phone that deep-linked here would go back to the Settings root, skipping People). A stacked
@@ -112,18 +106,16 @@
   const barBack = $derived(
     person
       ? { label: 'People', href: sectionHref('people') }
-      : !compact && stacked && section !== null && visible.length > 1
+      : !compact && stacked && section !== null
         ? { label: 'Settings', href: '/settings' }
         : undefined
   );
   // A section or a person names its page, so "Back to Playback" (not "Back to Settings") leads
   // back from anything pushed from it, and the browser-tab title the route announcer reads says
-  // where this is. The root and a member's single section keep the nav's own "Settings", and a
-  // person waits for their name. titleOf is read first so the effect runs again once the
-  // navigation is recorded — until then the entry does not exist and setTitle has nothing to patch.
-  const ownTitle = $derived(
-    person ? personTitle : section !== null && visible.length > 1 ? labelOf(section) : null
-  );
+  // where this is. The root keeps the nav's own "Settings", and a person waits for their name.
+  // titleOf is read first so the effect runs again once the navigation is recorded — until then
+  // the entry does not exist and setTitle has nothing to patch.
+  const ownTitle = $derived(person ? personTitle : section !== null ? labelOf(section) : null);
   $effect(() => {
     if (ownTitle && tabMemory.titleOf(page.url) !== ownTitle)
       tabMemory.setTitle(page.url, ownTitle);
@@ -632,7 +624,7 @@
               error={panelLoadError}
             >
               {#snippet children(OutputSection)}
-                <OutputSection {admin} {settingsState} />
+                <OutputSection {settingsState} />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'people'}

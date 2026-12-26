@@ -6,7 +6,6 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
-    clearPushAskDismissed,
     dismissPushAsk,
     enablePush,
     isPushAskDismissed,
@@ -55,7 +54,6 @@
       const next = await enablePush(userId);
       const shouldMoveFocus = hasFocusWithin();
       if (next === 'on') {
-        clearPushAskDismissed(userId);
         dismissed = false;
       }
       onchange?.(next);

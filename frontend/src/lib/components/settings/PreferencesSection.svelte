@@ -11,7 +11,6 @@
   import { offersChats } from '#lib/native/ios-limits.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
-    clearPushAskDismissed,
     disablePush,
     enablePush,
     pushStatus as fetchPushStatus,
@@ -98,7 +97,6 @@
         pushStatus = result;
         settingsState.account.pushStatus = result;
         if (result === 'on') {
-          clearPushAskDismissed(userId);
           toast.success('Notifications are on');
         } else if (result === 'denied') {
           toast.error(`Notifications are blocked. ${unblockHint}`);
