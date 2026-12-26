@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Pipeline;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,7 +22,8 @@ public class LibraryBuilderBackgroundService(
     // that were split by builds pre-dating the safeguard.
     private DateTime _lastHealUtc = DateTime.MinValue;
 
-    private bool _renamesQueued;
+    // The format the built files were last checked against. Null until the first check of this process.
+    private TrackFileNameFormat? _renamesQueuedFor;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -115,8 +117,6 @@ public class LibraryBuilderBackgroundService(
 
                 logger.LogInformation("Starting library build run {RunId}", jobId);
 
-                await QueueRenamesAsync(ct);
-
                 // Credit repair first: a repaired album artist moves the song into another logical
                 // album, so the split heal below must see it this pass or the moved row is corrected —
                 // and re-tagged — a second time next run.
@@ -133,6 +133,9 @@ public class LibraryBuilderBackgroundService(
 
                 while (!ct.IsCancellationRequested)
                 {
+                    // Before every batch, so a format changed during a long run applies to the rest of it.
+                    await QueueRenamesAsync(ct);
+
                     using var scope = scopeFactory.CreateScope();
                     var builder = scope.ServiceProvider.GetRequiredService<ILibraryBuilderService>();
 
@@ -263,23 +266,26 @@ public class LibraryBuilderBackgroundService(
         }
     }
 
-    // Once per process: only a restart can change the file name format. A failure leaves the old names,
-    // which still work, so it is not tried again until the next start.
+    // Once at startup and again when the file name format changes. A failure leaves the old names, which
+    // still work, so it is not tried again until then.
     private async Task<int> QueueRenamesAsync(CancellationToken ct)
     {
-        if (_renamesQueued)
-            return 0;
-
+        TrackFileNameFormat? format = null;
         try
         {
             using var scope = scopeFactory.CreateScope();
-            var queued = await scope.ServiceProvider.GetRequiredService<TrackFileRenameSweep>().QueueAsync(ct);
-            _renamesQueued = true;
+            var settings = await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsService>().GetAsync(ct);
+            format = settings.TrackFileNameFormat;
+            if (_renamesQueuedFor == format)
+                return 0;
+
+            var queued = await scope.ServiceProvider.GetRequiredService<TrackFileRenameSweep>().QueueAsync(settings.TrackFileNameFormat, ct);
+            _renamesQueuedFor = format;
             if (queued > 0)
             {
                 logger.LogInformation(
                     "Queued {Count} library files to be renamed to the {Format} file name format",
-                    queued, options.Value.TrackFileNameFormat);
+                    queued, format);
             }
 
             return queued;
@@ -290,7 +296,7 @@ public class LibraryBuilderBackgroundService(
         }
         catch (Exception ex)
         {
-            _renamesQueued = true;
+            _renamesQueuedFor = format;
             logger.LogError(ex, "Could not queue library files for the configured file name format");
             return 0;
         }

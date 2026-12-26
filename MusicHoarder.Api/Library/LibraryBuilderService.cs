@@ -466,6 +466,7 @@ public class LibraryBuilderService(
     IAlbumCoverWriter albumCoverWriter,
     IAlbumIdentityReconciler albumIdentityReconciler,
     IOptions<MusicEnricherOptions> options,
+    Settings.IRuntimeSettingsService runtimeSettings,
     Observability.PipelineMetrics metrics,
     Sync.ITrackSyncEnqueuer trackSyncEnqueuer,
     ILogger<LibraryBuilderService> logger) : ILibraryBuilderService
@@ -478,6 +479,7 @@ public class LibraryBuilderService(
     {
         var startedAt = DateTime.UtcNow;
         var opts = options.Value;
+        var fileNameFormat = (await runtimeSettings.GetAsync(ct)).TrackFileNameFormat;
 
         List<LibraryBuildTrackCandidate> candidates;
         using (var scope = scopeFactory.CreateScope())
@@ -515,7 +517,7 @@ public class LibraryBuilderService(
             var collisionTitleThreshold = opts.IdentityTitleThreshold;
             var resolved = rawCandidates
                 .Select(s => (Song: s, Identity: ResolveElectedIdentity(s, identityByLogicalAlbum)))
-                .Select(x => (x.Song, x.Identity, DestinationPath: destinationPathResolver.ResolvePath(x.Song, x.Identity)))
+                .Select(x => (x.Song, x.Identity, DestinationPath: destinationPathResolver.ResolvePath(x.Song, x.Identity, fileNameFormat)))
                 .ToList();
             foreach (var byPath in (await NumberTracksSharingANameAsync(db, resolved, ct))
                 .GroupBy(x => x.DestinationPath, StringComparer.Ordinal))

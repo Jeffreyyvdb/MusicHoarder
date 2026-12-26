@@ -1980,8 +1980,7 @@ public class LibraryBuilderServiceTests
             LibraryBuilderBatchSize = batchSize,
             LibraryBuilderWorkerConcurrency = 1,
             EnableAlbumIdentityReconciliation = enableAlbumIdentityReconciliation,
-            EnableBuildNeedsReview = enableBuildNeedsReview,
-            TrackFileNameFormat = fileNameFormat
+            EnableBuildNeedsReview = enableBuildNeedsReview
         });
 
         IDestinationPathResolver pathResolver = new DestinationPathResolver(options);
@@ -2009,6 +2008,7 @@ public class LibraryBuilderServiceTests
             coverWriter,
             new AlbumIdentityReconciler(),
             options,
+            new Download.FakeRuntimeSettings { TrackFileNameFormat = fileNameFormat },
             TestPipelineMetrics.Create(),
             new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);

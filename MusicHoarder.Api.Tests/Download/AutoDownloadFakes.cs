@@ -1,4 +1,5 @@
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Tests.Download;
@@ -24,6 +25,7 @@ public sealed class FakeRuntimeSettings : IRuntimeSettingsService
     public bool AutoDownloadWishlist { get; set; }
     public bool AlbumCompletionEnabled { get; set; }
     public bool AutomaticExplicitUpgradesEnabled { get; set; } = true;
+    public TrackFileNameFormat TrackFileNameFormat { get; set; }
 
     public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Build());
 
@@ -37,5 +39,6 @@ public sealed class FakeRuntimeSettings : IRuntimeSettingsService
         AlbumCompletionEnabled: AlbumCompletionEnabled,
         ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null,
         AutoDownloadMusicVideos: AutoDownloadMusicVideos,
-        AutomaticExplicitUpgradesEnabled: AutomaticExplicitUpgradesEnabled);
+        AutomaticExplicitUpgradesEnabled: AutomaticExplicitUpgradesEnabled,
+        TrackFileNameFormat: TrackFileNameFormat);
 }

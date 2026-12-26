@@ -193,7 +193,7 @@ public sealed class IdleSweepIndexPostgresTests
             StorageMode = StorageMode.Hosted,
         });
         var writer = new LibraryManifestWriter(
-            db, new DestinationPathResolver(opts), new AlbumIdentityReconciler(), new OwnerLookupService(), opts,
+            db, new DestinationPathResolver(opts), new AlbumIdentityReconciler(), new OwnerLookupService(), opts, new Download.FakeRuntimeSettings(),
             NullLogger<LibraryManifestWriter>.Instance);
 
         var entries = await writer.BuildAsync(default);

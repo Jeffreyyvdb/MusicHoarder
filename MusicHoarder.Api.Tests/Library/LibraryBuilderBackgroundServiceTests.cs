@@ -1,9 +1,12 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Pipeline;
+using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -38,6 +41,57 @@ public sealed class LibraryBuilderBackgroundServiceTests
         Assert.Equal("Running", run.Jobs.GetStepSnapshot(JobType.Build).Status);
     }
 
+    [Fact]
+    public async Task Changing_the_file_name_format_renames_built_files_without_a_restart()
+    {
+        var settings = new Download.FakeRuntimeSettings();
+        var options = Options();
+        var database = Guid.NewGuid().ToString("N");
+        await using var services = new ServiceCollection()
+            .AddSingleton<ILibraryBuilderService>(new EmptyBuilder())
+            .AddSingleton<IRuntimeSettingsService>(settings)
+            .AddSingleton(options)
+            .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
+            .AddScoped<TrackFileRenameSweep>()
+            .AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(database))
+            .BuildServiceProvider();
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            var song = LibraryBuilderServiceTests.CreateMatchedSong("/source/a.mp3", 1, "Song", trackNumber: 2);
+            song.MarkBuildDone("/dest/Artist/2026 - Album/02 - Song.mp3");
+            db.Songs.Add(song);
+            await db.SaveChangesAsync();
+        }
+        var jobs = new JobManager();
+        using var worker = new LibraryBuilderBackgroundService(
+            services.GetRequiredService<IServiceScopeFactory>(), jobs, new LibraryBuilderProgressTracker(),
+            new FakeDirectoryAvailability("/source", "/dest"), options, NullLogger<LibraryBuilderBackgroundService>.Instance);
+        await worker.StartAsync(default);
+
+        await BuildAsync();
+        Assert.Null(await QueuedPathAsync());
+
+        settings.TrackFileNameFormat = TrackFileNameFormat.TitleOnly;
+        await BuildAsync();
+        Assert.Equal("/dest/Artist/2026 - Album/02 - Song.mp3", await QueuedPathAsync());
+
+        await worker.StopAsync(default);
+
+        async Task BuildAsync()
+        {
+            Assert.True(jobs.TryStartJob(JobType.Build, out _, out _));
+            await WaitForStatusAsync(jobs, JobType.Build, "Completed");
+        }
+
+        async Task<string?> QueuedPathAsync()
+        {
+            await using var scope = services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().Songs
+                .IgnoreQueryFilters().Select(s => s.PreviousDestinationPath).SingleAsync();
+        }
+    }
+
     private static async Task WaitForStatusAsync(JobManager jobs, JobType step, string status)
     {
         var deadline = DateTime.UtcNow + Patience;
@@ -66,17 +120,7 @@ public sealed class LibraryBuilderBackgroundServiceTests
             jobs,
             new LibraryBuilderProgressTracker(),
             new FakeDirectoryAvailability("/source", "/dest"),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-            {
-                SourceDirectory = "/source",
-                DestinationDirectory = "/dest",
-                AutoStartPipeline = false,
-                EnableAlbumIdentityReconciliation = false,
-                EnableAlbumSplitSelfHeal = false,
-                EnableArtistCreditSelfHeal = false,
-                EnableArtistCreditRepairSelfHeal = false,
-                LibraryBuilderIdleDelaySeconds = 3600,
-            }),
+            Options(),
             NullLogger<LibraryBuilderBackgroundService>.Instance);
 
         var run = new BuildRun(jobs, worker, services, default);
@@ -90,6 +134,25 @@ public sealed class LibraryBuilderBackgroundServiceTests
             await run.DisposeAsync();
             throw;
         }
+    }
+
+    private static Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> Options() =>
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+            AutoStartPipeline = false,
+            EnableAlbumIdentityReconciliation = false,
+            EnableAlbumSplitSelfHeal = false,
+            EnableArtistCreditSelfHeal = false,
+            EnableArtistCreditRepairSelfHeal = false,
+            LibraryBuilderIdleDelaySeconds = 3600,
+        });
+
+    private sealed class EmptyBuilder : ILibraryBuilderService
+    {
+        public Task<LibraryBuildBatchResult> ProcessNextBatchAsync(Guid runId, CancellationToken ct = default) =>
+            Task.FromResult(new LibraryBuildBatchResult(0, 0, 0, TimeSpan.Zero));
     }
 
     private sealed record BuildRun(

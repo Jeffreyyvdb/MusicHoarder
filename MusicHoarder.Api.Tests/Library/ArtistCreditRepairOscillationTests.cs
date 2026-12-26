@@ -315,6 +315,7 @@ public class ArtistCreditRepairOscillationTests
             coverWriter,
             new AlbumIdentityReconciler(),
             options,
+            new Download.FakeRuntimeSettings(),
             TestPipelineMetrics.Create(),
             new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);

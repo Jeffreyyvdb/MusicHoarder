@@ -7,8 +7,7 @@ namespace MusicHoarder.Api.Library;
 
 /// <summary>
 /// Queues built files named in the other <see cref="TrackFileNameFormat"/> for a rebuild, so changing
-/// the setting also renames the files that were built before the change. Runs once per process, since
-/// the setting is only read at startup.
+/// the setting also renames the files that were built before the change.
 /// </summary>
 public sealed class TrackFileRenameSweep(
     MusicHoarderDbContext db, IDestinationPathResolver resolver, IOptions<MusicEnricherOptions> options)
@@ -30,12 +29,11 @@ public sealed class TrackFileRenameSweep(
         nameof(SongMetadata.TotalDiscs));
 
     /// <returns>How many songs were queued.</returns>
-    public async Task<int> QueueAsync(CancellationToken ct)
+    public async Task<int> QueueAsync(TrackFileNameFormat wanted, CancellationToken ct)
     {
         if (options.Value.StorageMode == StorageMode.Hosted)
             return 0;
 
-        var wanted = options.Value.TrackFileNameFormat;
         var other = wanted == TrackFileNameFormat.Numbered ? TrackFileNameFormat.TitleOnly : TrackFileNameFormat.Numbered;
 
         var songs = await db.Songs
@@ -46,7 +44,7 @@ public sealed class TrackFileRenameSweep(
             .WithOnly(db, Columns)
             .ToListAsync(ct);
 
-        // A track that keeps its number because another track has the plain name must not be queued on every start.
+        // A track that keeps its number because another track has the plain name must not be queued every time.
         var taken = songs
             .SelectMany(s => new[] { s.DestinationPath, s.PreviousDestinationPath })
             .OfType<string>()

@@ -68,6 +68,13 @@ export interface SettingsDownloadsView {
   automaticExplicitUpgrades?: boolean;
 }
 
+/** How track files are named in the destination folder: `01 - Title.flac` or `Title.flac`. */
+export type TrackFileNameFormat = 'Numbered' | 'TitleOnly';
+
+export interface SettingsLibraryOutputView {
+  trackFileNameFormat: TrackFileNameFormat;
+}
+
 export interface SettingsResponse {
   paths: SettingsPathsView;
   providers: SettingsProvidersView;
@@ -76,6 +83,8 @@ export interface SettingsResponse {
   lyricsTranscription: SettingsLyricsTranscriptionView;
   lyricsTranslation?: SettingsLyricsTranslationView;
   downloads: SettingsDownloadsView;
+  /** Null with hosted storage, which has no file names. Absent from a server that predates the setting. */
+  libraryOutput?: SettingsLibraryOutputView | null;
   updatedAtUtc: string | null;
 }
 

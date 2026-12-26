@@ -99,6 +99,7 @@ public class LibraryBuilderServicePropertyTests
             coverWriter,
             new AlbumIdentityReconciler(),
             options,
+            new Download.FakeRuntimeSettings(),
             TestPipelineMetrics.Create(),
             new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);

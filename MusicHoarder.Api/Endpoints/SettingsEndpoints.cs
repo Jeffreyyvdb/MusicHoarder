@@ -83,6 +83,10 @@ public static class SettingsEndpoints
                         ReleaseStagedSources: effective.ReleaseStagedSourcesEnabled,
                         AutoDownloadMusicVideos: effective.AutoDownloadMusicVideos,
                         AutomaticExplicitUpgrades: effective.AutomaticExplicitUpgradesEnabled),
+                    // Hosted storage keeps files by content hash, so there are no names to choose there.
+                    LibraryOutput: opts.StorageMode == StorageMode.Hosted
+                        ? null
+                        : new LibraryOutputView(effective.TrackFileNameFormat.ToString()),
                     UpdatedAtUtc: effective.UpdatedAtUtc));
             })
             .WithName("GetSettings")
@@ -93,6 +97,15 @@ public static class SettingsEndpoints
                 IRuntimeSettingsService runtimeSettings,
                 CancellationToken ct) =>
             {
+                TrackFileNameFormat? fileNameFormat = null;
+                if (request.LibraryOutput?.TrackFileNameFormat is { } name)
+                {
+                    fileNameFormat = Enum.GetValues<TrackFileNameFormat>().Cast<TrackFileNameFormat?>()
+                        .FirstOrDefault(f => f.ToString() == name);
+                    if (fileNameFormat is null)
+                        return Results.BadRequest(new { message = $"Unknown track file name format '{name}'." });
+                }
+
                 var update = new RuntimeSettingsUpdate
                 {
                     EnableAcoustIdProvider = request.Providers?.AcoustId,
@@ -108,6 +121,7 @@ public static class SettingsEndpoints
                     AutoDownloadMusicVideos = request.Downloads?.AutoDownloadMusicVideos,
                     AutomaticExplicitUpgradesEnabled = request.Downloads?.AutomaticExplicitUpgrades,
                     LyricsAutoSyncEnabled = request.LyricsTranscription?.AutoSync,
+                    TrackFileNameFormat = fileNameFormat,
                 };
 
                 var effective = await runtimeSettings.UpdateAsync(update, ct);
@@ -134,11 +148,12 @@ public static class SettingsEndpoints
                         autoSync = effective.LyricsAutoSyncEnabled,
                         autoSyncChosen = effective.LyricsAutoSyncChosen,
                     },
+                    libraryOutput = new LibraryOutputView(effective.TrackFileNameFormat.ToString()),
                     updatedAtUtc = effective.UpdatedAtUtc,
                 });
             })
             .WithName("UpdateSettings")
-            .WithSummary("Updates the persisted runtime settings overlay (provider toggles, quality grading, downloads and lyrics auto-sync). Takes effect on the next enrichment cycle.")
+            .WithSummary("Updates the persisted runtime settings overlay (provider toggles, quality grading, downloads, lyrics auto-sync and track file names). Takes effect on the next enrichment cycle.")
             .RequireAdmin();
 
         var providersGroup = group.MapGroup("/providers").RequireAdmin();
@@ -257,6 +272,7 @@ public sealed record SettingsResponse(
     LyricsTranscriptionView LyricsTranscription,
     LyricsTranslationView LyricsTranslation,
     DownloadsView Downloads,
+    LibraryOutputView? LibraryOutput,
     DateTime? UpdatedAtUtc);
 
 public sealed record PathsView(string SourceDirectory, string DestinationDirectory, string FpcalcPath);
@@ -269,11 +285,16 @@ public sealed record DownloadsView(
     bool Enabled, bool AutoDownload, bool AlbumCompletion, bool ReleaseStagedSources, bool AutoDownloadMusicVideos,
     bool AutomaticExplicitUpgrades = true);
 
+/// <param name="TrackFileNameFormat">A <see cref="Options.TrackFileNameFormat"/> name.</param>
+public sealed record LibraryOutputView(string TrackFileNameFormat);
+
 public sealed record SettingsUpdateRequest(
     ProvidersUpdate? Providers,
     QualityGradingUpdate? QualityGrading,
     DownloadsUpdate? Downloads,
-    LyricsTranscriptionUpdate? LyricsTranscription = null);
+    LyricsTranscriptionUpdate? LyricsTranscription = null,
+    LibraryOutputUpdate? LibraryOutput = null);
+public sealed record LibraryOutputUpdate(string? TrackFileNameFormat);
 public sealed record LyricsTranscriptionUpdate(bool? AutoSync);
 public sealed record QualityGradingUpdate(bool? Enabled);
 public sealed record DownloadsUpdate(
