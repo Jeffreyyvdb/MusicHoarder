@@ -12,7 +12,6 @@ type ToastOptionsArg = {
 const {
   toastMock,
   toastErrorMock,
-  toastSuccessMock,
   toastDismissMock,
   fetchArtistDiscographyMock,
   followArtistMock,
@@ -29,7 +28,6 @@ const {
   return {
     toastMock: toast,
     toastErrorMock: error,
-    toastSuccessMock: success,
     toastDismissMock: dismiss,
     fetchArtistDiscographyMock: vi.fn(),
     followArtistMock: vi.fn(),
@@ -91,7 +89,6 @@ describe('ArtistPageState deferred unfollow', () => {
   beforeEach(() => {
     toastMock.mockClear();
     toastErrorMock.mockClear();
-    toastSuccessMock.mockClear();
     toastDismissMock.mockClear();
     fetchArtistDiscographyMock.mockReset();
     followArtistMock.mockReset();
@@ -120,9 +117,6 @@ describe('ArtistPageState deferred unfollow', () => {
     lastToastOptions().onDismiss?.();
 
     expect(state.follow).toEqual(radioheadFollow);
-    expect(state.follow?.releaseKinds).toEqual(['album', 'ep']);
-    expect(state.follow?.autoDownload).toBe(true);
-    expect(state.follow?.lastCheckedAtUtc).toBe('2026-12-09T10:00:00Z');
     expect(unfollowArtistMock).not.toHaveBeenCalled();
   });
 

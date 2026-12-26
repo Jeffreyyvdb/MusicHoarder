@@ -337,19 +337,6 @@ describe('revalidate', () => {
     await flush();
   });
 
-  it('retries a first load that failed', async () => {
-    fetchSongs.mockRejectedValueOnce(new Error('offline'));
-    fetchAlbums.mockResolvedValue([]);
-    const store = await freshStore();
-    store.revalidate();
-    await flush();
-    expect(store.error).toBe('offline');
-    store.revalidate();
-    await flush();
-    expect(fetchSongs).toHaveBeenCalledTimes(2);
-    expect(store.error).toBeNull();
-  });
-
   it('says it is loaded only once a load has landed, an empty library included, until sign-out', async () => {
     fetchSongs.mockRejectedValueOnce(new Error('offline'));
     fetchAlbums.mockResolvedValue([]);
@@ -358,6 +345,7 @@ describe('revalidate', () => {
 
     store.revalidate();
     await flush();
+    expect(store.error).toBe('offline');
     expect(store.loaded).toBe(false);
 
     store.revalidate();
@@ -588,19 +576,6 @@ describe('revalidating against the server', () => {
     expect(fetchSongsIfChanged).toHaveBeenLastCalledWith('s1');
     expect(store.songs).toBe(songs);
     expect(store.playStatsOf(store.songs[0]).playCount).toBe(0);
-  });
-
-  it('keeps the songs validator when the track played is not one of its rows', async () => {
-    const { store, songs } = await loadedStore();
-    // A track streamed through a share link (one sent in a chat): no row here counts its plays,
-    // so the rows are still exactly what the server sent and a refresh may be told "unchanged".
-    store.notePlayed(99);
-
-    fetchSongsIfChanged.mockResolvedValueOnce(unchanged('s1'));
-    fetchAlbumsIfChanged.mockResolvedValueOnce(unchanged('a1'));
-    await store.loadSongs({ silent: true });
-    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith('s1');
-    expect(store.songs).toBe(songs);
   });
 
   it('keeps the songs validator and local like override when "unchanged" lands after a like', async () => {

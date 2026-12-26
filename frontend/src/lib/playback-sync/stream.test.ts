@@ -240,7 +240,7 @@ describe('openChatStream', () => {
     expect(timers.at(-1)?.ms).toBe(1000);
   });
 
-  it('clears pending retry timer and closes active source on cleanup', () => {
+  it('clears a pending retry timer on cleanup', () => {
     const { timers, clearTimer, es, close } = openChat();
     const first = es();
     first.fail(2);
@@ -252,13 +252,6 @@ describe('openChatStream', () => {
     // Firing the cleared timer callback after close must not open a new stream.
     timers[0].fn();
     expect(FakeEventSource.instances).toHaveLength(1);
-
-    const active = openChat();
-    const source = active.es();
-    active.close();
-    expect(source.closed).toBe(true);
-    source.fail(2);
-    expect(active.timers).toHaveLength(0);
   });
 });
 

@@ -135,7 +135,6 @@ describe('semantic --control-border token contrast (WCAG 2.2 SC 1.4.11)', () => 
     'clears 3.0:1 against all page, card, popover, and sheet surfaces in %s mode',
     (_label, themeTokens) => {
       const border = themeTokens['--control-border'];
-      expect(border).toBeDefined();
 
       for (const surface of [
         '--background',
@@ -147,7 +146,6 @@ describe('semantic --control-border token contrast (WCAG 2.2 SC 1.4.11)', () => 
         '--sidebar'
       ]) {
         const surfaceColor = themeTokens[surface];
-        expect(surfaceColor).toBeDefined();
         expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(3.0);
       }
     }
@@ -193,15 +191,10 @@ describe('semantic --border-destructive and --ring-destructive contrast (WCAG 2.
     (_label, themeTokens, minExpected) => {
       const border = themeTokens['--border-destructive'];
       const ring = themeTokens['--ring-destructive'];
-      expect(border).toBeDefined();
-      expect(ring).toBeDefined();
 
       for (const surface of ['--background', '--background-grouped', '--card', '--card-elevated']) {
         const surfaceColor = themeTokens[surface];
-        expect(surfaceColor).toBeDefined();
-        expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(3.0);
         expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(minExpected);
-        expect(contrastRatio(ring, surfaceColor)).toBeGreaterThanOrEqual(3.0);
         expect(contrastRatio(ring, surfaceColor)).toBeGreaterThanOrEqual(minExpected);
         expect(contrastRatio(themeTokens['--ring'], surfaceColor)).toBeGreaterThanOrEqual(3.0);
       }

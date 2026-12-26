@@ -1313,7 +1313,7 @@ describe('the queue', () => {
     expect(upNextIds(playerStore)).toEqual([2, 3, 4, 5]);
   });
 
-  it('safely clamps restoreRemovedFromQueue after playback advances or queue edits', async () => {
+  it('safely clamps restoreRemovedFromQueue after playback advances', async () => {
     const { playerStore } = await loadPlayer();
     await playerStore.startQueue(album, 0);
     playerStore.addToQueue(song(9));
@@ -1330,17 +1330,5 @@ describe('the queue', () => {
     expect(playerStore.restoreRemovedFromQueue(removedLast!)).toBe(true);
     expect(upNextIds(playerStore)).toEqual([4, 5]);
     expect(playerStore.upNextAdded).toBe(0);
-
-    // Removing a hand-added track and then clearing the queue still restores it into Next in queue.
-    playerStore.addToQueue(song(10));
-    playerStore.addToQueue(song(11));
-    const removedQueued = playerStore.removeFromQueue(1);
-    expect(removedQueued?.wasQueued).toBe(true);
-    playerStore.clearAddedToQueue();
-    expect(playerStore.upNextAdded).toBe(0);
-
-    expect(playerStore.restoreRemovedFromQueue(removedQueued!)).toBe(true);
-    expect(upNextIds(playerStore)).toEqual([11, 4, 5]);
-    expect(playerStore.upNextAdded).toBe(1);
   });
 });

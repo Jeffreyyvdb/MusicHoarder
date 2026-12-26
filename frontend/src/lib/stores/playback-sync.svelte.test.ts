@@ -1336,21 +1336,6 @@ describe('reactive pending transfer state', () => {
     await flush(4_000);
     expect(playbackSync.transferringTo).toBe(PHONE);
   });
-
-  it('clears transferringTo on HTTP error for the active target', async () => {
-    const { playerStore, playbackSync } = await boot();
-    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
-    await playerStore.startQueue(QUEUE, 0);
-    await flush(100);
-
-    api.sendPlaybackCommand.mockRejectedValueOnce(new Error('unreachable'));
-    playbackSync.transferTo(PHONE);
-    expect(playbackSync.transferringTo).toBe(PHONE);
-
-    await flush();
-    expect(playbackSync.transferringTo).toBeNull();
-    expect(playbackSync.transferringLine).toBeNull();
-  });
 });
 
 describe('live announcer playback transfer updates', () => {

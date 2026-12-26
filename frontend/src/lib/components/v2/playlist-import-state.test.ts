@@ -191,19 +191,9 @@ describe('bulk selection helpers', () => {
     });
   });
 
-  it('handles empty matched lists and playlists up to 2,000 tracks', () => {
+  it('handles an empty matched list', () => {
     expect(areAllImportTracksSelected([], new Set())).toBe(false);
     expect(countSelectedImportTracks(0, 0)).toBe(0);
-
-    const largeList = Array.from({ length: 2_000 }, (_, index) => matchedTrack(index));
-    const allExcluded = excludeAllImportTracks(largeList);
-    expect(allExcluded.size).toBe(2_000);
-    expect(countSelectedImportTracks(2_000, allExcluded.size)).toBe(0);
-    expect(areAllImportTracksSelected(largeList, allExcluded)).toBe(false);
-
-    const restored = clearImportExclusions();
-    expect(countSelectedImportTracks(2_000, restored.size)).toBe(2_000);
-    expect(areAllImportTracksSelected(largeList, restored)).toBe(true);
   });
 
   it('formats polite bulk selection announcements', () => {

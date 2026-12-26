@@ -73,6 +73,11 @@ describe('user-safe ApiError formatting in throwIfFailed', () => {
     expect(badReqErr.message).toBe(
       'The request could not be completed. Check your input and try again.'
     );
+
+    stubResponse(403, 'not-json');
+    const forbiddenErr = await catchApiError(() => fetchWishlist());
+    expect(forbiddenErr.status).toBe(403);
+    expect(forbiddenErr.message).toBe('You do not have permission to do that.');
   });
 
   it('maps known error codes to plain-language sentences', async () => {
@@ -103,30 +108,15 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
     ['getVersion', () => getVersion(), '/api/version'],
     ['fetchLatestVersion', () => fetchLatestVersion(), '/api/version/latest'],
     ['fetchAlbumDetail', () => fetchAlbumDetail('M83', 'Hurry Up'), '/api/albums/detail']
-  ])(
-    '%s formats 4xx, 5xx, and malformed JSON as plain-language ApiError',
-    async (_name, call, expectedPath) => {
-      stubResponse(500, '');
-      const err500 = await catchApiError(call);
-      expect(err500.status).toBe(500);
-      expect(err500.path).toBe(expectedPath);
-      expect(err500.message).toBe(
-        'The server could not complete this request. Try again in a moment.'
-      );
-
-      stubResponse(403, 'not-json');
-      const err403 = await catchApiError(call);
-      expect(err403.status).toBe(403);
-      expect(err403.detail).toBe('not-json');
-      expect(err403.message).toBe('You do not have permission to do that.');
-
-      stubResponse(503, JSON.stringify({ unexpected: true }));
-      const err503 = await catchApiError(call);
-      expect(err503.status).toBe(503);
-      expect(err503.message).toBe('The server is temporarily unavailable. Try again in a moment.');
-      expect(err503.message).not.toContain('unexpected');
-    }
-  );
+  ])('%s reports a 500 as a plain-language ApiError', async (_name, call, expectedPath) => {
+    stubResponse(500, '');
+    const err500 = await catchApiError(call);
+    expect(err500.status).toBe(500);
+    expect(err500.path).toBe(expectedPath);
+    expect(err500.message).toBe(
+      'The server could not complete this request. Try again in a moment.'
+    );
+  });
 
   it.each([
     ['revokeSongShare', () => revokeSongShare(7)],

@@ -4,7 +4,6 @@ import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed
 import {
   hasPlayableLibraryTracks,
   resolveLibraryPlayback,
-  shuffleScopeForLibraryItem,
   type LibraryPlaybackContext
 } from '#lib/library-playback.ts';
 import { shuffleScopes } from '#lib/shuffle-prefs.ts';
@@ -70,7 +69,6 @@ describe('library-playback', () => {
       searchTerms: ['Liked Songs']
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.library);
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -103,7 +101,6 @@ describe('library-playback', () => {
       searchTerms: ['Local Files']
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.library);
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -129,7 +126,6 @@ describe('library-playback', () => {
       searchTerms: [pl.name]
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.playlist(42));
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -155,7 +151,6 @@ describe('library-playback', () => {
       searchTerms: ['Spotify Liked']
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.library);
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -187,7 +182,6 @@ describe('library-playback', () => {
       searchTerms: [alb.title, alb.artist]
     };
 
-    expect(shuffleScopeForLibraryItem(item)).toBe(shuffleScopes.album('daft-punk/discovery'));
     expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
 
     const resolved = resolveLibraryPlayback(item, ctx);
@@ -213,7 +207,6 @@ describe('library-playback', () => {
       searchTerms: ['Daft Punk']
     };
 
-    expect(shuffleScopeForLibraryItem(daftItem)).toBe(shuffleScopes.library);
     expect(hasPlayableLibraryTracks(daftItem, ctx)).toBe(true);
 
     const daftResolved = resolveLibraryPlayback(daftItem, ctx);

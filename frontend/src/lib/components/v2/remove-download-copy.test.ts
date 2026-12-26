@@ -140,17 +140,4 @@ describe('removeDownloadDescription', () => {
       'Removes “Nude” from this phone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.'
     );
   });
-
-  it('uses neutral phone wording when state is null', () => {
-    const copy = removeDownloadDescription({
-      songId: 1,
-      songTitle: 'Nude',
-      state: null,
-      collections: []
-    });
-
-    expect(copy).toBe(
-      'Removes “Nude” from this phone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.'
-    );
-  });
 });

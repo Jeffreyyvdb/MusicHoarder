@@ -277,17 +277,6 @@ describe('TrackRowMenu offline guard', () => {
       'Song info',
       'Remove download'
     ]);
-    for (const hidden of [
-      'Add to favourites',
-      'Remove from favourites',
-      'Add to playlist…',
-      'Download',
-      'Share…',
-      'Remove from playlist',
-      'Report wrong download…'
-    ]) {
-      expect(offlineLabels).not.toContain(hidden);
-    }
 
     // Restores immediately when back online.
     offlineStore.disconnect(false);

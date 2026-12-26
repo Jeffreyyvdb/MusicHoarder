@@ -847,21 +847,6 @@ describe('setPreferred', () => {
     expect(ai.enhanceState).toBe('idle');
   });
 
-  it('flips optimistically and reverts when the server rejects', async () => {
-    const { ai } = setup({
-      api: {
-        setPreferredLyricsSource: vi.fn(async () => {
-          throw new Error('nope');
-        })
-      }
-    });
-    ai.syncToSong();
-    const run = ai.setPreferred('transcribed');
-    expect(ai.preferredSource).toBe('transcribed'); // optimistic
-    await run;
-    expect(ai.preferredSource).toBe('lrclib'); // reverted
-  });
-
   it('regenerates a translation the flip made stale, so the stacked doc matches the screen', async () => {
     const { ai, api } = setup({
       song: songWithLyrics({ hasTranscribedLyrics: true }),
@@ -891,15 +876,19 @@ describe('setPreferred', () => {
   });
 
   it('shows an error toast with error detail and a working Retry action when setPreferred rejects', async () => {
+    const saved = Promise.withResolvers<{ id: number; preferredLyricsSource: string }>();
     const setPreferredLyricsSource = vi
       .fn()
-      .mockRejectedValueOnce(new Error('Server unavailable'))
+      .mockReturnValueOnce(saved.promise)
       .mockResolvedValueOnce({ id: 1, preferredLyricsSource: 'transcribed' });
     const { ai } = setup({
       api: { setPreferredLyricsSource }
     });
     ai.syncToSong();
-    await ai.setPreferred('transcribed');
+    const run = ai.setPreferred('transcribed');
+    expect(ai.preferredSource).toBe('transcribed');
+    saved.reject(new Error('Server unavailable'));
+    await run;
 
     expect(ai.preferredSource).toBe('lrclib');
     expect(toast.error).toHaveBeenCalledTimes(1);

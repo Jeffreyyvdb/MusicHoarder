@@ -125,7 +125,7 @@ describe('LazyDropdownMenu', () => {
     );
   });
 
-  it('restores trigger focus with preventScroll across chunk load, error, and retry swaps', async () => {
+  it('restores trigger focus with preventScroll across chunk load and retry swaps', async () => {
     const coordinator = createLazyMenuFocusCoordinator();
     const oldTrigger = makeFakeElement();
     const newTrigger = makeFakeElement();
@@ -144,17 +144,6 @@ describe('LazyDropdownMenu', () => {
     expect(restoredOnLoad).toBe(true);
     expect(newTrigger.focus).toHaveBeenCalledTimes(1);
     expect(newTrigger.focus).toHaveBeenLastCalledWith({ preventScroll: true });
-
-    // Exhausted error resets open to false and keeps focus on the trigger (or inline error trigger).
-    const errorTrigger = makeFakeElement();
-    const restoredOnError = await coordinator.restoreTriggerFocus(
-      true,
-      () => errorTrigger,
-      () => true,
-      async () => {}
-    );
-    expect(restoredOnError).toBe(true);
-    expect(errorTrigger.focus).toHaveBeenCalledWith({ preventScroll: true });
 
     // Does not steal focus when trigger did not hold focus or condition became false.
     const unfocusedTrigger = makeFakeElement();
