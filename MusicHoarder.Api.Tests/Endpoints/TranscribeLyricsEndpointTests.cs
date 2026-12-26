@@ -66,37 +66,16 @@ public class TranscribeLyricsEndpointTests : IDisposable
         }
     }
 
-    private sealed class FakeTranscriber(TranscriptionResult result) : ILyricsTranscriptionService
+    /// <summary>
+    /// Answers with a fixed result, or runs <paramref name="transcribe"/>, which can fail or change the
+    /// database while the audio is out.
+    /// </summary>
+    private sealed class FakeTranscriber(Func<Task<TranscriptionResult>> transcribe) : ILyricsTranscriptionService
     {
-        public bool IsConfigured => true;
+        public FakeTranscriber(TranscriptionResult result) : this(() => Task.FromResult(result))
+        {
+        }
 
-        public Task<TranscriptionResult> TranscribeAsync(
-            SongMetadata song, string audioFilePath, CancellationToken ct = default, Func<CancellationToken, Task>? beforeRetry = null)
-            => Task.FromResult(result);
-
-        public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null, CancellationToken ct = default,
-            Func<CancellationToken, Task>? beforeRetry = null)
-            => Task.FromResult<IReadOnlyList<TimedWord>>(Array.Empty<TimedWord>());
-    }
-
-    private sealed class RefusingTranscriber(TimeSpan retryAfter) : ILyricsTranscriptionService
-    {
-        public bool IsConfigured => true;
-
-        public Task<TranscriptionResult> TranscribeAsync(
-            SongMetadata song, string audioFilePath, CancellationToken ct = default, Func<CancellationToken, Task>? beforeRetry = null)
-            => throw new TranscriptionRateLimitedException("429 from the provider", retryAfter);
-
-        public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null, CancellationToken ct = default,
-            Func<CancellationToken, Task>? beforeRetry = null)
-            => throw new NotSupportedException();
-    }
-
-    /// <summary>A transcriber that does something else to the database while the audio is out.</summary>
-    private sealed class MeanwhileTranscriber(Func<Task<TranscriptionResult>> transcribe) : ILyricsTranscriptionService
-    {
         public bool IsConfigured => true;
 
         public Task<TranscriptionResult> TranscribeAsync(
@@ -126,7 +105,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var transcriber = new MeanwhileTranscriber(async () =>
+        var transcriber = new FakeTranscriber(async () =>
         {
             await Meanwhile(db, song.Id, s => s.SetOfficialLyricsText(
                 "[00:01.50]official line one\n[00:05.50]official line two", s.PlainLyrics));
@@ -152,7 +131,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var transcriber = new MeanwhileTranscriber(async () =>
+        var transcriber = new FakeTranscriber(async () =>
         {
             await Meanwhile(db, song.Id, s => s.ApplyTranscriptionResult("[00:02.00]official line one", "official line one", "whisper-1"));
             throw new HttpRequestException("provider error");
@@ -176,7 +155,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var transcriber = new MeanwhileTranscriber(async () =>
+        var transcriber = new FakeTranscriber(async () =>
         {
             await Meanwhile(db, song.Id, s => s.TryApplyLyricsUpgrade(null, "official words", instrumental: false));
             throw new HttpRequestException("provider error");
@@ -371,7 +350,8 @@ public class TranscribeLyricsEndpointTests : IDisposable
         await db.SaveChangesAsync();
 
         var result = await SongsEndpoints.TranscribeLyrics(
-            song.Id, db, new RefusingTranscriber(TimeSpan.FromMinutes(8)), TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
+            song.Id, db, new FakeTranscriber(() => throw new TranscriptionRateLimitedException(
+                "429 from the provider", TimeSpan.FromMinutes(8))), TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status429TooManyRequests, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         var body = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);

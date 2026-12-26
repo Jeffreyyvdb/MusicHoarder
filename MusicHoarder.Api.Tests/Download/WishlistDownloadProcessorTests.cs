@@ -171,28 +171,9 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     public async Task LinkDownloadedItems_ReLinksWhenPreviousSongSoftDeletedAndFileReScanned()
     {
         await using var db = NewContext();
-        var deadSong = new SongMetadata
-        {
-            OwnerUserId = Owner,
-            SourcePath = "/src/wishlist/song.opus",
-            FileName = "song.opus",
-            Extension = ".opus",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            DeletedAtUtc = DateTime.UtcNow, // soft-deleted
-        };
-        var liveSong = new SongMetadata
-        {
-            OwnerUserId = Owner,
-            SourcePath = "/src/wishlist/song.opus", // same path, re-scanned
-            FileName = "song.opus",
-            Extension = ".opus",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-        };
-        db.Songs.AddRange(deadSong, liveSong);
+        var deadSong = AddSong(db, "/src/wishlist/song.opus");
+        deadSong.SoftDelete();
+        var liveSong = AddSong(db, "/src/wishlist/song.opus"); // same path, re-scanned
         await db.SaveChangesAsync();
 
         var item = MakePending("track-1");
@@ -214,18 +195,8 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     public async Task LinkDownloadedItems_ClearsDanglingLinkWhenSongSoftDeletedAndNoLiveSong()
     {
         await using var db = NewContext();
-        var deadSong = new SongMetadata
-        {
-            OwnerUserId = Owner,
-            SourcePath = "/src/wishlist/gone.opus",
-            FileName = "gone.opus",
-            Extension = ".opus",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            DeletedAtUtc = DateTime.UtcNow,
-        };
-        db.Songs.Add(deadSong);
+        var deadSong = AddSong(db, "/src/wishlist/gone.opus");
+        deadSong.SoftDelete();
         await db.SaveChangesAsync();
 
         var item = MakePending("track-1");
