@@ -13,18 +13,8 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 public class LikesAndPlaysTests
 {
     /// <summary>No-op enqueuers — these tests exercise the DB side, not the Navidrome / instance push.</summary>
-    private static readonly INavidromeLikeEnqueuer Noop = new NoopEnqueuer();
-    private static readonly ITrackSyncEnqueuer NoopSync = new NoopSyncEnqueuer();
-
-    private sealed class NoopEnqueuer : INavidromeLikeEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
-
-    private sealed class NoopSyncEnqueuer : ITrackSyncEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
+    private static readonly INavidromeLikeEnqueuer Noop = new NoEnqueuer();
+    private static readonly ITrackSyncEnqueuer NoopSync = new NoEnqueuer();
 
     [Fact]
     public async Task LikeSong_SetsLikedAtUtc_AndIsIdempotent()

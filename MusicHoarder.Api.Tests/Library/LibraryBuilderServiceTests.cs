@@ -14,6 +14,7 @@ using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Reflection;
 using System.Text.Json;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -2109,7 +2110,7 @@ public class LibraryBuilderServiceTests
             new AlbumIdentityReconciler(),
             options,
             TestPipelineMetrics.Create(),
-            new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);
     }
 
@@ -2384,10 +2385,5 @@ public class LibraryBuilderServiceTests
             if (serviceType == typeof(ILibraryTagWriter)) return tagWriter;
             return null;
         }
-    }
-
-    private sealed class NoOpTrackSyncEnqueuer : MusicHoarder.Api.Sync.ITrackSyncEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
     }
 }

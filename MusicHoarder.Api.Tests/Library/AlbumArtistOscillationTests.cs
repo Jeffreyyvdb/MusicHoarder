@@ -9,6 +9,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -181,7 +182,7 @@ public class AlbumArtistOscillationTests
             new AlbumIdentityReconciler(),
             options,
             TestPipelineMetrics.Create(),
-            new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(),
             NullLogger<LibraryBuilderService>.Instance);
     }
 
@@ -208,10 +209,5 @@ public class AlbumArtistOscillationTests
             IdentityBySource[song.SourcePath] = albumIdentity;
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class NoOpTrackSyncEnqueuer : MusicHoarder.Api.Sync.ITrackSyncEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
     }
 }

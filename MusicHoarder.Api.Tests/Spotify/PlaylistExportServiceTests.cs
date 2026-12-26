@@ -12,6 +12,7 @@ using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Spotify;
 
@@ -570,7 +571,7 @@ public class PlaylistExportServiceTests
         var owner = new TestOwnerLookupService();
         var innerComparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
-            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
 
@@ -644,7 +645,7 @@ public class PlaylistExportServiceTests
         var owner = new TestOwnerLookupService();
         var innerComparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
-            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
 
@@ -708,7 +709,7 @@ public class PlaylistExportServiceTests
         var owner = new TestOwnerLookupService();
         var innerComparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
-            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
 
@@ -805,7 +806,7 @@ public class PlaylistExportServiceTests
         var owner = new TestOwnerLookupService();
         var comparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
-            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -877,16 +878,6 @@ public class PlaylistExportServiceTests
             if (Directory.Exists(Root))
                 Directory.Delete(Root, recursive: true);
         }
-    }
-
-    private sealed class NoOpLikeEnqueuer : INavidromeLikeEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
-    }
-
-    private sealed class NoOpTrackSyncEnqueuer : ITrackSyncEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
     }
 
     private sealed class BlockingStubApi(

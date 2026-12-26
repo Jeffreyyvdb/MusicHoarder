@@ -10,6 +10,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Spotify;
 
@@ -491,10 +492,5 @@ public class SpotifyLikeMirrorSafetyTests
                 _services.Dispose();
             base.Dispose(disposing);
         }
-    }
-
-    private sealed class NoEnqueuer : ITrackSyncEnqueuer, INavidromeLikeEnqueuer
-    {
-        public void TryEnqueue(int songId, Guid ownerUserId) { }
     }
 }
