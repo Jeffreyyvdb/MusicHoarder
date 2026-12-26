@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment.AlbumTracklist;
 using MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
 using MusicHoarder.Api.Options;
@@ -93,7 +92,7 @@ public class YeTrackerAlbumTracklistProviderTests
         (int Number, string Title)[] tracks,
         int? year = null,
         bool isSetlist = false) =>
-        new(album, era, year, "Clear",
+        new(album, era, year,
             tracks.Select(t => new TrackerTracklistEntry(t.Number, t.Title)).ToList(),
             isSetlist);
 

@@ -587,7 +587,6 @@ public class ProviderModulesIntegrationTests
         : ILyricsProvider
     {
         public string ModuleId => moduleId;
-        public string Name => moduleId;
         public bool SupportsSyncedLyrics => supportsSynced;
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
             => Task.FromResult(onFetch(song));

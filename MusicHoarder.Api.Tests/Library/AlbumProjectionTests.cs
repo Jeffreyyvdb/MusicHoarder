@@ -306,10 +306,8 @@ public class AlbumProjectionTests
     /// </summary>
     private static AlbumTrackRow Song(
         int id = 0,
-        string fileName = "track.flac",
         string? artist = "Kanye West",
         string? albumArtist = "Kanye West",
-        string? artists = null,
         string? album = "My Beautiful Dark Twisted Fantasy",
         string? title = null,
         string? destinationPath = null,
@@ -327,15 +325,13 @@ public class AlbumProjectionTests
         int playCount = 0,
         DateTime? likedAtUtc = null,
         bool isAlbumFill = false,
-        bool isBuilt = true,
-        bool isUnreleased = false,
         DateTime? spotifyAddedAtUtc = null,
         DateTime? acquiredAtUtc = null,
         DateTime? libraryBuiltAtUtc = null,
         DateTime? indexedAtUtc = null) =>
-        new(id, fileName, destinationPath, album, albumArtist, artist, artists, title, trackNumber,
+        new(id, "track.flac", destinationPath, album, albumArtist, artist, null, title, trackNumber,
             year, durationSeconds, fileSizeBytes, genre, label, catalogNumber, upc, releaseDate,
-            musicBrainzReleaseId, hasCoverArt, playCount, likedAtUtc, isAlbumFill, isBuilt,
-            isUnreleased, spotifyAddedAtUtc, acquiredAtUtc, libraryBuiltAtUtc,
+            musicBrainzReleaseId, hasCoverArt, playCount, likedAtUtc, isAlbumFill, true,
+            false, spotifyAddedAtUtc, acquiredAtUtc, libraryBuiltAtUtc,
             indexedAtUtc ?? new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc));
 }

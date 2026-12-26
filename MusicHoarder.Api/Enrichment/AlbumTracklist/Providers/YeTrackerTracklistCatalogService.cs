@@ -5,7 +5,6 @@ using MusicHoarder.Api.Enrichment.Providers;
 namespace MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
 
 /// <summary>One album's running order as documented by the community tracker.</summary>
-/// <param name="Legibility">How readable the source image was ("Clear", "Blurry", "Blocked").</param>
 /// <param name="IsSetlist">
 /// True when the row documents a concert setlist rather than an album. Kept in the catalog (it is
 /// still a real tracklist) but never offered as an album's running order.
@@ -14,7 +13,6 @@ public sealed record TrackerTracklist(
     string Album,
     string? Era,
     int? Year,
-    string? Legibility,
     IReadOnlyList<TrackerTracklistEntry> Tracks,
     bool IsSetlist = false);
 
@@ -101,7 +99,7 @@ public sealed class YeTrackerTracklistCatalogService
                     continue;
 
                 result.Add(new TrackerTracklist(
-                    row.Album!, row.Era, row.Year, row.Legibility, tracks, row.IsSetlist));
+                    row.Album!, row.Era, row.Year, tracks, row.IsSetlist));
             }
 
             logger.LogInformation("Loaded {Count} yetracker tracklists from {Path}", result.Count, path);
@@ -119,7 +117,6 @@ public sealed class YeTrackerTracklistCatalogService
         [JsonPropertyName("album")] public string? Album { get; set; }
         [JsonPropertyName("era")] public string? Era { get; set; }
         [JsonPropertyName("year")] public int? Year { get; set; }
-        [JsonPropertyName("legibility")] public string? Legibility { get; set; }
         [JsonPropertyName("isSetlist")] public bool IsSetlist { get; set; }
         [JsonPropertyName("tracks")] public List<TrackRow>? Tracks { get; set; }
     }

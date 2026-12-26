@@ -87,12 +87,10 @@ public sealed class M3uTrackMatcherTests
             seed.Songs.AddRange(
                 MakeSong(1, Admin.Id, "Shared Artist", "Shared Track", "shared.flac",
                     sourcePath: "/admin/Shared Artist/Album/shared.flac",
-                    destinationPath: "/dest/Shared Artist/Album/shared.flac",
-                    buildStatus: LibraryBuildStatus.Done),
+                    destinationPath: "/dest/Shared Artist/Album/shared.flac"),
                 MakeSong(2, Admin.Id, "Private Artist", "Secret Track", "secret.flac",
                     sourcePath: "/admin/Private Artist/Album/secret.flac",
-                    destinationPath: "/dest/Private Artist/Album/secret.flac",
-                    buildStatus: LibraryBuildStatus.Done));
+                    destinationPath: "/dest/Private Artist/Album/secret.flac"));
             seed.LibraryShareGrants.Add(new LibraryShareGrant
             {
                 OwnerUserId = Admin.Id,
@@ -587,7 +585,6 @@ public sealed class M3uTrackMatcherTests
         string fileName,
         string sourcePath,
         string? destinationPath = null,
-        LibraryBuildStatus buildStatus = LibraryBuildStatus.Done,
         string? albumArtist = null) =>
         new()
         {
@@ -605,6 +602,6 @@ public sealed class M3uTrackMatcherTests
             DurationSeconds = 200,
             LastModifiedUtc = DateTime.UtcNow,
             IndexedAtUtc = DateTime.UtcNow,
-            LibraryBuildStatus = buildStatus,
+            LibraryBuildStatus = LibraryBuildStatus.Done,
         };
 }

@@ -43,8 +43,6 @@ public sealed record DecisionAnswer(
 
 public sealed record DecisionResult(
     IReadOnlyDictionary<string, DecisionAnswer> Answers,
-    string? Model,
-    string? Provider,
     int? InputTokens,
     int? OutputTokens,
     decimal? CostUsd)

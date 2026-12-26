@@ -45,8 +45,6 @@ public class OpenRouterDecisionsClientTests
         Assert.Equal(0.84, result.Answers["team"].Probabilities!["payments"]);
         Assert.Equal(1.99, result.Answers["urgency"].Score);
         Assert.Equal(0.99, result.Answers["urgency"].Probabilities!["2"]);
-        Assert.Equal("typesafe/jev-1.13-20260917", result.Model);
-        Assert.Equal("TypeSafe", result.Provider);
         Assert.Equal(476, result.InputTokens);
         Assert.Equal(70, result.OutputTokens);
         Assert.Equal(0.000019992m, result.CostUsd);

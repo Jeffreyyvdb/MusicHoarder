@@ -39,7 +39,7 @@ public class ResetEnrichmentEndpointTests
 
         // A fresh context is the point: with the seeding context EF's relationship fix-up would
         // populate ProviderAttempts for free and hide the missing Include.
-        var (channel, _, _) = NewChannel();
+        var channel = NewChannel();
         await using (var db = NewContext(dbName))
         {
             var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
@@ -76,7 +76,7 @@ public class ResetEnrichmentEndpointTests
             await seed.SaveChangesAsync();
         }
 
-        var (channel, _, _) = NewChannel();
+        var channel = NewChannel();
         await using (var db = NewContext(dbName))
         {
             var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
@@ -92,12 +92,7 @@ public class ResetEnrichmentEndpointTests
         Assert.Equal(0, channel.InFlight);
     }
 
-    private static (EnrichmentPipelineChannel channel, JobManager jobs, EnrichmentProgressTracker tracker) NewChannel()
-    {
-        var jobs = new JobManager();
-        var tracker = new EnrichmentProgressTracker();
-        return (new EnrichmentPipelineChannel(jobs, tracker), jobs, tracker);
-    }
+    private static EnrichmentPipelineChannel NewChannel() => new(new JobManager(), new EnrichmentProgressTracker());
 
     private static SongProviderAttempt MatchedAttempt(int songId, EnrichmentProvider provider) => new()
     {

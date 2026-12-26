@@ -1,7 +1,4 @@
-using System.Data.Common;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -11,7 +8,6 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Persistence.Interceptors;
 using MusicHoarder.Api.Quality;
-using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Quality;
 

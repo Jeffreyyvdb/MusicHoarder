@@ -215,10 +215,6 @@ public sealed class SpotifyPlaylistArchiveClient(
             // Observe the faulted task so if all callers cancelled via WaitAsync(ct), GC will not raise UnobservedTaskException.
             _ = completion.Task.Exception;
         }
-        finally
-        {
-            ClearInFlightCatalogLoad(completion.Task);
-        }
     }
 
     private void ClearInFlightCatalogLoad(Task<CatalogEntry> task)

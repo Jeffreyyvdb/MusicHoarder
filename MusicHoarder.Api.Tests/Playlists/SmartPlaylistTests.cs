@@ -76,9 +76,7 @@ public sealed class SmartPlaylistTests : IDisposable
         int playCount = 0,
         DateTime? lastPlayedAtUtc = null,
         DateTime? acquiredAtUtc = null,
-        DateTime? indexedAtUtc = null,
-        string? destinationPath = null,
-        LibraryBuildStatus buildStatus = LibraryBuildStatus.Done)
+        string? destinationPath = null)
     {
         var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
         return new SongMetadata
@@ -90,7 +88,7 @@ public sealed class SmartPlaylistTests : IDisposable
             Extension = ".flac",
             FileSizeBytes = 10_000,
             LastModifiedUtc = now,
-            IndexedAtUtc = indexedAtUtc ?? now,
+            IndexedAtUtc = now,
             AcquiredAtUtc = acquiredAtUtc ?? now,
             Artist = artist,
             AlbumArtist = artist,
@@ -102,7 +100,7 @@ public sealed class SmartPlaylistTests : IDisposable
             LikedAtUtc = likedAtUtc,
             PlayCount = playCount,
             LastPlayedAtUtc = lastPlayedAtUtc,
-            LibraryBuildStatus = buildStatus,
+            LibraryBuildStatus = LibraryBuildStatus.Done,
             DestinationPath = destinationPath,
         };
     }

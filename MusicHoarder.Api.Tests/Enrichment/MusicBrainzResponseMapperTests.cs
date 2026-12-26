@@ -107,7 +107,7 @@ public class MusicBrainzResponseMapperTests
                 new MusicBrainzMediaDto
                 {
                     Position = 1,
-                    Tracks = [new MusicBrainzTrackDto { Number = "A1", Title = "Vinyl Side Opener" }],
+                    Tracks = [new MusicBrainzTrackDto { Title = "Vinyl Side Opener" }],
                 },
                 new MusicBrainzMediaDto { Position = 2 },
             ],
@@ -116,8 +116,7 @@ public class MusicBrainzResponseMapperTests
         var release = MusicBrainzResponseMapper.MapRelease(dto);
 
         var track = Assert.Single(release.Tracks);
-        // The printed "A1" designation is not a positional ordinal; without `position` the
-        // ordinal defaults to 0 rather than being parsed from `number`.
+        // without position the ordinal defaults to 0.
         Assert.Equal(0, track.TrackNumber);
         Assert.Equal(1, track.DiscNumber);
         // Both media still count toward the disc total even when one has no track list.

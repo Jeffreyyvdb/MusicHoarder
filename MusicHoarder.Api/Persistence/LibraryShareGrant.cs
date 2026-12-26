@@ -53,5 +53,4 @@ public class LibraryShareGrant
 
     public DateTime? RevokedAtUtc { get; set; }
 
-    public bool IsActive => RevokedAtUtc is null;
 }

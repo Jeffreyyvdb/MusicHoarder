@@ -315,7 +315,7 @@ public class SpotifyPeriodicBackgroundServiceTests
         });
 
         var service = new TestablePlaylistExportBackgroundService(
-            sp.GetRequiredService<IServiceScopeFactory>(), opts, logger, (_, _) => Task.CompletedTask);
+            sp.GetRequiredService<IServiceScopeFactory>(), opts, logger);
 
         await service.RunAsync(CancellationToken.None);
 
@@ -338,7 +338,7 @@ public class SpotifyPeriodicBackgroundServiceTests
         });
 
         var service = new TestablePlaylistExportBackgroundService(
-            sp.GetRequiredService<IServiceScopeFactory>(), opts, logger, (_, _) => Task.CompletedTask);
+            sp.GetRequiredService<IServiceScopeFactory>(), opts, logger);
 
         await service.RunAsync(CancellationToken.None);
 
@@ -360,7 +360,7 @@ public class SpotifyPeriodicBackgroundServiceTests
         });
 
         var service = new TestableSpotifyLibraryMatchBackgroundService(
-            sp.GetRequiredService<IServiceScopeFactory>(), opts, logger, (_, _) => Task.CompletedTask);
+            sp.GetRequiredService<IServiceScopeFactory>(), opts, logger);
 
         await service.RunAsync(CancellationToken.None);
 
@@ -370,8 +370,7 @@ public class SpotifyPeriodicBackgroundServiceTests
 
     private static ServiceProvider BuildServices(
         bool seedConnected,
-        bool includeAnonymousUserAccessor = false,
-        Action<IServiceCollection>? configureServices = null)
+        bool includeAnonymousUserAccessor = false)
     {
         var dbName = Guid.NewGuid().ToString("N");
         var services = new ServiceCollection();
@@ -379,7 +378,6 @@ public class SpotifyPeriodicBackgroundServiceTests
             services.AddScoped<ICurrentUserAccessor, TestCurrentUserAccessor>();
 
         services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
-        configureServices?.Invoke(services);
 
         var sp = services.BuildServiceProvider();
         if (seedConnected)
@@ -441,11 +439,10 @@ public class SpotifyPeriodicBackgroundServiceTests
     private sealed class TestablePlaylistExportBackgroundService(
         IServiceScopeFactory scopeFactory,
         IOptions<MusicEnricherOptions> options,
-        ILogger<PlaylistExportBackgroundService> logger,
-        Func<TimeSpan, CancellationToken, Task> onDelay)
+        ILogger<PlaylistExportBackgroundService> logger)
         : PlaylistExportBackgroundService(scopeFactory, options, logger)
     {
-        protected override Task DelayAsync(TimeSpan delay, CancellationToken ct) => onDelay(delay, ct);
+        protected override Task DelayAsync(TimeSpan delay, CancellationToken ct) => Task.CompletedTask;
 
         public Task RunAsync(CancellationToken ct) => ExecuteAsync(ct);
     }
@@ -453,11 +450,10 @@ public class SpotifyPeriodicBackgroundServiceTests
     private sealed class TestableSpotifyLibraryMatchBackgroundService(
         IServiceScopeFactory scopeFactory,
         IOptions<SpotifyOptions> options,
-        ILogger<SpotifyLibraryMatchBackgroundService> logger,
-        Func<TimeSpan, CancellationToken, Task> onDelay)
+        ILogger<SpotifyLibraryMatchBackgroundService> logger)
         : SpotifyLibraryMatchBackgroundService(scopeFactory, options, logger)
     {
-        protected override Task DelayAsync(TimeSpan delay, CancellationToken ct) => onDelay(delay, ct);
+        protected override Task DelayAsync(TimeSpan delay, CancellationToken ct) => Task.CompletedTask;
 
         public Task RunAsync(CancellationToken ct) => ExecuteAsync(ct);
     }

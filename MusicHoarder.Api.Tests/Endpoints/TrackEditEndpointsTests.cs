@@ -497,7 +497,6 @@ public class TrackEditEndpointsTests
     private sealed class RecordingCoverResolutionCache : ICoverResolutionCache
     {
         public List<string> InvalidatedPaths { get; } = [];
-        public TimeSpan StatInterval => TimeSpan.FromMinutes(1);
         public bool TryGet(int songId, out CoverResolutionEntry? entry) { entry = null; return false; }
         public void Store(int songId, CoverResolutionEntry entry) { }
         public void NoteStat(int songId, DateTime nowUtc) { }

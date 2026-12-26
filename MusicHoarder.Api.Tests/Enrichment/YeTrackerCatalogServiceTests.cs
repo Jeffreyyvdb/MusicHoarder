@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment.Providers;
 using MusicHoarder.Api.Options;
 

@@ -85,11 +85,6 @@ public class UpgradeRequest
     public DateTime UpdatedAtUtc { get; set; }
     public DateTime? CompletedAtUtc { get; set; }
 
-    public bool IsActive => Status is UpgradeRequestStatus.Queued
-        or UpgradeRequestStatus.Searching
-        or UpgradeRequestStatus.Downloading
-        or UpgradeRequestStatus.AwaitingIngest;
-
     public void MarkSearching()
     {
         Status = UpgradeRequestStatus.Searching;

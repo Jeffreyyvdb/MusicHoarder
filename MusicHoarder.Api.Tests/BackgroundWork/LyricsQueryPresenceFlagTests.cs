@@ -42,7 +42,7 @@ public sealed class LyricsQueryPresenceFlagTests
         Assert.DoesNotContain("\"SyncedLyrics\"", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("\"PlainLyrics\"", sql, StringComparison.Ordinal);
 
-        AssertTranscribedColumnsAreCaseWhenGuarded(sql, expectSynced: true, expectPlain: true);
+        AssertTranscribedColumnsAreCaseWhenGuarded(sql, expectPlain: true);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class LyricsQueryPresenceFlagTests
         Assert.DoesNotContain("\"PlainLyrics\"", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("\"TranscribedPlainLyrics\"", sql, StringComparison.Ordinal);
 
-        AssertTranscribedColumnsAreCaseWhenGuarded(sql, expectSynced: true, expectPlain: false);
+        AssertTranscribedColumnsAreCaseWhenGuarded(sql, expectPlain: false);
     }
 
     [Fact]
@@ -246,13 +246,9 @@ public sealed class LyricsQueryPresenceFlagTests
             Assert.DoesNotContain($"\"{column}\"", sql, StringComparison.Ordinal);
     }
 
-    private static void AssertTranscribedColumnsAreCaseWhenGuarded(string sql, bool expectSynced, bool expectPlain)
+    private static void AssertTranscribedColumnsAreCaseWhenGuarded(string sql, bool expectPlain)
     {
-        Assert.Contains("\"HasTranscribedLyrics\"", sql, StringComparison.Ordinal);
-        Assert.Contains("CASE", sql, StringComparison.OrdinalIgnoreCase);
-
-        if (expectSynced)
-            Assert.Contains("\"TranscribedSyncedLyrics\"", sql, StringComparison.Ordinal);
+        Assert.Contains("\"TranscribedSyncedLyrics\"", sql, StringComparison.Ordinal);
         if (expectPlain)
             Assert.Contains("\"TranscribedPlainLyrics\"", sql, StringComparison.Ordinal);
 

@@ -289,8 +289,8 @@ public class ScrobblingTests
         await processor.ProcessDueBatchAsync(t0.AddSeconds(10));
         await processor.ProcessDueBatchAsync(t0.AddSeconds(11));
 
-        Assert.Equal(3, client.SentTokens.Count);
-        Assert.Equal(new HashSet<string>(["first", "broken", "last"]), client.SentTokens.ToHashSet());
+        Assert.Equal(3, client.ScrobbleBatches.Count);
+        Assert.Equal(new HashSet<string>(["first", "broken", "last"]), client.ScrobbleBatches.Select(b => b.Token).ToHashSet());
         var items = await db.ScrobbleOutboxItems.IgnoreQueryFilters().AsNoTracking().OrderBy(i => i.PlayedAtUtc).ToListAsync();
         Assert.Equal(
             [ScrobbleDeliveryStatus.Delivered, ScrobbleDeliveryStatus.Pending, ScrobbleDeliveryStatus.Delivered],
@@ -1254,7 +1254,6 @@ public class ScrobblingTests
     private sealed class StubLastFmClient(
         ScrobbleDeliveryOutcome scrobbleOutcome,
         LastFmSessionResult? sessionResult = null,
-        Func<string, IReadOnlyList<ScrobbleSubmission>, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onScrobbleBatch = null,
         Func<string, ScrobbleTrackPayload, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onNowPlaying = null) : ILastFmScrobbleClient
     {
         public string? LastCallbackUrl { get; private set; }
@@ -1280,9 +1279,7 @@ public class ScrobblingTests
         public Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string sessionKey, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
         {
             ScrobbleBatches.Enqueue((sessionKey, submissions));
-            return onScrobbleBatch is not null
-                ? onScrobbleBatch(sessionKey, submissions, ct)
-                : Task.FromResult(scrobbleOutcome);
+            return Task.FromResult(scrobbleOutcome);
         }
     }
 
@@ -1293,7 +1290,6 @@ public class ScrobblingTests
         Func<string, string, ScrobbleTrackPayload, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onNowPlaying = null,
         ScrobbleConnectionTestResult? validateResult = null) : IListenBrainzScrobbleClient
     {
-        public ConcurrentQueue<string> SentTokens { get; } = new();
         public ConcurrentQueue<(string BaseUrl, string Token)> ValidationCalls { get; } = new();
         public ConcurrentQueue<(string Token, IReadOnlyList<ScrobbleSubmission> Submissions)> ScrobbleBatches { get; } = new();
 
@@ -1310,7 +1306,6 @@ public class ScrobblingTests
 
         public Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string baseUrl, string token, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
         {
-            SentTokens.Enqueue(token);
             ScrobbleBatches.Enqueue((token, submissions));
             if (token == throwsForToken)
                 throw new FormatException("The format of the value is invalid.");

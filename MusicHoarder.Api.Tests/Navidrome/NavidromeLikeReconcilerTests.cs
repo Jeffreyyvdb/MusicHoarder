@@ -553,11 +553,9 @@ public class NavidromeLikeReconcilerTests
     private const string DefaultTarget = "http://navidrome:4533|admin";
 
     private static SongMetadata Song(
-        int id, string? sourceRel = null, string? destRel = null, string? mbid = null,
-        string? artist = "Artist", string? title = "Title", int? duration = 200,
-        bool liked = false, bool? mergeBase = null, string? mergeTarget = null)
-    {
-        var song = new SongMetadata
+        int id, string? sourceRel = null, string? destRel = null, string? title = "Title",
+        bool liked = false, bool? mergeBase = null, string? mergeTarget = null) =>
+        new()
         {
             Id = id,
             OwnerUserId = Owner,
@@ -567,21 +565,18 @@ public class NavidromeLikeReconcilerTests
             Extension = ".flac",
             LastModifiedUtc = DateTime.UtcNow,
             IndexedAtUtc = DateTime.UtcNow,
-            Artist = artist,
+            Artist = "Artist",
             Title = title,
-            DurationSeconds = duration,
-            MusicBrainzId = mbid,
+            DurationSeconds = 200,
             LikedAtUtc = liked ? DateTime.UtcNow : null,
             LikeLastSyncedValue = mergeBase,
             LikeLastSyncedTarget = mergeTarget ?? (mergeBase is not null ? DefaultTarget : null),
             DestinationPath = destRel is null ? null : $"{DestDir}/{destRel}",
             LibraryBuildStatus = destRel is null ? LibraryBuildStatus.Pending : LibraryBuildStatus.Done,
         };
-        return song;
-    }
 
-    private static NavidromeSong Nav(string id, string path, string? mbid = null, string? artist = null, string? title = null, int? dur = null)
-        => new(id, title, artist, path, mbid, dur);
+    private static NavidromeSong Nav(string id, string path)
+        => new(id, null, null, path, null, null);
 
     internal sealed class FakeClient : INavidromeClient
     {

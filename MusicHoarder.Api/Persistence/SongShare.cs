@@ -51,7 +51,4 @@ public class SongShare
 
     public DateTime? RevokedAtUtc { get; set; }
 
-    public bool IsActive => RevokedAtUtc is null;
-
-    public bool IsExpiredAt(DateTime nowUtc) => ExpiresAtUtc is { } exp && exp <= nowUtc;
 }

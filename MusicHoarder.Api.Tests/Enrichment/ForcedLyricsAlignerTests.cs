@@ -20,7 +20,7 @@ public class ForcedLyricsAlignerTests
             W("Woo", 14.0), W("hoo", 14.4), W("yee", 14.8), W("hoo", 15.2),
         };
 
-        var result = ForcedLyricsAligner.Align(reference, words);
+        var result = ForcedLyricsAligner.AlignDetailed(reference, words)?.Lines;
 
         Assert.NotNull(result);
         Assert.Equal(4, result!.Count);
@@ -40,7 +40,7 @@ public class ForcedLyricsAlignerTests
         var reference = new[] { "Ooh momma, this could be you" };
         var words = new List<TimedWord> { W("ooh", 3.0), W("momma", 3.4), W("this", 3.8), W("could", 4.0), W("be", 4.2), W("you", 4.4) };
 
-        var result = ForcedLyricsAligner.Align(reference, words);
+        var result = ForcedLyricsAligner.AlignDetailed(reference, words)?.Lines;
 
         Assert.NotNull(result);
         Assert.Equal("Ooh momma, this could be you", result![0].Text);
@@ -53,6 +53,6 @@ public class ForcedLyricsAlignerTests
         var reference = new[] { "completely different lyrics that are not in this song at all" };
         var words = new List<TimedWord> { W("alpha", 0.0), W("beta", 1.0), W("gamma", 2.0), W("delta", 3.0) };
 
-        Assert.Null(ForcedLyricsAligner.Align(reference, words));
+        Assert.Null(ForcedLyricsAligner.AlignDetailed(reference, words)?.Lines);
     }
 }

@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Artwork;
 /// One song's resolved cover, kept in memory so a warm <c>/songs/{id}/cover</c> request doesn't
 /// re-run the whole resolution chain (directory enumeration + TagLib embedded-art extraction +
 /// file-exists probes) per image. The identity file is re-statted at most once per
-/// <see cref="ICoverResolutionCache.StatInterval"/> per entry; a changed stamp invalidates the
+/// <see cref="CoverResolutionCache.StatInterval"/> per entry; a changed stamp invalidates the
 /// entry, and cover-writing pipeline stages invalidate by path immediately.
 /// </summary>
 public sealed record CoverResolutionEntry(
@@ -25,9 +25,6 @@ public sealed record CoverResolutionEntry(
 
 public interface ICoverResolutionCache
 {
-    /// <summary>How often an entry's identity file is re-statted for changes.</summary>
-    TimeSpan StatInterval { get; }
-
     bool TryGet(int songId, out CoverResolutionEntry? entry);
 
     void Store(int songId, CoverResolutionEntry entry);
@@ -46,7 +43,7 @@ public interface ICoverResolutionCache
 
 public sealed class CoverResolutionCache : ICoverResolutionCache
 {
-    public TimeSpan StatInterval { get; } = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan StatInterval = TimeSpan.FromSeconds(10);
 
     private readonly ConcurrentDictionary<int, CoverResolutionEntry> _bySong = new();
 
