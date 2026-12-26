@@ -85,6 +85,7 @@ public class BrowserDownloadEndpointsTests : IDisposable
 
     private sealed class FakeTranscodeCache(TranscodeResult result) : ITranscodeCacheService
     {
+        public int CallCount { get; private set; }
         public StreamFormat? LastFormat { get; private set; }
         public int? LastBitrate { get; private set; }
 
@@ -95,6 +96,7 @@ public class BrowserDownloadEndpointsTests : IDisposable
             DecodePool pool = DecodePool.Library,
             CancellationToken ct = default)
         {
+            CallCount++;
             LastFormat = format;
             LastBitrate = bitrate;
             return Task.FromResult(result);
@@ -216,6 +218,120 @@ public class BrowserDownloadEndpointsTests : IDisposable
         {
             await file.FileStream.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task DownloadSong_LossySourceAtOrBelowTargetBitrate_SkipsTranscodeAndServesOriginal()
+    {
+        var dest = WriteTempFile("dest/small.mp3", "original-mp3"u8.ToArray());
+
+        await using var db = NewContext();
+        var song = NewSong(TestUsers.OwnerId, dest, dest, "small.mp3", "Reckoner", "Radiohead", "In Rainbows", trackNumber: 7);
+        song.Bitrate = 128;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var cache = new FakeTranscodeCache(new TranscodeResult(TranscodeOutcome.Failed, null, null, null, FromCache: false));
+
+        var result = await SongsEndpoints.DownloadSong(
+            song.Id, "opus", db, TestLibraryScope.For(TestUsers.OwnerId), OptionsOf(), CancellationToken.None,
+            bitrate: 128, transcodeCache: cache);
+
+        var file = Assert.IsType<FileStreamHttpResult>(result);
+        try
+        {
+            Assert.Equal(0, cache.CallCount);
+            Assert.Equal("audio/mpeg", file.ContentType);
+            Assert.EndsWith(".mp3", file.FileDownloadName);
+            Assert.Equal(dest, ((FileStream)file.FileStream).Name);
+        }
+        finally
+        {
+            await file.FileStream.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task DownloadSong_TranscodeWithoutCacheService_Returns503()
+    {
+        var dest = WriteTempFile("dest/lossless-no-cache.flac", "flac-data"u8.ToArray());
+
+        await using var db = NewContext();
+        var song = NewSong(TestUsers.OwnerId, dest, dest, "lossless-no-cache.flac", "Reckoner", "Radiohead", "In Rainbows", trackNumber: 7);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var result = await SongsEndpoints.DownloadSong(
+            song.Id, "mp3", db, TestLibraryScope.For(TestUsers.OwnerId), OptionsOf(), CancellationToken.None,
+            bitrate: 256, transcodeCache: null);
+
+        var problem = Assert.IsType<ProblemHttpResult>(result);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, problem.StatusCode);
+    }
+
+    [Fact]
+    public async Task DownloadSong_TranscodeBusy_Returns503WithRetryAfter()
+    {
+        var dest = WriteTempFile("dest/lossless-busy.flac", "flac-data"u8.ToArray());
+
+        await using var db = NewContext();
+        var song = NewSong(TestUsers.OwnerId, dest, dest, "lossless-busy.flac", "Reckoner", "Radiohead", "In Rainbows", trackNumber: 7);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var cache = new FakeTranscodeCache(new TranscodeResult(TranscodeOutcome.Busy, null, null, null, FromCache: false));
+
+        var result = await SongsEndpoints.DownloadSong(
+            song.Id, "aac", db, TestLibraryScope.For(TestUsers.OwnerId), OptionsOf(), CancellationToken.None,
+            bitrate: 192, transcodeCache: cache);
+
+        using var ms = new MemoryStream();
+        var ctx = CreateHttpContext(ms);
+        await result.ExecuteAsync(ctx);
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, ctx.Response.StatusCode);
+        Assert.Equal("2", ctx.Response.Headers.RetryAfter.ToString());
+    }
+
+    [Fact]
+    public async Task DownloadSong_TranscodeUnavailable_Returns503()
+    {
+        var dest = WriteTempFile("dest/lossless-unavail.flac", "flac-data"u8.ToArray());
+
+        await using var db = NewContext();
+        var song = NewSong(TestUsers.OwnerId, dest, dest, "lossless-unavail.flac", "Reckoner", "Radiohead", "In Rainbows", trackNumber: 7);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var cache = new FakeTranscodeCache(new TranscodeResult(TranscodeOutcome.Unavailable, null, null, null, FromCache: false));
+
+        var result = await SongsEndpoints.DownloadSong(
+            song.Id, "opus", db, TestLibraryScope.For(TestUsers.OwnerId), OptionsOf(), CancellationToken.None,
+            bitrate: 192, transcodeCache: cache);
+
+        var problem = Assert.IsType<ProblemHttpResult>(result);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, problem.StatusCode);
+    }
+
+    [Fact]
+    public async Task DownloadSong_TranscodeFailed_Returns500()
+    {
+        var dest = WriteTempFile("dest/lossless-failed.flac", "flac-data"u8.ToArray());
+
+        await using var db = NewContext();
+        var song = NewSong(TestUsers.OwnerId, dest, dest, "lossless-failed.flac", "Reckoner", "Radiohead", "In Rainbows", trackNumber: 7);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var cache = new FakeTranscodeCache(new TranscodeResult(TranscodeOutcome.Failed, null, null, null, FromCache: false));
+
+        var result = await SongsEndpoints.DownloadSong(
+            song.Id, "mp3", db, TestLibraryScope.For(TestUsers.OwnerId), OptionsOf(), CancellationToken.None,
+            bitrate: 320, transcodeCache: cache);
+
+        var problem = Assert.IsType<ProblemHttpResult>(result);
+        Assert.Equal(StatusCodes.Status500InternalServerError, problem.StatusCode);
+        Assert.Contains("download", problem.ProblemDetails.Detail, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
