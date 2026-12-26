@@ -117,7 +117,7 @@ public class DemoReadAccessTests
             .ToList();
 
         Assert.Equal(
-            DemoRoutes.Select(r => $"GET {RouteTable.Normalize(r)}").Order().ToList(),
+            DemoRoutes.Select(r => $"GET {"/" + r.Trim('/')}").Order().ToList(),
             marked);
     }
 
@@ -139,7 +139,7 @@ public class DemoReadAccessTests
     private static async Task<(int? Status, string? Error)> Invoke(CurrentUser caller, string method, string route)
     {
         var match = RouteTable.Routes.Single(r =>
-            r.Methods.Contains(method) && r.Pattern == RouteTable.Normalize(route));
+            r.Methods.Contains(method) && r.Pattern == "/" + route.Trim('/'));
         var outcome = await RouteHarness.EndpointAsync(caller, method, match.SamplePath);
         if (outcome.Threw) return (null, null);
         return (outcome.Status, outcome.Error);

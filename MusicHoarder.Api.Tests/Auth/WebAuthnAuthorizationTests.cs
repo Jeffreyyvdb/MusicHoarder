@@ -19,15 +19,14 @@ public class WebAuthnAuthorizationTests
     public async Task RequireAdmin_rejects_demo_with_403()
     {
         var result = await Invoke(TestCurrentUserAccessor.DemoUser);
-        var status = Assert.IsType<int>(GetStatusCode(result));
-        Assert.Equal(StatusCodes.Status403Forbidden, status);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
     }
 
     [Fact]
     public async Task RequireNonDemo_rejects_anonymous_with_401()
     {
         var result = await Invoke(currentUser: null, new RequireNonDemoFilter());
-        Assert.Equal(StatusCodes.Status401Unauthorized, Assert.IsType<int>(GetStatusCode(result)));
+        Assert.Equal(StatusCodes.Status401Unauthorized, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
     }
 
     [Fact]
@@ -35,7 +34,7 @@ public class WebAuthnAuthorizationTests
     {
         // The demo's credentials are shared by every visitor, so it never enrols anything.
         var result = await Invoke(TestCurrentUserAccessor.DemoUser, new RequireNonDemoFilter());
-        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<int>(GetStatusCode(result)));
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
     }
 
     [Fact]
@@ -93,12 +92,4 @@ public class WebAuthnAuthorizationTests
         return await filter.InvokeAsync(ctx, _ => ValueTask.FromResult<object?>("next"));
     }
 
-    // Both filters return Results.Json(..., statusCode) for rejections; surface the code.
-    private static object GetStatusCode(object? result)
-    {
-        Assert.NotNull(result);
-        var prop = result!.GetType().GetProperty("StatusCode");
-        Assert.NotNull(prop);
-        return prop!.GetValue(result)!;
-    }
 }

@@ -2104,13 +2104,13 @@ public static class SongsEndpoints
         song.CaptureOriginalMetadata();
 
         if (request.Title is not null)
-            song.Title = NormalizeOptionalTag(request.Title);
+            song.Title = request.Title.TrimToNull();
         if (request.Artist is not null)
-            SetArtist(song, NormalizeOptionalTag(request.Artist));
+            SetArtist(song, request.Artist.TrimToNull());
         if (request.AlbumArtist is not null)
-            song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
+            song.AlbumArtist = request.AlbumArtist.TrimToNull();
         if (request.Album is not null)
-            song.Album = NormalizeOptionalTag(request.Album);
+            song.Album = request.Album.TrimToNull();
         if (request.ClearYear)
             song.Year = null;
         else if (request.Year.HasValue)
@@ -2124,7 +2124,7 @@ public static class SongsEndpoints
         else if (request.DiscNumber.HasValue)
             song.DiscNumber = request.DiscNumber.Value;
         if (request.Genre is not null)
-            song.Genre = NormalizeOptionalTag(request.Genre);
+            song.Genre = request.Genre.TrimToNull();
 
         // The lock below keeps enrichment away, and only matched tracks are built: a track nobody had
         // matched yet would otherwise never reach the library.
@@ -2295,12 +2295,6 @@ public static class SongsEndpoints
             CoverVersion = coverVersion,
             ContentType = contentType,
         });
-    }
-
-    private static string? NormalizeOptionalTag(string value)
-    {
-        var trimmed = value.Trim();
-        return trimmed.Length == 0 ? null : trimmed;
     }
 
     private static async Task<IResult> BulkApprove(

@@ -149,12 +149,8 @@ public class DedupActionHistoryServiceTests
     public async Task List_WithASpan_ListsOnlyTheActionsInsideIt_OnPostgres()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
-        await AssertSpanScenario(database.NewContextFor(TestCurrentUserAccessor.OwnerUser));
-    }
+        await using var db = database.NewContextFor(TestCurrentUserAccessor.OwnerUser);
 
-    private static async Task AssertSpanScenario(MusicHoarderDbContext db)
-    {
-        await using var _ = db;
         var song = Song(1, "/a/1.mp3");
         db.Songs.Add(song);
         await db.SaveChangesAsync();
@@ -179,6 +175,7 @@ public class DedupActionHistoryServiceTests
                 ("album-identity-heal", 23), ("album-merge", 12), ("artist-merge", 5)],
             newest.Select(a => (a.Source, a.CreatedAtUtc.Day)));
     }
+
 
     private static SongMetadataChange Change(
         int songId, string field, string? oldValue, string? newValue, string source, DateTime stamp) => new()

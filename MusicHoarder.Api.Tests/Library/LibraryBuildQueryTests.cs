@@ -93,11 +93,7 @@ public class LibraryBuildQueryTests
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
-        await AssertHostedBuildOfOtherAccounts(db);
-    }
 
-    private static async Task AssertHostedBuildOfOtherAccounts(MusicHoarderDbContext db)
-    {
         var member = TestUsers.FriendId;
         db.Songs.AddRange(
             Song(1, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.NeedsReview),
@@ -123,6 +119,7 @@ public class LibraryBuildQueryTests
             .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, buildNeedsReview, hostedStorage: hostedStorage)
             .Select(s => s.Id).OrderBy(id => id).ToListAsync();
     }
+
 
     private static async Task AssertBuildOwners(MusicHoarderDbContext db)
     {

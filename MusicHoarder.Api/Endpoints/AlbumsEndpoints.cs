@@ -1275,7 +1275,7 @@ public static class AlbumsEndpoints
 
                 if (request.Artist is not null)
                 {
-                    var artist = NormalizeOptionalTag(request.Artist);
+                    var artist = request.Artist.TrimToNull();
                     if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
                     {
                         song.Artist = artist;
@@ -1286,15 +1286,15 @@ public static class AlbumsEndpoints
                     }
                 }
                 if (request.AlbumArtist is not null)
-                    song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
+                    song.AlbumArtist = request.AlbumArtist.TrimToNull();
                 if (request.Album is not null)
-                    song.Album = NormalizeOptionalTag(request.Album);
+                    song.Album = request.Album.TrimToNull();
                 if (request.ClearYear)
                     song.Year = null;
                 else if (request.Year.HasValue)
                     song.Year = request.Year.Value;
                 if (request.Genre is not null)
-                    song.Genre = NormalizeOptionalTag(request.Genre);
+                    song.Genre = request.Genre.TrimToNull();
 
                 if (song.EnrichmentStatus != EnrichmentStatus.Matched)
                 {
@@ -1567,12 +1567,6 @@ public static class AlbumsEndpoints
         }
 
         return distinctIds.Count > 0;
-    }
-
-    private static string? NormalizeOptionalTag(string value)
-    {
-        var trimmed = value.Trim();
-        return trimmed.Length == 0 ? null : trimmed;
     }
 }
 

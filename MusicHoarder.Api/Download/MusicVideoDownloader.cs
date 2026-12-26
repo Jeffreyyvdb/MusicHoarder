@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Import;
@@ -275,7 +274,7 @@ public class MusicVideoDownloader(
         var stem = Guid.NewGuid().ToString("N");
         var outputTemplate = Path.Combine(directory, stem + ".%(ext)s");
 
-        var psi = NewYtDlp(cookiesPath, includeThrottle: true);
+        var psi = YtDlpProcess.Create(options.Value, cookiesPath, includeThrottle: true);
         // h264/mp4 first for broadest <video> playback support; height cap is the disk/traffic
         // relief valve. The /best tails accept whatever exists rather than failing the fetch.
         psi.ArgumentList.Add("-f");
@@ -295,7 +294,7 @@ public class MusicVideoDownloader(
         string? produced = null;
         try
         {
-            var (exitCode, stdout, stderr) = await RunAsync(psi, ct);
+            var (exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ct);
             produced = LocateFinishedVideo(directory, stem);
 
             if (produced is not null)
@@ -390,14 +389,14 @@ public class MusicVideoDownloader(
         string artist, string title, string? cookiesPath, CancellationToken ct)
     {
         var terms = BuildSearchTerms(artist, title);
-        var psi = NewYtDlp(cookiesPath, includeThrottle: false);
+        var psi = YtDlpProcess.Create(options.Value, cookiesPath, includeThrottle: false);
         psi.ArgumentList.Add("--flat-playlist");
         psi.ArgumentList.Add("--playlist-end");
         psi.ArgumentList.Add(SearchFetchCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         psi.ArgumentList.Add("-J");
         psi.ArgumentList.Add(BuildSearchUrl(terms));
 
-        var (exitCode, stdout, stderr) = await RunAsync(psi, ct);
+        var (exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ct);
         var candidates = ParseFlatSearch(stdout).Take(SearchCandidateCount).ToList();
         if (candidates.Count > 0)
             return (candidates, null);
@@ -421,11 +420,6 @@ public class MusicVideoDownloader(
     internal static string BuildSearchUrl(string terms) =>
         "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(terms);
 
-    private ProcessStartInfo NewYtDlp(string? cookiesPath, bool includeThrottle) =>
-        YtDlpProcess.Create(options.Value, cookiesPath, includeThrottle);
-
-    private static Task<(int ExitCode, string Stdout, string Stderr)> RunAsync(
-        ProcessStartInfo psi, CancellationToken ct) => YtDlpProcess.RunAsync(psi, ct);
 
     /// <summary>Canonicalizes a pinned id/URL to a watch URL; null when unusable.</summary>
     internal static string? CanonicalizePin(string? videoIdOrUrl)
