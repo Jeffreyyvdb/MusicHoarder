@@ -80,9 +80,11 @@
   });
 
   const builtSongs = $derived(open ? (songsStore.builtSongs ?? []) : []);
-  const matchedSongs = $derived(matchLibrarySongs(builtSongs, query));
+  const matchedSongs = $derived(matchLibrarySongs(builtSongs, query, shownCount));
   const searchResult = $derived({
-    visible: matchedSongs.matches.slice(0, shownCount),
+    visible: matchedSongs.hasQuery
+      ? matchedSongs.matches
+      : matchedSongs.matches.slice(0, shownCount),
     totalMatches: matchedSongs.totalMatches,
     hasQuery: matchedSongs.hasQuery
   });

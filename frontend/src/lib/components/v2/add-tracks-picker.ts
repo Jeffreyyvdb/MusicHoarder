@@ -40,11 +40,13 @@ function songSearchFields(song: ApiSong): (string | null | undefined)[] {
  * has no searchable terms.
  *
  * When `query` has no terms, `matches` is `songs` itself so callers can paginate via `.slice()`
- * without allocating a full-library copy.
+ * without allocating a full-library copy. Pass `limit` to bound ranking to the top-k visible rows
+ * while still returning the exact `totalMatches`.
  */
 export function matchLibrarySongs(
   songs: readonly ApiSong[],
   query: string,
+  limit = Infinity,
   cache: WeakMap<ApiSong, SearchEntry<ApiSong>> = songSearchCache
 ): LibrarySongMatchResult {
   const terms = searchTerms(query);
@@ -60,7 +62,7 @@ export function matchLibrarySongs(
     songs,
     terms,
     songSearchFields,
-    Infinity,
+    limit,
     cache
   );
   return {
