@@ -16,6 +16,8 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.cast.CastPlayer;
+import androidx.media3.cast.SessionAvailabilityListener;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
@@ -29,6 +31,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.google.android.gms.cast.framework.CastContext;
+import com.google.android.gms.cast.framework.CastSession;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -132,6 +136,11 @@ final class AudioEngine implements Player.Listener {
 
     private final ExoPlayer player;
     private final ExoPlayer fadeOutPlayer;
+    @Nullable
+    private CastContext castContext;
+    @Nullable
+    private CastPlayer castPlayer;
+    private boolean casting = false;
     private final Player sessionPlayer;
     private final EqualizerAudioProcessor equalizerProcessor = new EqualizerAudioProcessor();
     private final EqualizerAudioProcessor fadeOutEqualizerProcessor = new EqualizerAudioProcessor();
@@ -257,6 +266,7 @@ final class AudioEngine implements Player.Listener {
             .build();
 
         sessionPlayer = new SessionPlayer(player);
+        initCastPlayer(context);
         // A new engine holds nothing: whatever the widget says a previous one was doing is over.
         widgets = WidgetPublisher.get(context);
         skips = SkipOutbox.get(context);
@@ -336,9 +346,87 @@ final class AudioEngine implements Player.Listener {
         downloads.removeFilesChangedListener(filesChangedListener);
         widgets.demote();
         handler.removeCallbacksAndMessages(null);
+        if (castPlayer != null) {
+            castPlayer.setSessionAvailabilityListener(null);
+            castPlayer.removeListener(this);
+            castPlayer.release();
+            castPlayer = null;
+        }
+        casting = false;
         player.removeListener(this);
         player.release();
         fadeOutPlayer.release();
+    }
+
+    private void initCastPlayer(Context context) {
+        try {
+            CastContext ctx = CastContext.getSharedInstance(context.getApplicationContext());
+            castContext = ctx;
+            CastPlayer cp = new CastPlayer(ctx);
+            cp.addListener(this);
+            cp.setSessionAvailabilityListener(
+                new SessionAvailabilityListener() {
+                    @Override
+                    public void onCastSessionAvailable() {
+                        handoffToCast();
+                    }
+
+                    @Override
+                    public void onCastSessionUnavailable() {
+                        handoffFromCast();
+                    }
+                }
+            );
+            castPlayer = cp;
+            if (cp.isCastSessionAvailable()) {
+                casting = true;
+            }
+        } catch (Throwable ignored) {
+            // Google Play Services or Cast framework unavailable (e.g. de-Googled devices or unit tests).
+            castContext = null;
+            castPlayer = null;
+            casting = false;
+        }
+    }
+
+    private void handoffToCast() {
+        CastPlayer cp = castPlayer;
+        if (cp == null) return;
+        cancelCrossfade();
+        boolean wasPlaying = player.getPlayWhenReady();
+        long positionMs = Math.max(0L, player.getCurrentPosition());
+        int currentIndex = Math.max(0, player.getCurrentMediaItemIndex());
+        ArrayList<MediaItem> items = new ArrayList<>();
+        for (int i = 0; i < player.getMediaItemCount(); i++) {
+            items.add(player.getMediaItemAt(i));
+        }
+        player.pause();
+        casting = true;
+        if (!items.isEmpty()) {
+            cp.setMediaItems(items, Math.min(currentIndex, items.size() - 1), positionMs);
+            cp.prepare();
+            cp.setPlayWhenReady(wasPlaying);
+        }
+        emitState(true);
+    }
+
+    private void handoffFromCast() {
+        CastPlayer cp = castPlayer;
+        boolean wasPlaying = cp != null && cp.getPlayWhenReady();
+        long positionMs = cp != null ? Math.max(0L, cp.getCurrentPosition()) : 0L;
+        casting = false;
+        if (cp != null) {
+            cp.stop();
+        }
+        if (loaded && player.getMediaItemCount() > 0) {
+            player.seekTo(positionMs);
+            player.setPlayWhenReady(wasPlaying);
+        }
+        emitState(true);
+    }
+
+    private Player activeOutputPlayer() {
+        return (casting && castPlayer != null) ? castPlayer : player;
     }
 
     // What the page asks for
@@ -378,7 +466,12 @@ final class AudioEngine implements Player.Listener {
         if (current != null && Track.gainOf(current) != track.gain) {
             player.replaceMediaItem(player.getCurrentMediaItemIndex(), current.buildUpon().setTag(track).build());
         }
-        player.setPlayWhenReady(autoplay);
+        player.setPlayWhenReady(!casting && autoplay);
+        if (casting && castPlayer != null) {
+            castPlayer.setMediaItem(resolveMediaItem(track), Math.round(position * 1000));
+            castPlayer.prepare();
+            castPlayer.setPlayWhenReady(autoplay);
+        }
         emitState(true);
     }
 
@@ -467,13 +560,14 @@ final class AudioEngine implements Player.Listener {
     void play(int seq) {
         this.seq = seq;
         if (!loaded) return;
-        if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
-        if (player.getPlaybackState() == Player.STATE_ENDED || endedAtTail) {
+        Player output = activeOutputPlayer();
+        if (output.getPlaybackState() == Player.STATE_IDLE) output.prepare();
+        if (output.getPlaybackState() == Player.STATE_ENDED || endedAtTail) {
             // Played out, or held at its end by the sleep timer: Play starts the song over.
             endedAtTail = false;
-            player.seekTo(0);
+            output.seekTo(0);
         }
-        player.play();
+        output.play();
         emitState();
     }
 
@@ -481,7 +575,7 @@ final class AudioEngine implements Player.Listener {
         cancelCrossfade();
         this.seq = seq;
         if (!loaded) return;
-        player.pause();
+        activeOutputPlayer().pause();
         emitState();
     }
 
@@ -489,9 +583,10 @@ final class AudioEngine implements Player.Listener {
         cancelCrossfade();
         this.seq = seq;
         if (!loaded) return;
-        if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
+        Player output = activeOutputPlayer();
+        if (output.getPlaybackState() == Player.STATE_IDLE) output.prepare();
         endedAtTail = false;
-        player.seekTo(Math.max(0, Math.round(time * 1000)));
+        output.seekTo(Math.max(0, Math.round(time * 1000)));
         emitState();
     }
 
@@ -507,6 +602,17 @@ final class AudioEngine implements Player.Listener {
 
     void setVolume(float volume) {
         userVolume = Float.isFinite(volume) ? Math.max(0f, Math.min(1f, volume)) : 1.0f;
+        if (casting && castContext != null) {
+            CastSession session = castContext.getSessionManager().getCurrentCastSession();
+            if (session != null) {
+                try {
+                    session.setVolume(userVolume);
+                } catch (Exception ignored) {
+                    // Best-effort Cast receiver volume update.
+                }
+            }
+            return;
+        }
         if (crossfadeActive) {
             double elapsed = Math.max(0.0, (System.currentTimeMillis() - crossfadeStartedAtMs) / 1000.0);
             double progress = Math.min(1.0, elapsed / crossfadeDurationSeconds);
