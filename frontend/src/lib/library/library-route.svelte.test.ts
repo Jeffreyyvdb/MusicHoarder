@@ -292,14 +292,14 @@ describe('clearBrowseFilter', () => {
     mocks.getUrl = () => new URL('http://localhost/library');
   });
 
-  it('removes year and artist params while preserving other query parameters', () => {
+  it('removes the browse filter and the arrival search, and keeps other query parameters', () => {
     mocks.getUrl = () =>
       new URL('http://localhost/tracks?year=2024&artist=Radiohead&f=mh-liked&q=karma');
 
     clearBrowseFilter();
 
     expect(mocks.replaceUrl).toHaveBeenCalledTimes(1);
-    expect(mocks.replaceUrl).toHaveBeenCalledWith('/tracks?f=mh-liked&q=karma');
+    expect(mocks.replaceUrl).toHaveBeenCalledWith('/tracks?f=mh-liked');
   });
 
   it('strips the query string completely when only year or artist were present', () => {

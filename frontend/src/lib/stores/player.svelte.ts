@@ -667,7 +667,7 @@ function osPlay() {
  * Media Session and the native shell's remote commands.
  */
 function remoteCommand(command: RemoteCommand, time?: number | null, origin?: 'widget') {
-  if (command === 'pause' || (command === 'toggle' && isPlaying)) localPause();
+  if (command === 'pause' || (command === 'toggle' && isPlaying)) pauseHere();
   else if (command === 'play' || command === 'toggle') mediaKey('none');
   else if (command === 'next' || command === 'previous') {
     if (remoteAvailable(command)) mediaKey(command, origin ?? 'system');
@@ -763,6 +763,12 @@ function songFinished(el: PlayerAudio) {
     currentTime = 0;
     updatePositionState();
     sync?.changed();
+    return;
+  }
+  if (pendingPick()) {
+    // The pick is what plays next, once its pre-flight answers; moving on would skip it.
+    sourceFinished = true;
+    el.pause();
     return;
   }
   if (repeatMode === 'one' && currentSong) {
@@ -1382,6 +1388,7 @@ function isStandbyMatchingTarget(
 
 function maybePreloadNextTrack(activeEl: PlayerAudio) {
   if (nativeEl || airPlayWireless || !wantsPlayback || !currentSong || activeCrossfade) return;
+  if (pendingPick()) return; // the pick follows this song, not the queue's next
   if (!transitionsAvailable()) return;
   if (!Number.isFinite(activeEl.duration) || activeEl.duration <= 0) return;
   const remaining = activeEl.duration - activeEl.currentTime;
@@ -1568,6 +1575,7 @@ function tryGaplessStandbyHandoff(outgoingEl: PlayerAudio): boolean {
 
 function maybeStartCrossfade(activeEl: PlayerAudio) {
   if (nativeEl || airPlayWireless || !wantsPlayback || activeCrossfade || !currentSong) return;
+  if (pendingPick()) return;
   if (sleepTimerMode === 'end_of_track') return; // the next song must not start
   if (!Number.isFinite(activeEl.duration) || activeEl.duration <= 0) return;
   const target = nextQueueTarget();
@@ -2891,6 +2899,12 @@ function pause() {
     remote.pause();
     return;
   }
+  pauseHere();
+}
+
+/** Someone pressed Pause: a pick still in its pre-flight must not start playing after it. */
+function pauseHere() {
+  dropPendingLoad();
   localPause();
 }
 
@@ -2917,7 +2931,7 @@ function pauseLocal() {
     bufferingVisible ||
     (audioEl !== null && !audioEl.paused)
   ) {
-    localPause();
+    pauseHere();
   }
 }
 
@@ -3001,7 +3015,7 @@ function togglePlay() {
     retry();
     return;
   }
-  if (isPlaying || wantsPlayback || reconnecting || bufferingVisible) localPause();
+  if (isPlaying || wantsPlayback || reconnecting || bufferingVisible) pauseHere();
   else localResume();
 }
 
@@ -3687,8 +3701,7 @@ export const localPlayback = {
    * it ended, the pick waits on the element, paused at 0:00: see `dropPendingLoad`.)
    */
   pause(): void {
-    dropPendingLoad();
-    localPause();
+    pauseHere();
   },
   /** Resolves with how `play()` went; an autoplay refusal is left to the caller to explain. */
   resume(): Promise<PlayOutcome> {

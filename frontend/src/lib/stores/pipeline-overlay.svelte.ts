@@ -291,6 +291,7 @@ function startSse(): void {
       snapshot = snap;
       pushSample(snap);
       reconcileControl(snap);
+      scheduleIdleStop();
     },
     () => {
       sseCleanup = null;
@@ -328,9 +329,28 @@ function activate(): void {
 function deactivate(): void {
   if (!active) return;
   active = false;
+  if (idleStop) clearTimeout(idleStop);
+  idleStop = null;
   stopPoll?.();
   stopPoll = null;
   stopSse();
+}
+
+/** Longer than the gap between two stages of one run, which must not close the stream. */
+const IDLE_STOP_MS = 15_000;
+let idleStop: ReturnType<typeof setTimeout> | null = null;
+
+/** Once nothing runs and nobody looks, let go of the stream and the poll. */
+function scheduleIdleStop(): void {
+  if (liveRefCount > 0 || isOpen || isAnyRunningFor(snapshot)) {
+    if (idleStop) clearTimeout(idleStop);
+    idleStop = null;
+    return;
+  }
+  idleStop ??= setTimeout(() => {
+    idleStop = null;
+    reconcileLifecycle();
+  }, IDLE_STOP_MS);
 }
 
 /**

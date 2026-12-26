@@ -142,7 +142,8 @@
         playlistsError = err instanceof Error ? err.message : 'Failed to load playlists';
       }
     } finally {
-      if (token === playlistsReq && !quiet) loadingPlaylists = false;
+      // Also after a quiet load: it may have superseded the one that showed the skeleton.
+      if (token === playlistsReq) loadingPlaylists = false;
     }
   }
 
@@ -212,7 +213,7 @@
         detailError = err instanceof Error ? err.message : 'Failed to load playlist';
       }
     } finally {
-      if (token === detailReq && !quiet) loadingDetail = false;
+      if (token === detailReq) loadingDetail = false;
     }
   }
 

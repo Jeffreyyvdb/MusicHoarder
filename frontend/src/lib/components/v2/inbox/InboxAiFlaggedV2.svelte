@@ -435,7 +435,7 @@
         >
           {selected.summary || 'No summary provided by the grader.'}
         </p>
-        {#each selected.issues as issue (issue.code)}
+        {#each selected.issues as issue, i (i)}
           <!-- Severity is a word and a glyph, not a dot colour alone; the detail (a hover
                title on desktop) is simply shown. The raw code stays in the dossier. -->
           {@const sev = SEVERITY[severityOf(issue.severity)]}
@@ -541,7 +541,7 @@
               {#if selected.issues.length > 0}
                 <Tooltip.Provider delayDuration={150}>
                   <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
-                    {#each selected.issues as issue (issue.code)}
+                    {#each selected.issues as issue, i (i)}
                       {@const sev = SEVERITY[severityOf(issue.severity)]}
                       {@const detailText = [issue.code, issue.detail].filter(Boolean).join(' — ')}
                       <Tooltip.Root>

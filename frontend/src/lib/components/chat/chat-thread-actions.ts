@@ -78,15 +78,18 @@ export function createChatThreadActions(deps: ChatThreadActionDeps) {
   async function send(event?: Event): Promise<void> {
     event?.preventDefault();
     const id = deps.getConversationId();
-    const body = deps.getText().trim();
+    const typed = deps.getText();
+    const replyTo = deps.getReplyTo();
+    const body = typed.trim();
     if (!body || deps.isSending()) return;
     deps.setSending(true);
     try {
-      const sent = await deps.sendMessage(id, { text: body, replyToId: deps.getReplyTo()?.id });
+      const sent = await deps.sendMessage(id, { text: body, replyToId: replyTo?.id });
       deps.refreshConversations();
       if (id !== deps.getConversationId()) return;
-      deps.setText('');
-      deps.setReplyTo(null);
+      // What was typed or picked while this one was on its way belongs to the next message.
+      if (deps.getText() === typed) deps.setText('');
+      if (deps.getReplyTo()?.id === replyTo?.id) deps.setReplyTo(null);
       await deps.waitTick();
       if (id !== deps.getConversationId()) return;
       deps.setMessages(mergeMessages(deps.getMessages(), [sent]));

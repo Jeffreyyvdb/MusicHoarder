@@ -561,7 +561,7 @@
       if (running) wasRunning = true;
       else if (wasRunning) {
         wasRunning = false;
-        void loadItems();
+        void loadItems(true);
         void loadSources();
       }
     });
@@ -619,7 +619,7 @@
         type: 'success',
         message: retryFailedSummary(await retryFailedWishlistItems(), admin)
       };
-      await loadItems();
+      await loadItems(true);
     } catch (err) {
       banner = {
         type: 'error',
@@ -649,7 +649,7 @@
     setBusyItem(item.id, true);
     try {
       await retryWishlistItem(item.id);
-      await loadItems();
+      await loadItems(true);
     } catch (err) {
       const retryError = retryItemErrorToast(item.title, err);
       toast.error(retryError.message, { description: retryError.description });
@@ -1436,7 +1436,7 @@
   bind:open={pickerOpen}
   item={pickerItem}
   {admin}
-  onPicked={() => void loadItems()}
+  onPicked={() => void loadItems(true)}
 />
 
 {#snippet downloadsRows(rowClass: string)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
@@ -66,8 +67,9 @@
 
   $effect(() => {
     if (open) {
-      name = initialName;
-      playlistDescription = initialDescription;
+      // Untracked: a cover upload or a refresh while the sheet is open must not undo the typing.
+      name = untrack(() => initialName);
+      playlistDescription = untrack(() => initialDescription);
       error = null;
       coverError = null;
       saving = false;

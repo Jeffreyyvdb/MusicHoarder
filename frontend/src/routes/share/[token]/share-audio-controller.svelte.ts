@@ -439,6 +439,8 @@ export function createShareAudioController(
       await el.play();
     } catch (err) {
       if (isAbortError(err)) return;
+      // A file that did not load reports through the element's `error` event, which owns that state.
+      if (!(err instanceof DOMException && err.name === 'NotAllowedError')) return;
       clearBufferingTimer();
       stopRaf();
       wantsPlayback = false;
@@ -528,7 +530,7 @@ export function createShareAudioController(
   }
 
   function togglePlay() {
-    if (isPlaying) {
+    if (isPlaying || wantsPlayback) {
       pause();
     } else {
       void resume();

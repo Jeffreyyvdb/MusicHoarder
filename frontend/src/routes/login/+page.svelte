@@ -363,7 +363,7 @@
         };
       }
     } catch {
-      // requestMagicLink only throws when the request never got an answer.
+      // requestMagicLink only throws when the server never answered.
       result = {
         ok: false,
         message: "Couldn't reach the server. Check your connection and try again."

@@ -85,7 +85,10 @@
 
   /** Deep-link to an album in the library (matches AlbumSummary.key). */
   function albumHref(row: AlbumQualityRow): string {
-    const key = `${(row.artist ?? '').toLowerCase()}::${(row.album ?? '').toLowerCase()}`;
+    // By the owned songs' names: the provider's title can carry an edition theirs do not.
+    const artist = row.ownedArtist ?? row.artist ?? '';
+    const album = row.ownedAlbum ?? row.album ?? '';
+    const key = `${artist.toLowerCase()}::${album.toLowerCase()}`;
     return `/library?album=${encodeURIComponent(key)}`;
   }
 

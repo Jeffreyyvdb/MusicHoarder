@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { FolderPlus, Loader2, Plus, Sparkles, Trash2 } from '@lucide/svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -57,7 +58,8 @@
   let name = $state('');
   let rules = $state<SmartPlaylistRules>(createDefaultSmartRules());
   let limitEnabled = $state(true);
-  let limitText = $state('50');
+  // A number input binds a number, and null while it is empty.
+  let limitValue = $state<number | null>(50);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
 
@@ -69,11 +71,14 @@
 
   $effect(() => {
     if (open) {
-      name = initialName;
-      const seed = initialRules ? $state.snapshot(initialRules) : createDefaultSmartRules();
+      // Untracked: a refresh while the sheet is open must not undo the edits.
+      name = untrack(() => initialName);
+      const seed = untrack(() =>
+        initialRules ? $state.snapshot(initialRules) : createDefaultSmartRules()
+      );
       rules = seed;
       limitEnabled = seed.limit != null;
-      limitText = seed.limit != null ? String(seed.limit) : '50';
+      limitValue = seed.limit ?? 50;
       saving = false;
       saveError = null;
       preview = null;
@@ -83,9 +88,7 @@
 
   const effectiveLimit = $derived.by((): number | null => {
     if (!limitEnabled) return null;
-    const trimmed = limitText.trim();
-    if (!trimmed) return Number.NaN;
-    return Number(trimmed);
+    return limitValue ?? Number.NaN;
   });
 
   const currentRules = $derived<SmartPlaylistRules>({
@@ -459,7 +462,7 @@
             type="number"
             min={1}
             max={MAX_SMART_RESULT_LIMIT}
-            bind:value={limitText}
+            bind:value={limitValue}
             aria-label="Maximum number of tracks"
             class="border-input bg-background focus-visible:ring-ring h-9 w-24 rounded-md border px-2.5 text-xs tabular-nums focus-visible:ring-2 focus-visible:outline-hidden"
           />

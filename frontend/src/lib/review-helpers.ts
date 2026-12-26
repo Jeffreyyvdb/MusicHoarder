@@ -158,17 +158,27 @@ export function providerAttemptRows(
     });
 }
 
-/** Where the file lands once written, previewed live from the edited fields. */
+/**
+ * Where the file lands once written, previewed live from the edited fields: the library builder's
+ * folder pattern, from the library's own root down.
+ */
 export function buildDestinationPath(
-  fields: { artist?: string; album?: string; year?: string | number; title?: string },
+  fields: {
+    artist?: string;
+    albumArtist?: string;
+    album?: string;
+    year?: string | number;
+    trackNumber?: string | number;
+    title?: string;
+  },
   extension?: string | null
 ): string {
-  const ext = (extension ?? '').replace(/^\./, '').toLowerCase() || 'flac';
-  const artist = (fields.artist || '?').toString();
-  const album = (fields.album || '?').toString();
-  const year = (fields.year || '?').toString();
-  const title = (fields.title || '?').toString();
-  return `~/Music/Library/${artist}/${album} (${year})/01 ${title}.${ext}`;
+  const ext = (extension ?? '').split('.').pop()?.toLowerCase() || 'flac';
+  const artist = fields.albumArtist || fields.artist || '?';
+  const year = Number(fields.year) > 0 ? `${fields.year} - ` : '';
+  const track =
+    Number(fields.trackNumber) > 0 ? `${String(fields.trackNumber).padStart(2, '0')} - ` : '';
+  return `${artist}/${year}${fields.album || '?'}/${track}${fields.title || '?'}.${ext}`;
 }
 
 /**

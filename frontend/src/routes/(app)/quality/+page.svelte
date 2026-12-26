@@ -74,7 +74,7 @@
   let category = $state<QualityCategory>('silent');
   let categoryInit = false;
   const songsResource = createAsyncResource(
-    (cat: QualityCategory) => fetchQualitySongs(cat, 0, 300),
+    (cat: QualityCategory, issue: string | null) => fetchQualitySongs(cat, 0, 300, issue),
     { fallbackError: 'Failed to load quality tracks' }
   );
   const songs = $derived(songsResource.data?.items ?? []);
@@ -133,8 +133,7 @@
   // Reload the list whenever the category changes (or the overview reloads after a re-grade).
   $effect(() => {
     if (!overview) return;
-    const cat = category;
-    void songsResource.load(cat);
+    void songsResource.load(category, issueFilter);
     return () => {
       songsResource.cancel();
     };
@@ -185,34 +184,27 @@
     void loadOverview();
   }
 
-  const displayedSongs = $derived(
-    issueFilter ? songs.filter((s) => s.issues.some((i) => i.code === issueFilter)) : songs
-  );
-
   // The URL's song while it is in the list; otherwise the split view shows the first row and the
   // drill-down shows the list.
   const selectedId = $derived.by(() => {
-    if (detailParam != null && displayedSongs.some((s) => s.songId === detailParam))
-      return detailParam;
-    return narrow ? null : (displayedSongs[0]?.songId ?? null);
+    if (detailParam != null && songs.some((s) => s.songId === detailParam)) return detailParam;
+    return narrow ? null : (songs[0]?.songId ?? null);
   });
-  const selectedRow = $derived(displayedSongs.find((s) => s.songId === selectedId) ?? null);
+  const selectedRow = $derived(songs.find((s) => s.songId === selectedId) ?? null);
   const showDetailPage = $derived(narrow && detailParam != null);
 
   // A pushed detail whose song is not in the list (a deep link into another bucket, or a re-grade
   // that moved it out) goes back to the list rather than showing an empty page.
   $effect(() => {
     if (!showDetailPage || !songsLoaded || songsLoading) return;
-    if (!displayedSongs.some((s) => s.songId === detailParam)) {
+    if (!songs.some((s) => s.songId === detailParam)) {
       void replaceUrl(untrack(() => withDetail(null)));
     }
   });
 
   const position = $derived.by(() => {
-    const i = displayedSongs.findIndex((s) => s.songId === selectedId);
-    return i < 0
-      ? undefined
-      : `${(i + 1).toLocaleString()} of ${displayedSongs.length.toLocaleString()}`;
+    const i = songs.findIndex((s) => s.songId === selectedId);
+    return i < 0 ? undefined : `${(i + 1).toLocaleString()} of ${songs.length.toLocaleString()}`;
   });
 
   // The list page's scroll position survives a trip into a detail and back (the two pages are
@@ -492,13 +484,13 @@
               <div bind:this={listAnchor} class="scroll-mt-[calc(var(--mh-navbar-h,0px)+8px)]">
                 <QualityList
                   layout="inline"
-                  songs={displayedSongs}
+                  {songs}
                   {selectedId}
                   loading={songsLoading}
                   error={songsResource.error}
                   retrying={songsResource.isRetrying}
                   onretry={() => void songsResource.retry()}
-                  total={issueFilter ? null : songsTotal}
+                  total={songsTotal}
                   hrefFor={(id) => withDetail(id)}
                   onNavigate={rememberListScroll}
                   header={categoryPicker}
@@ -559,14 +551,14 @@
               <div class="grid min-h-[640px] flex-1 grid-cols-[340px_1fr] grid-rows-1 gap-3">
                 <div class="min-h-0">
                   <QualityList
-                    songs={displayedSongs}
+                    {songs}
                     {selectedId}
                     onSelect={selectSong}
                     loading={songsLoading}
                     error={songsResource.error}
                     retrying={songsResource.isRetrying}
                     onretry={() => void songsResource.retry()}
-                    total={issueFilter ? null : songsTotal}
+                    total={songsTotal}
                   />
                 </div>
                 <div class="min-h-0">

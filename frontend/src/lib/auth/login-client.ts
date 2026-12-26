@@ -29,7 +29,11 @@ export async function requestMagicLink(
     body: JSON.stringify(options.fromApp ? { email, client: 'app' } : { email }),
     cache: 'no-store'
   });
-  if (response.status === 503) return { ok: false };
+  // The proxy's answer when the server behind it is down: the same as never reaching it.
+  if (response.status === 502 || response.status === 504) {
+    throw new Error(`The server did not answer (${response.status}).`);
+  }
+  if (!response.ok) return { ok: false };
   const body = (await response.json().catch(() => ({}))) as {
     magicLinkUrl?: string | null;
     magicLinkInLogs?: boolean;

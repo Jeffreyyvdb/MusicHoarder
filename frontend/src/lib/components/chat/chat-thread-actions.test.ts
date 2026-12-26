@@ -154,6 +154,64 @@ describe('createChatThreadActions', () => {
     expect(sending).toBe(false);
   });
 
+  it('keeps what was typed and picked in the same thread while the message was on its way', async () => {
+    const conversationId = 'conv-a';
+    let messages: ChatMessage[] = [makeMessage(10, 'conv-a', 'A latest')];
+    let sending = false;
+    let text = 'Message for A';
+    let replyTo: ChatMessage | null = makeMessage(9, 'conv-a', 'Quoted in A');
+
+    const refreshConversations = vi.fn();
+    const scrollToBottom = vi.fn();
+    const toastError = vi.fn();
+    const sendReq = deferred<ChatMessage>();
+
+    const actions = createChatThreadActions({
+      getConversationId: () => conversationId,
+      getMessages: () => messages,
+      setMessages: (next) => {
+        messages = next;
+      },
+      setHasMore: vi.fn(),
+      isLoadingOlder: () => false,
+      setLoadingOlder: vi.fn(),
+      isSending: () => sending,
+      setSending: (next) => {
+        sending = next;
+      },
+      getText: () => text,
+      setText: (next) => {
+        text = next;
+      },
+      getReplyTo: () => replyTo,
+      setReplyTo: (next) => {
+        replyTo = next;
+      },
+      getScroller: () => null,
+      fetchMessages: vi.fn(),
+      sendMessage: () => sendReq.promise,
+      refreshConversations,
+      scrollToBottom,
+      toastError,
+      waitTick: async () => {}
+    });
+
+    const p = actions.send();
+    expect(sending).toBe(true);
+
+    text = 'The next one';
+    replyTo = makeMessage(8, 'conv-a', 'Quoted next');
+
+    sendReq.resolve(makeMessage(11, 'conv-a', 'Message for A'));
+    await p;
+
+    expect(text).toBe('The next one');
+    expect(replyTo?.id).toBe(8);
+    expect(messages.map((m) => m.id)).toEqual([10, 11]);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(sending).toBe(false);
+  });
+
   it('suppresses stale send error toast and preserves new thread sending flag after thread switch', async () => {
     let conversationId = 'conv-a';
     let sending = false;

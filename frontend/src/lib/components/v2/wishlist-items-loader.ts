@@ -76,6 +76,9 @@ export function createWishlistItemsLoader<TFilter extends string>(
 ) {
   let reqSeq = 0;
   let inFlight: AbortController | null = null;
+  let inFlightIsQuiet = false;
+  /** A quiet reload that waits for a "load more" to finish. */
+  let quietLoadOwed = false;
   const loadMoreInFlight: Record<WishlistPageSource, AbortController | null> = {
     user: null,
     albumfill: null
@@ -125,6 +128,12 @@ export function createWishlistItemsLoader<TFilter extends string>(
   }
 
   async function loadItems(quiet = false, announceFilter = false): Promise<void> {
+    // A poll would cancel the page the person asked for; it runs once that page is in.
+    if (quiet && (loadMoreInFlight.user || loadMoreInFlight.albumfill)) {
+      quietLoadOwed = true;
+      return;
+    }
+    quietLoadOwed = false;
     const seq = ++reqSeq;
     inFlight?.abort();
     abortLoadMore('user');
@@ -134,6 +143,7 @@ export function createWishlistItemsLoader<TFilter extends string>(
 
     const controller = new AbortController();
     inFlight = controller;
+    inFlightIsQuiet = quiet;
 
     // Quiet reloads (live polling during a download) skip the spinner + error banner so the list
     // updates in place without flicker; only an explicit load surfaces those.
@@ -215,6 +225,15 @@ export function createWishlistItemsLoader<TFilter extends string>(
     const currentTotal = source === 'user' ? deps.getTotal() : deps.getAlbumFillTotal();
     if (currentItems.length >= currentTotal) return;
 
+    // The poll's list was asked for before this page, and would drop it again.
+    if (inFlight && inFlightIsQuiet) {
+      reqSeq += 1;
+      inFlight.abort();
+      inFlight = null;
+      quietLoadOwed = true;
+      deps.onLoadingChange(false);
+    }
+
     const seq = reqSeq;
     abortLoadMore(source);
     const controller = new AbortController();
@@ -251,10 +270,14 @@ export function createWishlistItemsLoader<TFilter extends string>(
       if (seq === reqSeq && loadMoreInFlight[source] === null) {
         deps.onLoadingMoreChange(source, false);
       }
+      if (quietLoadOwed && !loadMoreInFlight.user && !loadMoreInFlight.albumfill) {
+        void loadItems(true);
+      }
     }
   }
 
   function abort(): void {
+    quietLoadOwed = false;
     reqSeq += 1;
     inFlight?.abort();
     inFlight = null;

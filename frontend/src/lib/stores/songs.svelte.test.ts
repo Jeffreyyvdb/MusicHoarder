@@ -15,7 +15,7 @@ const fetchSongsIfChanged = vi.fn();
 const fetchAlbumsIfChanged = vi.fn();
 const likeSong = vi.fn();
 const closeStream = vi.fn();
-const openProgressStream = vi.fn(() => closeStream);
+const openProgressStream = vi.fn((_onSnapshot?: unknown, _onClose?: () => void) => closeStream);
 // The network calls are stubbed; the pure helpers (the filters and grouping behind the store's
 // shared cuts) stay real.
 vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
@@ -30,7 +30,8 @@ vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
 }));
 vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
-  openProgressStream: () => openProgressStream()
+  openProgressStream: (onSnapshot: unknown, onClose: () => void) =>
+    openProgressStream(onSnapshot, onClose)
 }));
 
 beforeEach(() => {
@@ -379,6 +380,20 @@ describe('revalidate', () => {
 
 describe('live stream', () => {
   afterEach(() => vi.useRealTimers());
+
+  it('opens again after the server closes it, while a page still holds it', async () => {
+    vi.useFakeTimers();
+    const store = await freshStore();
+    store.startLive();
+    openProgressStream.mock.calls[0][1]?.();
+    vi.advanceTimersByTime(2_000);
+    expect(openProgressStream).toHaveBeenCalledTimes(2);
+
+    store.stopLive();
+    openProgressStream.mock.calls[1][1]?.();
+    vi.advanceTimersByTime(60_000);
+    expect(openProgressStream).toHaveBeenCalledTimes(2);
+  });
 
   it('stays open while pages hand it on, and closes once nothing has held it for a while', async () => {
     vi.useFakeTimers();

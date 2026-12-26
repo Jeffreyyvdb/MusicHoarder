@@ -98,6 +98,7 @@
             {#each ALL_KINDS as kind (kind)}
               <DropdownMenu.CheckboxItem
                 checked={follow.releaseKinds.includes(kind)}
+                disabled={page.followSaving}
                 closeOnSelect={false}
                 onCheckedChange={(v) => toggleKind(kind, v)}
               >
@@ -107,6 +108,7 @@
             <DropdownMenu.Separator />
             <DropdownMenu.CheckboxItem
               checked={follow.autoDownload}
+              disabled={page.followSaving}
               closeOnSelect={false}
               onCheckedChange={(v) => void page.updateFollow({ autoDownload: v })}
             >

@@ -413,6 +413,8 @@ let sawActive = false;
  * and a reopened stream's first snapshot refetches the whole library a few seconds later.
  */
 const LIVE_LINGER_MS = 10_000;
+const REOPEN_MS = 2_000;
+let reopenTimer: ReturnType<typeof setTimeout> | null = null;
 let lingerTimer: ReturnType<typeof setTimeout> | null = null;
 
 function scheduleSongRefresh(): void {
@@ -451,6 +453,14 @@ function openStream(): void {
         sawActive = false;
         void loadSongs({ silent: true });
       }
+      // The server closes the stream when a job completes, and a dropped connection closes it too:
+      // a page still open wants the next job as well.
+      if (liveRefCount > 0 && !reopenTimer) {
+        reopenTimer = setTimeout(() => {
+          reopenTimer = null;
+          if (liveRefCount > 0) openStream();
+        }, REOPEN_MS);
+      }
     }
   );
 }
@@ -474,6 +484,10 @@ function stopLive(): void {
 }
 
 function closeLive(): void {
+  if (reopenTimer) {
+    clearTimeout(reopenTimer);
+    reopenTimer = null;
+  }
   if (refreshTimer) {
     clearTimeout(refreshTimer);
     refreshTimer = null;

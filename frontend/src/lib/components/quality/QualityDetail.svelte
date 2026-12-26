@@ -223,10 +223,11 @@
 
   async function onRegrade() {
     if (!row || !canRegrade) return;
+    const songId = row.songId; // another song may be selected before the grader answers
     regradeBusy = true;
     try {
-      const r = await gradeSong(row.songId);
-      loader.setGrade(row.songId, await fetchSongQualityGrade(row.songId));
+      const r = await gradeSong(songId);
+      loader.setGrade(songId, await fetchSongQualityGrade(songId));
       toast.success(
         `Re-graded: ${r.verdict ?? r.outcome}${r.score != null ? ` (${r.score})` : ''}`
       );
@@ -372,7 +373,7 @@
         </p>{/if}
       {#if issues.length > 0}
         <ul class="mt-2.5 flex flex-col gap-1.5">
-          {#each issues as issue (issue.code)}
+          {#each issues as issue, i (i)}
             <!-- The detail used to be a hover tooltip; a finger never hovers, so it is text. -->
             <li class="text-subheadline md:text-xs">
               <span

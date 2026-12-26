@@ -77,6 +77,8 @@ export function clearBrowseFilter(): void {
   url.searchParams.delete('genre');
   url.searchParams.delete('decade');
   url.searchParams.delete('format');
+  // It only seeds the search field on arrival; kept, it would overwrite what was typed since.
+  url.searchParams.delete('q');
   void replaceUrl(url.pathname + url.search);
 }
 
