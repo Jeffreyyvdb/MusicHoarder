@@ -105,7 +105,7 @@ class HelpersAndHooksTests(unittest.TestCase):
     def test_isrc_hook_returns_sent_isrc_for_matching_track(self) -> None:
         from mornye.core.isrc_helper import IsrcHelper
 
-        sidecar._install_module_hooks()
+        sidecar._hook_isrc_lookup()
         helper = IsrcHelper(http_client=None)
         token = sidecar._sent_isrc.set(("4u7EnebtmKWzUH433cf5Qv", "GBUM71029604"))
         try:
