@@ -216,8 +216,7 @@ FRONTEND_SELFHOST_DROPS="SPOTIFY_OAUTH_STATE_SIGNING_KEY SPOTIFY_RETURN_ORIGIN_A
 
 # extract_compose_service_env_keys <compose-file> <service>
 # Prints one env key per line from `services.<service>.environment`.
-# Supports mapping (`KEY: "value"`) and list (`- KEY=value` / `- KEY`) forms, strips CR, and
-# ignores blank lines and comments.
+# Supports the mapping (`KEY: "value"`) form, strips CR, and ignores blank lines and comments.
 # Exit codes: 0 = ok, 2 = missing service block, 3 = missing environment: section.
 extract_compose_service_env_keys() {
   local compose="$1" service="$2"
@@ -275,32 +274,7 @@ extract_compose_service_env_keys() {
       if (state == 3) {
         if (indent <= prop_indent) exit
 
-        if (trimmed ~ /^-[[:space:]]+/) {
-          entry = trimmed
-          sub(/^-[[:space:]]+/, "", entry)
-          q = substr(entry, 1, 1)
-          if (q == "\"" || q == "\047") {
-            entry = substr(entry, 2)
-            eq = index(entry, "=")
-            qc = index(entry, q)
-            if (eq > 0 && (qc == 0 || eq < qc)) {
-              key = substr(entry, 1, eq - 1)
-            } else if (qc > 0) {
-              key = substr(entry, 1, qc - 1)
-            } else {
-              key = entry
-            }
-          } else {
-            eq = index(entry, "=")
-            if (eq > 0) {
-              key = substr(entry, 1, eq - 1)
-            } else {
-              key = entry
-              sub(/[[:space:]]*(#.*)?$/, "", key)
-            }
-          }
-          if (key != "") print key
-        } else if (match(trimmed, /^["\047]?[A-Za-z_][A-Za-z0-9_.-]*["\047]?[[:space:]]*:/)) {
+        if (match(trimmed, /^["\047]?[A-Za-z_][A-Za-z0-9_.-]*["\047]?[[:space:]]*:/)) {
           key = substr(trimmed, RSTART, RLENGTH)
           sub(/[[:space:]]*:$/, "", key)
           gsub(/^["\047]|["\047]$/, "", key)

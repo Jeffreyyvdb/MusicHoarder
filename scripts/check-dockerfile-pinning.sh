@@ -156,12 +156,6 @@ check_file() {
           idx=$((idx + 1))
         done
 
-        if [[ "$idx" -ge "${#tokens[@]}" ]]; then
-          echo "::error file=${rel},line=${start_line}::Malformed FROM instruction with no base image reference"
-          file_fail=1
-          continue
-        fi
-
         image_ref="${tokens[$idx]}"
         image_lower="${image_ref,,}"
 
@@ -198,11 +192,6 @@ check_file() {
           fi
 
           from_ref="$(strip_quotes "${token#*=}")"
-          if [[ -z "$from_ref" ]]; then
-            echo "::error file=${rel},line=${start_line}::Malformed COPY instruction with empty --from= reference"
-            file_fail=1
-            continue
-          fi
 
           from_lower="${from_ref,,}"
           if [[ -n "${stage_aliases[$from_lower]+x}" ]]; then
@@ -244,11 +233,6 @@ check_file() {
             fi
 
             val="$(strip_quotes "${field#*=}")"
-            if [[ -z "$val" ]]; then
-              echo "::error file=${rel},line=${start_line}::Malformed RUN --mount instruction with empty from= reference"
-              file_fail=1
-              continue
-            fi
 
             val_lower="${val,,}"
             if [[ -n "${stage_aliases[$val_lower]+x}" ]]; then

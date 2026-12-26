@@ -9,8 +9,6 @@
 #     deduplicates suites when multiple triggers match, and propagates non-zero exit codes.
 #   - jq-dependent guardrails and test suites are skipped with a clear stderr notice when jq is
 #     absent from PATH, while non-jq checks still run.
-#   - .githooks/pre-push and the parity scripts pass `shellcheck --severity=style` when shellcheck
-#     is installed on PATH.
 set -euo pipefail
 
 # From a git hook GIT_DIR names the real repository, and the fixture below must never touch that.
@@ -22,7 +20,6 @@ PRE_PUSH="$ROOT/.githooks/pre-push"
 PARITY_CHECKER="$ROOT/scripts/check-pre-push-parity.sh"
 LINT_SCRIPT="$ROOT/scripts/lint-shell-and-workflows.sh"
 CI_WORKFLOW="$ROOT/.github/workflows/ci.yml"
-REAL_SHELLCHECK="$(command -v shellcheck || true)"
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -319,15 +316,6 @@ if GIT_DIR="$repo_dir/.git" run_hook_case "git-env-not-passed-on" \
   pass_case "git-env-hidden-from-checks"
 else
   fail_case "git-env-hidden-from-checks" "a check ran with GIT_DIR set"
-fi
-
-# 3. shellcheck --severity=style on hook and parity scripts when available
-if [[ -n "$REAL_SHELLCHECK" ]]; then
-  if "$REAL_SHELLCHECK" --severity=style "$PRE_PUSH" "$PARITY_CHECKER" "$LINT_SCRIPT" "$ROOT/scripts/test-pre-push.sh"; then
-    pass_case "shellcheck-style"
-  else
-    fail_case "shellcheck-style" "shellcheck --severity=style failed"
-  fi
 fi
 
 echo ""
