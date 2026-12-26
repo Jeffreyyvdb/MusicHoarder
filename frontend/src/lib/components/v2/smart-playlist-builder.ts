@@ -11,6 +11,8 @@ import type {
 export const MAX_SMART_RULE_DEPTH = 3;
 export const MAX_SMART_CONDITIONS = 25;
 export const MAX_SMART_RESULT_LIMIT = 1000;
+export const MAX_SMART_STRING_LENGTH = 200;
+export const MAX_SMART_RELATIVE_DAYS = 36_500;
 
 export type SmartFieldKind = 'string' | 'number' | 'date';
 
@@ -417,6 +419,9 @@ function validateDraftGroup(group: SmartRuleGroup, depth: number): string | null
       if (typeof node.value !== 'string' || node.value.trim().length === 0) {
         return `Enter a value for ${fieldDefinition(field).label}.`;
       }
+      if (node.value.trim().length > MAX_SMART_STRING_LENGTH) {
+        return `${fieldDefinition(field).label} must be ${MAX_SMART_STRING_LENGTH} characters or fewer.`;
+      }
     } else if (opDef.valueMode === 'number') {
       // An emptied field is null or '', and Number() makes 0 of both.
       const blank = node.value == null || String(node.value).trim() === '';
@@ -425,9 +430,10 @@ function validateDraftGroup(group: SmartRuleGroup, depth: number): string | null
         return `Enter a whole number for ${fieldDefinition(field).label}.`;
       }
     } else if (opDef.valueMode === 'days') {
-      const n = typeof node.value === 'number' ? node.value : Number(node.value);
-      if (!Number.isInteger(n) || n < 1) {
-        return `Enter a positive number of days for ${fieldDefinition(field).label}.`;
+      const blank = node.value == null || String(node.value).trim() === '';
+      const n = blank ? NaN : Number(node.value);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_SMART_RELATIVE_DAYS) {
+        return `Enter between 1 and ${MAX_SMART_RELATIVE_DAYS.toLocaleString('en-US')} days for ${fieldDefinition(field).label}.`;
       }
     } else if (opDef.valueMode === 'date') {
       if (typeof node.value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(node.value.trim())) {

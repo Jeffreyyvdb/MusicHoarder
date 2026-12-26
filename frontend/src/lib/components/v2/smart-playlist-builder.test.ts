@@ -7,7 +7,9 @@ import {
   countConditions,
   createDefaultSmartRules,
   MAX_SMART_CONDITIONS,
+  MAX_SMART_RELATIVE_DAYS,
   MAX_SMART_RULE_DEPTH,
+  MAX_SMART_STRING_LENGTH,
   normalizeDraftForApi,
   removeNodeFromGroup,
   setGroupMatch,
@@ -101,5 +103,97 @@ describe('smart-playlist-builder', () => {
 
     const withBadLimit = { ...rules, limit: 1500 };
     expect(validateDraftRules(withBadLimit)).toContain('1000');
+  });
+
+  it('enforces maximum string length and relative days bounds with plain-language errors', () => {
+    const base = createDefaultSmartRules();
+
+    const exactMaxGenre = {
+      ...base,
+      root: {
+        match: 'all' as const,
+        rules: [
+          {
+            type: 'condition' as const,
+            field: 'genre' as const,
+            operator: 'contains' as const,
+            value: 'a'.repeat(MAX_SMART_STRING_LENGTH)
+          }
+        ]
+      }
+    };
+    expect(validateDraftRules(exactMaxGenre)).toBeNull();
+
+    const tooLongGenre = {
+      ...base,
+      root: {
+        match: 'all' as const,
+        rules: [
+          {
+            type: 'condition' as const,
+            field: 'genre' as const,
+            operator: 'contains' as const,
+            value: 'a'.repeat(MAX_SMART_STRING_LENGTH + 1)
+          }
+        ]
+      }
+    };
+    const genreError = validateDraftRules(tooLongGenre);
+    expect(genreError).toContain('Genre');
+    expect(genreError).toContain('200');
+
+    const exactMaxDays = {
+      ...base,
+      root: {
+        match: 'all' as const,
+        rules: [
+          {
+            type: 'condition' as const,
+            field: 'acquiredAtUtc' as const,
+            operator: 'inLastDays' as const,
+            value: MAX_SMART_RELATIVE_DAYS
+          }
+        ]
+      }
+    };
+    expect(validateDraftRules(exactMaxDays)).toBeNull();
+
+    const tooManyDays = {
+      ...base,
+      root: {
+        match: 'all' as const,
+        rules: [
+          {
+            type: 'condition' as const,
+            field: 'acquiredAtUtc' as const,
+            operator: 'inLastDays' as const,
+            value: MAX_SMART_RELATIVE_DAYS + 1
+          }
+        ]
+      }
+    };
+    const daysError = validateDraftRules(tooManyDays);
+    expect(daysError).toContain('Date added');
+    expect(daysError).toContain('36,500');
+    expect(daysError).not.toContain('acquiredAtUtc');
+    expect(daysError).not.toContain('inLastDays');
+
+    const blankDays = {
+      ...base,
+      root: {
+        match: 'all' as const,
+        rules: [
+          {
+            type: 'condition' as const,
+            field: 'lastPlayedAtUtc' as const,
+            operator: 'inLastDays' as const,
+            value: ''
+          }
+        ]
+      }
+    };
+    const blankDaysError = validateDraftRules(blankDays);
+    expect(blankDaysError).toContain('Last played');
+    expect(blankDaysError).toContain('36,500');
   });
 });
