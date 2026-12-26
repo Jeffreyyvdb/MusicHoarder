@@ -179,21 +179,7 @@ public class PipelinePurgeServiceTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-        });
-        var tracker = new PurgeStatusTracker();
-        var service = new PipelinePurgeService(
-            db,
-            options,
-            new ThrowingCleaner(),
-            new JobManager(),
-            tracker,
-            new StagedSourceReleaseTracker(),
-            TestAudioAssets.Registry(options),
-            NullLogger<PipelinePurgeService>.Instance);
+        var (service, tracker) = CreateService(db, new ThrowingCleaner());
 
         var result = await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
 
@@ -220,20 +206,7 @@ public class PipelinePurgeServiceTests
 
         var jobManager = new JobManager();
         var cleaner = new PauseRecordingCleaner(jobManager);
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-        });
-        var service = new PipelinePurgeService(
-            db,
-            options,
-            cleaner,
-            jobManager,
-            new PurgeStatusTracker(),
-            new StagedSourceReleaseTracker(),
-            TestAudioAssets.Registry(options),
-            NullLogger<PipelinePurgeService>.Instance);
+        var (service, _) = CreateService(db, cleaner, jobManager);
 
         await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
 
@@ -272,21 +245,7 @@ public class PipelinePurgeServiceTests
             }
             await db.SaveChangesAsync();
 
-            var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-            {
-                SourceDirectory = "/source",
-                DestinationDirectory = tempRoot,
-            });
-            var cleaner = new LibraryDestinationCleaner(new FileSystem());
-            var service = new PipelinePurgeService(
-                db,
-                options,
-                cleaner,
-                new JobManager(),
-                new PurgeStatusTracker(),
-                new StagedSourceReleaseTracker(),
-                TestAudioAssets.Registry(options),
-                NullLogger<PipelinePurgeService>.Instance);
+            var (service, _) = CreateService(db, new LibraryDestinationCleaner(new FileSystem()), destinationRoot: tempRoot);
 
             var result = await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
 
@@ -389,15 +348,8 @@ public class PipelinePurgeServiceTests
         await db.SaveChangesAsync();
         var cleaner = new RecordingCleaner(db, asset);
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-        });
-        await new PipelinePurgeService(
-                db, options, cleaner, new JobManager(), new PurgeStatusTracker(), new StagedSourceReleaseTracker(),
-                TestAudioAssets.Registry(options), NullLogger<PipelinePurgeService>.Instance)
-            .ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
+        var (service, _) = CreateService(db, cleaner);
+        await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
 
         Assert.Equal((true, true), cleaner.AtDelete);
     }
@@ -437,15 +389,7 @@ public class PipelinePurgeServiceTests
         await db.SaveChangesAsync();
         var fileSystem = new MockFileSystem(files);
         using var stop = new CancellationTokenSource();
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/src",
-            DestinationDirectory = "/dest",
-        });
-        var service = new PipelinePurgeService(
-            db, options, new StoppingCleaner(new LibraryDestinationCleaner(fileSystem), stop), new JobManager(),
-            new PurgeStatusTracker(), new StagedSourceReleaseTracker(), TestAudioAssets.Registry(options),
-            NullLogger<PipelinePurgeService>.Instance);
+        var (service, _) = CreateService(db, new StoppingCleaner(new LibraryDestinationCleaner(fileSystem), stop));
         var owner = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId;
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => purgeAll
@@ -482,16 +426,8 @@ public class PipelinePurgeServiceTests
         db.ChangeTracker.Clear();
         var fileSystem = new MockFileSystem(files);
         using var stop = new CancellationTokenSource();
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/src",
-            DestinationDirectory = "/dest",
-        });
         ILibraryDestinationCleaner cleaner = new LibraryDestinationCleaner(fileSystem);
-        var service = new PipelinePurgeService(
-            db, options, stopped ? new StoppingCleaner(cleaner, stop) : cleaner, new JobManager(),
-            new PurgeStatusTracker(), new StagedSourceReleaseTracker(), TestAudioAssets.Registry(options),
-            NullLogger<PipelinePurgeService>.Instance);
+        var (service, _) = CreateService(db, stopped ? new StoppingCleaner(cleaner, stop) : cleaner);
 
         var reset = service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, stop.Token);
         if (stopped)
@@ -579,20 +515,25 @@ public class PipelinePurgeServiceTests
 
     private static (PipelinePurgeService service, PurgeStatusTracker tracker) CreateService(
         MusicHoarderDbContext db,
-        IFileSystem fileSystem)
+        IFileSystem fileSystem) => CreateService(db, new LibraryDestinationCleaner(fileSystem));
+
+    private static (PipelinePurgeService service, PurgeStatusTracker tracker) CreateService(
+        MusicHoarderDbContext db,
+        ILibraryDestinationCleaner cleaner,
+        JobManager? jobManager = null,
+        string destinationRoot = "/dest")
     {
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
+            DestinationDirectory = destinationRoot,
         });
-        var cleaner = new LibraryDestinationCleaner(fileSystem);
         var tracker = new PurgeStatusTracker();
         var service = new PipelinePurgeService(
             db,
             options,
             cleaner,
-            new JobManager(),
+            jobManager ?? new JobManager(),
             tracker,
             new StagedSourceReleaseTracker(),
             TestAudioAssets.Registry(options),
