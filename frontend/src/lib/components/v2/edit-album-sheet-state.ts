@@ -53,18 +53,6 @@ function summarizeStringField(
   return { value: first, mixed: false };
 }
 
-function summarizeYearField(tracks: readonly ApiSong[]): { value: string; mixed: boolean } {
-  if (tracks.length === 0) return { value: '', mixed: false };
-  const first = tracks[0].year != null ? String(tracks[0].year) : '';
-  for (let i = 1; i < tracks.length; i += 1) {
-    const next = tracks[i].year != null ? String(tracks[i].year) : '';
-    if (next !== first) {
-      return { value: '', mixed: true };
-    }
-  }
-  return { value: first, mixed: false };
-}
-
 export function seedAlbumSnapshot(
   tracks: readonly ApiSong[],
   fallbackTitle = '',
@@ -73,7 +61,7 @@ export function seedAlbumSnapshot(
   const album = summarizeStringField(tracks, (s) => s.album);
   const albumArtist = summarizeStringField(tracks, (s) => s.albumArtist);
   const artist = summarizeStringField(tracks, (s) => s.artist);
-  const year = summarizeYearField(tracks);
+  const year = summarizeStringField(tracks, (s) => s.year?.toString());
   const genre = summarizeStringField(tracks, (s) => s.genre);
 
   const values: AlbumTagValues = {

@@ -12,28 +12,30 @@
  * app while Now Playing is still up. Returns the release, for an `$effect` to return.
  */
 
-let holds = 0;
-
 function root(): Element | null {
   if (typeof document === 'undefined') return null;
   return document.querySelector('[data-slot="sidebar-wrapper"]');
 }
 
-export function holdAppInert(): () => void {
-  const el = root();
-  if (!el) return () => {};
-  holds += 1;
-  el.setAttribute('inert', '');
-  let released = false;
+/** A counted hold: the attribute goes on with the first hold and off with the last release. */
+function countedHold(attribute: string, value: string): () => () => void {
+  let holds = 0;
   return () => {
-    if (released) return;
-    released = true;
-    holds = Math.max(0, holds - 1);
-    if (holds === 0) root()?.removeAttribute('inert');
+    const el = root();
+    if (!el) return () => {};
+    holds += 1;
+    el.setAttribute(attribute, value);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      holds -= 1;
+      if (holds === 0) root()?.removeAttribute(attribute);
+    };
   };
 }
 
-let hidden = 0;
+export const holdAppInert = countedHold('inert', '');
 
 /**
  * `aria-hidden` on the app root: the assistive-technology half of `inert`, for the moments an
@@ -41,16 +43,4 @@ let hidden = 0;
  * element in the app, so setting it while Now Playing slides in drops the slide's frames;
  * `aria-hidden` matches no style rule and costs nothing. Counted like `holdAppInert`.
  */
-export function holdAppHidden(): () => void {
-  const el = root();
-  if (!el) return () => {};
-  hidden += 1;
-  el.setAttribute('aria-hidden', 'true');
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    hidden = Math.max(0, hidden - 1);
-    if (hidden === 0) root()?.removeAttribute('aria-hidden');
-  };
-}
+export const holdAppHidden = countedHold('aria-hidden', 'true');

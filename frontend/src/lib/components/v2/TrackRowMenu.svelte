@@ -111,24 +111,9 @@
   // Loaded and mounted on first use via LazyOverlay (kept mounted afterwards so close animations
   // and focus restoration stay intact; resets on chunk load failure so retry works).
   let playlistOpen = $state(false);
-  function openAddToPlaylist() {
-    playlistOpen = true;
-  }
-
   let reportOpen = $state(false);
-  function openReport() {
-    reportOpen = true;
-  }
-
   let removeSongOpen = $state(false);
-  function openRemoveSong() {
-    removeSongOpen = true;
-  }
-
   let removeDownloadOpen = $state(false);
-  function openRemoveDownload() {
-    removeDownloadOpen = true;
-  }
 
   async function keepDownload() {
     try {
@@ -175,7 +160,7 @@
               run: () => toggleLikeWithToast(song.id)
             }
           : { label: 'Add to favourites', icon: Heart, run: () => toggleLikeWithToast(song.id) },
-        { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
+        { label: 'Add to playlist…', icon: ListPlus, run: () => (playlistOpen = true) }
       );
     }
     const download = downloadsStore.available ? downloadsStore.stateOf(song.id) : null;
@@ -222,7 +207,7 @@
       about.push({
         label: 'Remove download',
         icon: Trash2,
-        run: openRemoveDownload,
+        run: () => (removeDownloadOpen = true),
         destructive: true
       });
     }
@@ -230,7 +215,7 @@
       about.push({
         label: 'Report wrong download…',
         icon: Flag,
-        run: openReport,
+        run: () => (reportOpen = true),
         destructive: true
       });
     }
@@ -238,7 +223,7 @@
       about.push({
         label: 'Remove from library…',
         icon: Trash2,
-        run: openRemoveSong,
+        run: () => (removeSongOpen = true),
         destructive: true
       });
     }

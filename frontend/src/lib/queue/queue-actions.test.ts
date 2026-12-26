@@ -63,9 +63,8 @@ describe('queueSongs', () => {
       makeSong(3, 'Digital Love')
     ];
 
-    const queued = queueSongs(songs, 'next');
+    queueSongs(songs, 'next');
 
-    expect(queued).toBe(3);
     expect(addManyToQueueMock).toHaveBeenCalledTimes(1);
     const [entries, where] = addManyToQueueMock.mock.calls[0];
     expect(entries.map((e) => e.id)).toEqual([1, 2, 3]);
@@ -84,9 +83,8 @@ describe('queueSongs', () => {
     canPlayMock.mockImplementation((id) => id !== 2);
     const songs = [makeSong(1, 'One'), makeSong(2, 'Offline'), makeSong(3, 'Three')];
 
-    const queued = queueSongs(songs, 'last');
+    queueSongs(songs, 'last');
 
-    expect(queued).toBe(2);
     const [entries, where] = addManyToQueueMock.mock.calls[0];
     expect(entries.map((e) => e.id)).toEqual([1, 3]);
     expect(where).toBe('last');
@@ -101,9 +99,8 @@ describe('queueSongs', () => {
 
   it('does nothing when no selected tracks are playable', () => {
     canPlayMock.mockReturnValue(false);
-    const queued = queueSongs([makeSong(1, 'One'), makeSong(2, 'Two')], 'last');
+    queueSongs([makeSong(1, 'One'), makeSong(2, 'Two')], 'last');
 
-    expect(queued).toBe(0);
     expect(addManyToQueueMock).not.toHaveBeenCalled();
     expect(addToQueueMock).not.toHaveBeenCalled();
     expect(toastMock).not.toHaveBeenCalled();
