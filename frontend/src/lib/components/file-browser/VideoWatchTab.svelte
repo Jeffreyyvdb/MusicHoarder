@@ -699,14 +699,11 @@
     fullscreenOpener = active instanceof HTMLElement && active !== document.body ? active : null;
     expanded = true;
     controlsVisible = true;
-    const el = frameEl as (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
+    const el = frameEl;
     if (!el) return;
     try {
       if (el.requestFullscreen) {
         await el.requestFullscreen();
-        nativeFullscreen = true;
-      } else if (el.webkitRequestFullscreen) {
-        await el.webkitRequestFullscreen();
         nativeFullscreen = true;
       }
     } catch {
