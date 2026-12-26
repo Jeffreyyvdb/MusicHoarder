@@ -135,6 +135,15 @@ describe('resolveNav', () => {
     expect(source?.item).toBeNull();
   });
 
+  it('lights Folders on /library?filter=folders and keeps it visible to members', () => {
+    expect(at('/library?filter=folders')?.item?.id).toBe('library-folders');
+    expect(at('/library?filter=folders&folder=Mixtapes%2F2024')?.item?.id).toBe('library-folders');
+    expect(at('/directories')?.item?.id).toBe('folders');
+
+    const memberListen = navGroupsFor(member).find((g) => g.id === 'listen');
+    expect(memberListen?.items.some((i) => i.id === 'library-folders')).toBe(true);
+  });
+
   it('selects the Inbox queue from ?tab=, defaulting to Tag review', () => {
     expect(at('/inbox')?.item?.id).toBe('review');
     expect(at('/inbox?tab=review')?.item?.id).toBe('review');

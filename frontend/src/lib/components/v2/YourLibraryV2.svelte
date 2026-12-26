@@ -56,6 +56,7 @@
   import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import DownloadMark from '#lib/components/v2/DownloadMark.svelte';
   import DownloadsLink from '#lib/components/v2/DownloadsLink.svelte';
+  import LibraryFoldersViewV2 from '#lib/components/v2/LibraryFoldersViewV2.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
@@ -129,6 +130,7 @@
     const url = new URL(page.url.href);
     if (next) url.searchParams.set('filter', next);
     else url.searchParams.delete('filter');
+    if (next !== 'folders') url.searchParams.delete('folder');
     void replaceUrl(url.pathname + url.search);
   }
   let sort = $state<LibrarySort>(untrack(readLibrarySort));
@@ -193,6 +195,8 @@
   const effectiveFilter = $derived(
     filterPills.find((pill) => pill === page.url.searchParams.get('filter')) ?? null
   );
+  const isFoldersFilter = $derived(effectiveFilter === 'folders');
+  let folderCounts = $state({ shown: 0, total: 0 });
 
   // What each collection's row says about being on the phone.
   const downloadMarks = $derived(
@@ -576,7 +580,11 @@
 </script>
 
 {#snippet searchField()}
-  <SearchField id={searchFieldId} bind:value={query} label="Search in Your Library" />
+  <SearchField
+    id={searchFieldId}
+    bind:value={query}
+    label={isFoldersFilter ? 'Search folders…' : 'Search in Your Library'}
+  />
 {/snippet}
 
 {#snippet createMenu()}
@@ -991,7 +999,7 @@
     meta={toolbarMeta}
     metaFrom="lg"
     search={!compact || compactSearchOpen ? searchField : undefined}
-    matches={{ shown: queriedTotalCount, total: totalUnfiltered }}
+    matches={isFoldersFilter ? folderCounts : { shown: queriedTotalCount, total: totalUnfiltered }}
     filters={filterStrip}
   >
     {#snippet actions()}
@@ -1016,198 +1024,210 @@
   </PageToolbarV2>
 
   <div class="mx-auto flex w-full max-w-[1400px] flex-col gap-3 px-4 pt-1 pb-6 md:px-7 md:pt-3">
-    <!-- Sort + List/Grid toggle bar -->
-    <div class="flex items-center justify-between gap-3">
-      <LazyDropdownMenu>
-        {#snippet trigger({ props })}
-          <button
-            {...props}
-            type="button"
-            class="text-muted-foreground hover:text-foreground focus-visible:ring-ring md:text-nav -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-          >
-            <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{LIBRARY_SORT_LABELS[sort]}</span>
-          </button>
-        {/snippet}
-        {#snippet content(DropdownMenu)}
-          <DropdownMenu.Content align="start" class="w-48">
-            <DropdownMenu.RadioGroup
-              value={sort}
-              onValueChange={(v) => {
-                if (isLibrarySort(v)) sort = v;
-              }}
-            >
-              <DropdownMenu.GroupHeading
-                class="text-muted-foreground px-2 py-1 text-xs font-medium"
-              >
-                Sort by
-              </DropdownMenu.GroupHeading>
-              {#each LIBRARY_SORT_KEYS as key (key)}
-                <DropdownMenu.RadioItem value={key}>
-                  {LIBRARY_SORT_LABELS[key]}
-                </DropdownMenu.RadioItem>
-              {/each}
-            </DropdownMenu.RadioGroup>
-          </DropdownMenu.Content>
-        {/snippet}
-      </LazyDropdownMenu>
-
-      <button
-        type="button"
-        data-mh-library-view-toggle=""
-        onclick={toggleViewMode}
-        aria-label={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
-        title={viewMode === 'list' ? 'Grid view' : 'List view'}
-        class="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring -mr-1.5 grid size-9 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-      >
-        {#if viewMode === 'list'}
-          <LayoutGrid class="size-4" aria-hidden="true" />
-        {:else}
-          <List class="size-4" aria-hidden="true" />
-        {/if}
-      </button>
-    </div>
-
-    {#if !loadError && playlistsStore.error && !playlistsStore.hasLoaded}
-      <div
-        role="alert"
-        class="bg-muted mb-3 flex items-center justify-between gap-3 rounded-xl px-4 py-3"
-      >
-        <p class="text-destructive-text text-subheadline md:text-sm">
-          Couldn't load your playlists. {playlistsStore.error}
-        </p>
-        <Button
-          variant="gray"
-          class="shrink-0 rounded-full"
-          onclick={() => void playlistsStore.load()}
-        >
-          Retry
-        </Button>
-      </div>
-    {/if}
-
-    {#if loadError}
-      <LoadErrorState
-        variant="empty"
-        title="Couldn't load your library"
-        detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
-        retrying={songsStore.isLoading}
-        onRetry={() => void songsStore.loadSongs()}
+    {#if isFoldersFilter}
+      <LibraryFoldersViewV2
+        {query}
+        onClearSearch={() => (query = '')}
+        onCountsChange={(counts) => (folderCounts = counts)}
       />
-    {:else if isLoading}
-      <SkeletonRegion label={loadingLabel}>
-        {#if viewMode === 'list'}
-          <div class="flex flex-col gap-3">
-            {#each { length: 8 } as _, i (i)}
-              <div class="flex items-center gap-3.5 py-1">
-                <Skeleton class="size-14 shrink-0 rounded-[6px]" />
-                <div class="flex min-w-0 flex-1 flex-col gap-2">
-                  <Skeleton class="h-4 w-2/5 rounded-full" />
-                  <Skeleton class="h-3 w-1/3 rounded-full" />
-                </div>
-              </div>
-            {/each}
-          </div>
-        {:else}
-          <div
-            class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
-          >
-            {#each { length: 12 } as _, i (i)}
-              <div class="flex flex-col gap-2 p-1">
-                <Skeleton class="aspect-square w-full rounded-[8px]" />
-                <div class="space-y-1.5 px-0.5">
-                  <Skeleton class="h-3.5 w-3/4 rounded-full" />
-                  <Skeleton class="h-3 w-1/2 rounded-full" />
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </SkeletonRegion>
-    {:else if queriedTotalCount === 0}
-      {#if query.trim()}
-        <EmptyState
-          role={null}
-          icon={Search}
-          title={`No results for “${query.trim()}”`}
-          hint={effectiveFilter
-            ? 'Nothing matches both the search and the active filter.'
-            : 'Check the spelling or try another search.'}
-          action={effectiveFilter
-            ? { label: 'Clear filter', onclick: () => setFilter(null) }
-            : { label: 'Clear search', onclick: () => (query = '') }}
-        />
-      {:else if effectiveFilter && !playlistsOnlyLoadError}
-        <EmptyState
-          icon={LayoutGrid}
-          title={`No ${LIBRARY_FILTER_LABELS[effectiveFilter].toLowerCase()} yet`}
-          hint="Try another filter or show everything in Your Library."
-          action={{ label: 'Show all', onclick: () => setFilter(null) }}
-        />
-      {:else if !effectiveFilter}
-        <EmptyState
-          icon={LayoutGrid}
-          title="Your Library is empty"
-          hint="Create a playlist or add music to start building your collection."
-          action={{ label: 'New playlist', onclick: () => (newPlaylistOpen = true) }}
-        />
-      {/if}
-    {:else if viewMode === 'list'}
-      <ul bind:this={itemsContainer} class="-mx-2 flex flex-col">
-        {#each queriedPinned as item, i (item.id)}
-          {@render libraryListRow(item, i + 1)}
-        {/each}
-
-        {#if itemWindow.before > 0}
-          <li role="presentation" aria-hidden="true" style:height="{itemWindow.before}px"></li>
-        {/if}
-        {#each mountedItems as item, i (item.id)}
-          {@const at = mountedStart + i}
-          {@render libraryListRow(
-            item,
-            queriedPinned.length + at + 1,
-            at < FIRST_FILL || buildState.isBuilt(item.id),
-            !windowed && at >= FIRST_FILL,
-            item.id
-          )}
-        {/each}
-        {#if itemWindow.after > 0}
-          <li role="presentation" aria-hidden="true" style:height="{itemWindow.after}px"></li>
-        {/if}
-      </ul>
     {:else}
-      <div
-        bind:this={itemsContainer}
-        class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
-      >
-        {#each queriedPinned as item (item.id)}
-          {@render libraryGridCard(item)}
-        {/each}
+      <!-- Sort + List/Grid toggle bar -->
+      <div class="flex items-center justify-between gap-3">
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <button
+              {...props}
+              type="button"
+              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring md:text-nav -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{LIBRARY_SORT_LABELS[sort]}</span>
+            </button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content align="start" class="w-48">
+              <DropdownMenu.RadioGroup
+                value={sort}
+                onValueChange={(v) => {
+                  if (isLibrarySort(v)) sort = v;
+                }}
+              >
+                <DropdownMenu.GroupHeading
+                  class="text-muted-foreground px-2 py-1 text-xs font-medium"
+                >
+                  Sort by
+                </DropdownMenu.GroupHeading>
+                {#each LIBRARY_SORT_KEYS as key (key)}
+                  <DropdownMenu.RadioItem value={key}>
+                    {LIBRARY_SORT_LABELS[key]}
+                  </DropdownMenu.RadioItem>
+                {/each}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
 
-        {#each headItems as item, i (item.id)}
-          {@render libraryGridCard(
-            item,
-            i < FIRST_FILL || buildState.isBuilt(item.id),
-            !windowed && i >= FIRST_FILL,
-            item.id
-          )}
-        {/each}
-        {#if itemWindow.before > 0}
-          <div aria-hidden="true" class="col-span-full" style:height="{itemWindow.before}px"></div>
-        {/if}
-        {#each mountedItems as item, i (item.id)}
-          {@const at = mountedStart + i}
-          {@render libraryGridCard(
-            item,
-            at < FIRST_FILL || buildState.isBuilt(item.id),
-            !windowed && at >= FIRST_FILL,
-            item.id
-          )}
-        {/each}
-        {#if itemWindow.after > 0}
-          <div aria-hidden="true" class="col-span-full" style:height="{itemWindow.after}px"></div>
-        {/if}
+        <button
+          type="button"
+          data-mh-library-view-toggle=""
+          onclick={toggleViewMode}
+          aria-label={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
+          title={viewMode === 'list' ? 'Grid view' : 'List view'}
+          class="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring -mr-1.5 grid size-9 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+        >
+          {#if viewMode === 'list'}
+            <LayoutGrid class="size-4" aria-hidden="true" />
+          {:else}
+            <List class="size-4" aria-hidden="true" />
+          {/if}
+        </button>
       </div>
+
+      {#if !loadError && playlistsStore.error && !playlistsStore.hasLoaded}
+        <div
+          role="alert"
+          class="bg-muted mb-3 flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+        >
+          <p class="text-destructive-text text-subheadline md:text-sm">
+            Couldn't load your playlists. {playlistsStore.error}
+          </p>
+          <Button
+            variant="gray"
+            class="shrink-0 rounded-full"
+            onclick={() => void playlistsStore.load()}
+          >
+            Retry
+          </Button>
+        </div>
+      {/if}
+
+      {#if loadError}
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load your library"
+          detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
+          retrying={songsStore.isLoading}
+          onRetry={() => void songsStore.loadSongs()}
+        />
+      {:else if isLoading}
+        <SkeletonRegion label={loadingLabel}>
+          {#if viewMode === 'list'}
+            <div class="flex flex-col gap-3">
+              {#each { length: 8 } as _, i (i)}
+                <div class="flex items-center gap-3.5 py-1">
+                  <Skeleton class="size-14 shrink-0 rounded-[6px]" />
+                  <div class="flex min-w-0 flex-1 flex-col gap-2">
+                    <Skeleton class="h-4 w-2/5 rounded-full" />
+                    <Skeleton class="h-3 w-1/3 rounded-full" />
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {:else}
+            <div
+              class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
+            >
+              {#each { length: 12 } as _, i (i)}
+                <div class="flex flex-col gap-2 p-1">
+                  <Skeleton class="aspect-square w-full rounded-[8px]" />
+                  <div class="space-y-1.5 px-0.5">
+                    <Skeleton class="h-3.5 w-3/4 rounded-full" />
+                    <Skeleton class="h-3 w-1/2 rounded-full" />
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </SkeletonRegion>
+      {:else if queriedTotalCount === 0}
+        {#if query.trim()}
+          <EmptyState
+            role={null}
+            icon={Search}
+            title={`No results for “${query.trim()}”`}
+            hint={effectiveFilter
+              ? 'Nothing matches both the search and the active filter.'
+              : 'Check the spelling or try another search.'}
+            action={effectiveFilter
+              ? { label: 'Clear filter', onclick: () => setFilter(null) }
+              : { label: 'Clear search', onclick: () => (query = '') }}
+          />
+        {:else if effectiveFilter && !playlistsOnlyLoadError}
+          <EmptyState
+            icon={LayoutGrid}
+            title={`No ${LIBRARY_FILTER_LABELS[effectiveFilter].toLowerCase()} yet`}
+            hint="Try another filter or show everything in Your Library."
+            action={{ label: 'Show all', onclick: () => setFilter(null) }}
+          />
+        {:else if !effectiveFilter}
+          <EmptyState
+            icon={LayoutGrid}
+            title="Your Library is empty"
+            hint="Create a playlist or add music to start building your collection."
+            action={{ label: 'New playlist', onclick: () => (newPlaylistOpen = true) }}
+          />
+        {/if}
+      {:else if viewMode === 'list'}
+        <ul bind:this={itemsContainer} class="-mx-2 flex flex-col">
+          {#each queriedPinned as item, i (item.id)}
+            {@render libraryListRow(item, i + 1)}
+          {/each}
+
+          {#if itemWindow.before > 0}
+            <li role="presentation" aria-hidden="true" style:height="{itemWindow.before}px"></li>
+          {/if}
+          {#each mountedItems as item, i (item.id)}
+            {@const at = mountedStart + i}
+            {@render libraryListRow(
+              item,
+              queriedPinned.length + at + 1,
+              at < FIRST_FILL || buildState.isBuilt(item.id),
+              !windowed && at >= FIRST_FILL,
+              item.id
+            )}
+          {/each}
+          {#if itemWindow.after > 0}
+            <li role="presentation" aria-hidden="true" style:height="{itemWindow.after}px"></li>
+          {/if}
+        </ul>
+      {:else}
+        <div
+          bind:this={itemsContainer}
+          class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
+        >
+          {#each queriedPinned as item (item.id)}
+            {@render libraryGridCard(item)}
+          {/each}
+
+          {#each headItems as item, i (item.id)}
+            {@render libraryGridCard(
+              item,
+              i < FIRST_FILL || buildState.isBuilt(item.id),
+              !windowed && i >= FIRST_FILL,
+              item.id
+            )}
+          {/each}
+          {#if itemWindow.before > 0}
+            <div
+              aria-hidden="true"
+              class="col-span-full"
+              style:height="{itemWindow.before}px"
+            ></div>
+          {/if}
+          {#each mountedItems as item, i (item.id)}
+            {@const at = mountedStart + i}
+            {@render libraryGridCard(
+              item,
+              at < FIRST_FILL || buildState.isBuilt(item.id),
+              !windowed && at >= FIRST_FILL,
+              item.id
+            )}
+          {/each}
+          {#if itemWindow.after > 0}
+            <div aria-hidden="true" class="col-span-full" style:height="{itemWindow.after}px"></div>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </div>
 </ScrollArea>
