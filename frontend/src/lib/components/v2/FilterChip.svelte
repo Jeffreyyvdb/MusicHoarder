@@ -22,7 +22,6 @@
     /** Trailing count; null/undefined hides it. */
     count?: number | null;
     title?: string;
-    class?: string;
     children: Snippet;
     /** The control's name in usage analytics, stamped by `scripts/usage/control-names.ts`. */
     'data-ui'?: string;
@@ -34,7 +33,6 @@
     icon: Icon,
     count = null,
     title,
-    class: className,
     children,
     'data-ui': controlName
   }: Props = $props();
@@ -54,8 +52,7 @@
     'after:absolute after:inset-x-0 after:-inset-y-1.5 md:after:inset-y-0',
     pressed
       ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-      : 'bg-secondary text-foreground hover:bg-secondary-hover',
-    className
+      : 'bg-secondary text-foreground hover:bg-secondary-hover'
   )}
 >
   {#if Icon}<Icon class="size-4 shrink-0 md:size-3.5" aria-hidden="true" />{/if}

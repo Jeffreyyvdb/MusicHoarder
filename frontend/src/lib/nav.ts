@@ -709,10 +709,8 @@ export type NavTab = {
   icon: LucideIcon;
   /** Where the tab starts, and where re-tapping it pops back to. */
   root: string;
-  /** Show a live pulse dot while a pipeline job is running. */
-  live?: boolean;
   /** Which count badges this tab: unread chats (the chat store). */
-  badge?: 'inbox' | 'chats';
+  badge?: 'chats';
 };
 
 const HOME_TAB: NavTab = {

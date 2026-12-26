@@ -444,38 +444,26 @@
   // Re-tag: re-queue this album's already-built tracks so the next build re-copies and re-tags their
   // destination files in place with the current tag-writing logic (album-identity reconciliation).
   // No re-enrichment. The outcome is a toast; the menu item shows the state while it lasts.
-  let retagState = $state<'idle' | 'loading' | 'done' | 'error'>('idle');
-  let retagMessage = $state<string | null>(null);
-  let retagTimer: ReturnType<typeof setTimeout> | null = null;
+  let retagging = $state(false);
 
   async function retagAlbum() {
-    if (!album || retagState === 'loading') return;
-    if (retagTimer) clearTimeout(retagTimer);
-    retagState = 'loading';
-    retagMessage = null;
+    if (!album || retagging) return;
+    retagging = true;
     try {
       const res = await rebuildAlbum(album.artist, album.title);
       if (res.ok) {
-        retagState = 'done';
-        retagMessage =
+        toast.success(
           res.requeued > 0
             ? `Re-tagging ${res.requeued} track${res.requeued === 1 ? '' : 's'}…`
-            : 'Nothing to re-tag yet';
-        toast.success(retagMessage);
+            : 'Nothing to re-tag yet'
+        );
       } else {
-        retagState = 'error';
-        retagMessage = res.message;
-        toast.error(retagMessage);
+        toast.error(res.message);
       }
     } catch (err) {
-      retagState = 'error';
-      retagMessage = err instanceof Error ? err.message : 'Re-tag failed';
-      toast.error(retagMessage);
+      toast.error(err instanceof Error ? err.message : 'Re-tag failed');
     } finally {
-      retagTimer = setTimeout(() => {
-        retagState = 'idle';
-        retagMessage = null;
-      }, 4000);
+      retagging = false;
     }
   }
 
@@ -822,14 +810,14 @@
               <Pencil /> Edit album
             </DropdownMenu.Item>
             {#if destinationFolder}
-              <DropdownMenu.Item onSelect={retagAlbum} disabled={retagState === 'loading'}>
-                {#if retagState === 'loading'}
+              <DropdownMenu.Item onSelect={retagAlbum} disabled={retagging}>
+                {#if retagging}
                   <Loader2 class="animate-spin" />
                 {:else}
                   <RefreshCw />
                 {/if}
                 <span class="flex min-w-0 flex-col">
-                  <span>{retagState === 'loading' ? 'Re-tagging…' : 'Re-tag'}</span>
+                  <span>{retagging ? 'Re-tagging…' : 'Re-tag'}</span>
                   <span class="text-muted-foreground pointer-coarse:text-footnote text-xs">
                     Re-copy and re-tag the files in place
                   </span>

@@ -1,10 +1,19 @@
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
+import type { ShareAudioController } from './share-audio-controller.svelte.ts';
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 
-const { default: NowPlayingLayout } = await import('./NowPlayingLayout.svelte');
+const { default: ShareNowPlayingShell } = await import('./ShareNowPlayingShell.svelte');
+
+const controller = {
+  previewStep: () => null,
+  hasNext: false,
+  hasPrevious: false,
+  currentSong: null,
+  loadingSongId: null
+} as unknown as ShareAudioController;
 
 const h1TitleBlock = createRawSnippet(() => ({
   render: () => '<div><h1>Midnight Drive</h1><p>The Band</p></div>'
@@ -18,14 +27,13 @@ function renderLayout(
   overrides: {
     wide?: boolean;
     stage?: 'lyrics' | 'video' | 'queue' | null;
-    condensedTitleTag?: 'h1' | 'h2';
   } = {}
 ) {
-  return render(NowPlayingLayout, {
+  return render(ShareNowPlayingShell, {
     props: {
       wide: overrides.wide ?? false,
       stage: overrides.stage ?? null,
-      condensedTitleTag: overrides.condensedTitleTag,
+      controller,
       trackTitle: 'Midnight Drive',
       trackArtist: 'The Band',
       albumTitle: 'Nightscapes',
@@ -34,6 +42,9 @@ function renderLayout(
       isCurrentlyPlaying: false,
       artPlaying: false,
       onShowArtwork: vi.fn(),
+      headerLeft: emptySnippet,
+      headerCenter: emptySnippet,
+      headerRight: emptySnippet,
       titleBlock: h1TitleBlock,
       transport: emptySnippet,
       bottomRow: emptySnippet,
@@ -42,13 +53,12 @@ function renderLayout(
   }).body;
 }
 
-describe('NowPlayingLayout condensedTitleTag heading hierarchy', () => {
-  it('wraps the condensed top-bar button inside h1 when stage is open and condensedTitleTag="h1"', () => {
+describe('ShareNowPlayingShell heading hierarchy', () => {
+  it('wraps the condensed top-bar button inside h1 when a stage is open', () => {
     for (const stage of ['lyrics', 'video', 'queue'] as const) {
       const body = renderLayout({
         wide: false,
-        stage,
-        condensedTitleTag: 'h1'
+        stage
       });
 
       const h1Matches = body.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/g) ?? [];
@@ -70,15 +80,13 @@ describe('NowPlayingLayout condensedTitleTag heading hierarchy', () => {
   it('keeps a single h1 in artwork mode (stage=null) without duplicating it in topBar', () => {
     const compactBody = renderLayout({
       wide: false,
-      stage: null,
-      condensedTitleTag: 'h1'
+      stage: null
     });
     expect(compactBody.match(/<h1\b/g) ?? []).toHaveLength(1);
 
     const wideBody = renderLayout({
       wide: true,
-      stage: 'queue',
-      condensedTitleTag: 'h1'
+      stage: 'queue'
     });
     expect(wideBody.match(/<h1\b/g) ?? []).toHaveLength(1);
   });
