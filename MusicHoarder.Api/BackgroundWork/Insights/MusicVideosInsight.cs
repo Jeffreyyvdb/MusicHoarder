@@ -145,7 +145,7 @@ public sealed class MusicVideosInsight(
                 new("video-automatic", "Has a video, downloaded automatically",
                     b.Songs.Count(s => s.WorkingVideoPick == MusicVideoPick.Automatic), BackgroundTone.Good),
                 new("video-requested", "Has a video, picked by a person",
-                    b.Songs.Count(s => s.WorkingVideoPick == MusicVideoPick.Requested), BackgroundTone.Good),
+                    b.Songs.Count(s => s.WorkingVideoPick is not (null or MusicVideoPick.Automatic)), BackgroundTone.Good),
                 new("clip", "A confident pick", Outcome(MusicVideoSearchOutcome.Clip), BackgroundTone.Neutral,
                     "A candidate passes every check a download needs; it waits for its download."),
                 new("no-clip", "Candidates, none confident", Outcome(MusicVideoSearchOutcome.NoClip), BackgroundTone.Muted,
