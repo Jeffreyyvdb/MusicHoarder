@@ -15,6 +15,7 @@ import {
   type UnplayableFormats
 } from '#lib/audio-formats.ts';
 import { nativePlatform } from '#lib/native/shell.ts';
+import { googleCast, type CastReceiverInfo } from '#lib/cast/google-cast.svelte.ts';
 import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import {
   createNativeAudio,
@@ -1775,7 +1776,7 @@ function ensureAudioEl(): PlayerAudio | null {
     el.preservesPitch = true;
     native.onRemote = remoteCommand;
     nativeEl = native;
-    airPlayAvailable = native.hasRoutePicker; // iOS's route sheet is always there to open
+    airPlayAvailable = native.hasRoutePicker && native.routePickerKind === 'airplay';
     native.setEqualizer(
       playbackSettingsStore.equalizerEnabled,
       playbackSettingsStore.equalizerBands
@@ -1783,6 +1784,7 @@ function ensureAudioEl(): PlayerAudio | null {
     attachDeckListeners(el);
   } else {
     el = createWebAudioElement();
+    initGoogleCast();
   }
 
   audioEl = el;
@@ -1933,6 +1935,14 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   updateMediaMetadata(song);
   applyCurrentGain();
   refreshActionHandlers(); // queue position may have changed (next/prev availability)
+  if (googleCast.connected) {
+    audioEl.pause();
+    isPlaying = false;
+    void loadCurrentSongOnCast(song, 0, true);
+    reportPlay(song);
+    warmNextCatalogSong();
+    return;
+  }
   loadSource(audioEl, song);
   void attemptPlay();
   reportPlay(song);
@@ -2792,11 +2802,19 @@ function playPrevious() {
 
 /** `intent`: pressed by someone here (a claim when it starts a track), not a remote command. */
 function previousTrack(intent: boolean) {
-  const position = audioEl?.currentTime ?? currentTime;
+  const position = googleCast.connected
+    ? googleCast.currentTime
+    : (audioEl?.currentTime ?? currentTime);
   const action = previousAction(position, queueIndex);
   if (action === 'none') return;
   if (action === 'restart') {
-    localSeek(0);
+    if (googleCast.connected) {
+      googleCast.seek(0);
+      currentTime = 0;
+      lastPlayedPosition = 0;
+    } else {
+      localSeek(0);
+    }
     return;
   }
   if (intent) sync?.playIntent();
@@ -2808,6 +2826,10 @@ function pause() {
   const remote = remoteView();
   if (remote) {
     remote.pause();
+    return;
+  }
+  if (googleCast.connected) {
+    googleCast.pause();
     return;
   }
   pauseHere();
@@ -2866,6 +2888,10 @@ function resume() {
     remote.resume();
     return;
   }
+  if (googleCast.connected) {
+    googleCast.play();
+    return;
+  }
   localResume();
 }
 
@@ -2922,6 +2948,11 @@ function togglePlay() {
     else remote.resume();
     return;
   }
+  if (googleCast.connected) {
+    if (googleCast.isPlaying) googleCast.pause();
+    else googleCast.play();
+    return;
+  }
   if (playbackFailed) {
     retry();
     return;
@@ -2934,6 +2965,12 @@ function seek(time: number) {
   const remote = remoteView();
   if (remote) {
     remote.seek(time);
+    return;
+  }
+  if (googleCast.connected) {
+    googleCast.seek(time);
+    currentTime = time;
+    lastPlayedPosition = time;
     return;
   }
   localSeek(time);
@@ -2955,6 +2992,11 @@ function setVolume(vol: number) {
   const clamped = Math.max(0, Math.min(1, vol));
   volumeState = clamped;
   if (clamped > 0) lastNonZeroVolume = clamped;
+  if (googleCast.connected) {
+    googleCast.setVolume(clamped);
+    notifyVolumeChange(clamped);
+    return;
+  }
   applyCurrentGain();
   notifyVolumeChange(clamped);
 }
@@ -3089,8 +3131,109 @@ function showAirPlayPicker() {
   el?.webkitShowPlaybackTargetPicker?.();
 }
 
+function initGoogleCast() {
+  if (!browser || nativeEl) return;
+  googleCast.init({
+    onConnected: () => {
+      const song = currentSong;
+      const resumePlaying = isPlaying || wantsPlayback;
+      const position = audioEl?.currentTime ?? currentTime;
+      if (audioEl) {
+        cancelCrossfade();
+        audioEl.pause();
+        stopRaf();
+      }
+      isPlaying = false;
+      wantsPlayback = false;
+      if (song) {
+        void loadCurrentSongOnCast(song, position, resumePlaying);
+      }
+    },
+    onDisconnected: (lastPositionSeconds) => {
+      currentTime = lastPositionSeconds;
+      lastPlayedPosition = lastPositionSeconds;
+      if (audioEl && currentSong) {
+        try {
+          audioEl.currentTime = lastPositionSeconds;
+        } catch {
+          // Audio element may not have metadata loaded yet.
+        }
+      }
+    },
+    onTrackEnded: () => {
+      if (repeatMode === 'one' && currentSong) {
+        void loadCurrentSongOnCast(currentSong, 0, true);
+        return;
+      }
+      if (canAdvance()) {
+        playNext('app');
+      }
+    }
+  });
+}
+
+async function loadCurrentSongOnCast(
+  song: PlayerSong,
+  positionSeconds: number,
+  autoplay: boolean
+): Promise<boolean> {
+  return googleCast.loadTrack(
+    {
+      id: song.id,
+      title: song.title,
+      artist: song.artist ?? '',
+      album: song.album ?? ''
+    },
+    positionSeconds,
+    autoplay
+  );
+}
+
+/**
+ * Opens the Google Cast receiver chooser on desktop Chromium, or the Android MediaRouter Cast
+ * sheet inside the Android native shell.
+ */
+async function startCasting(): Promise<boolean> {
+  if (nativeEl?.routePickerKind === 'cast') {
+    nativeEl.showRoutePicker();
+    return true;
+  }
+  initGoogleCast();
+  return googleCast.requestSession();
+}
+
+/**
+ * Ends the active Google Cast session cleanly and resumes local playback at the last reported
+ * Cast timestamp.
+ */
+function stopCasting(): void {
+  if (!googleCast.connected) return;
+  const wasPlayingOnCast = googleCast.isPlaying;
+  const resumeAt = googleCast.stopCasting();
+  const el = ensureAudioEl();
+  const song = currentSong;
+  currentTime = resumeAt;
+  lastPlayedPosition = resumeAt;
+  if (!el || !song) return;
+  if (!el.src) {
+    loadSource(el, song);
+  }
+  try {
+    el.currentTime = resumeAt;
+  } catch {
+    // Will seek once metadata is ready via lastPlayedPosition.
+  }
+  if (wasPlayingOnCast) {
+    void attemptPlay();
+  }
+}
+
 /** Mute, or restore the pre-mute level (falling back to 0.8 if muted from 0). */
 function toggleMute() {
+  if (googleCast.connected) {
+    googleCast.toggleMute();
+    return;
+  }
   if (volumeState > 0) setVolume(0);
   else setVolume(lastNonZeroVolume > 0 ? lastNonZeroVolume : 0.8);
 }
@@ -3739,21 +3882,27 @@ export const playerStore = {
   },
   get isPlaying() {
     const remote = remoteView();
-    return remote ? remote.isPlaying : isPlaying;
+    if (remote) return remote.isPlaying;
+    if (googleCast.connected) return googleCast.isPlaying;
+    return isPlaying;
   },
   get playbackStatus(): PlaybackStatus {
     return currentPlaybackStatus();
   },
   get currentTime() {
     const remote = remoteView();
-    return remote ? remote.currentTime : currentTime;
+    if (remote) return remote.currentTime;
+    if (googleCast.connected) return googleCast.currentTime;
+    return currentTime;
   },
   get duration() {
     const remote = remoteView();
-    return remote ? remote.duration : duration;
+    if (remote) return remote.duration;
+    if (googleCast.connected && googleCast.duration > 0) return googleCast.duration;
+    return duration;
   },
   get volume() {
-    return volumeState;
+    return googleCast.connected ? googleCast.volume : volumeState;
   },
   get playbackRate() {
     return playbackRateState;
@@ -3847,6 +3996,27 @@ export const playerStore = {
   /** AirPlay routes this device's element, which is not the one playing while another device is. */
   get airPlayAvailable() {
     return remoteView() ? false : airPlayAvailable;
+  },
+  /** Whether Google Cast (Chromium Web Sender SDK or Android MediaRouter) is available. */
+  get castAvailable() {
+    if (remoteView()) return false;
+    return googleCast.available || nativeEl?.routePickerKind === 'cast';
+  },
+  /** Whether playback is currently connected to a Google Cast receiver. */
+  get castConnected() {
+    return remoteView() ? false : googleCast.connected;
+  },
+  /** Whether a Google Cast receiver connection is in progress. */
+  get castConnecting() {
+    return remoteView() ? false : googleCast.connecting;
+  },
+  /** Friendly name of the active Google Cast receiver, e.g. "Living Room Speaker". */
+  get castDeviceName(): string | null {
+    return remoteView() ? null : googleCast.deviceName;
+  },
+  /** Discovered or recently connected Cast receivers for the unified device picker. */
+  get castReceivers(): readonly CastReceiverInfo[] {
+    return remoteView() ? [] : googleCast.receivers;
   },
   get isPanelMounted() {
     return panelMountedCount > 0;
@@ -3952,6 +4122,9 @@ export const playerStore = {
   cancelSleepTimer,
   toggleMute,
   showAirPlayPicker,
+  initCast: initGoogleCast,
+  startCasting,
+  stopCasting,
   dismissMiniPlayer,
   restoreMiniPlayer,
   stop,

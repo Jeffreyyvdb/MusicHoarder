@@ -1,5 +1,6 @@
 package com.musichoarder.nativeaudio;
 
+import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Handler;
@@ -8,12 +9,17 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
+import androidx.mediarouter.app.MediaRouteChooserDialog;
+import androidx.mediarouter.app.MediaRouteControllerDialog;
+import androidx.mediarouter.media.MediaRouteSelector;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.android.gms.cast.framework.CastContext;
+import com.google.android.gms.cast.framework.CastSession;
 import com.google.common.util.concurrent.ListenableFuture;
 import java.util.ArrayList;
 import java.util.List;
@@ -218,10 +224,41 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         });
     }
 
-    /** Android's output switcher lives on the media notification; there is nothing to open. */
+    /** Opens Android's MediaRouter Cast sheet (chooser when disconnected, controller when casting). */
     @PluginMethod
     public void showRoutePicker(PluginCall call) {
-        call.resolve();
+        main.post(() -> {
+            boolean shown = openCastRouteSheet(getActivity());
+            JSObject answer = new JSObject();
+            answer.put("shown", shown);
+            call.resolve(answer);
+        });
+    }
+
+    static boolean openCastRouteSheet(@Nullable Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return false;
+        }
+        try {
+            CastContext castContext = CastContext.getSharedInstance(activity.getApplicationContext());
+            CastSession session = castContext.getSessionManager().getCurrentCastSession();
+            if (session != null && session.isConnected()) {
+                MediaRouteControllerDialog controllerDialog = new MediaRouteControllerDialog(activity);
+                controllerDialog.show();
+                return true;
+            }
+            MediaRouteSelector selector = castContext.getMergedSelector();
+            if (selector == null) {
+                return false;
+            }
+            MediaRouteChooserDialog chooserDialog = new MediaRouteChooserDialog(activity);
+            chooserDialog.setRouteSelector(selector);
+            chooserDialog.show();
+            return true;
+        } catch (Throwable ignored) {
+            // Google Play Services Cast unavailable on this device.
+            return false;
+        }
     }
 
     @PluginMethod

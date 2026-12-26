@@ -69,6 +69,18 @@ public static class SongsEndpoints
             .WithSummary("Revert a previously-applied automatic metadata change to its old value.")
             .WithTags("Tracks");
         app.MapGet("/songs/{id:int}/stream", StreamSong).WithName("StreamSong");
+        app.MapGet("/songs/{id:int}/cast-token", GetCastStreamToken)
+            .WithName("GetCastStreamToken")
+            .WithSummary("Issue short-lived signed stream and cover URLs for casting a single track without cookies.")
+            .WithTags("Tracks");
+        app.MapGet("/api/cast/songs/{id:int}/stream", StreamCastSong)
+            .WithName("StreamCastSong")
+            .WithSummary("Stream a track to a Google Cast receiver authenticated by a short-lived signed token.")
+            .WithTags("Tracks");
+        app.MapGet("/api/cast/songs/{id:int}/cover", GetCastSongCover)
+            .WithName("GetCastSongCover")
+            .WithSummary("Serve track cover art to a Google Cast receiver authenticated by a short-lived signed token.")
+            .WithTags("Tracks");
         app.MapGet("/songs/{id:int}/download", DownloadSong)
             .WithName("DownloadSong")
             .WithSummary("Download an authorized song file as an attachment, optionally transcoded.")
@@ -1164,6 +1176,144 @@ public static class SongsEndpoints
                 skipSmaller: skipSmaller ?? true,
                 transcodeCache: transcodeCache);
     }
+
+    internal static async Task<IResult> GetCastStreamToken(
+        int id,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        ICurrentUserAccessor currentUser,
+        CastStreamTokenService castTokens,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        var userId = currentUser.UserId;
+        if (userId == Guid.Empty)
+            return Results.Unauthorized();
+
+        var found = await scopeResolver.ResolveSongMediaAsync(db, id, ct);
+        if (found is null || found.Value.Song.IsSynthetic)
+            return SongNotFound();
+
+        var song = found.Value.Song;
+        var ext = !string.IsNullOrWhiteSpace(song.Extension)
+            ? song.Extension
+            : Path.GetExtension(song.DestinationPath ?? song.SourcePath ?? string.Empty);
+        var (format, bitrate, contentType, transcoded) = CastStreamTokenService.ResolveCastMediaFormat(ext);
+
+        var (streamToken, expiresAtUtc) = castTokens.IssueToken(id, userId, CastTokenKind.Stream, format, bitrate);
+        var streamUrl = $"/api/cast/songs/{id}/stream?token={Uri.EscapeDataString(streamToken)}";
+
+        string? coverUrl = null;
+        if (song.HasCoverArt)
+        {
+            var (coverToken, _) = castTokens.IssueToken(id, userId, CastTokenKind.Cover);
+            coverUrl = $"/api/cast/songs/{id}/cover?token={Uri.EscapeDataString(coverToken)}";
+        }
+
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(new CastStreamTokenResponse(
+            streamUrl,
+            coverUrl,
+            contentType,
+            transcoded,
+            expiresAtUtc));
+    }
+
+    internal static async Task<IResult> StreamCastSong(
+        int id,
+        string? token,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CastStreamTokenService castTokens,
+        IPcmDecoder decoder,
+        CancellationToken ct,
+        ITranscodeCacheService? transcodeCache = null)
+    {
+        var validation = castTokens.ValidateToken(token, id, CastTokenKind.Stream);
+        if (validation.Status == CastTokenValidationStatus.InvalidOrExpired)
+            return Results.Unauthorized();
+        if (validation.Status == CastTokenValidationStatus.Forbidden || validation.Payload is not { } payload)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        var song = await scopeResolver.ResolveSongMediaForUserAsync(db, payload.UserId, id, ct);
+        if (song is null || song.IsSynthetic)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        // Enforce transcoding for formats unsupported by Chromecast (such as WMA) even if the
+        // token omitted format, while honoring any format encoded into the signed token.
+        var ext = !string.IsNullOrWhiteSpace(song.Extension)
+            ? song.Extension
+            : Path.GetExtension(song.DestinationPath ?? song.SourcePath ?? string.Empty);
+        var resolvedFormat = payload.Format;
+        var resolvedBitrate = payload.Bitrate;
+        if (resolvedFormat is null && CastStreamTokenService.RequiresTranscode(ext))
+        {
+            resolvedFormat = "mp3";
+            resolvedBitrate = CastStreamTokenService.TranscodeBitrateKbps;
+        }
+
+        return await StreamSongFileAsync(
+            song.DestinationPath,
+            song.SourcePath,
+            resolvedFormat,
+            decoder,
+            ct,
+            includePaths: false,
+            decodePool: DecodePool.Library,
+            bitrate: resolvedBitrate,
+            sourceExtension: song.Extension,
+            sourceBitrate: song.Bitrate,
+            skipSmaller: resolvedFormat is null,
+            transcodeCache: transcodeCache);
+    }
+
+    internal static async Task<IResult> GetCastSongCover(
+        int id,
+        string? token,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CastStreamTokenService castTokens,
+        ICoverArtResolver coverArtResolver,
+        ICoverThumbnailService thumbnails,
+        ICoverResolutionCache coverCache,
+        HttpContext http,
+        int? size,
+        CancellationToken ct)
+    {
+        var validation = castTokens.ValidateToken(token, id, CastTokenKind.Cover);
+        if (validation.Status == CastTokenValidationStatus.InvalidOrExpired)
+            return Results.Unauthorized();
+        if (validation.Status == CastTokenValidationStatus.Forbidden || validation.Payload is not { } payload)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        var song = await scopeResolver.ResolveSongMediaForUserAsync(db, payload.UserId, id, ct);
+        if (song is null || song.IsSynthetic)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        var version = CoverVersionStamp.ForMedia(song);
+        const string thumbCacheControl = "private, max-age=900";
+        const string fullCacheControl = "private, max-age=900";
+
+        var cached = await TryServeCachedCoverAsync(
+            song, version, thumbnails, coverCache, http, size,
+            thumbCacheControl, fullCacheControl, allowVideoThumbnail: false);
+        if (cached is not null)
+            return cached;
+
+        return await ServeCoverAsync(
+            song, coverArtResolver, thumbnails, coverCache, http, size,
+            resolveMusicVideoThumbnail: null,
+            thumbCacheControl: thumbCacheControl,
+            fullCacheControl: fullCacheControl,
+            version: version);
+    }
+
+    internal sealed record CastStreamTokenResponse(
+        string StreamUrl,
+        string? CoverUrl,
+        string ContentType,
+        bool Transcoded,
+        DateTimeOffset ExpiresAtUtc);
 
     internal static async Task<IResult> DownloadSong(
         int id,

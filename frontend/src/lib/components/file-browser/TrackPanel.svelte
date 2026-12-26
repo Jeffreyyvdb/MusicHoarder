@@ -425,11 +425,25 @@
   // both clients; alone, its picker says where other devices come from. (The mini player is the
   // quiet one: nothing about devices there while the music is here and no other device is open.)
   const transferring = $derived(isCurrentlyLoaded && Boolean(playbackSync.transferringTo));
-  const elsewhere = $derived(isCurrentlyLoaded && (playbackSync.showsSession || transferring));
-  const deviceLine = $derived(
-    isCurrentlyLoaded ? (playbackSync.transferringLine ?? playbackSync.line) : null
+  const castActive = $derived(
+    isCurrentlyLoaded && (playerStore.castConnected || playerStore.castConnecting)
   );
-  const showDevices = $derived(playbackSync.enabled);
+  const castDeviceLabel = $derived(playerStore.castDeviceName ?? 'Chromecast');
+  const elsewhere = $derived(
+    isCurrentlyLoaded && (playbackSync.showsSession || transferring || castActive)
+  );
+  const deviceLine = $derived(
+    !isCurrentlyLoaded
+      ? null
+      : castActive
+        ? playerStore.castConnecting
+          ? `Connecting to ${castDeviceLabel}…`
+          : `Casting to ${castDeviceLabel}`
+        : (playbackSync.transferringLine ?? playbackSync.line)
+  );
+  const showDevices = $derived(
+    playbackSync.enabled || playerStore.castAvailable || playerStore.castConnected
+  );
   // The art rests at full size for a browsed song (nothing is paused — it just isn't playing).
   const artPlaying = $derived(!isCurrentlyLoaded || playerStore.isPlaying);
 
@@ -711,7 +725,9 @@
           type="button"
           class={cn(
             'text-footnote focus-visible:ring-ring mx-auto flex h-8 max-w-full items-center gap-1.5 rounded-full px-3 focus-visible:ring-2 focus-visible:outline-hidden',
-            transferring || playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
+            castActive || transferring || playbackSync.isRemote
+              ? 'text-primary'
+              : 'text-muted-foreground'
           )}
           aria-label={`${deviceLine}. Choose a device`}
           aria-busy={transferring ? 'true' : undefined}
