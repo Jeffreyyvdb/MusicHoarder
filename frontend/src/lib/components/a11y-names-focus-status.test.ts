@@ -25,7 +25,8 @@ const mockState = {
   isPanelMounted: false,
   isMiniPlayerDismissed: false,
   isCurrentSongLiked: false,
-  repeat: 'off' as RepeatMode
+  repeat: 'off' as RepeatMode,
+  pageUrl: new URL('http://localhost/library?artist=The+Neon+Echoes')
 };
 
 vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
@@ -40,13 +41,20 @@ vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
   }
 }));
 
+vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
+vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
+
 vi.mock('$app/navigation', () => ({
-  goto: vi.fn()
+  afterNavigate: vi.fn(),
+  goto: vi.fn(),
+  replaceState: vi.fn()
 }));
 
 vi.mock('$app/state', () => ({
   page: {
-    url: new URL('http://localhost/library?artist=The+Neon+Echoes'),
+    get url() {
+      return mockState.pageUrl;
+    },
     data: {}
   }
 }));
@@ -132,6 +140,25 @@ const mockSongsById = new Map<number, { id: number; likedAtUtc?: string | null }
 
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: {
+    songs: [],
+    builtSongs: [],
+    albums: [],
+    leadArtistGroups: [],
+    genreGroups: [],
+    decadeGroups: [],
+    grantors: [],
+    grantorOf: () => null,
+    isLoading: false,
+    hasLoaded: true,
+    loaded: true,
+    error: null,
+    loadSongs: vi.fn(),
+    revalidate: vi.fn(),
+    refreshAlbums: vi.fn(),
+    ensureLoaded: vi.fn(),
+    startLive: vi.fn(),
+    stopLive: vi.fn(),
+    findAlbumByKey: () => null,
     songsById: mockSongsById,
     likedAtOf: (song?: { likedAtUtc?: string | null }) =>
       song && 'likedAtUtc' in song
@@ -147,6 +174,7 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 const { default: MiniPlayer } = await import('./MiniPlayer.svelte');
 const { default: SongTransport } = await import('./file-browser/SongTransport.svelte');
 const { default: InboxPreviewButton } = await import('./v2/inbox/InboxPreviewButton.svelte');
+const { default: LibraryAlbumsViewV2 } = await import('./v2/LibraryAlbumsViewV2.svelte');
 
 function isAriaHidden(element: AST.RegularElement): boolean {
   return element.attributes.some(
@@ -194,6 +222,7 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.isCurrentSongLiked = false;
     mockSongsById.clear();
     mockState.currentSong = midnightDrive;
+    mockState.pageUrl = new URL('http://localhost/library?artist=The+Neon+Echoes');
   });
 
   it('desktop opener starts its accessible name with the visible song title, uses phrasing spans inside button, and includes the open action', () => {
@@ -472,5 +501,38 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(playingAttrs).not.toContain('aria-pressed');
     expect(playingVisible).toBe('Pause');
     expect(playingLabel).toBe('Pause preview of Night Drive');
+  });
+});
+
+describe('LibraryAlbumsViewV2 browse toolbar Tracks link accessible name', () => {
+  beforeEach(() => {
+    mockState.isMobile = false;
+    mockState.pageUrl = new URL('http://localhost/library?year=2001');
+  });
+
+  it('keeps the Tracks link label in the accessibility tree below 640px without display:none', () => {
+    const { body } = render(LibraryAlbumsViewV2);
+
+    const anchors = [...body.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)];
+    const tracksLink = anchors.find((match) => textFromHtml(match[2]) === 'Tracks');
+    expect(tracksLink).toBeDefined();
+    const [, attrs, inner] = tracksLink!;
+
+    expect(attrs).toContain('title="Tracks"');
+    expect(attrs).toContain('href="/tracks?year=2001"');
+    expect(textFromHtml(inner)).toBe('Tracks');
+
+    // The only text node must not be removed from the accessibility tree via Tailwind `hidden`
+    // (display: none) unless the anchor also carries an explicit aria-label.
+    const labelSpan = inner.match(/<span\b([^>]*)>\s*Tracks\s*<\/span>/);
+    expect(labelSpan).not.toBeNull();
+    const spanClassMatch = labelSpan![1].match(/class="([^"]*)"/);
+    expect(spanClassMatch).not.toBeNull();
+    const spanClasses = spanClassMatch![1].split(/\s+/);
+    const hasAriaLabel = /\baria-label="[^"]+"/.test(attrs);
+    if (!hasAriaLabel) {
+      expect(spanClasses).not.toContain('hidden');
+    }
+    expect(spanClasses).toContain('max-sm:sr-only');
   });
 });
