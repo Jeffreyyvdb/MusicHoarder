@@ -1,4 +1,3 @@
-using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -427,15 +426,15 @@ public class ExternalCoverArtSweepBackgroundServiceTests
 
         await db.SaveChangesAsync();
 
-        var fs = new CountingSweepFileSystem(files);
+        var fs = new CountingDirectoryFileSystem(files);
         var writer = new ScriptedCoverWriter();
         await RunSweepAsync(db, fs, writer, o => o.ExternalCoverArtSweepBatchSize = 25);
 
         Assert.Equal(5, writer.Calls.Count);
-        Assert.Equal(0, fs.DirectoryExistsCalls);
-        Assert.Equal(0, fs.CoveredEnumerateCalls);
-        Assert.Equal(0, fs.CooldownEnumerateCalls);
-        Assert.Equal(5, fs.DueMissingEnumerateCalls);
+        Assert.Equal(0, fs.ExistsCalls);
+        Assert.Equal(0, fs.EnumeratedPaths.Count(p => p.StartsWith("/dest/Covered/", StringComparison.Ordinal)));
+        Assert.Equal(0, fs.EnumeratedPaths.Count(p => p.StartsWith("/dest/MissingCooldown/", StringComparison.Ordinal)));
+        Assert.Equal(5, fs.EnumeratedPaths.Count(p => p.StartsWith("/dest/MissingDue/", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -566,69 +565,4 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         }
     }
 
-    private sealed class CountingSweepFileSystem : MockFileSystem
-    {
-        private readonly ThreadLocal<int> _depth = new(() => 0);
-        private readonly CountingDirectory? _dir;
-
-        public int DirectoryExistsCalls => _dir?.ExistsCalls ?? 0;
-        public int CoveredEnumerateCalls => _dir?.CoveredEnumerateCalls ?? 0;
-        public int CooldownEnumerateCalls => _dir?.CooldownEnumerateCalls ?? 0;
-        public int DueMissingEnumerateCalls => _dir?.DueMissingEnumerateCalls ?? 0;
-
-        public CountingSweepFileSystem(IDictionary<string, MockFileData> files) : base(files)
-        {
-            _dir = new CountingDirectory(this, _depth, base.Directory.GetCurrentDirectory());
-        }
-
-        public override IDirectory Directory => _dir ?? base.Directory;
-
-        private sealed class CountingDirectory(MockFileSystem fs, ThreadLocal<int> depth, string currentDirectory)
-            : MockDirectory(fs, currentDirectory)
-        {
-            public int ExistsCalls;
-            public int CoveredEnumerateCalls;
-            public int CooldownEnumerateCalls;
-            public int DueMissingEnumerateCalls;
-
-            public override bool Exists(string? path)
-            {
-                if (depth.Value == 0)
-                    Interlocked.Increment(ref ExistsCalls);
-
-                depth.Value++;
-                try
-                {
-                    return base.Exists(path);
-                }
-                finally
-                {
-                    depth.Value--;
-                }
-            }
-
-            public override IEnumerable<string> EnumerateFiles(string path)
-            {
-                if (depth.Value == 0)
-                {
-                    if (path.StartsWith("/dest/Covered/", StringComparison.Ordinal))
-                        Interlocked.Increment(ref CoveredEnumerateCalls);
-                    else if (path.StartsWith("/dest/MissingCooldown/", StringComparison.Ordinal))
-                        Interlocked.Increment(ref CooldownEnumerateCalls);
-                    else if (path.StartsWith("/dest/MissingDue/", StringComparison.Ordinal))
-                        Interlocked.Increment(ref DueMissingEnumerateCalls);
-                }
-
-                depth.Value++;
-                try
-                {
-                    return base.EnumerateFiles(path);
-                }
-                finally
-                {
-                    depth.Value--;
-                }
-            }
-        }
-    }
 }
