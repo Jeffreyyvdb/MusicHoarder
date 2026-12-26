@@ -1,7 +1,6 @@
 import type { ReadonlyURL } from '$app/state';
 import {
   backFor,
-  isFavouritesView,
   isTabRoot,
   resolveNav,
   tabFor,
@@ -101,8 +100,7 @@ export function labelFor(url: ReadonlyURL | string, user: NavAudience): string {
   const u = toUrl(url);
   if (isTabRoot(u, user)) {
     const tab = tabFor(u, user);
-    // A member's Tracks tab root narrowed to the heart chip is Favourites, not My tracks.
-    if (tab) return isFavouritesView(u) ? (resolveNav(u)?.item?.label ?? tab.label) : tab.label;
+    if (tab) return tab.label;
   }
   const path = normUrl(u).split('?')[0];
   if (path === '/library') {

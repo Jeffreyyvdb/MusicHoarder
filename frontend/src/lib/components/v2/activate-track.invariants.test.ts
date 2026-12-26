@@ -16,10 +16,8 @@ vi.mock('svelte-sonner', () => ({
 }));
 vi.mock('#lib/api-client.ts', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
-  toPlayerSong: vi.fn()
+  reportSongPlayed: vi.fn(async () => {})
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }

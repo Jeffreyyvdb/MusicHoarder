@@ -264,13 +264,13 @@
 
 <!-- One line of text after the dot, so the separators are evenly spaced (a second flex item
      would sit a gap away from the score instead of a space). -->
-{#snippet verdictLine(o: QualitySongRow, outOf = false, after = '')}
+{#snippet verdictLine(o: QualitySongRow, after = '')}
   <span
     class={cn('size-2 shrink-0 rounded-full md:size-1.5', verdictDot(o.verdict))}
     aria-hidden="true"
   ></span>
   <span class="min-w-0 truncate tabular-nums">
-    {o.verdict} · {o.score}{outOf ? '/100' : ''}{after ? ` · ${after}` : ''}
+    {o.verdict} · {o.score}/100{after ? ` · ${after}` : ''}
   </span>
 {/snippet}
 
@@ -289,7 +289,7 @@
       title={o.title ?? o.fileName}
     >
       {#snippet detail()}
-        {@render verdictLine(o, true, o.artist ?? '—')}
+        {@render verdictLine(o, o.artist ?? '—')}
       {/snippet}
     </InboxQueueRow>
   {/each}
@@ -421,7 +421,7 @@
               <p class="text-subheadline text-muted-foreground truncate">{selected.artist}</p>
             {/if}
             <p class="text-subheadline mt-0.5 flex items-center gap-1.5 tabular-nums">
-              {@render verdictLine(selected, true)}
+              {@render verdictLine(selected)}
             </p>
           </div>
           <InboxPreviewButton song={qualityRowToPlayerSong(selected)} compact />
@@ -515,7 +515,7 @@
             <span
               class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs tabular-nums"
             >
-              {@render verdictLine(selected, true)}
+              {@render verdictLine(selected)}
             </span>
           </div>
           <div class="text-muted-foreground truncate text-xs">

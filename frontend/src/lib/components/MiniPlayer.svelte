@@ -883,7 +883,7 @@
                line ("Playing on MusicHoarder on Android"), so it names only the place; the tinted
                icon says it plays there, and the line is the label and the tooltip. -->
             {#if deviceLine}
-              <DevicePicker side="top" align="end">
+              <DevicePicker align="end">
                 {#snippet trigger(props)}
                   <button
                     {...props}
@@ -911,7 +911,7 @@
                 {/snippet}
               </DevicePicker>
             {:else if playbackSync.hasOtherDevices}
-              <DevicePicker side="top" align="end">
+              <DevicePicker align="end">
                 {#snippet trigger(props)}
                   <button
                     {...props}

@@ -35,7 +35,6 @@ export interface FollowingArtistSearchRunnerDeps {
   onResultsChange: (results: CatalogArtist[]) => void;
   onErrorChange: (error: FollowingArtistSearchError | null) => void;
   onAnnounce: (message: string, politeness: LivePoliteness) => void;
-  debounceMs?: number;
 }
 
 /**
@@ -43,7 +42,6 @@ export interface FollowingArtistSearchRunnerDeps {
  * Guards against stale responses, aborted cancellations, and overlapping retries.
  */
 export function createFollowingArtistSearchRunner(deps: FollowingArtistSearchRunnerDeps) {
-  const debounceMs = deps.debounceMs ?? FOLLOWING_SEARCH_DEBOUNCE_MS;
   let activeToken = 0;
 
   function schedule(rawQuery: string): () => void {
@@ -84,7 +82,7 @@ export function createFollowingArtistSearchRunner(deps: FollowingArtistSearchRun
 
     const timer = setTimeout(() => {
       void execute();
-    }, debounceMs);
+    }, FOLLOWING_SEARCH_DEBOUNCE_MS);
 
     return () => {
       clearTimeout(timer);

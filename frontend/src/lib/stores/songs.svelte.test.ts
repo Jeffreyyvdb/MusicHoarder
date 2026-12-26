@@ -710,8 +710,6 @@ describe('like overrides sidecar', () => {
   });
   const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
 
-  afterEach(() => vi.useRealTimers());
-
   it('keeps songs, songsById, builtSongs, albums, trackListSongs, leadArtistGroups, and enrichmentStatusCounts references stable on a standard track like', async () => {
     fetchSongsIfChanged.mockResolvedValueOnce(rows([song(1), song(2)], 's1'));
     fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));

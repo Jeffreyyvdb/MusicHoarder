@@ -23,11 +23,9 @@
     trigger: Snippet<[Record<string, unknown>]>;
     /** Opened from inside Now Playing: above its z-60, in its dark media appearance. */
     nested?: boolean;
-    /** md+ menu placement against the trigger. */
-    side?: 'top' | 'bottom';
     align?: 'start' | 'center' | 'end';
   };
-  const { trigger, nested = false, side = 'top', align = 'center' }: Props = $props();
+  const { trigger, nested = false, align = 'center' }: Props = $props();
 
   const isMobile = new IsMobile();
   let open = $state(false);
@@ -122,7 +120,7 @@
     </DropdownMenu.Trigger>
     <!-- Inside Now Playing the menu takes its dark media appearance and opens above its z-60. -->
     <DropdownMenu.Content
-      {side}
+      side="top"
       {align}
       sideOffset={8}
       class={cn('w-72', nested && 'z-[70]', nested && mediaAppearance())}

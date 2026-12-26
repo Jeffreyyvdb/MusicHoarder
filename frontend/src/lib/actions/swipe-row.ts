@@ -67,7 +67,6 @@ export function swipeRow(
     node.style.overflow = 'hidden';
     panel = document.createElement('div');
     panel.setAttribute('aria-hidden', 'true');
-    panel.dataset.swipePanel = '';
     Object.assign(panel.style, {
       position: 'absolute',
       top: '0',
@@ -122,7 +121,7 @@ export function swipeRow(
     return Math.max(MIN_COMMIT, width * COMMIT_FRACTION);
   }
 
-  function settle(after?: () => void) {
+  function settle() {
     const reduced = prefersReducedMotion();
     const transition = reduced ? '' : `transform ${SETTLE_MS}ms ${EASE_OUT}`;
     setOffset(0, transition);
@@ -132,7 +131,6 @@ export function swipeRow(
         settleTimer = null;
         for (const child of contentChildren(node, panel)) child.style.transition = '';
         if (panel) panel.style.transition = '';
-        after?.();
       },
       reduced ? 0 : SETTLE_MS
     );

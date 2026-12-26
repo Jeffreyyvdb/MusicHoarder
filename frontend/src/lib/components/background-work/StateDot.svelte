@@ -1,16 +1,15 @@
 <script lang="ts">
   import type { BackgroundJobState } from '#lib/background-work/types.ts';
-  import { STATE_TONE, STATE_WORD } from '#lib/background-work/tone.ts';
-  import { toneColor } from '#lib/background-work/tone.ts';
+  import { STATE_TONE, STATE_WORD, toneColor } from '#lib/background-work/tone.ts';
 
-  type Props = { state: BackgroundJobState; class?: string };
-  let { state, class: className = '' }: Props = $props();
+  type Props = { state: BackgroundJobState };
+  let { state }: Props = $props();
 
   const hollow = $derived(state === 'off' || state === 'unknown');
   const color = $derived(toneColor(STATE_TONE[state]));
 </script>
 
-<span class="inline-flex items-center gap-2 {className}">
+<span class="inline-flex items-center gap-2">
   <span class="relative inline-flex size-2 shrink-0" aria-hidden="true">
     {#if state === 'working'}
       <span class="absolute -inset-[2px] rounded-full opacity-25" style:background-color={color}

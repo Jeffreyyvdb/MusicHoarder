@@ -134,7 +134,7 @@ async function player() {
   return loaded;
 }
 
-async function run(sequence: Event[]): Promise<{ violation: string | null; pendingReach: number }> {
+async function run(sequence: Event[]): Promise<string | null> {
   while (reaches.length > 0) reaches.shift()!.resolve(false);
   await flush();
   recorded.adds = [];
@@ -194,11 +194,9 @@ async function run(sequence: Event[]): Promise<{ violation: string | null; pendi
 
   const earned = [...decodedAfterSuspect].some((s) => reachable.has(s));
   const remembered = recorded.adds.includes('opus');
-  if (remembered && !earned)
-    return { violation: 'remembered without earning it', pendingReach: reaches.length };
-  if (!remembered && earned && reaches.length === 0)
-    return { violation: 'earned and not remembered', pendingReach: reaches.length };
-  return { violation: null, pendingReach: reaches.length };
+  if (remembered && !earned) return 'remembered without earning it';
+  if (!remembered && earned && reaches.length === 0) return 'earned and not remembered';
+  return null;
 }
 
 const DEPTH = Number(import.meta.env.FORMATS_INVARIANT_DEPTH ?? 5);
@@ -212,7 +210,7 @@ describe(`remembering an unplayable format, every sequence of ${EVENTS.length} e
       const witnesses: { sequence: Event[]; violation: string }[] = [];
       let sequences = 0;
       async function dfs(prefix: Event[]) {
-        const { violation } = await run(prefix);
+        const violation = await run(prefix);
         sequences += 1;
         if (violation) witnesses.push({ sequence: prefix, violation });
         if (prefix.length === DEPTH) return;

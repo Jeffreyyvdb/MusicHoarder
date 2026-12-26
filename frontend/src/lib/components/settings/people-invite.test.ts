@@ -1,12 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ApiError, type FriendInviteView } from '#lib/api-client.ts';
 import {
   describeInviteCreatedOutcome,
   describePeopleError,
   validateInviteEmail
 } from '#lib/components/settings/people-invite.ts';
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe('validateInviteEmail', () => {
   it('rejects values without an @ character', () => {

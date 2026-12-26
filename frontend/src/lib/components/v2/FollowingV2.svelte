@@ -334,7 +334,6 @@
         variant="empty"
         title="Couldn't load followed artists"
         detail={loadError}
-        retrying={loading}
         onRetry={() => load()}
       />
     {:else if data && visibleFollows.length === 0}

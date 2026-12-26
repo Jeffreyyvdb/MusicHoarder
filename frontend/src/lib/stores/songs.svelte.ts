@@ -648,7 +648,6 @@ function playStatsOf(song: Pick<ApiSong, 'id' | 'playCount' | 'lastPlayedAtUtc'>
 function reset(): void {
   resetGen += 1;
   replaceSongs([]);
-  lastBuilt = -1;
   albumDtos = [];
   detailAlbumDtos = [];
   // With the rows go their validators: a load after this must ask for the lists outright, and an

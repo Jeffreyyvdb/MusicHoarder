@@ -11,8 +11,6 @@ import type { GlassLensProps, GlassSwitchState } from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
 import { glassLibrary, glassSurface } from './glass.svelte.ts';
 
-export type { GlassSwitchState };
-
 type Library = NonNullable<ReturnType<typeof glassLibrary>>;
 
 function whileOn<T>(make: (library: Library, arg: T) => Attachment<HTMLElement>) {

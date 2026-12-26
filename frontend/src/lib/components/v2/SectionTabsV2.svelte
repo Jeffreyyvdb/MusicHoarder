@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Component } from 'svelte';
   import { segmentedPanelId, segmentedTabId } from '#lib/components/ui/segmented-control/index.ts';
   import { cn, scrollStripToActive } from '#lib/utils.ts';
 
@@ -8,7 +7,6 @@
     label: string;
     /** Route tabs link; second-level tabs (Settings, Spotify) use `onselect` instead. */
     href?: string;
-    icon?: Component;
     /** Show a pulse dot (the live conveyor). */
     live?: boolean;
     /** Numeric/string count on the right; null/undefined hides it. */

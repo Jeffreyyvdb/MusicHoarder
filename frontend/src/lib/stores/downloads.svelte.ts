@@ -14,7 +14,6 @@ import {
   deviceStorage,
   downloadsPlugin,
   EMPTY_DOWNLOADS,
-  FAVOURITES_COLLECTION_ID,
   parseDownloadDelta,
   parseDownloads,
   PICKED_COLLECTION_ID,
@@ -30,7 +29,7 @@ import { hasMethod } from '#lib/native/shell.ts';
 import type { StreamQuality } from '#lib/playback-quality.ts';
 import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
 
-export { FAVOURITES_COLLECTION_ID, PICKED_COLLECTION_ID };
+export { PICKED_COLLECTION_ID };
 
 export type DownloadStatus =
   | { kind: 'none' }
