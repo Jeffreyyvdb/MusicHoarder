@@ -292,9 +292,33 @@ assert_policy "root-nuget-patch" "true" "eligible" "Eligible nuget update in /" 
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
   DEPENDABOT_TARGET_BRANCH="main"
 
-assert_policy "root-nuget-grouped-updated-safe" "true" "eligible" "Eligible nuget update in /" \
+assert_policy "apphost-nuget-patch" "true" "eligible" "Eligible nuget update in /MusicHoarder.AppHost" \
   DEPENDABOT_ECOSYSTEM="nuget" \
-  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_DIRECTORY="/MusicHoarder.AppHost" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "api-tests-nuget-patch" "true" "eligible" "Eligible nuget update in /MusicHoarder.Api.Tests" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/MusicHoarder.Api.Tests" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "service-defaults-nuget-patch" "true" "eligible" "Eligible nuget update in /MusicHoarder.ServiceDefaults" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/MusicHoarder.ServiceDefaults" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "perf-seed-nuget-patch" "true" "eligible" "Eligible nuget update in /perf/seed" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/perf/seed" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "api-nuget-grouped-updated-safe" "true" "eligible" "Eligible nuget update in /MusicHoarder.Api" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/MusicHoarder.Api" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
   DEPENDABOT_TARGET_BRANCH="main" \
   DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
@@ -313,9 +337,9 @@ Updated [OpenTelemetry.Instrumentation.Runtime](https://github.com/open-telemetr
 Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 3.6.0." \
   PR_DRAFT="false"
 
-assert_policy "root-nuget-grouped-pinned-post1-safe" "true" "eligible" "Eligible nuget update in /" \
+assert_policy "config-nuget-grouped-pinned-post1-safe" "true" "eligible" "Eligible nuget update in /.config" \
   DEPENDABOT_ECOSYSTEM="nuget" \
-  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_DIRECTORY="/.config" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
   DEPENDABOT_TARGET_BRANCH="main" \
   DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
@@ -328,9 +352,9 @@ Pinned [Aspire.Npgsql.EntityFrameworkCore.PostgreSQL](https://github.com/microso
 Pinned \`Microsoft.Extensions.Http.Resilience\` at 11.1.0." \
   PR_DRAFT="false"
 
-assert_policy "root-nuget-grouped-updated-0x-minor-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump detected for Some.PreRelease.Pkg" \
+assert_policy "api-nuget-grouped-updated-0x-minor-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump detected for Some.PreRelease.Pkg" \
   DEPENDABOT_ECOSYSTEM="nuget" \
-  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_DIRECTORY="/MusicHoarder.Api" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
   DEPENDABOT_TARGET_BRANCH="main" \
   DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
@@ -351,9 +375,9 @@ assert_policy "root-nuget-grouped-updated-major-blocked" "false" "breaking" "Maj
   PR_BODY="Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 4.0.0." \
   PR_DRAFT="false"
 
-assert_policy "root-nuget-grouped-pinned-0x-blocked" "false" "breaking" "Pre-1.0 (0.x) pinned package detected for Some.PreRelease.Pin" \
+assert_policy "config-nuget-grouped-pinned-0x-blocked" "false" "breaking" "Pre-1.0 (0.x) pinned package detected for Some.PreRelease.Pin" \
   DEPENDABOT_ECOSYSTEM="nuget" \
-  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_DIRECTORY="/.config" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
   DEPENDABOT_TARGET_BRANCH="main" \
   DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
@@ -566,6 +590,11 @@ assert_policy "mobile-android-gradle-out-of-scope" "false" "out-of-scope" "scope
 assert_policy "mobile-plugin-android-gradle-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
   DEPENDABOT_ECOSYSTEM="gradle" \
   DEPENDABOT_DIRECTORY="/mobile/plugin/android" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
+
+assert_policy "untracked-nuget-subdir-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/untracked-tool" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
 
 # --- CI wait / verification tests ---
