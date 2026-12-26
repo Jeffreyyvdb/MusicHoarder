@@ -12,7 +12,7 @@ public class QualityGradingService(
     IQualityDossierFactory dossierFactory,
     IOptionsMonitor<QualityGradingOptions> options,
     ILogger<QualityGradingService> logger,
-    GraderTrialRecorder? trialRecorder = null) : IQualityGradingService
+    IGraderTrialRecorder? trialRecorder = null) : IQualityGradingService
 {
     public async Task<GradeSongResult> GradeSongAsync(int songId, bool force = false, CancellationToken ct = default)
     {

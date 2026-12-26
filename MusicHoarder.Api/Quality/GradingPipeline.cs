@@ -35,7 +35,7 @@ internal static class GradingPipeline
         IChatCompletionClient chatClient,
         QualityGradingOptions opts,
         ILogger logger,
-        GraderTrialRecorder? trialRecorder,
+        IGraderTrialRecorder? trialRecorder,
         GraderSubjectKind subjectKind,
         int subjectId,
         Guid ownerUserId,
@@ -122,6 +122,6 @@ internal static class GradingPipeline
         return createResult(GradeOutcome.Graded, grade, null, null);
     }
 
-    private static Task RecordTrialAsync(GraderTrialRecorder? trialRecorder, GraderComparisonRun run, CancellationToken ct) =>
+    private static Task RecordTrialAsync(IGraderTrialRecorder? trialRecorder, GraderComparisonRun run, CancellationToken ct) =>
         trialRecorder?.RecordAsync(run, ct) ?? Task.CompletedTask;
 }

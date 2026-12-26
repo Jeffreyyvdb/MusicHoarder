@@ -590,8 +590,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
             sp.GetRequiredService<ILogger<OpenRouterDecisionsClient>>(),
             sp.GetRequiredService<IProviderRegistry>()));
-        services.AddSingleton<JevGradingService>();
-        services.AddSingleton<GraderTrialRecorder>();
+        services.AddSingleton<IJevGradingService, JevGradingService>();
+        services.AddSingleton<IGraderTrialRecorder, GraderTrialRecorder>();
         services.AddSingleton<GraderTrialRunner>();
         services.AddScoped<GraderTrialService>();
         services.AddHostedService<JevShadowGradingBackgroundService>();

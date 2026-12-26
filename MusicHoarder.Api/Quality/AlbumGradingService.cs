@@ -15,7 +15,7 @@ public sealed class AlbumGradingService(
     IOptions<MusicEnricherOptions> enricherOptions,
     IOptionsMonitor<QualityGradingOptions> options,
     ILogger<AlbumGradingService> logger,
-    GraderTrialRecorder? trialRecorder = null) : IAlbumGradingService
+    IGraderTrialRecorder? trialRecorder = null) : IAlbumGradingService
 {
     public async Task<GradeAlbumResult> GradeAlbumAsync(int canonicalAlbumId, bool force = false, CancellationToken ct = default)
     {
