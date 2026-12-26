@@ -314,6 +314,7 @@ describe('NowPlayingMoreMenu offline guard', () => {
       onEnhance: vi.fn(),
       onManageVideo: vi.fn(),
       onAddToPlaylist: vi.fn(),
+      onSaveQueueAsPlaylist: vi.fn(),
       onReport: vi.fn(),
       onHidePlayer: vi.fn()
     };
@@ -327,6 +328,7 @@ describe('NowPlayingMoreMenu offline guard', () => {
     expect(offlineBody).toContain('Hide player');
     for (const hidden of [
       'Add to playlist…',
+      'Save queue as playlist…',
       'Share…',
       'Lyrics',
       'Music video',
@@ -349,6 +351,7 @@ describe('NowPlayingMoreMenu offline guard', () => {
     offlineStore.disconnect(false);
     const onlineBody = render(NowPlayingMoreMenu, { props }).body;
     expect(onlineBody).toContain('Add to playlist…');
+    expect(onlineBody).toContain('Save queue as playlist…');
     expect(onlineBody).toContain('Share…');
     expect(onlineBody).toContain('Compare versions…');
     expect(onlineBody).toContain('Improve with AI…');

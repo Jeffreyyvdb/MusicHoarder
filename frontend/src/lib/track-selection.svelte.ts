@@ -47,7 +47,7 @@ export interface TrackSelectionOptions {
   tracks: () => readonly ApiSong[];
   /** Maximum number of tracks that can be selected at once (defaults to 1000). */
   maxSelection?: number;
-  /** Optional hook invoked right before clearing via Escape so focus can be handed off. */
+  /** Optional hook invoked right before clearing via Escape or `toggleMode()` so focus can be handed off. */
   onBeforeEscapeClear?: () => void;
 }
 
@@ -64,9 +64,12 @@ export interface TrackSelection {
   readonly maxSelection: number;
   isSelected(songId: number): boolean;
   enterMode(initialSongId?: number, initialIndex?: number): void;
+  toggleMode(): void;
   toggle(songId: number, index?: number): void;
   selectRange(index: number): void;
   selectAll(): void;
+  /** Deselects every track but stays in selection mode, unlike `clear`. */
+  selectNone(): void;
   clear(opts?: { silent?: boolean }): void;
   handleRowClick(songId: number, index: number, event: MouseEvent): boolean;
   handleCheckboxClick(songId: number, index: number, event: MouseEvent): void;
@@ -128,6 +131,15 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     }
   }
 
+  function toggleMode(): void {
+    if (active) {
+      options.onBeforeEscapeClear?.();
+      clear();
+    } else {
+      enterMode();
+    }
+  }
+
   function toggle(songId: number, index?: number): void {
     const next = new Set(selectedSongIds);
     let capped = false;
@@ -181,6 +193,13 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     anchorId = list[0].id;
     modeActive = true;
     announce(next.size, list.length > maxSelection);
+  }
+
+  function selectNone(): void {
+    selectedIds = new Set();
+    anchorId = null;
+    modeActive = true;
+    announce(0);
   }
 
   function clear(opts?: { silent?: boolean }): void {
@@ -270,9 +289,11 @@ export function createTrackSelection(options: TrackSelectionOptions): TrackSelec
     maxSelection,
     isSelected,
     enterMode,
+    toggleMode,
     toggle,
     selectRange,
     selectAll,
+    selectNone,
     clear,
     handleRowClick,
     handleCheckboxClick,

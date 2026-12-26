@@ -29,7 +29,7 @@ public class WidgetCommandReceiver extends BroadcastReceiver {
         WidgetPublisher publisher = WidgetPublisher.get(context);
         if (engine == null || !engine.widgetCommand(command)) {
             publisher.demote();
-            publisher.renderAll();
+            publisher.renderNowPlaying();
         }
     }
 }
