@@ -441,7 +441,7 @@ public class AlbumEditEndpointsTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var oversized = new byte[SongsEndpoints.MaxCoverUploadBytes + 1];
+        var oversized = new byte[CoverUploadHelper.MaxCoverUploadBytes + 1];
         PngBytes.CopyTo(oversized, 0);
         var httpRequest = CreateMultipartAlbumCoverRequest([song.Id], "huge.png", oversized, "image/png");
         var result = await AlbumsEndpoints.UploadAlbumCover(httpRequest, db, writer, fs, default);

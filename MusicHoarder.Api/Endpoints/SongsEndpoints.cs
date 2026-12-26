@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Audio;
@@ -2033,8 +2032,6 @@ public static class SongsEndpoints
         });
     }
 
-    internal const int MaxCoverUploadBytes = 10 * 1024 * 1024;
-
     internal static async Task<IResult> UpdateSongMetadata(
         int id,
         UpdateSongMetadataRequest request,
@@ -2135,35 +2132,9 @@ public static class SongsEndpoints
         IFileSystem fileSystem,
         CancellationToken ct = default)
     {
-        if (httpRequest.ContentLength is > MaxCoverUploadBytes + 1024 * 64)
-            return Results.Json(
-                new { message = "Cover image must be 10 MB or smaller." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
-
-        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        if (bodySizeFeature is { IsReadOnly: false })
-            bodySizeFeature.MaxRequestBodySize = MaxCoverUploadBytes + 1024 * 64;
-        if (!httpRequest.HasFormContentType)
-            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
-
-        IFormCollection form;
-        try
-        {
-            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
-            {
-                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
-                {
-                    MultipartBodyLengthLimit = MaxCoverUploadBytes + 1024 * 64,
-                }));
-            }
-            form = await httpRequest.ReadFormAsync(ct);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
-        {
-            return Results.Json(
-                new { message = "Cover image is too large or malformed." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
-        }
+        var (form, formError) = await CoverUploadHelper.ReadMultipartFormAsync(httpRequest, ct);
+        if (form is null)
+            return formError!;
 
         var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id, ct);
         if (song is null)
@@ -2175,42 +2146,9 @@ public static class SongsEndpoints
         if (song.IsDeleted)
             return Results.UnprocessableEntity(new { message = "Cannot update cover for a deleted song." });
 
-        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
-        if (file is null || file.Length == 0)
-            return Results.BadRequest(new { message = "Cover image file is required." });
-
-        if (file.Length > MaxCoverUploadBytes)
-            return Results.Json(
-                new { message = "Cover image must be 10 MB or smaller." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
-
-        byte[] bytes;
-        await using (var stream = file.OpenReadStream())
-        using (var ms = new MemoryStream((int)Math.Min(file.Length, MaxCoverUploadBytes)))
-        {
-            var buffer = new byte[81920];
-            int totalRead = 0;
-            int read;
-            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
-            {
-                totalRead += read;
-                if (totalRead > MaxCoverUploadBytes)
-                {
-                    return Results.Json(
-                        new { message = "Cover image must be 10 MB or smaller." },
-                        statusCode: StatusCodes.Status413PayloadTooLarge);
-                }
-                ms.Write(buffer, 0, read);
-            }
-            bytes = ms.ToArray();
-        }
-
-        if (bytes.Length == 0)
-            return Results.BadRequest(new { message = "Cover image file is empty." });
-
-        var contentType = CoverArtResolver.SniffImageMime(bytes);
-        if (contentType is null)
-            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+        var (image, imageError) = await CoverUploadHelper.ReadAndValidateImageAsync(form, ct);
+        if (image is null)
+            return imageError!;
 
         if (string.IsNullOrWhiteSpace(song.DestinationPath))
             return Results.UnprocessableEntity(new { message = "Track has no destination folder yet. Build the library before uploading custom cover art." });
@@ -2219,31 +2157,13 @@ public static class SongsEndpoints
         if (string.IsNullOrWhiteSpace(destinationDirectory))
             return Results.UnprocessableEntity(new { message = "Track has no valid destination folder." });
 
-        var writeResult = await coverWriter.WriteCustomCover(destinationDirectory, bytes, contentType, ct);
+        var writeResult = await coverWriter.WriteCustomCover(destinationDirectory, image.Bytes, image.ContentType, ct);
         if (!writeResult.Written)
             return Results.UnprocessableEntity(new { message = "Destination folder does not exist on disk." });
 
-        await DestinationCoverFlagger.FlagFolderAsync(
-            db, destinationDirectory, fileSystem.Path.DirectorySeparatorChar, ct);
-
-        var staleAttempt = await db.AlbumCoverFetchAttempts
-            .FirstOrDefaultAsync(a => a.AlbumFolder == destinationDirectory, ct);
-        if (staleAttempt is not null)
-            db.AlbumCoverFetchAttempts.Remove(staleAttempt);
-
-        db.LibraryWriteEvents.Add(new LibraryWriteEvent
-        {
-            OwnerUserId = song.OwnerUserId,
-            RunId = Guid.NewGuid(),
-            SongId = song.Id,
-            Kind = LibraryWriteEventKind.AlbumCoverWritten,
-            WrittenAtUtc = DateTime.UtcNow,
-            AlbumFolder = destinationDirectory,
-            AlbumArtist = song.AlbumArtist,
-            Album = song.Album,
-            FieldName = "Cover",
-            NewValue = "manual",
-        });
+        await DestinationCoverFlagger.RecordManualCoverWriteAsync(
+            db, destinationDirectory, fileSystem.Path.DirectorySeparatorChar,
+            song, Guid.NewGuid(), DateTime.UtcNow, ct);
 
         await db.SaveChangesAsync(ct);
 
@@ -2257,7 +2177,7 @@ public static class SongsEndpoints
             song.HasCoverArt,
             song.CoverUpdatedAtUtc,
             CoverVersion = coverVersion,
-            ContentType = contentType,
+            ContentType = image.ContentType,
         });
     }
 

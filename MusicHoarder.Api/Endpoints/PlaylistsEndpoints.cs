@@ -43,8 +43,6 @@ public static class PlaylistsEndpoints
 
     internal const int MaxDescriptionLength = 500;
 
-    internal const int MaxCoverUploadBytes = 10 * 1024 * 1024;
-
     public static IEndpointRouteBuilder MapPlaylistsEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/playlists").WithTags("Playlists");
@@ -912,35 +910,9 @@ public static class PlaylistsEndpoints
         IPlaylistCoverStore coverStore,
         CancellationToken ct)
     {
-        if (httpRequest.ContentLength is > MaxCoverUploadBytes + 1024 * 64)
-            return Results.Json(
-                new { message = "Cover image must be 10 MB or smaller." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
-
-        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        if (bodySizeFeature is { IsReadOnly: false })
-            bodySizeFeature.MaxRequestBodySize = MaxCoverUploadBytes + 1024 * 64;
-        if (!httpRequest.HasFormContentType)
-            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
-
-        IFormCollection form;
-        try
-        {
-            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
-            {
-                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
-                {
-                    MultipartBodyLengthLimit = MaxCoverUploadBytes + 1024 * 64,
-                }));
-            }
-            form = await httpRequest.ReadFormAsync(ct);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
-        {
-            return Results.Json(
-                new { message = "Cover image is too large or malformed." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
-        }
+        var (form, formError) = await CoverUploadHelper.ReadMultipartFormAsync(httpRequest, ct);
+        if (form is null)
+            return formError!;
 
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
@@ -950,49 +922,16 @@ public static class PlaylistsEndpoints
         if (playlist.WishlistSourceId is not null && source is null)
             return Results.BadRequest(new { message = "A synced playlist keeps the cover of the playlist it follows." });
 
-        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
-        if (file is null || file.Length == 0)
-            return Results.BadRequest(new { message = "Cover image file is required." });
-
-        if (file.Length > MaxCoverUploadBytes)
-            return Results.Json(
-                new { message = "Cover image must be 10 MB or smaller." },
-                statusCode: StatusCodes.Status413PayloadTooLarge);
-
-        byte[] bytes;
-        await using (var stream = file.OpenReadStream())
-        using (var ms = new MemoryStream((int)Math.Min(file.Length, MaxCoverUploadBytes)))
-        {
-            var buffer = new byte[81920];
-            int totalRead = 0;
-            int read;
-            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
-            {
-                totalRead += read;
-                if (totalRead > MaxCoverUploadBytes)
-                {
-                    return Results.Json(
-                        new { message = "Cover image must be 10 MB or smaller." },
-                        statusCode: StatusCodes.Status413PayloadTooLarge);
-                }
-                ms.Write(buffer, 0, read);
-            }
-            bytes = ms.ToArray();
-        }
-
-        if (bytes.Length == 0)
-            return Results.BadRequest(new { message = "Cover image file is empty." });
-
-        var contentType = CoverArtResolver.SniffImageMime(bytes);
-        if (contentType is null)
-            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+        var (image, imageError) = await CoverUploadHelper.ReadAndValidateImageAsync(form, ct);
+        if (image is null)
+            return imageError!;
 
         var previousPath = playlist.CoverImagePath;
-        var savedPath = await coverStore.SaveAsync(playlist.Id, bytes, contentType, ct);
+        var savedPath = await coverStore.SaveAsync(playlist.Id, image.Bytes, image.ContentType, ct);
 
         var now = DateTime.UtcNow;
         playlist.CoverImagePath = savedPath;
-        playlist.CoverContentType = contentType;
+        playlist.CoverContentType = image.ContentType;
         playlist.CoverUpdatedAtUtc = now;
         playlist.UpdatedAtUtc = now;
         await db.SaveChangesAsync(ct);
