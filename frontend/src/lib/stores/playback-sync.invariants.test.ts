@@ -292,7 +292,7 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-describe('counterexample 1: one play intent claims twice', () => {
+describe('one play intent, one claim', () => {
   async function run() {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
@@ -317,7 +317,7 @@ describe('counterexample 1: one play intent claims twice', () => {
     return reports();
   }
 
-  it.fails('sends one claim per play intent, so a later claim elsewhere stands', async () => {
+  it('sends one claim per play intent, so a later claim elsewhere stands', async () => {
     const sent = await run();
     expect(
       sent.filter((r) => r.claim),
@@ -325,15 +325,9 @@ describe('counterexample 1: one play intent claims twice', () => {
     ).toHaveLength(1);
     expect(audio!.paused, 'this tab steps aside for the phone that claimed after it').toBe(true);
   });
-
-  it('pins the observed output: a second claim after the phone claimed, and this tab plays on', async () => {
-    const sent = await run();
-    expect(sent.map((r) => r.claim)).toEqual([true, true]);
-    expect(audio!.paused).toBe(false);
-  });
 });
 
-describe("counterexample 2: a reconnect's snapshot, older than the claim's answer, wins", () => {
+describe("a reconnect's snapshot older than the claim's answer", () => {
   async function run() {
     const { playerStore } = await boot();
     const phonePlaying = remoteSession({ isPlaying: true });
@@ -342,7 +336,6 @@ describe("counterexample 2: a reconnect's snapshot, older than the claim's answe
     await playerStore.startQueue(QUEUE, 0);
     await flush(100);
     expect(reports().at(-1)).toMatchObject({ claim: true });
-    const answered = reports().length;
     api.handlers!.onSnapshot({ session: staleOnReconnect, devices: [phoneDevice] });
     const ours = remoteSession({
       songId: 1,
@@ -353,25 +346,15 @@ describe("counterexample 2: a reconnect's snapshot, older than the claim's answe
     });
     api.handlers!.onSession(ours);
     await flush(1000);
-    return { answered, playerStore };
   }
 
-  it.fails('keeps playing on the device a person last pressed Play on', async () => {
+  it('keeps playing on the device a person last pressed Play on', async () => {
     await run();
     expect(audio!.paused, 'the device that claimed last is silent').toBe(false);
   });
-
-  it('pins the observed output: this tab paused and said so, though the session names it again', async () => {
-    const { answered } = await run();
-    const { playbackSync } = await import('./playback-sync.svelte');
-    expect(audio!.paused).toBe(true);
-    expect(toast).toHaveBeenCalledWith('Now playing on Safari on iPhone', expect.anything());
-    expect(playbackSync.mode).toBe('local');
-    expect(reports().slice(answered)).toEqual([]);
-  });
 });
 
-describe('counterexample 3: that stale snapshot lands a transfer the target never received', () => {
+describe('a stale snapshot during a transfer the target never received', () => {
   async function run() {
     const { playerStore, playbackSync } = await boot();
     api.handlers!.onSnapshot({
@@ -388,19 +371,13 @@ describe('counterexample 3: that stale snapshot lands a transfer the target neve
     await flush(COMMAND_TIMEOUT_MS + 1000);
   }
 
-  it.fails('says "Couldn\'t reach" when the phone never took the session', async () => {
+  it('says "Couldn\'t reach" when the phone never took the session', async () => {
     await run();
     expect(toast.error).toHaveBeenCalledWith('Couldn’t reach Safari on iPhone', undefined);
   });
-
-  it('pins the observed output: silence here, and no word that the phone never got it', async () => {
-    await run();
-    expect(toast.error).not.toHaveBeenCalled();
-    expect(audio!.paused).toBe(true);
-  });
 });
 
-describe('counterexample 4: a command sent before a Play here is carried out after it', () => {
+describe('counterexample: a command sent before a Play here is carried out after it', () => {
   /**
    * The phone sent Pause (or Next) to this tab, which held the session; before it arrived, the
    * person picked a song here. Nothing ties a command to the session it was sent against, so the
