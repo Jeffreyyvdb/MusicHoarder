@@ -26,6 +26,8 @@ function createSelectionStub(overrides: Partial<TrackSelection> = {}): TrackSele
     maxSelection: 1000,
     isSelected: () => false,
     enterMode: vi.fn(),
+    toggleMode: vi.fn(),
+    selectNone: vi.fn(),
     toggle: vi.fn(),
     selectRange: vi.fn(),
     selectAll: vi.fn(),
