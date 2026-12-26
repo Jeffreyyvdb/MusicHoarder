@@ -646,7 +646,6 @@ public class ProviderModulesIntegrationTests
     private sealed class FakeTracklistProvider(Action onFetch) : IAlbumTracklistProvider
     {
         public EnrichmentProvider Source => EnrichmentProvider.MusicBrainzWeb;
-        public bool IsEnabled(MusicEnricherOptions options) => true;
         public Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
         {
             onFetch();

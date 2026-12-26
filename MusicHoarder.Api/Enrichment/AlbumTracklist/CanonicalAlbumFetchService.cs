@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
-using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -22,19 +21,13 @@ public sealed class CanonicalAlbumFetchService(
     IEnumerable<IAlbumTracklistProvider> providers,
     IOptions<MusicEnricherOptions> options,
     ILogger<CanonicalAlbumFetchService> logger,
-    IProviderRegistry? providerRegistry = null) : BackgroundService
+    IProviderRegistry providerRegistry) : BackgroundService
 {
     private readonly IReadOnlyList<IAlbumTracklistProvider> _providers = providers.ToList();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
-        if (providerRegistry is null && !opts.EnableCanonicalAlbumFetch)
-        {
-            logger.LogInformation("Canonical-album fetch service disabled (EnableCanonicalAlbumFetch=false)");
-            return;
-        }
-
         logger.LogInformation(
             "Canonical-album fetch service started. BatchSize={BatchSize}, IdleDelay={IdleDelay}s",
             opts.CanonicalAlbumFetchBatchSize, opts.CanonicalAlbumFetchIdleDelaySeconds);
@@ -45,12 +38,11 @@ public sealed class CanonicalAlbumFetchService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.AlbumTracklist);
+            var observedChange = providerRegistry.ObserveChanges(ProviderCategory.AlbumTracklist);
             int processed;
             try
             {
-                if (providerRegistry is not null
-                    && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumTracklist, stoppingToken))
+                if (!await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumTracklist, stoppingToken))
                 {
                     if (!await providerRegistry.WaitForChangeOrDelayAsync(
                             ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(maxIdle), stoppingToken, observedChange))
@@ -78,11 +70,8 @@ public sealed class CanonicalAlbumFetchService(
                 continue;
             }
 
-            var waited = providerRegistry is not null
-                ? await providerRegistry.WaitForChangeOrDelayAsync(
-                    ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(currentIdle), stoppingToken, observedChange)
-                : await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(currentIdle), stoppingToken);
-            if (!waited)
+            if (!await providerRegistry.WaitForChangeOrDelayAsync(
+                    ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(currentIdle), stoppingToken, observedChange))
                 break;
 
             // Nothing to do — back off (doubling, capped) so an idle library doesn't re-scan every 30s.
@@ -101,11 +90,10 @@ public sealed class CanonicalAlbumFetchService(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-        var enabledProviders = providerRegistry is not null
-            ? await providerRegistry.GetEnabledAsync(ProviderCategory.AlbumTracklist, _providers, p => p.ModuleId, ct)
-            : _providers.Where(p => p.IsEnabled(opts)).ToList();
+        var enabledProviders = await providerRegistry.GetEnabledAsync(
+            ProviderCategory.AlbumTracklist, _providers, p => p.ModuleId, ct);
 
-        var sourcesChangedAt = enabledProviders.Count == 0 || providerRegistry is null
+        var sourcesChangedAt = enabledProviders.Count == 0
             ? null
             : await providerRegistry.GetLatestChangeAsync(enabledProviders.Select(p => p.ModuleId), ct);
 

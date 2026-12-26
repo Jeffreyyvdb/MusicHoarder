@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Tests.Settings;
@@ -126,6 +127,11 @@ public class RuntimeSettingsServiceTests
                 AutoDownloadMusicVideos = autoDownloadMusicVideosConfigured,
                 EnableAutomaticExplicitUpgrades = automaticExplicitUpgradesConfigured,
             }),
-            new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Enabled = qualityEnabledDefault }),
-            new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }));
+            new MutableOptionsMonitor<LyricsTimingOptions>(new LyricsTimingOptions { EnableAutoSync = autoSyncConfigured }),
+            new ProviderRegistry(new FixedScopeFactory(db),
+            [
+                new ProviderModuleDescriptor(
+                    ProviderModuleIds.AiGradingChat, ProviderCategory.AiGrading, "AI grader", "",
+                    () => 100, () => qualityEnabledDefault, supportsOrdering: false, checkReadiness: null),
+            ]));
 }
