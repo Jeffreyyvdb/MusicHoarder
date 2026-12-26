@@ -322,8 +322,6 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_workflow_cache_isolation || check_ci_gate_lists || check_dependabot_labels || check_mobile_native_paths || check_looping_verify_parity || check_pre_push_parity || ${#script_tests[@]} || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
-
 # Git runs this hook with GIT_DIR set (always in a linked worktree). A test script that builds a
 # throwaway repository would inherit it and commit to, and reconfigure, this one instead.
 cd "$root"
@@ -357,7 +355,6 @@ if ((${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]})); then
     echo "pre-push: dotnet SDK not found on PATH" >&2
     failed=1
   else
-    cd "$root"
     if ((${#dotnet_targets[@]})); then
       mapfile -t sorted_dotnet_targets < <(printf '%s\n' "${!dotnet_targets[@]}" | sort)
       for proj in "${sorted_dotnet_targets[@]}"; do

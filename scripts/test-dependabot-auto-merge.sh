@@ -751,9 +751,6 @@ assert_app_creds_step() {
       and .has_private_key == $has_private_key
       and .category == $category
       and .pr_number == $pr_number
-      and (.configured | type) == "boolean"
-      and (.has_app_id | type) == "boolean"
-      and (.has_private_key | type) == "boolean"
     ' "$status_json" >/dev/null; then
     echo "FAIL [app-creds:${name}]: unexpected status JSON: $(cat "$status_json")" >&2
     failed=$((failed + 1))

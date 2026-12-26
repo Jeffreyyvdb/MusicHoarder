@@ -434,8 +434,6 @@ check_file() {
       if [ -z "$rhs" ]; then
         in_perms=1
         has_entries=0
-      elif [ "$rhs" = "{}" ]; then
-        in_perms=0
       elif [[ "$rhs" =~ ^\{(.*)\}$ ]]; then
         trim "${BASH_REMATCH[1]}"
         inner="$REPLY"

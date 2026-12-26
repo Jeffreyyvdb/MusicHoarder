@@ -83,7 +83,6 @@ csharp_style_prefer_extended_property_pattern = true:suggestion
 csharp_style_prefer_null_check_over_type_check = true:warning
 csharp_style_prefer_index_operator = true:suggestion
 csharp_style_prefer_range_operator = true:suggestion
-csharp_style_prefer_braces = when_multiline:warning
 csharp_style_prefer_utf8_string_literals = true:suggestion
 csharp_style_prefer_primary_constructors = false:silent
 

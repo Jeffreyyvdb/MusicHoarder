@@ -52,11 +52,7 @@ FIXED_NOW=1700001000
 mkdir -p "$tmp_dir/bin"
 cat > "$tmp_dir/bin/date" <<EOF
 #!/usr/bin/env bash
-if [[ "\${1:-}" == "+%s" ]]; then
-  echo "${FIXED_NOW}"
-  exit 0
-fi
-exec /bin/date "\$@"
+echo "${FIXED_NOW}"
 EOF
 chmod +x "$tmp_dir/bin/date"
 

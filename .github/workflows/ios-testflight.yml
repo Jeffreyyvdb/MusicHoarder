@@ -192,8 +192,6 @@ jobs:
       - name: Archive
         if: steps.preflight.outputs.ok == 'true'
         env:
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'com.musichoarder.app' }}
           VERSION: ${{ steps.version.outputs.version }}
