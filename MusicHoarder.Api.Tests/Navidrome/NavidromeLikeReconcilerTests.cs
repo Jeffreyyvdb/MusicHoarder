@@ -179,7 +179,7 @@ public class NavidromeLikeReconcilerTests
             Password = "pw-a",
         });
 
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac"), Nav("navA-2", "B/Bl/02.flac")],
             Starred = { "navA-1" },
@@ -206,7 +206,7 @@ public class NavidromeLikeReconcilerTests
         var summary = await reconciler.ReconcileAllAsync(default);
 
         Assert.False(summary.HasWork);
-        Assert.Empty(client.StarredTargets); // never pushed navA IDs to navB
+        Assert.Empty(client.Ops); // never pushed navA IDs to navB
         var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
         Assert.False(songs[0].IsLiked); // pulled star from navA was NOT committed
         Assert.Null(songs[0].LikeLastSyncedValue);
@@ -229,7 +229,7 @@ public class NavidromeLikeReconcilerTests
             Password = "pw-a",
         };
         var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(on);
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac"), Nav("navA-2", "B/Bl/02.flac")],
             Starred = { "navA-1" },
@@ -253,7 +253,7 @@ public class NavidromeLikeReconcilerTests
         var summary = await reconciler.ReconcileAllAsync(default);
 
         Assert.False(summary.HasWork);
-        Assert.Empty(client.StarredTargets);
+        Assert.Empty(client.Ops);
         var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
         Assert.False(songs[0].IsLiked);
         Assert.Null(songs[1].LikeLastSyncedValue);
@@ -274,7 +274,7 @@ public class NavidromeLikeReconcilerTests
             Password = "pw-a",
         });
 
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac")],
             OnSearch = () =>
@@ -298,7 +298,7 @@ public class NavidromeLikeReconcilerTests
 
         await reconciler.PushSongAsync(1, default);
 
-        Assert.Empty(client.StarredTargets);
+        Assert.Empty(client.Ops);
         var song = await db.Songs.SingleAsync();
         Assert.Null(song.LikeLastSyncedValue);
         Assert.Null(song.LikeLastSyncedTarget);
@@ -320,7 +320,7 @@ public class NavidromeLikeReconcilerTests
             Password = "pw-a",
         };
         var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(on);
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac")],
             OnSearch = () => navMonitor.CurrentValue = new NavidromeOptions
@@ -341,7 +341,7 @@ public class NavidromeLikeReconcilerTests
 
         await reconciler.PushSongAsync(1, default);
 
-        Assert.Empty(client.StarredTargets);
+        Assert.Empty(client.Ops);
         var song = await db.Songs.SingleAsync();
         Assert.Null(song.LikeLastSyncedValue);
         Assert.Null(song.LikeLastSyncedTarget);
@@ -363,7 +363,7 @@ public class NavidromeLikeReconcilerTests
             Password = "pw-a",
         });
 
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = [Nav("navA-1", "A/Al/01.flac")],
             OnStar = () =>
@@ -556,7 +556,7 @@ public class NavidromeLikeReconcilerTests
         });
 
         var searchCount = 0;
-        var client = new SwitchingFakeClient
+        var client = new FakeClient
         {
             All = navSongs,
             OnSearch = () =>
@@ -584,7 +584,7 @@ public class NavidromeLikeReconcilerTests
         var summary = await reconciler.ReconcileAllAsync(default);
 
         Assert.False(summary.HasWork);
-        Assert.Empty(client.StarredTargets);
+        Assert.Empty(client.Ops);
         var songs = await db.Songs.ToListAsync();
         Assert.All(songs, s => Assert.Null(s.LikeLastSyncedValue));
     }
@@ -651,40 +651,6 @@ public class NavidromeLikeReconcilerTests
         Assert.Equal("http://navidrome:4533|bob", songs[1].LikeLastSyncedTarget);
     }
 
-    private sealed class SwitchingFakeClient : INavidromeClient
-    {
-        public List<NavidromeSong> All { get; init; } = [];
-        public HashSet<string> Starred { get; init; } = [];
-        public List<string> StarredTargets { get; } = [];
-        public Action? OnGetStarred { get; init; }
-        public Action? OnSearch { get; init; }
-        public Action? OnStar { get; init; }
-        public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
-        {
-            OnGetStarred?.Invoke();
-            return Task.FromResult<IReadOnlyList<NavidromeSong>>(All.Where(s => Starred.Contains(s.Id)).ToList());
-        }
-        public Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)
-        {
-            OnSearch?.Invoke();
-            return Task.FromResult<IReadOnlyList<NavidromeSong>>(All);
-        }
-        public Task StarAsync(string songId, CancellationToken ct)
-        {
-            OnStar?.Invoke();
-            lock (StarredTargets) StarredTargets.Add(songId);
-            return Task.CompletedTask;
-        }
-        public Task UnstarAsync(string songId, CancellationToken ct) => Task.CompletedTask;
-        public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct)
-        {
-            OnStar?.Invoke();
-            lock (StarredTargets) StarredTargets.AddRange(songIds);
-            return Task.CompletedTask;
-        }
-        public Task UnstarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct) => Task.CompletedTask;
-    }
-
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     private static NavidromeLikeReconciler Reconciler(MusicHoarderDbContext db, FakeClient client, bool configured = true)
@@ -737,7 +703,7 @@ public class NavidromeLikeReconcilerTests
     private static NavidromeSong Nav(string id, string path, string? mbid = null, string? artist = null, string? title = null, int? dur = null)
         => new(id, title, artist, null, path, mbid, dur, null);
 
-    private sealed class FakeClient : INavidromeClient
+    internal sealed class FakeClient : INavidromeClient
     {
         private readonly object _gate = new();
         private int _inFlightSearches;
@@ -748,6 +714,9 @@ public class NavidromeLikeReconcilerTests
         public HashSet<string> Starred { get; init; } = [];
         public HashSet<string> FailingIds { get; init; } = [];
         public List<(string Id, bool Star)> Ops { get; } = [];
+        public Action? OnGetStarred { get; init; }
+        public Action? OnSearch { get; init; }
+        public Action? OnStar { get; init; }
         public int SearchDelayMs { get; init; }
         public int StarredCalls { get; private set; }
         public int SearchCalls => Volatile.Read(ref _searchCalls);
@@ -759,12 +728,14 @@ public class NavidromeLikeReconcilerTests
 
         public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
         {
+            OnGetStarred?.Invoke();
             StarredCalls++;
             return Task.FromResult<IReadOnlyList<NavidromeSong>>(All.Where(s => Starred.Contains(s.Id)).ToList());
         }
 
         public async Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)
         {
+            OnSearch?.Invoke();
             Interlocked.Increment(ref _searchCalls);
             var current = Interlocked.Increment(ref _inFlightSearches);
             int observed;
@@ -788,6 +759,7 @@ public class NavidromeLikeReconcilerTests
 
         public Task StarAsync(string songId, CancellationToken ct)
         {
+            OnStar?.Invoke();
             lock (_gate)
             {
                 SingleStarCalls++;
@@ -814,6 +786,7 @@ public class NavidromeLikeReconcilerTests
 
         public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct)
         {
+            OnStar?.Invoke();
             lock (_gate)
             {
                 StarBatchCalls++;

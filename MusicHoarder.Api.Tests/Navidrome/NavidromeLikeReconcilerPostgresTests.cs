@@ -46,7 +46,7 @@ public class NavidromeLikeReconcilerPostgresTests
             switchedBaseOnlyId = switchedBaseOnly.Id;
         }
 
-        var client = new SimpleFakeClient
+        var client = new NavidromeLikeReconcilerTests.FakeClient
         {
             All =
             [
@@ -113,7 +113,7 @@ public class NavidromeLikeReconcilerPostgresTests
             songId = song.Id;
         }
 
-        var client = new SimpleFakeClient
+        var client = new NavidromeLikeReconcilerTests.FakeClient
         {
             All =
             [
@@ -174,26 +174,4 @@ public class NavidromeLikeReconcilerPostgresTests
         LikeLastSyncedTarget = mergeTarget,
         LibraryBuildStatus = LibraryBuildStatus.Done,
     };
-
-    private sealed class SimpleFakeClient : INavidromeClient
-    {
-        public List<NavidromeSong> All { get; init; } = [];
-        public HashSet<string> Starred { get; init; } = [];
-        public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<NavidromeSong>>(All.Where(s => Starred.Contains(s.Id)).ToList());
-        public Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<NavidromeSong>>(All);
-        public Task StarAsync(string songId, CancellationToken ct) { Starred.Add(songId); return Task.CompletedTask; }
-        public Task UnstarAsync(string songId, CancellationToken ct) { Starred.Remove(songId); return Task.CompletedTask; }
-        public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct)
-        {
-            foreach (var id in songIds) Starred.Add(id);
-            return Task.CompletedTask;
-        }
-        public Task UnstarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct)
-        {
-            foreach (var id in songIds) Starred.Remove(id);
-            return Task.CompletedTask;
-        }
-    }
 }
