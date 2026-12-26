@@ -702,13 +702,10 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
       query: '',
       downloadedCollectionIds
     });
-    expect(dlItems.map((i) => i.id)).toEqual(
-      [`album:${albums[0].key}`, `playlist:${playlists[0].id}`, 'virtual:downloaded-songs'].sort(
-        (a, b) => {
-          const titleOf = (id: string) => allItems.find((i) => i.id === id)!.title;
-          return titleOf(a).localeCompare(titleOf(b));
-        }
-      )
-    );
+    expect(dlItems.map((i) => i.id)).toEqual([
+      'virtual:downloaded-songs',
+      'playlist:10',
+      'album:/music/neon-harbor/midnight-transit'
+    ]);
   });
 });

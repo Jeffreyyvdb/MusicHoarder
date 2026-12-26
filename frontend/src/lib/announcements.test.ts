@@ -1,12 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { playlistImportPreviewAnnouncement } from '#lib/announcements.ts';
-import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
 describe('announcements helpers', () => {
-  beforeEach(() => {
-    liveAnnouncer.reset();
-  });
-
   it('formats playlist import preview announcements for zero, singular, and plural matches', () => {
     expect(playlistImportPreviewAnnouncement(0, 0)).toBe('No tracks matched your library');
     expect(playlistImportPreviewAnnouncement(0, 15)).toBe('No tracks matched your library');
@@ -18,11 +13,5 @@ describe('announcements helpers', () => {
       '1,200 of 1,500 tracks matched your library'
     );
     expect(playlistImportPreviewAnnouncement(5, 3)).toBe('5 of 5 tracks matched your library');
-
-    liveAnnouncer.announce(playlistImportPreviewAnnouncement(12, 15), {
-      politeness: 'polite',
-      channel: 'playlist-import-status'
-    });
-    expect(liveAnnouncer.politeMessage).toBe('12 of 15 tracks matched your library');
   });
 });

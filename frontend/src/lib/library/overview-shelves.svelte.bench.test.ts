@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as apiClient from '#lib/api-client.ts';
-import type { AlbumSummaryDto, ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
+import * as albumOrder from '#lib/api/album-order.ts';
+import type { AlbumSummary, AlbumSummaryDto, ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
 import * as libraryFeedModule from '#lib/library-feed.ts';
 import * as overviewShelves from '#lib/library/overview-shelves.ts';
 
@@ -134,9 +134,7 @@ describe('Overview shelves 10,000-song regression test', () => {
     const buildRecentBaseSpy = vi.spyOn(overviewShelves, 'buildRecentPlayablesBase');
     const buildReverseIdxSpy = vi.spyOn(overviewShelves, 'buildSongToAlbumKeys');
     const buildFeedBaseSpy = vi.spyOn(libraryFeedModule, 'buildLibraryFeedBase');
-    const seededOrderSpy = vi.spyOn(apiClient, 'seededOrder');
-    const sortAlbumsRecencySpy = vi.spyOn(apiClient, 'sortAlbumsByRecency');
-    const topSongsFavSpy = vi.spyOn(apiClient, 'topSongsByRecentlyLiked');
+    const topSongsFavSpy = vi.spyOn(albumOrder, 'topSongsByRecentlyLiked');
 
     const { songsStore } = await import('#lib/stores/songs.svelte.ts');
     const { playlistsStore } = await import('#lib/stores/playlists.svelte.ts');
@@ -148,8 +146,8 @@ describe('Overview shelves 10,000-song regression test', () => {
 
     const seed = 'user-1:2026-06-01';
     let latestFavoriteTracks: ApiSong[] = [];
-    let latestDiscoverAlbums: apiClient.AlbumSummary[] = [];
-    let latestNewToYouAlbums: apiClient.AlbumSummary[] = [];
+    let latestDiscoverAlbums: AlbumSummary[] = [];
+    let latestNewToYouAlbums: AlbumSummary[] = [];
     let latestRecentPlayables: overviewShelves.PlayableCollectionItem[] = [];
     let latestQuickResume: overviewShelves.QuickResumeTile[] = [];
 
@@ -234,8 +232,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     buildRecentBaseSpy.mockClear();
     buildReverseIdxSpy.mockClear();
     buildFeedBaseSpy.mockClear();
-    seededOrderSpy.mockClear();
-    sortAlbumsRecencySpy.mockClear();
     topSongsFavSpy.mockClear();
 
     // 10 heart taps on a standard track (song 1 is not AlbumFill)
@@ -259,8 +255,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     expect(buildRecentBaseSpy).not.toHaveBeenCalled();
     expect(buildReverseIdxSpy).not.toHaveBeenCalled();
     expect(buildFeedBaseSpy).not.toHaveBeenCalled();
-    expect(seededOrderSpy).not.toHaveBeenCalled();
-    expect(sortAlbumsRecencySpy).not.toHaveBeenCalled();
     expect(topSongsFavSpy).not.toHaveBeenCalled();
 
     // 10 track plays on unplayed Discover albums
@@ -283,8 +277,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     expect(buildRecentBaseSpy).not.toHaveBeenCalled();
     expect(buildReverseIdxSpy).not.toHaveBeenCalled();
     expect(buildFeedBaseSpy).not.toHaveBeenCalled();
-    expect(seededOrderSpy).not.toHaveBeenCalled();
-    expect(sortAlbumsRecencySpy).not.toHaveBeenCalled();
     expect(topSongsFavSpy).not.toHaveBeenCalled();
 
     stop();

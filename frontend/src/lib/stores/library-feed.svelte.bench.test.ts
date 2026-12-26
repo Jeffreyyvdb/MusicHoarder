@@ -126,7 +126,7 @@ vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
   openProgressStream: () => () => {}
 }));
 
-describe('libraryFeedStore 10,000-song regression & benchmark', () => {
+describe('libraryFeedStore 10,000-song regression', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -165,7 +165,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     let prevItems = feed.items;
     const ITERATIONS = 10;
 
-    const tLike0 = performance.now();
     for (let i = 0; i < ITERATIONS; i++) {
       await songsStore.toggleLike(1);
       flushSync();
@@ -175,7 +174,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
       const expectedLiked = i % 2 === 0 ? initialLikedCount + 1 : initialLikedCount;
       expect(feed.pinned[0].trackCount).toBe(expectedLiked);
     }
-    const likeElapsedMs = performance.now() - tLike0;
     const likeBaseRebuilds = baseSpy.mock.calls.length;
     baseSpy.mockClear();
 
@@ -184,17 +182,14 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
 
     // 10 notePlayed cycles: each song updates only its linked collections and triggers 0 base rebuilds.
     const playedCollections = new Set<string>();
-    let playElapsedMs = 0;
     for (let songId = 1; songId <= ITERATIONS; songId++) {
       const beforeById = new Map(feed.items.map((item) => [item.id, item]));
       vi.advanceTimersByTime(1000);
       const playedAtMs = Date.now();
-      const tPlay0 = performance.now();
       songsStore.notePlayed(songId);
       vi.advanceTimersByTime(1000);
       flushSync();
       const afterItems = feed.items;
-      playElapsedMs += performance.now() - tPlay0;
 
       const expectedAlbumId = `album:/music/Artist ${songId % 250}/Album ${songId % 800}`;
       const expectedArtistId = `artist:Artist ${songId % 250}`;
@@ -229,10 +224,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     const playBaseRebuilds = baseSpy.mock.calls.length;
 
     expect(playBaseRebuilds).toBe(0);
-
-    console.log(
-      `[10k libraryFeed] ${ITERATIONS} toggleLike: total=${likeElapsedMs.toFixed(2)}ms avg=${(likeElapsedMs / ITERATIONS).toFixed(2)}ms baseRebuilds=${likeBaseRebuilds} itemsRefChanges=${likeItemsRefChanges} | ${ITERATIONS} notePlayed: total=${playElapsedMs.toFixed(2)}ms avg=${(playElapsedMs / ITERATIONS).toFixed(2)}ms baseRebuilds=${playBaseRebuilds}`
-    );
 
     stopFeed();
     release();

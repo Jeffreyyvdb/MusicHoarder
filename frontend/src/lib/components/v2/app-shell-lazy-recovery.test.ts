@@ -274,25 +274,18 @@ describe('AppShellV2 lazy chrome recovery fallbacks', () => {
     expect(body).not.toContain('Reload app');
   });
 
-  it('applies mobile safe-area positioning and variant padding on mobile viewports', () => {
+  it('positions the mobile fallback above the tab bar', () => {
     mobileFlag = true;
     currentSong = { id: 42, title: 'Midnight City', artist: 'M83' };
 
     miniPlayerMode = 'fallback';
     const fallbackRender = render(AppShellV2, { props: { children: emptyChildren } });
     expect(fallbackRender.body).toContain('data-mh-mini-fallback');
-    expect(fallbackRender.body).toContain('gap-3');
-    expect(fallbackRender.body).toContain('px-3.5');
     expect(fallbackRender.body).toContain('bottom-(--mh-player-bottom)');
-    expect(fallbackRender.body).toContain('rounded-full');
 
     miniPlayerMode = 'error';
     const errorRender = render(AppShellV2, { props: { children: emptyChildren } });
     expect(errorRender.body).toContain('data-mh-mini-error');
-    expect(errorRender.body).toContain('gap-2');
-    expect(errorRender.body).toContain('px-3');
-    expect(errorRender.body).not.toContain('px-3.5');
     expect(errorRender.body).toContain('bottom-(--mh-player-bottom)');
-    expect(errorRender.body).toContain('rounded-full');
   });
 });

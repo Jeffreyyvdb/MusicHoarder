@@ -143,7 +143,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     const { body } = render(AppSidebarV2);
 
     const home = findNavLink(body, '/overview');
-    expect(home).toContain('data-mh-nav-item=""');
     expect(home).toContain('data-active="true"');
     expect(home).toContain('aria-current="page"');
     expect(home).toContain('min-h-9');
@@ -156,7 +155,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
       ['/listening', 'Listening']
     ] as const) {
       const link = findNavLink(body, href);
-      expect(link).toContain('data-mh-nav-item=""');
       expect(link).not.toContain('data-active=');
       expect(link).not.toContain('aria-current=');
       expect(link).toMatch(/<svg\b[^>]*size-4[^>]*text-muted-foreground[^>]*aria-hidden="true"/);
@@ -176,7 +174,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     const { body } = render(AppSidebarV2, { props: { serverOpen: true } });
 
     const inbox = findNavLink(body, '/inbox');
-    expect(inbox).toContain('data-mh-nav-item=""');
     expect(inbox).toContain('data-active="true"');
     expect(inbox).toContain('aria-current="page"');
     expect(inbox).toContain('min-h-8');
@@ -187,7 +184,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
 
     // Pipeline is inactive on /inbox, yet its icon stays highlighted and its pulse dot renders while indexing.
     const pipeline = findNavLink(body, '/pipeline');
-    expect(pipeline).toContain('data-mh-nav-item=""');
     expect(pipeline).not.toContain('data-active=');
     expect(pipeline).not.toContain('aria-current=');
     expect(pipeline).toMatch(/<svg\b[^>]*size-3\.5[^>]*text-primary[^>]*aria-hidden="true"/);
@@ -198,7 +194,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
       ['/manage', 'Manage']
     ] as const) {
       const link = findNavLink(body, href);
-      expect(link).toContain('data-mh-nav-item=""');
       expect(link).toContain('min-h-8');
       expect(link).not.toContain('data-active=');
       expect(link).not.toContain('aria-current=');
@@ -213,7 +208,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     const { body } = render(AppSidebarV2);
 
     const add = findNavLink(body, '/add');
-    expect(add).toContain('data-mh-nav-item=""');
     expect(add).toContain('data-active="true"');
     expect(add).toContain('aria-current="page"');
     expect(add).toContain('min-h-9');

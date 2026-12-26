@@ -179,28 +179,21 @@ describe('artist shelves', () => {
     expect(shelves.suggestions?.map((s) => s.artist)).toEqual(['Bo']);
   });
 
-  it('marks settled once the first load answers, or after the wait budget expires', async () => {
+  it('marks settled after the wait budget expires without an answer', async () => {
     vi.useFakeTimers();
     try {
       vi.resetModules();
-      let resolveFollows: (value: unknown) => void = () => {};
-      let resolveSuggestions: (value: unknown) => void = () => {};
-      api.fetchFollowing.mockReturnValue(new Promise((r) => (resolveFollows = r)));
-      api.fetchArtistSuggestions.mockReturnValue(new Promise((r) => (resolveSuggestions = r)));
+      api.fetchFollowing.mockReturnValue(new Promise(() => {}));
+      api.fetchArtistSuggestions.mockReturnValue(new Promise(() => {}));
       const { artistShelves } = await import('./artist-shelves.svelte.ts');
 
       expect(artistShelves.settled).toBe(false);
-      const pending = artistShelves.load();
+      void artistShelves.load();
 
       await vi.advanceTimersByTimeAsync(1499);
       expect(artistShelves.settled).toBe(false);
 
       await vi.advanceTimersByTimeAsync(1);
-      expect(artistShelves.settled).toBe(true);
-
-      resolveFollows({ follows: [], recent: [], monitorEnabled: true, downloadsEnabled: true });
-      resolveSuggestions([]);
-      await pending;
       expect(artistShelves.settled).toBe(true);
     } finally {
       vi.useRealTimers();

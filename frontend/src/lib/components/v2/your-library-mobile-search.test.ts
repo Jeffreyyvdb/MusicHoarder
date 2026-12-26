@@ -145,7 +145,7 @@ vi.mock('#lib/library-feed.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/library-feed.ts')>()),
   readLibraryViewMode: () => 'list' as const,
   writeLibraryViewMode: vi.fn(),
-  readLibrarySort: () => 'recent' as const,
+  readLibrarySort: () => 'recents' as const,
   writeLibrarySort: vi.fn()
 }));
 vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
@@ -215,7 +215,6 @@ describe('YourLibraryV2 compact search state persistence', () => {
     expect(body).toContain(
       `<button type="button" aria-label="Search library" aria-expanded="true" aria-controls="${searchFieldId}">`
     );
-    expect(body).not.toContain('aria-label="Close search"');
     expect(body).toContain('aria-label="Search in Your Library"');
     expect(body).toContain('value="circles"');
     expect(body).toContain('Circles');
@@ -230,7 +229,6 @@ describe('YourLibraryV2 compact search state persistence', () => {
     expect(body).toContain(
       '<button type="button" aria-label="Search library" aria-expanded="false">'
     );
-    expect(body).not.toContain('aria-label="Close search"');
     expect(body).not.toContain('aria-label="Search in Your Library"');
     expect(body).toContain('Circles');
     expect(body).toContain('Blonde');

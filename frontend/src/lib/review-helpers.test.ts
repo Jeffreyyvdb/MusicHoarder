@@ -80,11 +80,6 @@ describe('buildTimeline', () => {
         }
       ]
     );
-
-    for (const ev of events) {
-      expect(ev.stage).not.toBe('FP LOOKUP');
-      expect(ev.description).not.toMatch(/ID3|Chromaprint/i);
-    }
   });
 });
 

@@ -53,7 +53,6 @@ describe('PlaylistDetailView wishlist controls', () => {
     });
 
     expect(body).toContain('Add to wishlist');
-    expect(body).not.toContain('Playing Spotify playlists here is coming soon.');
     expect(body).not.toContain('Auto-sync new tracks');
     expect(body).not.toContain('Remove from wishlist');
   });

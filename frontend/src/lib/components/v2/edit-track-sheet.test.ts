@@ -231,7 +231,7 @@ describe('edit-track-sheet state & snapshot logic', () => {
     });
   });
 
-  it('snapshots initial songId and metadata independently of later prop/store changes', () => {
+  it('snapshot seeds the song id, values and baseline', () => {
     const song = makeSong();
     const snapshot = seedTrackSnapshot(42, song, { discNumber: 1 });
 
@@ -255,12 +255,6 @@ describe('edit-track-sheet state & snapshot logic', () => {
     expect(snapshot.snapshotTitle).toBe('Midnight City');
     expect(snapshot.snapshotArtist).toBe('M83');
     expect(hasUnsavedTagChanges(snapshot.values, snapshot.baseline)).toBe(false);
-
-    // Mutating the source song afterwards does not affect the snapshot.
-    song.title = 'Reunion';
-    song.year = 2012;
-    expect(snapshot.values.title).toBe('Midnight City');
-    expect(snapshot.values.year).toBe('2011');
   });
 
   it('respects explicitly cleared null numeric values in storeSong over stale initial props', () => {

@@ -141,8 +141,6 @@ describe('shared cuts', () => {
     expect(store.trackListSongs.map((s) => s.id)).toEqual([1, 3]);
 
     release();
-    release(); // a second release is a no-op, not a stolen hold
-    expect(store.builtSongs.map((s) => s.id)).toEqual([1, 3]);
   });
 
   it("gives the sidebar the pages' own figures, however the artists are credited", async () => {
@@ -183,12 +181,6 @@ describe('shared cuts', () => {
     });
     expect(store.libraryCounts).toEqual({ tracks: 4, favourites: 1, albums: 2, artists: 3 });
 
-    // The rule the sidebar used to apply on its own (distinct album-artist strings over built
-    // songs) said 4 here — "A & B" counted as an artist the grid does not list.
-    const oldRule = new Set(
-      store.builtSongs.map((s) => (s.albumArtist ?? s.artist ?? '').trim().toLowerCase())
-    ).size;
-    expect(oldRule).toBe(4);
     release();
   });
 

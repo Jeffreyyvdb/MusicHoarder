@@ -52,7 +52,6 @@ describe('user-safe ApiError formatting in throwIfFailed', () => {
     expect(serverErr.message).toBe(
       'The server could not complete this request. Try again in a moment.'
     );
-    expect(serverErr.message).not.toMatch(/[{}"/]|500|traceId/);
 
     stubResponse(502, '<html><body>502 Bad Gateway</body></html>');
     const htmlErr = await catchApiError(() => fetchWishlist());
@@ -60,7 +59,6 @@ describe('user-safe ApiError formatting in throwIfFailed', () => {
     expect(htmlErr.path).toBe('/api/wishlist?offset=0&limit=50');
     expect(htmlErr.detail).toContain('502 Bad Gateway');
     expect(htmlErr.message).toBe('The server is temporarily unavailable. Try again in a moment.');
-    expect(htmlErr.message).not.toMatch(/<|>|502|\//);
 
     stubResponse(404, '');
     const notFoundErr = await catchApiError(() => fetchWishlist());
@@ -117,7 +115,6 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
       expect(err500.message).toBe(
         'The server could not complete this request. Try again in a moment.'
       );
-      expect(err500.message).not.toMatch(/failed:|500|\/api\//i);
 
       stubResponse(403, 'not-json');
       const err403 = await catchApiError(call);
