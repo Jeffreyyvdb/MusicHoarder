@@ -36,8 +36,9 @@
   // answers "did anyone click the link I posted?", and the one place a link can be revoked.
   //
   // A drill-down at every width, like a Settings list: the rows push /shares?link=<id>, whose nav
-  // bar goes Back to the list it came from. Active and Revoked are two lists behind one segmented
-  // control (?view=revoked), so a revoked link's numbers stay findable after it stops working.
+  // bar goes Back to the list it came from. Active, Expired and Revoked are three lists behind one
+  // segmented control (?view=expired, ?view=revoked), so expired and revoked links' numbers stay
+  // findable after they stop working.
 
   const detailId = $derived(shareDetailId(page.url));
   const view = $derived(shareListView(page.url));
@@ -74,22 +75,29 @@
     void load();
   });
 
-  const active = $derived(rows.filter((r) => !isRevoked(r)));
+  const active = $derived(rows.filter((r) => !isRevoked(r) && !isExpired(r)));
+  const expired = $derived(rows.filter((r) => !isRevoked(r) && isExpired(r)));
   const revoked = $derived(rows.filter(isRevoked));
-  const shown = $derived(view === 'revoked' ? revoked : active);
+  const shown = $derived(view === 'revoked' ? revoked : view === 'expired' ? expired : active);
   const activeOpens = $derived(active.reduce((sum, r) => sum + r.views, 0));
 
   const headerMeta = $derived.by(() => {
     if (forbidden) return undefined;
     if (!loaded) return error ? undefined : null;
     if (view === 'revoked') return countLabel(revoked.length, 'revoked link', 'revoked links');
+    if (view === 'expired') return countLabel(expired.length, 'expired link', 'expired links');
     return `${countLabel(active.length, 'active link', 'active links')} · ${countLabel(activeOpens, 'open', 'opens')}`;
   });
 
   const tabs = $derived([
     { id: 'active', label: 'Active', count: loaded ? active.length : null },
+    { id: 'expired', label: 'Expired', count: loaded ? expired.length : null },
     { id: 'revoked', label: 'Revoked', count: loaded ? revoked.length : null }
   ]);
+
+  const backLabel = $derived(
+    view === 'expired' ? 'Expired' : view === 'revoked' ? 'Revoked' : 'Share links'
+  );
 
   function selectView(id: string) {
     void replaceUrl(shareListHref(id as ShareListView));
@@ -97,7 +105,7 @@
 
   function rowHref(row: ShareStatsRow): string {
     const params = new URLSearchParams({ link: String(row.id) });
-    if (view === 'revoked') params.set('view', 'revoked');
+    if (view !== 'active') params.set('view', view);
     return `/shares?${params}`;
   }
 
@@ -120,7 +128,7 @@
       <ScrollArea class="min-h-0 flex-1">
         <ShareLinkDetail
           id={detailId}
-          back={{ label: 'Share links', href: shareListHref(view) }}
+          back={{ label: backLabel, href: shareListHref(view) }}
           onchange={load}
         />
       </ScrollArea>
@@ -197,6 +205,12 @@
                 icon={Link2}
                 title="No revoked links"
                 hint="A link you revoke stops working, but its numbers stay listed here."
+              />
+            {:else if view === 'expired'}
+              <EmptyState
+                icon={Link2}
+                title="No expired links"
+                hint="Links that pass their expiration date stop working, but their numbers stay listed here."
               />
             {:else}
               <EmptyState
