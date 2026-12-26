@@ -438,9 +438,9 @@ Updated [OpenTelemetry.Instrumentation.Runtime](https://github.com/open-telemetr
 Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 3.6.0." \
   PR_DRAFT="false"
 
-assert_policy "config-nuget-grouped-pinned-post1-safe" "true" "eligible" "Eligible nuget update in /.config" \
+assert_policy "root-nuget-grouped-pinned-post1-safe" "true" "eligible" "Eligible nuget update in /" \
   DEPENDABOT_ECOSYSTEM="nuget" \
-  DEPENDABOT_DIRECTORY="/.config" \
+  DEPENDABOT_DIRECTORY="/" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
   DEPENDABOT_TARGET_BRANCH="main" \
   DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
@@ -476,9 +476,9 @@ assert_policy "root-nuget-grouped-updated-major-blocked" "false" "breaking" "Maj
   PR_BODY="Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 4.0.0." \
   PR_DRAFT="false"
 
-assert_policy "config-nuget-grouped-pinned-0x-blocked" "false" "breaking" "Pre-1.0 (0.x) pinned package detected for Some.PreRelease.Pin" \
+assert_policy "root-nuget-grouped-pinned-0x-blocked" "false" "breaking" "Pre-1.0 (0.x) pinned package detected for Some.PreRelease.Pin" \
   DEPENDABOT_ECOSYSTEM="nuget" \
-  DEPENDABOT_DIRECTORY="/.config" \
+  DEPENDABOT_DIRECTORY="/" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
   DEPENDABOT_TARGET_BRANCH="main" \
   DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
@@ -807,6 +807,11 @@ assert_policy "mobile-android-gradle-out-of-scope" "false" "out-of-scope" "scope
 assert_policy "mobile-plugin-android-gradle-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
   DEPENDABOT_ECOSYSTEM="gradle" \
   DEPENDABOT_DIRECTORY="/mobile/plugin/android" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
+
+assert_policy "dotnet-tools-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/.config" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
 
 assert_policy "untracked-nuget-subdir-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \

@@ -7,7 +7,7 @@
 #     are in scope:
 #       * `bun` in `/frontend` and `/perf`
 #       * `pip` in `/sidecars/spotiflac` and `/`
-#       * `nuget` in `/`, `/.config`, `/MusicHoarder.Api`, `/MusicHoarder.Api.Tests`,
+#       * `nuget` in `/`, `/MusicHoarder.Api`, `/MusicHoarder.Api.Tests`,
 #         `/MusicHoarder.AppHost`, `/MusicHoarder.ServiceDefaults`, and `/perf/seed`
 #       * `docker` in `/`, `/frontend`, and `/sidecars/spotiflac`
 #     Excluded entries (`github-actions`, `pip` in `/invariants`, `bun` in `/mobile`, `gradle`
@@ -223,7 +223,8 @@ fi
 case "${ecosystem}:${directory}" in
   bun:/frontend|bun:/perf|pip:/sidecars/spotiflac|pip:/|docker:/|docker:/frontend|docker:/sidecars/spotiflac)
     ;;
-  nuget:/|nuget:/.config|nuget:/MusicHoarder.Api|nuget:/MusicHoarder.Api.Tests|nuget:/MusicHoarder.AppHost|nuget:/MusicHoarder.ServiceDefaults|nuget:/perf/seed)
+  # Not nuget:/.config: CI never restores those tools, so a bump would first run in the deploy workflow.
+  nuget:/|nuget:/MusicHoarder.Api|nuget:/MusicHoarder.Api.Tests|nuget:/MusicHoarder.AppHost|nuget:/MusicHoarder.ServiceDefaults|nuget:/perf/seed)
     ;;
   *)
     emit_result "false" "out-of-scope" "Auto-merge is scoped to CI-gated ecosystems/directories (got ecosystem='${ecosystem:-<empty>}', directory='${directory:-<empty>}')."
