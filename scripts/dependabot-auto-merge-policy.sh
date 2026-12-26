@@ -21,7 +21,10 @@
 #     and for grouped PRs (by inspecting the versions listed in the PR body). A grouped PR whose body
 #     does not show the versions of every package is blocked.
 #   - Conventional Commit breaking-change markers (`!:` in the PR title or `BREAKING CHANGE:` /
-#     `BREAKING-CHANGE:` in the PR body) are blocked.
+#     `BREAKING-CHANGE:` in the PR body) and breaking-change headings in embedded release notes or
+#     changelogs (HTML `<h1>`–`<h6>` or Markdown `#`–`######` headings, excluding negated headings
+#     such as `No breaking changes`, `Without breaking changes`, and `Non-breaking changes`) are
+#     blocked.
 #
 # Inputs (via environment variables):
 #   DEPENDABOT_ECOSYSTEM         dependabot/fetch-metadata `package-ecosystem`
@@ -238,6 +241,16 @@ fi
 # Check explicit BREAKING CHANGE footer/marker in PR body.
 if printf '%s\n' "$pr_body" | grep -Eq '^[[:space:]]*BREAKING[ -]CHANGE:[[:space:]]'; then
   emit_result "false" "breaking" "PR body contains a BREAKING CHANGE notice; manual review is required."
+  exit 0
+fi
+
+# Check breaking-change headings in embedded release notes or changelogs (HTML or Markdown),
+# ignoring negated headings such as "No breaking changes" or "Non-breaking changes".
+if printf '%s\n' "$pr_body" \
+  | grep -Ei '(<h[1-6][^>]*>(.*[^[:alnum:]])?breaking[ -]changes?([^[:alnum:]].*)?</h[1-6]>|^[[:space:]]*#{1,6}[[:space:]]+(.*[^[:alnum:]])?breaking[ -]changes?([^[:alnum:]]|$))' \
+  | grep -Eiv '(^|[^[:alnum:]])(no|without|non)[[:space:]-]+breaking[ -]changes?([^[:alnum:]]|$)' \
+  >/dev/null; then
+  emit_result "false" "breaking" "PR body contains a breaking-change heading in release notes or changelog; manual review is required."
   exit 0
 fi
 
