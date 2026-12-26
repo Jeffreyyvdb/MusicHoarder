@@ -13,7 +13,6 @@ using MusicHoarder.Api.Tests.Persistence;
 using static MusicHoarder.Api.Tests.Persistence.SqlCapture;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
-using System.Reflection;
 using System.Text.Json;
 using MusicHoarder.Api.Tests.Sharing;
 
@@ -202,9 +201,9 @@ public class LibraryBuilderServiceTests
         {
             [sourcePath] = new("abcde")
         });
-        var fileSystem = new DeleteThrowingFileSystem(
+        var fileSystem = new DelegatingFileSystem(
             innerFileSystem,
-            path => path.Contains(".tmp.", StringComparison.Ordinal));
+            new DeleteThrowingFile(innerFileSystem, path => path.Contains(".tmp.", StringComparison.Ordinal)));
 
         await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
@@ -236,9 +235,8 @@ public class LibraryBuilderServiceTests
         var destinationDirectory = "/dest/Artist/2026 - Album";
         var destinationPath = $"{destinationDirectory}/01 - Track.mp3";
         using var cts = new CancellationTokenSource();
-        var fileSystem = new CancelMidCopyFileSystem(
-            new MockFileSystem(new Dictionary<string, MockFileData> { [sourcePath] = new("abcde") }),
-            cts);
+        var innerFileSystem = new MockFileSystem(new Dictionary<string, MockFileData> { [sourcePath] = new("abcde") });
+        var fileSystem = new CancelMidCopyFileSystem(innerFileSystem, cts);
 
         await using var db = NewContext();
         db.Songs.Add(CreateMatchedSong(sourcePath, 5));
@@ -2143,30 +2141,10 @@ public class LibraryBuilderServiceTests
     // Models Stop / Pause landing mid-copy: the first write into a builder temp file lands its bytes on
     // disk, then cancels the job token and surfaces it from that write, as a real copy observes the
     // token between chunks. It fires once, so a follow-up build runs clean.
-    private sealed class CancelMidCopyFileSystem : IFileSystem
+    private class DelegatingFileSystem(MockFileSystem inner, IFile file) : IFileSystem
     {
-        private readonly IFileSystem inner;
-
-        public CancelMidCopyFileSystem(IFileSystem inner, CancellationTokenSource cts)
-        {
-            this.inner = inner;
-            var proxy = DispatchProxy.Create<IFile, CancelMidCopyFileProxy>();
-            var typedProxy = (CancelMidCopyFileProxy)(object)proxy;
-            typedProxy.Inner = inner.File;
-            typedProxy.OnTempWritten = path =>
-            {
-                CancelledTempPath = path;
-                TempExistedAtCancel = inner.File.Exists(path);
-                cts.Cancel();
-            };
-            File = proxy;
-        }
-
-        public string? CancelledTempPath { get; private set; }
-        public bool TempExistedAtCancel { get; private set; }
-
         public IDirectory Directory => inner.Directory;
-        public IFile File { get; }
+        public IFile File { get; } = file;
         public IFileInfoFactory FileInfo => inner.FileInfo;
         public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
         public IRandomAccess RandomAccess => inner.RandomAccess;
@@ -2177,41 +2155,38 @@ public class LibraryBuilderServiceTests
         public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
     }
 
-    private class CancelMidCopyFileProxy : DispatchProxy
+    private sealed class CancelMidCopyFileSystem : DelegatingFileSystem
+    {
+        public CancelMidCopyFileSystem(MockFileSystem inner, CancellationTokenSource cts)
+            : base(inner, new CancelMidCopyFile(inner))
+        {
+            ((CancelMidCopyFile)File).OnTempWritten = path =>
+            {
+                CancelledTempPath = path;
+                TempExistedAtCancel = inner.File.Exists(path);
+                cts.Cancel();
+            };
+        }
+
+        public string? CancelledTempPath { get; private set; }
+        public bool TempExistedAtCancel { get; private set; }
+    }
+
+    private sealed class CancelMidCopyFile(MockFileSystem inner) : MockFile(inner)
     {
         private bool fired;
-
-        public IFile Inner { get; set; } = default!;
         public Action<string> OnTempWritten { get; set; } = _ => { };
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        public override FileSystemStream Open(string path, FileMode mode, FileAccess access, FileShare share)
         {
-            if (targetMethod is null)
-            {
-                throw new InvalidOperationException("Proxy method metadata is missing.");
-            }
-
-            object? result;
-            try
-            {
-                result = targetMethod.Invoke(Inner, args);
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException is not null)
-            {
-                throw ex.InnerException;
-            }
-
-            if (!fired
-                && targetMethod.Name == nameof(IFile.Open)
-                && args is [string path, ..]
-                && path.Contains(".tmp.", StringComparison.Ordinal)
-                && result is FileSystemStream stream)
+            var stream = base.Open(path, mode, access, share);
+            if (!fired && path.Contains(".tmp.", StringComparison.Ordinal))
             {
                 fired = true;
                 return new CancelOnWriteStream(stream, path, () => OnTempWritten(path));
             }
 
-            return result;
+            return stream;
         }
     }
 
@@ -2243,60 +2218,13 @@ public class LibraryBuilderServiceTests
         }
     }
 
-    private sealed class DeleteThrowingFileSystem : IFileSystem
+    private sealed class DeleteThrowingFile(MockFileSystem inner, Func<string, bool> shouldThrowDelete) : MockFile(inner)
     {
-        private readonly IFileSystem inner;
-
-        public DeleteThrowingFileSystem(IFileSystem inner, Func<string, bool> shouldThrowDelete)
+        public override void Delete(string path)
         {
-            this.inner = inner;
-            var proxy = DispatchProxy.Create<IFile, DeleteThrowingFileProxy>();
-            var typedProxy = (DeleteThrowingFileProxy)(object)proxy;
-            typedProxy.Inner = inner.File;
-            typedProxy.ShouldThrowDelete = shouldThrowDelete;
-            File = proxy;
-        }
-
-        public IDirectory Directory => inner.Directory;
-        public IFile File { get; }
-        public IFileInfoFactory FileInfo => inner.FileInfo;
-        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public IRandomAccess RandomAccess => inner.RandomAccess;
-        public IPath Path => inner.Path;
-        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public IFileStreamFactory FileStream => inner.FileStream;
-        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-    }
-
-    private class DeleteThrowingFileProxy : DispatchProxy
-    {
-        public IFile Inner { get; set; } = default!;
-        public Func<string, bool> ShouldThrowDelete { get; set; } = _ => false;
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (targetMethod is null)
-            {
-                throw new InvalidOperationException("Proxy method metadata is missing.");
-            }
-
-            if (targetMethod.Name == nameof(IFile.Delete)
-                && args is [{ } firstArg, ..]
-                && firstArg is string path
-                && ShouldThrowDelete(path))
-            {
+            if (shouldThrowDelete(path))
                 throw new IOException($"Resource busy : '{path}'");
-            }
-
-            try
-            {
-                return targetMethod.Invoke(Inner, args);
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException is not null)
-            {
-                throw ex.InnerException;
-            }
+            base.Delete(path);
         }
     }
 
