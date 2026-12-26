@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import type { ProviderCategoryDto, ProviderModuleDto, SettingsResponse } from '#lib/api-client.ts';
+import type {
+  PasskeyView,
+  ProviderCategoryDto,
+  ProviderModuleDto,
+  SettingsResponse
+} from '#lib/api-client.ts';
 import { ADMIN, MEMBER } from '#lib/testing/test-page.ts';
 
 const apiMocks = vi.hoisted(() => ({
@@ -11,7 +16,8 @@ const apiMocks = vi.hoisted(() => ({
   fetchStagedSourceStatus: vi.fn(),
   fetchStagedSourcePreview: vi.fn(),
   soulseekGetStatus: vi.fn(),
-  syncGetStatus: vi.fn()
+  syncGetStatus: vi.fn(),
+  listPasskeys: vi.fn()
 }));
 
 const featuresMock = vi.hoisted(() => ({
@@ -89,6 +95,7 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
 
 const { SettingsState } = await import('./settings-state.svelte.ts');
 const {
+  fetchAndCachePasskeys,
   fetchAndCacheSoulseekStatus,
   fetchAndCacheSpotifyCredentials,
   fetchAndCacheSpotifyStatus,
@@ -487,6 +494,113 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
     expect(state.sources.stagedPreview).toEqual(preview);
     expect(state.sources.stagedPreviewLoaded).toBe(true);
     expect(state.sources.stagedPreviewFailed).toBe(false);
+  });
+
+  it('tracks passkeys failure, recovers on retry, and preserves cached passkeys on refresh failure', async () => {
+    const state = new SettingsState();
+    const passkeys: PasskeyView[] = [
+      {
+        id: 'pk-1',
+        displayName: 'MacBook Pro',
+        createdAtUtc: '2026-01-10T00:00:00Z',
+        lastUsedAtUtc: null
+      }
+    ];
+    apiMocks.listPasskeys
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce(passkeys)
+      .mockRejectedValueOnce(new Error('transient refresh failure'));
+
+    // Initial failure marks passkeysFailed without marking loaded.
+    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys)).toBe(false);
+    expect(state.account.passkeys).toEqual([]);
+    expect(state.account.passkeysLoaded).toBe(false);
+    expect(state.account.passkeysFailed).toBe(true);
+
+    // Retry recovers and populates cached passkeys.
+    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys)).toBe(true);
+    expect(state.account.passkeys).toEqual(passkeys);
+    expect(state.account.passkeysLoaded).toBe(true);
+    expect(state.account.passkeysFailed).toBe(false);
+
+    // A later refresh failure keeps the healthy cached passkeys intact.
+    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys)).toBe(false);
+    expect(state.account.passkeys).toEqual(passkeys);
+    expect(state.account.passkeysLoaded).toBe(true);
+    expect(state.account.passkeysFailed).toBe(false);
+  });
+
+  it('suppresses cache mutations when isCancelled returns true on resolve or reject', async () => {
+    const state = new SettingsState();
+
+    // Cancelled while in-flight before resolving leaves cache untouched.
+    let resolveCreds!: (value: { clientId: string; hasClientSecret: boolean }) => void;
+    apiMocks.fetchSpotifyCredentials.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreds = resolve;
+        })
+    );
+    let cancelled = false;
+    const resolvePromise = fetchAndCacheSpotifyCredentials(
+      state.sources,
+      apiMocks.fetchSpotifyCredentials,
+      () => cancelled
+    );
+    cancelled = true;
+    resolveCreds({ clientId: 'cid-stale', hasClientSecret: true });
+    expect(await resolvePromise).toBe(false);
+    expect(state.sources.savedCredentials).toBeNull();
+    expect(state.sources.spotifyCredentialsLoaded).toBe(false);
+    expect(state.sources.spotifyCredentialsFailed).toBe(false);
+
+    // Cancelled while in-flight before rejecting does not set failed flag.
+    let rejectCreds!: (reason: Error) => void;
+    apiMocks.fetchSpotifyCredentials.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectCreds = reject;
+        })
+    );
+    cancelled = false;
+    const rejectPromise = fetchAndCacheSpotifyCredentials(
+      state.sources,
+      apiMocks.fetchSpotifyCredentials,
+      () => cancelled
+    );
+    cancelled = true;
+    rejectCreds(new Error('aborted'));
+    expect(await rejectPromise).toBe(false);
+    expect(state.sources.savedCredentials).toBeNull();
+    expect(state.sources.spotifyCredentialsLoaded).toBe(false);
+    expect(state.sources.spotifyCredentialsFailed).toBe(false);
+
+    // Cancelled passkeys resolve and reject also leave AccountSectionCache untouched.
+    const passkeys: PasskeyView[] = [
+      {
+        id: 'pk-cancelled',
+        displayName: 'iPhone',
+        createdAtUtc: '2026-02-01T00:00:00Z',
+        lastUsedAtUtc: null
+      }
+    ];
+    apiMocks.listPasskeys
+      .mockResolvedValueOnce(passkeys)
+      .mockRejectedValueOnce(new Error('aborted'));
+
+    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys, () => true)).toBe(
+      false
+    );
+    expect(state.account.passkeys).toEqual([]);
+    expect(state.account.passkeysLoaded).toBe(false);
+    expect(state.account.passkeysFailed).toBe(false);
+
+    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys, () => true)).toBe(
+      false
+    );
+    expect(state.account.passkeys).toEqual([]);
+    expect(state.account.passkeysLoaded).toBe(false);
+    expect(state.account.passkeysFailed).toBe(false);
   });
 
   it('renders inline LoadErrorState rows in SourcesSection instead of false defaults', async () => {

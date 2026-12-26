@@ -213,6 +213,10 @@ run_hook_case "route-dokploy-preview-and-workflow" \
   ".github/workflows/pr-preview.yml,scripts/dokploy-preview.sh" \
   "scripts/test-dokploy-preview-room.sh,scripts/test-dokploy-preview-provision.sh"
 
+run_hook_case "route-dotnet-test-shard" \
+  "scripts/dotnet-test-shard.sh" \
+  "scripts/check-looping-verify-parity.sh,scripts/test-dotnet-test-shard.sh"
+
 run_hook_case "failure-propagates-from-test-suite" \
   ".github/actions/budget/action.yml" \
   "scripts/test-budget-action.sh" \
