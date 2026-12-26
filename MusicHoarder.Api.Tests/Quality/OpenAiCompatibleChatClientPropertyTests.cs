@@ -1,5 +1,3 @@
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using CsCheck;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -47,19 +45,10 @@ public class OpenAiCompatibleChatClientPropertyTests
 
     private static OpenAiCompatibleChatClient Client(string body) =>
         new(
-            new HttpClient(new FixedHandler(body)),
+            new HttpClient(new FakeHandler(_ => FakeHandler.Json(body))),
             new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
             {
                 Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1", Model = "m",
             }),
             NullLogger<OpenAiCompatibleChatClient>.Instance);
-
-    private sealed class FixedHandler(string body) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            });
-    }
 }

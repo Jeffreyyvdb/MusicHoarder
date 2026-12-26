@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using CsCheck;
 using Microsoft.EntityFrameworkCore;
@@ -37,7 +36,7 @@ public class SpotifyOAuthServicePropertyTests
                 var body = JsonSerializer.Serialize(new { error = code, error_description = description });
                 var service = new SpotifyOAuthService(
                     new FixedScopeFactory(db),
-                    new HttpClient(new FixedHandler(status, body)),
+                    new HttpClient(new FakeHandler(_ => FakeHandler.Json(body, status))),
                     new TestOwnerLookupService(),
                     Microsoft.Extensions.Options.Options.Create(new SpotifyOptions { ClientId = "id", ClientSecret = "secret" }),
                     NullLogger<SpotifyOAuthService>.Instance);
@@ -48,11 +47,5 @@ public class SpotifyOAuthServicePropertyTests
                 Assert.Contains(code, result.Error);
                 Assert.Contains(description.Trim(), result.Error);
             }, threads: 1, iter: 50);
-    }
-
-    private sealed class FixedHandler(HttpStatusCode status, string body) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
     }
 }

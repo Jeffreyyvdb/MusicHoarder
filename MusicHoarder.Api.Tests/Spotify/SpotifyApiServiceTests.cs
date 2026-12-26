@@ -69,7 +69,7 @@ public class SpotifyApiServiceTests
             }
         };
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, JsonSerializer.Serialize(spotifyResponse));
+        var handler = new FakeHandler(_ => FakeHandler.Json(JsonSerializer.Serialize(spotifyResponse)));
         var service = CreateService(db, handler);
 
         var result = await service.GetLikedSongsAsync(0, 50);
@@ -122,7 +122,7 @@ public class SpotifyApiServiceTests
         }
         """;
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, json);
+        var handler = new FakeHandler(_ => FakeHandler.Json(json));
         var service = CreateService(db, handler);
 
         var result = await service.GetLikedSongsAsync(0, 50);
@@ -144,12 +144,12 @@ public class SpotifyApiServiceTests
         SeedConnectedSettings(db);
 
         var spotifyResponse = new { total = 0, items = Array.Empty<object>() };
-        var handler = new RequestCapturingHandler(HttpStatusCode.OK, JsonSerializer.Serialize(spotifyResponse));
+        var handler = new FakeHandler(_ => FakeHandler.Json(JsonSerializer.Serialize(spotifyResponse)));
         var service = CreateService(db, handler);
 
         await service.GetLikedSongsAsync(0, 100);
 
-        Assert.Contains("limit=50", handler.LastRequestUrl!);
+        Assert.Contains("limit=50", handler.Requests[^1].RequestUri!.ToString());
     }
 
     [Fact]
@@ -159,12 +159,12 @@ public class SpotifyApiServiceTests
         SeedConnectedSettings(db);
 
         var spotifyResponse = new { total = 0, items = Array.Empty<object>() };
-        var handler = new RequestCapturingHandler(HttpStatusCode.OK, JsonSerializer.Serialize(spotifyResponse));
+        var handler = new FakeHandler(_ => FakeHandler.Json(JsonSerializer.Serialize(spotifyResponse)));
         var service = CreateService(db, handler);
 
         await service.GetLikedSongsAsync(-5, 20);
 
-        Assert.Contains("offset=0", handler.LastRequestUrl!);
+        Assert.Contains("offset=0", handler.Requests[^1].RequestUri!.ToString());
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public class SpotifyApiServiceTests
             next = (string?)null
         });
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, spotifyResponse);
+        var handler = new FakeHandler(_ => FakeHandler.Json(spotifyResponse));
         var service = CreateService(db, handler);
 
         var result = await service.GetPlaylistsAsync();
@@ -230,7 +230,11 @@ public class SpotifyApiServiceTests
         };
 
         var callCount = 0;
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, JsonSerializer.Serialize(spotifyResponse), () => callCount++);
+        var handler = new FakeHandler(_ =>
+        {
+            callCount++;
+            return FakeHandler.Json(JsonSerializer.Serialize(spotifyResponse));
+        });
         var service = CreateService(db, handler);
 
         var first = await service.GetPlaylistsAsync();
@@ -258,7 +262,9 @@ public class SpotifyApiServiceTests
             next = (string?)null
         });
 
-        var handler = new SequentialResponseHandler(new[] { (HttpStatusCode.OK, page1), (HttpStatusCode.OK, page2) });
+        var handler = new ScriptedHttpHandler();
+        handler.EnqueueJson(page1);
+        handler.EnqueueJson(page2);
         var service = CreateService(db, handler);
 
         var result = await service.GetPlaylistsAsync();
@@ -296,7 +302,7 @@ public class SpotifyApiServiceTests
         }
         """;
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, json);
+        var handler = new FakeHandler(_ => FakeHandler.Json(json));
         var service = CreateService(db, handler);
 
         var result = await service.GetPlaylistTracksAsync("pl1");
@@ -318,7 +324,9 @@ public class SpotifyApiServiceTests
             (HttpStatusCode.OK, successResponse, TimeSpan.Zero),
         };
 
-        var handler = new RateLimitHandler(responses);
+        var handler = new ScriptedHttpHandler();
+        foreach (var (status, body, retryAfter) in responses)
+            handler.Enqueue(status, body, retryAfter > TimeSpan.Zero ? retryAfter : null);
         var service = CreateService(db, handler);
 
         var result = await service.GetLikedSongsAsync();
@@ -333,17 +341,15 @@ public class SpotifyApiServiceTests
     {
         await using var db = NewContext();
         SeedConnectedSettings(db);
-        var handler = new SequentialResponseHandler(
-        [
-            ((HttpStatusCode)status, "{}"),
-            (HttpStatusCode.OK, JsonSerializer.Serialize(new { total = 0, items = Array.Empty<object>() })),
-        ]);
+        var handler = new ScriptedHttpHandler();
+        handler.Enqueue((HttpStatusCode)status, "{}");
+        handler.EnqueueJson(JsonSerializer.Serialize(new { total = 0, items = Array.Empty<object>() }));
         var service = CreateService(db, handler);
 
         var result = await service.GetLikedSongsAsync();
 
         Assert.Equal(0, result.Total);
-        Assert.Equal(2, handler.Calls);
+        Assert.Equal(2, handler.SendCount);
     }
 
     [Fact]
@@ -372,7 +378,9 @@ public class SpotifyApiServiceTests
     {
         await using var db = NewContext();
         SeedConnectedSettings(db);
-        var service = CreateService(db, new RateLimitHandler([(HttpStatusCode.TooManyRequests, "{}", TimeSpan.FromHours(2))]));
+        var rateLimited = new ScriptedHttpHandler();
+        rateLimited.Enqueue(HttpStatusCode.TooManyRequests, "{}", TimeSpan.FromHours(2));
+        var service = CreateService(db, rateLimited);
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => service.GetLikedSongsAsync());
 
@@ -384,11 +392,10 @@ public class SpotifyApiServiceTests
     {
         await using var db = NewContext();
         SeedConnectedSettings(db);
-        var service = CreateService(db, new RateLimitHandler(
-        [
-            (HttpStatusCode.OK, """{"id":"me"}""", TimeSpan.Zero),
-            (HttpStatusCode.TooManyRequests, "{}", TimeSpan.FromHours(2)),
-        ]));
+        var rateLimited = new ScriptedHttpHandler();
+        rateLimited.EnqueueJson("""{"id":"me"}""");
+        rateLimited.Enqueue(HttpStatusCode.TooManyRequests, "{}", TimeSpan.FromHours(2));
+        var service = CreateService(db, rateLimited);
         var library = await service.BindLibraryAsync();
 
         var ex = await Assert.ThrowsAsync<SpotifyRateLimitException>(() => library.SaveAsync(["0000000000000000000001"]));
@@ -418,13 +425,13 @@ public class SpotifyApiServiceTests
         HttpMessageHandler? oauthHandler = null)
     {
         var scopeFactory = new FixedScopeFactory(db);
-        var oauthHttpClient = new HttpClient(oauthHandler ?? new FakeHttpHandler(HttpStatusCode.OK, "{}"));
+        var oauthHttpClient = new HttpClient(oauthHandler ?? new FakeHandler(_ => FakeHandler.Json("{}")));
         var oauthLogger = NullLogger<SpotifyOAuthService>.Instance;
         var oauthOpts = Microsoft.Extensions.Options.Options.Create(new SpotifyOptions());
         var ownerLookup = new TestOwnerLookupService();
         var oauthService = new SpotifyOAuthService(scopeFactory, oauthHttpClient, ownerLookup, oauthOpts, oauthLogger);
 
-        var apiHttpClient = new HttpClient(apiHandler ?? new FakeHttpHandler(HttpStatusCode.OK, "{}"));
+        var apiHttpClient = new HttpClient(apiHandler ?? new FakeHandler(_ => FakeHandler.Json("{}")));
         var cache = new MemoryCache(new MemoryCacheOptions());
         var logger = NullLogger<SpotifyApiService>.Instance;
         var enricherOpts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -433,90 +440,5 @@ public class SpotifyApiServiceTests
             DestinationDirectory = "/d",
         });
         return new SpotifyApiService(scopeFactory, oauthService, apiHttpClient, cache, ownerLookup, enricherOpts, logger);
-    }
-
-    private sealed class FakeHttpHandler(
-        HttpStatusCode statusCode,
-        string responseBody,
-        Action? onSend = null) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            onSend?.Invoke();
-            return Task.FromResult(new HttpResponseMessage(statusCode)
-            {
-                Content = new StringContent(responseBody, System.Text.Encoding.UTF8, "application/json"),
-            });
-        }
-    }
-
-    private sealed class RequestCapturingHandler(
-        HttpStatusCode statusCode,
-        string responseBody) : HttpMessageHandler
-    {
-        public string? LastRequestUrl { get; private set; }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            LastRequestUrl = request.RequestUri?.ToString();
-            return Task.FromResult(new HttpResponseMessage(statusCode)
-            {
-                Content = new StringContent(responseBody, System.Text.Encoding.UTF8, "application/json"),
-            });
-        }
-    }
-
-    private sealed class SequentialResponseHandler : HttpMessageHandler
-    {
-        private readonly Queue<(HttpStatusCode Status, string Body)> _responses;
-
-        public int Calls { get; private set; }
-
-        public SequentialResponseHandler(IEnumerable<(HttpStatusCode, string)> responses)
-        {
-            _responses = new Queue<(HttpStatusCode, string)>(responses);
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Calls++;
-            var (status, body) = _responses.Count > 0
-                ? _responses.Dequeue()
-                : (HttpStatusCode.OK, "{}");
-
-            return Task.FromResult(new HttpResponseMessage(status)
-            {
-                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
-            });
-        }
-    }
-
-    private sealed class RateLimitHandler : HttpMessageHandler
-    {
-        private readonly Queue<(HttpStatusCode Status, string Body, TimeSpan RetryAfter)> _responses;
-
-        public RateLimitHandler(IEnumerable<(HttpStatusCode, string, TimeSpan)> responses)
-        {
-            _responses = new Queue<(HttpStatusCode, string, TimeSpan)>(responses);
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var (status, body, retryAfter) = _responses.Count > 0
-                ? _responses.Dequeue()
-                : (HttpStatusCode.OK, "{}", TimeSpan.Zero);
-
-            var response = new HttpResponseMessage(status)
-            {
-                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
-            };
-
-            if (status == HttpStatusCode.TooManyRequests && retryAfter > TimeSpan.Zero)
-            {
-                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(retryAfter);
-            }
-
-            return Task.FromResult(response);
-        }
     }
 }

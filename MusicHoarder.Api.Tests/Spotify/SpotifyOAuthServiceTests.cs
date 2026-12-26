@@ -200,7 +200,7 @@ public class SpotifyOAuthServiceTests
             refresh_token = "new-refresh-token",
         };
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, JsonSerializer.Serialize(tokenResponse));
+        var handler = new FakeHandler(_ => FakeHandler.Json(JsonSerializer.Serialize(tokenResponse)));
         var service = CreateService(db, handler);
 
         var result = await service.ExchangeCodeAsync("auth-code", "http://localhost/callback");
@@ -221,7 +221,7 @@ public class SpotifyOAuthServiceTests
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var handler = new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}");
+        var handler = new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest));
         var service = CreateService(db, handler);
 
         var result = await service.ExchangeCodeAsync("bad-code", "http://localhost/callback");
@@ -237,7 +237,7 @@ public class SpotifyOAuthServiceTests
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var handler = new FakeHttpHandler(HttpStatusCode.ServiceUnavailable, "upstream down");
+        var handler = new FakeHandler(_ => FakeHandler.Json("upstream down", HttpStatusCode.ServiceUnavailable));
         var service = CreateService(db, handler);
 
         var result = await service.ExchangeCodeAsync("auth-code", "http://localhost/callback");
@@ -281,7 +281,7 @@ public class SpotifyOAuthServiceTests
             expires_in = 3600,
         };
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, JsonSerializer.Serialize(tokenResponse));
+        var handler = new FakeHandler(_ => FakeHandler.Json(JsonSerializer.Serialize(tokenResponse)));
         var service = CreateService(db, handler);
 
         var result = await service.RefreshAccessTokenAsync();
@@ -306,7 +306,11 @@ public class SpotifyOAuthServiceTests
         await db.SaveChangesAsync();
 
         var callCount = 0;
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, "{}", () => callCount++);
+        var handler = new FakeHandler(_ =>
+        {
+            callCount++;
+            return FakeHandler.Json("{}");
+        });
         var service = CreateService(db, handler);
 
         var result = await service.RefreshAccessTokenAsync();
@@ -323,7 +327,7 @@ public class SpotifyOAuthServiceTests
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, "null");
+        var handler = new FakeHandler(_ => FakeHandler.Json("null"));
         var service = CreateService(db, handler);
 
         var result = await service.RefreshAccessTokenAsync();
@@ -407,7 +411,11 @@ public class SpotifyOAuthServiceTests
         await db.SaveChangesAsync();
 
         var callCount = 0;
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, "{}", () => callCount++);
+        var handler = new FakeHandler(_ =>
+        {
+            callCount++;
+            return FakeHandler.Json("{}");
+        });
         var service = CreateService(db, handler);
 
         await service.EnsureValidTokenAsync();
@@ -423,7 +431,11 @@ public class SpotifyOAuthServiceTests
         await db.SaveChangesAsync();
 
         var callCount = 0;
-        var handler = new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}", () => callCount++);
+        var handler = new FakeHandler(_ =>
+        {
+            callCount++;
+            return FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest);
+        });
         var service = CreateService(db, handler);
 
         await service.EnsureValidTokenAsync();
@@ -458,7 +470,7 @@ public class SpotifyOAuthServiceTests
         });
         await db.SaveChangesAsync();
 
-        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        var service = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)));
         await service.RefreshAccessTokenAsync();
 
         Assert.False((await db.SpotifySettings.FirstAsync()).IsConnected);
@@ -483,7 +495,7 @@ public class SpotifyOAuthServiceTests
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var service = CreateService(db, new FakeHttpHandler(statusCode, body));
+        var service = CreateService(db, new FakeHandler(_ => FakeHandler.Json(body, statusCode)));
         var result = await service.RefreshAccessTokenAsync();
 
         Assert.False(result.Success);
@@ -578,18 +590,16 @@ public class SpotifyOAuthServiceTests
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        await CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"))
+        await CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)))
             .RefreshAccessTokenAsync();
 
-        var refusedCode = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        var refusedCode = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)));
         await refusedCode.ExchangeCodeAsync("bad-code", "http://localhost/callback");
         var ended = await refusedCode.GetStatusAsync();
         Assert.False(ended.Connected);
         Assert.True(ended.ReconnectNeeded);
 
-        var granted = CreateService(db, new FakeHttpHandler(
-            HttpStatusCode.OK,
-            "{\"access_token\":\"a\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"r\"}"));
+        var granted = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"access_token\":\"a\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"r\"}")));
         var before = DateTime.UtcNow;
         await granted.ExchangeCodeAsync("good-code", "http://localhost/callback");
 
@@ -608,7 +618,7 @@ public class SpotifyOAuthServiceTests
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        var service = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)));
         await service.ExchangeCodeAsync("bad-code", "http://localhost/callback");
 
         var status = await service.GetStatusAsync();
@@ -659,7 +669,7 @@ public class SpotifyOAuthServiceTests
         await using var db = NewContext();
         db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
-        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        var service = CreateService(db, new FakeHandler(_ => FakeHandler.Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)));
         await service.RefreshAccessTokenAsync();
 
         await service.DisconnectAsync();
@@ -684,25 +694,10 @@ public class SpotifyOAuthServiceTests
         IOptions<SpotifyOptions>? spotifyOptions = null)
     {
         var scopeFactory = new FixedScopeFactory(db);
-        var httpClient = new HttpClient(handler ?? new FakeHttpHandler(HttpStatusCode.OK, "{}"));
+        var httpClient = new HttpClient(handler ?? new FakeHandler(_ => FakeHandler.Json("{}")));
         var logger = NullLogger<SpotifyOAuthService>.Instance;
         spotifyOptions ??= Microsoft.Extensions.Options.Options.Create(new SpotifyOptions());
         return new SpotifyOAuthService(scopeFactory, httpClient, new TestOwnerLookupService(), spotifyOptions, logger);
-    }
-
-    private sealed class FakeHttpHandler(
-        HttpStatusCode statusCode,
-        string responseBody,
-        Action? onSend = null) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            onSend?.Invoke();
-            return Task.FromResult(new HttpResponseMessage(statusCode)
-            {
-                Content = new StringContent(responseBody, System.Text.Encoding.UTF8, "application/json"),
-            });
-        }
     }
 
     private sealed class DelegateHttpHandler(

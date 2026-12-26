@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
@@ -12,7 +11,7 @@ public class MusicBrainzReleaseLookupTests
     [Fact]
     public async Task LookupReleaseAsync_MapsMediaTracksRecordingsAndTotals()
     {
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "id": "rel-1",
               "title": "Discovery",
@@ -31,7 +30,7 @@ public class MusicBrainzReleaseLookupTests
                 }
               ]
             }
-            """);
+            """));
 
         var release = await CreateService(handler).LookupReleaseAsync("rel-1");
 
@@ -63,7 +62,7 @@ public class MusicBrainzReleaseLookupTests
     [Fact]
     public async Task LookupReleaseAsync_FlattensMultipleDiscs()
     {
-        var handler = new StubHandler("""
+        var handler = new FakeHandler(_ => FakeHandler.Json("""
             {
               "id": "rel-2",
               "title": "The Wall",
@@ -72,7 +71,7 @@ public class MusicBrainzReleaseLookupTests
                 { "position": 2, "track-count": 1, "tracks": [ { "position": 1, "title": "Hey You" } ] }
               ]
             }
-            """);
+            """));
 
         var release = await CreateService(handler).LookupReleaseAsync("rel-2");
 
@@ -87,12 +86,12 @@ public class MusicBrainzReleaseLookupTests
     [Fact]
     public async Task LookupReleaseAsync_NotFound_ReturnsNull()
     {
-        var handler = new StubHandler("", HttpStatusCode.NotFound);
+        var handler = new FakeHandler(_ => FakeHandler.Json("", HttpStatusCode.NotFound));
         var release = await CreateService(handler).LookupReleaseAsync("missing");
         Assert.Null(release);
     }
 
-    private static MusicBrainzWebService CreateService(StubHandler handler)
+    private static MusicBrainzWebService CreateService(FakeHandler handler)
     {
         var httpClient = new HttpClient(handler)
         {
@@ -106,12 +105,4 @@ public class MusicBrainzReleaseLookupTests
         return new MusicBrainzWebService(httpClient, options, NullLogger<MusicBrainzWebService>.Instance);
     }
 
-    private sealed class StubHandler(string json, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(status)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json"),
-            });
-    }
 }
