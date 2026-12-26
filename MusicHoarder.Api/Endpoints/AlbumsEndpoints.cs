@@ -219,11 +219,15 @@ public static class AlbumsEndpoints
                 songsById.TryAdd(s.Id, s);
         }
 
-        return ZipArchiveStreamResult.ForSongs(
+        return await ZipExportPreparer.PrepareAsync(
             DownloadFilename.ForAlbumArchive(album.Artist, album.Title),
             album.TrackIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
                 s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, s.TrackNumber)),
-            includeArtist: false, "album", options.Value, zipGate);
+            includeArtist: false,
+            "album",
+            options.Value,
+            zipGate,
+            ct);
     }
 
     private sealed record AlbumDownloadSong(

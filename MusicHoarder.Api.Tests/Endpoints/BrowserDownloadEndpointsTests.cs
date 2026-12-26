@@ -492,4 +492,327 @@ public class BrowserDownloadEndpointsTests : IDisposable
             99999, "m3u8", db, TestLibraryScope.For(TestUsers.OwnerId), opts, CancellationToken.None);
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)missing).StatusCode);
     }
+
+    // ── Bounded async ZIP preparation & single-stat resolution ──────────────
+
+    [Fact]
+    public void ResolveAudioFileInfo_PrefersDestination_FallsBackToSource_AndReturnsNullWhenMissing()
+    {
+        var src = WriteTempFile("resolve/src.flac", "src-payload"u8.ToArray());
+        var dest = WriteTempFile("resolve/dest.flac", "dest-payload-longer"u8.ToArray());
+        var missing = Path.Combine(_tmpDir.FullName, "resolve/missing.flac");
+
+        var preferred = SongsEndpoints.ResolveAudioFileInfo(dest, src);
+        Assert.NotNull(preferred);
+        Assert.Equal(dest, preferred.FullName);
+        Assert.Equal("dest-payload-longer".Length, preferred.Length);
+
+        var fallback = SongsEndpoints.ResolveAudioFileInfo(missing, src);
+        Assert.NotNull(fallback);
+        Assert.Equal(src, fallback.FullName);
+        Assert.Equal("src-payload".Length, fallback.Length);
+
+        Assert.Null(SongsEndpoints.ResolveAudioFileInfo(missing, missing));
+        Assert.Null(SongsEndpoints.ResolveAudioFileInfo(null, null));
+    }
+
+    [Fact]
+    public async Task ZipExportPreparer_WhenGateSaturated_Returns503WithRetryAfterWithoutStattingDisk()
+    {
+        var trackPath = WriteTempFile("busy/01.flac", "hello"u8.ToArray());
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+        using var held = await gate.TryAcquireAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        Assert.NotNull(held);
+
+        var statCalls = 0;
+        var result = await ZipExportPreparer.PrepareAsync(
+            "Busy.zip",
+            [new ZipSong(trackPath, trackPath, "01.flac", ".flac", "One", "Artist", 1)],
+            includeArtist: false,
+            "album",
+            OptionsOf().Value,
+            gate,
+            CancellationToken.None,
+            acquireTimeout: TimeSpan.FromMilliseconds(20),
+            resolveFileInfo: (dest, src) =>
+            {
+                Interlocked.Increment(ref statCalls);
+                return SongsEndpoints.ResolveAudioFileInfo(dest, src);
+            });
+
+        Assert.Equal(0, statCalls);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, ((IStatusCodeHttpResult)result).StatusCode);
+
+        using var ms = new MemoryStream();
+        var ctx = CreateHttpContext(ms);
+        await result.ExecuteAsync(ctx);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, ctx.Response.StatusCode);
+        Assert.Equal("5", ctx.Response.Headers.RetryAfter.ToString());
+        var body = Encoding.UTF8.GetString(ms.ToArray());
+        Assert.Contains(ZipBusyResult.ProblemDetail, body);
+    }
+
+    [Fact]
+    public async Task DownloadAlbumAndPlaylistZip_WhenGateSaturated_Return503WithRetryAfter()
+    {
+        var trackPath = WriteTempFile("Saturated/Album/01.flac", "audio-bytes"u8.ToArray());
+
+        await using var db = NewContext();
+        var song = NewSong(TestUsers.OwnerId, trackPath, trackPath, "01.flac", "Track One", "Saturated", "Album", trackNumber: 1);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var playlist = new Playlist
+        {
+            OwnerUserId = TestUsers.OwnerId,
+            Name = "Busy Playlist",
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+            Entries = [new PlaylistEntry { SongId = song.Id, Position = 0, AddedAtUtc = DateTime.UtcNow }],
+        };
+        db.Playlists.Add(playlist);
+        await db.SaveChangesAsync();
+
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+        using var held = await gate.TryAcquireAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        Assert.NotNull(held);
+
+        var albumResult = await AlbumsEndpoints.DownloadAlbum(
+            key: "saturated::album",
+            db: db,
+            scopeResolver: TestLibraryScope.For(TestUsers.OwnerId),
+            options: OptionsOf(),
+            ct: CancellationToken.None,
+            zipGate: gate);
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, ((IStatusCodeHttpResult)albumResult).StatusCode);
+        using (var ms = new MemoryStream())
+        {
+            var ctx = CreateHttpContext(ms);
+            await albumResult.ExecuteAsync(ctx);
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, ctx.Response.StatusCode);
+            Assert.Equal("5", ctx.Response.Headers.RetryAfter.ToString());
+        }
+
+        var playlistResult = await PlaylistsEndpoints.DownloadPlaylistZip(
+            playlist.Id,
+            db,
+            TestLibraryScope.For(TestUsers.OwnerId),
+            OptionsOf(),
+            CancellationToken.None,
+            zipGate: gate);
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, ((IStatusCodeHttpResult)playlistResult).StatusCode);
+        using (var ms = new MemoryStream())
+        {
+            var ctx = CreateHttpContext(ms);
+            await playlistResult.ExecuteAsync(ctx);
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, ctx.Response.StatusCode);
+            Assert.Equal("5", ctx.Response.Headers.RetryAfter.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task ZipExportPreparer_ExceedsTrackLimit_StopsAfterMaxTracksPlusOne_AndReleasesLease()
+    {
+        var trackPath = WriteTempFile("many/track.flac", new byte[1024]);
+        var songs = Enumerable.Range(1, 50)
+            .Select(i => new ZipSong(trackPath, trackPath, $"{i:00}.flac", ".flac", $"Track {i}", "Artist", i))
+            .ToList();
+
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+        var statCalls = 0;
+
+        var result = await ZipExportPreparer.PrepareAsync(
+            "Huge.zip",
+            songs,
+            includeArtist: true,
+            "playlist",
+            OptionsOf(o => o.DownloadZipMaxTracks = 3).Value,
+            gate,
+            CancellationToken.None,
+            acquireTimeout: TimeSpan.FromMilliseconds(50),
+            resolveFileInfo: (dest, src) =>
+            {
+                Interlocked.Increment(ref statCalls);
+                return SongsEndpoints.ResolveAudioFileInfo(dest, src);
+            });
+
+        Assert.Equal(4, statCalls);
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, ((IStatusCodeHttpResult)result).StatusCode);
+        var body = await ReadJsonBodyAsync(result);
+        Assert.Contains("zip_track_limit_exceeded", body);
+        Assert.Contains("\"maxTracks\":3", body);
+        Assert.Contains("\"trackCount\":4", body);
+
+        using var reacquired = await gate.TryAcquireAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        Assert.NotNull(reacquired);
+    }
+
+    [Fact]
+    public async Task ZipExportPreparer_ExceedsByteLimit_StopsEarly_AndReleasesLease()
+    {
+        var chunkPath = WriteTempFile("bytes/chunk.flac", new byte[600 * 1024]);
+        var songs = Enumerable.Range(1, 10)
+            .Select(i => new ZipSong(chunkPath, chunkPath, $"{i:00}.flac", ".flac", $"Track {i}", "Artist", i))
+            .ToList();
+
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+        var statCalls = 0;
+
+        var result = await ZipExportPreparer.PrepareAsync(
+            "BigBytes.zip",
+            songs,
+            includeArtist: false,
+            "album",
+            OptionsOf(o => o.DownloadZipMaxBytes = 1024L * 1024L).Value,
+            gate,
+            CancellationToken.None,
+            acquireTimeout: TimeSpan.FromMilliseconds(50),
+            resolveFileInfo: (dest, src) =>
+            {
+                Interlocked.Increment(ref statCalls);
+                return SongsEndpoints.ResolveAudioFileInfo(dest, src);
+            });
+
+        Assert.Equal(2, statCalls);
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, ((IStatusCodeHttpResult)result).StatusCode);
+        var body = await ReadJsonBodyAsync(result);
+        Assert.Contains("zip_size_limit_exceeded", body);
+
+        using var reacquired = await gate.TryAcquireAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        Assert.NotNull(reacquired);
+    }
+
+    [Fact]
+    public async Task ZipExportPreparer_WhenCanceledMidPreparation_AbortsRemainingStats_AndReleasesLease()
+    {
+        var trackPath = WriteTempFile("cancel/track.flac", "payload"u8.ToArray());
+        var songs = Enumerable.Range(1, 20)
+            .Select(i => new ZipSong(trackPath, trackPath, $"{i:00}.flac", ".flac", $"Track {i}", "Artist", i))
+            .ToList();
+
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+        using var cts = new CancellationTokenSource();
+        var statCalls = 0;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ZipExportPreparer.PrepareAsync(
+                "Canceled.zip",
+                songs,
+                includeArtist: true,
+                "playlist",
+                OptionsOf().Value,
+                gate,
+                cts.Token,
+                acquireTimeout: TimeSpan.FromMilliseconds(50),
+                resolveFileInfo: (dest, src) =>
+                {
+                    if (Interlocked.Increment(ref statCalls) == 2)
+                        cts.Cancel();
+                    return SongsEndpoints.ResolveAudioFileInfo(dest, src);
+                }));
+
+        Assert.Equal(2, statCalls);
+
+        using var reacquired = await gate.TryAcquireAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        Assert.NotNull(reacquired);
+    }
+
+    [Fact]
+    public async Task ZipExportPreparer_Success_TransfersLeaseWithoutDoubleAcquire_AndReleasesAfterStreaming()
+    {
+        var trackPath = WriteTempFile("lease/01.flac", "stream-me"u8.ToArray());
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+
+        var result = await ZipExportPreparer.PrepareAsync(
+            "Lease.zip",
+            [new ZipSong(trackPath, trackPath, "01.flac", ".flac", "One", "Artist", 1)],
+            includeArtist: false,
+            "album",
+            OptionsOf().Value,
+            gate,
+            CancellationToken.None,
+            acquireTimeout: TimeSpan.FromMilliseconds(50));
+
+        var zipResult = Assert.IsType<ZipArchiveStreamResult>(result);
+
+        // Slot must remain held between preparation and streaming.
+        using (var contested = await gate.TryAcquireAsync(TimeSpan.FromMilliseconds(20), CancellationToken.None))
+            Assert.Null(contested);
+
+        // Streaming must reuse the transferred lease (not deadlock/503 trying to acquire a 2nd slot).
+        using var asyncStream = new AsyncOnlyNonSeekableStream();
+        var ctx = CreateHttpContext(asyncStream);
+        await zipResult.ExecuteAsync(ctx);
+        Assert.Equal(StatusCodes.Status200OK, ctx.Response.StatusCode);
+
+        // Slot must be released once streaming completes.
+        using var reacquired = await gate.TryAcquireAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        Assert.NotNull(reacquired);
+    }
+
+    [Fact]
+    public async Task ZipExportPreparer_NoExistingFiles_Returns404_AndReleasesLease()
+    {
+        var missingPath = Path.Combine(_tmpDir.FullName, "missing/01.flac");
+        using var gate = new ZipDownloadConcurrencyGate(maxConcurrency: 1);
+
+        var result = await ZipExportPreparer.PrepareAsync(
+            "Empty.zip",
+            [new ZipSong(missingPath, missingPath, "01.flac", ".flac", "Missing", "Artist", 1)],
+            includeArtist: true,
+            "playlist",
+            OptionsOf().Value,
+            gate,
+            CancellationToken.None,
+            acquireTimeout: TimeSpan.FromMilliseconds(50));
+
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
+
+        using var reacquired = await gate.TryAcquireAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        Assert.NotNull(reacquired);
+    }
+
+    [Fact]
+    public void ZipExportPreparer_OffloadsStatCallsOffCallerThread()
+    {
+        var trackPath = WriteTempFile("offload/01.flac", "audio"u8.ToArray());
+        var callerThreadId = 0;
+        var statThreadId = 0;
+        Exception? failure = null;
+
+        var dedicated = new Thread(() =>
+        {
+            try
+            {
+                callerThreadId = Environment.CurrentManagedThreadId;
+                var result = ZipExportPreparer.PrepareAsync(
+                    "Offload.zip",
+                    [new ZipSong(trackPath, trackPath, "01.flac", ".flac", "One", "Artist", 1)],
+                    includeArtist: false,
+                    "album",
+                    OptionsOf().Value,
+                    gate: null,
+                    CancellationToken.None,
+                    resolveFileInfo: (dest, src) =>
+                    {
+                        statThreadId = Environment.CurrentManagedThreadId;
+                        return SongsEndpoints.ResolveAudioFileInfo(dest, src);
+                    }).GetAwaiter().GetResult();
+                Assert.IsType<ZipArchiveStreamResult>(result);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        dedicated.Start();
+        dedicated.Join();
+
+        Assert.Null(failure);
+        Assert.NotEqual(0, callerThreadId);
+        Assert.NotEqual(0, statThreadId);
+        Assert.NotEqual(callerThreadId, statThreadId);
+    }
 }
