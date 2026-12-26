@@ -1285,7 +1285,7 @@ public class MusicVideoCandidateCacheTests
 
         _settings.AutoDownloadMusicVideos = true;
 
-        // Pass 1: neither is confident yet; both NoClip verdicts are remembered in the shared memo.
+        // Pass 1: neither is confident yet; both verdicts (Unmeasured and NoClip) are remembered in the shared memo.
         Assert.Equal(0, await Prefetch(db).RunAsync(default));
         Assert.Empty(Queued());
 

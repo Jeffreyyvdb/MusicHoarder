@@ -155,7 +155,7 @@ public class AlbumCompletionSweepTests
     }
 
     [Fact]
-    public async Task Sweep_MinOwnedTracksNotMet_IsSkipped()
+    public async Task Sweep_TooFewCanonicalTracks_IsSkipped()
     {
         await using var db = NewContext();
         AddCanonicalAlbum(db, Artist, Album, "One", "Two", "Three");
@@ -330,7 +330,7 @@ public class AlbumCompletionSweepTests
     [InlineData(WishlistItemStatus.SkippedOwned)]
     public async Task Sweep_TerminalItemForTrack_IsNotRequeued(WishlistItemStatus status)
     {
-        // Failed/NotFound are terminal — nothing resets them — so they double as permanent tombstones.
+        // A row of any status stops the sweep creating another row for this album's track.
         await using var db = NewContext();
         var canonical = AddCanonicalAlbum(db, Artist, Album, "One", "Two");
         db.Songs.Add(Song("/a.mp3", Artist, Album, title: "One", track: 1));

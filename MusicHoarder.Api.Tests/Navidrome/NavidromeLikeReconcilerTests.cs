@@ -127,7 +127,7 @@ public class NavidromeLikeReconcilerTests
         Assert.Equal(0, client.StarredCalls + client.SearchCalls);
     }
 
-    // ── Account / server switch & mid-flight connection change (Finding 3) ───
+    // ── Account / server switch & mid-flight connection change ───
 
     [Fact]
     public async Task Switching_navidrome_accounts_does_not_clear_local_likes_and_pushes_them_to_new_account()

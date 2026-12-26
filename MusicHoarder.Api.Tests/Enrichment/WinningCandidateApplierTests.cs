@@ -52,9 +52,7 @@ public class WinningCandidateApplierTests
     [Fact]
     public void TryApply_CarriesEveryCandidateFieldOntoTheSong()
     {
-        // Characterization test: pins the FULL provider-candidate -> song field mapping (the
-        // hand-written ~24-field projection), not just the handful of fields the other tests touch.
-        // A field added to the twin records but forgotten in the projection would break this test.
+        // Pins the provider-candidate -> song field mapping.
         var song = NewSong(artist: "Original Artist", title: "Original Title");
         song.MatchedBy = "MusicBrainzWeb";
         song.MatchConfidence = 0.91;
@@ -85,7 +83,17 @@ public class WinningCandidateApplierTests
             TotalTracks: 12,
             IsCompilation: true,
             ReleaseTypePrimary: "album",
-            ReleaseTypes: "album; compilation");
+            ReleaseTypes: "album; compilation",
+            Genre: "Indie Folk",
+            ReleaseDate: "1999-01-02",
+            OriginalReleaseDate: "1998-03-04",
+            Label: "New Label",
+            CatalogNumber: "CAT-1",
+            Upc: "0123456789012",
+            Composer: "New Composer",
+            Copyright: "1999 New Label",
+            ArtistSort: "Artist, New",
+            AlbumArtistSort: "Album Artist, New");
 
         song.ProviderAttempts.Add(new SongProviderAttempt
         {
@@ -119,6 +127,16 @@ public class WinningCandidateApplierTests
         Assert.Equal("sp-track", song.SpotifyId);
         Assert.Equal("acoust-track", song.AcoustIdTrackId);
         Assert.Equal("USRC12345678", song.Isrc);
+        Assert.Equal("Indie Folk", song.Genre);
+        Assert.Equal("1999-01-02", song.ReleaseDate);
+        Assert.Equal("1998-03-04", song.OriginalReleaseDate);
+        Assert.Equal("New Label", song.Label);
+        Assert.Equal("CAT-1", song.CatalogNumber);
+        Assert.Equal("0123456789012", song.Upc);
+        Assert.Equal("New Composer", song.Composer);
+        Assert.Equal("1999 New Label", song.Copyright);
+        Assert.Equal("Artist, New", song.ArtistSort);
+        Assert.Equal("Album Artist, New", song.AlbumArtistSort);
         Assert.Equal("MusicBrainzWeb", song.MatchedBy);
         Assert.Equal(0.91, song.MatchConfidence);
         // Winning-candidate application always promotes the row to Matched regardless of the

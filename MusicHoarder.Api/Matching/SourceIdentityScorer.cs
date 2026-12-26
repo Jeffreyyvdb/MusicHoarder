@@ -10,8 +10,8 @@ namespace MusicHoarder.Api.Matching;
 /// <b>Embedded tags</b> are treated as the file declaring its own identity: a disagreement emits the
 /// blocking <c>artist_mismatch</c>/<c>title_mismatch</c>/<c>artist_unknown</c> warnings.
 /// <b>Path-derived</b> artist/title are only a guess — a disagreement must not block. Those
-/// candidates are instead corroborated by token-presence against the cleaned filename free-text
-/// (<see cref="SongSearchText.Resolved.RawSearchText"/>) and flagged
+/// candidates are instead corroborated by token-presence against the path free-text
+/// (<see cref="SongSearchText.Resolved.PathQuery"/>) and flagged
 /// <see cref="MatchWarnings.IdentityUnverified"/> (non-blocking) so the
 /// <see cref="Enrichment.ConsensusEvaluator"/> requires a second provider before auto-matching.
 /// </para>

@@ -7,8 +7,8 @@ namespace MusicHoarder.Api.Tests.Auth;
 
 /// <summary>
 /// The demo account is strictly read-only: <see cref="DemoReadOnlyMiddleware"/> denies every unsafe
-/// HTTP method for a demo session (deny-by-default), allowing only safe reads and the two auth POSTs
-/// the demo needs. Owners and anonymous requests pass through untouched.
+/// HTTP method for a demo session (deny-by-default), allowing only safe reads and an allowlist of
+/// sign-in POSTs and share beacons. Owners and anonymous requests pass through untouched.
 /// </summary>
 public class DemoReadOnlyMiddlewareTests
 {

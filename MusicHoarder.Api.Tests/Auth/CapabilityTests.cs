@@ -7,7 +7,7 @@ namespace MusicHoarder.Api.Tests.Auth;
 
 /// <summary>
 /// Pins the capability model: what an account effectively holds, what the endpoint filter does
-/// with it, and the legacy vocabulary the wire still speaks.
+/// with it, and the names the wire uses.
 /// </summary>
 public class CapabilityTests
 {

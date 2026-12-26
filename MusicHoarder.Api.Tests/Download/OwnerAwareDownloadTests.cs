@@ -1469,7 +1469,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
     }
 
-    /// <summary>A tag reader that cannot open anything, as when a download is truncated or unreadable.</summary>
     /// <summary>Runs something else after the scan listed its files and before it saves them.</summary>
     private sealed class HookedScanner(IFileScanner scanner, Func<Task>? whileScanning) : IFileScanner
     {
@@ -1481,6 +1480,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
     }
 
+    /// <summary>A tag reader that cannot open anything, as when a download is truncated or unreadable.</summary>
     private sealed class UnreadableScanner : IFileScanner
     {
         public Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default) =>

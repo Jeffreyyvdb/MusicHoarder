@@ -21,8 +21,8 @@ public sealed record AlbumCoverWriteResult(
 
 /// <summary>
 /// Writes a destination album folder's <c>cover.&lt;ext&gt;</c> from a representative source track,
-/// so Navidrome (pointed at the destination) shows folder-level art. Shared by the library builder
-/// (post-batch pass) and the one-time backfill so the skip/extension/best-effort rules live in one place.
+/// so Navidrome (pointed at the destination) shows folder-level art. Shared by the library builder,
+/// the cover sweep and the cover upload endpoints so the skip/extension/best-effort rules live in one place.
 /// </summary>
 public interface IAlbumCoverWriter
 {

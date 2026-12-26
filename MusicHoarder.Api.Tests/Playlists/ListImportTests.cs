@@ -222,7 +222,7 @@ public sealed class ListImportTests
     }
 
     [Fact]
-    public async Task An_imported_list_does_not_use_up_the_playlist_source_quota_and_cannot_be_added_as_a_source()
+    public async Task An_imported_list_does_not_use_up_the_playlist_source_quota()
     {
         await Imported(Member, TwoPlaylists);
         await using var db = Context(Member);

@@ -13,8 +13,8 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 /// Who may use the routes through which music is asked for. Every route under the request surfaces
 /// is named here with the access it is meant to have, and each is run for an admin, the demo, and a
 /// member with and without <see cref="Capability.DownloadMusic"/>: once against
-/// <see cref="MemberWriteGuardMiddleware"/> alone, once against the route's own filters alone, and
-/// once through both, as production runs them.
+/// <see cref="MemberWriteGuardMiddleware"/> alone and once against the route's own filters alone.
+/// The two run together only in the tests without hosted storage.
 /// </summary>
 public class MusicRequestAccessTests
 {

@@ -746,7 +746,7 @@ public class SharesEndpointsTests
         Assert.DoesNotContain(", s.\"TranscribedSyncedLyrics\"", tracklistSql, StringComparison.Ordinal);
         Assert.DoesNotContain(", s.\"TranscribedPlainLyrics\"", tracklistSql, StringComparison.Ordinal);
 
-        // 2. Stream point lookup projects only DestinationPath and SourcePath and filters by s.Id.
+        // 2. Stream point lookup projects only paths, extension and bitrate, and filters by s.Id.
         var streamSql = SharesEndpoints.ProjectStreamPaths(albumQuery.Where(s => s.Id == 42)).ToQueryString();
         Assert.Contains("\"DestinationPath\"", streamSql, StringComparison.Ordinal);
         Assert.Contains("\"SourcePath\"", streamSql, StringComparison.Ordinal);

@@ -36,7 +36,7 @@ public class DirectoryFilesIndexPostgresTests
         });
         var ownerAccessor = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
 
-        // 1. Top-level folder with 5 direct files + 2,500 nested subfolder songs:
+        // 1. Top-level folder with 5 direct files + 250 nested subfolder songs:
         //    SQL must use the text_pattern_ops index and return ONLY the 5 direct rows.
         {
             var interceptor = new SqlCaptureInterceptor();

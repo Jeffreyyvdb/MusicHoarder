@@ -147,8 +147,7 @@ public class SyncIngestServiceTests : IDisposable
     [Fact]
     public async Task Ingest_ReTaggedFile_WhoseBytesAnotherCopyAlreadyHolds_SkipsInsteadOfReplacing()
     {
-        // The upload-side twin: the oscillating pusher must not rewrite the row's source either, so
-        // the source file, its path and the build state all survive the flip untouched.
+        // Re-tagging the same audio changes the file size, so size alone must not trigger a replace.
         await using var db = NewContext();
         var pathA = Path.Combine(syncedDir, "Marvin Gaye", "track [aaaa].opus");
         Directory.CreateDirectory(Path.GetDirectoryName(pathA)!);
@@ -552,8 +551,6 @@ public class SyncIngestServiceTests : IDisposable
         }
     }
 
-    // ── Helpers ─────────────────────────────────────────────────────────────
-
     [Fact]
     public async Task ApplyLike_MatchesByFingerprint_SetsLikedAtUtc()
     {
@@ -625,6 +622,8 @@ public class SyncIngestServiceTests : IDisposable
 
         Assert.Equal(SongAcquisitionIntent.AlbumFill, (await db.Songs.SingleAsync()).AcquisitionIntent);
     }
+
+    // ── Helpers ─────────────────────────────────────────────────────────────
 
     private static SongMetadata Song(
         int id, string path, string extension = ".mp3", int? bitrate = 320, string? fingerprint = null,

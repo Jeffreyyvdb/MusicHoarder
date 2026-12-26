@@ -7,8 +7,15 @@ namespace MusicHoarder.Api.Tests.Invariants;
 
 /// <summary>
 /// Explicit-state model check of <see cref="SongMetadata"/>'s status fields. Breadth-first from a
-/// freshly indexed row over every public lifecycle mutator (plus the two direct writes production
-/// makes: linking an asset and adding a provider attempt), deduplicating on an abstraction of the
+/// freshly indexed row over the listed mutators (plus the two direct writes production
+/// makes: linking an asset and adding a provider attempt). Left out: MarkFingerprintFailed,
+/// ClearFingerprintFailure, SetLiked, MarkLikeSynced, RecordEnrichmentAttempt, CaptureOriginalMetadata,
+/// RestoreOriginalMetadata, ApplyCanonicalCorrection, ApplyIdentityCorrection, YieldDestinationPath,
+/// ResetLibraryBuildAfterReview, RequeueForLyricsRetag, ClearSourceRelease, SetOfficialLyricsText,
+/// RecordLyricsAttempt, TryApplyLyricsUpgrade, ResetLyrics, MarkTranscriptionFailed, ResetLyricsSyncCheck,
+/// ApplyLyricsSyncVerdict, RevertLyricsSyncOffset, RecordLyricsSyncProbeAttempt,
+/// ApplyLyricsTranslationResult, MarkLyricsTranslationFailed, ResetLyricsTranslation and
+/// RefreshNormalizedAlbumKeys. Deduplicating on an abstraction of the
 /// status-bearing fields, until no new abstract state appears. Every reachable state is checked
 /// against the predicates consumers read, and every transition against the lifecycle rules.
 /// </summary>

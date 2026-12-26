@@ -4,7 +4,7 @@ namespace MusicHoarder.Api.Tests.Audio;
 
 public class ChromaprintComparerTests
 {
-    // Real fpcalc 1.6.0 fixtures (see plan): a 13s source encoded two ways plus a different source.
+    // Real fpcalc 1.6.0 fixtures: a 13s source encoded two ways plus a different source.
     // A_128 and A_flac are the SAME recording (mp3 128 vs flac); B_flac is a different recording.
     private const string A_128 =
         "AQAAU4ulRFHUIH70Qs0zJcHXIXyG7UefZUvxjxiVTuHw8Af1K8aj4JZ0vAo-LkeY0lqQ7BlzfFmOJo3RjjxKZiEafcafQueEH4-oG88U4dlh4Uek6IGuG5aSM0V1F7nw4LsQn1AUJWoaVLrxMwgPJruY4RXGJRKc7PiRz1DFI86JE3sOPpaCOVF05NCP_ME6pQmaKbGigmGOHD_eR8EthNKio0m0NcKe43hcPLMqjEzQ6-Af_AiS4z-e4_iOP0d_HCCIMsgIYgBQQHgiDBMCGEaMQlQoIQhDDENiCEDVGWkcsIJZELAiZBgBhARSUFUZA1QZgBmQggiGGROGCQ4QUcACEQ";
