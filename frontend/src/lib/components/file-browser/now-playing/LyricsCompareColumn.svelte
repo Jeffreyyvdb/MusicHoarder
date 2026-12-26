@@ -56,11 +56,7 @@
       </Button>
     {/if}
   </div>
-  {#if source === 'lrclib'}
+  {#key source === 'lrclib' ? source : ai.transcription?.at}
     <LyricsPanel variant="panel" {songId} {doc} {currentTimeMs} onSeek={seek} {lrclibUrl} />
-  {:else}
-    {#key ai.transcription?.at}
-      <LyricsPanel variant="panel" {songId} {doc} {currentTimeMs} onSeek={seek} />
-    {/key}
-  {/if}
+  {/key}
 </div>

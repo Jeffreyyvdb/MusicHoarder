@@ -270,6 +270,16 @@
 
   // ── local password (admin + member; demo stays read-only) ──────────────────────
   const MIN_PASSWORD_LENGTH = 12;
+  const PASSWORD_ERRORS: Record<string, string> = {
+    current_password_required: 'Enter your current password.',
+    invalid_current_password: 'Current password is incorrect.',
+    too_many_attempts: 'Too many failed attempts. Wait a few minutes and try again.',
+    password_too_short: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+    password_too_long: 'Password is too long.',
+    no_fallback_signin_method:
+      'Add a passkey or configure email delivery before removing your password so you cannot be locked out.',
+    demo_read_only: 'The demo account cannot change password settings.'
+  };
   let isEditingPassword = $state(false);
   let currentPassword = $state('');
   let newPassword = $state('');
@@ -365,15 +375,8 @@
         await handoff.moveAfterTick([() => passwordActionRowRef, () => passwordSectionHeader()]);
         return;
       }
-      const messages: Record<string, string> = {
-        current_password_required: 'Enter your current password.',
-        invalid_current_password: 'Current password is incorrect.',
-        too_many_attempts: 'Too many failed attempts. Wait a few minutes and try again.',
-        password_too_short: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
-        password_too_long: 'Password is too long.',
-        demo_read_only: 'The demo account cannot change password settings.'
-      };
-      passwordError = messages[result.code] ?? 'Could not update your password. Please try again.';
+      passwordError =
+        PASSWORD_ERRORS[result.code] ?? 'Could not update your password. Please try again.';
     } catch {
       passwordError = "Couldn't reach the server. Check your connection and try again.";
     } finally {
@@ -397,16 +400,8 @@
         await handoff.moveAfterTick([() => passwordActionRowRef, () => passwordSectionHeader()]);
         return;
       }
-      const messages: Record<string, string> = {
-        current_password_required: 'Enter your current password.',
-        invalid_current_password: 'Current password is incorrect.',
-        too_many_attempts: 'Too many failed attempts. Wait a few minutes and try again.',
-        no_fallback_signin_method:
-          'Add a passkey or configure email delivery before removing your password so you cannot be locked out.',
-        demo_read_only: 'The demo account cannot change password settings.'
-      };
       removePasswordError =
-        messages[result.code] ?? 'Could not remove your password. Please try again.';
+        PASSWORD_ERRORS[result.code] ?? 'Could not remove your password. Please try again.';
     } catch {
       removePasswordError = "Couldn't reach the server. Check your connection and try again.";
     } finally {

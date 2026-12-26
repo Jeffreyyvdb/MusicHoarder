@@ -69,10 +69,6 @@ export function toggleImportExclusion(
   return next;
 }
 
-export function clearImportExclusions(): Set<number> {
-  return new Set();
-}
-
 export function excludeAllImportTracks(
   matched: readonly Pick<PlaylistImportMatchedTrack, 'sourceIndex'>[]
 ): Set<number> {
@@ -147,7 +143,7 @@ export function createPlaylistImportPreviewController(deps: PlaylistImportPrevie
       deps.setRequest(requestsByDefault(picked));
       deps.setPreview(read);
       deps.setPlaylistName(read.suggestedName ?? '');
-      deps.setExcluded(clearImportExclusions());
+      deps.setExcluded(new Set());
       deps.announce(
         playlistImportPreviewAnnouncement(
           read.matchedCount,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FOCUSABLE_SELECTOR } from '#lib/actions/modal-contain.ts';
   import { holdAppHidden, holdAppInert } from '#lib/actions/inert-app.ts';
   import { tick, untrack } from 'svelte';
   import { Dialog as DialogPrimitive } from 'bits-ui';
@@ -174,20 +175,16 @@
     event.preventDefault();
     const dialog = contentEl;
     if (!dialog) return;
-    if (!focusFirst(dialog.querySelectorAll<HTMLElement>(FOCUSABLE))) {
+    if (!focusFirst(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
       dialog.focus({ preventScroll: true });
     }
     focusedIn = true;
   }
 
-  const FOCUSABLE = ['button', '[href]', 'input', 'select', 'textarea', '[tabindex]']
-    .map((tag) => `${tag}:not([disabled]):not([tabindex="-1"])`)
-    .join(', ');
-
   /** Focuses the first that takes it: one hidden by CSS for another layout does not. */
   function focusFirst(candidates: Iterable<HTMLElement>): boolean {
     for (const el of candidates) {
-      if (!el.matches(FOCUSABLE) || el.closest('[aria-hidden="true"]')) continue;
+      if (!el.matches(FOCUSABLE_SELECTOR) || el.closest('[aria-hidden="true"]')) continue;
       el.focus({ preventScroll: true });
       if (document.activeElement === el) return true;
     }
@@ -303,10 +300,6 @@
   function retryDetailAlbums() {
     void songsStore.reloadDetailAlbums();
     if (songsStore.error) void songsStore.loadSongs();
-  }
-
-  function onResetEnrichment() {
-    void songsStore.loadSongs();
   }
 
   // "Now playing" when the overlay shows the loaded song; "Song details" for a browsed one — the
@@ -509,7 +502,7 @@
             playFromList={songDetail.target?.play}
             {video}
             onClose={() => songDetail.close()}
-            {onResetEnrichment}
+            onResetEnrichment={() => void songsStore.loadSongs()}
             timelineHref={`/track/${r.song.id}`}
             onAddToPlaylist={addToPlaylist}
             onReport={reportSong}

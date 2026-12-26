@@ -247,7 +247,7 @@ export type LibraryFeed = {
 const baseLastPlayedAtUtc: (song: ApiSong) => string | null | undefined = (song) =>
   song.lastPlayedAtUtc;
 
-function parseUtcMs(value: string | null | undefined): number {
+export function parseUtcMs(value: string | null | undefined): number {
   if (!value) return 0;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : 0;

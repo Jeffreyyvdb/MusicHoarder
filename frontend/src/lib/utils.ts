@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
+import { prefersReducedMotion } from '#lib/motion-prefs.ts';
 
 /**
  * The custom type scales (`--text-nav*` and the iOS text styles in app.css) have to be
@@ -70,8 +71,7 @@ export function shuffle<T>(arr: readonly T[]): T[] {
  */
 export function scrollStripToActive(
   scroller: HTMLElement | null,
-  active: HTMLElement | null | undefined,
-  behavior: ScrollBehavior = 'smooth'
+  active: HTMLElement | null | undefined
 ): void {
   if (!scroller || !active) return;
   if (scroller.scrollWidth <= scroller.clientWidth + 1) return;
@@ -79,10 +79,10 @@ export function scrollStripToActive(
   const view = scroller.getBoundingClientRect();
   const delta = box.left - view.left - (view.width - box.width) / 2;
   if (Math.abs(delta) < 1) return;
-  const reduced =
-    typeof window !== 'undefined' &&
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-  scroller.scrollTo({ left: scroller.scrollLeft + delta, behavior: reduced ? 'auto' : behavior });
+  scroller.scrollTo({
+    left: scroller.scrollLeft + delta,
+    behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+  });
 }
 
 /**

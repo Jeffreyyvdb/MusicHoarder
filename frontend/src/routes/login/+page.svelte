@@ -40,13 +40,16 @@
 
   let { data }: { data: PageData } = $props();
 
+  const UNREACHABLE = {
+    ok: false,
+    message: "Couldn't reach the server. Check your connection and try again."
+  } as const;
+
   // After sign-in, land on the app home — shared with the magic-link callback and the
   // landing-page CTAs so every door opens onto the same screen.
-  const landingRoute = () => APP_HOME;
-
   // Hard navigation, not `goto`: the (app) group's stores are module singletons, and in
   // ?switch mode a soft nav would carry the previous account's data into the new session.
-  const enterApp = () => location.assign(landingRoute());
+  const enterApp = () => location.assign(APP_HOME);
 
   // The magic-link callback bounces a dead link back here with a code. Codes, not free text: the
   // page must not render whatever a crafted ?error= says.
@@ -83,7 +86,7 @@
   let resultAlertEl = $state<HTMLParagraphElement | null>(null);
   let result = $state<
     | null
-    | { ok: true; sent: true; magicLinkUrl?: string | null; magicLinkInLogs?: boolean }
+    | { ok: true; magicLinkUrl?: string | null; magicLinkInLogs?: boolean }
     | { ok: false; message: string }
   >(
     callbackError
@@ -278,10 +281,7 @@
         message: messages[r.code] ?? 'Could not create the admin account. Please try again.'
       };
     } catch {
-      result = {
-        ok: false,
-        message: "Couldn't reach the server. Check your connection and try again."
-      };
+      result = UNREACHABLE;
     } finally {
       isCreatingAdmin = false;
     }
@@ -323,10 +323,7 @@
         };
       }
     } catch {
-      result = {
-        ok: false,
-        message: "Couldn't reach the server. Check your connection and try again."
-      };
+      result = UNREACHABLE;
     } finally {
       isSubmittingPassword = false;
     }
@@ -350,7 +347,6 @@
         if (fromApp) noteAppSignInRequested();
         result = {
           ok: true,
-          sent: true,
           magicLinkUrl: r.magicLinkUrl,
           magicLinkInLogs: r.magicLinkInLogs
         };
@@ -364,10 +360,7 @@
       }
     } catch {
       // requestMagicLink only throws when the server never answered.
-      result = {
-        ok: false,
-        message: "Couldn't reach the server. Check your connection and try again."
-      };
+      result = UNREACHABLE;
     } finally {
       isSending = false;
     }
@@ -430,7 +423,7 @@
       // an unparsable referrer: treat as none
     }
     if (fromThisApp && history.length > 1) history.back();
-    else location.assign(landingRoute());
+    else location.assign(APP_HOME);
   }
 
   // iOS sign-in proportions: 50pt filled fields and capsule buttons with headline labels on a

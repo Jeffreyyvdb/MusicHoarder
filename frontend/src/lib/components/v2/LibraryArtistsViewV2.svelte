@@ -220,8 +220,8 @@
     {#if showArtistShelves}
       <ArtistShelvesV2 bind:inView={artistShelvesInView} />
     {/if}
-    {#if !shelvesPending}
-      <div class="pb-4 md:px-7 md:py-5">
+    <div class="pb-4 md:px-7 md:py-5">
+      {#if !shelvesPending}
         <LibraryArtistsGridV2
           groups={filteredArtists}
           hrefFor={artistHref}
@@ -230,13 +230,11 @@
           indexSuppressed={showArtistShelves && artistShelvesInView}
           empty={artistsEmpty}
         />
-      </div>
-    {:else}
-      <div class="pb-4 md:px-7 md:py-5">
+      {:else}
         <SkeletonRegion label="Loading artists…">
           <LibraryArtistsSkeletonV2 {compact} />
         </SkeletonRegion>
-      </div>
-    {/if}
+      {/if}
+    </div>
   </ScrollArea>
 {/if}

@@ -1,13 +1,9 @@
 import { prosePages } from './prose-pages';
-import { renderProseMarkdown } from './render-markdown';
+import { absoluteUrl, renderProseMarkdown } from './render-markdown';
 
 export const DEFAULT_SITE_URL = 'https://musichoarder.app';
 
 const REPO_URL = 'https://github.com/Jeffreyyvdb/MusicHoarder';
-
-function abs(siteUrl: string, path: string): string {
-  return `${siteUrl.replace(/\/$/, '')}${path}`;
-}
 
 /**
  * Markdown twin of the landing page. The landing page is a designed, component-built surface with
@@ -52,14 +48,14 @@ library.
 
 ## Links
 
-- [Site map](${abs(siteUrl, '/sitemap.xml')}): every public URL.
-- [Agent guide](${abs(siteUrl, '/llms.txt')}): when to use MusicHoarder and how to call it.
-- [About](${abs(siteUrl, '/about')}): what the project is and who maintains it.
-- [Contact](${abs(siteUrl, '/contact')}): issues, security reports, contributions.
-- [Privacy](${abs(siteUrl, '/privacy')}): what this site and a self-hosted instance process.
-- [Terms](${abs(siteUrl, '/terms')}): draft terms for an invited account on musichoarder.app.
-- [Delete account](${abs(siteUrl, '/delete-account')}): how to ask for a musichoarder.app account or its data to be deleted.
-- [Pricing](${abs(siteUrl, '/pricing.md')}): machine-readable pricing (it is free).
+- [Site map](${absoluteUrl('/sitemap.xml', siteUrl)}): every public URL.
+- [Agent guide](${absoluteUrl('/llms.txt', siteUrl)}): when to use MusicHoarder and how to call it.
+- [About](${absoluteUrl('/about', siteUrl)}): what the project is and who maintains it.
+- [Contact](${absoluteUrl('/contact', siteUrl)}): issues, security reports, contributions.
+- [Privacy](${absoluteUrl('/privacy', siteUrl)}): what this site and a self-hosted instance process.
+- [Terms](${absoluteUrl('/terms', siteUrl)}): draft terms for an invited account on musichoarder.app.
+- [Delete account](${absoluteUrl('/delete-account', siteUrl)}): how to ask for a musichoarder.app account or its data to be deleted.
+- [Pricing](${absoluteUrl('/pricing.md', siteUrl)}): machine-readable pricing (it is free).
 - [Source code](${REPO_URL}): issues, releases, self-hosting quickstart.
 `;
 }
@@ -76,15 +72,15 @@ export function notFoundMarkdown(siteUrl: string, pathname: string): string {
 
 ## Where to look instead
 
-- [Home](${abs(siteUrl, '/')}): what MusicHoarder is and how the pipeline works.
-- [Site map](${abs(siteUrl, '/sitemap.xml')}): every public URL, with last-modified dates.
-- [Agent guide](${abs(siteUrl, '/llms.txt')}): when to use MusicHoarder, and how an agent should call it.
-- [About](${abs(siteUrl, '/about')}) · [Contact](${abs(siteUrl, '/contact')}) · [Privacy](${abs(siteUrl, '/privacy')}) · [Terms](${abs(siteUrl, '/terms')}) · [Delete account](${abs(siteUrl, '/delete-account')}).
-- [Pricing](${abs(siteUrl, '/pricing.md')}): machine-readable pricing.
+- [Home](${absoluteUrl('/', siteUrl)}): what MusicHoarder is and how the pipeline works.
+- [Site map](${absoluteUrl('/sitemap.xml', siteUrl)}): every public URL, with last-modified dates.
+- [Agent guide](${absoluteUrl('/llms.txt', siteUrl)}): when to use MusicHoarder, and how an agent should call it.
+- [About](${absoluteUrl('/about', siteUrl)}) · [Contact](${absoluteUrl('/contact', siteUrl)}) · [Privacy](${absoluteUrl('/privacy', siteUrl)}) · [Terms](${absoluteUrl('/terms', siteUrl)}) · [Delete account](${absoluteUrl('/delete-account', siteUrl)}).
+- [Pricing](${absoluteUrl('/pricing.md', siteUrl)}): machine-readable pricing.
 - [Source code and documentation](${REPO_URL}#readme): the README is the self-hosting manual.
 
 Application pages (\`/library\`, \`/inbox\`, \`/wishlist\`, …) exist but require a signed-in session;
-they redirect to [/login](${abs(siteUrl, '/login')}) when you are anonymous, and they are not part of
+they redirect to [/login](${absoluteUrl('/login', siteUrl)}) when you are anonymous, and they are not part of
 the public documentation surface.
 
 Every canonical page above also serves \`text/markdown\` via content negotiation: send

@@ -274,10 +274,6 @@
     }
   }
 
-  function handleFocusIn() {
-    cancelScheduledClose();
-  }
-
   function handleFocusOut(e: FocusEvent) {
     const next = e.relatedTarget as Node | null;
     if (next && e.currentTarget instanceof HTMLElement && e.currentTarget.contains(next)) {
@@ -378,7 +374,7 @@
     </Button>
   </div>
 {:else}
-  <div class="relative w-full" onfocusin={handleFocusIn} onfocusout={handleFocusOut}>
+  <div class="relative w-full" onfocusin={cancelScheduledClose} onfocusout={handleFocusOut}>
     <Command.Root
       label={scope === 'album' ? 'Search your library albums' : 'Search your library artists'}
       shouldFilter={false}

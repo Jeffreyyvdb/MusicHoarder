@@ -35,14 +35,14 @@ vi.mock('#lib/analytics/tracking-choice.svelte.ts', () => ({
 }));
 
 import PreferencesSection from '#lib/components/settings/PreferencesSection.svelte';
-import { createSettingsState } from '#lib/components/settings/settings-state.svelte.ts';
+import { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
 
 function renderPreferences(opts: {
   admin?: boolean;
   pushStatus: PushState | null;
   appAlertCategories: AppAlertCategory[] | null;
 }) {
-  const settingsState = createSettingsState();
+  const settingsState = new SettingsState();
   settingsState.account.pushLoadedForUserId = 'user-1';
   settingsState.account.pushStatus = opts.pushStatus;
   settingsState.account.pushAppAlertCategories = opts.appAlertCategories;

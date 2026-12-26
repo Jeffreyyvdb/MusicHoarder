@@ -250,24 +250,16 @@
   // so it asks first. The outdated-only pass (a smaller, deliberate choice in More) does not.
   let confirmGradeAll = $state(false);
 
-  async function onGradeAll() {
-    const result = await gradingRun.start('all');
+  async function onGrade(mode: 'all' | 'outdated') {
+    const outdated = mode === 'outdated';
+    const result = await gradingRun.start(mode);
     if (result.status === 'started') {
-      toast.success(`Queued ${result.enqueued.toLocaleString()} songs for grading`);
-    } else if (result.status === 'empty') {
-      toast.success('Everything is up to date', { description: 'No songs needed grading.' });
-    } else if (result.status === 'error') {
-      toast.error(result.error instanceof Error ? result.error.message : 'Failed to start grading');
-    }
-  }
-
-  async function onGradeOutdated() {
-    const result = await gradingRun.start('outdated');
-    if (result.status === 'started') {
-      toast.success(`Queued ${result.enqueued.toLocaleString()} outdated songs for re-grading`);
+      toast.success(
+        `Queued ${result.enqueued.toLocaleString()} ${outdated ? 'outdated songs for re-grading' : 'songs for grading'}`
+      );
     } else if (result.status === 'empty') {
       toast.success('Everything is up to date', {
-        description: 'No outdated songs needed re-grading.'
+        description: outdated ? 'No outdated songs needed re-grading.' : 'No songs needed grading.'
       });
     } else if (result.status === 'error') {
       toast.error(result.error instanceof Error ? result.error.message : 'Failed to start grading');
@@ -309,7 +301,10 @@
     {#snippet more(DropdownMenu)}
       {#if admin && overview && overview.outdatedCount > 0}
         <!-- Grades made with an older prompt or model: re-grade just those. -->
-        <DropdownMenu.Item onSelect={onGradeOutdated} disabled={!gradingRun.canTrigger}>
+        <DropdownMenu.Item
+          onSelect={() => void onGrade('outdated')}
+          disabled={!gradingRun.canTrigger}
+        >
           <History />
           Re-grade {overview.outdatedCount.toLocaleString()} outdated
         </DropdownMenu.Item>
@@ -589,7 +584,7 @@
         <AlertDialog.Action
           onclick={() => {
             confirmGradeAll = false;
-            void onGradeAll();
+            void onGrade('all');
           }}
         >
           Re-grade

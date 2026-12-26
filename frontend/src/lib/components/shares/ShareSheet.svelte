@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FOCUSABLE_SELECTOR } from '#lib/actions/modal-contain.ts';
   import { page } from '$app/state';
   import { Link2, Send, UsersRound } from '@lucide/svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
@@ -86,10 +87,6 @@
   let friendsOpen = $state(false);
   let suppressCloseAutoFocus = false;
 
-  const FOCUSABLE = ['button', '[href]', 'input', 'select', 'textarea', '[tabindex]']
-    .map((tag) => `${tag}:not([disabled]):not([tabindex="-1"])`)
-    .join(', ');
-
   function restoreFocus(opener: HTMLElement | null, isNested: boolean): boolean {
     if (opener?.isConnected) {
       opener.focus({ preventScroll: true });
@@ -103,7 +100,7 @@
           moreBtn.focus({ preventScroll: true });
           return true;
         }
-        const first = npDialog.querySelector<HTMLElement>(FOCUSABLE);
+        const first = npDialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
         if (first) {
           first.focus({ preventScroll: true });
           return true;
