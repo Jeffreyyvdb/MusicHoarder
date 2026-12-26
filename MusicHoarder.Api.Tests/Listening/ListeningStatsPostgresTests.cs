@@ -95,6 +95,28 @@ public sealed class ListeningStatsPostgresTests
             $"Expected bounded rows read (< 1,000) for 5,500 raw events, but read {counter.TotalRowsRead} rows.");
     }
 
+    [PostgresFact]
+    public async Task GetStats_executes_at_most_two_sql_statements_when_plays_and_skips_exist()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = ListeningStatsRollupTests.FixedNow;
+        await SeedAsync(database, now, plays: 5_000, skips: 500, songs: 40, days: 60);
+
+        var counter = new RowCountingInterceptor();
+        await using var db = database.NewContextFor(Admin, counter);
+
+        var stats = Assert.IsType<Ok<ListeningStats>>(
+            await ListeningEndpoints.GetStatsAt(db, now, CancellationToken.None, "all", 120)).Value!;
+
+        Assert.Equal(5_000, stats.Totals.Streams);
+        Assert.Equal(500, stats.Skips.Total);
+        Assert.InRange(counter.CommandCount, 1, 2);
+        Assert.True(counter.TotalRowsRead > 0, "the reader hook never fired");
+        Assert.True(
+            counter.TotalRowsRead < 1_000,
+            $"Expected bounded rows read (< 1,000) for 5,500 raw events, but read {counter.TotalRowsRead} rows.");
+    }
+
     /// <summary>Plays and skips spread over the songs, the days and four hours of the evening.</summary>
     private static async Task SeedAsync(PostgresTestDatabase database, DateTime now, int plays, int skips, int songs, int days)
     {
@@ -144,8 +166,17 @@ public sealed class ListeningStatsPostgresTests
 
     private sealed class RowCountingInterceptor : DbCommandInterceptor
     {
+        public int CommandCount => _commandCount;
         public long TotalRowsRead => _totalRowsRead;
+        private int _commandCount;
         private long _totalRowsRead;
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _commandCount);
+            return ValueTask.FromResult(result);
+        }
 
         public override ValueTask<InterceptionResult> DataReaderClosingAsync(
             DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
