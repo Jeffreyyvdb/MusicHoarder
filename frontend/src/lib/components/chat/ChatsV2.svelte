@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Bell, BellOff, Loader2, MessageCircle, SquarePen, UserRound } from '@lucide/svelte';
@@ -22,7 +22,6 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import {
-    listAccounts,
     fetchChatPeople,
     sendTestPush,
     startChatConversation,
@@ -30,6 +29,7 @@
   } from '#lib/api-client.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { accountActions } from '#lib/auth/account-actions.svelte.ts';
+  import { accountDisplayName, deviceAccounts } from '#lib/auth/device-accounts.svelte.ts';
   import { isDemo } from '#lib/auth/capabilities.ts';
   import { conversationTitle, listTimeLabel, messagePreview } from '#lib/chat/chat-text.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -76,13 +76,15 @@
     const wanted = forAccount;
     otherAccount = null;
     if (!wanted || !user || wanted === user.id) return;
-    // eslint-disable-next-line local/no-silent-fetch-catch -- best-effort lookup for optional account-switch banner
-    void listAccounts()
-      .then((accounts) => {
-        const match = accounts.find((a) => a.userId === wanted && !a.isActive);
-        if (match) otherAccount = { userId: match.userId, name: match.displayName || match.email };
-      })
-      .catch(() => {});
+    let cancelled = false;
+    void untrack(() => deviceAccounts.ensureLoaded()).then((accounts) => {
+      if (cancelled || !accounts) return;
+      const match = accounts.find((a) => a.userId === wanted && !a.isActive);
+      if (match) otherAccount = { userId: match.userId, name: accountDisplayName(match) };
+    });
+    return () => {
+      cancelled = true;
+    };
   });
 
   // ── Notifications (More menu) ──────────────────────────────────────────────────────────────

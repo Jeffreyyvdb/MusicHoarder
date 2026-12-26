@@ -111,6 +111,17 @@ public class MediaLibraryBrowseCallbackTest {
     }
 
     @Test
+    public void aCarItemIsProtectedFromEvictionByItsStreamUrlNotItsBrowseId() {
+        String url = "https://music.example/songs/7/stream";
+        Track track = new Track(url, "Title", "Artist", "Album", null, 7L, null, 1.0f);
+        MediaItem car = new MediaItem.Builder().setMediaId("track:download:x:7").setUri("file:///song").setTag(track).build();
+        MediaItem page = new MediaItem.Builder().setMediaId(url).setUri(url).build();
+
+        assertEquals(url, AudioEngine.downloadUrl(car));
+        assertEquals(url, AudioEngine.downloadUrl(page));
+    }
+
+    @Test
     public void rootAndFourBrowseTabs() throws Exception {
         CarLibraryRepository repo = new CarLibraryRepository(
             new OkHttpClient(),

@@ -212,7 +212,9 @@ function buildConfig(off) {
           'local/no-silent-fetch-catch': 'error',
           'local/no-dynamic-aria-label-with-pressed': 'error',
           'local/no-px-font-size': 'error',
-          'local/no-px-line-height': 'error'
+          'local/no-px-line-height': 'error',
+          'local/no-text-destructive': 'error',
+          'local/no-dim-text-on-fill': 'error'
         }
       },
       {

@@ -21,7 +21,7 @@ import androidx.media3.session.MediaSession;
 public class PlaybackService extends MediaLibraryService {
 
     @Nullable
-    private static AudioEngine engine;
+    private static volatile AudioEngine engine;
 
     @Nullable
     private MediaLibrarySession session;
@@ -29,7 +29,7 @@ public class PlaybackService extends MediaLibraryService {
     @Nullable
     private MediaLibraryBrowseCallback browseCallback;
 
-    /** The running service's engine, or null while the service is down. Main thread only. */
+    /** The running service's engine, or null while the service is down. */
     @Nullable
     static AudioEngine engine() {
         return engine;

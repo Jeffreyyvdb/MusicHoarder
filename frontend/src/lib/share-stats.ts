@@ -7,11 +7,14 @@ import type { ShareDailyPoint, ShareStatsRow } from '#lib/api-client.ts';
  * components so the rules are unit-tested rather than eyeballed.
  */
 
-export type ShareListView = 'active' | 'revoked';
+export type ShareListView = 'active' | 'expired' | 'revoked';
 
-/** `/shares?view=revoked` lists the revoked links; anything else, the live ones. */
+/** `/shares?view=expired` lists expired links, `?view=revoked` lists revoked links, anything else lists live ones. */
 export function shareListView(url: ReadonlyURL): ShareListView {
-  return url.searchParams.get('view') === 'revoked' ? 'revoked' : 'active';
+  const view = url.searchParams.get('view');
+  if (view === 'revoked') return 'revoked';
+  if (view === 'expired') return 'expired';
+  return 'active';
 }
 
 /** The pushed link's id (`/shares?link=12`), or null for the list. */
@@ -24,7 +27,9 @@ export function shareDetailId(url: ReadonlyURL): number | null {
 
 /** The list href a view lives at — Back from a link returns to the list it was opened from. */
 export function shareListHref(view: ShareListView): string {
-  return view === 'revoked' ? '/shares?view=revoked' : '/shares';
+  if (view === 'revoked') return '/shares?view=revoked';
+  if (view === 'expired') return '/shares?view=expired';
+  return '/shares';
 }
 
 export function isRevoked(row: Pick<ShareStatsRow, 'revokedAtUtc'>): boolean {

@@ -30,5 +30,13 @@ public sealed class ZipDownloadConcurrencyGate : IDisposable
         return new SemaphoreRelease(_semaphore);
     }
 
+    internal bool HasAvailableSlot()
+    {
+        if (!_semaphore.Wait(0))
+            return false;
+        _semaphore.Release();
+        return true;
+    }
+
     public void Dispose() => _semaphore.Dispose();
 }
