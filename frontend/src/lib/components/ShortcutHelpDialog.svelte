@@ -121,7 +121,7 @@
                         'bg-muted text-foreground border-border inline-flex min-w-6 items-center justify-center rounded border px-1.5 py-0.5 font-mono text-xs font-medium',
                         (item.singleKey || key.singleKey) &&
                           !shortcutPrefs.enabled &&
-                          'text-muted-foreground-dim line-through'
+                          'text-muted-foreground line-through'
                       )}
                     >
                       {key.text}

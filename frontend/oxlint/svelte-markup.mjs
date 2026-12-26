@@ -1,5 +1,6 @@
 // local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
-// local/no-tailwind-v3-utilities, local/no-substring-search,
+// local/no-text-destructive, local/no-dim-text-on-fill, local/no-tailwind-v3-utilities,
+// local/no-substring-search,
 // local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
@@ -16,10 +17,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from 'svelte/compiler';
 import {
+  analyzeDimAndFillExpr,
+  dimTextOnFillMessage,
   dynamicAriaLabelWithPressedMessage,
   hasPxFontSize,
   hasPxLineHeight,
   hasTailwindV3Utility,
+  hasTextDestructive,
   hasTokenOpacity,
   isSidewaysWithoutY,
   OPACITY_EXEMPT_FILE,
@@ -29,7 +33,8 @@ import {
   sidewaysMessage,
   substringSearchMessage,
   TAILWIND_V3_EXEMPT_PREFIX,
-  tailwindV3Message
+  tailwindV3Message,
+  textDestructiveMessage
 } from './local.mjs';
 
 /**
@@ -1383,6 +1388,22 @@ function collectDynamicAriaLabelWithPressed(node, found, suppressed = false) {
   return found;
 }
 
+function collectDimTextOnFill(fragment, scriptConstants) {
+  const found = [];
+  walk(fragment, (node) => {
+    if (ELEMENT_NODE_TYPES.has(node.type)) {
+      for (const attr of node.attributes ?? []) {
+        if (attr.type === 'Attribute' && /class$/i.test(attr.name)) {
+          if (analyzeDimAndFillExpr(attr.value, scriptConstants).conflict) {
+            found.push([node.start, `local(no-dim-text-on-fill): ${dimTextOnFillMessage}`]);
+          }
+        }
+      }
+    }
+  });
+  return found;
+}
+
 function lineColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -1472,6 +1493,12 @@ const MARKUP_RULES = [
     (source) => /\btabindex\s*=/i.test(source),
     ({ fragment }) => collectPositiveTabindices(fragment)
   ],
+  [
+    (source) =>
+      /text-muted-foreground-dim/.test(source) &&
+      /bg-(?:muted|secondary|accent|input)/.test(source),
+    (ast) => collectDimTextOnFill(ast.fragment, collectScriptClassConstants(ast))
+  ],
   [(source) => /LowerCase/.test(source), ({ fragment }) => collectSearches(fragment)]
 ];
 
@@ -1499,6 +1526,12 @@ const CLASS_STRING_RULES = [
     (source) => /(?:leading-|\/)\[[^\]]*px/.test(source),
     hasPxLineHeight,
     `local(no-px-line-height): ${pxLineHeightMessage}`,
+    true
+  ],
+  [
+    (source) => /text-destructive(?![\w-])/.test(source),
+    hasTextDestructive,
+    `local(no-text-destructive): ${textDestructiveMessage}`,
     true
   ],
   [

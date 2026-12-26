@@ -202,7 +202,7 @@
                   size="sm"
                   busy={removingCover}
                   disabled={uploadingCover || saving}
-                  class="text-destructive hover:text-destructive"
+                  class="text-destructive-text hover:text-destructive-text"
                   onclick={() => void handleRemoveCover()}
                 >
                   {#if removingCover}
