@@ -1,5 +1,6 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
+  import { setRatingWithToast } from '#lib/library/set-rating.ts';
   import {
     Heart,
     Info,
@@ -17,6 +18,7 @@
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import type { LazyOverlayErrorInfo } from '#lib/components/lazy-overlay-controller.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
+  import { StarRating } from '#lib/components/ui/star-rating/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
@@ -476,6 +478,7 @@
   );
 
   const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
+  const rating = $derived(songsStore.ratingOf(song));
   function handlePlayToggle() {
     if (isCurrentlyLoaded) {
       playerStore.togglePlay();
@@ -933,6 +936,18 @@
   </div>
 {/snippet}
 
+{#snippet ratingControl()}
+  <div class="mt-2 flex items-center gap-2">
+    <StarRating
+      value={rating}
+      size="md"
+      disabled={!online}
+      label="Rate {trackTitle}"
+      onchange={(next) => void setRatingWithToast(song.id, next)}
+    />
+  </div>
+{/snippet}
+
 {#snippet sourceLink()}
   <NowPlayingSourceLink source={playbackSource} onNavigate={onClose} />
 {/snippet}
@@ -958,6 +973,7 @@
   headerRight={moreMenu}
   {condensedRight}
   {titleBlock}
+  {ratingControl}
   {consoleLike}
   {transport}
   {bottomRow}

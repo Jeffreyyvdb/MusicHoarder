@@ -570,6 +570,9 @@ public class SongMetadata
     /// <summary>When the user liked this song; null = not liked. Doubles as the "recently liked" sort key.</summary>
     public DateTime? LikedAtUtc { get; set; }
 
+    /// <summary>Per-owner 1–5 star rating; null when unrated. Never written to audio file tags.</summary>
+    public int? Rating { get; set; }
+
     public int PlayCount { get; set; }
     public DateTime? LastPlayedAtUtc { get; set; }
 

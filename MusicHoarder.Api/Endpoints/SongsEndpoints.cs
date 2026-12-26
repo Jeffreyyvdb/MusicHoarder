@@ -126,6 +126,10 @@ public static class SongsEndpoints
             .WithName("ReportSongPlayed")
             .WithSummary("Record a playback start: bumps the play count and last-played timestamp.")
             .WithTags("Tracks");
+        app.MapPut("/api/songs/{id:int}/rating", RateSong)
+            .WithName("RateSong")
+            .WithSummary("Set or clear a per-user 1–5 star rating on a song (null clears).")
+            .WithTags("Tracks");
         // A GET with no RequireAdmin, like the other song reads: it only ever reads the caller's own
         // rows (the ambient filter), so a member asking about a grantor's songs gets an empty answer.
         app.MapGet("/api/songs/provenance", GetSongProvenance)
@@ -299,6 +303,63 @@ public static class SongsEndpoints
             spotifyLikes.Wake(song.OwnerUserId);
         }
         return Results.Ok(new { song.Id, LikedAtUtc = (DateTime?)null });
+    }
+
+    internal sealed record RateSongRequest(int? Rating);
+
+    /// <summary>
+    /// Set or clear a per-user 1–5 star rating on an owned or granted song.
+    /// Owned songs write <see cref="SongMetadata.Rating"/>; granted songs write
+    /// <see cref="UserSongState.Rating"/> via <see cref="UserSongStateWriter.UpsertAsync"/>.
+    /// Strictly database-only: never modifies audio files on disk or triggers like-sync pipelines.
+    /// </summary>
+    internal static async Task<IResult> RateSong(
+        int id,
+        RateSongRequest? request,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        ICurrentUserAccessor currentUser,
+        CancellationToken ct)
+    {
+        if (request is null || request.Rating is < 1 or > 5)
+        {
+            return Results.BadRequest(new
+            {
+                error = "Rating must be an integer between 1 and 5, or null to clear.",
+            });
+        }
+
+        var slice = await scopeResolver.ResolveSongSliceAsync(db, id, ct);
+        if (slice is null)
+            return SongNotFound();
+
+        var rating = request.Rating;
+        if (!slice.IsSelf)
+        {
+            var state = await UserSongStateWriter.UpsertAsync(
+                db, currentUser.UserId, id, s => s.Rating = rating, ct);
+            return Results.Ok(new { Id = id, state.Rating });
+        }
+
+        if (db.Database.IsRelational())
+        {
+            // Ambient tenancy filter on db.Songs remains active so only the caller's own row can be updated.
+            var updated = await db.Songs
+                .Where(s => s.Id == id && s.DeletedAtUtc == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Rating, rating), ct);
+            if (updated == 0)
+                return SongNotFound();
+
+            return Results.Ok(new { Id = id, Rating = rating });
+        }
+
+        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        if (song is null)
+            return SongNotFound();
+
+        song.Rating = rating;
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { song.Id, song.Rating });
     }
 
     /// <summary>

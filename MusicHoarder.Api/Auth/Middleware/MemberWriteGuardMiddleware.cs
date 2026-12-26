@@ -97,6 +97,7 @@ public sealed partial class MemberWriteGuardMiddleware
         // "/songs/{id}/like" is allowed while "/songs/{id}/lyrics/preferred" is not.
         new("POST", SongLikePattern(), Capability.TrackListening),
         new("DELETE", SongLikePattern(), Capability.TrackListening),
+        new("PUT", SongRatingPattern(), Capability.TrackListening),
         new("POST", SongPlayedPattern(), Capability.TrackListening),
         new("POST", ListeningSkipsPattern(), Capability.TrackListening),
 
@@ -306,6 +307,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/songs/\d+/like/?$", RegexOptions.IgnoreCase)]
     private static partial Regex SongLikePattern();
+
+    [GeneratedRegex(@"^/api/songs/\d+/rating/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongRatingPattern();
 
     [GeneratedRegex(@"^/songs/\d+/?$", RegexOptions.IgnoreCase)]
     private static partial Regex SongByIdPattern();

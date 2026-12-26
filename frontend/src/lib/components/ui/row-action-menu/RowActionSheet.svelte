@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { ClassValue } from 'svelte/elements';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -9,6 +10,7 @@
   type Props = {
     open: boolean;
     groups: RowAction[][];
+    header?: Snippet;
     nested: boolean;
     title: string;
     description?: string;
@@ -19,6 +21,7 @@
   let {
     open = $bindable(),
     groups,
+    header,
     nested,
     title,
     description,
@@ -45,6 +48,11 @@
   {onCloseAutoFocus}
 >
   <div class={cn('flex flex-col', nested ? 'gap-3' : 'gap-4')}>
+    {#if header}
+      <GroupedList.Section>
+        {@render header()}
+      </GroupedList.Section>
+    {/if}
     {#each groups as group, i (i)}
       <GroupedList.Section>
         {#each group as action (action.label)}

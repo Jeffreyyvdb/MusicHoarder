@@ -187,6 +187,7 @@ public sealed class AccountEraser(
             .ExecuteUpdateAsync(set => set
                 .SetProperty(s => s.DeletedAtUtc, s => s.DeletedAtUtc ?? now)
                 .SetProperty(s => s.LikedAtUtc, (DateTime?)null)
+                .SetProperty(s => s.Rating, (int?)null)
                 .SetProperty(s => s.PlayCount, 0)
                 .SetProperty(s => s.LastPlayedAtUtc, (DateTime?)null)
                 .SetProperty(s => s.LikeLastSyncedValue, (bool?)null)

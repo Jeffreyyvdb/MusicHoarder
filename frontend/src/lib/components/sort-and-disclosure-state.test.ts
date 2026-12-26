@@ -138,14 +138,14 @@ describe('TrackList desktop accessibility state', () => {
   it('exposes aria-pressed="true" and sr-only direction text on active text column headers', () => {
     const ascHead = extractTracksHead(renderTrackList('title', 'asc'));
     expect(ascHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
+    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
     expect(ascHead).toContain('<span class="sr-only">, sorted ascending</span>');
     expect(ascHead).not.toContain(', sorted descending');
     expect(ascHead).toContain('aria-label="Sort by duration"');
 
     const descHead = extractTracksHead(renderTrackList('title', 'desc'));
     expect(descHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
+    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
     expect(descHead).toContain('<span class="sr-only">, sorted descending</span>');
     expect(descHead).not.toContain(', sorted ascending');
   });
@@ -153,12 +153,12 @@ describe('TrackList desktop accessibility state', () => {
   it('updates aria-pressed and dynamic aria-label on the duration sort button', () => {
     const ascHead = extractTracksHead(renderTrackList('dur', 'asc'));
     expect(ascHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
+    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
     expect(ascHead).toContain('aria-label="Sort by duration, sorted ascending"');
 
     const descHead = extractTracksHead(renderTrackList('dur', 'desc'));
     expect(descHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
+    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
     expect(descHead).toContain('aria-label="Sort by duration, sorted descending"');
   });
 });

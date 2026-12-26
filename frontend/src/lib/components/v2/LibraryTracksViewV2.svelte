@@ -187,6 +187,7 @@
     chips: () => chips,
     onChipsChange: setChips,
     likedAtOf: (s) => songsStore.likedAtOf(s),
+    ratingOf: (s) => songsStore.ratingOf(s),
     playCountOf: (s) => songsStore.playStatsOf(s).playCount ?? 0,
     isDownloaded: (s) => downloadsStore.downloadedSongIds.has(s.id)
   });

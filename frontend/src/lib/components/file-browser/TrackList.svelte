@@ -1,5 +1,6 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
+  import { setRatingWithToast } from '#lib/library/set-rating.ts';
   import { untrack, type Snippet } from 'svelte';
   import { ArrowDown, ArrowUp, Check, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -7,6 +8,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
+  import { StarRating } from '#lib/components/ui/star-rating/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
@@ -258,12 +260,14 @@
       ? [
           'grid-cols-[28px_36px_40px_minmax(0,1fr)_28px_52px_32px]',
           '@xl:grid-cols-[28px_40px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
-          '@4xl:grid-cols-[28px_40px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
+          '@2xl:grid-cols-[28px_40px_40px_minmax(0,1.5fr)_minmax(0,1fr)_120px_28px_52px_32px]',
+          '@4xl:grid-cols-[28px_40px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_120px_28px_52px_32px]'
         ]
       : [
           'grid-cols-[40px_40px_minmax(0,1fr)_28px_52px_32px]',
           '@xl:grid-cols-[44px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
-          '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
+          '@2xl:grid-cols-[44px_40px_minmax(0,1.5fr)_minmax(0,1fr)_120px_28px_52px_32px]',
+          '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_120px_28px_52px_32px]'
         ]
     ).join(' ')
   );
@@ -353,6 +357,7 @@
         {@render sortHead('title', 'Title')}
         <span class="hidden @4xl:block">{@render sortHead('artist', 'Artist')}</span>
         <span class="hidden @xl:block">{@render sortHead('album', 'Album')}</span>
+        <span class="hidden @2xl:block">{@render sortHead('rating', 'Rating')}</span>
         <span></span>
         <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- column sort header keeps static "Sort by duration" prefix and appends sort direction -->
         <button
@@ -420,6 +425,7 @@
           {@const isLoaded = playerStore.currentSong?.id === song.id}
           {@const isCurrentlyPlaying = isLoaded && playerStore.isPlaying}
           {@const isLiked = Boolean(songsStore.likedAtOf(song))}
+          {@const rating = songsStore.ratingOf(song)}
           {@const needsReview = awaitsReview(song)}
           {@const isChecked = selection?.isSelected(song.id) ?? false}
           {@const selecting = Boolean(selection?.active)}
@@ -678,6 +684,19 @@
               {:else}
                 <span class="text-muted-foreground text-nav hidden truncate @xl:block">—</span>
               {/if}
+              <!-- rating -->
+              <div class="relative z-10 hidden items-center @2xl:flex">
+                <StarRating
+                  value={rating}
+                  size="xs"
+                  disabled={!offlineStore.canMutate}
+                  label="Rate {titleOf(song)}"
+                  onchange={(next) => void setRatingWithToast(song.id, next)}
+                  class={rating == null
+                    ? 'opacity-40 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
+                    : undefined}
+                />
+              </div>
               <!-- like -->
               <FavouriteButton
                 liked={isLiked}

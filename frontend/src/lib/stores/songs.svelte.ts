@@ -24,6 +24,7 @@ import {
   isListOf,
   likeSong,
   mapEnrichmentStatus,
+  rateSong,
   rememberGrantors,
   rememberSongs,
   unlikeSong,
@@ -115,6 +116,11 @@ let playStats = $state.raw<ReadonlyMap<number, PlayStats>>(new Map());
  * libraries) and invalidated `songsEtag` even on failed or reverted likes.
  */
 let likeOverrides = $state.raw<ReadonlyMap<number, string | null>>(new Map());
+/**
+ * Star ratings set here since the rows were fetched, by song id; read through {@link ratingOf}.
+ * Kept beside {@link songs} for the same reason as {@link likeOverrides} and {@link playStats}.
+ */
+let ratingOverrides = $state.raw<ReadonlyMap<number, number | null>>(new Map());
 /** Bumped only when a like override flips a song's `isTrackListSong` membership. */
 let trackListMembershipVersion = $state(0);
 /** Bumped only after a like/unlike is confirmed by the server (never on optimistic tap or revert). */
@@ -196,6 +202,7 @@ function replaceSongs(next: ApiSong[]): void {
   serverRows = new Map();
   forgetPlays();
   forgetLikes();
+  forgetRatings();
 }
 
 /** More changed songs than this are not compared one by one to spare the views a change. */
@@ -203,7 +210,13 @@ const MAX_COMPARED = 50;
 
 /** Everything a row shows that is not shown from beside the rows, as one comparable value. */
 function shownFromRow(song: ApiSong): string {
-  const { playCount: _plays, lastPlayedAtUtc: _played, likedAtUtc: _liked, ...rest } = song;
+  const {
+    playCount: _plays,
+    lastPlayedAtUtc: _played,
+    likedAtUtc: _liked,
+    rating: _rating,
+    ...rest
+  } = song;
   return JSON.stringify(rest);
 }
 
@@ -219,8 +232,8 @@ function applyChanges(changes: SongChanges): boolean {
   const latest = new Map(serverRows);
   for (const row of changed) latest.set(row.id, row);
   const shown = new Map<number, ApiSong>();
-  if (latest.size + likeOverrides.size <= MAX_COMPARED) {
-    for (const id of [...latest.keys(), ...likeOverrides.keys()]) {
+  if (latest.size + likeOverrides.size + ratingOverrides.size <= MAX_COMPARED) {
+    for (const id of [...latest.keys(), ...likeOverrides.keys(), ...ratingOverrides.keys()]) {
       const song = findSong(id);
       if (song) shown.set(id, song);
     }
@@ -236,11 +249,11 @@ function applyChanges(changes: SongChanges): boolean {
       const song = shown.get(id);
       return song !== undefined && shownFromRow(song) === shownFromRow(row);
     }) &&
-    [...latest.keys(), ...likeOverrides.keys()].every((id) => {
+    [...latest.keys(), ...likeOverrides.keys(), ...ratingOverrides.keys()].every((id) => {
       const song = shown.get(id);
       if (!song) return false;
       const s = latest.get(id) ?? song;
-      return likedAtOf(song) === (s.likedAtUtc ?? null);
+      return likedAtOf(song) === (s.likedAtUtc ?? null) && ratingOf(song) === (s.rating ?? null);
     });
 
   const next = sameRows ? songs : applySongChanges(rowsAsSent(), changes);
@@ -527,6 +540,55 @@ function applyLikeOverride(song: ApiSong, value: string | null, remove = false):
 /** Drop local like overrides: the rows they were layered on top of are gone. */
 function forgetLikes(): void {
   if (likeOverrides.size > 0) likeOverrides = new Map();
+}
+
+/**
+ * A song's effective 1–5 star rating, including local updates since its row was fetched.
+ * The row's own `rating` goes stale at the first click, so read this instead.
+ */
+function ratingOf(song: Pick<ApiSong, 'id' | 'rating'>): number | null {
+  const override = ratingOverrides.get(song.id);
+  return override !== undefined ? override : (song.rating ?? null);
+}
+
+function applyRatingOverride(songId: number, value: number | null, remove = false): void {
+  const next = new Map(ratingOverrides);
+  if (remove) next.delete(songId);
+  else next.set(songId, value);
+  ratingOverrides = next;
+}
+
+/** Drop local rating overrides: the rows they were layered on top of are gone. */
+function forgetRatings(): void {
+  if (ratingOverrides.size > 0) ratingOverrides = new Map();
+}
+
+/** Sequence counter per song so only the latest rating click reconciles. */
+const ratingUpdates = new Map<number, number>();
+
+/**
+ * Set or clear (null) a song's 1–5 star rating. Updates {@link ratingOverrides} optimistically,
+ * reconciles with the server response on success, and restores the previous override on failure.
+ */
+async function setRating(id: number, rating: number | null): Promise<void> {
+  const song = findSong(id);
+  if (!song) return;
+  const gen = resetGen;
+  const hadOverride = ratingOverrides.has(id);
+  const previousOverride = ratingOverrides.get(id) ?? null;
+  const seq = (ratingUpdates.get(id) ?? 0) + 1;
+  ratingUpdates.set(id, seq);
+  applyRatingOverride(id, rating);
+  try {
+    const result = await rateSong(id, rating);
+    if (gen !== resetGen || ratingUpdates.get(id) !== seq) return;
+    applyRatingOverride(id, result.rating);
+  } catch (err) {
+    if (gen === resetGen && ratingUpdates.get(id) === seq) {
+      applyRatingOverride(id, previousOverride, !hadOverride);
+    }
+    throw err;
+  }
 }
 
 /** How often each song's heart was tapped, so only the last tap's answer counts. */
@@ -856,6 +918,10 @@ export const songsStore = {
   get likeOverrides() {
     return likeOverrides;
   },
+  /** Changes whenever a local rating override is applied or cleared. */
+  get ratingOverrides() {
+    return ratingOverrides;
+  },
   /** The library's album cards: built songs only, folder-split albums folded together. */
   get albums() {
     return albums;
@@ -954,6 +1020,8 @@ export const songsStore = {
   stopLive,
   toggleLike,
   likedAtOf,
+  setRating,
+  ratingOf,
   notePlayed,
   playStatsOf,
   reset

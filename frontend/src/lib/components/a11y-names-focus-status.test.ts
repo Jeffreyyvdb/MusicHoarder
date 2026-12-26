@@ -140,7 +140,9 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
           ? '2026-01-01T00:00:00Z'
           : null,
     playStatsOf: () => ({ playCount: 0, lastPlayedAtUtc: null }),
-    toggleLike: vi.fn()
+    toggleLike: vi.fn(),
+    ratingOf: () => null as number | null,
+    setRating: vi.fn()
   }
 }));
 

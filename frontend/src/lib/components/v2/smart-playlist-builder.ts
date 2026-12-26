@@ -95,6 +95,15 @@ export const SMART_FIELDS: readonly SmartFieldDefinition[] = [
     defaultValue: null
   },
   {
+    value: 'rating',
+    label: 'Rating',
+    kind: 'number',
+    nullable: true,
+    defaultOperator: 'gte',
+    defaultValue: 4,
+    placeholder: '1–5'
+  },
+  {
     value: 'playCount',
     label: 'Play count',
     kind: 'number',
@@ -356,7 +365,11 @@ export function changeConditionOperator(
   } else if (opDef.valueMode === 'days') {
     nextValue = typeof nextValue === 'number' && nextValue > 0 ? nextValue : 30;
   } else if (opDef.valueMode === 'number') {
-    nextValue = typeof nextValue === 'number' ? nextValue : 0;
+    if (field === 'rating') {
+      nextValue = typeof nextValue === 'number' && nextValue >= 1 && nextValue <= 5 ? nextValue : 4;
+    } else {
+      nextValue = typeof nextValue === 'number' ? nextValue : 0;
+    }
   } else if (opDef.valueMode === 'date') {
     nextValue =
       typeof nextValue === 'string' && /^\d{4}-\d{2}-\d{2}/.test(nextValue)
@@ -421,7 +434,11 @@ function validateDraftGroup(group: SmartRuleGroup, depth: number): string | null
       // An emptied field is null or '', and Number() makes 0 of both.
       const blank = node.value == null || String(node.value).trim() === '';
       const n = blank ? NaN : Number(node.value);
-      if (!Number.isInteger(n) || n < 0) {
+      if (field === 'rating') {
+        if (!Number.isInteger(n) || n < 1 || n > 5) {
+          return 'Enter a rating from 1 to 5.';
+        }
+      } else if (!Number.isInteger(n) || n < 0) {
         return `Enter a whole number for ${fieldDefinition(field).label}.`;
       }
     } else if (opDef.valueMode === 'days') {

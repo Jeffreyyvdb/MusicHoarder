@@ -119,6 +119,7 @@ public static class SmartPlaylistValidator
             ["acquiredAtUtc"] = ("acquiredAtUtc", SmartFieldKind.Date, true),
             ["indexedAtUtc"] = ("indexedAtUtc", SmartFieldKind.Date, false),
             ["likedAtUtc"] = ("likedAtUtc", SmartFieldKind.Date, true),
+            ["rating"] = ("rating", SmartFieldKind.Numeric, true),
             ["playCount"] = ("playCount", SmartFieldKind.Numeric, false),
             ["lastPlayedAtUtc"] = ("lastPlayedAtUtc", SmartFieldKind.Date, true),
         };
@@ -311,6 +312,9 @@ public static class SmartPlaylistValidator
 
         if (number < 0)
             return (null, $"Field '{field}' cannot be negative.");
+
+        if (field == "rating" && (number < 1 || number > 5))
+            return (null, "Field 'rating' must be between 1 and 5.");
 
         var normalized = JsonSerializer.SerializeToElement(number);
         return (new SmartRuleNode(Type: "condition", Field: field, Operator: op, Value: normalized), null);
