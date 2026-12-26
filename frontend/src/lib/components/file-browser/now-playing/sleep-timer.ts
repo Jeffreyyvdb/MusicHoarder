@@ -28,3 +28,20 @@ export function formatSleepTimerStatus(
   if (mode === 'end_of_track') return 'End of track';
   return null;
 }
+
+/** Whether subtracting one step leaves positive time remaining on a duration timer. */
+export function canSubtractSleepTimer(remainingSeconds: number): boolean {
+  return remainingSeconds > SLEEP_TIMER_STEP_MINUTES * 60;
+}
+
+/**
+ * Accessible name for inline sleep-timer trigger pills. Leads with the visible status text so
+ * speech-input users can activate the control by its visible label (WCAG 2.2 SC 2.5.3).
+ */
+export function formatSleepTimerTriggerAriaLabel(
+  mode: SleepTimerMode,
+  remainingSeconds: number
+): string {
+  const status = formatSleepTimerStatus(mode, remainingSeconds);
+  return status ? `${status}, Sleep timer` : 'Sleep timer';
+}

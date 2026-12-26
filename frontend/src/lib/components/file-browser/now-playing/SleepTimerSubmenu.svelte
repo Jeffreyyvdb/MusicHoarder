@@ -3,6 +3,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import {
+    canSubtractSleepTimer,
     formatSleepTimerRemaining,
     formatSleepTimerStatus,
     SLEEP_TIMER_PRESETS,
@@ -15,6 +16,7 @@
   const isActive = $derived(playerStore.sleepTimerMode !== 'off');
   const isDuration = $derived(playerStore.sleepTimerMode === 'duration');
   const isEndOfTrack = $derived(playerStore.sleepTimerMode === 'end_of_track');
+  const canSubtract = $derived(canSubtractSleepTimer(playerStore.sleepTimerRemainingSeconds));
 </script>
 
 <!-- This device's sleep timer, hidden while another device holds the account's session. -->
@@ -46,6 +48,7 @@
           </DropdownMenu.Item>
           <DropdownMenu.Item
             closeOnSelect={false}
+            disabled={!canSubtract}
             onSelect={() => playerStore.adjustSleepTimer(-SLEEP_TIMER_STEP_MINUTES)}
           >
             <Minus />

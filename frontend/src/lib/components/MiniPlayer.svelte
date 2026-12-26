@@ -9,6 +9,7 @@
     Maximize2,
     Mic2,
     MonitorSpeaker,
+    Moon,
     Pause,
     Play,
     Quote,
@@ -46,6 +47,9 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import SongTransportSleepTimerPill from '#lib/components/file-browser/SongTransportSleepTimerPill.svelte';
+  import SleepTimerSubmenu from '#lib/components/file-browser/now-playing/SleepTimerSubmenu.svelte';
+  import { formatSleepTimerStatus } from '#lib/components/file-browser/now-playing/sleep-timer.ts';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
@@ -87,6 +91,11 @@
   const playbackStatus = $derived(playerStore.playbackStatus);
   const isBusy = $derived(isPlaybackBusy(playbackStatus));
   const statusLabel = $derived(playbackStatusLabel(playbackStatus));
+  const sleepTimerStatus = $derived(
+    playerStore.sleepTimerAvailable
+      ? formatSleepTimerStatus(playerStore.sleepTimerMode, playerStore.sleepTimerRemainingSeconds)
+      : null
+  );
   const restorePillLabel = $derived.by(() => {
     const song = playerStore.currentSong;
     return song ? `Show player, ${song.title} by ${song.artist}` : 'Show player';
@@ -569,13 +578,26 @@
                    line of LCD; it styles nothing otherwise. -->
               <span data-mh-lcd class="flex min-w-0 flex-col">
                 <span class="text-subheadline truncate font-semibold">{song.title}</span>
-                <span
-                  class={cn(
-                    'text-footnote truncate',
-                    playbackStatus === 'failed' ? 'text-destructive-text' : 'text-muted-foreground'
-                  )}
-                >
-                  {statusLabel ?? song.artist}
+                <span class="text-footnote flex min-w-0 items-center gap-1.5">
+                  <span
+                    class={cn(
+                      'min-w-0 truncate',
+                      playbackStatus === 'failed'
+                        ? 'text-destructive-text'
+                        : 'text-muted-foreground'
+                    )}
+                  >
+                    {statusLabel ?? song.artist}
+                  </span>
+                  {#if sleepTimerStatus}
+                    <span
+                      data-mh-sleep-timer-indicator=""
+                      class="text-primary inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums"
+                    >
+                      <Moon class="size-3 shrink-0" aria-hidden="true" />
+                      <span>{sleepTimerStatus}</span>
+                    </span>
+                  {/if}
                 </span>
               </span>
               <span class="sr-only"> — Open now playing</span>
@@ -675,6 +697,12 @@
               >
                 <Mic2 /> Go to artist
               </DropdownMenu.Item>
+            </DropdownMenu.Group>
+            <DropdownMenu.Separator />
+          {/if}
+          {#if playerStore.sleepTimerAvailable}
+            <DropdownMenu.Group>
+              <SleepTimerSubmenu />
             </DropdownMenu.Group>
             <DropdownMenu.Separator />
           {/if}
@@ -861,6 +889,7 @@
 
         <!-- RIGHT: actions -->
         <div class="flex shrink-0 items-center gap-1">
+          <SongTransportSleepTimerPill side="top" align="end" />
           <!-- One slot for where the music plays: the device line while it plays elsewhere, else
                the Devices glyph and this device's volume. It keeps one width with a mouse (the
                glyph and the volume together), so Play moving the music here, or the library

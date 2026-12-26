@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatSleepTimerRemaining, formatSleepTimerStatus } from './sleep-timer.ts';
+import {
+  canSubtractSleepTimer,
+  formatSleepTimerRemaining,
+  formatSleepTimerStatus,
+  formatSleepTimerTriggerAriaLabel
+} from './sleep-timer.ts';
 
 describe('sleep-timer helpers', () => {
   it('formats remaining seconds as M:SS or H:MM:SS', () => {
@@ -15,5 +20,19 @@ describe('sleep-timer helpers', () => {
     expect(formatSleepTimerStatus('off', 300)).toBeNull();
     expect(formatSleepTimerStatus('end_of_track', 0)).toBe('End of track');
     expect(formatSleepTimerStatus('duration', 899)).toBe('14:59');
+  });
+
+  it('guards subtracting a step when 5 minutes or less remain', () => {
+    expect(canSubtractSleepTimer(0)).toBe(false);
+    expect(canSubtractSleepTimer(299)).toBe(false);
+    expect(canSubtractSleepTimer(300)).toBe(false);
+    expect(canSubtractSleepTimer(301)).toBe(true);
+    expect(canSubtractSleepTimer(900)).toBe(true);
+  });
+
+  it('leads trigger aria-labels with the visible sleep timer status', () => {
+    expect(formatSleepTimerTriggerAriaLabel('duration', 872)).toBe('14:32, Sleep timer');
+    expect(formatSleepTimerTriggerAriaLabel('end_of_track', 0)).toBe('End of track, Sleep timer');
+    expect(formatSleepTimerTriggerAriaLabel('off', 0)).toBe('Sleep timer');
   });
 });
