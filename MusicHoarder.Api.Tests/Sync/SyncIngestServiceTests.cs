@@ -1,14 +1,13 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Enrichment;
 using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Tests.Sync;
 
@@ -699,16 +698,5 @@ public class SyncIngestServiceTests : IDisposable
     private static MemoryStream Bytes(int count) => new(Enumerable.Repeat((byte)7, count).ToArray());
 
     private SyncIngestService CreateService(MusicHoarderDbContext db)
-    {
-        var options = new MutableOptionsMonitor<SyncOptions>(new SyncOptions
-        {
-            Mode = SyncMode.Receive,
-            ApiKey = new string('k', 40),
-            SyncedSourceDirectory = syncedDir,
-            DurationToleranceMs = 3000,
-        });
-        return new SyncIngestService(
-            db, new OwnerLookupService(), new JobManager(), options,
-            NullLogger<SyncIngestService>.Instance);
-    }
+        => SyncIngestServicePropertyTests.Service(db, syncedDir);
 }
