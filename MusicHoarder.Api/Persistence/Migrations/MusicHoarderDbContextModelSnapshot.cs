@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224211120_AddPlaylistSmartRules";
+    public override string LastMigrationId => "20261226100124_AddIdleSweepPartialIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2905,6 +2905,12 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("\"DeletedAtUtc\" IS NULL");
 
                 NpgsqlIndexBuilderExtensions.HasOperators(index2, new[] { null, "text_pattern_ops" });
+
+                b.HasIndex(new[] { "Id" }, "IX_Songs_PendingBuild")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\" AND NOT \"IsDuplicate\" AND (\"LibraryBuildStatus\" <> 3 OR \"PreviousDestinationPath\" IS NOT NULL OR (\"DestinationPath\" IS NULL AND \"AudioAssetId\" IS NULL))");
+
+                b.HasIndex(new[] { "Id" }, "IX_Songs_PendingFingerprint")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\" AND NOT \"HasFingerprint\"");
 
                 b.ToTable("Songs");
             });
