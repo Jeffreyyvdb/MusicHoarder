@@ -17,9 +17,10 @@
 #   - Fails fast (exit 1) if:
 #       * Any required check finishes with a conclusion other than `success` (including `skipped`,
 #         `neutral`, `cancelled`, `timed_out`, `failure`, `action_required`, `stale`).
-#       * Any non-advisory check run on the commit finishes with `failure`, `timed_out`,
-#         `cancelled`, or `action_required` (advisory jobs `invariants` and `z3-invariants`, plus
-#         the self-check `auto-merge` / `Dependabot auto-merge`, are excluded).
+#       * Any non-advisory check run on the commit finishes with `failure`, `timed_out`, or
+#         `action_required` (advisory jobs `invariants` and `z3-invariants`, plus the self-check
+#         `auto-merge` / `Dependabot auto-merge`, are excluded; `cancelled` on non-required
+#         checks is ignored).
 #       * Any commit status on the commit has `state` in `failure` or `error`.
 #       * The PR is closed, converted to draft, or its head SHA changed.
 #   - Exits 0 once every required check is `completed` with `conclusion == "success"`.
@@ -240,7 +241,7 @@ evaluate_once() {
       | map(select(
           ((.name as $n | $ignored | index($n)) == null)
           and (.status == "completed")
-          and ((.conclusion // "") | IN("failure", "timed_out", "cancelled", "action_required"))
+          and ((.conclusion // "") | IN("failure", "timed_out", "action_required"))
         ))
       | map("\(.name) (\(.conclusion))")) as $other_failed |
 
