@@ -20,10 +20,10 @@ public class EnrichmentPipelineChannelTests
         var (channel, jobs, tracker) = New();
         channel.EnqueueRange([1, 2], label: "Manual enrich — X");
 
-        channel.MarkProcessed();
+        channel.MarkProcessed(1);
         Assert.Equal("Running", EnrichStatus(jobs)); // one still in flight
 
-        channel.MarkProcessed();
+        channel.MarkProcessed(2);
 
         Assert.Equal("Completed", EnrichStatus(jobs));
         Assert.True(tracker.GetCurrent()!.IsComplete);
@@ -48,7 +48,7 @@ public class EnrichmentPipelineChannelTests
         var (channel, jobs, _) = New();
         channel.EnqueueRange([1, 2], label: "Manual enrich — X");
 
-        channel.ResetCycle(cancelled: true);
+        channel.ResetCycle();
 
         Assert.Equal("Cancelled", EnrichStatus(jobs));
         Assert.Null(channel.CurrentLabel);
@@ -80,7 +80,7 @@ public class EnrichmentPipelineChannelTests
         jobs.PauseStep(JobType.Build);
         channel.EnqueueRange([1], label: "Member download");
 
-        channel.MarkProcessed();
+        channel.MarkProcessed(1);
 
         Assert.True(jobs.IsStepPaused(JobType.Build));
         Assert.False(jobs.BuildTriggers.TryRead(out _));

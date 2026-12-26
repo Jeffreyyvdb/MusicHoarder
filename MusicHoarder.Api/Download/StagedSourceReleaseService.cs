@@ -338,11 +338,7 @@ public class StagedSourceReleaseService(
     {
         var song = await db.Songs.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == songId, ct);
         if (song is not null)
-        {
-            song.ClearSourceRelease();
-            await db.SaveChangesAsync(ct);
-        }
-        db.ChangeTracker.Clear();
+            await RevertAsync(song, ct);
     }
 
     private static bool StillEligible(SongMetadata song, Candidate c) =>

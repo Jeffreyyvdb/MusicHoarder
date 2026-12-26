@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 
 namespace MusicHoarder.Api.Notifications;
@@ -141,10 +140,5 @@ public sealed class WebPushSender(
 /// <summary>A push topic: letters, digits, '-' and '_' only, at most 32 characters.</summary>
 public static class WebPushTopic
 {
-    public static string For(string prefix, Guid id)
-    {
-        var raw = new StringBuilder(prefix);
-        raw.Append(id.ToString("N"));
-        return raw.Length > 32 ? raw.ToString(0, 32) : raw.ToString();
-    }
+    public static string For(string prefix, Guid id) => (prefix + id.ToString("N"))[..32];
 }

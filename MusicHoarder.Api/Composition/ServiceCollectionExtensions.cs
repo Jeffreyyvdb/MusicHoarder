@@ -228,7 +228,6 @@ public static class ServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(15);
         });
         services.AddSingleton<ReleaseUpdateMonitor>();
-        services.AddSingleton<IReleaseUpdateMonitor>(sp => sp.GetRequiredService<ReleaseUpdateMonitor>());
         services.AddHostedService(sp => sp.GetRequiredService<ReleaseUpdateMonitor>());
         services.AddSingleton<ScanProgressTracker>();
         services.AddSingleton<FingerprintProgressTracker>();
@@ -238,7 +237,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Downloads.ZipDownloadConcurrencyGate>();
         services.AddSingleton<PurgeStatusTracker>();
         services.AddSingleton<IFpcalcService, FpcalcService>();
-        services.AddSingleton<IAcoustIdMatchValidator, AcoustIdMatchValidator>();
+        services.AddSingleton<AcoustIdMatchValidator>();
         services.AddSingleton<IEnrichmentProvider, AcoustIdEnrichmentProvider>();
         services.AddSingleton<IEnrichmentProvider, MusicBrainzWebEnrichmentProvider>();
         services.AddSingleton<IEnrichmentProvider, SpotifyApiEnrichmentProvider>();
@@ -355,7 +354,7 @@ public static class ServiceCollectionExtensions
                 : sp.GetRequiredService<LibraryBuilderService>());
         services.AddSingleton<Assets.AudioAssetRegistry>();
         services.AddScoped<Assets.UnusedFiles>();
-        services.AddScoped<IPipelinePurgeService, PipelinePurgeService>();
+        services.AddScoped<PipelinePurgeService>();
 
         // Demo seeder runs first so its data is in place before background workers (which are
         // idempotent — synthetic rows are skipped anyway).

@@ -324,19 +324,14 @@ public class WishlistItem
         const int maxTotal = 4096;
         var maxErrorLen = Math.Max(64, (maxTotal / Math.Max(1, attempts.Count)) - 128);
         var trimmed = attempts
-            .Select(a => a with
-            {
-                Error = a.Error is not null && a.Error.Length > maxErrorLen
-                    ? a.Error[..maxErrorLen]
-                    : a.Error,
-            })
+            .Select(a => a with { Error = a.Error.Truncate(maxErrorLen) })
             .ToList();
 
         var json = JsonSerializer.Serialize(trimmed, AttemptsJsonOptions);
         if (json.Length > maxTotal)
         {
             var compact = trimmed
-                .Select(a => a with { Error = a.Error is not null && a.Error.Length > 120 ? a.Error[..120] : a.Error })
+                .Select(a => a with { Error = a.Error.Truncate(120) })
                 .ToList();
             json = JsonSerializer.Serialize(compact, AttemptsJsonOptions);
         }

@@ -45,13 +45,8 @@ public abstract class SpotifyPeriodicBackgroundService(
             try
             {
                 using var scope = scopeFactory.CreateScope();
-                if (!await IsSpotifyConnectedAsync(scope, stoppingToken))
-                {
-                    await DelayAsync(period, stoppingToken);
-                    continue;
-                }
-
-                await ExecuteScopedAsync(scope.ServiceProvider, stoppingToken);
+                if (await IsSpotifyConnectedAsync(scope, stoppingToken))
+                    await ExecuteScopedAsync(scope.ServiceProvider, stoppingToken);
             }
             // An HTTP timeout is also an OperationCanceledException; only a shutdown ends the loop.
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

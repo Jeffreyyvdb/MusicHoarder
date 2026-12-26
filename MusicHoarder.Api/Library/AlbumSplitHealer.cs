@@ -367,12 +367,6 @@ public sealed class AlbumSplitHealer(
             return identity;
         }
 
-        // Only worth a lookup when the election would actually change some member's album-artist.
-        if (members.All(m => string.Equals(m.AlbumArtist, identity.AlbumArtist, StringComparison.Ordinal)))
-        {
-            return identity;
-        }
-
         var distinctValues = new HashSet<string>(StringComparer.Ordinal);
         foreach (var m in members)
         {
@@ -432,9 +426,6 @@ public sealed class AlbumSplitHealer(
     private static AlbumIdentity ApplyArtistAlias(
         AlbumIdentity identity, Guid ownerUserId, ArtistAliasMap aliases)
     {
-        if (aliases.IsEmpty || string.IsNullOrWhiteSpace(identity.AlbumArtist))
-            return identity;
-
         var canonical = aliases.ResolveName(ownerUserId, identity.AlbumArtist);
         return canonical is null ? identity : identity with { AlbumArtist = canonical };
     }

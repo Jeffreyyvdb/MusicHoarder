@@ -11,18 +11,8 @@ public static class MultiValue
     public const char Delimiter = ';';
 
     /// <summary>Splits a stored multi-value string into its trimmed, non-empty parts.</summary>
-    public static string[] Split(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return [];
-        }
-
-        return value
-            .Split(Delimiter, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(v => !string.IsNullOrWhiteSpace(v))
-            .ToArray();
-    }
+    public static string[] Split(string? value) =>
+        value?.Split(Delimiter, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
 
     /// <summary>Joins discrete values into the stored "a; b; c" form, or null when there's nothing.</summary>
     public static string? Join(IEnumerable<string?>? values)

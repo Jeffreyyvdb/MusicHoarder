@@ -23,17 +23,10 @@ public static class QualityRollup
         int Score,
         IReadOnlyList<string> IssueCodes);
 
-    public static QualityAggregate Aggregate(IEnumerable<GradeRow> grades, int topIssues = 10)
-    {
-        var rows = grades as IReadOnlyList<GradeRow> ?? grades.ToList();
-        var preParsed = new PreParsedGradeRow[rows.Count];
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var r = rows[i];
-            preParsed[i] = new PreParsedGradeRow(r.Verdict, r.Score, GradingIssueJson.ParseCodes(r.IssuesJson));
-        }
-        return AggregatePreParsed(preParsed, topIssues);
-    }
+    public static QualityAggregate Aggregate(IEnumerable<GradeRow> grades, int topIssues = 10) =>
+        AggregatePreParsed(
+            grades.Select(r => new PreParsedGradeRow(r.Verdict, r.Score, GradingIssueJson.ParseCodes(r.IssuesJson))),
+            topIssues);
 
     public static QualityAggregate AggregatePreParsed(IEnumerable<PreParsedGradeRow> grades, int topIssues = 10)
     {

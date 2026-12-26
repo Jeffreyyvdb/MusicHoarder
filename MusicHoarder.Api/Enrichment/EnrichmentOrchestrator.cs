@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -674,9 +673,6 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
     }
 
-    private Task<LyricsFetchOutcome> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct) =>
-        _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct);
-
     /// <returns>Whether the answer was stored (false when the song stopped needing it meanwhile).</returns>
     private async Task<bool> FetchLyricsForSongAsync(
         SongMetadata song, MusicHoarderDbContext dbContext, CancellationToken ct, bool retagIfBuilt = false)
@@ -693,7 +689,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         Exception? failure = null;
         try
         {
-            outcome = await FetchFromSourcesAsync(song, songHasNoLyrics: true, ct);
+            outcome = await _lyricsFetcher.FetchAsync(song, songHasNoLyrics: true, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -780,7 +776,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         try
         {
             var songHasNoLyrics = string.IsNullOrWhiteSpace(song.SyncedLyrics) && string.IsNullOrWhiteSpace(song.PlainLyrics);
-            outcome = await FetchFromSourcesAsync(song, songHasNoLyrics, ct);
+            outcome = await _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

@@ -125,7 +125,7 @@ public static partial class ConsensusEvaluator
         // carry leaks / alternate versions / leaked albums the mainstream services lack, so when
         // the tracker confidently matched we prefer it outright — ahead of a mainstream
         // multi-provider consensus, and without waiting on a rate-limited mainstream provider.
-        var trackerWinner = TryTrackerPreference(attempts, enabledProviders, corroborationFloor);
+        var trackerWinner = TryTrackerPreference(attempts, corroborationFloor);
         if (trackerWinner is not null)
             return trackerWinner;
 
@@ -409,16 +409,12 @@ public static partial class ConsensusEvaluator
     /// </summary>
     private static ConsensusResult? TryTrackerPreference(
         List<SongProviderAttempt> attempts,
-        IReadOnlySet<EnrichmentProvider> enabledProviders,
         double corroborationFloor)
     {
         // Community trackers are single-artist catalogs gated by disjoint allowlists, so at most
         // one of them has a matched attempt for any given song. Prefer whichever fired.
         foreach (var trackerProvider in TrackerProviders)
         {
-            if (!enabledProviders.Contains(trackerProvider))
-                continue;
-
             var attempt = attempts.FirstOrDefault(a =>
                 a.Provider == trackerProvider
                 && a.Status == ProviderAttemptStatus.Matched

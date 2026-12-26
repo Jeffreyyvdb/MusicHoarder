@@ -14,12 +14,6 @@ public record PurgeResult(
     int FilesFailed,
     int SpotifyMatchesCleared);
 
-public interface IPipelinePurgeService
-{
-    Task<PurgeResult> ResetPostFingerprintAsync(Guid jobId, Guid ownerUserId, CancellationToken ct = default);
-    Task<PurgeResult> PurgeAllAsync(Guid jobId, Guid ownerUserId, CancellationToken ct = default);
-}
-
 public class PipelinePurgeService(
     MusicHoarderDbContext db,
     IOptions<MusicEnricherOptions> options,
@@ -28,7 +22,7 @@ public class PipelinePurgeService(
     PurgeStatusTracker tracker,
     StagedSourceReleaseTracker releaseTracker,
     Assets.AudioAssetRegistry assetRegistry,
-    ILogger<PipelinePurgeService> logger) : IPipelinePurgeService
+    ILogger<PipelinePurgeService> logger)
 {
     private const int FileDeleteConcurrency = 4;
     private const int FileDeleteBatchSize = 200;

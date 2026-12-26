@@ -1084,12 +1084,15 @@ public sealed class AuthService : IAuthService
     internal static string? ClampUserAgent(string? userAgent) => userAgent.Truncate(512);
 
     private Session CreateSession(Guid userId, string? ip, string? userAgent, DateTime nowUtc) =>
+        BuildSession(userId, ip, userAgent, nowUtc, _options.CurrentValue.SessionLifetimeDays);
+
+    internal static Session BuildSession(Guid userId, string? ip, string? userAgent, DateTime nowUtc, int lifetimeDays) =>
         new()
         {
             Id = Guid.NewGuid(),
             UserId = userId,
             IssuedAtUtc = nowUtc,
-            ExpiresAtUtc = nowUtc.AddDays(_options.CurrentValue.SessionLifetimeDays),
+            ExpiresAtUtc = nowUtc.AddDays(lifetimeDays),
             IpAddress = ip,
             UserAgent = ClampUserAgent(userAgent),
         };

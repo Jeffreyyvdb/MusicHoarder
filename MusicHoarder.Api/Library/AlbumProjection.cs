@@ -181,17 +181,14 @@ internal static class AlbumProjection
         var byName = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
         foreach (var album in albums)
         {
-            // Re-derived from the card's own display names rather than reused from its first track:
-            // a merged card takes the lead's names, so this has to fold on what the card shows.
-            var nameKey = NameKey(album.Artist, album.Title);
-            if (byName.TryGetValue(nameKey, out var group))
+            if (byName.TryGetValue(album.NameKey, out var group))
             {
                 group.Add(album);
             }
             else
             {
                 group = [album];
-                byName[nameKey] = group;
+                byName[album.NameKey] = group;
                 order.Add(group);
             }
         }

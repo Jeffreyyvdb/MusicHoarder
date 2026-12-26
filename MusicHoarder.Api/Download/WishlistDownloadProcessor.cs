@@ -1056,12 +1056,7 @@ public class WishlistDownloadProcessor(
     {
         var left = (await DownloadsLeftTodayAsync(db, [ownerId], ct))[ownerId];
         if (left == 0) return 0;
-        var claimable = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == ownerId)
-            .ExcludingDemoTenant()
-            .Where(IsClaimableAt(DateTime.UtcNow))
-            .CountAsync(ct);
+        var claimable = (await ClaimableCountsAsync(db, [ownerId], ct))[0].Claimable;
         return Math.Min(claimable, left);
     }
 

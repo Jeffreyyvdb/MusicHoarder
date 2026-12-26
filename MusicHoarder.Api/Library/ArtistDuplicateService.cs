@@ -435,40 +435,34 @@ public sealed class ArtistDuplicateService(
 
         foreach (var song in songs)
         {
-            var changes = new List<(string Field, string? Old, string? New, Action Apply)>();
+            var changes = new List<(string Field, string? Old, string? New)>();
             var discrete = ArtistCreditEvidence.DiscreteArtists(song);
 
             if (MatchesWholeField(song.Artist, matchKeys, canonical, discrete))
-                changes.Add((nameof(SongMetadata.Artist), song.Artist, canonical, () => song.Artist = canonical));
+                changes.Add((nameof(SongMetadata.Artist), song.Artist, canonical));
             if (MatchesWholeField(song.AlbumArtist, matchKeys, canonical, discrete))
             {
-                changes.Add((nameof(SongMetadata.AlbumArtist), song.AlbumArtist, canonical, () => song.AlbumArtist = canonical));
+                changes.Add((nameof(SongMetadata.AlbumArtist), song.AlbumArtist, canonical));
                 if (canonicalMbid is not null && !string.Equals(song.AlbumArtistMusicBrainzId, canonicalMbid, StringComparison.Ordinal))
-                    changes.Add((nameof(SongMetadata.AlbumArtistMusicBrainzId), song.AlbumArtistMusicBrainzId, canonicalMbid,
-                        () => song.AlbumArtistMusicBrainzId = canonicalMbid));
+                    changes.Add((nameof(SongMetadata.AlbumArtistMusicBrainzId), song.AlbumArtistMusicBrainzId, canonicalMbid));
             }
 
             var (newArtists, newArtistIds) = MapArtistsList(song, matchKeys, canonical, canonicalMbid);
             if (newArtists is not null)
             {
-                var capturedArtists = newArtists;
-                changes.Add((nameof(SongMetadata.Artists), song.Artists, capturedArtists, () => song.Artists = capturedArtists));
+                changes.Add((nameof(SongMetadata.Artists), song.Artists, newArtists));
                 if (newArtistIds.Changed)
-                {
-                    var capturedIds = newArtistIds.Value;
-                    changes.Add((nameof(SongMetadata.ArtistMusicBrainzIds), song.ArtistMusicBrainzIds, capturedIds,
-                        () => song.ArtistMusicBrainzIds = capturedIds));
-                }
+                    changes.Add((nameof(SongMetadata.ArtistMusicBrainzIds), song.ArtistMusicBrainzIds, newArtistIds.Value));
             }
 
             if (changes.Count == 0)
                 continue;
 
             song.CaptureOriginalMetadata();
-            foreach (var (field, oldValue, newValue, apply) in changes)
+            foreach (var (field, oldValue, newValue) in changes)
             {
                 SongChangeAudit.Record(db, SongChangeAudit.ArtistMerge, now, song.Id, field, oldValue, newValue);
-                apply();
+                SongFieldReverter.Apply(song, field, newValue);
             }
 
             updated++;

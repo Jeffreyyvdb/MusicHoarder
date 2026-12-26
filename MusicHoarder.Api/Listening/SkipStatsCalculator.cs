@@ -70,9 +70,6 @@ public static class SkipStatsCalculator
         IReadOnlyDictionary<string, int> playsByArtist,
         ArtistCreditCache artistCache)
     {
-        if (totalSkips == 0)
-            return SkipStats.None;
-
         var positionsBySong = new Dictionary<int, List<double>>();
         foreach (var row in topSongPositions)
         {
@@ -91,7 +88,7 @@ public static class SkipStatsCalculator
                 var meta = topSongMetadata.TryGetValue(s.SongId, out var snapshot)
                     ? snapshot
                     : new TrackMetadataSnapshot(s.SongId, string.Empty, null, null);
-                var median = positionsBySong.TryGetValue(s.SongId, out var positions)
+                double? median = positionsBySong.TryGetValue(s.SongId, out var positions)
                     ? Median(positions)
                     : null;
                 return new SkipTrack(
@@ -134,10 +131,8 @@ public static class SkipStatsCalculator
         return new SkipStats(totalSkips, topTracks, topArtists);
     }
 
-    private static double? Median(List<double> values)
+    private static double Median(List<double> values)
     {
-        if (values.Count == 0)
-            return null;
         values.Sort();
         var mid = values.Count / 2;
         return values.Count % 2 == 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2;

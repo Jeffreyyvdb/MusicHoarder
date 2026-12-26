@@ -145,8 +145,8 @@ public sealed class AppleMusicCatalogService(
                 if (item.ValueKind != JsonValueKind.Object) continue;
                 if (!item.TryGetProperty("collectionId", out var cid) || cid.ValueKind != JsonValueKind.Number)
                     continue;
-                var name = item.TryGetProperty("collectionName", out var cn) && cn.ValueKind == JsonValueKind.String ? cn.GetString() : null;
-                var artistName = item.TryGetProperty("artistName", out var an) && an.ValueKind == JsonValueKind.String ? an.GetString() : null;
+                var name = item.StringOrNull("collectionName");
+                var artistName = item.StringOrNull("artistName");
                 candidates.Add(new AppleAlbumCandidate(cid.GetInt64().ToString(), name, artistName));
             }
 
@@ -184,7 +184,7 @@ public sealed class AppleMusicCatalogService(
             foreach (var item in results.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                var wrapper = item.TryGetProperty("wrapperType", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() : null;
+                var wrapper = item.StringOrNull("wrapperType");
 
                 if (wrapper == "collection")
                 {
@@ -198,10 +198,10 @@ public sealed class AppleMusicCatalogService(
                 {
                     var disc = item.TryGetProperty("discNumber", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 1;
                     var num = item.TryGetProperty("trackNumber", out var tn) && tn.ValueKind == JsonValueKind.Number ? tn.GetInt32() : 0;
-                    var tName = item.TryGetProperty("trackName", out var nm) && nm.ValueKind == JsonValueKind.String ? nm.GetString() : null;
+                    var tName = item.StringOrNull("trackName");
                     var dur = item.TryGetProperty("trackTimeMillis", out var tm) && tm.ValueKind == JsonValueKind.Number ? tm.GetInt32() : 0;
                     var tId = item.TryGetProperty("trackId", out var ti) && ti.ValueKind == JsonValueKind.Number ? ti.GetInt64().ToString() : null;
-                    var tArtist = item.TryGetProperty("artistName", out var ta) && ta.ValueKind == JsonValueKind.String ? ta.GetString() : null;
+                    var tArtist = item.StringOrNull("artistName");
                     tracks.Add(new AppleAlbumTrackItem(disc, num, tName, dur, tId, tArtist));
                 }
             }
@@ -299,17 +299,11 @@ public sealed class AppleMusicCatalogService(
         if (string.IsNullOrEmpty(id))
             return null;
 
-        var title = track.TryGetProperty("trackName", out var tProp) && tProp.ValueKind == JsonValueKind.String
-            ? tProp.GetString() ?? ""
-            : "";
+        var title = track.StringOrNull("trackName") ?? "";
 
-        var artist = track.TryGetProperty("artistName", out var aProp) && aProp.ValueKind == JsonValueKind.String
-            ? aProp.GetString() ?? ""
-            : "";
+        var artist = track.StringOrNull("artistName") ?? "";
 
-        var albumName = track.TryGetProperty("collectionName", out var cProp) && cProp.ValueKind == JsonValueKind.String
-            ? cProp.GetString() ?? ""
-            : "";
+        var albumName = track.StringOrNull("collectionName") ?? "";
 
         var durationMs = track.TryGetProperty("trackTimeMillis", out var dur) && dur.ValueKind == JsonValueKind.Number
             ? dur.GetInt32()

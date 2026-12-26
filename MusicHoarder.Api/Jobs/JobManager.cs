@@ -259,7 +259,7 @@ public class JobManager
     /// <summary>
     /// Pause a step: cancels any in-flight job and prevents auto-triggering until resumed.
     /// </summary>
-    public bool PauseStep(JobType jobType)
+    public void PauseStep(JobType jobType)
     {
         lock (_lock)
         {
@@ -267,20 +267,18 @@ public class JobManager
             step.IsPaused = true;
             if (step.Status == JobRunStatus.Running)
                 step.Cts?.Cancel();
-            return true;
         }
     }
 
     /// <summary>
     /// Resume a paused step so auto-triggering can start again.
     /// </summary>
-    public bool ResumeStep(JobType jobType)
+    public void ResumeStep(JobType jobType)
     {
         lock (_lock)
         {
             var step = _steps[jobType];
             step.IsPaused = false;
-            return true;
         }
     }
 

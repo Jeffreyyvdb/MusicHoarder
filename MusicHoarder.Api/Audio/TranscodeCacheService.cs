@@ -81,7 +81,7 @@ public sealed class TranscodeCacheService(
     /// Minimum interval between LRU timestamp writes for the same cached file so rapid HTTP
     /// byte-range seeks do not issue redundant filesystem metadata writes.
     /// </summary>
-    internal TimeSpan LruTouchCooldown { get; init; } = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan LruTouchCooldown = TimeSpan.FromMinutes(1);
 
     /// <summary>
     /// How long a live CBR MP3 encode continues after its last reader disconnects so follow-up byte-range

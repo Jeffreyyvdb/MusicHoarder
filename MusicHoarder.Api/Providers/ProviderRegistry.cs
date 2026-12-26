@@ -81,8 +81,14 @@ public sealed class ProviderRegistry : IProviderRegistry
 
     public async Task<IReadOnlyList<ProviderModuleState>> GetAllAsync(CancellationToken ct = default)
     {
+        return await BuildStatesAsync(_descriptors, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<ProviderModuleState>> BuildStatesAsync(
+        IEnumerable<IProviderDescriptor> descriptors, CancellationToken ct)
+    {
         var overrides = await LoadOverridesAsync(ct).ConfigureAwait(false);
-        var ordered = _descriptors
+        var ordered = descriptors
             .OrderBy(d => d.Category)
             .ThenBy(d => d.SupportsOrdering ? 0 : 1)
             .ThenBy(d => ResolvePriority(d, overrides))
@@ -102,18 +108,7 @@ public sealed class ProviderRegistry : IProviderRegistry
         if (!_byCategory.TryGetValue(category, out var list) || list.Count == 0)
             return [];
 
-        var overrides = await LoadOverridesAsync(ct).ConfigureAwait(false);
-        var ordered = list
-            .OrderBy(d => d.SupportsOrdering ? 0 : 1)
-            .ThenBy(d => ResolvePriority(d, overrides))
-            .ThenBy(d => d.GetDefaultPriority())
-            .ThenBy(d => d.Id, StringComparer.Ordinal)
-            .ToList();
-
-        var states = new List<ProviderModuleState>(ordered.Count);
-        foreach (var d in ordered)
-            states.Add(await BuildStateAsync(d, overrides, ct).ConfigureAwait(false));
-        return states;
+        return await BuildStatesAsync(list, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<T>> GetEnabledAsync<T>(

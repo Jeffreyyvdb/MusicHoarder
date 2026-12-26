@@ -652,11 +652,10 @@ public class SongMetadata
     }
 
     /// <summary>Records the like value the sync has reconciled with Navidrome (the merge base).</summary>
-    public void MarkLikeSynced(bool liked, string? target = null)
+    public void MarkLikeSynced(bool liked, string target)
     {
         LikeLastSyncedValue = liked;
-        if (target is not null)
-            LikeLastSyncedTarget = target;
+        LikeLastSyncedTarget = target;
     }
 
     // --- Provider attempts ---
@@ -1137,8 +1136,6 @@ public class SongMetadata
     public IReadOnlyList<(string Field, string? OldValue, string? NewValue)> ApplyIdentityCorrection(
         Library.AlbumIdentity identity)
     {
-        ArgumentNullException.ThrowIfNull(identity);
-
         var changes = new List<(string, string?, string?)>();
         CaptureOriginalMetadata();
 
@@ -1212,8 +1209,6 @@ public class SongMetadata
     /// </summary>
     public bool NeedsIdentityCorrection(Library.AlbumIdentity identity)
     {
-        ArgumentNullException.ThrowIfNull(identity);
-
         return (!string.IsNullOrWhiteSpace(identity.Album) && !string.Equals(identity.Album, Album, StringComparison.Ordinal))
             || (!string.IsNullOrWhiteSpace(identity.AlbumArtist) && !string.Equals(identity.AlbumArtist, AlbumArtist, StringComparison.Ordinal))
             || (identity.Year is > 0 && identity.Year != Year)

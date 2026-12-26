@@ -61,8 +61,8 @@ public class LibraryBuilderBackgroundService(
             {
                 if (!directoriesAvailable)
                 {
-                    try { await Task.Delay(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken); }
-                    catch (OperationCanceledException) { break; }
+                    if (!await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken))
+                        break;
                     continue;
                 }
 
@@ -103,12 +103,10 @@ public class LibraryBuilderBackgroundService(
 
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, jobToken);
             var ct = linkedCts.Token;
-            var runStarted = false;
 
             try
             {
                 progressTracker.StartRun(jobId);
-                runStarted = true;
 
                 logger.LogInformation("Starting library build run {RunId}", jobId);
 
@@ -153,7 +151,7 @@ public class LibraryBuilderBackgroundService(
             // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                if (runStarted) progressTracker.CompleteRun(jobId);
+                progressTracker.CompleteRun(jobId);
                 stopped = !jobManager.IsStepPaused(JobType.Build);
                 jobManager.SignalComplete(JobType.Build, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
@@ -163,7 +161,7 @@ public class LibraryBuilderBackgroundService(
             }
             catch (Exception ex)
             {
-                if (runStarted) progressTracker.CompleteRun(jobId);
+                progressTracker.CompleteRun(jobId);
                 jobManager.SignalFailed(JobType.Build, jobId);
                 logger.LogError(ex, "Library builder run {RunId} failed", jobId);
                 await Task.Delay(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);

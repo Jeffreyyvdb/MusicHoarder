@@ -35,11 +35,8 @@ public static class ArtistSuggestions
     public const int MinSongs = 2;
     public const int Limit = 12;
 
-    /// <summary>The key a follow is found under (<c>FollowedArtist.ArtistKey</c>).</summary>
-    public static string KeyOf(string? artist) => TitleNormalizer.NormalizeForSearch(artist);
-
     /// <param name="plays">The caller's plays; rows before <see cref="Window"/> are ignored.</param>
-    /// <param name="followedKeys">Keys (<see cref="KeyOf"/>) of the artists already followed.</param>
+    /// <param name="followedKeys">Keys (<see cref="TitleNormalizer.NormalizeForSearch"/>) of the artists already followed.</param>
     public static IReadOnlyList<Ranked> Rank(
         IEnumerable<ListeningEventRow> plays, IReadOnlySet<string> followedKeys, DateTime nowUtc)
     {
@@ -48,7 +45,7 @@ public static class ArtistSuggestions
             .Where(p => p.PlayedAtUtc >= from)
             .Select(p => (Name: LeadArtistOf(p), Play: p))
             .Where(x => x.Name is not null && !ArtistCreditEvidence.IsPlaceholderName(x.Name))
-            .Select(x => (Key: KeyOf(x.Name), Name: x.Name!, x.Play))
+            .Select(x => (Key: TitleNormalizer.NormalizeForSearch(x.Name), Name: x.Name!, x.Play))
             .Where(x => x.Key.Length > 0 && !followedKeys.Contains(x.Key))
             .GroupBy(x => x.Key, StringComparer.Ordinal)
             .Select(g => new Ranked(
