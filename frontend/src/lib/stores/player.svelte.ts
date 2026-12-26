@@ -1247,11 +1247,6 @@ function applyEqualizerFilters() {
 }
 
 function applyDeckGain(el: PlayerAudio, baseGain: number, forceWebAudio = false) {
-  if (nativeEl) {
-    el.volume = volumeState;
-    return;
-  }
-
   const eqActive = playbackSettingsStore.equalizerEnabled && !airPlayWireless;
   const eqHeadroom = eqActive
     ? computeEqualizerHeadroomLinear(playbackSettingsStore.equalizerBands, true)
@@ -1291,12 +1286,8 @@ function applyDeckGain(el: PlayerAudio, baseGain: number, forceWebAudio = false)
 
 function applyCrossfadeGains(fade: ActiveCrossfade, progress: number) {
   const { outgoing, incoming } = equalPowerGains(progress);
-  const outgoingTrackGain = !airPlayWireless
-    ? trackGainFor(fade.outgoingSong, fade.outgoingIndex)
-    : 1;
-  const incomingTrackGain = !airPlayWireless
-    ? trackGainFor(fade.incomingSong, fade.incomingIndex)
-    : 1;
+  const outgoingTrackGain = trackGainFor(fade.outgoingSong, fade.outgoingIndex);
+  const incomingTrackGain = trackGainFor(fade.incomingSong, fade.incomingIndex);
   applyDeckGain(fade.outgoingEl, volumeState * outgoingTrackGain * outgoing, true);
   applyDeckGain(fade.incomingEl, volumeState * incomingTrackGain * incoming, true);
 }
@@ -1311,14 +1302,10 @@ function applyCurrentGain() {
   }
 
   if (activeCrossfade) {
-    if (airPlayWireless) {
-      cancelCrossfade();
-    } else {
-      const elapsed = Math.max(0, (Date.now() - activeCrossfade.startedAtMs) / 1000);
-      const progress = Math.min(1, elapsed / activeCrossfade.durationSeconds);
-      applyCrossfadeGains(activeCrossfade, progress);
-      return;
-    }
+    const elapsed = Math.max(0, (Date.now() - activeCrossfade.startedAtMs) / 1000);
+    const progress = Math.min(1, elapsed / activeCrossfade.durationSeconds);
+    applyCrossfadeGains(activeCrossfade, progress);
+    return;
   }
 
   const nextGain = currentSong && !airPlayWireless ? trackGainFor(currentSong, queueIndex) : 1;

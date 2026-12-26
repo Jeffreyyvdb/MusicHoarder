@@ -1,8 +1,6 @@
 import type { PageLoad } from './$types';
 import { classifyInviteLoadError, type InviteLoadErrorKind } from './invite-error.ts';
 
-export type { InviteLoadErrorKind };
-
 export interface InvitePeek {
   inviterName: string;
   email: string;
@@ -25,11 +23,11 @@ export const load: PageLoad = async ({ params, fetch }) => {
     }
     const invite = (await response.json()) as InvitePeek;
     return { token: params.token, invite, errorKind: null as InviteLoadErrorKind | null };
-  } catch (error) {
+  } catch {
     return {
       token: params.token,
       invite: null,
-      errorKind: classifyInviteLoadError(error)
+      errorKind: 'transient' as InviteLoadErrorKind
     };
   }
 };
