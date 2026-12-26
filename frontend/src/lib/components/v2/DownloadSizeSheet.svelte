@@ -7,7 +7,9 @@
   import type { StreamQuality } from '#lib/playback-quality.ts';
   import DownloadQualityRows from '#lib/components/settings/DownloadQualityRows.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
+  import { downloadSizeAnnouncement } from '#lib/announcements.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   // Asked before a download that takes a lot of room: how big it is in each quality, and whether
   // it fits.
@@ -46,10 +48,17 @@
   const fits = $derived(freeBytes === null || bytes <= freeBytes);
 
   function pickQuality(next: StreamQuality) {
+    const wasFits = freeBytes === null || sizeFor(picked) <= freeBytes;
+    const nextBytes = sizeFor(next);
+    const nextFits = freeBytes === null || nextBytes <= freeBytes;
     picked = next;
     if (next === downloadsStore.quality) {
       saveAsDefault = false;
     }
+    liveAnnouncer.announce(downloadSizeAnnouncement(nextBytes, freeBytes), {
+      channel: 'download-size',
+      politeness: wasFits && !nextFits ? 'assertive' : 'polite'
+    });
   }
 
   function download() {

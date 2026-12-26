@@ -32,6 +32,13 @@
     type CleanEditProgress
   } from '#lib/api-client.ts';
   import {
+    cleanEditRetryAnnouncement,
+    cleanEditScanCompleteAnnouncement,
+    cleanEditScanProgressAnnouncement,
+    cleanEditScanStartAnnouncement,
+    cleanEditScanStoppingAnnouncement
+  } from '#lib/announcements.ts';
+  import {
     automaticReplacementDescription,
     evidenceLine,
     notCheckedCount,
@@ -41,7 +48,13 @@
     verdictLabel,
     VERDICT_ROWS
   } from '#lib/clean-edits.ts';
+  import {
+    captureFocusHandoff,
+    captureListRemovalHandoff,
+    MAIN_CONTENT_SELECTOR
+  } from '#lib/focus-handoff.ts';
   import { poll } from '#lib/poll.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf } from '#lib/track-list-view.svelte.ts';
@@ -54,6 +67,8 @@
   type FilterTab = 'active' | 'kept';
 
   const PAGE = 200;
+  const SCAN_ANNOUNCE_CHANNEL = 'clean-edits-scan';
+  const SCAN_PROGRESS_THROTTLE_MS = 15000;
 
   let list = $state<CleanEditList | null>(null);
   let progress = $state<CleanEditProgress | null>(null);
@@ -64,6 +79,34 @@
   let autoReplaceSaving = $state(false);
   let keepingIds = $state<ReadonlySet<number>>(new Set());
   let retryingIds = $state<ReadonlySet<number>>(new Set());
+
+  let checkButtonRef = $state<HTMLElement | null>(null);
+  let stopButtonRef = $state<HTMLElement | null>(null);
+  let filterHeaderRef = $state<HTMLElement | null>(null);
+  let foundPanelRef = $state<HTMLElement | null>(null);
+
+  function findRowElement(songId: number): HTMLElement | null {
+    return (
+      foundPanelRef?.querySelector<HTMLElement>(`[data-clean-edit-song-id="${songId}"]`) ?? null
+    );
+  }
+
+  function findKeepButton(songId: number): HTMLElement | null {
+    return findRowElement(songId)?.querySelector<HTMLElement>('[data-clean-edit-keep]') ?? null;
+  }
+
+  function findFilterTab(): HTMLElement | null {
+    return (
+      filterHeaderRef?.querySelector<HTMLElement>('[role="tab"][tabindex="0"], [role="tab"]') ??
+      null
+    );
+  }
+
+  function findMainContent(): HTMLElement | null {
+    return typeof document !== 'undefined'
+      ? document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
+      : null;
+  }
 
   let stopRunPoll: (() => void) | null = null;
   let destroyed = false;
@@ -123,6 +166,15 @@
   async function toggleKeep(item: CleanEditItem) {
     if (!list || keepingIds.has(item.songId)) return;
     const nextKept = !(item.kept ?? false);
+    const rowEl = findRowElement(item.songId);
+    const removedIndex = list.items.findIndex((row) => row.songId === item.songId);
+    const handoff = captureListRemovalHandoff({
+      containers: rowEl,
+      keys: list.items.map((row) => row.songId),
+      removedIndex,
+      resolveItem: (songId) => findKeepButton(songId) ?? findRowElement(songId),
+      fallbacks: [findFilterTab, findMainContent]
+    });
     keepingIds = new Set([...keepingIds, item.songId]);
     try {
       await setCleanEditKept(item.songId, nextKept);
@@ -138,6 +190,7 @@
         foundTotal: filterTab === 'kept' ? keptTotal : activeTotal,
         items: remaining
       };
+      void handoff.complete();
       toast.success(nextKept ? 'Kept as clean edit' : 'Restored to active clean edits');
     } catch (e) {
       toast.error(nextKept ? 'Could not keep clean edit' : 'Could not restore clean edit', {
@@ -152,6 +205,9 @@
 
   async function retryItem(item: CleanEditItem) {
     if (!list || !item.canRetry || retryingIds.has(item.songId)) return;
+    const rowEl = findRowElement(item.songId);
+    const retryBtn = rowEl?.querySelector<HTMLElement>('[data-clean-edit-retry]') ?? rowEl;
+    const handoff = captureFocusHandoff(retryBtn);
     retryingIds = new Set([...retryingIds, item.songId]);
     try {
       const result = await retryCleanEditSearch(item.songId);
@@ -164,6 +220,18 @@
             : row
         )
       };
+      liveAnnouncer.announce(
+        cleanEditRetryAnnouncement(
+          item.title,
+          replacementLine({ explicitVersion: result.explicitVersion })
+        ),
+        { channel: 'clean-edits-retry' }
+      );
+      void handoff.moveAfterTick([
+        () => findKeepButton(item.songId),
+        findFilterTab,
+        findMainContent
+      ]);
     } catch (e) {
       toast.error('Could not retry explicit search', {
         description: e instanceof Error ? e.message : undefined
@@ -204,10 +272,30 @@
       try {
         const latest = await fetchCleanEditProgress();
         if (destroyed) return;
+        const wasRunning = progress?.running ?? false;
+        const completionHandoff =
+          wasRunning && !latest.running ? captureFocusHandoff(stopButtonRef) : null;
         progress = latest;
+        if (completionHandoff) {
+          void completionHandoff.moveAfterTick([() => checkButtonRef, findMainContent]);
+        }
         await load(Math.max(PAGE, list?.items.length ?? 0));
+        if (destroyed) return;
         // Read after the await: a check started meanwhile must keep this poll going.
-        if (!progress?.running) stopPolling();
+        if (!progress?.running) {
+          stopPolling();
+          if (wasRunning) {
+            liveAnnouncer.announce(
+              cleanEditScanCompleteAnnouncement(activeTotal, latest.stoppedReason),
+              { channel: SCAN_ANNOUNCE_CHANNEL }
+            );
+          }
+        } else if (!progress.stopping) {
+          liveAnnouncer.announce(cleanEditScanProgressAnnouncement(progress), {
+            channel: SCAN_ANNOUNCE_CHANNEL,
+            throttleMs: SCAN_PROGRESS_THROTTLE_MS
+          });
+        }
       } catch {
         // A failed poll is tried again on the next tick; giving up would leave Stop showing for a
         // run that has long finished.
@@ -216,15 +304,32 @@
   }
 
   async function refresh() {
+    let finishedDuringRefresh = false;
+    let stoppedReason: string | null | undefined;
     try {
       const latest = await fetchCleanEditProgress();
       if (destroyed) return;
+      const wasRunning = progress?.running ?? false;
+      finishedDuringRefresh = wasRunning && !latest.running;
+      stoppedReason = latest.stoppedReason;
+      const completionHandoff = finishedDuringRefresh ? captureFocusHandoff(stopButtonRef) : null;
       progress = latest;
+      if (completionHandoff) {
+        void completionHandoff.moveAfterTick([() => checkButtonRef, findMainContent]);
+      }
     } catch {
       // The list below still refreshes; the next poll catches the progress up.
     }
     await load(Math.max(PAGE, list?.items.length ?? 0));
-    if (!destroyed && progress?.running) follow();
+    if (destroyed) return;
+    if (finishedDuringRefresh && !progress?.running) {
+      stopPolling();
+      liveAnnouncer.announce(cleanEditScanCompleteAnnouncement(activeTotal, stoppedReason), {
+        channel: SCAN_ANNOUNCE_CHANNEL
+      });
+    } else if (progress?.running) {
+      follow();
+    }
   }
 
   onMount(() => {
@@ -245,11 +350,16 @@
   });
 
   async function start() {
+    const emptyAction =
+      list?.items.length === 0 ? foundPanelRef?.querySelector<HTMLElement>('button') : null;
+    const handoff = captureFocusHandoff([checkButtonRef, emptyAction]);
+    let alreadyRunning = false;
     try {
       progress = await startCleanEditCheck();
     } catch (err) {
       // Already running (another tab, or this one before a reload): follow that run.
       if (err instanceof ApiError && err.status === 409) {
+        alreadyRunning = true;
         progress = await fetchCleanEditProgress();
       } else {
         if (isPermissionError(err)) toast.error(err instanceof Error ? err.message : 'Not allowed');
@@ -260,12 +370,37 @@
         return;
       }
     }
-    follow();
+    if (destroyed) return;
+    if (progress?.running) {
+      liveAnnouncer.announce(cleanEditScanStartAnnouncement(alreadyRunning), {
+        channel: SCAN_ANNOUNCE_CHANNEL
+      });
+      void handoff.moveAfterTick([() => stopButtonRef, () => checkButtonRef, findMainContent]);
+      follow();
+    }
   }
 
   async function stop() {
+    if (progress?.stopping) return;
+    const handoff = captureFocusHandoff(stopButtonRef);
     try {
       progress = await stopCleanEditCheck();
+      if (destroyed) return;
+      if (progress?.running) {
+        liveAnnouncer.announce(cleanEditScanStoppingAnnouncement(), {
+          channel: SCAN_ANNOUNCE_CHANNEL
+        });
+      } else {
+        stopPolling();
+        void handoff.moveAfterTick([() => checkButtonRef, findMainContent]);
+        await load(Math.max(PAGE, list?.items.length ?? 0));
+        if (!destroyed) {
+          liveAnnouncer.announce(
+            cleanEditScanCompleteAnnouncement(activeTotal, progress?.stoppedReason),
+            { channel: SCAN_ANNOUNCE_CHANNEL }
+          );
+        }
+      }
     } catch (err) {
       toast.error('Could not stop the check', {
         description: err instanceof Error ? err.message : undefined
@@ -318,12 +453,18 @@
     <PageToolbarV2 title="Clean edits" meta={headerMeta} grouped>
       {#snippet actions()}
         {#if running}
-          <Button variant="gray" class="rounded-full" onclick={stop} disabled={progress?.stopping}>
+          <Button
+            bind:ref={stopButtonRef}
+            variant="gray"
+            class="rounded-full"
+            onclick={stop}
+            busy={Boolean(progress?.stopping)}
+          >
             <Square aria-hidden="true" />
             <span class="max-md:sr-only">Stop</span>
           </Button>
         {:else}
-          <Button class="rounded-full" onclick={start}>
+          <Button bind:ref={checkButtonRef} class="rounded-full" onclick={start}>
             <ScanSearch aria-hidden="true" />
             <span class="max-md:sr-only">Check library</span>
           </Button>
@@ -386,7 +527,10 @@
         </GroupedList.Section>
 
         <div class="flex flex-col gap-1.5">
-          <div class="mx-4 flex flex-wrap items-center justify-between gap-2 px-4 md:mx-0">
+          <div
+            bind:this={filterHeaderRef}
+            class="mx-4 flex flex-wrap items-center justify-between gap-2 px-4 md:mx-0"
+          >
             <h2 id="clean-edits-found-heading" class="text-footnote text-muted-foreground">
               Found
             </h2>
@@ -400,7 +544,7 @@
             />
           </div>
 
-          <div {...tabpanelProps('clean-edits-found', filterTab)}>
+          <div bind:this={foundPanelRef} {...tabpanelProps('clean-edits-found', filterTab)}>
             <GroupedList.Section
               footer={list.foundTotal > 0
                 ? filterTab === 'kept'
@@ -435,6 +579,7 @@
                   {@const replacement = replacementLine(item)}
                   {@const showRetry = shouldShowRetry(item)}
                   <div
+                    data-clean-edit-song-id={item.songId}
                     class="after:bg-separator relative flex min-h-14 items-center gap-1.5 py-1.5 pr-2 pl-1 after:absolute after:right-0 after:bottom-0 after:left-14 after:h-(--hairline) last:after:hidden"
                   >
                     <button
@@ -483,6 +628,7 @@
                           size="sm"
                           busy={retryingIds.has(item.songId)}
                           disabled={!item.canRetry}
+                          data-clean-edit-retry=""
                           aria-label={`Retry explicit search for ${item.title ?? 'song'}`}
                           onclick={() => void retryItem(item)}
                         >
@@ -493,6 +639,7 @@
                         variant="ghost"
                         size="sm"
                         busy={keepingIds.has(item.songId)}
+                        data-clean-edit-keep=""
                         aria-label={item.kept
                           ? `Restore ${item.title ?? 'song'} to active clean edits`
                           : `Keep ${item.title ?? 'song'} as clean edit`}
