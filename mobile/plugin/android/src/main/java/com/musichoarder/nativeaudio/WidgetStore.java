@@ -8,6 +8,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -20,8 +21,9 @@ import java.util.Set;
  *   art/<sha256 of the cover URL>.jpg
  *
  * Every JSON write is a temp file renamed over the old one, and a cover lands before the JSON
- * that names it, so a reader sees the old document or the new one. Main thread only, which is
- * what keeps "write the cover, then the JSON, then prune" from interleaving with another writer.
+ * that names it, so a reader sees the old document or the new one. All accesses are serialized on
+ * WidgetPublisher's dedicated {@code mh-widgets-io} executor, which keeps "write the cover, then
+ * the JSON, then prune" from interleaving with another writer.
  * No cookie, token or server address is ever written here.
  */
 final class WidgetStore {
@@ -46,9 +48,14 @@ final class WidgetStore {
 
     /** False when it equals what is stored: nothing was written. */
     boolean replaceNowPlaying(WidgetSnapshot.NowPlaying value) {
+        return replaceNowPlaying(value, Collections.emptySet());
+    }
+
+    /** False when it equals what is stored: nothing was written. Keeps {@code keepExtra} during prune. */
+    boolean replaceNowPlaying(WidgetSnapshot.NowPlaying value, Set<String> keepExtra) {
         if (value.sameAs(nowPlaying()) && new File(root, NOW_PLAYING).isFile()) return false;
         if (!write(new File(root, NOW_PLAYING), value.toJson())) return false;
-        prune();
+        prune(keepExtra);
         return true;
     }
 
@@ -75,6 +82,19 @@ final class WidgetStore {
         return file != null && file.isFile();
     }
 
+    /** All valid cover names currently on disk under {@code art/}. */
+    Set<String> storedArt() {
+        Set<String> names = new HashSet<>();
+        File[] covers = new File(root, ART).listFiles();
+        if (covers == null) return names;
+        for (File cover : covers) {
+            if (!cover.isFile()) continue;
+            String name = ART + "/" + cover.getName();
+            if (WidgetSnapshot.isArtName(name)) names.add(name);
+        }
+        return names;
+    }
+
     /** Lands the cover; the caller then replaces the JSON that names it. */
     boolean writeArt(String name, byte[] jpeg) {
         File file = artFile(name);
@@ -92,9 +112,14 @@ final class WidgetStore {
 
     /** Covers named by neither document are dropped. */
     void prune() {
+        prune(Collections.emptySet());
+    }
+
+    /** Covers named by neither document nor {@code keepExtra} are dropped. */
+    void prune(Set<String> keepExtra) {
         File[] covers = new File(root, ART).listFiles();
         if (covers == null) return;
-        Set<String> keep = new HashSet<>();
+        Set<String> keep = new HashSet<>(keepExtra);
         WidgetSnapshot.NowPlaying now = nowPlaying();
         if (now.art != null) keep.add(now.art);
         for (WidgetSnapshot.ShelfItem item : shelf()) if (item.art != null) keep.add(item.art);

@@ -80,4 +80,21 @@ public class WidgetStoreTest {
         assertNull(store.artFile("../now-playing.json"));
         assertNull(store.artFile(null));
     }
+
+    @Test
+    public void prune_with_keep_extra_preserves_in_flight_covers_and_storedArt_lists_valid_files() {
+        String inFlight = WidgetStore.artName("https://m/in-flight");
+        String orphan = WidgetStore.artName("https://m/orphan");
+        store.writeArt(inFlight, new byte[] { 1 });
+        store.writeArt(orphan, new byte[] { 2 });
+
+        assertTrue(store.storedArt().contains(inFlight));
+        assertTrue(store.storedArt().contains(orphan));
+
+        store.replaceNowPlaying(live(null, true, 1), Collections.singleton(inFlight));
+
+        assertTrue(store.hasArt(inFlight));
+        assertFalse(store.hasArt(orphan));
+        assertEquals(Collections.singleton(inFlight), store.storedArt());
+    }
 }

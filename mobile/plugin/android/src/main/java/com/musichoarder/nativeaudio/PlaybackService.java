@@ -20,12 +20,12 @@ import androidx.media3.session.MediaSessionService;
 public class PlaybackService extends MediaSessionService {
 
     @Nullable
-    private static AudioEngine engine;
+    private static volatile AudioEngine engine;
 
     @Nullable
     private MediaSession session;
 
-    /** The running service's engine, or null while the service is down. Main thread only. */
+    /** The running service's engine, or null while the service is down. */
     @Nullable
     static AudioEngine engine() {
         return engine;
