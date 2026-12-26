@@ -2,8 +2,6 @@ package com.musichoarder.nativeaudio;
 
 import android.content.Context;
 import android.content.Intent;
-import android.os.Handler;
-import android.os.Looper;
 import androidx.annotation.Nullable;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -14,8 +12,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 
 /**
@@ -28,29 +29,26 @@ import org.json.JSONObject;
 public class WidgetsPlugin extends Plugin {
 
     private static final LaunchAction.Mailbox MAILBOX = new LaunchAction.Mailbox();
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     @Nullable
     private static WeakReference<WidgetsPlugin> live;
 
     /** A newer setShelf supersedes an older one still downloading its covers. */
-    private int generation = 0;
+    private final AtomicInteger generation = new AtomicInteger(0);
 
     @Override
     public void load() {
         live = new WeakReference<>(this);
         // A new process holds no player, so a Now Playing button written by an earlier one must not promise to act.
-        MAIN.post(() -> {
-            WidgetPublisher publisher = WidgetPublisher.get(getContext());
-            publisher.reconcile();
-            publisher.renderAll();
-        });
+        WidgetPublisher publisher = WidgetPublisher.get(getContext());
+        publisher.reconcile();
+        publisher.renderAll();
     }
 
     @Override
     protected void handleOnDestroy() {
         if (live != null && live.get() == this) live = null;
-        generation++;
+        generation.incrementAndGet();
     }
 
     /**
@@ -73,14 +71,15 @@ public class WidgetsPlugin extends Plugin {
         }
         call.resolve();
 
-        int mine = ++generation;
-        MAIN.post(() -> download(accepted, mine));
+        int mine = generation.incrementAndGet();
+        WidgetPublisher publisher = WidgetPublisher.get(getContext());
+        publisher.executeIO(() -> downloadOnIO(publisher, accepted, mine));
     }
 
     @PluginMethod
     public void clear(PluginCall call) {
-        generation++;
-        MAIN.post(() -> WidgetPublisher.get(getContext()).clear());
+        generation.incrementAndGet();
+        WidgetPublisher.get(getContext()).clear();
         call.resolve();
     }
 
@@ -127,7 +126,7 @@ public class WidgetsPlugin extends Plugin {
         String raw = intent.getStringExtra(WidgetViews.EXTRA_ACTION);
         if (raw == null) return;
         intent.removeExtra(WidgetViews.EXTRA_ACTION); // spent: a recreated activity must not replay it
-        LaunchAction action = LaunchAction.parse(raw, WidgetPublisher.get(context).store().shelf());
+        LaunchAction action = LaunchAction.parse(raw, WidgetPublisher.get(context).shelfForLaunch());
         if (action == null) return;
         MAILBOX.put(action, System.currentTimeMillis());
         WidgetsPlugin plugin = live == null ? null : live.get();
@@ -152,43 +151,45 @@ public class WidgetsPlugin extends Plugin {
         }
     }
 
-    /** Fetch every cover not already on disk, then land them and the shelf together. */
-    private void download(List<Item> items, int mine) {
-        download(items, mine, new HashMap<>());
+    /** Fetch every cover not already on disk, then land them and the shelf together on {@code mh-widgets-io}. */
+    private void downloadOnIO(WidgetPublisher publisher, List<Item> items, int mine) {
+        downloadOnIO(publisher, items, mine, new HashMap<>());
     }
 
-    /** `landed` holds every cover asked for so far, with null for one that failed. */
-    private void download(List<Item> items, int mine, Map<String, byte[]> landed) {
-        WidgetPublisher publisher = WidgetPublisher.get(getContext());
+    /** `landed` holds every cover asked for so far, with null for one that failed. Runs on {@code mh-widgets-io}. */
+    private void downloadOnIO(WidgetPublisher publisher, List<Item> items, int mine, Map<String, byte[]> landed) {
+        if (mine != generation.get()) return;
+        Set<String> shelfCovers = new HashSet<>();
         List<String> wanted = new ArrayList<>();
         for (Item item : items) {
             if (item.artwork == null) continue;
             String name = WidgetStore.artName(item.artwork);
+            shelfCovers.add(name);
             if (publisher.store().hasArt(name) || landed.containsKey(item.artwork)) continue;
             if (!wanted.contains(item.artwork)) wanted.add(item.artwork);
         }
+        publisher.protectShelfArtOnIO(shelfCovers);
         if (wanted.isEmpty()) {
-            finish(items, mine, landed);
+            finishOnIO(publisher, items, mine, landed);
             return;
         }
         int[] left = { wanted.size() };
         for (String url : wanted) {
             publisher.fetchCover(url, jpeg -> {
                 landed.put(url, jpeg);
-                if (--left[0] == 0) finish(items, mine, landed);
+                if (--left[0] == 0) finishOnIO(publisher, items, mine, landed);
             });
         }
     }
 
-    private void finish(List<Item> items, int mine, Map<String, byte[]> landed) {
-        if (mine != generation) return;
-        WidgetPublisher publisher = WidgetPublisher.get(getContext());
+    private void finishOnIO(WidgetPublisher publisher, List<Item> items, int mine, Map<String, byte[]> landed) {
+        if (mine != generation.get()) return;
         WidgetStore store = publisher.store();
         for (Item item : items) {
             if (item.artwork == null || landed.containsKey(item.artwork)) continue;
             if (!store.hasArt(WidgetStore.artName(item.artwork))) {
                 // On disk when this began, and pruned since because the player moved on.
-                download(items, mine, landed);
+                downloadOnIO(publisher, items, mine, landed);
                 return;
             }
         }
@@ -199,10 +200,10 @@ public class WidgetsPlugin extends Plugin {
                 String name = WidgetStore.artName(item.artwork);
                 byte[] jpeg = landed.get(item.artwork);
                 // A cover lands before the JSON that names it.
-                if (store.hasArt(name) || (jpeg != null && store.writeArt(name, jpeg))) art = name;
+                if (store.hasArt(name) || (jpeg != null && publisher.writeArtOnIO(name, jpeg))) art = name;
             }
             shelf.add(new WidgetSnapshot.ShelfItem(item.id, item.title, item.subtitle, art, item.path));
         }
-        publisher.shelfChanged(shelf);
+        publisher.shelfChangedOnIO(shelf);
     }
 }
