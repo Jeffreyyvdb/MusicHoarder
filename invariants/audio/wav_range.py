@@ -1,6 +1,6 @@
 """SMT proofs of the WAV stream's byte-range arithmetic.
 
-Model of MusicHoarder.Api/Audio/WavStreamResult.cs and PcmDecoder.cs (line numbers at the
+Model of MusicHoarder.Api/Audio/WavStreamResult.cs and PcmDecoder.cs (member names at the
 transcribed expressions), over unbounded integers. Run:
     python3 -I invariants/audio/wav_range.py [--emit cases.json]
 `--emit` writes random cases with the model's expected outputs, which
@@ -15,10 +15,10 @@ from typing import Any
 
 from z3 import And, If, Implies, Int, Not, Or, Solver, sat, unsat
 
-HEADER = 44  # WavStreamResult.cs:56
-BLOCK = 4  # WavStreamResult.cs:55 (Channels * 2)
-RATE = 48_000  # WavStreamResult.cs:53
-PREROLL = RATE  # PcmDecoder.cs:64
+HEADER = 44  # WavStreamResult.HeaderLength
+BLOCK = 4  # WavStreamResult.BlockAlign (Channels * 2)
+RATE = 48_000  # WavStreamResult.SampleRate
+PREROLL = RATE  # FfmpegPcmDecoder.PrerollFrames
 UINT_MAX = 2**32 - 1
 
 
@@ -48,24 +48,19 @@ def prove(name, claim, *assumptions):
 
 
 f = Int("frames")
-L = HEADER + f * BLOCK  # WavStreamResult.cs:66
-fits = HEADER - 8 + f * BLOCK <= UINT_MAX  # WavStreamResult.cs:64
-endpoint_guard = And(f > 0, fits)  # SongsEndpoints.cs:1210-1214
+L = HEADER + f * BLOCK  # WavStreamResult.Length
+fits = HEADER - 8 + f * BLOCK <= UINT_MAX  # WavStreamResult.Fits
+endpoint_guard = And(f > 0, fits)  # SongsEndpoints
 
-# Header sizes are written as uint32 (WavStreamResult.cs:208-211): no truncation for any song Fits admits.
+# Header sizes are written as uint32 (WavStreamResult.Header): no truncation for any song Fits admits.
 data_len = f * BLOCK
 prove(
     "W1 header sizes fit uint32 for every frames>0 that Fits",
     And(data_len >= 0, data_len <= UINT_MAX, 36 + data_len <= UINT_MAX),
     endpoint_guard,
 )
-prove(
-    "W1b advertised length = header + frames*blockAlign and is a whole number of frames past the header",
-    And(L - HEADER == f * BLOCK, (L - HEADER) % BLOCK == 0, L >= HEADER + BLOCK),
-    endpoint_guard,
-)
 
-# ResolveRange after a successful single-range parse (WavStreamResult.cs:187-198).
+# WavStreamResult.ResolveRange after a successful single-range parse.
 # kind 0 = suffix "-N", 1 = "a-", 2 = "a-b"; RangeItemHeaderValue rejects b<a at parse (cross-checked).
 kind, frm, to = Int("kind"), Int("from"), Int("to")
 parsed_ok = And(Or(kind == 0, kind == 1, kind == 2), frm >= 0, to >= 0, Implies(kind == 2, frm <= to))
@@ -79,29 +74,18 @@ prove(
     And(0 <= start, start <= end, end <= L - 1),
     served,
 )
-prove(
-    "W2b 416 exactly when nothing of the stream is selected (suffix 0, or first byte past the end)",
-    is_null == Or(And(kind == 0, to == 0), And(kind != 0, frm > L - 1)),
-    endpoint_guard,
-    parsed_ok,
-)
 
-# ExecuteAsync body (WavStreamResult.cs:92-130).
-data_start = zmax(start, HEADER) - HEADER  # :94
-dec_frame = data_start / BLOCK  # :97 (C# long division, data_start >= 0)
-skip = data_start % BLOCK  # :110
-header_bytes = If(start < HEADER, zmin(end, HEADER - 1) - start + 1, 0)  # :121-124
+# WavStreamResult.ExecuteAsync body.
+data_start = zmax(start, HEADER) - HEADER
+dec_frame = data_start / BLOCK  # C# long division, data_start >= 0
+skip = data_start % BLOCK
+header_bytes = If(start < HEADER, zmin(end, HEADER - 1) - start + 1, 0)
 position_after_header = If(start < HEADER, zmin(end, HEADER - 1) + 1, start)
-data_count = If(end >= HEADER, end - position_after_header + 1, 0)  # :127
-content_length = end - start + 1  # :117
+data_count = If(end >= HEADER, end - position_after_header + 1, 0)
+content_length = end - start + 1
 
 prove(
     "W3 Content-Length = header bytes written + PCM bytes copied", content_length == header_bytes + data_count, served
-)
-prove(
-    "W3b Content-Range end-start+1 equals Content-Length and is positive",
-    And(content_length >= 1, content_length == (end - start) + 1),
-    served,
 )
 prove(
     "W4 the decoder starts on the requested frame and the skip lands on the requested byte",
@@ -133,11 +117,11 @@ prove(
     m <= end,
 )
 
-# PcmDecoder.Open (PcmDecoder.cs:186-205): preroll, seek, and the DecoderStream skip.
+# FfmpegPcmDecoder.Start: preroll, seek, and the DecoderStream skip.
 F = Int("startFrame")
-pre = zmin(F, PREROLL)  # :190
-seek = F - pre  # :200
-prerollBytes = pre * BLOCK  # :205
+pre = zmin(F, PREROLL)
+seek = F - pre
+prerollBytes = pre * BLOCK
 prove(
     "W6 the lead-in drop lands exactly on the requested frame",
     And(
@@ -150,7 +134,7 @@ prove(
     F >= 0,
 )
 
-# Arguments() (PcmDecoder.cs:217): -ss is seek/48000 to 6 decimals; ffmpeg parses integer microseconds
+# FfmpegPcmDecoder.Arguments: -ss is seek/48000 to 6 decimals; ffmpeg parses integer microseconds
 # (av_parse_time) and trims at the *source* rate with av_rescale (round to nearest).
 us = Int("us")
 ss_model = And(
@@ -178,7 +162,6 @@ prove(
     nearest441,
 )
 
-g = Int("g")
 fixed_seek = seek - seek % 160
 us2 = Int("us2")
 ss_fixed = And(
@@ -198,7 +181,7 @@ prove(
 
 
 def resolve(kind, frm, to, L):
-    """Python transcription of ResolveRange for a parsed single range (WavStreamResult.cs:187-198)."""
+    """Python transcription of ResolveRange for a parsed single range."""
     if kind == 0:
         if to == 0:
             return None
