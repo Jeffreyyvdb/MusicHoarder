@@ -188,6 +188,7 @@ public static class ServiceCollectionExtensions
                 Environment.GetEnvironmentVariable("Auth__DataProtectionKeysPath")
                 ?? "/data/dpkeys", "dpkeys"));
         services.AddSingleton<ISecretColumnProtector, SecretColumnProtector>();
+        services.AddSingleton<CastStreamTokenService>();
 
         // FIDO2 relying-party config is derived from the frontend's public origin (which Aspire
         // injects) unless explicitly overridden in the WebAuthn section. Built lazily so the

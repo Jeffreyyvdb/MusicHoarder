@@ -6,14 +6,17 @@
 #   - On `pull_request` `closed` (same-repo PRs): removes `refs/pull/<n>/{merge,head}` and the PR's
 #     head branch cache (strictly non-`main`).
 #   - On branch `delete` (non-`main`): removes `refs/heads/<branch>` caches (strictly non-`main`).
-#   - On `schedule` (every 6 hours) and `workflow_dispatch`:
+#   - On `workflow_run` `completed` for same-repo `CodeQL` and `CI` runs (excluding cancelled and
+#     skipped runs), `schedule` (every 6 hours), and `workflow_dispatch`:
 #       1. Sweeps non-`main` `Linux-nuget-*` caches (created by GitHub's managed Automatic
 #          Dependency Submission runs on open feature branches), `refs/heads/dependabot/*` caches,
 #          closed `refs/pull/*` caches (including fork PRs), and caches for deleted non-`main`
 #          branches.
 #       2. Prunes superseded `refs/heads/main` caches for keyed dependency and CodeQL prefixes
-#          (`nuget-Linux-`, `bun-`, `pip-`, `gradle-home-`, `playwright-Linux-`, and per-language
-#          `codeql-overlay-`), always retaining the newest entry per prefix.
+#          (`nuget-Linux-`, `bun-`, base64-keyed `oven-sh/setup-bun` binary caches, `pip-`,
+#          `gradle-home-`, `playwright-Linux-`, and per-language `codeql-overlay-`), retaining the
+#          2 newest `oven-sh/setup-bun` binary entries (Linux and macOS) and the newest entry for
+#          every other prefix.
 #
 # Entries that a kept cache can still point at are left to GitHub's own eviction: BuildKit layers
 # (`buildkit-blob-`, shared by every image's index) and the Gradle payloads next to `gradle-home-`
@@ -24,6 +27,9 @@ on:
   pull_request:
     types: [closed]
   delete:
+  workflow_run:
+    workflows: ["CodeQL", "CI"]
+    types: [completed]
   schedule:
     - cron: "37 */6 * * *" # every 6 hours
   workflow_dispatch:
@@ -37,12 +43,22 @@ permissions:
   contents: read
 
 # Event-driven PR/branch cleanups run per target so concurrent PR closes do not drop each other;
-# scheduled and manual sweeps serialize cleanly without cancelling an in-flight sweep.
+# eligible workflow_run, scheduled, and manual sweeps serialize cleanly without cancelling an
+# in-flight sweep. Ineligible workflow_run completions (fork repos, cancelled, or skipped) route to
+# a unique per-run group so they never evict a queued sweep before `jobs.prune-caches.if` skips them.
 concurrency:
   group: >-
     cache-cleanup-${{
       github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-      (github.event_name == 'delete' && format('branch-{0}', github.event.ref) || 'sweep')
+      (github.event_name == 'delete' && format('branch-{0}', github.event.ref) ||
+        ((github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'workflow_run' &&
+           github.event.workflow_run.head_repository.full_name == github.repository &&
+           github.event.workflow_run.conclusion != 'cancelled' &&
+           github.event.workflow_run.conclusion != 'skipped'))
+         && 'sweep'
+         || format('ignored-{0}', github.run_id)))
     }}
   cancel-in-progress: false
 
@@ -51,10 +67,15 @@ jobs:
     name: Prune caches
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Fork PR closes have a read-only GITHUB_TOKEN; the scheduled sweep cleans up their caches.
+    # Fork PR closes and fork workflow_run completions are skipped here; the scheduled sweep cleans
+    # up their caches. Cancelled and skipped workflow_run completions are also ignored.
     if: >-
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'delete' && github.event.ref_type == 'branch' && github.event.ref != 'main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.conclusion != 'cancelled' &&
+       github.event.workflow_run.conclusion != 'skipped') ||
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch'
     permissions:
@@ -107,7 +128,7 @@ jobs:
               '[.[] | select(.ref != "refs/heads/main" and .ref == ("refs/heads/" + $branch)) | . + {reason: "non-main"}]' \
               <<< "$caches_json")"
           else
-            # schedule or workflow_dispatch
+            # schedule, workflow_dispatch, or workflow_run
             open_prs_json="$(gh api --paginate "/repos/${REPO}/pulls?state=open&per_page=100" | jq -s '[.[][]?.number | tostring]')"
             branches_json="$(gh api --paginate "/repos/${REPO}/branches?per_page=100" | jq -s '[.[][]?.name]')"
             targets_json="$(jq -c \
@@ -126,6 +147,8 @@ jobs:
                   "nuget-Linux-"
                 elif test("^bun-.+-[0-9a-fA-F]{8,}$") then
                   capture("^(?<p>bun-.+-)[0-9a-fA-F]{8,}$").p
+                elif test("^bun-[A-Za-z0-9+/]+=*$") then
+                  "bun-binary-"
                 elif test("^pip-.+-[0-9a-fA-F]{8,}$") then
                   capture("^(?<p>pip-.+-)[0-9a-fA-F]{8,}$").p
                 elif test("^gradle-home-.+[-|][0-9a-fA-F]{8,}$") then
@@ -137,6 +160,9 @@ jobs:
                 else
                   null
                 end;
+
+              def main_prefix_keep_count:
+                if . == "bun-binary-" then 2 else 1 end;
 
               (
                 [.[] | select(
@@ -156,9 +182,10 @@ jobs:
                   | . + {_prefix: $prefix}]
                 | group_by(._prefix)
                 | map(
-                    sort_by([(((.created_at // "") | parse_epoch) // 0), (((.last_accessed_at // "") | parse_epoch) // 0), (.id // 0)])
+                    (.[0]._prefix | main_prefix_keep_count) as $keep
+                    | sort_by([(((.created_at // "") | parse_epoch) // 0), (((.last_accessed_at // "") | parse_epoch) // 0), (.id // 0)])
                     | reverse
-                    | .[1:][]
+                    | .[$keep:][]
                     | del(._prefix) + {reason: "main-superseded"}
                   )
               )
@@ -180,7 +207,7 @@ jobs:
             # Defense in depth: pull_request and delete events must never touch refs/heads/main,
             # and sweeps may only delete main caches classified as superseded.
             if [ "$cache_ref" = "refs/heads/main" ]; then
-              if [ "$EVENT_NAME" != "schedule" ] && [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+              if [ "$EVENT_NAME" != "schedule" ] && [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$EVENT_NAME" != "workflow_run" ]; then
                 echo "::error::Refusing to delete main cache ${cache_id} (${cache_key}) on ${EVENT_NAME} event."
                 exit 1
               fi
