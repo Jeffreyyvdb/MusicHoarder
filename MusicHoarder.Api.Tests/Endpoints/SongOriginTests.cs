@@ -486,14 +486,6 @@ public class SongOriginTests
         return (T)prop.GetValue(obj)!;
     }
 
-    private static SongMetadata NewSong(string sourcePath) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
+    private static SongMetadata NewSong(string sourcePath) =>
+        TestSongs.New(sourcePath);
 }

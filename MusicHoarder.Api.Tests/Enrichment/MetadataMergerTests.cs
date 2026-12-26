@@ -258,17 +258,6 @@ public class MetadataMergerTests
             Label: label, CatalogNumber: catalogNumber, Upc: upc,
             Composer: composer, Copyright: copyright, ArtistSort: artistSort, AlbumArtistSort: albumArtistSort);
 
-    private static SongMetadata Song(string? artist, string? title) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = "/x.mp3",
-        FileName = "x.mp3",
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        Title = title,
-        EnrichmentStatus = EnrichmentStatus.Pending,
-    };
+    private static SongMetadata Song(string? artist, string? title) =>
+        TestSongs.New("/x.mp3", title, artist);
 }

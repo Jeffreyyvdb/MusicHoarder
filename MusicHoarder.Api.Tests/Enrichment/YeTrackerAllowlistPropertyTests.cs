@@ -49,16 +49,6 @@ public class YeTrackerAllowlistPropertyTests
             new YeTrackerCatalogService([], options), options, NullLogger<YeTrackerEnrichmentProvider>.Instance);
     }
 
-    private static SongMetadata Song(string artist) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = "/x.mp3",
-        FileName = "x.mp3",
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        Title = "Made It On Our Own",
-    };
+    private static SongMetadata Song(string artist) =>
+        TestSongs.New("/x.mp3", "Made It On Our Own", artist);
 }

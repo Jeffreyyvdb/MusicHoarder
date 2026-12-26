@@ -840,17 +840,8 @@ public sealed class AccountEraserTests : IAsyncLifetime
             Messages = [.. messages.Select(m => new ChatMessage { SenderUserId = m.Sender, Text = m.Text, CreatedAtUtc = When })],
         });
 
-    private static SongMetadata Song(Guid owner, string title) => new()
-    {
-        OwnerUserId = owner,
-        Title = title,
-        SourcePath = $"/srv/music/{title}.flac",
-        FileName = $"{title}.flac",
-        Extension = ".flac",
-        FileSizeBytes = 1,
-        LastModifiedUtc = When,
-        IndexedAtUtc = When,
-    };
+    private static SongMetadata Song(Guid owner, string title) =>
+        TestSongs.New($"/srv/music/{title}.flac", title, owner: owner, at: When);
 
     private sealed class RecordingSender : IMagicLinkSender
     {

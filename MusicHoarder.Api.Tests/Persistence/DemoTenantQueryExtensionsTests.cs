@@ -61,16 +61,8 @@ public class DemoTenantQueryExtensionsTests
         Assert.Equal(ownerSong.Id, attempt.SongId);
     }
 
-    private static SongMetadata Song(Guid owner, string path) => new()
-    {
-        OwnerUserId = owner,
-        SourcePath = path,
-        FileName = System.IO.Path.GetFileName(path),
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-    };
+    private static SongMetadata Song(Guid owner, string path) =>
+        TestSongs.New(path, owner: owner, at: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
     private static WishlistItem WishlistItem(Guid owner, string trackId) => new()
     {

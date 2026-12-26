@@ -47,16 +47,8 @@ public sealed class DownloadedRequestPathMigrationTests
         Assert.Null(paths[tooLong]);
     }
 
-    private static SongMetadata Song(string path) => new()
-    {
-        OwnerUserId = Owner,
-        SourcePath = path,
-        FileName = Path.GetFileName(path),
-        Extension = Path.GetExtension(path),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
+    private static SongMetadata Song(string path) =>
+        TestSongs.New(path, owner: Owner);
 
     private static WishlistItem Request(string path, int? songId) => new()
     {

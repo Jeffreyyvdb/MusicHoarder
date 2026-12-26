@@ -219,16 +219,8 @@ public class RestampWishlistDownloadsTests : IDisposable
         Assert.Empty(enqueued);
     }
 
-    private static SongMetadata NewSong(string sourcePath) => new()
-    {
-        OwnerUserId = Owner,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
+    private static SongMetadata NewSong(string sourcePath) =>
+        TestSongs.New(sourcePath, owner: Owner);
 
     private string CopyFixtureToTemp(string fixtureName)
     {

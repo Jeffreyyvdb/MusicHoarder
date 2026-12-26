@@ -44,16 +44,8 @@ public class UserAwareModelCacheKeyFactoryTests
         Assert.Equal(["/friend.mp3"], friend.Songs.Select(s => s.SourcePath).ToList());
     }
 
-    private static SongMetadata Song(Guid ownerId, string path) => new()
-    {
-        OwnerUserId = ownerId,
-        SourcePath = path,
-        FileName = Path.GetFileName(path),
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-    };
+    private static SongMetadata Song(Guid ownerId, string path) =>
+        TestSongs.New(path, owner: ownerId, at: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
     private static object KeyOf(DbContext context) => new UserAwareModelCacheKeyFactory().Create(context, designTime: false);
 }

@@ -33,7 +33,7 @@ public class LikesAndPlaysTests
         int songId;
         await using (var db = NewContext(options))
         {
-            var song = NewSong("/a.mp3", "a.mp3");
+            var song = NewSong("/a.mp3");
             db.Songs.Add(song);
             await db.SaveChangesAsync();
             songId = song.Id;
@@ -72,7 +72,7 @@ public class LikesAndPlaysTests
         int songId;
         await using (var db = NewContext(options))
         {
-            var song = NewSong("/a.mp3", "a.mp3");
+            var song = NewSong("/a.mp3");
             song.LikedAtUtc = DateTime.UtcNow;
             db.Songs.Add(song);
             await db.SaveChangesAsync();
@@ -97,7 +97,7 @@ public class LikesAndPlaysTests
         int songId;
         await using (var db = NewContext(options))
         {
-            var song = NewSong("/a.mp3", "a.mp3");
+            var song = NewSong("/a.mp3");
             db.Songs.Add(song);
             await db.SaveChangesAsync();
             songId = song.Id;
@@ -125,7 +125,7 @@ public class LikesAndPlaysTests
         // Seed with the unfiltered context: the song belongs to the DEMO tenant.
         await using (var db = NewContext(options))
         {
-            var song = NewSong("/demo.mp3", "demo.mp3");
+            var song = NewSong("/demo.mp3");
             song.OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.DemoId;
             db.Songs.Add(song);
             await db.SaveChangesAsync();
@@ -159,16 +159,8 @@ public class LikesAndPlaysTests
         return (T?)prop.GetValue(obj)!;
     }
 
-    private static SongMetadata NewSong(string sourcePath, string fileName) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = fileName,
-        Extension = Path.GetExtension(fileName),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
+    private static SongMetadata NewSong(string sourcePath) =>
+        TestSongs.New(sourcePath);
 
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
         new DbContextOptionsBuilder<MusicHoarderDbContext>()

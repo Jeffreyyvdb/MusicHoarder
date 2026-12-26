@@ -161,20 +161,6 @@ public class WinningCandidateApplierTests
         Assert.False(WinningCandidateApplier.TryApply(song));
     }
 
-    private static SongMetadata NewSong(string artist = "Original Artist", string title = "Original Title")
-    {
-        return new SongMetadata
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            SourcePath = "/x.mp3",
-            FileName = "x.mp3",
-            Extension = ".mp3",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            Artist = artist,
-            Title = title,
-            EnrichmentStatus = EnrichmentStatus.NeedsReview,
-        };
-    }
+    private static SongMetadata NewSong(string artist = "Original Artist", string title = "Original Title") =>
+        TestSongs.New("/x.mp3", title, artist, status: EnrichmentStatus.NeedsReview);
 }

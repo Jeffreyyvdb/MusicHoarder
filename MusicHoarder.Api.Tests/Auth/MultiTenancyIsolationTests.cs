@@ -67,14 +67,6 @@ public class MultiTenancyIsolationTests
         Assert.Equal("owner-token", visible[0]);
     }
 
-    private static SongMetadata MakeSong(Guid ownerId, string sourcePath) => new()
-    {
-        OwnerUserId = ownerId,
-        SourcePath = sourcePath,
-        FileSizeBytes = 1,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = ".mp3",
-        LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-    };
+    private static SongMetadata MakeSong(Guid ownerId, string sourcePath) =>
+        TestSongs.New(sourcePath, owner: ownerId, at: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 }

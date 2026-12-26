@@ -12,7 +12,7 @@ public class PipelineSummaryTests
         await using var db = NewContext();
 
         // Matched + built, with two provider attempts.
-        var matched = NewSong("/a.mp3", "a.mp3");
+        var matched = NewSong("/a.mp3");
         matched.EnrichmentStatus = EnrichmentStatus.Matched;
         matched.LibraryBuildStatus = LibraryBuildStatus.Done;
         matched.LyricsStatus = LyricsStatus.Fetched;
@@ -30,13 +30,13 @@ public class PipelineSummaryTests
         });
 
         // NeedsReview with an enrichment error.
-        var review = NewSong("/b.mp3", "b.mp3");
+        var review = NewSong("/b.mp3");
         review.EnrichmentStatus = EnrichmentStatus.NeedsReview;
         review.EnrichmentError = "low confidence";
         review.EnrichmentLastAttemptedAtUtc = DateTime.UtcNow;
 
         // Failed build error + duplicate flag.
-        var failed = NewSong("/c.mp3", "c.mp3");
+        var failed = NewSong("/c.mp3");
         failed.EnrichmentStatus = EnrichmentStatus.Matched;
         failed.LibraryBuildStatus = LibraryBuildStatus.Failed;
         failed.LibraryBuildError = "disk full";
@@ -44,7 +44,7 @@ public class PipelineSummaryTests
         failed.IsDuplicate = true;
 
         // Deleted song must be excluded entirely.
-        var deleted = NewSong("/d.mp3", "d.mp3");
+        var deleted = NewSong("/d.mp3");
         deleted.EnrichmentStatus = EnrichmentStatus.Matched;
         deleted.SoftDelete();
         deleted.ProviderAttempts.Add(new SongProviderAttempt
@@ -76,14 +76,6 @@ public class PipelineSummaryTests
         Assert.Contains(summary.RecentErrors, e => e is { Stage: "LibraryBuild", Error: "disk full" });
     }
 
-    private static SongMetadata NewSong(string sourcePath, string fileName) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = fileName,
-        Extension = Path.GetExtension(fileName),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
+    private static SongMetadata NewSong(string sourcePath) =>
+        TestSongs.New(sourcePath);
 }

@@ -14,19 +14,8 @@ namespace MusicHoarder.Api.Tests.Download;
 /// </summary>
 public class MusicVideoBackgroundServiceTests
 {
-    private static SongMetadata Song(int id, Guid owner) => new()
-    {
-        Id = id,
-        OwnerUserId = owner,
-        SourcePath = $"/src/{id}.opus",
-        FileName = $"{id}.opus",
-        Extension = ".opus",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = "Artist",
-        Title = "Title",
-    };
+    private static SongMetadata Song(int id, Guid owner) =>
+        TestSongs.New($"/src/{id}.opus", "Title", "Artist", owner, id);
 
     private static MusicVideoBackgroundService Worker(MusicHoarderDbContext db, MusicVideoChannel channel) =>
         new(new FixedScopeFactory(db), channel, downloader: null!, fileAnalyzer: null!, httpClientFactory: null!,

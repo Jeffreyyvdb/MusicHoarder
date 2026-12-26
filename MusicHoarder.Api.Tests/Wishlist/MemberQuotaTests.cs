@@ -576,17 +576,8 @@ public sealed class MemberQuotaTests
             UpdatedAtUtc = Now,
         };
 
-    private static SongMetadata Song(Guid owner, string title, DateTime indexedAt) => new()
-    {
-        OwnerUserId = owner,
-        SourcePath = $"/content/{title}.opus",
-        FileName = $"{title}.opus",
-        Extension = ".opus",
-        FileSizeBytes = 1,
-        LastModifiedUtc = indexedAt,
-        IndexedAtUtc = indexedAt,
-        Title = title,
-    };
+    private static SongMetadata Song(Guid owner, string title, DateTime indexedAt) =>
+        TestSongs.New($"/content/{title}.opus", title, owner: owner, at: indexedAt);
 
     private static T Value<T>(IResult result) =>
         System.Text.Json.JsonSerializer.Deserialize<T>(
