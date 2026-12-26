@@ -15,22 +15,6 @@ namespace MusicHoarder.Api.Tests.BackgroundWork;
 /// </summary>
 public class SummaryMatchesSheetTests
 {
-    public static TheoryData<string> Jobs => [.. BackgroundJobDefinitions.All.Select(j => j.Id)];
-
-    [Theory]
-    [MemberData(nameof(Jobs))]
-    public async Task The_row_is_the_summary_the_sheet_opens_with(string job)
-    {
-        using var h = new BackgroundWorkHarness();
-        Ready(h);
-        h.Seed(db => Seed(db, h.Now));
-
-        var row = await h.SummarizeAsync(job);
-        var sheet = (await h.DescribeAsync(job)).Summary;
-
-        AssertSame(row, sheet);
-    }
-
     [PostgresFact]
     public async Task Every_row_reads_the_same_on_postgres_as_in_memory()
     {

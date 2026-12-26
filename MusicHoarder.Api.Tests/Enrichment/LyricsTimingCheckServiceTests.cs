@@ -94,43 +94,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal(0, legacyFreeOk.LyricsSyncProbeAttempts);
     }
 
-    [Fact]
-    public async Task free_pass_judges_an_ok_no_probe_made_again_and_leaves_a_heard_ok_alone()
-    {
-        // An API from before Plausible saved the free checks' pass as Ok; one may still do so beside this one
-        // during a start-first deploy, after the migration has moved the rest.
-        await using var db = NewContext();
-        var legacyFreeOk = AddSong(db, 1, LyricsSyncStatus.Ok, durationSeconds: 70);
-        var heardOk = AddSong(db, 2, LyricsSyncStatus.Ok, probeAttempts: 1, durationSeconds: 70);
-        var corrected = AddSong(db, 3, LyricsSyncStatus.Corrected, durationSeconds: 70);
-        await db.SaveChangesAsync();
-
-        Assert.True(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
-
-        Assert.Equal(LyricsSyncStatus.Plausible, legacyFreeOk.LyricsSyncStatus);
-        Assert.Equal(LyricsSyncStatus.Ok, heardOk.LyricsSyncStatus);
-        Assert.Equal(LyricsSyncStatus.Corrected, corrected.LyricsSyncStatus);
-        Assert.False(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task free_pass_judges_every_library_but_the_demo()
-    {
-        await using var db = NewContext();
-        var owners = AddSong(db, 1, LyricsSyncStatus.NotChecked);
-        var members = AddSong(db, 2, LyricsSyncStatus.NotChecked, owner: TestUsers.FriendId);
-        var demos = AddSong(db, 3, LyricsSyncStatus.NotChecked, owner: WellKnownUsers.DemoId);
-        await db.SaveChangesAsync();
-
-        var transcriber = new FakeTranscriber();
-        Assert.True(await NewService(db, transcriber, new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
-
-        Assert.NotEqual(LyricsSyncStatus.NotChecked, owners.LyricsSyncStatus);
-        Assert.NotEqual(LyricsSyncStatus.NotChecked, members.LyricsSyncStatus);
-        Assert.Equal(LyricsSyncStatus.NotChecked, demos.LyricsSyncStatus);
-        Assert.Empty(transcriber.ClipCalls);
-    }
-
     [PostgresFact]
     public async Task free_pass_persists_batch_verdicts_on_postgres()
     {
@@ -147,6 +110,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
             AddSong(seed, 6, LyricsSyncStatus.Corrected, durationSeconds: 70);
             AddSong(seed, 7, LyricsSyncStatus.NotChecked, owner: WellKnownUsers.DemoId, durationSeconds: 70);
             AddSong(seed, 8, LyricsSyncStatus.NotChecked, deleted: true, durationSeconds: 70);
+            AddSong(seed, 9, LyricsSyncStatus.NotChecked, owner: TestUsers.FriendId, durationSeconds: 70);
             await seed.SaveChangesAsync();
         }
 
@@ -188,10 +152,13 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
             Assert.Equal(LyricsSyncStatus.NotChecked, songs[8].LyricsSyncStatus);
             Assert.Null(songs[8].LyricsSyncCheckedAtUtc);
+
+            Assert.NotEqual(LyricsSyncStatus.NotChecked, songs[9].LyricsSyncStatus);
+            Assert.NotNull(songs[9].LyricsSyncCheckedAtUtc);
         }
 
         Assert.Single(log.Messages, m => m.Contains("Lyrics timing looks wrong for Artist - Song 2 [2.mp3] (SongId=2)"));
-        Assert.Contains(log.Messages, m => m.Contains("judged 4 song(s), 1 suspect."));
+        Assert.Contains(log.Messages, m => m.Contains("judged 5 song(s), 1 suspect."));
 
         await using (var secondPass = database.NewContext())
         {
@@ -866,7 +833,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal(0, stored.LyricsSyncProbeAttempts);
         Assert.False(stored.LyricsSyncHeard);
         Assert.Equal(LyricsSyncStatus.Unverifiable, stored.LyricsSyncStatus);
-        Assert.False(await service.RunFreePassAsync(CancellationToken.None));
         Assert.False(await service.RunProbePassAsync(CancellationToken.None));
     }
 

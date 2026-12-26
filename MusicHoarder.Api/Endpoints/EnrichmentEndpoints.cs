@@ -165,9 +165,7 @@ public static class EnrichmentEndpoints
 
                 var doReset = reset == true;
                 var prefix = ResolveFolderPrefix(options.Value.SourceDirectory, path);
-                var query = db.Songs
-                    .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsManuallyApproved)
-                    .Where(s => s.SourcePath.StartsWith(prefix + "/"));
+                var query = FolderEnrichmentCandidates(db, prefix);
 
                 List<int> ids;
                 if (doReset)
@@ -717,6 +715,11 @@ public static class EnrichmentEndpoints
     /// absolute source path) to the absolute, forward-slash-normalized prefix used to match
     /// <see cref="SongMetadata.SourcePath"/> values beneath it.
     /// </summary>
+    internal static IQueryable<SongMetadata> FolderEnrichmentCandidates(MusicHoarderDbContext db, string prefix) =>
+        db.Songs
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsManuallyApproved)
+            .Where(s => s.SourcePath.StartsWith(prefix + "/"));
+
     internal static string ResolveFolderPrefix(string? sourceDirectory, string path)
     {
         static string Normalize(string? p) => (p ?? string.Empty).Replace('\\', '/').TrimEnd('/');

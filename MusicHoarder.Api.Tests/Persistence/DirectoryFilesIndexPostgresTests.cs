@@ -121,9 +121,7 @@ public class DirectoryFilesIndexPostgresTests
             await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser, interceptor);
 
             var prefix = EnrichmentEndpoints.ResolveFolderPrefix(opts.Value.SourceDirectory, "100%_hits");
-            var ids = await db.Songs
-                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsManuallyApproved)
-                .Where(s => s.SourcePath.StartsWith(prefix + "/"))
+            var ids = await EnrichmentEndpoints.FolderEnrichmentCandidates(db, prefix)
                 .Select(s => s.Id)
                 .ToListAsync();
 

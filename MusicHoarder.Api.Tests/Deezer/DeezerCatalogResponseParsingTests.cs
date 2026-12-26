@@ -395,7 +395,10 @@ public class DeezerCatalogResponseParsingTests
             DestinationDirectory = "/d",
             DeezerApiRequestsPerSecond = 20,
         });
-        return new DeezerCatalogService(httpClient, new MemoryCache(new MemoryCacheOptions()), opts, NullLogger<DeezerCatalogService>.Instance);
+        return new DeezerCatalogService(httpClient, new MemoryCache(new MemoryCacheOptions()), opts, NullLogger<DeezerCatalogService>.Instance)
+        {
+            RateLimitDefaultDelay = TimeSpan.Zero,
+        };
     }
 
     private sealed class RoutingStub(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

@@ -24,7 +24,7 @@ public sealed class DeezerCatalogService(
     ILogger<DeezerCatalogService> logger) : IDeezerCatalogService
 {
     private const string BaseUrl = "https://api.deezer.com";
-    private static readonly TimeSpan RateLimitDefaultDelay = TimeSpan.FromSeconds(5);
+    internal TimeSpan RateLimitDefaultDelay { get; init; } = TimeSpan.FromSeconds(5);
     private const int MaxRetries = 3;
 
     private static readonly ReconfigurableRateLimiter RateLimiter = new();
