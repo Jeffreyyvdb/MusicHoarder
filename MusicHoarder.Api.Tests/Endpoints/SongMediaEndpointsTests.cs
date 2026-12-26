@@ -90,7 +90,6 @@ public class SongMediaEndpointsTests : IDisposable
 
         var result = await SongsEndpoints.StreamSong(song.Id, null, db, TestLibraryScope.For(TestUsers.OwnerId), new FakePcmDecoder(), CancellationToken.None);
 
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
         Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
     }
 
@@ -244,7 +243,6 @@ public class SongMediaEndpointsTests : IDisposable
 
         var result = await SongsEndpoints.GetSongCover(song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, cache, http, null, null, CancellationToken.None);
 
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
         Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
         Assert.False(resolver.ResolveCalled, "Resolver should NOT be called when the audio file is missing.");
     }

@@ -132,15 +132,13 @@ public sealed class ChatPushService(
                 .Select(s => new
                 {
                     s.Scope,
-                    Title = s.Song != null ? (s.Song.Title ?? s.Song.FileName) : (s.Playlist != null ? s.Playlist.Name : null),
+                    Title = s.Song != null ? (s.Song.Title ?? s.Song.FileName) : null,
                     Artist = s.Song != null ? s.Song.Artist : null,
                     AlbumArtist = s.Song != null ? s.Song.AlbumArtist : null,
                     Album = s.Song != null ? s.Song.Album : null,
                 })
                 .FirstOrDefaultAsync(ct);
             if (share is null) return "Sent you something";
-            if (share.Scope == ShareScope.Playlist)
-                return Clip($"Sent you a playlist: {share.Title ?? "Playlist"}");
             return share.Scope == ShareScope.Album && !string.IsNullOrWhiteSpace(share.Album)
                 ? Clip($"Sent you an album: {share.Album}{By(share.AlbumArtist ?? share.Artist)}")
                 : Clip($"Sent you a song: {share.Title}{By(share.Artist)}");

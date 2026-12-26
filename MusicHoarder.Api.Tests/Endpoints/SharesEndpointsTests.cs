@@ -1095,7 +1095,6 @@ public class SharesEndpointsTests
         var forbidden = await SharesEndpoints.CreateShare(
             new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 20),
             db, accessor, CancellationToken.None);
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(forbidden);
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)forbidden).StatusCode);
 
         // A smart playlist gets no public link.

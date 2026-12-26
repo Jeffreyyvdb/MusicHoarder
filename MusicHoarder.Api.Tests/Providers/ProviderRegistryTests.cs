@@ -371,13 +371,6 @@ public class ProviderRegistryTests
         services.AddLogging();
         services.AddMusicHoarderServices();
 
-        // Swap out Postgres DbContext for in-memory so GetAllAsync can execute cleanly.
-        foreach (var d in services
-            .Where(d => d.ServiceType == typeof(DbContextOptions<MusicHoarderDbContext>) || d.ServiceType == typeof(MusicHoarderDbContext))
-            .ToList())
-        {
-            services.Remove(d);
-        }
         var dbName = Guid.NewGuid().ToString("N");
         services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
         return services.BuildServiceProvider();

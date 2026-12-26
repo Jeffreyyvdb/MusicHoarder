@@ -239,9 +239,6 @@ public sealed class LyricsTranscriptionService(
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("Audio file not found on disk.", audioFilePath);
 
-        if (lengthSeconds <= 0)
-            return Array.Empty<TimedWord>();
-
         var start = Math.Max(0, startSeconds);
         var tempMp3 = Path.Combine(Path.GetTempPath(), $"mh-stt-clip-{Guid.NewGuid():N}.mp3");
         try

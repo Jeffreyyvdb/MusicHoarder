@@ -35,7 +35,6 @@ public class SharedProjectionSurfaceTests
         var actual = typeof(SharedSongRowDto)
             .GetProperties()
             .Select(p => p.Name)
-            .Where(n => n != "EqualityContract")
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToArray();
 

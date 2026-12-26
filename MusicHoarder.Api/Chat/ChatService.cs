@@ -548,7 +548,7 @@ public sealed class ChatService(
                 .Where(s => shareIds.Contains(s.Id))
                 .Select(s => new ShareRow(
                     s.Id, s.Token, s.Scope, s.SongId, s.OwnerUserId, s.ExpiresAtUtc, s.RevokedAtUtc,
-                    s.Song != null ? (s.Song.Title ?? s.Song.FileName) : (s.Playlist != null ? s.Playlist.Name : ""),
+                    s.Song != null ? (s.Song.Title ?? s.Song.FileName) : "",
                     s.Song != null ? s.Song.Artist : null,
                     s.Song != null ? s.Song.AlbumArtist : null,
                     s.Song != null ? s.Song.Album : null,

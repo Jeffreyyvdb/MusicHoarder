@@ -113,8 +113,6 @@ public static class DuplicateGroupProjection
         foreach (var cluster in clusters)
         {
             var members = cluster.Ids.Select(id => songsById[id]).ToList();
-            if (members.Count < 2)
-                continue;
 
             var clusterLinks = linksByCluster[cluster.Root].ToList();
             var confirmedIds = clusterLinks

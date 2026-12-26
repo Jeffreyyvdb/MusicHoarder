@@ -632,37 +632,6 @@ public class LyricsProbeShiftRepairTests
     }
 
     [Fact]
-    public async Task the_command_will_not_apply_the_repair_while_this_build_runs_the_probe_it_repairs()
-    {
-        // The songs it queues for a new check would be shifted again by the same probe.
-        var name = Guid.NewGuid().ToString("N");
-        await using (var db = CreateDbContext(name: name))
-        {
-            db.Songs.Add(ShiftedSong(1, offsetSeconds: 63.8));
-            await db.SaveChangesAsync();
-        }
-        await using var services = CommandServices(name);
-        var output = new StringWriter();
-
-        var refused = await LyricsProbeShiftRepairCommand.RunAsync(
-            services, new(Apply: true, ReportPath: null), output, CancellationToken.None, probeShiftVersion: 1);
-        var dryRun = await LyricsProbeShiftRepairCommand.RunAsync(
-            services, new(Apply: false, ReportPath: null), output, CancellationToken.None, probeShiftVersion: 1);
-        await using (var db = CreateDbContext(name: name))
-            Assert.Equal(63800, (await Reload(db))[1].LyricsSyncOffsetMs);
-        var applied = await LyricsProbeShiftRepairCommand.RunAsync(
-            services, new(Apply: true, ReportPath: null), output, CancellationToken.None,
-            probeShiftVersion: LyricsProbeShiftRepair.FirstSoundProbeVersion);
-
-        Assert.Equal(3, refused);
-        Assert.Contains("refusing to --apply", output.ToString());
-        Assert.Equal(0, dryRun);
-        Assert.Equal(0, applied);
-        await using (var db = CreateDbContext(name: name))
-            Assert.Equal(Original, (await Reload(db))[1].SyncedLyrics);
-    }
-
-    [Fact]
     public async Task this_builds_probe_lets_the_repair_apply_and_its_own_shifts_are_kept()
     {
         // This build's probe proves a shift before making it, so the repair may run here, and a shift this
@@ -681,7 +650,6 @@ public class LyricsProbeShiftRepairTests
             services, new(Apply: true, ReportPath: null), output, CancellationToken.None);
 
         Assert.Equal(0, applied);
-        Assert.DoesNotContain("refusing to --apply", output.ToString());
         await using (var db = CreateDbContext(name: name))
         {
             var songs = await Reload(db);

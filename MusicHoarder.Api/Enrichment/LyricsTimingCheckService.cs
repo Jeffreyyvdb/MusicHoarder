@@ -745,17 +745,9 @@ public sealed partial class LyricsTimingCheckService(
     {
         if (result.Status == LyricsSyncStatus.Corrected)
         {
-            var shifted = LyricsTimingValidator.ShiftLrc(song.SyncedLyrics, result.OffsetSeconds);
-            if (shifted is not null)
-            {
-                song.ApplyLyricsSyncOffset(
-                    shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence, LyricsTimingProbe.ShiftVersion);
-                return;
-            }
-
-            // Nothing to shift after all — record it honestly rather than claiming a repair.
-            song.ApplyLyricsSyncVerdict(
-                LyricsSyncStatus.Unverifiable, "the lyrics could not be re-timed", result.Confidence);
+            var shifted = LyricsTimingValidator.ShiftLrc(song.SyncedLyrics, result.OffsetSeconds)!;
+            song.ApplyLyricsSyncOffset(
+                shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence, LyricsTimingProbe.ShiftVersion);
             return;
         }
 

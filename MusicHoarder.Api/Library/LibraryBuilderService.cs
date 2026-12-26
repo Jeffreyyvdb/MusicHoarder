@@ -1195,16 +1195,7 @@ public class LibraryBuilderService(
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
         }
 
-        var destinationDirectory = fileSystem.Path.GetDirectoryName(destinationPath);
-        if (string.IsNullOrWhiteSpace(destinationDirectory))
-        {
-            logger.LogWarning(
-                "Library build failed for {Track} (SongId={SongId}): destination directory resolution returned empty. DestinationPath={DestinationPath}",
-                song.TrackLabel, songId, destinationPath);
-            song.MarkBuildFailed("Could not resolve destination directory");
-            await db.SaveChangesAsync(ct);
-            return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
-        }
+        var destinationDirectory = fileSystem.Path.GetDirectoryName(destinationPath)!;
 
         // What a crash may take back is only built again, from the same source to the same path. Not so
         // when the source is gone, when a copy elsewhere is deleted after the save, when a retired

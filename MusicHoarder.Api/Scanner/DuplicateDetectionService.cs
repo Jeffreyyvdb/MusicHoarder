@@ -291,7 +291,6 @@ public class DuplicateDetectionService(
 
         var clusters = unionFind.Clusters()
             .Select(ids => ids.Select(id => byId[id]).ToList())
-            .Where(members => members.Count > 1)
             .ToList();
 
         var flagged = 0;

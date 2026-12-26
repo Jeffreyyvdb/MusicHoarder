@@ -334,7 +334,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
             "without the two unguarded entry points Done always means built:\n" + string.Join("\n", guarded.Violations.Take(5)));
     }
 
-    [Fact(Skip = "counterexample: ApplyLyricsSyncOffset writes SyncedLyrics on an LRCLIB-instrumental row; its one caller (LyricsTimingCheckService.ApplyProbeResult) shifts the existing SyncedLyrics and skips when ShiftLrc(null) returns null (see the pinned test)")]
+    [Fact(Skip = "counterexample: ApplyLyricsSyncOffset writes SyncedLyrics on an LRCLIB-instrumental row; its one caller (LyricsTimingCheckService.ApplyProbeResult) shifts the existing SyncedLyrics (see the pinned test)")]
     public void An_instrumental_row_never_carries_official_words()
     {
         var result = Explore(Lyrics, InstrumentalCarriesWords, checkTransitions: false);

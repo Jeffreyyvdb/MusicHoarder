@@ -369,10 +369,7 @@ public static class QualityGradingPrompt
 
         // End of input with the object still open → truncated. Salvage to the last safe point.
         end = content.Length;
-        if (safeEnd > start)
-            return content[start..safeEnd] + safeClosers;
-
-        return content[start..]; // nothing completed — let the caller's parse surface the error
+        return content[start..safeEnd] + safeClosers;
     }
 
     private static bool IsLiteralChar(char c) =>
