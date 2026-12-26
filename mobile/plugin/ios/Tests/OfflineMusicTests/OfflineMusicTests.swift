@@ -50,7 +50,7 @@ final class OfflineMusicTests: XCTestCase {
         try first.removeAll()
 
         let next = store(owner)
-        XCTAssertFalse(next.snapshot().hasReadySongs)
+        XCTAssertTrue(next.lookupIndex().readyAudioByURL.isEmpty)
         XCTAssertTrue(next.hasOfflineLibrary)
         XCTAssertEqual(next.offlineLibrary(), #"{"songs":["夜"]}"#)
         XCTAssertTrue(next.allowsOfflineAccess(owner: owner, serverURL: server))
@@ -819,9 +819,8 @@ final class OfflineMusicTests: XCTestCase {
         let reloaded = store()
         let snap = reloaded.snapshot()
         XCTAssertEqual(snap.songs.count, 500)
-        XCTAssertEqual(snap.readyAudioByURL.count, 500)
+        XCTAssertEqual(reloaded.lookupIndex().readyAudioByURL.count, 500)
         XCTAssertEqual(snap.artByCoverURL.count, 25)
-        XCTAssertTrue(snap.hasReadySongs)
         XCTAssertTrue(reloaded.missingArt().isEmpty)
     }
 
@@ -905,9 +904,8 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(recovered.manifest.songs[3]?.state, .waiting)
 
         let snap = recovered.snapshot()
-        XCTAssertEqual(snap.readyAudioByURL[url(1)], recovered.audioFile(song(1)))
+        XCTAssertEqual(recovered.lookupIndex().readyAudioByURL[url(1)], recovered.audioFile(song(1)))
         XCTAssertEqual(snap.readyBytes, 7)
-        XCTAssertTrue(snap.hasReadySongs)
 
         // Flushing persists the reconciled state back to manifest.json.
         XCTAssertTrue(recovered.isDirty)
@@ -953,10 +951,9 @@ final class OfflineMusicTests: XCTestCase {
                 }
             }
 
-            XCTAssertEqual(snap.readyAudioByURL, expectedAudio, file: file, line: line)
+            XCTAssertEqual(store.lookupIndex().readyAudioByURL, expectedAudio, file: file, line: line)
             XCTAssertEqual(snap.artByCoverURL, expectedArt, file: file, line: line)
             XCTAssertEqual(snap.readyBytes, expectedBytes, file: file, line: line)
-            XCTAssertEqual(snap.hasReadySongs, !expectedAudio.isEmpty, file: file, line: line)
             XCTAssertEqual(snap.waitsForWifi, waitsForWifi, file: file, line: line)
         }
 
@@ -1263,7 +1260,7 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertTrue(scheduler.pending.isEmpty)
         XCTAssertTrue(scheduler.takeNextBatch().isEmpty)
 
-        // Prune after advancing pendingHead, clearPending, and halt all maintain consistent state.
+        // Prune after advancing pendingHead and halt maintain consistent state.
         scheduler.reconcile(wanted: Set(jobs), active: [])
         let activeBatch = scheduler.takeNextBatch()
         let keepAfterPrune = Set([activeBatch[0], jobs[10], jobs[15], jobs[20]])
@@ -1272,13 +1269,7 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(scheduler.pending, [jobs[10], jobs[15], jobs[20]])
         XCTAssertTrue(scheduler.hasPendingToStart)
 
-        scheduler.clearPending()
-        XCTAssertTrue(scheduler.pending.isEmpty)
-        XCTAssertFalse(scheduler.hasPendingToStart)
-        XCTAssertEqual(scheduler.active, [activeBatch[0]])
-
-        let halted = scheduler.halt()
-        XCTAssertEqual(halted, [activeBatch[0]])
+        scheduler.halt()
         XCTAssertTrue(scheduler.active.isEmpty)
         XCTAssertTrue(scheduler.pending.isEmpty)
         XCTAssertFalse(scheduler.hasPendingToStart)

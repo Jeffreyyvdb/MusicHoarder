@@ -30,25 +30,17 @@ final class SkipOutboxCoordinator {
         accountId: String,
         position: Double?,
         source: String,
-        at date: Date = Date(),
-        id: String = UUID().uuidString.lowercased(),
-        completion: ((String) -> Void)? = nil
+        at date: Date = Date()
     ) {
         queue.async { [outbox, onIO] in
             onIO?()
-            let writtenId = outbox?.append(
+            _ = outbox?.append(
                 songId: songId,
                 accountId: accountId,
                 position: position,
                 source: source,
-                at: date,
-                id: id
-            ) ?? id
-            if let completion {
-                DispatchQueue.main.async {
-                    completion(writtenId)
-                }
-            }
+                at: date
+            )
         }
     }
 

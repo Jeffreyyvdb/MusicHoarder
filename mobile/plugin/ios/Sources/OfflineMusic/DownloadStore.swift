@@ -1,19 +1,15 @@
 import CryptoKit
 import Foundation
 
-/// An immutable point-in-time view of an account's downloads for lock-free/O(1) main-thread reads.
+/// An immutable point-in-time view of an account's downloads.
 public struct DownloadSnapshot: Equatable, Sendable {
     public let owner: String?
     public let songs: [DownloadSong]
     public let collections: [DownloadCollection]
     public let readyBytes: Int64
     public let waitsForWifi: Bool
-    public let readyAudioByURL: [String: URL]
     public let artByCoverURL: [String: URL]
-    public let hasReadySongs: Bool
     public let version: Int
-
-    public static let empty = DownloadSnapshot.empty(version: 0)
 
     public static func empty(version: Int) -> DownloadSnapshot {
         DownloadSnapshot(
@@ -22,9 +18,7 @@ public struct DownloadSnapshot: Equatable, Sendable {
             collections: [],
             readyBytes: 0,
             waitsForWifi: false,
-            readyAudioByURL: [:],
             artByCoverURL: [:],
-            hasReadySongs: false,
             version: version
         )
     }
@@ -35,9 +29,7 @@ public struct DownloadSnapshot: Equatable, Sendable {
         collections: [DownloadCollection],
         readyBytes: Int64,
         waitsForWifi: Bool,
-        readyAudioByURL: [String: URL],
         artByCoverURL: [String: URL],
-        hasReadySongs: Bool,
         version: Int = 0
     ) {
         self.owner = owner
@@ -45,9 +37,7 @@ public struct DownloadSnapshot: Equatable, Sendable {
         self.collections = collections
         self.readyBytes = readyBytes
         self.waitsForWifi = waitsForWifi
-        self.readyAudioByURL = readyAudioByURL
         self.artByCoverURL = artByCoverURL
-        self.hasReadySongs = hasReadySongs
         self.version = version
     }
 
@@ -260,7 +250,7 @@ public final class DownloadStore {
         )
     }
 
-    /// Builds an immutable snapshot for O(1) main-thread reads without scanning songs/collections
+    /// Builds an immutable snapshot without scanning songs/collections
     /// to rebuild lookup maps, touching disk, or recomputing hashes.
     public func snapshot(waitsForWifi: Bool = false, version: Int = 0) -> DownloadSnapshot {
         DownloadSnapshot(
@@ -269,9 +259,7 @@ public final class DownloadStore {
             collections: manifest.collections,
             readyBytes: readyBytes,
             waitsForWifi: waitsForWifi,
-            readyAudioByURL: readyAudioByURL,
             artByCoverURL: artByCoverURL,
-            hasReadySongs: !readyAudioByURL.isEmpty,
             version: version
         )
     }

@@ -24,8 +24,8 @@ public struct SkipOutbox {
     }
 
     @discardableResult
-    public func append(songId: Int, accountId: String, position: Double?, source: String, at date: Date = Date(),
-                       id: String = UUID().uuidString.lowercased()) -> String {
+    public func append(songId: Int, accountId: String, position: Double?, source: String, at date: Date = Date()) -> String {
+        let id = UUID().uuidString.lowercased()
         var heard: Any = NSNull()
         if let position, position.isFinite, position >= 0 { heard = position }
         let entry: [String: Any] = [

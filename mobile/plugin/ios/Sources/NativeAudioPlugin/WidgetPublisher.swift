@@ -28,9 +28,7 @@ final class WidgetPublisher {
     private let cacheLock = NSLock()
     private var cachedArt = Set<ArtFile>()
     private var cachedNowPlaying: NowPlaying?
-    private var cachedShelf: Shelf?
     private var pendingNowPlayingWrites = 0
-    private var pendingShelfWrites = 0
 
     // Accessed exclusively on `queue`.
     private var lastNowPlaying: NowPlaying?
@@ -64,7 +62,6 @@ final class WidgetPublisher {
                 self.cacheLock.lock()
                 self.cachedArt.formUnion(art)
                 if self.cachedNowPlaying == nil { self.cachedNowPlaying = nowPlaying }
-                if self.cachedShelf == nil { self.cachedShelf = shelf }
                 self.cacheLock.unlock()
             }
         }
@@ -138,9 +135,6 @@ final class WidgetPublisher {
 
     func publish(_ shelf: Shelf) {
         guard let store else { return }
-        cacheLock.lock()
-        pendingShelfWrites += 1
-        cacheLock.unlock()
 
         queue.async { [weak self] in
             guard let self else { return }
@@ -160,10 +154,6 @@ final class WidgetPublisher {
                     self.cacheLock.unlock()
                 }
             }
-            self.cacheLock.lock()
-            self.cachedShelf = self.lastShelf
-            self.pendingShelfWrites -= 1
-            self.cacheLock.unlock()
             if changed {
                 self.reloadTimelines(WidgetKind.lastPlayed)
             }
@@ -211,9 +201,7 @@ final class WidgetPublisher {
         cacheLock.lock()
         cachedArt.removeAll()
         cachedNowPlaying = nil
-        cachedShelf = nil
         pendingNowPlayingWrites += 1
-        pendingShelfWrites += 1
         cacheLock.unlock()
 
         queue.async { [weak self] in
@@ -226,9 +214,7 @@ final class WidgetPublisher {
             self.cacheLock.lock()
             self.cachedArt.removeAll()
             self.cachedNowPlaying = .nothing
-            self.cachedShelf = .empty
             self.pendingNowPlayingWrites -= 1
-            self.pendingShelfWrites -= 1
             self.cacheLock.unlock()
             self.reloadAllTimelines()
         }

@@ -113,30 +113,18 @@ final class AudioEngine: NSObject {
     private var loadId = 0
     private var seq = 0
     private var wantsPlay = false
-    private enum SleepTimerMode: Equatable {
+    enum SleepTimerMode: Equatable {
         case off
         case endOfTrack
-        case duration(endsAtMs: Double)
+        case duration
     }
 
     private var rate: Float = 1
     private var userVolume: Float = 1
     private var repeatMode: String = "off"
-    private var sleepTimerMode: SleepTimerMode = .off
+    private(set) var sleepTimerMode: SleepTimerMode = .off
     private var sleepTimerWorkItem: DispatchWorkItem?
 
-    var sleepTimerModeName: String {
-        switch sleepTimerMode {
-        case .off: return "off"
-        case .endOfTrack: return "end_of_track"
-        case .duration: return "duration"
-        }
-    }
-
-    var sleepTimerEndsAtMs: Double? {
-        if case .duration(let endsAtMs) = sleepTimerMode { return endsAtMs }
-        return nil
-    }
     private var crossfadeSeconds: Double = 0
     private var preserveAlbumGapless: Bool = true
     private var activeFade: ActiveFade?
@@ -489,7 +477,7 @@ final class AudioEngine: NSObject {
             pauseForSleepTimer()
             return
         }
-        sleepTimerMode = .duration(endsAtMs: endsAtMs)
+        sleepTimerMode = .duration
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.sleepTimerWorkItem = nil

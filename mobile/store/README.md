@@ -52,8 +52,7 @@ demo is read-only and shared.
 **Ads:** none.
 
 **Advertising ID:** the app does not use it. No dependency declares
-`com.google.android.gms.permission.AD_ID` (there is no Play services or ads SDK, and the
-`google-services` plugin only applies when a `google-services.json` exists, which it does not).
+`com.google.android.gms.permission.AD_ID` (there is no Play services or ads SDK).
 Play refuses every upload from an app targeting API 33+ until this form is answered.
 
 **Local network ("Nearby devices"):** from Android 17 the app asks for `ACCESS_LOCAL_NETWORK`,

@@ -204,10 +204,6 @@ final class DownloadStore {
         return new File(audioDir, song.fileName());
     }
 
-    File artFile(String coverUrl) {
-        return new File(artDir, cachedArtName(coverUrl));
-    }
-
     @Nullable
     File localAudio(String url) {
         return readyAudioByUrl.get(url);
@@ -231,14 +227,6 @@ final class DownloadStore {
             }
         }
         return null;
-    }
-
-    Set<String> missingArt() {
-        Set<String> missing = new HashSet<>();
-        for (String cover : namedArtCounts.keySet()) {
-            if (!artByCoverUrl.containsKey(cover)) missing.add(cover);
-        }
-        return missing;
     }
 
     LookupIndex lookupIndex() {

@@ -235,7 +235,6 @@ public class DownloadStoreTest {
 
         store.keep(collection("album:1", coverCollection, 1, 2), Arrays.asList(s1, s2), false);
         assertTrue(store.hasMissingArt());
-        assertEquals(new HashSet<>(Arrays.asList(coverA, coverB, coverCollection)), store.missingArt());
 
         // Skipping a broken cover advances to the next without mutating missingArtUrls.
         Set<String> skipped = new HashSet<>();
@@ -263,7 +262,6 @@ public class DownloadStoreTest {
         // Reloading from disk reflects already-present vs still-missing art.
         DownloadStore reloaded = new DownloadStore(parent, OWNER, 1);
         assertTrue(reloaded.hasMissingArt());
-        assertEquals(new HashSet<>(Arrays.asList(coverB, coverCollection)), reloaded.missingArt());
         assertNotNull(reloaded.nextMissingArt(Collections.emptySet()));
         assertFalse(coverA.equals(reloaded.nextMissingArt(Collections.emptySet())));
 

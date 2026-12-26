@@ -71,7 +71,6 @@ public class AudioEngineStatePayloadTest {
 
         timer.set("duration", now[0] + 900_000L);
         assertEquals("duration", timer.mode());
-        assertEquals(Long.valueOf(now[0] + 900_000L), timer.endsAtMs());
         assertEquals(900_000L, scheduledDelay[0]);
         assertTrue(pending[0] != null);
 

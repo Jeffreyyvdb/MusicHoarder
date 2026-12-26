@@ -222,20 +222,15 @@ final class NativeAudioPluginTests: XCTestCase {
 
         let coordinator = SkipOutboxCoordinator(outbox: outbox, onIO: probe.record)
 
-        let appendDone = expectation(description: "append")
         var firstId = ""
-        coordinator.append(songId: 10, accountId: "acct", position: 12.5, source: "widget", at: asOf) { id in
-            XCTAssertTrue(Thread.isMainThread)
-            firstId = id
-            appendDone.fulfill()
-        }
+        coordinator.append(songId: 10, accountId: "acct", position: 12.5, source: "widget", at: asOf)
         coordinator.append(songId: 20, accountId: "acct", position: 30, source: "system", at: asOf)
-        wait(for: [appendDone], timeout: 5)
 
         let pendingDone = expectation(description: "pending")
         coordinator.pending { entries in
             XCTAssertTrue(Thread.isMainThread)
             XCTAssertEqual(entries.compactMap { $0["songId"] as? Int }, [10, 20])
+            firstId = entries.first?["id"] as? String ?? ""
             pendingDone.fulfill()
         }
         wait(for: [pendingDone], timeout: 5)
@@ -498,8 +493,7 @@ final class NativeAudioPluginTests: XCTestCase {
 
         // End-of-track mode is stored and cleared on stop().
         engine.setSleepTimer(mode: "end_of_track", endsAtMs: nil)
-        XCTAssertEqual(engine.sleepTimerModeName, "end_of_track")
-        XCTAssertNil(engine.sleepTimerEndsAtMs)
+        XCTAssertEqual(engine.sleepTimerMode, .endOfTrack)
 
         // Duration timer fires pause when its deadline elapses. Ignore any earlier "paused"
         // state emitted if AVPlayer fails the unreachable test URL before the timer fires.
@@ -508,7 +502,7 @@ final class NativeAudioPluginTests: XCTestCase {
         delegate.onState = { data in
             if !fulfilledPause,
                (data["status"] as? String) == "paused",
-               engine.sleepTimerModeName == "off"
+               engine.sleepTimerMode == .off
             {
                 fulfilledPause = true
                 pausedByTimer.fulfill()
@@ -516,18 +510,17 @@ final class NativeAudioPluginTests: XCTestCase {
         }
         let shortDeadlineMs = (Date().timeIntervalSince1970 + 0.08) * 1000.0
         engine.setSleepTimer(mode: "duration", endsAtMs: shortDeadlineMs)
-        XCTAssertEqual(engine.sleepTimerModeName, "duration")
+        XCTAssertEqual(engine.sleepTimerMode, .duration)
         wait(for: [pausedByTimer], timeout: 3)
         delegate.onState = nil
-        XCTAssertEqual(engine.sleepTimerModeName, "off")
+        XCTAssertEqual(engine.sleepTimerMode, .off)
 
         // stop() clears a scheduled timer so no stale pause fires later.
         let futureDeadlineMs = (Date().timeIntervalSince1970 + 60.0) * 1000.0
         engine.setSleepTimer(mode: "duration", endsAtMs: futureDeadlineMs)
-        XCTAssertEqual(engine.sleepTimerModeName, "duration")
+        XCTAssertEqual(engine.sleepTimerMode, .duration)
         engine.stop()
-        XCTAssertEqual(engine.sleepTimerModeName, "off")
-        XCTAssertNil(engine.sleepTimerEndsAtMs)
+        XCTAssertEqual(engine.sleepTimerMode, .off)
     }
 
     // MARK: - Main-thread dispatch overhead benchmarks
@@ -562,9 +555,7 @@ final class NativeAudioPluginTests: XCTestCase {
             collections: [collection],
             readyBytes: 12_345_678,
             waitsForWifi: false,
-            readyAudioByURL: [song.url: URL(fileURLWithPath: "/tmp/42.flac")],
             artByCoverURL: [coverURL: localCover],
-            hasReadySongs: true,
             version: 7
         )
 
@@ -577,7 +568,7 @@ final class NativeAudioPluginTests: XCTestCase {
         // Default (compact: false) preserves all existing fields for offline.js / OfflinePlayer.
         let full = DownloadsPlugin.libraryPayload(from: snapshot, compact: false, portablePath: resolver)
         XCTAssertEqual(full["owner"] as? String, "https://music.example.com|me")
-        XCTAssertNil(DownloadsPlugin.libraryPayload(from: .empty)["owner"])
+        XCTAssertNil(DownloadsPlugin.libraryPayload(from: .empty(version: 0))["owner"])
         XCTAssertEqual(full["version"] as? Int, 7)
         XCTAssertEqual(full["bytes"] as? Double, 12_345_678)
         XCTAssertEqual(full["waitsForWifi"] as? Bool, false)
