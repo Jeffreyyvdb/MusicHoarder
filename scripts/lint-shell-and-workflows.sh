@@ -46,8 +46,6 @@ checks=(
   scripts/test-check-workflow-concurrency.sh
   scripts/test-check-workflow-permissions.sh
   scripts/test-check-workflow-cache-isolation.sh
-  scripts/check-ci-gate-lists.sh
-  scripts/test-check-ci-gate-lists.sh
   scripts/test-looping-validate-triage.sh
   scripts/test-budget-action.sh
   scripts/test-dokploy-preview-room.sh

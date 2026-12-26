@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared counters and run-and-compare for guard regression tests.
 passed=0
 failed=0

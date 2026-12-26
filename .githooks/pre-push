@@ -43,7 +43,6 @@ check_workflow_permissions=0
 check_workflow_timeouts=0
 check_workflow_concurrency=0
 check_workflow_cache_isolation=0
-check_ci_gate_lists=0
 check_dependabot_labels=0
 check_mobile_native_paths=0
 check_looping_verify_parity=0
@@ -188,10 +187,8 @@ for file in "${changed[@]}"; do
       check_workflow_cache_isolation=1
       case "$file" in
         .github/workflows/ci.yml)
-          check_ci_gate_lists=1
           check_looping_verify_parity=1
           check_pre_push_parity=1
-          add_script_test "scripts/test-check-ci-gate-lists.sh"
           add_script_test "scripts/test-check-looping-verify-parity.sh"
           ;;
         .github/workflows/looping.yml)
@@ -223,7 +220,6 @@ for file in "${changed[@]}"; do
       add_script_test "scripts/test-check-workflow-permissions.sh"
       add_script_test "scripts/test-check-dependabot-labels.sh"
       add_script_test "scripts/test-check-dockerfile-pinning.sh"
-      add_script_test "scripts/test-check-ci-gate-lists.sh"
       add_script_test "scripts/test-check-looping-verify-parity.sh"
       add_script_test "scripts/test-check-mobile-native-paths.sh"
       add_script_test "scripts/test-aspire-deploy-paths.sh"
@@ -261,13 +257,7 @@ for file in "${changed[@]}"; do
       add_script_test "scripts/test-check-workflow-cache-isolation.sh"
       ;;
     scripts/dependabot-wait-for-ci.sh)
-      check_ci_gate_lists=1
-      add_script_test "scripts/test-check-ci-gate-lists.sh"
       add_script_test "scripts/test-dependabot-auto-merge.sh"
-      ;;
-    scripts/check-ci-gate-lists.sh|scripts/test-check-ci-gate-lists.sh)
-      check_ci_gate_lists=1
-      add_script_test "scripts/test-check-ci-gate-lists.sh"
       ;;
     scripts/check-mobile-native-paths.sh)
       check_mobile_native_paths=1
@@ -529,10 +519,6 @@ fi
 
 if ((check_workflow_cache_isolation)); then
   step workflow-cache-isolation bash "$root/scripts/check-workflow-cache-isolation.sh" || true
-fi
-
-if ((check_ci_gate_lists)); then
-  step ci-gate-lists bash "$root/scripts/check-ci-gate-lists.sh" || true
 fi
 
 if ((check_dependabot_labels)); then

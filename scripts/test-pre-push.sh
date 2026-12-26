@@ -239,7 +239,7 @@ run_hook_case "route-mobile-yml" \
 
 run_hook_case "route-ci-yml" \
   ".github/workflows/ci.yml" \
-  "scripts/check-ci-gate-lists.sh,scripts/check-looping-verify-parity.sh,scripts/check-pre-push-parity.sh,scripts/test-check-ci-gate-lists.sh,scripts/test-check-looping-verify-parity.sh"
+  "scripts/check-looping-verify-parity.sh,scripts/check-pre-push-parity.sh,scripts/test-check-looping-verify-parity.sh"
 
 run_hook_case "route-budget-action" \
   ".github/actions/budget/action.yml" \
@@ -255,11 +255,7 @@ run_hook_case "route-dependabot-auto-merge-yml" \
 
 run_hook_case "route-dependabot-wait-for-ci" \
   "scripts/dependabot-wait-for-ci.sh" \
-  "scripts/check-ci-gate-lists.sh,scripts/test-check-ci-gate-lists.sh,scripts/test-dependabot-auto-merge.sh"
-
-run_hook_case "route-test-check-ci-gate-lists" \
-  "scripts/test-check-ci-gate-lists.sh" \
-  "scripts/check-ci-gate-lists.sh,scripts/test-check-ci-gate-lists.sh"
+  "scripts/test-dependabot-auto-merge.sh"
 
 run_hook_case "route-pr-preview-yml" \
   ".github/workflows/pr-preview.yml" \

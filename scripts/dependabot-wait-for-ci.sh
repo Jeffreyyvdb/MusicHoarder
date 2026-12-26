@@ -114,21 +114,9 @@ if [ -z "$CHECK_RUNS_FILE" ]; then
   fi
 fi
 
-# Baseline required CI jobs from .github/workflows/ci.yml (`ci-gate.needs`), plus any required
-# status checks declared in .github/rulesets/main.json (`ci-gate`, `conventional-commit`).
-REQUIRED_CHECKS_JSON='[
-  "ci-gate",
-  "conventional-commit",
-  "compose-drift",
-  "workflow-permissions",
-  "shell-and-workflow-lint",
-  "dotnet",
-  "frontend",
-  "spotiflac",
-  "perf",
-  "docker-builds-gate",
-  "semantic-release-dry-run-gate"
-]'
+# `ci-gate` succeeds only when every required job of ci.yml does. Any other required status check
+# declared in .github/rulesets/main.json is added.
+REQUIRED_CHECKS_JSON='["ci-gate", "conventional-commit"]'
 
 if [ -f "$RULESET_FILE" ]; then
   ruleset_checks="$(jq -c '[.rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context]' "$RULESET_FILE")"

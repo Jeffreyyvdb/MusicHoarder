@@ -91,7 +91,7 @@ check_file() {
     local skey="$1"
     local sval="$2"
     local sindent="$3"
-    local flow_inner flow_entry fkey fval
+    local flow_inner flow_entry
 
     case "$skey" in
       name)

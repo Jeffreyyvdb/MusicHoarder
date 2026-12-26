@@ -57,6 +57,7 @@ PY
 run_case "live-repo" 0 "Release and Looping .NET verify match" "$LIVE_LOOPING" "$LIVE_CI" "$LIVE_APPLY" "$LIVE_RELEASE"
 
 old_looping="$tmp_dir/looping-old.yml"
+# shellcheck disable=SC2016
 mutate "$LIVE_LOOPING" "$old_looping" \
   '          if [[ "$TOUCHED_FRONTEND" == "true" ]]; then
             run_check "bash frontend/scripts/ci-checks.sh" bash frontend/scripts/ci-checks.sh

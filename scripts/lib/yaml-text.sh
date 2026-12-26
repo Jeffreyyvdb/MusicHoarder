@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # In-place string helpers (set REPLY to avoid per-line subshell forks).
 trim() {
   REPLY="$1"

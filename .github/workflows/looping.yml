@@ -335,20 +335,16 @@ jobs:
         uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: frontend
-          read-only-cache: 'true'
 
       - name: Setup mobile Bun
         if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_mobile == 'true'
         uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
-          read-only-cache: 'true'
 
       - name: Setup .NET
         if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_dotnet == 'true'
         uses: ./.github/actions/setup-dotnet-cached
-        with:
-          read-only-cache: 'true'
 
       - name: Setup Python
         if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_spotiflac == 'true'

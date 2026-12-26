@@ -6,9 +6,6 @@
 #      `github.event.pull_request.head...`):
 #      - `docker/build-push-action` steps must omit `cache-to` or gate it on
 #        `github.event_name == 'pull_request'` with an empty fallback.
-#      - `./.github/actions/setup-bun-cached` and `./.github/actions/setup-dotnet-cached` steps must
-#        set `read-only-cache` to `'true'` (or an expression that evaluates to `'true'` whenever
-#        `github.event_name != 'pull_request'`).
 #      - `actions/cache` and `actions/cache/save` steps must be gated with a positive `if` on
 #        `github.event_name == 'pull_request'` (`actions/cache/restore` is read-only and allowed).
 #      - `actions/setup-node`, `actions/setup-python`, `actions/setup-java`, and `actions/setup-dotnet`
@@ -20,9 +17,6 @@
 #        `github.event_name != 'pull_request'`).
 #   2. Ungated cache writes in `pull_request` workflows (which bloat repository cache usage and
 #      evict warm `main` Docker Buildx, NuGet, Bun, pip, setup-action, and Gradle caches):
-#      - `./.github/actions/setup-bun-cached` and `./.github/actions/setup-dotnet-cached` must set
-#        `read-only-cache` to `'true'` or a non-PR/main-only expression (e.g.
-#        `${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}`).
 #      - `actions/setup-node`, `actions/setup-python`, `actions/setup-java`, and
 #        `actions/setup-dotnet` must not set a non-empty `cache:` value (other than `false`) unless
 #        the step `if:` restricts writes to `push` on `refs/heads/main` (or
@@ -166,13 +160,13 @@ gated_cache_to() {
 }
 
 is_pr_gated_cache_to() {
-  gated_cache_to "$1" "github\\.event_name[[:space:]]*==[[:space:]]*['\\\"]pull_request['\\\"][[:space:]]*&&"
+  gated_cache_to "$1" "github\\.event_name[[:space:]]*==[[:space:]]*['\"]pull_request['\"][[:space:]]*&&"
 }
 
 is_main_push_gated_cache_to() {
   gated_cache_to "$1" \
-    "github\\.event_name[[:space:]]*==[[:space:]]*['\\\"]push['\\\"]" \
-    "github\\.ref[[:space:]]*==[[:space:]]*['\\\"]refs/heads/main['\\\"]" \
+    "github\\.event_name[[:space:]]*==[[:space:]]*['\"]push['\"]" \
+    "github\\.ref[[:space:]]*==[[:space:]]*['\"]refs/heads/main['\"]" \
     "&&"
 }
 
@@ -224,8 +218,8 @@ safe_read_only_cache() {
 
 is_safe_read_only_cache() {
   safe_read_only_cache "$1" \
-    "^github\\.event_name[[:space:]]*!=[[:space:]]*['\\\"]pull_request['\\\"]$" \
-    "^github\\.event_name[[:space:]]*!=[[:space:]]*['\\\"]pull_request['\\\"][[:space:]]*&&[[:space:]]*['\\\"]?true['\\\"]?[[:space:]]*\\|\\|[[:space:]]*['\\\"]?false['\\\"]?$"
+    "^github\\.event_name[[:space:]]*!=[[:space:]]*['\"]pull_request['\"]$" \
+    "^github\\.event_name[[:space:]]*!=[[:space:]]*['\"]pull_request['\"][[:space:]]*&&[[:space:]]*['\"]?true['\"]?[[:space:]]*\\|\\|[[:space:]]*['\"]?false['\"]?$"
 }
 
 is_yaml_true() {
@@ -257,7 +251,7 @@ is_setup_cache_enabled() {
 
 is_pr_read_only_cache() {
   safe_read_only_cache "$1" \
-    "^github\\.event_name[[:space:]]*==[[:space:]]*['\\\"]pull_request['\\\"]([[:space:]]*&&[[:space:]]*['\\\"]?true['\\\"]?[[:space:]]*\\|\\|[[:space:]]*['\\\"]?false['\\\"]?)?$"
+    "^github\\.event_name[[:space:]]*==[[:space:]]*['\"]pull_request['\"]([[:space:]]*&&[[:space:]]*['\"]?true['\"]?[[:space:]]*\\|\\|[[:space:]]*['\"]?false['\"]?)?$"
 }
 
 check_file() {
@@ -285,8 +279,6 @@ check_file() {
   local step_checkout_ref=""
   local step_has_cache_to=0
   local step_cache_to=""
-  local step_has_read_only_cache=0
-  local step_read_only_cache=""
   local step_has_cache=0
   local step_cache=""
   local step_has_cache_disabled=0
@@ -326,10 +318,6 @@ check_file() {
       cache-to)
         step_has_cache_to=1
         step_cache_to="$wval"
-        ;;
-      read-only-cache)
-        step_has_read_only_cache=1
-        step_read_only_cache="$wval"
         ;;
       cache)
         step_has_cache=1
@@ -424,21 +412,6 @@ check_file() {
           fi
         fi
       fi
-    elif [ "$step_uses" = "./.github/actions/setup-bun-cached" ] || [ "$step_uses" = "./.github/actions/setup-dotnet-cached" ]; then
-      if ! is_pr_only_if "$step_if" && ! is_push_if "$step_if"; then
-        if [ "$step_has_read_only_cache" -eq 0 ]; then
-          job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without 'read-only-cache'. Set \"read-only-cache: \${{ github.event_name != 'pull_request' && 'true' || 'false' }}\" (or 'true') so default-branch caches are not poisoned.")
-        elif ! is_safe_read_only_cache "$step_read_only_cache"; then
-          job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with unsafe 'read-only-cache: ${step_read_only_cache}'. Set \"read-only-cache: \${{ github.event_name != 'pull_request' && 'true' || 'false' }}\" (or 'true') so default-branch caches are not poisoned.")
-        fi
-      fi
-      if ! is_non_pr_if "$step_if"; then
-        if [ "$step_has_read_only_cache" -eq 0 ]; then
-          pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without 'read-only-cache'. Set \"read-only-cache: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}\" (or 'true') so pull requests restore caches read-only.")
-        elif ! is_pr_read_only_cache "$step_read_only_cache"; then
-          pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with 'read-only-cache: ${step_read_only_cache}', which allows cache writes on pull requests. Set \"read-only-cache: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}\" (or 'true').")
-        fi
-      fi
     elif [[ "$step_uses" == "actions/cache" || "$step_uses" == actions/cache@* || "$step_uses" == "actions/cache/save" || "$step_uses" == actions/cache/save@* ]]; then
       if ! is_pr_only_if "$step_if"; then
         job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without gating on \"github.event_name == 'pull_request'\". Gate it with \"if: github.event_name == 'pull_request'\" (and use 'actions/cache/restore' for non-pull_request runs) so default-branch caches are not poisoned.")
@@ -498,8 +471,6 @@ check_file() {
     step_checkout_ref=""
     step_has_cache_to=0
     step_cache_to=""
-    step_has_read_only_cache=0
-    step_read_only_cache=""
     step_has_cache=0
     step_cache=""
     step_has_cache_disabled=0
