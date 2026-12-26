@@ -26,6 +26,7 @@
     type AlbumQuery
   } from '#lib/api/songs.ts';
   import { parseBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
+  import { captureFilterRemovalHandoff } from '#lib/focus-handoff.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
@@ -124,11 +125,49 @@
       : ''
   );
 
-  function setBrowseParam(key: 'genre' | 'decade' | 'format', value: string | null) {
+  type BrowseChipKey = 'genre' | 'decade' | 'format';
+
+  let browseFilterGroupEl = $state<HTMLDivElement | null>(null);
+  let browseClearBtn = $state<HTMLElement | null>(null);
+  let sortFilterTriggerEl = $state<HTMLElement | null>(null);
+
+  function activeBrowseChipKeys(): BrowseChipKey[] {
+    const keys: BrowseChipKey[] = [];
+    if (albumFilter.genre) keys.push('genre');
+    if (albumFilter.decade) keys.push('decade');
+    if (albumFilter.format) keys.push('format');
+    return keys;
+  }
+
+  function setBrowseParam(key: BrowseChipKey, value: string | null) {
+    const handoff =
+      value === null
+        ? captureFilterRemovalHandoff({
+            containers: browseFilterGroupEl,
+            keys: activeBrowseChipKeys(),
+            removedKey: key,
+            resolveChip: (k) =>
+              browseFilterGroupEl?.querySelector<HTMLElement>(`[data-browse-chip="${k}"]`),
+            fallbacks: [() => browseClearBtn, () => sortFilterTriggerEl]
+          })
+        : null;
     const url = new URL(page.url.href);
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
-    void replaceUrl(url.pathname + url.search);
+    const pending = replaceUrl(url.pathname + url.search);
+    if (handoff) {
+      void handoff.complete(pending);
+    } else {
+      void pending;
+    }
+  }
+
+  function handleClearBrowseFilter() {
+    const handoff = captureFilterRemovalHandoff({
+      containers: browseFilterGroupEl,
+      fallbacks: [() => sortFilterTriggerEl]
+    });
+    void handoff.complete(clearBrowseFilter());
   }
 
   const matchingTracksHref = $derived.by(() => {
@@ -444,6 +483,7 @@
           </Button>
         {/if}
         <LibraryAlbumsMenuV2
+          bind:triggerRef={sortFilterTriggerEl}
           {albumSort}
           onAlbumSortChange={(v) => (albumSort = v)}
           canFilterUnreleased={unreleased.canFilter}
@@ -465,6 +505,7 @@
 
     {#if browse}
       <div
+        bind:this={browseFilterGroupEl}
         role="group"
         aria-label="Active browse filters"
         class="flex flex-wrap items-center gap-2 px-4 pt-2 md:px-7"
@@ -472,6 +513,7 @@
         {#if albumFilter.genre}
           <button
             type="button"
+            data-browse-chip="genre"
             onclick={() => setBrowseParam('genre', null)}
             aria-label="Remove genre filter {albumFilter.genre}"
             class="bg-primary/12 text-primary text-subheadline focus-visible:ring-ring inline-flex h-7 items-center gap-1 rounded-full pr-2 pl-3 font-medium focus-visible:ring-2 focus-visible:outline-hidden"
@@ -483,6 +525,7 @@
         {#if albumFilter.decade}
           <button
             type="button"
+            data-browse-chip="decade"
             onclick={() => setBrowseParam('decade', null)}
             aria-label="Remove decade filter {albumFilter.decade}"
             class="bg-primary/12 text-primary text-subheadline focus-visible:ring-ring inline-flex h-7 items-center gap-1 rounded-full pr-2 pl-3 font-medium focus-visible:ring-2 focus-visible:outline-hidden"
@@ -494,6 +537,7 @@
         {#if albumFilter.format}
           <button
             type="button"
+            data-browse-chip="format"
             onclick={() => setBrowseParam('format', null)}
             aria-label="Remove format filter {albumFilter.format}"
             class="bg-primary/12 text-primary text-subheadline focus-visible:ring-ring inline-flex h-7 items-center gap-1 rounded-full pr-2 pl-3 font-medium focus-visible:ring-2 focus-visible:outline-hidden"
@@ -502,7 +546,13 @@
             <X class="size-3.5" aria-hidden="true" />
           </button>
         {/if}
-        <Button variant="ghost" size="sm" class="text-primary h-7 px-2" onclick={clearBrowseFilter}>
+        <Button
+          bind:ref={browseClearBtn}
+          variant="ghost"
+          size="sm"
+          class="text-primary h-7 px-2"
+          onclick={handleClearBrowseFilter}
+        >
           Clear
         </Button>
       </div>

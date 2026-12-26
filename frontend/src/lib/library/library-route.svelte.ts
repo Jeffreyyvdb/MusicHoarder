@@ -72,7 +72,7 @@ export function createLibrarySearchQuery(view: LibrarySearchView) {
 }
 
 /** Clears `year`, `artist`, `genre`, `decade`, and `format` browse filter query parameters in place. */
-export function clearBrowseFilter(): void {
+export function clearBrowseFilter(): Promise<void> {
   const url = new URL(page.url.href);
   url.searchParams.delete('year');
   url.searchParams.delete('artist');
@@ -81,7 +81,7 @@ export function clearBrowseFilter(): void {
   url.searchParams.delete('format');
   // It only seeds the search field on arrival; kept, it would overwrite what was typed since.
   url.searchParams.delete('q');
-  void replaceUrl(url.pathname + url.search);
+  return replaceUrl(url.pathname + url.search);
 }
 
 /** Keeps the shared songs store live and revalidated for the lifetime of a library route. */

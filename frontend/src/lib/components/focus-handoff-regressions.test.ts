@@ -119,3 +119,62 @@ describe('focus handoff regressions across async controls', () => {
     ).toEqual([]);
   });
 });
+
+describe('filter-removal focus handoff across library views', () => {
+  it('wires captureFilterRemovalHandoff for browse chips and Clear in LibraryAlbumsViewV2', () => {
+    const albumsView = readSrc('lib/components/v2/LibraryAlbumsViewV2.svelte');
+    const albumsMenu = readSrc('lib/components/v2/LibraryAlbumsMenuV2.svelte');
+
+    expect(albumsMenu).toContain('triggerRef = $bindable<HTMLElement | null>(null)');
+    expect(albumsMenu).toContain('<LazyDropdownMenu bind:triggerRef>');
+
+    expect(albumsView).toContain(
+      "import { captureFilterRemovalHandoff } from '#lib/focus-handoff.ts';"
+    );
+    expect(albumsView).toContain('bind:triggerRef={sortFilterTriggerEl}');
+    expect(albumsView).toContain('bind:this={browseFilterGroupEl}');
+    expect(albumsView).toContain('data-browse-chip="genre"');
+    expect(albumsView).toContain('data-browse-chip="decade"');
+    expect(albumsView).toContain('data-browse-chip="format"');
+    expect(albumsView).toContain('bind:ref={browseClearBtn}');
+    expect(albumsView).toContain('fallbacks: [() => browseClearBtn, () => sortFilterTriggerEl]');
+    expect(albumsView).toContain('onclick={handleClearBrowseFilter}');
+    expect(albumsView).toContain('void handoff.complete(clearBrowseFilter())');
+  });
+
+  it('wires captureFilterRemovalHandoff for desktop Clear, browse Clear, and compact chips/Clear in LibraryTracksViewV2', () => {
+    const tracksView = readSrc('lib/components/v2/LibraryTracksViewV2.svelte');
+
+    expect(tracksView).toContain(
+      "import { captureFilterRemovalHandoff } from '#lib/focus-handoff.ts';"
+    );
+    expect(tracksView).toContain('<LazyDropdownMenu bind:triggerRef={sortFilterTriggerEl}>');
+    expect(tracksView).toContain('bind:ref={desktopClearBtn}');
+    expect(tracksView).toContain('onclick={handleDesktopClearFilters}');
+    expect(tracksView).toContain('bind:this={browseFilterGroupEl}');
+    expect(tracksView).toContain('onclick={handleClearBrowseFilter}');
+    expect(tracksView).toContain('bind:this={compactFilterGroupEl}');
+    expect(tracksView).toContain('data-compact-filter-chip={key}');
+    expect(tracksView).toContain('onclick={() => handleCompactRemoveChip(key)}');
+    expect(tracksView).toContain('bind:this={compactClearBtn}');
+    expect(tracksView).toContain('onclick={handleCompactClearFilters}');
+    expect(tracksView).toContain('fallbacks: [firstVisibleDesktopChip, () => sortFilterTriggerEl]');
+    expect(tracksView).toContain('fallbacks: [() => compactClearBtn, () => sortFilterTriggerEl]');
+    expect(tracksView).toContain('void handoff.complete(pendingChipsReplace)');
+    expect(tracksView).toContain('void handoff.complete(clearBrowseFilter())');
+  });
+
+  it('wires captureFilterRemovalHandoff for the Clear filter button in YourLibraryV2', () => {
+    const yourLibrary = readSrc('lib/components/v2/YourLibraryV2.svelte');
+
+    expect(yourLibrary).toContain(
+      "import { captureFilterRemovalHandoff } from '#lib/focus-handoff.ts';"
+    );
+    expect(yourLibrary).toContain('bind:this={clearFilterBtn}');
+    expect(yourLibrary).toContain('onclick={handleClearFilter}');
+    expect(yourLibrary).toContain('data-library-filter-pill={pill}');
+    expect(yourLibrary).toContain('[data-library-filter-pill="${previousFilter}"]');
+    expect(yourLibrary).toContain("querySelector<HTMLElement>('[data-library-filter-pill]')");
+    expect(yourLibrary).toContain('void handoff.complete(setFilter(null))');
+  });
+});
