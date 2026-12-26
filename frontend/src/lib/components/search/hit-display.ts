@@ -15,12 +15,21 @@ export type HitDisplay = {
   href: string | null;
   coverUrl: string | null;
   explicit: boolean;
+  /** Said of what the library has; null for the rest, and for a playlist, which is always the account's. */
+  inLibrary: string | null;
 };
 
 /** How a search result reads, whichever source it is from. */
 export function describeHit(hit: SearchHit): HitDisplay {
   const { name, by } = hitName(hit);
-  const base = { title: name, detail: by, href: null, coverUrl: null, explicit: false };
+  const base = {
+    title: name,
+    detail: by,
+    href: null,
+    coverUrl: null,
+    explicit: false,
+    inLibrary: null
+  };
   if (hit.from === 'catalog') {
     switch (hit.kind) {
       case 'song':
@@ -36,7 +45,10 @@ export function describeHit(hit: SearchHit): HitDisplay {
           type: KIND_LABEL[hit.album.kind],
           href: `/catalog/album/${hit.album.deezerId}`,
           coverUrl: hit.album.coverUrl,
-          explicit: hit.album.explicit
+          explicit: hit.album.explicit,
+          inLibrary: hit.have
+            ? `${hit.have} of ${hit.album.trackCount} songs in your library`
+            : null
         };
       case 'artist':
         return {
@@ -49,13 +61,19 @@ export function describeHit(hit: SearchHit): HitDisplay {
   }
   switch (hit.kind) {
     case 'song':
-      return { ...base, type: 'Song', coverUrl: rowCoverUrlForSong(hit.song) };
+      return {
+        ...base,
+        type: 'Song',
+        coverUrl: rowCoverUrlForSong(hit.song),
+        inLibrary: 'In your library'
+      };
     case 'album':
       return {
         ...base,
         type: 'Album',
         href: `/library?album=${encodeURIComponent(hit.album.key)}`,
-        coverUrl: hit.album.coverUrl
+        coverUrl: hit.album.coverUrl,
+        inLibrary: 'In your library'
       };
     case 'artist':
       return {
@@ -63,7 +81,8 @@ export function describeHit(hit: SearchHit): HitDisplay {
         type: 'Artist',
         detail: `${hit.artist.trackCount} ${hit.artist.trackCount === 1 ? 'song' : 'songs'}`,
         href: `/library?artist=${encodeURIComponent(hit.artist.key)}`,
-        coverUrl: getArtistImageUrl(hit.artist.label)
+        coverUrl: getArtistImageUrl(hit.artist.label),
+        inLibrary: 'In your library'
       };
     case 'playlist':
       return {

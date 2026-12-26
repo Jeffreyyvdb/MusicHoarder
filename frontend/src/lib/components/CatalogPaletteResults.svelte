@@ -18,6 +18,8 @@
   import { catalogPaletteStatus } from '#lib/components/command-palette-status.ts';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import { formatDuration } from '#lib/formatters.ts';
+  import { searchTerms } from '#lib/search/match.ts';
+  import { mergeSearchResults, type CatalogHit } from '#lib/search/unified-search.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -82,21 +84,32 @@
     return () => controller.abort();
   });
 
-  function firstValue(result: CatalogSearchResult): string {
-    const [artist] = result.artists;
-    if (artist) return ARTIST_PREFIX + artist.deezerId;
-    const [album] = result.albums;
-    if (album) return ALBUM_PREFIX + album.deezerId;
-    const [track] = result.tracks;
-    return track ? VALUE_PREFIX + track.deezerId : 'catalog-clear';
+  /** Best first, as the Search page lists them. The library's own are in the palette's other groups. */
+  function ranked(result: CatalogSearchResult): CatalogHit[] {
+    const { top, list } = mergeSearchResults({
+      library: [],
+      catalog: result,
+      owned: new Map(),
+      terms: searchTerms(query),
+      view: 'all',
+      catalogSongs: Infinity
+    });
+    return [top, ...list].filter((hit) => hit?.from === 'catalog');
   }
 
-  const isEmpty = $derived(
-    search.status === 'ready' &&
-      search.artists.length === 0 &&
-      search.albums.length === 0 &&
-      search.tracks.length === 0
-  );
+  function valueOf(hit: CatalogHit): string {
+    if (hit.kind === 'artist') return ARTIST_PREFIX + hit.artist.deezerId;
+    if (hit.kind === 'album') return ALBUM_PREFIX + hit.album.deezerId;
+    return VALUE_PREFIX + hit.track.deezerId;
+  }
+
+  function firstValue(result: CatalogSearchResult): string {
+    const [first] = ranked(result);
+    return first ? valueOf(first) : 'catalog-clear';
+  }
+
+  const hits = $derived(search.status === 'ready' ? ranked(search) : []);
+  const isEmpty = $derived(search.status === 'ready' && hits.length === 0);
 
   $effect(() => {
     onstatus?.(catalogPaletteStatus(search, query));
@@ -124,7 +137,9 @@
     // Several editions of a song can all be the one the library has: it plays once.
     const queue = [
       ...new Map(
-        search.tracks.map((t) => catalogQueueEntry(t, owned)).map((other) => [other.id, other])
+        hits
+          .flatMap((hit) => (hit.kind === 'song' ? [catalogQueueEntry(hit.track, owned)] : []))
+          .map((other) => [other.id, other])
       ).values()
     ];
     const label = `Search: ${query}`;
@@ -199,100 +214,89 @@
   </Command.Item>
 {/snippet}
 
-{#if search.status === 'ready' && !isEmpty}
-  <!-- Each group is bounded by the server: at most 4 artists, 8 albums and 25 songs. -->
-  {#if search.artists.length > 0}
-    <Command.Group heading="Artists in the catalog">
-      {#each search.artists as artist (artist.deezerId)}
-        {@render artistRow(artist)}
-      {/each}
-    </Command.Group>
-  {/if}
-  {#if search.albums.length > 0}
-    <Command.Group heading="Albums in the catalog">
-      {#each search.albums as album (album.deezerId)}
-        {@render albumRow(album)}
-      {/each}
-    </Command.Group>
-  {/if}
-{/if}
-
-{#if search.status !== 'ready' || isEmpty || search.tracks.length > 0}
-  <Command.Group
-    heading={search.status === 'ready' && !isEmpty ? 'Songs in the catalog' : 'From the catalog'}
-  >
-    {#if search.status === 'loading'}
-      <Command.Item value="catalog-loading" disabled>
+{#snippet trackRow(track: CatalogTrack)}
+  {@const label = catalogAdds.labelOf(track)}
+  {@const inLibrary = isInLibrary(owned, track)}
+  {@const active = playerStore.currentSong?.id === catalogQueueEntry(track, owned).id}
+  <Command.Item value={VALUE_PREFIX + track.deezerId} onSelect={() => choose(track)}>
+    <!-- A row warms by pointer only: the arrow keys pass over every row on their way. -->
+    <span
+      class="absolute inset-0"
+      aria-hidden="true"
+      {@attach warmsOnIntent(inLibrary ? null : track.deezerId)}
+    ></span>
+    <Cover
+      artist={track.artist}
+      title={track.title}
+      coverUrl={track.coverUrl}
+      size={40}
+      corner={4}
+      class="shrink-0"
+    />
+    <span class="flex min-w-0 flex-1 flex-col">
+      <span class={cn('flex min-w-0 items-center gap-1.5', active && 'text-primary')}>
+        <span class="truncate">{track.title}</span>
+        {#if track.explicit}{@render explicitBadge()}{/if}
+      </span>
+      <span class={secondLine}>
+        <span class="truncate">
+          {track.artist}{track.album ? ` · ${track.album}` : ''} · {formatDuration(
+            track.durationMs / 1000
+          )}
+        </span>
+        {#if inLibrary}
+          <span class="shrink-0">· In library</span>
+        {/if}
+      </span>
+    </span>
+    {#if catalogAdds.isAdding(track.deezerId)}
+      <span class="flex shrink-0 items-center pl-2" role="status">
         <Spinner class="size-4" />
-        <span class="text-muted-foreground">Searching for “{query}”…</span>
-      </Command.Item>
-    {:else if search.status === 'error'}
-      <Command.Item value="catalog-retry" onSelect={() => (attempt += 1)}>
-        <TriangleAlert class="text-warning-text" />
-        <span class="min-w-0 flex-1 truncate">{search.message}</span>
-        <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs">Try again</span>
-      </Command.Item>
-    {:else if isEmpty}
-      <Command.Item value="catalog-none" disabled>
-        <span class="text-muted-foreground">Nothing in the catalog for “{query}”.</span>
-      </Command.Item>
-      <Command.Item value="catalog-clear" onSelect={onclear}>
-        <X class="text-muted-foreground" />
-        <span class="min-w-0 flex-1 truncate">Clear search</span>
-      </Command.Item>
-    {:else}
-      {#each search.tracks as track (track.deezerId)}
-        {@const label = catalogAdds.labelOf(track)}
-        {@const inLibrary = isInLibrary(owned, track)}
-        {@const active = playerStore.currentSong?.id === catalogQueueEntry(track, owned).id}
-        <Command.Item value={VALUE_PREFIX + track.deezerId} onSelect={() => choose(track)}>
-          <!-- A row warms by pointer only: the arrow keys pass over every row on their way. -->
-          <span
-            class="absolute inset-0"
-            aria-hidden="true"
-            {@attach warmsOnIntent(inLibrary ? null : track.deezerId)}
-          ></span>
-          <Cover
-            artist={track.artist}
-            title={track.title}
-            coverUrl={track.coverUrl}
-            size={40}
-            corner={4}
-            class="shrink-0"
-          />
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span class={cn('flex min-w-0 items-center gap-1.5', active && 'text-primary')}>
-              <span class="truncate">{track.title}</span>
-              {#if track.explicit}{@render explicitBadge()}{/if}
-            </span>
-            <span class={secondLine}>
-              <span class="truncate">
-                {track.artist}{track.album ? ` · ${track.album}` : ''} · {formatDuration(
-                  track.durationMs / 1000
-                )}
-              </span>
-              {#if inLibrary}
-                <span class="shrink-0">· In library</span>
-              {/if}
-            </span>
-          </span>
-          {#if catalogAdds.isAdding(track.deezerId)}
-            <span class="flex shrink-0 items-center pl-2" role="status">
-              <Spinner class="size-4" />
-              <span class="sr-only">Adding {track.title}</span>
-            </span>
-          {:else if label}
-            <span
-              class="text-muted-foreground text-footnote flex shrink-0 items-center gap-1 pl-2 md:text-xs"
-            >
-              <CircleCheck class="text-primary size-4" aria-hidden="true" />
-              {label}
-            </span>
-          {:else if canAdd && !inLibrary}
-            <span class="text-primary text-footnote shrink-0 pl-2 md:text-xs">Add</span>
-          {/if}
-        </Command.Item>
-      {/each}
+        <span class="sr-only">Adding {track.title}</span>
+      </span>
+    {:else if label}
+      <span
+        class="text-muted-foreground text-footnote flex shrink-0 items-center gap-1 pl-2 md:text-xs"
+      >
+        <CircleCheck class="text-primary size-4" aria-hidden="true" />
+        {label}
+      </span>
+    {:else if canAdd && !inLibrary}
+      <span class="text-primary text-footnote shrink-0 pl-2 md:text-xs">Add</span>
     {/if}
-  </Command.Group>
-{/if}
+  </Command.Item>
+{/snippet}
+
+<Command.Group heading="From the catalog">
+  {#if search.status === 'loading'}
+    <Command.Item value="catalog-loading" disabled>
+      <Spinner class="size-4" />
+      <span class="text-muted-foreground">Searching for “{query}”…</span>
+    </Command.Item>
+  {:else if search.status === 'error'}
+    <Command.Item value="catalog-retry" onSelect={() => (attempt += 1)}>
+      <TriangleAlert class="text-warning-text" />
+      <span class="min-w-0 flex-1 truncate">{search.message}</span>
+      <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs">Try again</span>
+    </Command.Item>
+  {:else if isEmpty}
+    <Command.Item value="catalog-none" disabled>
+      <span class="text-muted-foreground">Nothing in the catalog for “{query}”.</span>
+    </Command.Item>
+    <Command.Item value="catalog-clear" onSelect={onclear}>
+      <X class="text-muted-foreground" />
+      <span class="min-w-0 flex-1 truncate">Clear search</span>
+    </Command.Item>
+  {:else}
+    <!-- Bounded by the server: at most 4 artists, 8 albums and 25 songs. -->
+    {#each hits as hit (hit.key)}
+      {#if hit.kind === 'artist'}
+        {@render artistRow(hit.artist)}
+      {:else if hit.kind === 'album'}
+        {@render albumRow(hit.album)}
+      {:else}
+        {@render trackRow(hit.track)}
+      {/if}
+    {/each}
+  {/if}
+</Command.Group>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CircleCheck, Plus } from '@lucide/svelte';
+  import { CircleCheck, Library, Plus } from '@lucide/svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { warmsOnIntent } from '#lib/catalog-warm.ts';
@@ -176,6 +176,12 @@
   {/if}
 
   <span class="flex shrink-0 items-center justify-end gap-1 md:min-w-20">
+    {#if shown.inLibrary}
+      <span class="grid size-11 place-items-center md:size-8" title={shown.inLibrary}>
+        <Library class="text-muted-foreground size-4" aria-hidden="true" />
+        <span class="sr-only">{shown.inLibrary}</span>
+      </span>
+    {/if}
     {#if track}
       {#if adding}
         <span class="grid size-11 place-items-center md:size-8" role="status">
