@@ -252,9 +252,10 @@
   });
 
   // Desktop table columns. The header and row templates must stay identical per tier; the last
-  // column is the row's ⋯ menu. From @4xl the artist line under the title becomes its own column.
+  // column is the row's ⋯ menu. The leading checkbox column is there only in selection mode. From
+  // @4xl the artist line under the title becomes its own column.
   const GRID = $derived(
-    (selection
+    (selection?.active
       ? [
           'grid-cols-[28px_36px_40px_minmax(0,1fr)_28px_52px_32px]',
           '@xl:grid-cols-[28px_40px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
@@ -319,14 +320,14 @@
           GRID
         )}
       >
-        {#if selection}
+        {#if selection?.active}
           <button
             type="button"
             role="checkbox"
             aria-checked={selection.allSelected ? 'true' : selection.count > 0 ? 'mixed' : 'false'}
             aria-label="Select all tracks"
             disabled={sorted.length === 0}
-            onclick={() => (selection.allSelected ? selection.clear() : selection.selectAll())}
+            onclick={() => (selection.allSelected ? selection.selectNone() : selection.selectAll())}
             class={cn(
               'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               sorted.length === 0 && 'opacity-40'
@@ -525,19 +526,14 @@
               )}
               style="top: {i * rowH}px; height: {rowH}px;"
             >
-              {#if selection}
+              {#if selection && selecting}
                 <button
                   type="button"
                   role="checkbox"
                   aria-checked={isChecked}
                   aria-label="Select {titleOf(song)}"
                   onclick={(e) => selection.handleCheckboxClick(song.id, i, e)}
-                  class={cn(
-                    'focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-                    selecting || isChecked
-                      ? 'opacity-100'
-                      : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
-                  )}
+                  class="focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded focus-visible:ring-2 focus-visible:outline-hidden"
                 >
                   <span
                     class={cn(
