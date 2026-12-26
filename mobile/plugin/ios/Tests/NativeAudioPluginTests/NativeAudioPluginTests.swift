@@ -1,4 +1,5 @@
 import AVFoundation
+import Capacitor
 import UIKit
 import XCTest
 @testable import NativeAudioPlugin
