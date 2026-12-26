@@ -305,6 +305,7 @@
        viewport the rows' offsetParent, so their offsetTop is the header height. -->
   <ScrollArea
     bind:viewportRef={scrollEl}
+    data-mh-no-clearance={selection?.active ? '' : undefined}
     class={cn('min-h-0 flex-1', !compact && '[--mh-subheader-h:42px]')}
     viewportClass="relative overscroll-contain"
   >
@@ -326,7 +327,10 @@
             aria-checked={selection.allSelected ? 'true' : selection.count > 0 ? 'mixed' : 'false'}
             aria-label="Select all tracks"
             disabled={sorted.length === 0}
-            onclick={() => (selection.allSelected ? selection.clear() : selection.selectAll())}
+            onclick={() =>
+              selection.allSelected || selection.atLimit
+                ? selection.clear()
+                : selection.selectAll()}
             class={cn(
               'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               sorted.length === 0 && 'opacity-40'

@@ -1,8 +1,20 @@
 <script lang="ts">
-  import { CheckCheck, ListEnd, ListMinus, ListPlus, ListStart, X } from '@lucide/svelte';
+  import {
+    CheckCheck,
+    ListEnd,
+    ListMinus,
+    ListPlus,
+    ListStart,
+    TriangleAlert,
+    X
+  } from '@lucide/svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { captureBannerDismissHandoff, type FocusTargetCandidate } from '#lib/focus-handoff.ts';
+  import {
+    activeMenuContainer,
+    captureBannerDismissHandoff,
+    type FocusTargetCandidate
+  } from '#lib/focus-handoff.ts';
   import { queueSongs } from '#lib/queue/queue-actions.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { titleOf } from '#lib/track-list-view.svelte.ts';
@@ -26,6 +38,7 @@
   let playlistOpen = $state(false);
 
   const selectedCount = $derived(selection.count);
+  const isCapped = $derived(selection.atLimit && totalCount > selection.maxSelection);
   const playableSongs = $derived(
     selection.selectedSongs.filter((song) => offlineStore.canPlay(song.id))
   );
@@ -49,7 +62,7 @@
   /** Capture focus before the bar unmounts (e.g. Escape or Clear) and hand it to fallbacks. */
   export function handoffOnDismiss(): void {
     const handoff = captureBannerDismissHandoff({
-      containers: barEl,
+      containers: [barEl, activeMenuContainer()],
       fallbacks: fallbackFocus ? [fallbackFocus] : [],
       fallbackToMain: true
     });
@@ -59,6 +72,11 @@
   function handleClear(): void {
     handoffOnDismiss();
     selection.clear();
+  }
+
+  function handlePlaylistComplete(): void {
+    handoffOnDismiss();
+    selection.clear({ silent: true });
   }
 
   function handleQueue(where: 'next' | 'last'): void {
@@ -101,9 +119,9 @@
     role="toolbar"
     aria-label="Track selection actions"
     data-mh-bulk-action-bar=""
-    class="mh-glass border-border/80 fixed inset-x-3 bottom-[calc(var(--mh-content-pad,80px))] z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_12px_32px_rgb(0_0_0/0.24)] md:inset-x-6 md:bottom-[max(1rem,var(--mh-content-pad,0px))] md:px-4"
+    class="border-border bg-card mb-(--mh-content-pad) flex w-full shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 md:px-6"
   >
-    <div class="flex min-w-0 items-center gap-1.5">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
       <Button
         variant="ghost"
         size="icon-sm"
@@ -117,11 +135,22 @@
       <span class="text-subheadline truncate font-semibold tabular-nums md:text-sm">
         {#if selectedCount === 0}
           Select tracks
+        {:else if isCapped}
+          {selectedCount.toLocaleString()} of {totalCount.toLocaleString()} selected
         {:else}
           {selectedCount.toLocaleString()} selected
         {/if}
       </span>
-      {#if totalCount > 0 && !selection.allSelected}
+      {#if isCapped}
+        <span
+          data-mh-selection-cap=""
+          class="text-warning-text inline-flex shrink-0 items-center gap-1 text-xs font-medium tabular-nums"
+        >
+          <TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{selection.maxSelection.toLocaleString()}-track batch limit</span>
+        </span>
+      {/if}
+      {#if totalCount > 0 && !selection.allSelected && !selection.atLimit}
         <Button
           variant="ghost"
           size="sm"
@@ -220,6 +249,7 @@
       bind:open={playlistOpen}
       songIds={selection.selectedSongIds}
       label={playlistLabel}
+      onComplete={handlePlaylistComplete}
     />
   {/snippet}
 </LazyOverlay>
