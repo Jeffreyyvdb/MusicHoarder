@@ -61,16 +61,20 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
 
 import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
 import { accountActions } from './account-actions.svelte.ts';
+import { deviceAccounts } from './device-accounts.svelte.ts';
 import { APP_HOME } from '#lib/app-home.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
 describe('accountActions', () => {
   let assignMock: ReturnType<typeof vi.fn>;
   let reloadMock: ReturnType<typeof vi.fn>;
+  let deviceAccountsResetSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     accountActions.reset();
+    deviceAccounts.reset();
     liveAnnouncer.reset();
+    deviceAccountsResetSpy = vi.spyOn(deviceAccounts, 'reset');
     toastError.mockReset();
     downloadedSongs.clear();
     forgetDownloadsMock.mockReset().mockResolvedValue(undefined);
@@ -89,7 +93,9 @@ describe('accountActions', () => {
   });
 
   afterEach(() => {
+    deviceAccountsResetSpy.mockRestore();
     accountActions.reset();
+    deviceAccounts.reset();
     liveAnnouncer.reset();
     vi.unstubAllGlobals();
   });
@@ -206,6 +212,7 @@ describe('accountActions', () => {
     expect(playbackStopMock).not.toHaveBeenCalled();
     expect(playerStopMock).not.toHaveBeenCalled();
     expect(chatStopMock).not.toHaveBeenCalled();
+    expect(deviceAccountsResetSpy).not.toHaveBeenCalled();
     expect(onBeforeNavigate).not.toHaveBeenCalled();
     expect(gotoMock).not.toHaveBeenCalled();
     expect(assignMock).not.toHaveBeenCalled();
@@ -237,12 +244,16 @@ describe('accountActions', () => {
     const onBeforeNavigate = vi.fn(() => {
       order.push('clear-cache');
     });
+    deviceAccountsResetSpy.mockImplementation(() => {
+      order.push('reset-device-accounts');
+    });
 
     const signOutPromise = accountActions.signOutWithFeedback(false, { onBeforeNavigate });
     await vi.waitFor(() => expect(order).toEqual(['fetch']));
     expect(accountActions.signingOut).toBe(true);
     expect(accountActions.signingOutAll).toBe(false);
     // Cache is NOT cleared while the request is still in flight.
+    expect(deviceAccountsResetSpy).not.toHaveBeenCalled();
     expect(onBeforeNavigate).not.toHaveBeenCalled();
 
     // Concurrent calls while signing out are blocked.
@@ -253,7 +264,7 @@ describe('accountActions', () => {
     const ok = await signOutPromise;
 
     expect(ok).toBe(true);
-    expect(order).toEqual(['fetch', 'clear-cache', 'goto']);
+    expect(order).toEqual(['fetch', 'reset-device-accounts', 'clear-cache', 'goto']);
     expect(songsResetMock).toHaveBeenCalledTimes(1);
     expect(playbackStopMock).toHaveBeenCalledTimes(1);
     expect(playerStopMock).toHaveBeenCalledTimes(1);
@@ -276,6 +287,7 @@ describe('accountActions', () => {
     await kept;
     expect(fetchMock).not.toHaveBeenCalled();
     expect(forgetDownloadsMock).not.toHaveBeenCalled();
+    expect(deviceAccountsResetSpy).not.toHaveBeenCalled();
     expect(onBeforeNavigate).not.toHaveBeenCalled();
     expect(accountActions.busy).toBe(false);
 
@@ -285,6 +297,7 @@ describe('accountActions', () => {
     await left;
     expect(fetchMock).toHaveBeenCalled();
     expect(forgetDownloadsMock).toHaveBeenCalledOnce();
+    expect(deviceAccountsResetSpy).toHaveBeenCalledOnce();
     expect(onBeforeNavigate).toHaveBeenCalledOnce();
   });
 
@@ -313,6 +326,7 @@ describe('accountActions', () => {
     expect(ok).toBe(true);
     expect(assignMock).toHaveBeenCalledWith(APP_HOME);
     expect(gotoMock).not.toHaveBeenCalled();
+    expect(deviceAccountsResetSpy).not.toHaveBeenCalled();
     expect(onBeforeNavigate).not.toHaveBeenCalled();
     expect(accountActions.signingOut).toBe(true);
   });

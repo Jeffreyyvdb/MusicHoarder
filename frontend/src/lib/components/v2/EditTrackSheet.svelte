@@ -8,7 +8,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Label } from '#lib/components/ui/label/index.ts';
-  import { keepOpenForToasts } from '#lib/components/ui/sonner/index.ts';
+  import { keepOpenForToasts } from '#lib/components/ui/sonner/keep-open.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import {
     coverUrlForSong,
