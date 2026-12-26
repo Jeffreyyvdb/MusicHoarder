@@ -92,6 +92,8 @@ public sealed class ListImporter(
     IM3uTrackMatcher m3uMatcher,
     IOptions<MusicEnricherOptions> options)
 {
+    private const int QueryBatchSize = 1000;
+
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Imports = new();
 
     // One row the running import made, if any.
@@ -293,14 +295,72 @@ public sealed class ListImporter(
         var requested = items.Count;
         var linked = await LinkOwnedAsync(plan, now, ct);
 
-        var targets = new List<(ImportPlaylistPlan List, WishlistSource Source, Playlist Playlist, bool Created, bool Changed)>();
-        foreach (var list in lists)
-        {
+        var eligible = lists
             // A list the quota leaves out whole is made when the file is imported again.
-            if (!list.Tracks.Any(t => t.Song is not null || t.Requested is not null || items.ContainsKey(t)))
-                continue;
+            .Where(list => list.Tracks.Any(t => t.Song is not null || t.Requested is not null || items.ContainsKey(t)))
+            .Select(list => (List: list, ImportKey: ImportKeyFor(list.Name)))
+            .ToList();
 
-            var (source, playlist) = await SourcePlaylistAsync(ownerId, list.Name, now, ct);
+        var sourcesByKey = new Dictionary<string, WishlistSource>(StringComparer.Ordinal);
+        foreach (var keyChunk in eligible.Select(e => e.ImportKey).Distinct(StringComparer.Ordinal).Chunk(QueryBatchSize))
+        {
+            var sources = await db.WishlistSources
+                .Where(s => s.OwnerUserId == ownerId
+                    && s.SourceType == WishlistSourceType.ImportedList
+                    && s.ImportKey != null
+                    && keyChunk.Contains(s.ImportKey))
+                .ToListAsync(ct);
+            foreach (var source in sources)
+                sourcesByKey[source.ImportKey!] = source;
+        }
+
+        var existingSourceIds = sourcesByKey.Values.Select(s => s.Id).ToList();
+        var playlistsBySource = new Dictionary<WishlistSource, Playlist>();
+        if (existingSourceIds.Count > 0)
+        {
+            var sourcesById = sourcesByKey.Values.ToDictionary(s => s.Id);
+            foreach (var idChunk in existingSourceIds.Chunk(QueryBatchSize))
+            {
+                var playlists = await db.Playlists
+                    .Include(p => p.Entries)
+                    .Where(p => p.OwnerUserId == ownerId
+                        && p.WishlistSourceId != null
+                        && idChunk.Contains(p.WishlistSourceId.Value))
+                    .ToListAsync(ct);
+                foreach (var playlist in playlists)
+                {
+                    if (playlist.WishlistSourceId is { } sourceId && sourcesById.TryGetValue(sourceId, out var source))
+                        playlistsBySource[source] = playlist;
+                }
+            }
+        }
+
+        var targets = new List<(ImportPlaylistPlan List, WishlistSource Source, Playlist Playlist, bool Created, bool Changed)>(eligible.Count);
+        foreach (var (list, key) in eligible)
+        {
+            if (!sourcesByKey.TryGetValue(key, out var source))
+            {
+                source = new WishlistSource
+                {
+                    OwnerUserId = ownerId,
+                    SourceType = WishlistSourceType.ImportedList,
+                    ImportKey = key,
+                    Name = list.Name,
+                    CreatedAtUtc = now,
+                    TracksRecordedAtUtc = now,
+                };
+                db.WishlistSources.Add(source);
+                sourcesByKey[key] = source;
+            }
+
+            if (!playlistsBySource.TryGetValue(source, out var playlist))
+            {
+                playlist = NewPlaylist(ownerId, source.Name, now);
+                playlist.WishlistSource = source;
+                db.Playlists.Add(playlist);
+                playlistsBySource[source] = playlist;
+            }
+
             foreach (var track in list.Tracks)
             {
                 // A song the library has needs a row too, to hold its place on a playlist that fills in.
@@ -317,7 +377,28 @@ public sealed class ListImporter(
         _madeItem = items.Values.FirstOrDefault();
         await db.SaveChangesAsync(ct);
 
+        var existingTracksBySource = new Dictionary<int, List<WishlistSourceTrack>>();
+        if (existingSourceIds.Count > 0)
+        {
+            foreach (var idChunk in existingSourceIds.Chunk(QueryBatchSize))
+            {
+                var rows = await db.WishlistSourceTracks
+                    .IgnoreQueryFilters()
+                    .Where(t => idChunk.Contains(t.WishlistSourceId))
+                    .OrderBy(t => t.WishlistSourceId)
+                    .ThenBy(t => t.Position)
+                    .ToListAsync(ct);
+                foreach (var row in rows)
+                {
+                    if (!existingTracksBySource.TryGetValue(row.WishlistSourceId, out var sourceRows))
+                        existingTracksBySource[row.WishlistSourceId] = sourceRows = [];
+                    sourceRows.Add(row);
+                }
+            }
+        }
+
         var changed = new List<int>();
+        var anyTracksStaged = false;
         foreach (var (list, source, playlist, created, alreadyChanged) in targets)
         {
             var itemIds = list.Tracks
@@ -325,16 +406,16 @@ public sealed class ListImporter(
                 .Select(t => items.TryGetValue(t, out var item) ? item.Id : t.Requested?.Id)
                 .OfType<int>()
                 .ToList();
-            var kept = await db.WishlistSourceTracks
-                .IgnoreQueryFilters()
-                .Where(t => t.WishlistSourceId == source.Id)
-                .OrderBy(t => t.Position)
-                .Select(t => t.WishlistItemId)
-                .ToListAsync(ct);
-            var recorded = await WishlistSourceTracks.RecordAsync(db, source, [.. itemIds, .. kept], ct);
+            if (!existingTracksBySource.TryGetValue(source.Id, out var existingRows))
+                existingTracksBySource[source.Id] = existingRows = [];
+            var kept = existingRows.Select(t => t.WishlistItemId).ToList();
+            var recorded = WishlistSourceTracks.Stage(db, source, existingRows, [.. itemIds, .. kept]);
+            anyTracksStaged |= recorded;
             if (created || alreadyChanged || recorded)
                 changed.Add(playlist.Id);
         }
+        if (anyTracksStaged)
+            await db.SaveChangesAsync(ct);
 
         return new ImportResult(
             changed,
@@ -391,39 +472,8 @@ public sealed class ListImporter(
         return [.. made.Select(p => p.Id)];
     }
 
-    private async Task<(WishlistSource, Playlist)> SourcePlaylistAsync(
-        Guid ownerId, string name, DateTime now, CancellationToken ct)
-    {
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name.ToUpperInvariant())));
-        var source = await db.WishlistSources.FirstOrDefaultAsync(
-            s => s.SourceType == WishlistSourceType.ImportedList && s.ImportKey == key, ct);
-        Playlist? playlist = null;
-        if (source is null)
-        {
-            source = new WishlistSource
-            {
-                OwnerUserId = ownerId,
-                SourceType = WishlistSourceType.ImportedList,
-                ImportKey = key,
-                Name = name,
-                CreatedAtUtc = now,
-                TracksRecordedAtUtc = now,
-            };
-            db.WishlistSources.Add(source);
-        }
-        else
-        {
-            playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.WishlistSourceId == source.Id, ct);
-        }
-
-        if (playlist is null)
-        {
-            playlist = NewPlaylist(ownerId, source.Name, now);
-            playlist.WishlistSource = source;
-            db.Playlists.Add(playlist);
-        }
-        return (source, playlist);
-    }
+    private static string ImportKeyFor(string name) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name.ToUpperInvariant())));
 
     private static Playlist NewPlaylist(Guid ownerId, string name, DateTime now) => new()
     {
