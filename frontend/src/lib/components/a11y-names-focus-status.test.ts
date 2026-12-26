@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -472,5 +473,18 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(playingAttrs).not.toContain('aria-pressed');
     expect(playingVisible).toBe('Pause');
     expect(playingLabel).toBe('Pause preview of Night Drive');
+  });
+
+  it('SleepTimerSubmenu uses DropdownMenu.CheckboxItem for End of track, liveAnnouncer, and focus handoff', () => {
+    const source = readFileSync(
+      new URL('file-browser/now-playing/SleepTimerSubmenu.svelte', import.meta.url),
+      'utf8'
+    );
+    expect(source).toContain('<DropdownMenu.CheckboxItem');
+    expect(source).toContain('checked={isEndOfTrack}');
+    expect(source).toContain('onCheckedChange={handleEndOfTrackChange}');
+    expect(source).toContain("channel: 'sleep-timer'");
+    expect(source).toContain('captureFocusHandoff(subContentEl)');
+    expect(source).not.toContain('<Check');
   });
 });

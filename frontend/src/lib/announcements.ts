@@ -1,7 +1,8 @@
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
 import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
-import type { RepeatMode } from '#lib/stores/player.svelte.ts';
+import { formatSleepTimerRemaining } from '#lib/components/file-browser/now-playing/sleep-timer.ts';
+import type { RepeatMode, SleepTimerMode } from '#lib/stores/player.svelte.ts';
 
 /**
  * Concise, button-free announcement copy helpers shared across global banners,
@@ -30,6 +31,16 @@ export function repeatModeAnnouncement(mode: RepeatMode): string {
   if (mode === 'one') return 'Repeat one';
   if (mode === 'all') return 'Repeat all';
   return 'Repeat off';
+}
+
+export function sleepTimerAnnouncement(mode: SleepTimerMode, remainingSeconds: number): string {
+  if (mode === 'duration') {
+    return `Sleep timer: pausing in ${formatSleepTimerRemaining(remainingSeconds)}.`;
+  }
+  if (mode === 'end_of_track') {
+    return 'Sleep timer: pausing at end of track.';
+  }
+  return 'Sleep timer cancelled.';
 }
 
 function summarizeChatMessage(message: ChatMessage): string {
