@@ -110,6 +110,8 @@ const QUERIES = [
   '?artist=%20',
   '?view=source',
   '?artist=B&view=source',
+  '?filter=folders',
+  '?filter=folders&folder=Mixtapes',
   '?tab=review',
   '?tab=dupes',
   '?tab=artists',

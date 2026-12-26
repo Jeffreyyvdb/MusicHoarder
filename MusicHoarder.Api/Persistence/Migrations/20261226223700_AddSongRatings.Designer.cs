@@ -661,6 +661,9 @@ partial class _20261226223700_AddSongRatings
                 b.PrimitiveCollection<List<string>>("OwnerLeftPaths")
                     .HasColumnType("text[]");
 
+                b.Property<DateTime?>("PurgeConfirmedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<DateTime?>("PurgedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -680,6 +683,9 @@ partial class _20261226223700_AddSongRatings
                     .HasColumnType("text");
 
                 b.HasKey("Id");
+
+                b.HasIndex("PurgedAtUtc")
+                    .HasFilter("\"PurgedAtUtc\" IS NOT NULL AND \"PurgeConfirmedAtUtc\" IS NULL");
 
                 b.HasIndex("Sha256")
                     .IsUnique();
@@ -976,6 +982,8 @@ partial class _20261226223700_AddSongRatings
                 b.HasIndex("ReplyToMessageId");
 
                 b.HasIndex("ConversationId", "CreatedAtUtc");
+
+                b.HasIndex("SenderUserId", "Id");
 
                 b.HasIndex("ShareId", "VisibleToUserId");
 
@@ -2908,6 +2916,9 @@ partial class _20261226223700_AddSongRatings
 
                 b.HasKey("Id");
 
+                b.HasIndex("FilePath")
+                    .HasFilter("\"FilePath\" IS NOT NULL");
+
                 b.HasIndex("SongId")
                     .IsUnique();
 
@@ -3917,6 +3928,9 @@ partial class _20261226223700_AddSongRatings
                 b.HasIndex("DownloadedSourceId")
                     .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
 
+                b.HasIndex("DownloadedVideoFilePath")
+                    .HasFilter("\"DownloadedVideoFilePath\" IS NOT NULL");
+
                 b.HasIndex("SpotifyTrackId")
                     .HasFilter("\"SpotifyTrackId\" IS NOT NULL");
 
@@ -3947,6 +3961,9 @@ partial class _20261226223700_AddSongRatings
                     .HasFilter("\"YouTubeVideoId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Status", "Origin");
+
+                b.HasIndex(new[] { "OwnerUserId", "WishlistSourceId", "SpotifyAddedAtUtc", "Id" }, "IX_WishlistItems_Owner_Source_SpotifyAddedAt_Id")
+                    .HasFilter("\"WishlistSourceId\" IS NOT NULL");
 
                 b.ToTable("WishlistItems");
             });

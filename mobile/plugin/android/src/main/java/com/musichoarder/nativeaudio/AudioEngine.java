@@ -444,6 +444,7 @@ final class AudioEngine implements Player.Listener {
         int index = player.getCurrentMediaItemIndex();
         boolean usable = loaded && player.getPlaybackState() != Player.STATE_IDLE && position < 0.01;
         loaded = true;
+        downloads.setCurrentlyPlayingUrl(track.url);
         if (usable && index + 1 < player.getMediaItemCount() && player.getMediaItemAt(index + 1).mediaId.equals(track.url)) {
             // The track asked for is the one already waiting behind the current one: step onto
             // it, buffered as it is, instead of loading it again.
@@ -810,6 +811,7 @@ final class AudioEngine implements Player.Listener {
         widgets.demote();
         player.stop();
         player.clearMediaItems();
+        downloads.setCurrentlyPlayingUrl(null);
     }
 
     /**
@@ -914,6 +916,7 @@ final class AudioEngine implements Player.Listener {
 
         endedAtTail = false;
         trail.add(item.mediaId);
+        downloads.setCurrentlyPlayingUrl(item.mediaId);
         // The current item stays first, so "what follows" is simply the rest of the list.
         int index = player.getCurrentMediaItemIndex();
         if (index > 0) player.removeMediaItems(0, index);

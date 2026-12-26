@@ -523,8 +523,8 @@ Enter that server's address on the app's first start, or build with `MH_SERVER_U
 
 ### Which server
 
-- **A PR preview** (`https://pr-<n>.…`, from the PR's "Preview environment live" comment) runs the
-  branch, but its demo account cannot play: the demo songs have no audio files there, and every
+- **A PR preview** (`https://pr-<n>.…`, from the PR's "Preview environment live" comment; automatic
+  previews are off by default, see the header of `.github/workflows/pr-preview.yml`) runs the branch, but its demo account cannot play: the demo songs have no audio files there, and every
   stream answers 404. The demo account also cannot count a listen (it is read-only). A preview is
   enough to see the app start and sign in, not to test playback.
 - **A local stack behind an https tunnel** tests everything. Aspire does not suit it: it sets the
