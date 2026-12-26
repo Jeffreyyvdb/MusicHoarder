@@ -778,7 +778,7 @@
       > .cn-scroll-area-viewport,
     [data-mh-scrollport]:not([data-mh-no-clearance])
   ) {
-  padding-bottom: var(--mh-content-pad, 0px);
+  padding-bottom: calc(var(--mh-content-pad, 0px) + var(--mh-sticky-bar-pad, 0px));
   scroll-padding-bottom: calc(var(--mh-content-pad, 0px) + var(--mh-sticky-bar-pad, 0px));
 }
 

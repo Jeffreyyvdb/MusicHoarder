@@ -1,5 +1,7 @@
 <script lang="ts">
-  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
+  import TrackSelectionBadge from '#lib/components/v2/TrackSelectionBadge.svelte';
+  import TrackSelectionRowCheckbox from '#lib/components/v2/TrackSelectionRowCheckbox.svelte';
+  import TrackSelectionToggleButton from '#lib/components/v2/TrackSelectionToggleButton.svelte';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { panelGlass } from '#lib/glass/surfaces.ts';
   import { untrack } from 'svelte';
@@ -33,13 +35,13 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
-  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
   import AddTracksSheet from '#lib/components/v2/AddTracksSheet.svelte';
   import BulkTrackActionBar from '#lib/components/v2/BulkTrackActionBar.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import type { PlaylistSaveResult } from '#lib/components/v2/playlist-name-sheet-state.ts';
   import SmartPlaylistBuilderSheet from '#lib/components/v2/SmartPlaylistBuilderSheet.svelte';
   import type { SmartPlaylistRules } from '#lib/api/playlists.ts';
   import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
@@ -538,13 +540,21 @@
   async function uploadCover(file: File) {
     if (!playlist) return;
     await playlistsStore.uploadCover(playlist.id, file);
-    toast.success('Updated playlist cover');
   }
 
   async function removeCover() {
     if (!playlist) return;
     await playlistsStore.removeCover(playlist.id);
-    toast.success('Removed playlist cover');
+  }
+
+  function handlePlaylistSaved(result: PlaylistSaveResult) {
+    if (result.metadataChanged) {
+      toast.success('Updated playlist');
+    } else if (result.coverAction === 'upload') {
+      toast.success('Updated playlist cover');
+    } else if (result.coverAction === 'remove') {
+      toast.success('Removed playlist cover');
+    }
   }
 
   async function saveSmartRules(name: string, rules: SmartPlaylistRules) {
@@ -731,16 +741,13 @@
     {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
   >
     {#if !compact && selecting}
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={isChecked}
-        aria-label="Select {titleOf(song)}"
-        onclick={(e) => selection.handleCheckboxClick(song.id, index, e)}
-        class="focus-visible:ring-ring ml-2 grid size-6 shrink-0 place-items-center rounded focus-visible:ring-2 focus-visible:outline-hidden"
-      >
-        <SelectionCheckbox checked={isChecked} />
-      </button>
+      <TrackSelectionRowCheckbox
+        {selection}
+        songId={song.id}
+        {index}
+        label={titleOf(song)}
+        class="ml-2 shrink-0"
+      />
     {/if}
     <button
       type="button"
@@ -756,7 +763,7 @@
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
     >
       {#if compact && selecting}
-        <SelectionCheckbox variant="circular" checked={isChecked} />
+        <TrackSelectionBadge checked={isChecked} />
       {/if}
       <TrackRowCover
         artist={artistOf(song)}
@@ -858,7 +865,7 @@
     >
       {#snippet actions()}
         {#if displayedSongs.length > 0}
-          <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
+          <TrackSelectionToggleButton {selection} {compact} />
         {/if}
         {#if smartPlaylist}
           <Button
@@ -1172,6 +1179,7 @@
     onUploadCover={uploadCover}
     onRemoveCover={playlist.coverUrl ? removeCover : undefined}
     onsubmit={saveDetails}
+    onSaved={handlePlaylistSaved}
   />
 
   <AlertDialog.Root bind:open={deleteOpen}>

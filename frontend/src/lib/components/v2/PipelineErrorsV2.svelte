@@ -248,6 +248,7 @@
   queue,
   onAction
 }: ErrorRowParams)}
+  {@const trackContext = item.title.trim() ? `for ${item.title.trim()}` : undefined}
   <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:flex-nowrap">
     <div class="flex min-w-48 flex-1 items-center gap-3">
       {@render coverThumbnail(item)}
@@ -274,6 +275,7 @@
       <Button
         variant="gray"
         size="sm"
+        srContext={trackContext}
         disabled={busy || batchBusy}
         onclick={() => controller.openEditTags(item)}
       >
@@ -282,6 +284,7 @@
       <Button
         variant="bordered"
         size="sm"
+        srContext={trackContext}
         data-failed-retry={queue === 'failed' ? item.id : undefined}
         data-quarantined-rebuild={queue === 'quarantined' ? item.id : undefined}
         {busy}

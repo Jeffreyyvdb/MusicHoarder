@@ -68,7 +68,10 @@
 </script>
 
 <script lang="ts">
-  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
+  import TrackSelectionBadge from '#lib/components/v2/TrackSelectionBadge.svelte';
+  import TrackSelectionHeaderCheckbox from '#lib/components/v2/TrackSelectionHeaderCheckbox.svelte';
+  import TrackSelectionRowCheckbox from '#lib/components/v2/TrackSelectionRowCheckbox.svelte';
+  import TrackSelectionToggleButton from '#lib/components/v2/TrackSelectionToggleButton.svelte';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { albumGradeAnnouncement, albumProviderMatchAnnouncement } from '#lib/announcements.ts';
   import {
@@ -99,7 +102,6 @@
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
@@ -905,7 +907,7 @@
     >
       {#snippet actions()}
         {#if ownedTracks.length > 0}
-          <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
+          <TrackSelectionToggleButton {selection} {compact} />
         {/if}
         {@render albumMenu()}
       {/snippet}
@@ -1109,7 +1111,7 @@
                 class="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
                 {#if selecting}
-                  <SelectionCheckbox variant="circular" checked={isChecked} />
+                  <TrackSelectionBadge checked={isChecked} />
                 {/if}
                 <span
                   class="text-body text-muted-foreground grid w-8 shrink-0 place-items-center tabular-nums"
@@ -1239,28 +1241,7 @@
           )}
         >
           {#if selection.active}
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={selection.allSelected
-                ? 'true'
-                : selection.count > 0
-                  ? 'mixed'
-                  : 'false'}
-              aria-label="Select all tracks"
-              disabled={ownedTracks.length === 0}
-              onclick={() =>
-                selection.allSelected ? selection.selectNone() : selection.selectAll()}
-              class={cn(
-                'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-                ownedTracks.length === 0 && 'opacity-40'
-              )}
-            >
-              <SelectionCheckbox
-                checked={selection.allSelected}
-                indeterminate={!selection.allSelected && selection.count > 0}
-              />
-            </button>
+            <TrackSelectionHeaderCheckbox {selection} disabled={ownedTracks.length === 0} />
           {/if}
           <span class="text-right">#</span>
           <span>Title</span>
@@ -1307,16 +1288,13 @@
                 )}
               >
                 {#if selecting}
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={isChecked}
-                    aria-label="Select {(song.title ?? song.fileName).trim() || song.fileName}"
-                    onclick={(e) => selection.handleCheckboxClick(song.id, ownedIndex, e)}
-                    class="focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded focus-visible:ring-2 focus-visible:outline-hidden"
-                  >
-                    <SelectionCheckbox checked={isChecked} />
-                  </button>
+                  <TrackSelectionRowCheckbox
+                    {selection}
+                    songId={song.id}
+                    index={ownedIndex}
+                    label={(song.title ?? song.fileName).trim() || song.fileName}
+                    class="relative z-10"
+                  />
                 {/if}
                 <span
                   class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"

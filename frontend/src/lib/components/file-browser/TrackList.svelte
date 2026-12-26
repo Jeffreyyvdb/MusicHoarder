@@ -8,12 +8,14 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import { SelectionCheckbox } from '#lib/components/ui/selection-checkbox/index.ts';
   import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
   import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
+  import TrackSelectionBadge from '#lib/components/v2/TrackSelectionBadge.svelte';
+  import TrackSelectionHeaderCheckbox from '#lib/components/v2/TrackSelectionHeaderCheckbox.svelte';
+  import TrackSelectionRowCheckbox from '#lib/components/v2/TrackSelectionRowCheckbox.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
@@ -322,23 +324,7 @@
         )}
       >
         {#if selection?.active}
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={selection.allSelected ? 'true' : selection.count > 0 ? 'mixed' : 'false'}
-            aria-label="Select all tracks"
-            disabled={sorted.length === 0}
-            onclick={() => (selection.allSelected ? selection.selectNone() : selection.selectAll())}
-            class={cn(
-              'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-              sorted.length === 0 && 'opacity-40'
-            )}
-          >
-            <SelectionCheckbox
-              checked={selection.allSelected}
-              indeterminate={!selection.allSelected && selection.count > 0}
-            />
-          </button>
+          <TrackSelectionHeaderCheckbox {selection} disabled={sorted.length === 0} />
         {/if}
         <span class="text-nav-xs text-right font-medium">#</span>
         <span></span>
@@ -460,7 +446,7 @@
                 class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
                 {#if selecting}
-                  <SelectionCheckbox variant="circular" checked={isChecked} />
+                  <TrackSelectionBadge checked={isChecked} />
                 {/if}
                 <TrackRowCover
                   eager
@@ -506,16 +492,13 @@
               style="top: {i * rowH}px; height: {rowH}px;"
             >
               {#if selection && selecting}
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={isChecked}
-                  aria-label="Select {titleOf(song)}"
-                  onclick={(e) => selection.handleCheckboxClick(song.id, i, e)}
-                  class="focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded focus-visible:ring-2 focus-visible:outline-hidden"
-                >
-                  <SelectionCheckbox checked={isChecked} />
-                </button>
+                <TrackSelectionRowCheckbox
+                  {selection}
+                  songId={song.id}
+                  index={i}
+                  label={titleOf(song)}
+                  class="relative z-10"
+                />
               {/if}
               <!-- # / play -->
               <span

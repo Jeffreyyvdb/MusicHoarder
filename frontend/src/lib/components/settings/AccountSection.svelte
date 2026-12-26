@@ -28,19 +28,18 @@
     type PasskeyPlatform
   } from '#lib/components/settings/passkey-copy.ts';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
+  import AccountSwitcherSection from '#lib/components/v2/AccountSwitcherSection.svelte';
   import { isPasskeySupported } from '#lib/webauthn-client.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
     ApiError,
     deletePasskey,
-    listAccounts,
     listPasskeys,
     registerPasskey,
     removeAccountPassword,
     setAccountPassword,
     syncPasskeysWithPasswordManager,
     updateDisplayName,
-    type AccountView,
     type PasskeyView
   } from '#lib/api-client.ts';
   import { accountActions } from '#lib/auth/account-actions.svelte.ts';
@@ -48,7 +47,7 @@
   import { formatDate } from '#lib/formatters.ts';
   import { captureFocusHandoff, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { toast } from 'svelte-sonner';
-  import { Eye, EyeOff, KeyRound, Loader2, Lock, Plus, Trash2 } from '@lucide/svelte';
+  import { Eye, EyeOff, KeyRound, Loader2, Lock, Trash2 } from '@lucide/svelte';
 
   type Props = {
     admin: boolean;
@@ -62,38 +61,6 @@
   const displayName = $derived(user ? user.displayName?.trim() || user.email : '');
 
   let signOutEverywhereOpen = $state(false);
-
-  // ── accounts on this browser (account switcher) ────────────────────────────────
-  let browserAccounts = $state<AccountView[] | null>(
-    untrack(() => settingsState.account.browserAccounts)
-  );
-  let accountsFailed = $state(untrack(() => settingsState.account.accountsFailed));
-
-  function loadBrowserAccounts() {
-    void (async () => {
-      try {
-        const list = await listAccounts();
-        browserAccounts = list;
-        settingsState.account.browserAccounts = list;
-        settingsState.account.accountsFailed = false;
-      } catch {
-        accountsFailed = true;
-        settingsState.account.accountsFailed = true;
-      }
-    })();
-  }
-
-  // Fetched lazily when the Account section mounts — and again after "Try again",
-  // which only clears the failure so this is the one place a fetch starts.
-  $effect(() => {
-    if (browserAccounts !== null || accountsFailed) return;
-    loadBrowserAccounts();
-  });
-
-  async function handleSwitchAccount(account: AccountView) {
-    if (account.isActive) return;
-    await accountActions.switchAccountWithFeedback(account.userId);
-  }
 
   // ── account name (admin-only; demo/member writes are rejected server-side) ─────
   const drafts = untrack(() => settingsState.drafts);
@@ -511,65 +478,12 @@
     <GroupedList.Row label="Role" value={roleLabel(user.role)} />
   </GroupedList.Section>
 
-  <GroupedList.Section
+  <AccountSwitcherSection
     headingLevel={2}
-    header="Accounts on this device"
     footer="Sign in to each account once, then switch between them without signing out."
-  >
-    {#if browserAccounts === null}
-      {#if accountsFailed}
-        <LoadErrorState
-          variant="row"
-          grouped={false}
-          title="Couldn’t load the account list"
-          retryLabel="Try again"
-          onRetry={() => {
-            accountsFailed = false;
-            settingsState.account.accountsFailed = false;
-          }}
-        />
-      {:else}
-        <GroupedList.Row label="Loading accounts…">
-          {#snippet trailing()}
-            <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
-          {/snippet}
-        </GroupedList.Row>
-      {/if}
-    {:else}
-      {#each browserAccounts as account (account.userId)}
-        {@const accountName = account.displayName?.trim() || account.email}
-        <GroupedList.Row
-          onclick={account.isActive ? undefined : () => handleSwitchAccount(account)}
-          busy={!account.isActive && accountActions.busy}
-          label={accountName}
-          sublabel="{account.email} · {roleLabel(account.role)}"
-          aria-label={account.isActive ? undefined : `Switch to ${accountName}`}
-        >
-          {#snippet leading()}
-            {@render avatar(accountName, account.email, 'size-8 text-nav')}
-          {/snippet}
-          {#snippet trailing()}
-            {#if account.isActive}
-              <span class="text-body text-muted-foreground md:text-sm">Active</span>
-            {:else if accountActions.switchingTo === account.userId}
-              <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
-              <span class="sr-only">Switching…</span>
-            {:else}
-              <span class="text-body text-primary md:text-sm">Switch</span>
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
-      {/each}
-    {/if}
-    <GroupedList.Row onclick={() => location.assign('/login?switch')} busy={accountActions.busy}>
-      {#snippet leading()}
-        <span aria-hidden="true" class="bg-muted grid size-8 place-items-center rounded-full">
-          <Plus class="text-primary size-[18px]" strokeWidth={2.25} />
-        </span>
-      {/snippet}
-      <span class="text-body text-primary md:text-sm">Add account</span>
-    </GroupedList.Row>
-  </GroupedList.Section>
+    errorVariant="load-error-state"
+    indicatorStyle="text"
+  />
 
   {#if !demo}
     {#snippet passwordFooter()}
