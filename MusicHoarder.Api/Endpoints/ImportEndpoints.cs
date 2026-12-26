@@ -189,6 +189,12 @@ public static class ImportEndpoints
                     : "Downloads are not configured on this server.",
             });
 
+        // The like lands on the song later, so it asks now for the right that liking a song takes.
+        if (body.Like && currentUser.User is { } liker && !liker.Can(Capability.TrackListening))
+            return Results.Json(
+                new { error = "capability_required", capability = nameof(Capability.TrackListening) },
+                statusCode: StatusCodes.Status403Forbidden);
+
         if (body.PlaylistId is { } playlistId)
         {
             var playlist = await db.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == playlistId, ct);

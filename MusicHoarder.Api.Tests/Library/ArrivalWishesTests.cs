@@ -64,6 +64,17 @@ public sealed class ArrivalWishesTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Someone_who_may_not_like_songs_cannot_have_one_liked_on_arrival()
+    {
+        var downloader = new CurrentUser(TestUsers.FriendId, "a@example.test", UserRole.Member, "A", Capability.DownloadMusic);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, await ImportAsync(like: true, playlist: null, caller: downloader));
+
+        await using var db = _pg.NewContext();
+        Assert.Empty(await db.WishlistItems.ToListAsync());
+    }
+
+    [PostgresFact]
     public async Task Liking_a_song_that_already_arrived_likes_it_at_once_and_downloads_nothing()
     {
         await ImportAsync(like: false, playlist: null);
@@ -147,11 +158,11 @@ public sealed class ArrivalWishesTests : IAsyncLifetime
         await Wishes(db).GrantArrivedAsync(default);
     }
 
-    private async Task<int?> ImportAsync(bool like, int? playlist, bool asOwner = false)
+    private async Task<int?> ImportAsync(bool like, int? playlist, bool asOwner = false, CurrentUser? caller = null)
     {
         var deezer = new FakeDeezerCatalogService();
         deezer.TracksById[DeezerId] = new DeezerCatalogTrack(DeezerId, "Song", "Artist", "Album", 2001, 4, 224_000, "GBDUW0000059");
-        var user = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
+        var user = new TestCurrentUserAccessor(caller ?? TestCurrentUserAccessor.OwnerUser);
         await using var db = asOwner ? _pg.NewContextFor(user.User!) : _pg.NewContext();
         var body = new ImportTrackRequest(null, null, null, null, null, null, null, null, null,
             DeezerTrackId: DeezerId, Like: like, PlaylistId: playlist);

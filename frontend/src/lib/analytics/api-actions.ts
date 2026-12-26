@@ -36,6 +36,7 @@ export const API_ACTIONS = {
   // Adding music
   'POST /api/import/resolve': 'link-import-lookup',
   'POST /api/import': 'link-import',
+  'DELETE /api/import/:id/like': 'catalog-unlike',
   'POST /api/discover/resolve': 'discover-lookup',
   'POST /api/wishlist/sources': 'wishlist-source-add',
   'PATCH /api/wishlist/sources/:id': 'wishlist-source-edit',
