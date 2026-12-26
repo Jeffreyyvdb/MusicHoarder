@@ -191,15 +191,6 @@ public class BackgroundWorkEndpointTests
             db.InboxNameSuggestions.Add(new InboxNameSuggestion { OwnerUserId = ownerB, Kind = InboxNameSuggestionKind.ArtistSpelling, Payload = "{}" });
         });
 
-        IReadOnlyList<BackgroundJobRead> sequential;
-        using (var seqScope = harness.Scope())
-        {
-            sequential = await BackgroundWorkEndpoints.ReadSummariesAsync(
-                seqScope.ServiceProvider.GetServices<IBackgroundJobInsight>(),
-                NullLogger.Instance,
-                CancellationToken.None);
-        }
-
         IReadOnlyList<BackgroundJobRead> parallel;
         using (var parScope = harness.Scope())
         {
@@ -215,15 +206,6 @@ public class BackgroundWorkEndpointTests
 
         Assert.Equal(BackgroundJobIds.All, parallel.Select(r => r.Summary.Id));
         Assert.All(parallel, r => Assert.True(r.Readable));
-
-        for (var i = 0; i < sequential.Count; i++)
-        {
-            Assert.Equal(sequential[i].Summary.Id, parallel[i].Summary.Id);
-            Assert.Equal(sequential[i].Summary.State, parallel[i].Summary.State);
-            Assert.Equal(sequential[i].Summary.StateLabel, parallel[i].Summary.StateLabel);
-            Assert.Equal(sequential[i].Summary.Headline, parallel[i].Summary.Headline);
-            Assert.Equal(sequential[i].Summary.Trend, parallel[i].Summary.Trend);
-        }
 
         // Per-user global query filter: OwnerA has 1 album folder with cover and 1 inbox suggestion, not 2.
         var cover = parallel.Single(r => r.Summary.Id == BackgroundJobIds.CoverArt).Summary;

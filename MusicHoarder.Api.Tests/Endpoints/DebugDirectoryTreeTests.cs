@@ -44,6 +44,8 @@ public class DirectoryTreeTests
         Assert.False(mp3.IsDirectory);
         Assert.Equal(4, mp3.SizeBytes); // "xxxx"
         Assert.True(mp3.IsAudio);
+        Assert.Equal(string.Empty, result.Tree!.RelativePath);
+        Assert.Equal(Path.Combine("Artist A", "2020 - Album", "01 - Song.mp3"), mp3.RelativePath);
 
         var txt = artistA.Children!.Single(c => c.Name == "notes.txt");
         Assert.False(txt.IsAudio);
@@ -74,20 +76,5 @@ public class DirectoryTreeTests
 
         Assert.True(result.Truncated);
         Assert.Equal(2, result.TotalEntries);
-    }
-
-    [Fact]
-    public void BuildTree_ComputesRelativePaths()
-    {
-        var fs = BuildLibrary();
-
-        var result = DebugEndpoints.BuildTree(fs, "/music", maxDepth: 6, maxEntries: 5000);
-
-        var artistA = result.Tree!.Children!.Single(c => c.Name == "Artist A");
-        var album = artistA.Children!.Single(c => c.Name == "2020 - Album");
-        var mp3 = album.Children!.Single(c => c.Name == "01 - Song.mp3");
-
-        Assert.Equal(string.Empty, result.Tree!.RelativePath);
-        Assert.Equal(Path.Combine("Artist A", "2020 - Album", "01 - Song.mp3"), mp3.RelativePath);
     }
 }

@@ -336,21 +336,13 @@ public class TrackSyncProcessorTests : IDisposable
     // ── Enqueuer gate ───────────────────────────────────────────────────────
 
     [Fact]
-    public void Enqueuer_DropsDemoAndUnconfigured()
+    public void Enqueuer_DropsUnconfigured()
     {
         var channel = new TrackSyncChannel();
 
         var off = new TrackSyncEnqueuer(channel, StaticOptions(new SyncOptions { Mode = SyncMode.Off }));
         off.TryEnqueue(1, Owner);
         Assert.False(channel.Reader.TryRead(out _));
-
-        var on = new TrackSyncEnqueuer(channel, StaticOptions(PushOptions()));
-        on.TryEnqueue(2, WellKnownUsers.DemoId);
-        Assert.False(channel.Reader.TryRead(out _));
-
-        on.TryEnqueue(3, Owner);
-        Assert.True(channel.Reader.TryRead(out var id));
-        Assert.Equal(3, id);
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

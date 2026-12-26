@@ -26,6 +26,8 @@ public class DemoReadOnlyMiddlewareTests
     [InlineData("PUT", "/api/share/tok/visit")]
     [InlineData("POST", "/api/playlists/import/preview")]
     [InlineData("POST", "/api/playlists/import")]
+    [InlineData("POST", "/api/auth/webauthn/register/begin")] // demo never enrols a passkey
+    [InlineData("POST", "/api/auth/webauthn/register/complete")]
     public async Task demo_unsafe_request_is_rejected_with_403(string method, string path)
     {
         var (ctx, nextCalled) = await InvokeAsync(Demo(), method, path);
@@ -99,18 +101,6 @@ public class DemoReadOnlyMiddlewareTests
 
         Assert.False(nextCalled());
         Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
-    }
-
-    [Theory]
-    [InlineData("/api/auth/webauthn/register/begin")]
-    [InlineData("/api/auth/webauthn/register/complete")]
-    public async Task demo_may_not_post_to_owner_only_passkey_enrollment(string path)
-    {
-        var (ctx, nextCalled) = await InvokeAsync(Demo(), "POST", path);
-
-        Assert.False(nextCalled());
-        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
-        Assert.Equal("demo_read_only", await ReadErrorAsync(ctx));
     }
 
     [Theory]

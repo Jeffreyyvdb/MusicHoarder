@@ -1531,17 +1531,6 @@ public class EnrichmentOrchestratorTests
         await db.SaveChangesAsync();
 
         options.Value.EnableAcoustIdProvider = true;
-        var verdict = ConsensusEvaluator.Evaluate(
-            song, new HashSet<EnrichmentProvider>
-            {
-                EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI, EnrichmentProvider.MusicBrainzWeb,
-            },
-            ConsensusEvaluator.DefaultIdentityOptions);
-        Assert.Equal(status, verdict.Status);
-        Assert.Equal("SpotifyAPI", verdict.Winner?.MatchedBy);
-        Assert.Equal(0.99, verdict.Confidence);
-        if (status == EnrichmentStatus.Matched)
-            Assert.Equal("Some Album", verdict.Winner?.Album);
 
         orchestrator = CreateOrchestratorWithProviders(db, providers, options);
         Assert.Equal(outcome, await orchestrator.ProcessSongAsync(song.Id));

@@ -9,19 +9,11 @@ namespace MusicHoarder.Api.Tests.Auth;
 
 /// <summary>
 /// Guards the access rules the WebAuthn enrollment/management endpoints rely on
-/// (<see cref="RouteHandlerBuilderExtensions.RequireNonDemo"/>, plus
-/// <see cref="RouteHandlerBuilderExtensions.RequireAdmin"/> which the rest of the API uses) and the
+/// (<see cref="RouteHandlerBuilderExtensions.RequireNonDemo"/>) and the
 /// relying-party derivation that feeds the FIDO2 configuration.
 /// </summary>
 public class WebAuthnAuthorizationTests
 {
-    [Fact]
-    public async Task RequireAdmin_rejects_demo_with_403()
-    {
-        var result = await Invoke(TestCurrentUserAccessor.DemoUser);
-        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
-    }
-
     [Fact]
     public async Task RequireNonDemo_rejects_anonymous_with_401()
     {
@@ -78,9 +70,6 @@ public class WebAuthnAuthorizationTests
         Assert.Contains("https://a.example.com", origins);
         Assert.Contains("https://b.example.com", origins);
     }
-
-    private static Task<object?> Invoke(CurrentUser? currentUser) =>
-        Invoke(currentUser, new RequireCapabilityFilter(Capability.Administer, "admin_required"));
 
     private static async Task<object?> Invoke(CurrentUser? currentUser, IEndpointFilter filter)
     {

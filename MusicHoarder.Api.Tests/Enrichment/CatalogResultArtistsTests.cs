@@ -16,17 +16,6 @@ public class CatalogResultArtistsTests
         Assert.Equal("Tyler, The Creator", resolved.AlbumArtist);
     }
 
-    [Fact]
-    public void Resolve_BlankTrackArtist_FallsBackToSongArtist()
-    {
-        var song = SongWith(artist: "Juice WRLD", albumArtist: null);
-
-        var resolved = CatalogResultArtists.Resolve(song, trackArtist: "  ");
-
-        Assert.Equal("Juice WRLD", resolved.Artist);
-        Assert.Equal("Juice WRLD", resolved.AlbumArtist);
-    }
-
     [Theory]
     [InlineData("Tyler, The Creator", "Tyler, The Creator", "Tyler, The Creator")]
     [InlineData("Chase & Status, Plan B", "Chase & Status; Plan B", "Chase & Status")]

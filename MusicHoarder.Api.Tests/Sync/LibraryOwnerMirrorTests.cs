@@ -52,6 +52,6 @@ public class LibraryOwnerMirrorTests
 
         enqueuer.TryEnqueue(7, owner);
 
-        Assert.Equal(queued, channel.Reader.TryRead(out _));
+        Assert.Equal((queued, queued ? 7 : 0), (channel.Reader.TryRead(out var id), id));
     }
 }
